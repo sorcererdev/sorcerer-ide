@@ -11,31 +11,31 @@
 
 # lib.rs: one `pub mod` line per top-level folder (the kernel, the platform, each feature).
 [regions.top-level-modules]
-file    = "src/lib.rs"
-query   = { glob = "{= dir =}/*/mod.rs" }
-item    = "pub mod {= parent =};"
+file = "src/lib.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
 init_at = ["after last line matching ^pub mod ", "end of imports"]
 
 # platform/: its ports and adapters, and later the shared database and Git access, each a folder.
 [regions.platform-parts]
-file    = "src/platform/mod.rs"
-query   = { glob = "{= dir =}/*/mod.rs" }
-item    = "pub mod {= parent =};"
+file = "src/platform/mod.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
 init_at = ["after last line matching ^pub mod ", "end of imports"]
 
 # Every other mod.rs (the kernel, platform/ports, platform/adapters, each feature's commands/ and
 # queries/, and its internals' domain/, ports/ and adapters/): one `pub mod` line per sibling file.
 [regions.files-of-a-folder]
-file    = "src/**/mod.rs"
+file = "src/**/mod.rs"
 exclude = ["src/platform/mod.rs", "src/*/mod.rs", "src/*/internals/mod.rs"]
-query   = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
-item    = "pub mod {= stem =};"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item = "pub mod {= stem =};"
 init_at = ["after last line matching ^pub mod ", "end of imports"]
 
 # The kernel's own files. (src/kernel/mod.rs is a top-level mod.rs, which the region above leaves
 # out with the features'.)
 [regions.kernel-files]
-file    = "src/kernel/mod.rs"
-query   = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
-item    = "pub mod {= stem =};"
+file = "src/kernel/mod.rs"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item = "pub mod {= stem =};"
 init_at = ["after last line matching ^pub mod ", "end of imports"]
