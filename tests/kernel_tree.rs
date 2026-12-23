@@ -84,6 +84,16 @@ fn spans_that_overlap_are_refused() {
 }
 
 #[test]
+fn a_child_that_starts_before_its_parent_is_refused() {
+    let starts_too_early = [("call_expression", 14..29), ("identifier", 10..20)];
+
+    assert_eq!(
+        build(ONE_LINE, &starts_too_early).map(|_| ()),
+        Err(TreeError::NotNested { span: 1 })
+    );
+}
+
+#[test]
 fn a_later_sibling_that_starts_too_early_is_refused() {
     let out_of_order = [("identifier", 14..24), ("identifier", 6..11)];
 
@@ -162,8 +172,12 @@ fn an_id_is_found_only_in_its_own_version() {
     let a = typescript(MONEY_TEST);
     let b = typescript(&with_inserted(150, NEW_TEST));
     let second_test = a.id(41);
-    let under_an_older_grammar = NodeId {
+    let at_another_position = NodeId {
         position: 38,
+        ..second_test
+    };
+    let after_a_grammar_update = NodeId {
+        hash: a.nodes()[40].hash,
         ..second_test
     };
 
@@ -180,7 +194,10 @@ fn an_id_is_found_only_in_its_own_version() {
         None
     );
     assert_eq!(b.id(63).hash, second_test.hash);
-    assert_eq!(a.find(&under_an_older_grammar), None);
+    assert_eq!(a.find(&at_another_position), None);
+    assert_eq!(after_a_grammar_update.position, 41);
+    assert_eq!(after_a_grammar_update.version, a.version());
+    assert_eq!(a.find(&after_a_grammar_update), None);
     assert_eq!(
         a.find(&NodeId {
             position: 62,
