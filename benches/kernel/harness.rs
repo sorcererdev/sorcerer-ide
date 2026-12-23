@@ -34,7 +34,8 @@ impl Result {
 }
 
 /// Times `run` on a fresh input from `prepare` each time. Only `run` is inside the timing:
-/// `prepare` is not, so a function that consumes or changes its input can be measured.
+/// `prepare` is not, so a function that consumes or changes its input can be measured. The
+/// result is dropped after the clock is read, so freeing it is not timed either.
 ///
 /// Example: `measure("apply one edit", budget, || text.clone(), |text| text.replace(..))`.
 pub fn measure<Input, Output>(
@@ -44,7 +45,7 @@ pub fn measure<Input, Output>(
     mut run: impl FnMut(Input) -> Output,
 ) -> Result {
     for _ in 0..WARM_UP_RUNS {
-        black_box(run(prepare()));
+        drop(black_box(run(prepare())));
     }
     let mut times: Vec<Duration> = (0..TIMED_RUNS)
         .map(|_| time_once(&mut prepare, &mut run))
@@ -64,8 +65,10 @@ fn time_once<Input, Output>(
 ) -> Duration {
     let input = prepare();
     let started = Instant::now();
-    black_box(run(input));
-    started.elapsed()
+    let output = black_box(run(input));
+    let elapsed = started.elapsed();
+    drop(output);
+    elapsed
 }
 
 pub fn print_table(results: &[Result]) {
@@ -82,7 +85,7 @@ pub fn exit_status(results: &[Result]) -> i32 {
 
 fn line_text(result: &Result) -> String {
     format!(
-        "{:<26} p50 {:>9}   p99 {:>9}   budget {:>8}   {}",
+        "{:<30} p50 {:>9}   p99 {:>9}   budget {:>8}   {}",
         result.name,
         duration_text(result.median),
         duration_text(result.p99),

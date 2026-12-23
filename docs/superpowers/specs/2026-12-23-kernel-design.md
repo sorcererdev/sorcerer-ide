@@ -495,6 +495,7 @@ one named by an environment variable.
 | Function | What is measured | Starting budget (99th percentile) |
 |---|---|---|
 | apply one edit to a text | typing one character in the middle of the file | 50 µs |
+| kept bytes of one typed edit | the same keystroke: the new text, its version and its kept bytes | 1 ms |
 | move a position through a change | the cursor of a second window after that keystroke | 10 µs |
 | build a tree with hashes from spans | the whole file | 5 ms |
 | carry after one typed edit | the keystroke above, old tree to new | 5 ms |
@@ -508,7 +509,8 @@ carry after a typed edit  p50 1.1 ms   p99 1.8 ms   budget   5 ms   ok
 ```
 
 The first run on the reference machine replaces these budgets with measured numbers plus
-headroom, and the results are written to `docs/measurements/`. CI runs the benchmarks to prove
+headroom (three times the worst 99th percentile of three runs, with no budget below 5 µs), and
+the results are written to `docs/measurements/`. CI runs the benchmarks to prove
 they work and reports the numbers without failing on them, because shared runners are too noisy
 to judge.
 

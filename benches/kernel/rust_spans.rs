@@ -2,13 +2,11 @@
 
 use std::ops::Range;
 
-use sorcerer_ide::kernel::tree::Parse;
-use tree_sitter::{Node, TreeCursor};
+use tree_sitter::TreeCursor;
 
-/// A parsed file: the named nodes as (kind, byte range), and whether the parse was clean.
+/// A parsed file: the named nodes as (kind, byte range).
 pub struct Spans {
     pub spans: Vec<(String, Range<usize>)>,
-    pub parse: Parse,
 }
 
 impl Spans {
@@ -30,17 +28,9 @@ pub fn spans_of(source: &str) -> Spans {
         .parse(source, None)
         .expect("a parse with no time limit");
     let root = parsed.root_node();
+    assert!(!root.has_error(), "the file must parse cleanly");
     Spans {
         spans: named_nodes_in_pre_order(root.walk()),
-        parse: parse_of(root),
-    }
-}
-
-fn parse_of(root: Node<'_>) -> Parse {
-    if root.has_error() {
-        Parse::Broken
-    } else {
-        Parse::Clean
     }
 }
 
