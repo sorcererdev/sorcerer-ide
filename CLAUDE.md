@@ -25,7 +25,8 @@ full; this file is the short form.
   go down the stack of features, never sideways or upward; what travels up is an event a command
   returned.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
-  features; `src/main.rs` is the program and the composition root.
+  features; `src/main.rs` is the program and the composition root. This holds everywhere,
+  including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
 
 `spellbook check` enforces the mechanical half (`.sorcerer/spellbook/rules.toml`); scry reviews
 the rest (`.sorcerer/scry.toml`). Keep CLAUDE.md, scry.toml, rules.toml and

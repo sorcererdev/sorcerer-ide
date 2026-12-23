@@ -13,5 +13,7 @@ pub mod diff;
 pub mod edit;
 pub mod hash;
 pub mod kept;
+pub mod node_id;
 pub mod text;
+pub mod tree;
 // spellbook:end kernel-files
