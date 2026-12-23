@@ -18,9 +18,9 @@ pub struct Pair {
     pub old: u32,
     /// The node's position in the new tree.
     pub new: u32,
-    /// Guessed when the old node lies inside a diffed range or was paired by its text alone;
-    /// otherwise moved when all of its kept bytes were put in place by moved edits; otherwise
-    /// exact.
+    /// Guessed when the old node lies inside a diffed range, when it has kept bytes and every
+    /// one of them is guessed, or when it was paired by its text alone; otherwise moved when all
+    /// of its kept bytes were put in place by moved edits; otherwise exact.
     pub evidence: Evidence,
 }
 
@@ -103,7 +103,9 @@ impl Map {
 ///    smaller. This repeats until it pairs nothing more.
 /// 3. **Equal text, inside diffed ranges only.** An old and a new node that both lie inside a
 ///    diffed range and have a hash that no other such unpaired node has, on either side, are the
-///    same node, and their descendants pair by position. Larger nodes are looked at first.
+///    same node, and their descendants pair by position. Larger nodes are looked at first. A new
+///    node inside bytes that a moved edit brought from another version is left alone: the
+///    partial map of that edit pairs it, and the two maps must not both claim it.
 /// 4. Every other node is gone or created.
 ///
 /// With partial kept bytes only step 1 runs, the file node is not paired, and the map says
@@ -164,6 +166,8 @@ struct Carrying<'a> {
     origins: RunsSeenFrom,
     diffed_in_old: Ranges,
     diffed_in_new: Ranges,
+    /// The bytes of the new text that moved edits brought from other versions.
+    brought: Ranges,
 }
 
 /// How a pair was found: by the bytes it kept (steps 0 to 2), or by equal text alone (step 3).
@@ -192,7 +196,14 @@ impl<'a> Carrying<'a> {
             origins: RunsSeenFrom::new_side(kept.runs()),
             diffed_in_old: Ranges::of(diffed_in_old),
             diffed_in_new: Ranges::of(diffed_in_new),
+            brought: Ranges::of(kept.brought().to_vec()),
         }
+    }
+
+    /// Whether the new node at `new` lies inside bytes brought from another version, which step
+    /// 3 leaves to the partial map.
+    fn is_brought(&self, new: u32) -> bool {
+        self.brought.hold(&self.new.nodes()[new as usize].range)
     }
 
     /// Step 1 for the old node at `old`: the new node at exactly the place its one run landed,
@@ -249,12 +260,21 @@ impl<'a> Carrying<'a> {
         }
     }
 
-    /// Guessed when found by equal text or when the old node lies inside a diffed range;
-    /// otherwise moved when every one of its kept bytes is in a moved run; otherwise exact. A
-    /// node with no kept bytes at all, such as the file node of an empty file, is exact.
+    /// Guessed when found by equal text, when the old node lies inside a diffed range, or when
+    /// every one of its kept bytes is guessed; otherwise moved when every one of its kept bytes
+    /// is in a moved run; otherwise exact. A node with no kept bytes at all, such as the file
+    /// node of an empty file, is exact.
+    ///
+    /// The third case is for joined kept bytes. In `aaaaabbbbbccccc`, the node over 3 to 12 has
+    /// its bytes 8 to 12 deleted, and then a diff of the whole text, 0 to 8, adds a `z` at the
+    /// start. Joined, the diffed range is 0 to 8 of the first text, so the node reaches past it,
+    /// but only with deleted bytes: none of its kept bytes was seen to stay.
     fn evidence_of(&self, old: u32, found_by: FoundBy) -> Evidence {
         let range = &self.old.nodes()[old as usize].range;
-        if found_by == FoundBy::EqualText || self.diffed_in_old.hold(range) {
+        if found_by == FoundBy::EqualText
+            || self.diffed_in_old.hold(range)
+            || self.landings.all_guessed(range)
+        {
             Evidence::Guessed
         } else if self.landings.all_moved(range) {
             Evidence::Moved
@@ -341,7 +361,7 @@ impl Pairing {
             self.has_old(old)
         });
         let new_side = EqualText::unpaired_inside(carrying.new, &carrying.diffed_in_new, |new| {
-            self.has_new(new)
+            self.has_new(new) || carrying.is_brought(new)
         });
         let mut pairing = self;
         let mut looked_at: HashSet<Hash> = HashSet::new();
@@ -361,13 +381,15 @@ impl Pairing {
     }
 
     /// The node at `old` with the node at `new`, and each of their descendants with the one at
-    /// the same place under the other, leaving out any already paired.
+    /// the same place under the other, leaving out any already paired and any new node inside
+    /// bytes brought from another version.
     fn descendants_by_position(&self, carrying: &Carrying, old: u32, new: u32) -> Vec<(u32, u32)> {
         let old_end = carrying.old.nodes()[old as usize].end;
         let new_end = carrying.new.nodes()[new as usize].end;
         (old..old_end)
             .zip(new..new_end)
             .filter(|&(old, new)| !self.has_old(old) && !self.has_new(new))
+            .filter(|&(_, new)| !carrying.is_brought(new))
             .filter(|&(old, new)| carrying.old.kind(old) == carrying.new.kind(new))
             .collect()
     }
@@ -445,6 +467,8 @@ struct RunsSeenFrom {
     extremes: Extremes,
     /// For each count k, how many of the first k runs stayed in place.
     stayed_before: Vec<usize>,
+    /// For each count k, how many of the first k runs are not guessed.
+    not_guessed_before: Vec<usize>,
 }
 
 /// One run seen from one side: `len` bytes at `here` in this text are at `there` in the other.
@@ -454,6 +478,7 @@ struct Stretch {
     there: usize,
     len: usize,
     place: Place,
+    evidence: Evidence,
 }
 
 impl RunsSeenFrom {
@@ -465,6 +490,7 @@ impl RunsSeenFrom {
                 there: run.new,
                 len: run.len,
                 place: run.place,
+                evidence: run.evidence,
             })
             .collect();
         RunsSeenFrom::of(stretches)
@@ -478,6 +504,7 @@ impl RunsSeenFrom {
                 there: run.old,
                 len: run.len,
                 place: run.place,
+                evidence: run.evidence,
             })
             .collect();
         stretches.sort_by_key(|stretch| stretch.here);
@@ -489,16 +516,14 @@ impl RunsSeenFrom {
             .iter()
             .map(|stretch| (stretch.there, stretch.there + stretch.len))
             .collect();
-        let stayed_before = std::iter::once(0)
-            .chain(stretches.iter().scan(0, |stayed, stretch| {
-                *stayed += usize::from(stretch.place == Place::Stayed);
-                Some(*stayed)
-            }))
-            .collect();
+        let stayed_before = counts_before(&stretches, |stretch| stretch.place == Place::Stayed);
+        let not_guessed_before =
+            counts_before(&stretches, |stretch| stretch.evidence != Evidence::Guessed);
         RunsSeenFrom {
             stretches,
             extremes: Extremes::of(extents),
             stayed_before,
+            not_guessed_before,
         }
     }
 
@@ -543,6 +568,24 @@ impl RunsSeenFrom {
         let stayed = self.stayed_before[overlapping.end] - self.stayed_before[overlapping.start];
         !overlapping.is_empty() && stayed == 0
     }
+
+    /// Whether `range` has a byte in a run and every such byte is in a guessed run.
+    fn all_guessed(&self, range: &Range<usize>) -> bool {
+        let overlapping = self.overlapping(range);
+        let not_guessed =
+            self.not_guessed_before[overlapping.end] - self.not_guessed_before[overlapping.start];
+        !overlapping.is_empty() && not_guessed == 0
+    }
+}
+
+/// For each count k, how many of the first k stretches `counted` picks out.
+fn counts_before(stretches: &[Stretch], counted: impl Fn(&Stretch) -> bool) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(stretches.iter().scan(0, |count, stretch| {
+            *count += usize::from(counted(stretch));
+            Some(*count)
+        }))
+        .collect()
 }
 
 impl Stretch {
@@ -629,7 +672,8 @@ impl Ranges {
     }
 }
 
-/// The nodes of one side that step 3 may pair: unpaired, and inside a diffed range of that side.
+/// The nodes of one side that step 3 may pair: unpaired, inside a diffed range of that side,
+/// and on the new side not inside bytes brought from another version.
 struct EqualText {
     nodes: Vec<u32>,
     /// The same nodes by hash, each list in pre-order. Only looked up, never walked as a whole.
@@ -637,12 +681,14 @@ struct EqualText {
 }
 
 impl EqualText {
-    fn unpaired_inside(tree: &Tree, diffed: &Ranges, paired: impl Fn(u32) -> bool) -> EqualText {
+    /// The nodes of `tree` inside a diffed range, leaving out those `left_out` names: the nodes
+    /// already paired, and on the new side those inside bytes brought from another version.
+    fn unpaired_inside(tree: &Tree, diffed: &Ranges, left_out: impl Fn(u32) -> bool) -> EqualText {
         let nodes: Vec<u32> = if diffed.is_empty() {
             Vec::new()
         } else {
             (0..tree.nodes().len() as u32)
-                .filter(|&position| !paired(position))
+                .filter(|&position| !left_out(position))
                 .filter(|&position| diffed.hold(&tree.nodes()[position as usize].range))
                 .collect()
         };

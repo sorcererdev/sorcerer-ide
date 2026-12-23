@@ -123,9 +123,10 @@ proptest! {
     }
 
     /// Section 5.5: a group deleted, another change made, and the group brought back by a moved
-    /// edit naming the version it was deleted from. The whole map of the last change and the
-    /// partial map from the earlier version never claim the same new node, and the partial map
-    /// finds every node of the group again.
+    /// edit naming the version it was deleted from. The whole map and the partial map from the
+    /// earlier version never claim the same new node, and the partial map finds every node of
+    /// the group again. The whole map is of the last change, or of a diff of the other change
+    /// joined to the last, whose diffed range then covers the bytes brought back.
     #[test]
     fn a_whole_map_and_a_partial_map_never_claim_the_same_new_node(
         story in brought_back_story(),
@@ -135,12 +136,21 @@ proptest! {
 
         let pasted = applied(&told.before_paste, &told.paste);
         let new_tree = tree_of(&pasted.text);
-        let (deleted_from, paste_into) = (tree_of(&told.before_delete), tree_of(&told.before_paste));
-        let whole = carry(&paste_into, &new_tree, &pasted.kept).expect("a whole map");
+        let deleted_from = tree_of(&told.before_delete);
+        let (whole_from, whole_kept) = match story.whole_map {
+            WholeMap::OfThePaste => (tree_of(&told.before_paste), pasted.kept.clone()),
+            WholeMap::OfADiffJoinedToThePaste => {
+                let diff_of_typing = diff(&told.after_delete, &told.before_paste);
+                let diffed = applied(&told.after_delete, &diff_of_typing);
+                let joined = diffed.kept.then(&pasted.kept).expect("kept bytes that follow on");
+                (tree_of(&told.after_delete), joined)
+            }
+        };
+        let whole = carry(&whole_from, &new_tree, &whole_kept).expect("a whole map");
         let partial = carry(&deleted_from, &new_tree, &pasted.brought_back[0])
             .expect("a partial map");
 
-        check_map(&paste_into, &new_tree, &whole)?;
+        check_map(&whole_from, &new_tree, &whole)?;
         check_map(&deleted_from, &new_tree, &partial)?;
         prop_assert_eq!(partial.coverage(), Coverage::Partial);
         prop_assert!(partial.gone().is_empty() && partial.created().is_empty());
@@ -537,29 +547,48 @@ fn exact(range: Range<usize>, text: &str) -> Edit {
 // The story of a group deleted and brought back.
 
 /// A text with at least one group inside its top group, which of those groups to delete, what
-/// to type after that, and where to paste the group back.
+/// to type after that, where to paste the group back, and which whole map to check.
 #[derive(Clone, Debug)]
 struct BroughtBackStory {
     text: String,
     group: Index,
     between: Vec<Typing>,
     place: Index,
+    whole_map: WholeMap,
+}
+
+/// The whole map the story checks against the partial map.
+#[derive(Clone, Copy, Debug)]
+enum WholeMap {
+    /// From the text the paste applies to, with the paste's kept bytes.
+    OfThePaste,
+    /// From the text just after the delete, with the kept bytes of `diff` of the typing joined
+    /// to the paste's.
+    OfADiffJoinedToThePaste,
 }
 
 fn brought_back_story() -> impl Strategy<Value = BroughtBackStory> {
+    let whole_map = prop_oneof![
+        Just(WholeMap::OfThePaste),
+        Just(WholeMap::OfADiffJoinedToThePaste)
+    ];
     (
         bracket_text(),
         group_of(item()),
         any::<Index>(),
         typings(),
         any::<Index>(),
+        whole_map,
     )
-        .prop_map(|(text, group, which, between, place)| BroughtBackStory {
-            text: with_group_at_the_end(&text, &group),
-            group: which,
-            between,
-            place,
-        })
+        .prop_map(
+            |(text, group, which, between, place, whole_map)| BroughtBackStory {
+                text: with_group_at_the_end(&text, &group),
+                group: which,
+                between,
+                place,
+                whole_map,
+            },
+        )
 }
 
 /// `text` with ` group` added as the last item of its top group.
@@ -573,6 +602,8 @@ struct Told {
     before_delete: Text,
     /// The group and the space before it, in `before_delete`.
     cut: Range<usize>,
+    /// The text just after the delete, before the typing.
+    after_delete: Text,
     /// The text after the delete and the typing, which the paste applies to.
     before_paste: Text,
     paste: Change,
@@ -598,6 +629,7 @@ impl BroughtBackStory {
         Told {
             before_delete,
             cut,
+            after_delete: deleted.text,
             before_paste,
             paste,
         }

@@ -42,6 +42,14 @@ fn apply(text: &Text, edits: Vec<Edit>) -> Applied {
     Kept::of_change(text, &Change { edits }).unwrap()
 }
 
+/// Each range as (start, end), which reads better in an assertion than a list of ranges.
+fn starts_and_ends(ranges: &[Range<usize>]) -> Vec<(usize, usize)> {
+    ranges
+        .iter()
+        .map(|range| (range.start, range.end))
+        .collect()
+}
+
 fn tree_of(text: &Text) -> Tree {
     typescript(&text.to_string())
 }
@@ -82,9 +90,12 @@ fn inserting_a_test() {
     let map = carried_from_a(&b);
 
     assert_eq!(map.coverage(), Coverage::Whole);
-    assert_eq!(map.new_of(41), Some(pair(41, 63, Exact)));
-    assert_eq!(map.new_of(40), Some(pair(40, 62, Exact)));
-    assert_eq!(map.new_of(61), Some(pair(61, 83, Exact)));
+    for position in 40..=61 {
+        assert_eq!(
+            map.new_of(position),
+            Some(pair(position, position + 22, Exact))
+        );
+    }
     for position in [1, 9, 10, 12, 15, 17] {
         assert_eq!(map.new_of(position), Some(pair(position, position, Exact)));
     }
@@ -121,7 +132,8 @@ fn a_change_from_outside() {
     assert_eq!(map.new_of(41), Some(pair(41, 65, Guessed)));
     assert_eq!(tree_of(&pulled.text).nodes()[65].range, 250..325);
     assert_eq!(map.new_of(13), Some(pair(13, 13, Guessed)));
-    assert_eq!(map.created().len(), 24);
+    assert_eq!(map.created(), positions(40..=63));
+    assert_eq!(map.gone(), Vec::<u32>::new());
     assert!(map.pairs().iter().all(|pair| pair.evidence == Guessed));
 }
 
@@ -133,14 +145,13 @@ fn a_tool_replaces_one_node() {
 
     let map = carried_from_a(&replaced);
 
-    for position in 41..=61 {
-        let evidence = map.new_of(position).map(|pair| pair.evidence);
-        assert_eq!(evidence, Some(Guessed), "node {position}");
-    }
-    for position in [40, 10].into_iter().chain(18..=39) {
-        let evidence = map.new_of(position).map(|pair| pair.evidence);
-        assert_eq!(evidence, Some(Exact), "node {position}");
-    }
+    let guessed_inside_the_test = |position| if position >= 41 { Guessed } else { Exact };
+    let every_node_in_place: Vec<Pair> = (0..62)
+        .map(|position| pair(position, position, guessed_inside_the_test(position)))
+        .collect();
+    assert_eq!(map.pairs(), every_node_in_place);
+    assert_eq!(map.gone(), Vec::<u32>::new());
+    assert_eq!(map.created(), Vec::<u32>::new());
 }
 
 #[test]
@@ -399,4 +410,95 @@ fn while_the_file_is_broken_the_test_is_at_185_to_260() {
 
     assert_eq!(tree_of(&typing.text).parse(), Parse::Broken);
     assert_eq!(typing.kept.move_range(152..227), Some(185..260));
+}
+
+/// A node that reaches past its diffed range only with bytes that were deleted has no kept byte
+/// that was seen to stay, so it is guessed, whether carried in two steps or in one.
+#[test]
+fn a_node_whose_kept_bytes_are_all_guessed_is_guessed() {
+    let a = Text::new("aaaaabbbbbccccc");
+    let deleted = apply(&a, vec![exact(8..15, "")]);
+    let pulled =
+        Kept::of_change(&deleted.text, &diff(&deleted.text, &Text::new("zaaaaabbb"))).unwrap();
+    let in_one_change = apply(
+        &a,
+        vec![
+            exact(8..15, ""),
+            Edit::Guessed {
+                range: 0..0,
+                text: "z".to_string(),
+                diffed: 0..8,
+            },
+        ],
+    );
+    let node = |text: &Text, range: Range<usize>| {
+        Tree::build(text, &[("n", range)], Parse::Clean).unwrap()
+    };
+    let trees = [
+        node(&a, 3..12),
+        node(&deleted.text, 3..8),
+        node(&pulled.text, 4..9),
+    ];
+
+    let second_step = carry(&trees[1], &trees[2], &pulled.kept).unwrap();
+    let joined = deleted.kept.then(&pulled.kept).unwrap();
+    let in_one_step = carry(&trees[0], &trees[2], &joined).unwrap();
+    let one_change = carry(&trees[0], &trees[2], &in_one_change.kept).unwrap();
+
+    assert_eq!(in_one_change.text, pulled.text);
+    let all_guessed = [pair(0, 0, Guessed), pair(1, 1, Guessed)];
+    assert_eq!(second_step.pairs(), all_guessed);
+    assert_eq!(in_one_step.pairs(), all_guessed);
+    assert_eq!(one_change.pairs(), all_guessed);
+}
+
+/// Bytes a moved edit brought back from an earlier version are the partial map's to pair. Step 3
+/// of the whole map leaves the nodes inside them alone, even when a diff joined before the paste
+/// would let it pair them by equal text.
+#[test]
+fn equal_text_does_not_pair_bytes_brought_from_another_version() {
+    let a = Text::new("(a x)(b y)(b y)");
+    let b = apply(&a, vec![exact(10..15, "")]);
+    let pulled = Kept::of_change(&b.text, &diff(&b.text, &Text::new("(a x)"))).unwrap();
+    let undo = Edit::Moved {
+        at: 5,
+        text: "(b y)".to_string(),
+        from: a.version(),
+        bytes: 10..15,
+    };
+    let c = apply(&pulled.text, vec![undo]);
+    let joined = pulled.kept.then(&c.kept).unwrap();
+    let (b_tree, c_tree) = (brackets("(a x)(b y)"), brackets("(a x)(b y)"));
+
+    let whole = carry(&b_tree, &c_tree, &joined).unwrap();
+    let partial = carry(&brackets("(a x)(b y)(b y)"), &c_tree, &c.brought_back[0]).unwrap();
+
+    assert_eq!(c.text.to_string(), "(a x)(b y)");
+    assert_eq!(starts_and_ends(joined.brought()), [(5, 10)]);
+    assert_eq!(partial.pairs(), [pair(3, 2, Moved)]);
+    assert_eq!(whole.old_of(2), None);
+    assert_eq!(whole.gone(), [2]);
+    assert_eq!(whole.created(), [2]);
+}
+
+/// Spec section 5.5: putting back an old version of a node that still exists is a replace of its
+/// text, and the node keeps its identity as a touched node.
+#[test]
+fn putting_back_an_old_version_of_a_node_that_still_exists() {
+    let a = Text::new(MONEY_TEST);
+    let version_a = a.slice(152..227).unwrap();
+    let expects_4_25 = version_a.replace("4.2", "4.25");
+    let changed = Kept::of_change(&a, &diff_within(&a, 152..227, &expects_4_25).unwrap()).unwrap();
+    let restore = diff_within(&changed.text, 152..229, &version_a).unwrap();
+    let restored = Kept::of_change(&changed.text, &restore).unwrap();
+
+    let map = carry(
+        &tree_of(&changed.text),
+        &tree_of(&restored.text),
+        &restored.kept,
+    )
+    .unwrap();
+
+    assert_eq!(restored.text, a);
+    assert_eq!(map.new_of(41), Some(pair(41, 41, Guessed)));
 }
