@@ -1,4 +1,4 @@
-//! The five rows of the table: what each function is timed on, and its budget.
+//! The seven rows of the table: what each function is timed on, and its budget.
 
 use std::time::Duration;
 
@@ -21,6 +21,7 @@ const MOVE_A_POSITION: Duration = Duration::from_micros(5);
 const BUILD_A_TREE: Duration = Duration::from_micros(9_800);
 const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
 const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_100);
+const KEPT_BYTES_OF_A_LARGE_DIFF: Duration = Duration::from_millis(3);
 
 /// Cursors moved in one timed run of the `move a position` row.
 const CURSORS: usize = 1000;
@@ -82,6 +83,24 @@ impl Sample {
         changed.expect("the middle line ends inside the text")
     }
 
+    /// The file with every other line changed on disk: a comment added at the end of the first
+    /// line, the third, and so on, so the diff has one edit for each.
+    fn every_other_line_changed_on_disk(&self) -> Text {
+        let changed: String = self
+            .source
+            .split_inclusive('\n')
+            .enumerate()
+            .map(
+                |(number, line)| match (number % 2, line.strip_suffix('\n')) {
+                    (0, Some(without_end)) => format!("{without_end} // edited\n"),
+                    (0, None) => format!("{line} // edited"),
+                    _ => line.to_string(),
+                },
+            )
+            .collect();
+        Text::new(&changed)
+    }
+
     fn tree_of(&self, text: &Text) -> Tree {
         let found = spans_of(&text.to_string());
         Tree::build(text, &found.as_kinds(), Parse::Clean).expect("the spans nest")
@@ -96,6 +115,7 @@ pub fn measure_all(sample: &Sample) -> Vec<Result> {
         build_a_tree(sample),
         carry_after_a_typed_edit(sample),
         diff_then_carry(sample),
+        kept_bytes_of_a_large_diff(sample),
     ]
 }
 
@@ -180,5 +200,19 @@ fn diff_then_carry(sample: &Sample) -> Result {
             let applied = Kept::of_change(&sample.text, &change).expect("the diff applies");
             carry(&sample.tree, &new_tree, &applied.kept)
         },
+    )
+}
+
+/// Times `Kept::of_change` for the diff of the file and the file with every other line changed
+/// on disk: 2,500 edits for the generated file. The diff was worked out before, and the old
+/// text's version read.
+fn kept_bytes_of_a_large_diff(sample: &Sample) -> Result {
+    let change = diff(&sample.text, &sample.every_other_line_changed_on_disk());
+    sample.text.version();
+    measure(
+        "kept bytes of a large diff",
+        KEPT_BYTES_OF_A_LARGE_DIFF,
+        || (),
+        |()| Kept::of_change(&sample.text, &change),
     )
 }
