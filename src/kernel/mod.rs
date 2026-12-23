@@ -9,4 +9,6 @@
 //! Nothing is here yet: it is the next step of the build.
 
 // spellbook:region kernel-files (from src/kernel/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod hash;
+pub mod text;
 // spellbook:end kernel-files

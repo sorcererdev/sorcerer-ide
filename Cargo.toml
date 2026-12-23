@@ -10,3 +10,5 @@ repository = "https://github.com/sorcererdev/sorcerer-ide"
 publish = false
 
 [dependencies]
+blake3 = "1.8.9"
+crop = "0.4.3"
