@@ -143,3 +143,15 @@ fn the_parts_of_a_hash_are_length_prefixed() {
 
     assert_ne!(split_after_ab, split_after_a);
 }
+
+#[test]
+fn a_long_text_built_by_edits_has_the_version_of_the_same_string() {
+    let line = "  expect(roundMoney(2.005)).toBe(2.01);\n";
+    let built = (0..8_000).fold(Text::new(""), |text, _| {
+        text.replace(text.len()..text.len(), line).unwrap()
+    });
+    let whole = line.repeat(8_000);
+
+    assert_eq!(built.len(), 320_000);
+    assert_eq!(built.version(), Text::new(&whole).version());
+}
