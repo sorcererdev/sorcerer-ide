@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use super::edit::{Change, Edit, EditError};
 use super::hash::Version;
-use super::text::Text;
+use super::text::{Text, TextError};
 
 /// How sure we are that a kept byte is the same byte. Weakest first, so `min` of two is the
 /// weaker.
@@ -27,7 +27,19 @@ pub struct Run {
     pub old: usize,
     pub new: usize,
     pub len: usize,
+    pub place: Place,
     pub evidence: Evidence,
+}
+
+/// Whether a run's bytes stayed in place or a moved edit put them somewhere else. This is a fact
+/// of its own, beside the evidence: bytes moved by one change and then lie inside a diffed range
+/// of the next are guessed, but they are still not where they were.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    /// The bytes were never taken out of the text.
+    Stayed,
+    /// A moved edit put the bytes in, in this change or in one joined to it.
+    Moved,
 }
 
 /// How much kept bytes say.
@@ -48,14 +60,16 @@ pub enum Coverage {
 ///
 /// ```
 /// use sorcerer_ide::kernel::edit::{Change, Edit};
-/// use sorcerer_ide::kernel::kept::{Evidence, Kept, Run};
+/// use sorcerer_ide::kernel::kept::{Evidence, Kept, Place, Run};
 /// use sorcerer_ide::kernel::text::Text;
 ///
 /// let old = Text::new(&"x".repeat(233));
 /// let insert = Edit::Exact { range: 150..150, text: "y".repeat(81) };
 /// let applied = Kept::of_change(&old, &Change { edits: vec![insert] }).unwrap();
 ///
-/// let exact = |old, new, len| Run { old, new, len, evidence: Evidence::Exact };
+/// let exact = |old, new, len| Run {
+///     old, new, len, place: Place::Stayed, evidence: Evidence::Exact,
+/// };
 /// assert_eq!(applied.kept.runs(), [exact(0, 0, 150), exact(150, 231, 83)]);
 /// assert_eq!(applied.kept.move_position(209), 290);
 /// ```
@@ -101,7 +115,7 @@ impl Kept {
     /// bring the same bytes, the earlier edit moved them and the later one copied them.
     pub fn of_change(old: &Text, change: &Change) -> Result<Applied, EditError> {
         let old_version = old.version();
-        check_moved_edits(old, old_version, change)?;
+        check_what_edits_say_of_old_text(old, old_version, change)?;
         let (text, sources) = apply_edits(old, change)?;
         let in_place = sources.in_place_runs(&diffed_ranges(change));
         let moved = sources.moved_runs(&change.edits, old_version, &in_place);
@@ -141,7 +155,8 @@ impl Kept {
         self.coverage
     }
 
-    /// Sorted by `old`; touching runs of one evidence that also touch in `new` are one run.
+    /// Sorted by `old`; touching runs of one place and one evidence that also touch in `new` are
+    /// one run.
     pub fn runs(&self) -> &[Run] {
         &self.runs
     }
@@ -288,7 +303,7 @@ impl Kept {
     fn landing_of_next_in_place_byte(&self, old: usize) -> usize {
         self.runs
             .iter()
-            .find(|run| run.old > old && run.evidence != Evidence::Moved)
+            .find(|run| run.old > old && run.place == Place::Stayed)
             .map_or(self.new_len, |run| run.new)
     }
 
@@ -309,7 +324,7 @@ impl Kept {
         let in_place: Vec<&Run> = self
             .runs
             .iter()
-            .filter(|run| run.evidence != Evidence::Moved)
+            .filter(|run| run.place == Place::Stayed)
             .collect();
         let gap_starts = iter::once((0, 0)).chain(in_place.iter().map(|run| run.ends()));
         let gap_ends = in_place
@@ -394,18 +409,35 @@ impl Gap {
     }
 }
 
-/// Refuses a moved edit whose text is not as long as its bytes, and a moved edit from the old
-/// text that names bytes the old text does not have.
-fn check_moved_edits(old: &Text, old_version: Version, change: &Change) -> Result<(), EditError> {
+/// Refuses what an edit says about the old text when it cannot be true: a moved edit whose text
+/// is not as long as its bytes, a moved edit from the old text naming bytes it does not have,
+/// and a diffed range past the end of the old text or with an end inside a character.
+fn check_what_edits_say_of_old_text(
+    old: &Text,
+    old_version: Version,
+    change: &Change,
+) -> Result<(), EditError> {
     change.edits.iter().try_for_each(|edit| {
         edit.check_moved_length()?;
         match edit {
             Edit::Moved { from, bytes, .. } if *from == old_version => {
-                old.slice(bytes.clone()).map(drop).map_err(EditError::from)
+                Ok(check_range_in(old, bytes)?)
             }
+            Edit::Guessed { diffed, .. } => Ok(check_range_in(old, diffed)?),
             _ => Ok(()),
         }
     })
+}
+
+/// Refuses a range that ends before it starts, or whose ends are past the end of `text` or
+/// inside a character. Only the ends are looked at, so a range over a whole large file costs
+/// no more than a short one.
+fn check_range_in(text: &Text, range: &Range<usize>) -> Result<(), TextError> {
+    if range.start > range.end {
+        return text.slice(range.clone()).map(drop);
+    }
+    text.slice(range.start..range.start)?;
+    text.slice(range.end..range.end).map(drop)
 }
 
 /// The new text, and where each of its bytes came from.
@@ -477,6 +509,15 @@ fn weaker_coverage(first: Coverage, second: Coverage) -> Coverage {
     }
 }
 
+/// A joined run stayed in place only if both its parts did.
+fn moved_in_either(first: Place, second: Place) -> Place {
+    if first == Place::Stayed && second == Place::Stayed {
+        Place::Stayed
+    } else {
+        Place::Moved
+    }
+}
+
 fn sorted_by_old(runs: Vec<Run>) -> Vec<Run> {
     let mut sorted = runs;
     sorted.sort_by_key(|run| run.old);
@@ -528,6 +569,7 @@ impl Run {
             old: old.start,
             new: self.new + (old.start - self.old),
             len: old.len(),
+            place: self.place,
             evidence: self.evidence,
         }
     }
@@ -557,13 +599,17 @@ impl Run {
             old: self.old + (start - self.new),
             new: later.new + (start - later.old),
             len: end - start,
+            place: moved_in_either(self.place, later.place),
             evidence: min(self.evidence, later.evidence),
         }
     }
 
-    /// Whether `next` carries straight on from this run, in both texts and with one evidence.
+    /// Whether `next` carries straight on from this run, in both texts, with one place and one
+    /// evidence.
     fn continues_into(&self, next: &Run) -> bool {
-        self.ends() == (next.old, next.new) && self.evidence == next.evidence
+        self.ends() == (next.old, next.new)
+            && self.place == next.place
+            && self.evidence == next.evidence
     }
 
     /// The run cut where a diffed range starts or ends. Each part inside a diffed range is
@@ -685,6 +731,7 @@ impl Sources {
                     old: at,
                     new,
                     len: piece.len,
+                    place: Place::Stayed,
                     evidence: Evidence::Exact,
                 }),
                 Source::Inserted { .. } => None,
@@ -754,6 +801,7 @@ impl Sources {
                             old: bytes.start + at,
                             new,
                             len: piece.len,
+                            place: Place::Moved,
                             evidence: Evidence::Moved,
                         },
                     }),

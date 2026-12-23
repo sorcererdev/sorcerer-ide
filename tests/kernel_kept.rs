@@ -6,17 +6,30 @@ mod support;
 use std::ops::Range;
 
 use sorcerer_ide::kernel::edit::{Change, Edit, EditError};
-use sorcerer_ide::kernel::kept::{Applied, Coverage, Evidence, Kept, KeptError, Run};
+use sorcerer_ide::kernel::kept::{Applied, Coverage, Evidence, Kept, KeptError, Place, Run};
 use sorcerer_ide::kernel::text::{Text, TextError};
 use support::{MONEY_TEST, NEGATIVE_TEST, NEW_TEST};
 
 use Evidence::{Exact, Guessed, Moved};
 
-fn run(old: usize, new: usize, len: usize, evidence: Evidence) -> Run {
+/// A run of bytes that stayed in place.
+fn stayed(old: usize, new: usize, len: usize, evidence: Evidence) -> Run {
     Run {
         old,
         new,
         len,
+        place: Place::Stayed,
+        evidence,
+    }
+}
+
+/// A run of bytes a moved edit put in.
+fn moved(old: usize, new: usize, len: usize, evidence: Evidence) -> Run {
+    Run {
+        old,
+        new,
+        len,
+        place: Place::Moved,
         evidence,
     }
 }
@@ -64,9 +77,9 @@ fn the_teammates_change() {
     assert_eq!(
         applied.kept.runs(),
         [
-            run(0, 0, 59, Exact),
-            run(59, 66, 91, Exact),
-            run(150, 248, 83, Exact)
+            stayed(0, 0, 59, Exact),
+            stayed(59, 66, 91, Exact),
+            stayed(150, 248, 83, Exact)
         ]
     );
     assert_eq!(applied.kept.coverage(), Coverage::Whole);
@@ -85,10 +98,10 @@ fn moving_a_test_down() {
     assert_eq!(
         applied.kept.runs(),
         [
-            run(0, 0, 70, Exact),
-            run(70, 150, 79, Moved),
-            run(150, 70, 79, Exact),
-            run(229, 229, 4, Exact)
+            stayed(0, 0, 70, Exact),
+            moved(70, 150, 79, Moved),
+            stayed(150, 70, 79, Exact),
+            stayed(229, 229, 4, Exact)
         ]
     );
     assert!(applied.brought_back.is_empty());
@@ -121,7 +134,7 @@ fn a_copy_is_new_text() {
     assert_eq!(applied.text.len(), 312);
     assert_eq!(
         applied.kept.runs(),
-        [run(0, 0, 150, Exact), run(150, 229, 83, Exact)]
+        [stayed(0, 0, 150, Exact), stayed(150, 229, 83, Exact)]
     );
 }
 
@@ -136,11 +149,11 @@ fn cut_paste_then_type_inside_the_pasted_text() {
     assert_eq!(
         applied.kept.runs(),
         [
-            run(0, 0, 70, Exact),
-            run(70, 150, 10, Moved),
-            run(80, 161, 69, Moved),
-            run(150, 70, 79, Exact),
-            run(229, 230, 4, Exact)
+            stayed(0, 0, 70, Exact),
+            moved(70, 150, 10, Moved),
+            moved(80, 161, 69, Moved),
+            stayed(150, 70, 79, Exact),
+            stayed(229, 230, 4, Exact)
         ]
     );
 }
@@ -161,9 +174,9 @@ fn pasting_twice_moves_the_bytes_once() {
     assert_eq!(
         applied.kept.runs(),
         [
-            run(0, 0, 70, Exact),
-            run(70, 70, 80, Moved),
-            run(150, 230, 83, Exact)
+            stayed(0, 0, 70, Exact),
+            moved(70, 70, 80, Moved),
+            stayed(150, 230, 83, Exact)
         ]
     );
 }
@@ -186,7 +199,7 @@ fn typing_a_test_joins_to_one_insert() {
     assert_eq!(joined, one_insert.kept);
     assert_eq!(
         joined.runs(),
-        [run(0, 0, 150, Exact), run(150, 231, 83, Exact)]
+        [stayed(0, 0, 150, Exact), stayed(150, 231, 83, Exact)]
     );
 }
 
@@ -208,9 +221,9 @@ fn joining_takes_the_weaker_evidence() {
     assert_eq!(
         joined.runs(),
         [
-            run(0, 0, 59, Guessed),
-            run(59, 66, 150, Guessed),
-            run(209, 217, 24, Guessed)
+            stayed(0, 0, 59, Guessed),
+            stayed(59, 66, 150, Guessed),
+            stayed(209, 217, 24, Guessed)
         ]
     );
     assert_eq!(joined.diffed(), [(0..233, 0..241)]);
@@ -239,10 +252,10 @@ fn a_guessed_edit_marks_only_its_diffed_range() {
     assert_eq!(
         applied.kept.runs(),
         [
-            run(0, 0, 152, Exact),
-            run(152, 152, 57, Guessed),
-            run(209, 210, 18, Guessed),
-            run(227, 228, 6, Exact)
+            stayed(0, 0, 152, Exact),
+            stayed(152, 152, 57, Guessed),
+            stayed(209, 210, 18, Guessed),
+            stayed(227, 228, 6, Exact)
         ]
     );
     assert_eq!(applied.kept.diffed(), [(152..227, 152..228)]);
@@ -323,14 +336,14 @@ fn an_undo_after_another_edit_names_the_old_version() {
     assert_eq!(c.text.len(), 240);
     assert_eq!(
         c.kept.runs(),
-        [run(0, 0, 77, Exact), run(77, 157, 83, Exact)]
+        [stayed(0, 0, 77, Exact), stayed(77, 157, 83, Exact)]
     );
     assert_eq!(c.brought_back.len(), 1);
     let brought_back = &c.brought_back[0];
     assert_eq!(brought_back.coverage(), Coverage::Partial);
     assert_eq!(brought_back.from_version(), a.version());
     assert_eq!(brought_back.to_version(), c.text.version());
-    assert_eq!(brought_back.runs(), [run(70, 77, 80, Moved)]);
+    assert_eq!(brought_back.runs(), [moved(70, 77, 80, Moved)]);
 }
 
 #[test]
@@ -342,7 +355,7 @@ fn bytes_brought_back_and_then_removed_are_left_out() {
 
     assert_eq!(
         c.brought_back[0].runs(),
-        [run(70, 70, 30, Moved), run(110, 100, 40, Moved)]
+        [moved(70, 70, 30, Moved), moved(110, 100, 40, Moved)]
     );
 }
 
@@ -419,7 +432,7 @@ fn an_insert_at_the_end_of_the_file() {
     let applied = apply(&a, vec![exact(233..233, "// end\n")]);
 
     assert_eq!(applied.text.len(), 240);
-    assert_eq!(applied.kept.runs(), [run(0, 0, 233, Exact)]);
+    assert_eq!(applied.kept.runs(), [stayed(0, 0, 233, Exact)]);
     assert_eq!(applied.kept.move_position(233), 240);
 }
 
@@ -435,4 +448,69 @@ fn a_change_to_an_empty_file() {
     assert_eq!(applied.kept.move_position(0), 12);
     assert!(emptied.kept.runs().is_empty());
     assert_eq!(emptied.text, empty);
+}
+
+#[test]
+fn a_moved_run_stays_moved_when_joined_with_a_guess() {
+    let a = Text::new(MONEY_TEST);
+    let moved_down = apply(
+        &a,
+        vec![
+            exact(65..150, ""),
+            exact(144..144, "\n"),
+            moved_from_a(145, 70..149),
+        ],
+    );
+    let whole = 0..moved_down.text.len();
+    let diffed_without_change = apply(
+        &moved_down.text,
+        vec![Edit::Guessed {
+            range: 0..0,
+            text: String::new(),
+            diffed: whole,
+        }],
+    );
+
+    let joined = moved_down.kept.then(&diffed_without_change.kept).unwrap();
+
+    assert_eq!(moved_down.kept.move_position(67), 65);
+    assert_eq!(joined.move_position(67), 65);
+    assert!(joined.runs().contains(&moved(70, 145, 79, Guessed)));
+}
+
+fn guessed_with_diffed(diffed: Range<usize>) -> Change {
+    Change {
+        edits: vec![Edit::Guessed {
+            range: 0..0,
+            text: String::new(),
+            diffed,
+        }],
+    }
+}
+
+#[test]
+fn a_diffed_range_inside_a_character_is_refused() {
+    let text = Text::new("it(\"formats €4.20\", () => {});");
+
+    let result = Kept::of_change(&text, &guessed_with_diffed(13..20));
+
+    assert_eq!(
+        result.err(),
+        Some(EditError::Text(TextError::InsideACharacter { offset: 13 }))
+    );
+}
+
+#[test]
+fn a_diffed_range_past_the_end_is_refused() {
+    let a = Text::new(MONEY_TEST);
+
+    let result = Kept::of_change(&a, &guessed_with_diffed(0..10_000));
+
+    assert_eq!(
+        result.err(),
+        Some(EditError::Text(TextError::OutOfRange {
+            offset: 10_000,
+            len: 233
+        }))
+    );
 }
