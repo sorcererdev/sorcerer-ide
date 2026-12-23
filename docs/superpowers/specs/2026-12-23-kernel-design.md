@@ -1,6 +1,6 @@
 # The kernel: text, the tree, node ids and edits
 
-2026-12-23. Status: **draft, awaiting approval.** Build step 2.
+2026-12-23. Status: **approved 2026-12-23; built.** Build step 2.
 
 ## 1. Why
 
@@ -191,6 +191,17 @@ evidence:
   differently;
 - **moved:** a moved edit put it there.
 
+Each run also says whether its bytes **stayed in place** or **were moved**, apart from its
+evidence. The two usually go together, but joining kept bytes (below) can weaken a run's
+evidence and never changes where its bytes are. Example: in version A you move the second test
+above the first, in one change: delete bytes 149 to 229 (the blank line and `keeps whole
+cents`), insert at 70 the bytes 150 to 229 of A as a moved edit, and insert a blank line at 149.
+The second test's bytes 150 to 229 are now at 70 to 149, moved; the first test's bytes 70 to 149
+stayed in place and are now at 150 to 229. Then `git pull` brings the teammate's rename, which
+`diff` gives as a guessed insert of `: cents` at 59 with the whole file as the diffed range.
+Joined, every run is guessed, and the run of bytes 150 to 229 of A, now at 77 to 156, is still
+marked moved.
+
 Kept bytes are either **whole** (they describe everything that happened between the two
 versions, so a byte they do not mention is gone) or **partial** (they vouch for some bytes and
 say nothing about the rest).
@@ -218,6 +229,11 @@ The kernel works out kept bytes in three ways.
   Had you copied the test instead (the same insert without the delete), bytes 70 to 149 would
   still be in place, and the pasted text would count as new.
 
+  Of two moved edits that bring the same bytes, the earlier moved them and the later copied
+  them. Example: delete bytes 70 to 150 of A, then insert them at 70 and again at 150, all in
+  one change. Bytes 70 to 150 are moved, to 70 to 150; the second paste, now at 150 to 230, is
+  new text; and bytes 150 to 233 stayed in place, now at 230 to 313.
+
 - **From a moved edit that names an earlier version**, partial, between that version and the
   change's new text: the one run the edit names. Between the change's own two texts those
   bytes are new. The undo example in section 5.5 uses this. The kernel cannot check that the
@@ -225,11 +241,35 @@ The kernel works out kept bytes in three ways.
   between. The caller vouches for it; `workspace` holds those maps. Reversing a delete always
   satisfies it.
 
+  The same rule holds for two such edits: the earlier brings the bytes back and the later is a
+  copy. With the delete of bytes 70 to 150 and the agent's rename of section 5.5, a change of
+  two undos, inserting bytes 70 to 150 of A at 77 and again at 157, gives partial kept bytes
+  "bytes 70 to 150 of A are at 77 to 157" for the first and none for the second.
+
+  The whole kept bytes of the change also record the **brought** ranges: the ranges of the new
+  text that moved edits brought from another version, copies included. For the single undo they
+  are 77 to 157. Those bytes are new text between the change's own two texts; `carry` uses the
+  ranges to leave them to the partial kept bytes (section 5.5).
+
 - **By joining.** Kept bytes from A to B and from B to C join into kept bytes from A to C. A
-  joined run takes the weakest evidence of its parts (guessed, then moved, then exact), and the
-  result is whole only when both parts are. Example: you type the new test `rounds half down`
-  above the second test, one key at a time. That is 81 changes of one byte each. Joined, they
-  say: bytes 0 to 150 of A stayed in place, and bytes 150 to 233 are now at 231 to 314, exact.
+  joined run takes the weakest evidence of its parts (guessed, then moved, then exact), was
+  moved when either part was, and the result is whole only when both parts are. Example: you
+  type the new test `rounds half down` above the second test, one key at a time. That is 81
+  changes of one byte each. Joined, they say: bytes 0 to 150 of A stayed in place, and bytes 150
+  to 233 are now at 231 to 314, exact.
+
+  A diffed range of the first kept bytes keeps its range in A and has its range in B moved on
+  to C. A diffed range of the second has its range in B moved back to A, to the smallest range
+  holding every byte of A that landed in it, and is dropped when none did. Example: you type `5`
+  at 209, giving 234 bytes, and then `git pull`'s diff over all of them, 0 to 234, adds
+  `: cents` at 59. Joined, the diffed range is 0 to 233 of A, now at 0 to 241. In the other
+  order, the pull's diffed range is 0 to 233 of A, at 0 to 240 after it, and moved on through
+  the keystroke, now at 216, it is again 0 to 241.
+
+  A brought range of the first kept bytes is moved on to C the same way, and is dropped when
+  nothing of it is left. Text typed inside it, or right at either edge, is counted in: after the
+  single undo above, typing `5` at 147, just after the restored test's `2.01`, makes the brought
+  range 77 to 158.
 
 Other functions:
 
@@ -237,7 +277,9 @@ Other functions:
   characters inside the changed lines. Given version A and the teammate's text above, it gives
   the same two inserts, at 59 and at 157, each marked guessed with the whole file as the diffed
   range. Whether the new test went in before or after the blank line between the tests cannot
-  be known from the two texts; the diff picks one, which is why it is a guess.
+  be known from the two texts; the diff picks one, which is why it is a guess. `diff` of two
+  equal texts gives no edits, and so no diffed range: for version A and itself the kept bytes
+  are one exact run, 0 to 233, and all 62 nodes carry across exact.
 - A change can be **reversed**, given the text it applied to. The reverse takes the new text
   back to the old one byte for byte, whatever kinds the original edits were: every range the
   change inserted is deleted by an exact edit, and every range it removed comes back as a moved
@@ -246,6 +288,32 @@ Other functions:
 - A position or a range can be **moved through** kept bytes. After the 81 keystrokes above,
   byte 209 of A (just after the first `4.2`) is byte 290, and the second test, bytes 152 to
   227, is at 233 to 308. For a range this gives the span from its first kept byte to its last.
+  A position whose byte is gone goes to where the next byte after it that stayed in place
+  landed, or to the end of the new text if there is none; so does the end of the old text, and
+  any position past it. Moved bytes are passed over, as they are no longer next to it. In the
+  move of the second test above the first, byte 149 of A, the blank line the move deleted, goes
+  to 229, where byte 229 of A (`});`) landed: bytes 150 on are the moved test. After the pull
+  it goes to 236. Were stayed or moved read from the evidence, which the join made guessed for
+  every run, the moved test would look as if it stayed, and byte 149 would go to 77, inside it.
+
+A change is refused, and nothing of it applied, when an edit says something that cannot be
+true of the text:
+
+- an edit's range is outside the text, ends before it starts, or has an end inside a character
+  (section 5.1);
+- a moved edit's text is not as long as the bytes it names: the text `  it(` (5 bytes) for bytes
+  70 to 149 of A (79 bytes);
+- a moved edit names bytes of the change's own old text, and its text is other bytes: after
+  deleting the first test, a moved edit that says it brings back bytes 70 to 149 of A, the first
+  test, but whose text is the second test, also 79 bytes. It would hand the first test's
+  identity to the second test's text;
+- a diffed range is past the end of the old text, or has an end inside a character: 0 to 10,000
+  in version A;
+- a guessed edit's range is not inside its diffed range, as the edits before it left that range.
+  The diffed range is in the change's old text and the edit's range in the text the earlier edits
+  left, so the diffed range is moved through those edits first. A guessed insert at 59 with the
+  second test's range, 152 to 227, as its diffed range is refused. After an exact insert of
+  `: cents` at 59 that diffed range is at 159 to 234, and a guessed edit inside that is accepted.
 
 ### 5.3 The tree
 
@@ -274,11 +342,18 @@ hashes, giving a tree of nine nodes. A list that does not nest is refused: `iden
 followed by `call_expression` 10 to 29 overlaps without one being inside the other. So a `Tree`
 that exists is always well formed.
 
-A node's **hash** covers its kind and its exact bytes. It is computed from the leaves up, so
-hashing a whole tree is linear in the size of the file.
+A node's **hash** covers its kind, its own bytes (those not inside a child) and its children's
+hashes, in order. It is computed from the leaves up, so hashing a whole tree is linear in the
+size of the file.
 
-- Equal kind and equal bytes give an equal hash: the two `4.2` numbers of version A (nodes 58
-  and 61) both hash to `4412e5fd`.
+- Equal kind, equal bytes and an equal shape give an equal hash: the two `4.2` numbers of
+  version A (nodes 58 and 61) both hash to `4412e5fd`.
+- Equal kind and equal bytes with another shape of children give a different hash. Under
+  today's TypeScript grammar the string `"roundMoney"` (node 13, bytes 48 to 60) has a child,
+  the `string_fragment` `roundMoney` (node 14, bytes 49 to 59). Under the earlier grammar of
+  section 5.4, which had no node for the text inside a string, the same string has no child, and
+  its hash differs. Step 3 of `carry` (section 5.5) pairs the descendants of two equal nodes by
+  position, which is sound only because equal hashes mean equal shapes.
 - A different kind gives a different hash: the name `roundMoney` in the import and the string
   `"roundMoney"` in `describe` are not equal.
 - Nothing is normalised: `toBe(4.2)` and `toBe( 4.2 )` have different hashes, so a reformatted
@@ -327,16 +402,36 @@ created. The rule, in order; each step looks only at nodes the earlier steps lef
 3. **Equal text, inside diffed ranges only.** A still unpaired old node and a still unpaired
    new node with the same hash are the same node, when both lie inside a diffed range and that
    hash occurs once among such unpaired nodes on each side. Their descendants pair by position.
+   Old nodes are looked at longest first, so a statement pairs before what is inside it, and
+   each hash is counted once, when its turn comes, among the nodes still unpaired at that
+   moment. A new node inside bytes brought from another version is left out, here and among
+   the descendants that pair by position: those bytes belong to the partial map, and the two
+   maps must not both claim one node (see "undo after someone else's edit" below).
 4. Everything else is gone or created.
 
-With partial kept bytes, only step 1 runs, and a node without a partner is not mentioned: the
-map says where the vouched-for nodes went and nothing else.
+With partial kept bytes, only step 1 runs, the file node is not paired, and a node without a
+partner is not mentioned: the map says where the vouched-for nodes went and nothing else.
 
 Each pair is marked:
 
-- **guessed** when the old node lies inside a diffed range, and always in step 3;
-- otherwise **moved** when all of the node's kept bytes are in moved runs;
+- **guessed** when the old node lies inside a diffed range, when it has kept bytes and every one
+  of them is in a guessed run, and always in step 3;
+- otherwise **moved** when all of the node's kept bytes are in runs that were moved;
 - otherwise **exact**.
+
+The second case is for joined kept bytes, whose diffed range in A can end before a node does
+when the node's last bytes were deleted. Example: you select from the second test's assertion,
+byte 184, to the end of the file and delete it, leaving 184 bytes that do not parse. Then
+`git checkout` gives back the text of A, which `diff` of the 184 bytes and A finds as one
+guessed insert of 49 bytes at 184, with 0 to 184 as the diffed range. Joined, the kept bytes are
+one guessed run, bytes 0 to 184 of A, and the diffed range is 0 to 184 of A. The second test
+(node 41, 152 to 227) reaches past that range, but only with bytes that were deleted: every one
+of its kept bytes, 152 to 184, is guessed. So it pairs with node 41 marked guessed, as do
+`describe(…)` (node 10), the file node and every other pair. The 13 nodes of the assertion,
+positions 49 to 61, kept no byte and lie in no diffed range of A, so they are gone and the 13
+new ones are created. The smallest form of the case: in `aaaaabbbbbccccc`, a node over 3 to 12,
+an exact delete of 8 to 15 and then `diff` to `zaaaaabbb`. Carried in two steps the second step
+marks the pair guessed; with the kept bytes joined it is guessed too.
 
 **Worked example: inserting a test.** You add `rounds half down` above the second test: 81
 bytes at byte 150 of version A, giving version B.
@@ -407,18 +502,36 @@ B2. Your undo takes B2 to C, and C is a new version of 240 bytes.
    second test is untouched and a note on it stays on it.
 3. `carry(A, C)` with the partial kept bytes of the moved edit, bytes 70 to 150 of A now at 77
    to 157: step 1 pairs the first test's statement, node 18 at 72 to 148 in A, with the
-   statement at 79 to 155 in C, and the 21 nodes inside it likewise, marked moved.
+   statement at 79 to 155 in C, and the 21 nodes inside it likewise, marked moved. The file node
+   is not paired: a partial map leaves it out.
 
 The first test has its own identity back, and nothing was matched by its text. The two maps
-cannot disagree: the second only pairs nodes that lie wholly inside the inserted bytes, and the
-first can pair none of those. `describe(…)`, which reaches outside them, is paired once, by
-`carry(B2, C)`. How a lookup uses the second map belongs to `workspace` and `history`.
+must not disagree. The second pairs only nodes that lie wholly inside the inserted bytes, and
+steps 1 and 2 of the first can pair none of those, as the whole kept bytes keep no byte there.
+`describe(…)`, which reaches outside them, is paired once, by `carry(B2, C)`. How a lookup uses
+the second map belongs to `workspace` and `history`.
+
+Step 3 of the first map could pair such a node by its text, when a diff is joined to the undo,
+and that is why it leaves out new nodes inside brought bytes. Example: you delete the first test
+as before, giving B (153 bytes), but then `git pull` brings a teammate's change that removed the
+second test's assertion, bytes 104 to 143 of B, giving 114 bytes. You undo your delete, which
+brings bytes 70 to 150 of A back at 70. With the pull and the undo joined, B's diffed range 0
+to 153 is at 0 to 194 of the new text and covers the 80 brought bytes, 70 to 150. The deleted
+assertion's `expect`, `roundMoney` and `toBe` (nodes 31, 34 and 37 of B) are unpaired, and the
+restored test holds one of each. Step 3 would pair them, while the partial map pairs nodes 31,
+34 and 37 of A with the same three new nodes. With the rule the whole map leaves the restored
+test's 22 nodes, positions 18 to 39, created, and the partial map pairs them with 18 to 39 of
+A.
 
 **Worked example: equal text typed by hand.** A note sits on the assertion
 `expect(roundMoney(4.2)).toBe(4.2);` (node 49). You delete that line, and later type the same
 line into the test `rounds half up`. Both edits are exact, so no diffed range exists and step 3
 does not run. The typed line is a new node and the note stays lost. Had the same two steps
-arrived as one change from outside, step 3 would pair the two lines, marked guessed.
+arrived as one change from outside, step 3 would pair the two lines, marked guessed: the line's
+statement, node 49, kept no byte, and pairs with the statement at 147 to 181, node 40 of the
+new tree. The two `4.2` numbers inside it (nodes 58 and 61) share one hash, so on their own
+neither would pair; the statement is longer, its turn comes first, and they pair by position,
+with nodes 49 and 52.
 
 **Putting back an old version of a node that still exists** is not a moved edit. Example: the
 second test now expects `4.25`, and you restore it as it was in version A. The test is alive, so
@@ -500,6 +613,7 @@ one named by an environment variable.
 | build a tree with hashes from spans | the whole file | 5 ms |
 | carry after one typed edit | the keystroke above, old tree to new | 5 ms |
 | diff, then carry | one line of the file changed on disk | 10 ms |
+| kept bytes of a large diff | applying the diff of the file and the file with every other line changed on disk: 2,500 edits | 50 ms |
 
 The output looks like this (the numbers are made up):
 
@@ -509,10 +623,11 @@ carry after a typed edit  p50 1.1 ms   p99 1.8 ms   budget   5 ms   ok
 ```
 
 The first run on the reference machine replaces these budgets with measured numbers plus
-headroom (three times the worst 99th percentile of three runs, with no budget below 5 µs), and
-the results are written to `docs/measurements/`. CI runs the benchmarks to prove
-they work and reports the numbers without failing on them, because shared runners are too noisy
-to judge.
+headroom (three times the worst 99th percentile of three runs, rounded up to two significant
+figures, with no budget below 5 µs). The budgets now in force, and the runs they come from, are
+in [docs/measurements/2026-12-23-kernel.md](../../measurements/2026-12-23-kernel.md). CI runs
+the benchmarks to prove they work and reports the numbers without failing on them, because
+shared runners are too noisy to judge.
 
 ## 9. What you can run at the end
 
@@ -529,12 +644,20 @@ to judge.
   longer alive; the kernel cannot check it.
 - A guessed edit carries the range that was diffed, and every node inside that range is marked
   guessed, including nodes whose text did not change. A node that reaches outside the range is
-  not.
+  not, unless every byte it kept is guessed.
+- A run says whether its bytes stayed in place or were moved (`Place`), apart from its evidence,
+  because a join can weaken evidence but cannot undo a move.
 - Putting back an old version of a node that still exists is a replace, not a moved edit.
 - A partial map pairs only nodes that lie wholly inside the moved bytes.
 - Our own benchmark harness rather than a benchmarking library, so a budget can fail the run.
 - CI reports benchmark numbers but does not fail on them.
 - The starting budgets in section 8.
+- No budget is below 5 µs: a developer's machine cannot hold a tighter one without failing at
+  random.
+- A budget may be above its starting number when the measurements say so: building a tree has
+  9.8 ms against a starting 5 ms.
+- The version of a text is worked out the first time it is asked for and remembered, so a text
+  is hashed whole at most once.
 - Written fresh; no code is copied from the prototypes.
 
 ## 11. Left to the builder

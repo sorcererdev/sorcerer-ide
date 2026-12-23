@@ -164,7 +164,7 @@ drive it through its commands and queries, as a window or an agent would. They a
 - **parallel by default**: `cargo test` runs them all at once.
 
 No test touches the network or calls a model. The kernel, being pure, is also tested with plain
-values, and will have benchmarks.
+values, and has benchmarks with budgets (`cargo bench`).
 
 ## How the rules are kept
 
