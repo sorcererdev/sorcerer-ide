@@ -2,6 +2,7 @@
 //! landed. They let a syntax node, a note or a cursor follow its text across a change.
 
 use std::cmp::{max, min};
+use std::collections::BTreeMap;
 use std::iter;
 use std::ops::Range;
 
@@ -80,6 +81,7 @@ pub struct Kept {
     coverage: Coverage,
     runs: Vec<Run>,
     diffed: Vec<(Range<usize>, Range<usize>)>,
+    brought: Vec<Range<usize>>,
     new_len: usize,
 }
 
@@ -90,7 +92,9 @@ pub struct Applied {
     /// Whole, from the old text to `text`.
     pub kept: Kept,
     /// One partial `Kept` for each moved edit that names a version other than the old text's,
-    /// from that version to `text`, in the order of the edits.
+    /// from that version to `text`, in the order of the edits. Of two such edits that bring the
+    /// same bytes of one version, the earlier brought them and the later copied them, so the
+    /// later's `Kept` leaves those bytes out.
     pub brought_back: Vec<Kept>,
 }
 
@@ -112,23 +116,32 @@ impl Kept {
     /// version adds a moved run for those of its bytes that the change as a whole took out of
     /// their place, whatever the order of the edits: cut then paste, or paste then cut. Bytes
     /// that also stayed in place were copied, and the copy is new text. Where two moved edits
-    /// bring the same bytes, the earlier edit moved them and the later one copied them.
+    /// bring the same bytes, of `old` or of an earlier version, the earlier edit moved them and
+    /// the later one copied them.
+    ///
+    /// Edits that go from the start of the text to its end, as `diff` and typing give, are
+    /// applied in one sweep, so the cost grows with the number of edits and not with its square:
+    /// a diff of 16,000 edits takes about six times as long as one of 2,500. Edits in any other
+    /// order are applied one at a time.
     pub fn of_change(old: &Text, change: &Change) -> Result<Applied, EditError> {
         let old_version = old.version();
         check_what_edits_say_of_old_text(old, old_version, change)?;
-        let (text, sources) = apply_edits(old, change)?;
-        let in_place = sources.in_place_runs(&diffed_ranges(change));
-        let moved = sources.moved_runs(&change.edits, old_version, &in_place);
+        let text = applied_text(old, change)?;
+        let diffed = DiffedRanges::followed_through(change)?;
+        let sources = Sources::of(old.len(), &change.edits);
         let new_text = NewText {
             version: text.version(),
             len: text.len(),
         };
+        let in_place = sources.in_place_runs(diffed.in_old_text());
+        let moved = sources.moved_runs(&change.edits, old_version, &in_place);
         let kept = Kept {
             from: old_version,
             to: new_text.version,
             coverage: Coverage::Whole,
             runs: [in_place, moved].concat(),
-            diffed: diffed_extents(change),
+            diffed: diffed.with_their_extents(),
+            brought: sources.brought_from_other_versions(&change.edits, old_version),
             new_len: new_text.len,
         }
         .in_order();
@@ -168,12 +181,25 @@ impl Kept {
         &self.diffed
     }
 
+    /// The ranges of the new text that moved edits brought from a version other than the old
+    /// text's, sorted. Bytes brought back by an undo are new text between the change's own two
+    /// texts, and the partial kept bytes in `Applied::brought_back` vouch for them; `carry` uses
+    /// these ranges so that the whole map leaves those bytes to the partial map. A join moves the
+    /// first's ranges on through the next, as it does the new side of a diffed range.
+    ///
+    /// Undoing the delete of bytes 70 to 150 of the example file after another edit brings those
+    /// 80 bytes back at 70: the brought range is 70 to 150 of the new text.
+    pub fn brought(&self) -> &[Range<usize>] {
+        &self.brought
+    }
+
     /// Joins kept bytes from A to B with `next`, from B to C, into kept bytes from A to C.
     ///
-    /// A byte is kept when both kept it. A joined run takes the weaker evidence of its parts, and
-    /// the result is whole only when both are. A diffed range of the first keeps its range in A
-    /// and has its range in B moved on to C; a diffed range of `next` has its range in B moved
-    /// back to A, and is dropped when no byte of A is in it.
+    /// A byte is kept when both kept it. A joined run takes the weaker evidence of its parts, is
+    /// moved when either part was, and the result is whole only when both are. A diffed range of
+    /// the first keeps its range in A and has its range in B moved on to C; a diffed range of
+    /// `next` has its range in B moved back to A, and is dropped when no byte of A is in it. A
+    /// brought range of the first is moved on to C, and is dropped when nothing of it is left.
     ///
     /// ```
     /// use sorcerer_ide::kernel::edit::{Change, Edit};
@@ -206,12 +232,16 @@ impl Kept {
         let diffed = self
             .diffed_moved_on(next)
             .chain(next.diffed_moved_back(self));
+        let brought = self
+            .brought_moved_on(next)
+            .chain(next.brought.iter().cloned());
         Ok(Kept {
             from: self.from,
             to: next.to,
             coverage: weaker_coverage(self.coverage, next.coverage),
             runs,
             diffed: diffed.collect(),
+            brought: brought.collect(),
             new_len: next.new_len,
         }
         .in_order())
@@ -219,7 +249,8 @@ impl Kept {
 
     /// Where the position `old` is in the new text. A kept byte goes where it landed. A byte that
     /// is gone, or the end of the old text, goes to where the next byte after it that stayed in
-    /// place landed, or to the end of the new text if there is none.
+    /// place landed, or to the end of the new text if there is none. So does any position past
+    /// the end of the old text, however large.
     ///
     /// After deleting bytes 70 to 150 of a file, byte 100 is at 70, where byte 150 landed.
     pub fn move_position(&self, old: usize) -> usize {
@@ -275,6 +306,15 @@ impl Kept {
             .filter_map(|(old, new)| Some((earlier.move_range_back(old)?, new.clone())))
     }
 
+    /// The brought ranges of these kept bytes, moved on through `next`, leaving out those that
+    /// `next` emptied.
+    fn brought_moved_on<'a>(&'a self, next: &'a Kept) -> impl Iterator<Item = Range<usize>> + 'a {
+        self.brought
+            .iter()
+            .map(|range| next.move_extent(range))
+            .filter(|range| !range.is_empty())
+    }
+
     /// Where a range of the old text is in the new text, moving each end as a position. The
     /// range never ends before it starts, even when a move put its end before its start.
     fn move_extent(&self, old: &Range<usize>) -> Range<usize> {
@@ -291,9 +331,9 @@ impl Kept {
             .reduce(|first, second| min(first.start, second.start)..max(first.end, second.end))
     }
 
-    /// Where the byte `old` landed, if it was kept.
+    /// Where the byte `old` landed, if it was kept. No byte is at the largest offset there is.
     fn landing_of(&self, old: usize) -> Option<usize> {
-        self.runs_overlapping(old..old + 1)
+        self.runs_overlapping(old..old.checked_add(1)?)
             .next()
             .map(|run| run.new + (old - run.old))
     }
@@ -308,11 +348,14 @@ impl Kept {
     }
 
     /// The same kept bytes with the runs sorted by `old` and touching runs joined, and the
-    /// diffed ranges sorted with repeats left out. Every `Kept` is made through here.
+    /// diffed and brought ranges sorted with repeats left out. Every `Kept` is made through here.
     fn in_order(self) -> Kept {
         Kept {
             runs: joined_where_touching(sorted_by_old(self.runs)),
-            diffed: sorted_without_repeats(self.diffed),
+            diffed: sorted_without_repeats(self.diffed, |(old, new)| {
+                (old.start, old.end, new.start, new.end)
+            }),
+            brought: sorted_without_repeats(self.brought, |range| (range.start, range.end, 0, 0)),
             ..self
         }
     }
@@ -410,8 +453,9 @@ impl Gap {
 }
 
 /// Refuses what an edit says about the old text when it cannot be true: a moved edit whose text
-/// is not as long as its bytes, a moved edit from the old text naming bytes it does not have,
-/// and a diffed range past the end of the old text or with an end inside a character.
+/// is not as long as its bytes, a moved edit from the old text naming bytes it does not have or
+/// whose text is other bytes, and a diffed range past the end of the old text or with an end
+/// inside a character.
 fn check_what_edits_say_of_old_text(
     old: &Text,
     old_version: Version,
@@ -420,8 +464,14 @@ fn check_what_edits_say_of_old_text(
     change.edits.iter().try_for_each(|edit| {
         edit.check_moved_length()?;
         match edit {
-            Edit::Moved { from, bytes, .. } if *from == old_version => {
-                Ok(check_range_in(old, bytes)?)
+            Edit::Moved {
+                at,
+                text,
+                from,
+                bytes,
+            } if *from == old_version => {
+                check_range_in(old, bytes)?;
+                check_moved_text_is_those_bytes(old, *at, text, bytes)
             }
             Edit::Guessed { diffed, .. } => Ok(check_range_in(old, diffed)?),
             _ => Ok(()),
@@ -440,42 +490,103 @@ fn check_range_in(text: &Text, range: &Range<usize>) -> Result<(), TextError> {
     text.slice(range.end..range.end).map(drop)
 }
 
-/// The new text, and where each of its bytes came from.
-fn apply_edits(old: &Text, change: &Change) -> Result<(Text, Sources), EditError> {
-    let start = (old.clone(), Sources::all_old(old.len()));
-    change
-        .edits
-        .iter()
-        .enumerate()
-        .try_fold(start, |(text, sources), (number, edit)| {
-            let text = text.replace(edit.replaced(), edit.inserted())?;
-            let sources = sources.replaced(edit.replaced(), Piece::inserted_by(number, edit));
-            Ok((text, sources))
-        })
+/// Refuses a moved edit from the old text whose text is not the bytes it names: it would say
+/// that one node is another node with the same length of text.
+fn check_moved_text_is_those_bytes(
+    old: &Text,
+    at: usize,
+    text: &str,
+    bytes: &Range<usize>,
+) -> Result<(), EditError> {
+    if old.slice(bytes.clone())? == text {
+        Ok(())
+    } else {
+        Err(EditError::MovedTextIsNotThoseBytes { at })
+    }
 }
 
-/// The diffed range of every guessed edit, in the change's old text.
-fn diffed_ranges(change: &Change) -> Vec<Range<usize>> {
-    change
+/// The new text: each edit applied in turn to the text the edits before it left.
+fn applied_text(old: &Text, change: &Change) -> Result<Text, EditError> {
+    change.edits.iter().try_fold(old.clone(), |text, edit| {
+        Ok(text.replace(edit.replaced(), edit.inserted())?)
+    })
+}
+
+/// The change's diffed ranges, each named once, and where each one is as the edits go by.
+struct DiffedRanges {
+    /// Sorted, in the change's old text.
+    in_old: Vec<Range<usize>>,
+    /// The same ranges in the text the edits so far have left.
+    now: Vec<Range<usize>>,
+}
+
+impl DiffedRanges {
+    /// Follows every diffed range through the change's edits, refusing a guessed edit whose own
+    /// range is not inside its diffed range as the edits before it left that range. `diff`
+    /// names one diffed range for all its edits, so this costs one step per edit.
+    fn followed_through(change: &Change) -> Result<DiffedRanges, EditError> {
+        let in_old = distinct_diffed_ranges(change);
+        let start = DiffedRanges {
+            now: in_old.clone(),
+            in_old,
+        };
+        change
+            .edits
+            .iter()
+            .try_fold(start, |diffed, edit| Ok(diffed.checked(edit)?.after(edit)))
+    }
+
+    fn in_old_text(&self) -> &[Range<usize>] {
+        &self.in_old
+    }
+
+    /// Each diffed range as (range in the old text, range in the new text).
+    fn with_their_extents(self) -> Vec<(Range<usize>, Range<usize>)> {
+        self.in_old.into_iter().zip(self.now).collect()
+    }
+
+    /// The same ranges, when `edit` is not a guessed edit outside where its diffed range is now.
+    fn checked(self, edit: &Edit) -> Result<DiffedRanges, EditError> {
+        let Edit::Guessed { range, diffed, .. } = edit else {
+            return Ok(self);
+        };
+        let index = self
+            .in_old
+            .binary_search_by_key(&(diffed.start, diffed.end), |old| (old.start, old.end))
+            .expect("every diffed range of the change is named");
+        let now = &self.now[index];
+        if now.start <= range.start && range.end <= now.end {
+            Ok(self)
+        } else {
+            Err(EditError::GuessedEditOutsideItsDiffedRange { at: range.start })
+        }
+    }
+
+    fn after(self, edit: &Edit) -> DiffedRanges {
+        DiffedRanges {
+            now: self
+                .now
+                .into_iter()
+                .map(|extent| extent_after(extent, edit))
+                .collect(),
+            ..self
+        }
+    }
+}
+
+/// The diffed range of every guessed edit, in the change's old text, sorted, each once.
+fn distinct_diffed_ranges(change: &Change) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = change
         .edits
         .iter()
         .filter_map(|edit| match edit {
             Edit::Guessed { diffed, .. } => Some(diffed.clone()),
             _ => None,
         })
-        .collect()
-}
-
-/// Each diffed range paired with its extent in the new text: its start and its end followed
-/// through every edit of the change, with text inserted right at either edge counted inside.
-fn diffed_extents(change: &Change) -> Vec<(Range<usize>, Range<usize>)> {
-    diffed_ranges(change)
-        .into_iter()
-        .map(|diffed| {
-            let extent = change.edits.iter().fold(diffed.clone(), extent_after);
-            (diffed, extent)
-        })
-        .collect()
+        .collect();
+    ranges.sort_by_key(|range| (range.start, range.end));
+    ranges.dedup();
+    ranges
 }
 
 /// Where a diffed range is after one edit. Its start stays before text inserted right at it,
@@ -536,11 +647,12 @@ fn joined_where_touching(runs: Vec<Run>) -> Vec<Run> {
         })
 }
 
-fn sorted_without_repeats(
-    diffed: Vec<(Range<usize>, Range<usize>)>,
-) -> Vec<(Range<usize>, Range<usize>)> {
-    let mut sorted = diffed;
-    sorted.sort_by_key(|(old, new)| (old.start, old.end, new.start, new.end));
+fn sorted_without_repeats<T: PartialEq>(
+    ranges: Vec<T>,
+    order: impl Fn(&T) -> (usize, usize, usize, usize),
+) -> Vec<T> {
+    let mut sorted = ranges;
+    sorted.sort_by_key(order);
     sorted.dedup();
     sorted
 }
@@ -690,6 +802,38 @@ struct MovedPiece {
 }
 
 impl Sources {
+    /// Where each byte of the new text came from, after `edits` are applied to a text of
+    /// `old_len` bytes.
+    fn of(old_len: usize, edits: &[Edit]) -> Sources {
+        match AscendingEdits::of(edits) {
+            Some(ascending) => Sources::swept(old_len, ascending),
+            None => Sources::edit_by_edit(old_len, edits),
+        }
+    }
+
+    /// The sources made in one sweep from the start of the text: each edit comes after the text
+    /// the one before put in, so the pieces before it are done and the bytes after it are old.
+    fn swept(old_len: usize, edits: AscendingEdits) -> Sources {
+        edits
+            .0
+            .iter()
+            .enumerate()
+            .fold(Sweep::start(), |sweep, (number, edit)| {
+                sweep.past(edit.replaced(), Piece::inserted_by(number, edit))
+            })
+            .finished(old_len)
+    }
+
+    /// The sources made by replacing pieces one edit at a time, for edits in any order.
+    fn edit_by_edit(old_len: usize, edits: &[Edit]) -> Sources {
+        edits
+            .iter()
+            .enumerate()
+            .fold(Sources::all_old(old_len), |sources, (number, edit)| {
+                sources.replaced(edit.replaced(), Piece::inserted_by(number, edit))
+            })
+    }
+
     fn all_old(len: usize) -> Sources {
         let whole = Piece {
             source: Source::Old { at: 0 },
@@ -744,25 +888,21 @@ impl Sources {
     /// place, or that an earlier moved edit of the change already brought, were copied and are
     /// left out.
     fn moved_runs(&self, edits: &[Edit], old_version: Version, in_place: &[Run]) -> Vec<Run> {
-        let mut moved: Vec<MovedPiece> = self
-            .moved_pieces(edits)
-            .filter(|piece| piece.from == old_version)
-            .collect();
-        moved.sort_by_key(|piece| (piece.edit, piece.at));
-        let in_place_bytes = in_place.iter().map(|run| run.old..run.old_end()).collect();
-        let (_, runs) = moved.iter().fold(
-            (in_place_bytes, Vec::new()),
-            |(taken, runs): (Vec<Range<usize>>, Vec<Run>), piece| {
-                let parts = piece.run.parts_outside(&taken);
-                (taken_with(taken, &parts), [runs, parts].concat())
-            },
-        );
-        runs
+        let pieces = self.moved_pieces_in_edit_order(edits, |from| from == old_version);
+        if pieces.is_empty() {
+            return Vec::new();
+        }
+        first_claims(&pieces, Claimed::of(in_place))
+            .into_iter()
+            .map(|(_, run)| run)
+            .collect()
     }
 
     /// One partial `Kept` for each moved edit naming another version than the old text's: the
-    /// pieces of its text still in the new text, from that version to the new text.
+    /// pieces of its text still in the new text, from that version to the new text, less any
+    /// bytes an earlier moved edit already brought from that version.
     fn brought_back(&self, edits: &[Edit], old_version: Version, new_text: NewText) -> Vec<Kept> {
+        let claims = self.first_claims_of_other_versions(edits, old_version);
         edits
             .iter()
             .enumerate()
@@ -775,17 +915,73 @@ impl Sources {
                     from,
                     to: new_text.version,
                     coverage: Coverage::Partial,
-                    runs: self
-                        .moved_pieces(edits)
-                        .filter(|piece| piece.edit == number)
-                        .map(|piece| piece.run)
-                        .collect(),
+                    runs: claims_of_edit(&claims, number),
                     diffed: Vec::new(),
+                    brought: Vec::new(),
                     new_len: new_text.len,
                 }
                 .in_order()
             })
             .collect()
+    }
+
+    /// For the moved edits naming versions other than the old text's, the pieces each was the
+    /// first to bring, as (edit number, run), sorted by edit number. Each version is claimed on
+    /// its own: bytes 0 to 5 of one version are not bytes 0 to 5 of another.
+    fn first_claims_of_other_versions(
+        &self,
+        edits: &[Edit],
+        old_version: Version,
+    ) -> Vec<(usize, Run)> {
+        let mut pieces = self.moved_pieces_in_edit_order(edits, |from| from != old_version);
+        pieces.sort_by_key(|piece| piece.from);
+        let mut claims: Vec<(usize, Run)> = pieces
+            .chunk_by(|first, second| first.from == second.from)
+            .flat_map(|of_one_version| first_claims(of_one_version, Claimed::none()))
+            .collect();
+        claims.sort_by_key(|(edit, _)| *edit);
+        claims
+    }
+
+    /// The ranges of the new text where moved edits naming a version other than the old text's
+    /// put their text, copies included, with touching pieces of one edit joined.
+    fn brought_from_other_versions(
+        &self,
+        edits: &[Edit],
+        old_version: Version,
+    ) -> Vec<Range<usize>> {
+        let pieces = self
+            .moved_pieces(edits)
+            .filter(|piece| piece.from != old_version);
+        let joined = pieces.fold(
+            Vec::new(),
+            |mut joined: Vec<(usize, Range<usize>)>, piece| {
+                let range = piece.run.new_range();
+                match joined.last_mut() {
+                    Some((edit, last)) if *edit == piece.edit && last.end == range.start => {
+                        last.end = range.end
+                    }
+                    _ => joined.push((piece.edit, range)),
+                }
+                joined
+            },
+        );
+        joined.into_iter().map(|(_, range)| range).collect()
+    }
+
+    /// The pieces that moved edits from versions `wanted` allows inserted, sorted by edit and,
+    /// within one edit, by where they are in its text.
+    fn moved_pieces_in_edit_order(
+        &self,
+        edits: &[Edit],
+        wanted: impl Fn(Version) -> bool,
+    ) -> Vec<MovedPiece> {
+        let mut pieces: Vec<MovedPiece> = self
+            .moved_pieces(edits)
+            .filter(|piece| wanted(piece.from))
+            .collect();
+        pieces.sort_by_key(|piece| (piece.edit, piece.at));
+        pieces
     }
 
     /// The pieces that moved edits inserted, in the order of the text.
@@ -812,12 +1008,134 @@ impl Sources {
     }
 }
 
-/// `taken` with `parts` added, still sorted.
-fn taken_with(taken: Vec<Range<usize>>, parts: &[Run]) -> Vec<Range<usize>> {
-    let mut all = taken;
-    all.extend(parts.iter().map(|part| part.old..part.old_end()));
-    all.sort_by_key(|range| range.start);
-    all
+/// Edits that go from the start of the text to its end: each starts at or after the end of the
+/// text the edit before it put in. `diff` and typing give edits in this order; "insert at 59,
+/// then insert at 157" is, "insert at 150, then insert at 59" is not.
+struct AscendingEdits<'a>(&'a [Edit]);
+
+impl<'a> AscendingEdits<'a> {
+    fn of(edits: &'a [Edit]) -> Option<AscendingEdits<'a>> {
+        let ascending = edits.windows(2).all(|two| {
+            two[1].replaced().start >= two[0].replaced().start + two[0].inserted().len()
+        });
+        ascending.then_some(AscendingEdits(edits))
+    }
+}
+
+/// Sources part made by a sweep: the pieces up to the end of the last edit's text, and where
+/// the old bytes not yet reached start, in the old text and in the text so far.
+struct Sweep {
+    pieces: Vec<Piece>,
+    rest_in_old: usize,
+    rest_in_text: usize,
+}
+
+impl Sweep {
+    fn start() -> Sweep {
+        Sweep {
+            pieces: Vec::new(),
+            rest_in_old: 0,
+            rest_in_text: 0,
+        }
+    }
+
+    /// The sweep once `range`, which starts at or after the old bytes not yet reached, is
+    /// replaced by `inserted`: the old bytes before it and the inserted piece are done.
+    fn past(self, range: Range<usize>, inserted: Piece) -> Sweep {
+        let untouched = Piece {
+            source: Source::Old {
+                at: self.rest_in_old,
+            },
+            len: range.start - self.rest_in_text,
+        };
+        let mut pieces = self.pieces;
+        pieces.extend(
+            [untouched, inserted]
+                .into_iter()
+                .filter(|piece| piece.len > 0),
+        );
+        Sweep {
+            pieces,
+            rest_in_old: self.rest_in_old + (range.end - self.rest_in_text),
+            rest_in_text: range.start + inserted.len,
+        }
+    }
+
+    /// The sources, with the old bytes after the last edit added.
+    fn finished(self, old_len: usize) -> Sources {
+        let rest = Piece {
+            source: Source::Old {
+                at: self.rest_in_old,
+            },
+            len: old_len - self.rest_in_old,
+        };
+        let mut pieces = self.pieces;
+        pieces.extend(iter::once(rest).filter(|piece| piece.len > 0));
+        Sources { pieces }
+    }
+}
+
+/// The pieces' runs, less the bytes `claimed` already holds and the bytes an earlier piece in
+/// the list claimed: the first to bring a byte moved it, and any later one copied it. Each run
+/// left comes with the number of the edit that brought it.
+fn first_claims(pieces: &[MovedPiece], claimed: Claimed) -> Vec<(usize, Run)> {
+    let start = (claimed, Vec::new());
+    let (_, claims) = pieces
+        .iter()
+        .fold(start, |(mut claimed, mut claims), piece| {
+            let parts = claimed.claim(&piece.run);
+            claims.extend(parts.into_iter().map(|run| (piece.edit, run)));
+            (claimed, claims)
+        });
+    claims
+}
+
+/// The runs of `claims`, which is sorted by edit number, that edit number `number` brought.
+fn claims_of_edit(claims: &[(usize, Run)], number: usize) -> Vec<Run> {
+    let first = claims.partition_point(|(edit, _)| *edit < number);
+    let end = claims.partition_point(|(edit, _)| *edit <= number);
+    claims[first..end].iter().map(|(_, run)| *run).collect()
+}
+
+/// Bytes of one version that a run already holds: ranges that do not overlap, by where they
+/// start. A look-up finds the ranges a run overlaps without walking the others.
+struct Claimed {
+    ranges: BTreeMap<usize, usize>,
+}
+
+impl Claimed {
+    fn none() -> Claimed {
+        Claimed {
+            ranges: BTreeMap::new(),
+        }
+    }
+
+    fn of(runs: &[Run]) -> Claimed {
+        Claimed {
+            ranges: runs.iter().map(|run| (run.old, run.old_end())).collect(),
+        }
+    }
+
+    /// The parts of `run` whose old bytes nothing holds yet, which from now on are held.
+    fn claim(&mut self, run: &Run) -> Vec<Run> {
+        let parts = run.parts_outside(&self.overlapping(run));
+        self.ranges
+            .extend(parts.iter().map(|part| (part.old, part.old_end())));
+        parts
+    }
+
+    /// The held ranges that overlap the run's old bytes, in order: perhaps one that starts
+    /// before the run, then those that start inside it.
+    fn overlapping(&self, run: &Run) -> Vec<Range<usize>> {
+        let starting_before = self.ranges.range(..run.old).next_back();
+        let starting_inside = self.ranges.range(run.old..run.old_end());
+        starting_before
+            .into_iter()
+            .chain(starting_inside)
+            .map(|(&start, &end)| start..end)
+            .filter(|range| range.end > run.old)
+            .collect()
+    }
 }
 
 impl Piece {

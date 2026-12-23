@@ -56,6 +56,14 @@ fn apply(text: &Text, edits: Vec<Edit>) -> Applied {
     Kept::of_change(text, &Change { edits }).unwrap()
 }
 
+/// Each range as (start, end), which reads better in an assertion than a list of ranges.
+fn starts_and_ends(ranges: &[Range<usize>]) -> Vec<(usize, usize)> {
+    ranges
+        .iter()
+        .map(|range| (range.start, range.end))
+        .collect()
+}
+
 fn the_move_down() -> Vec<Edit> {
     vec![
         exact(70..150, ""),
@@ -513,4 +521,129 @@ fn a_diffed_range_past_the_end_is_refused() {
             len: 233
         }))
     );
+}
+
+#[test]
+fn a_position_far_past_the_end_goes_to_the_end_of_the_new_text() {
+    let a = Text::new(MONEY_TEST);
+    let inserted = apply(&a, vec![exact(150..150, NEW_TEST)]).kept;
+
+    assert_eq!(inserted.move_position(1_000), 314);
+    assert_eq!(inserted.move_position(usize::MAX), 314);
+}
+
+#[test]
+fn a_moved_edit_from_the_old_text_must_carry_those_bytes() {
+    let old = Text::new("(a x)(a y)");
+    let not_those_bytes = Edit::Moved {
+        at: 5,
+        text: "(a y)".to_string(),
+        from: old.version(),
+        bytes: 0..5,
+    };
+
+    let result = Kept::of_change(
+        &old,
+        &Change {
+            edits: vec![exact(0..5, ""), not_those_bytes],
+        },
+    );
+
+    assert_eq!(
+        result.err(),
+        Some(EditError::MovedTextIsNotThoseBytes { at: 5 })
+    );
+}
+
+#[test]
+fn a_guessed_edit_outside_its_diffed_range_is_refused() {
+    let old = Text::new("(a x)(a x)");
+    let outside = Edit::Guessed {
+        range: 0..5,
+        text: String::new(),
+        diffed: 10..10,
+    };
+
+    let result = Kept::of_change(
+        &old,
+        &Change {
+            edits: vec![outside],
+        },
+    );
+
+    assert_eq!(
+        result.err(),
+        Some(EditError::GuessedEditOutsideItsDiffedRange { at: 0 })
+    );
+}
+
+/// The diffed range is in the change's old text; a guessed edit's range is in the text the edits
+/// before it left. After 5 bytes are typed at the start, the diffed range 10 to 15 is at 15 to 20.
+#[test]
+fn a_guessed_edit_is_held_to_its_diffed_range_where_earlier_edits_left_it() {
+    let old = Text::new("0123456789abcdefghij");
+    let guessed_at = |range: Range<usize>| Change {
+        edits: vec![
+            exact(0..0, "typed"),
+            Edit::Guessed {
+                range,
+                text: "!".to_string(),
+                diffed: 10..15,
+            },
+        ],
+    };
+
+    let inside = Kept::of_change(&old, &guessed_at(15..20));
+    let outside = Kept::of_change(&old, &guessed_at(10..12));
+
+    assert_eq!(inside.unwrap().text.to_string(), "typed0123456789!fghij");
+    assert_eq!(
+        outside.err(),
+        Some(EditError::GuessedEditOutsideItsDiffedRange { at: 10 })
+    );
+}
+
+#[test]
+fn of_two_moved_edits_bringing_the_same_earlier_bytes_the_earlier_brings_them() {
+    let a = Text::new(MONEY_TEST);
+    let b = apply(&a, vec![exact(70..150, "")]).text;
+
+    let c = apply(
+        &b,
+        vec![moved_from_a(70, 70..150), moved_from_a(150, 70..150)],
+    );
+
+    assert_eq!(c.brought_back.len(), 2);
+    assert_eq!(c.brought_back[0].runs(), [moved(70, 70, 80, Moved)]);
+    assert_eq!(c.brought_back[1].runs(), []);
+}
+
+#[test]
+fn bytes_brought_from_another_version_are_recorded_and_moved_on() {
+    let a = Text::new(MONEY_TEST);
+    let b = apply(&a, vec![exact(70..150, "")]).text;
+    let c = apply(&b, vec![moved_from_a(70, 70..150)]);
+    let typed = apply(&c.text, vec![exact(0..0, "// x\n")]);
+
+    let joined = c.kept.then(&typed.kept).unwrap();
+
+    assert_eq!(starts_and_ends(c.kept.brought()), [(70, 150)]);
+    assert!(c.brought_back[0].brought().is_empty());
+    assert_eq!(starts_and_ends(joined.brought()), [(75, 155)]);
+    assert!(typed.kept.brought().is_empty());
+}
+
+/// Edits that go from the start of the text to its end are applied in one sweep, and edits in
+/// any other order one at a time; the two give the same kept bytes.
+#[test]
+fn edits_in_either_order_give_the_same_kept_bytes() {
+    let a = Text::new(MONEY_TEST);
+    let from_the_start = vec![exact(59..59, ": cents"), exact(157..157, NEGATIVE_TEST)];
+    let from_the_end = vec![exact(150..150, NEGATIVE_TEST), exact(59..59, ": cents")];
+
+    let forwards = apply(&a, from_the_start);
+    let backwards = apply(&a, from_the_end);
+
+    assert_eq!(forwards.text, backwards.text);
+    assert_eq!(forwards.kept, backwards.kept);
 }

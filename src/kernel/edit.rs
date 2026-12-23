@@ -48,6 +48,15 @@ pub enum EditError {
     Text(TextError),
     /// A moved edit's `text` is `text` bytes long, but the `bytes` it names are `bytes` long.
     MovedTextHasAnotherLength { text: usize, bytes: usize },
+    /// A moved edit names bytes of the change's old text, but its `text` is other bytes of the
+    /// same length. `at` is where the edit inserts. In `(a x)(a y)`, deleting 0 to 5 and then
+    /// inserting `(a y)` at 5 as the bytes 0 to 5 is refused with `at: 5`: those bytes are
+    /// `(a x)`.
+    MovedTextIsNotThoseBytes { at: usize },
+    /// A guessed edit's range is not inside its diffed range, as the edits before it left that
+    /// range. `at` is where the edit's range starts. A guessed delete of 0 to 5 whose diffed range
+    /// is 10 to 10 is refused with `at: 0`.
+    GuessedEditOutsideItsDiffedRange { at: usize },
 }
 
 impl From<TextError> for EditError {
