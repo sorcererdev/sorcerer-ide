@@ -309,8 +309,8 @@ One node has a different id in every version it lives through: (`3bece321`, 41, 
 
 `carry(old tree, new tree, kept bytes)` gives a **map**: pairs of an old node and the new node
 it is, each with how that was decided. The map is one-to-one and never pairs nodes of different
-kinds. Both trees must be clean, and the kept bytes must be between those two versions; the
-types make anything else impossible to pass.
+kinds. Both trees must be clean, and the kept bytes must be between those two versions;
+anything else is refused with an error.
 
 With whole kept bytes, an old node without a partner is gone and a new node without one was
 created. The rule, in order; each step looks only at nodes the earlier steps left unpaired:
