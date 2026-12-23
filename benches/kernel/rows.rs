@@ -1,0 +1,170 @@
+//! The five rows of the table: what each function is timed on, and its budget.
+
+use std::time::Duration;
+
+use sorcerer_ide::kernel::carry::carry;
+use sorcerer_ide::kernel::diff::diff;
+use sorcerer_ide::kernel::edit::{Change, Edit};
+use sorcerer_ide::kernel::kept::Kept;
+use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::kernel::tree::{Parse, Tree};
+
+use crate::harness::{Result, measure};
+use crate::rust_spans::{Spans, spans_of};
+
+// Budgets for the 99th percentile. Each is three times the worst p99 of three runs on the
+// reference machine, rounded up (docs/measurements/2026-12-23-kernel.md), and never above the
+// kernel spec's starting budget (section 8): 50 µs, 10 µs, 5 ms, 5 ms and 10 ms.
+const APPLY_ONE_EDIT: Duration = Duration::from_nanos(1_900);
+const MOVE_A_POSITION: Duration = Duration::from_nanos(6);
+const BUILD_A_TREE: Duration = Duration::from_millis(5);
+const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
+const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_600);
+
+/// Cursors moved in one timed run of the `move a position` row.
+const CURSORS: usize = 1000;
+
+/// Everything the rows share, made once and outside every timing.
+pub struct Sample {
+    source: String,
+    text: Text,
+    spans: Spans,
+    tree: Tree,
+    /// Where the typed character goes: the start of the middle line.
+    middle: usize,
+    lines: usize,
+}
+
+impl Sample {
+    pub fn new(source: &str) -> Sample {
+        let text = Text::new(source);
+        let found = spans_of(source);
+        assert_eq!(found.parse, Parse::Clean, "the file must parse cleanly");
+        let tree = Tree::build(&text, &found.as_kinds(), Parse::Clean).expect("the spans nest");
+        let lines = source.lines().count();
+        let middle = text.start_of_line(lines / 2 + 1).expect("the middle line");
+        Sample {
+            source: source.to_string(),
+            text,
+            spans: found,
+            tree,
+            middle,
+            lines,
+        }
+    }
+
+    /// The file's size, lines and nodes, printed before the table.
+    pub fn description(&self) -> String {
+        format!(
+            "file: {} bytes, {} lines, {} nodes",
+            self.source.len(),
+            self.lines,
+            self.tree.nodes().len()
+        )
+    }
+
+    /// The change a keystroke makes: one space typed at the start of the middle line.
+    fn keystroke(&self) -> Change {
+        Change {
+            edits: vec![Edit::Exact {
+                range: self.middle..self.middle,
+                text: " ".to_string(),
+            }],
+        }
+    }
+
+    /// The file with one line changed on disk: a comment added at the end of the middle line.
+    fn changed_on_disk(&self) -> Text {
+        let line_end = self.source[self.middle..]
+            .find('\n')
+            .map_or(self.source.len(), |at| self.middle + at);
+        let changed = self.text.replace(line_end..line_end, " // edited");
+        changed.expect("the middle line ends inside the text")
+    }
+
+    fn tree_of(&self, text: &Text) -> Tree {
+        let found = spans_of(&text.to_string());
+        assert_eq!(found.parse, Parse::Clean, "the changed file must parse");
+        Tree::build(text, &found.as_kinds(), Parse::Clean).expect("the spans nest")
+    }
+}
+
+pub fn measure_all(sample: &Sample) -> Vec<Result> {
+    vec![
+        apply_one_edit(sample),
+        move_a_position(sample),
+        build_a_tree(sample),
+        carry_after_a_typed_edit(sample),
+        diff_then_carry(sample),
+    ]
+}
+
+/// Times `Text::replace` of the keystroke's one character; the text is cloned before the timing.
+fn apply_one_edit(sample: &Sample) -> Result {
+    measure(
+        "apply one edit",
+        APPLY_ONE_EDIT,
+        || (),
+        |()| sample.text.replace(sample.middle..sample.middle, " "),
+    )
+}
+
+/// Times `Kept::move_position` over 1,000 cursors spread through the file, in one batch per
+/// run, and reports one call.
+fn move_a_position(sample: &Sample) -> Result {
+    let kept = Kept::of_change(&sample.text, &sample.keystroke())
+        .expect("the keystroke applies")
+        .kept;
+    let cursors: Vec<usize> = (0..CURSORS)
+        .map(|n| sample.text.len() * n / CURSORS)
+        .collect();
+    let moved_all = |()| {
+        cursors
+            .iter()
+            .map(|&cursor| kept.move_position(cursor))
+            .sum::<usize>()
+    };
+    measure("move a position", MOVE_A_POSITION, || (), moved_all).per_call(CURSORS as u32)
+}
+
+/// Times `Tree::build` on the whole file, the spans having been collected before.
+fn build_a_tree(sample: &Sample) -> Result {
+    let spans = sample.spans.as_kinds();
+    measure(
+        "build a tree",
+        BUILD_A_TREE,
+        || (),
+        |()| Tree::build(&sample.text, &spans, Parse::Clean),
+    )
+}
+
+/// Times `carry` from the old tree to the tree of the typed text, with the kept bytes of the
+/// keystroke and both trees ready.
+fn carry_after_a_typed_edit(sample: &Sample) -> Result {
+    let applied =
+        Kept::of_change(&sample.text, &sample.keystroke()).expect("the keystroke applies");
+    let new_tree = sample.tree_of(&applied.text);
+    measure(
+        "carry after a typed edit",
+        CARRY_AFTER_A_TYPED_EDIT,
+        || (),
+        |()| carry(&sample.tree, &new_tree, &applied.kept),
+    )
+}
+
+/// Times `diff`, `Kept::of_change` and `carry` together for one line changed on disk, with both
+/// trees ready.
+fn diff_then_carry(sample: &Sample) -> Result {
+    let new_text = sample.changed_on_disk();
+    let new_tree = sample.tree_of(&new_text);
+    measure(
+        "diff, then carry",
+        DIFF_THEN_CARRY,
+        || (),
+        |()| {
+            let change = diff(&sample.text, &new_text);
+            let applied = Kept::of_change(&sample.text, &change).expect("the diff applies");
+            carry(&sample.tree, &new_tree, &applied.kept)
+        },
+    )
+}

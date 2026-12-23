@@ -31,6 +31,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --no-fail-fast
+      # The numbers are reported, not judged: shared runners are too noisy. The step still fails
+      # if the benchmark itself breaks.
+      - run: cargo bench
+        env:
+          SORCERER_BENCH_REPORT_ONLY: "1"
   conventions:
     # The repository's own rules (.sorcerer/spellbook/rules.toml) and module lists
     # (.sorcerer/spellbook/regions.toml), checked by spellbook. They read the source, which is the

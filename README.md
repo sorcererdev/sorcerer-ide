@@ -57,6 +57,7 @@ cargo run                                  # prints the name and version, for no
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo bench
 ```
 
 The layout's rules are checked by `spellbook`, one of the

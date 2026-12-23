@@ -28,6 +28,7 @@ CI runs these on Linux, macOS and Windows:
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo bench               # the kernel's time budgets (CI only reports them)
 ```
 
 and these on Linux:

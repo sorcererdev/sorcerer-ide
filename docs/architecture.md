@@ -108,13 +108,16 @@ reading and writing Git, which only adapters inside a feature use.
 
 ## The pure kernel
 
-The kernel is the vocabulary everything else speaks: text, the syntax tree, node ids, versions,
-and edits. It has no commands or queries, only types and functions.
+The kernel is the vocabulary everything else speaks: text, edits and changes, kept bytes, diff,
+the syntax tree, node ids and `carry`, which says which node of an old tree is which node of a
+new one. It has no commands or queries, only types and functions. Its design is in
+[the kernel spec](superpowers/specs/2026-12-23-kernel-design.md).
 
 - **Pure.** The same input always gives the same output. No files, no clock, no randomness, no
   ports. An id is worked out from what it names, never generated.
-- **Fast.** It runs on every keystroke, so each function will have a time budget that a
-  benchmark checks.
+- **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
+  checks (`benches/kernel.rs`). CI runs it and reports the numbers without failing on them,
+  because shared runners are too noisy to judge. The measurements are in `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
 
 ## Between features
@@ -177,7 +180,7 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel` (empty) and `platform` (the clock). They arrive one at a
+None of these exists yet except `kernel` (built) and `platform` (the clock). They arrive one at a
 time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
