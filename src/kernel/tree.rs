@@ -26,7 +26,7 @@ pub struct Node {
     /// One past the position of its last descendant, so its descendants are the positions from
     /// its own plus 1 up to `end`. A node with no children has `end` equal to its position plus 1.
     pub end: u32,
-    /// The hash of the node's kind and its exact bytes.
+    /// The hash of the node's kind, its own bytes and its children's hashes.
     pub hash: Hash,
 }
 
@@ -72,9 +72,10 @@ impl Tree {
     /// as a missing `)`) are left out, and nothing else is. Spans that share a range nest in the
     /// order given, the first outermost.
     ///
-    /// A node's hash covers its kind and its exact bytes, so two nodes of one kind over equal
-    /// bytes hash equal, wherever they are. It is worked out from the leaves up, once for each
-    /// node, so building takes time in proportion to the length of the text.
+    /// A node's hash covers its kind, its own bytes and its children's hashes. So two nodes of one
+    /// kind, over equal bytes and with the same nodes inside them, hash equal, wherever they are.
+    /// It is worked out from the leaves up, once for each node, so building takes time in
+    /// proportion to the length of the text.
     ///
     /// ```
     /// use sorcerer_ide::kernel::text::Text;

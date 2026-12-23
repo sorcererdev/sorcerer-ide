@@ -305,7 +305,7 @@ true of the text:
   70 to 149 of A (79 bytes);
 - a moved edit names bytes of the change's own old text, and its text is other bytes: after
   deleting the first test, a moved edit that says it brings back bytes 70 to 149 of A, the first
-  test, but whose text is the second test, also 79 bytes. It would hand the first test's
+  test, but whose text is the second test's lines, also 79 bytes. It would hand the first test's
   identity to the second test's text;
 - a diffed range is past the end of the old text, or has an end inside a character: 0 to 10,000
   in version A;
