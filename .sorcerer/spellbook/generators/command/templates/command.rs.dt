@@ -1,0 +1,17 @@
+//! The `{= command_ =}` command of the {= feature|words =} feature: {= purpose =}
+
+use crate::{= feature_ =}::main::{= Feature =};
+
+/// What the caller asks `{= command_ =}` to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct {= Command =}Request {
+    pub {= ? field: ident | the request's first field =}: {= ? field_type: type | that field's type =},
+}
+
+/// The `{= command_ =}` command: {= purpose =}
+///
+/// A command is the only code that changes state. It reaches what it needs through the ports
+/// that `{= feature_ =}` holds, never an adapter, and returns its outcome.
+pub fn {= command_ =}({= feature_ =}: &{= Feature =}, request: &{= Command =}Request) -> {= ? outcome: type | what it returns: the outcome of the change =} {
+    {= ? steps: block | its steps, each a call to a private helper below =}
+}

@@ -1,0 +1,10 @@
+//! The {= port|words =} port of the {= feature|words =} feature: {= purpose =}
+
+/// The {= port|words =} port: {= purpose =}
+///
+/// The feature's commands and queries depend on this trait, never on what implements it. Its
+/// methods speak only in domain and kernel types. When the core runs, `main.rs` fills it with
+/// the real adapter; in tests, with the in-memory double.
+pub trait {= Port =}: Send + Sync {
+    fn {= ? method: ident | its first method, named for what a command or query asks of it =}(&self) -> {= ? returns: type | what that method returns, in domain or kernel types =};
+}

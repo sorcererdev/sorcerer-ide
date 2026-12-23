@@ -1,0 +1,15 @@
+//! The {= adapter|words =} adapter: the {= port|words =} port of the {= feature|words =} feature,
+//! as the running core uses it.
+
+use crate::{= feature_ =}::internals::ports::{= port_ =}::{= Port =};
+
+/// The real {= port|words =}. It does the work outside the process that the port stands for, and
+/// holds no feature logic: a decision belongs in the domain, a command or a query.
+#[derive(Debug, Default)]
+pub struct {= Adapter =};
+
+impl {= Port =} for {= Adapter =} {
+    fn {= ? method: ident | its first method, named for what a command or query asks of it =}(&self) -> {= ? returns: type | what that method returns, in domain or kernel types =} {
+        {= ? real_body: block | the method done for real, with no feature logic =}
+    }
+}

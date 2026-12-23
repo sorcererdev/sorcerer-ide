@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not build, a check fails wrongly, or the core does the wrong thing
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. The project is early, so most bugs are in the build, the checks or the
+        generators. Do not paste code or logs you would not show a stranger.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The commands you ran, in order, from a fresh checkout if you can.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and processor
+      placeholder: macOS 15 arm64, Ubuntu 24.04 x86-64, Windows 11 x86-64
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Tool versions
+      description: Output of `rustc --version`, and `spellbook --version` if the problem is in a check or a generator.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What the command printed.
+      render: text

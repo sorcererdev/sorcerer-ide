@@ -1,0 +1,17 @@
+//! The `{= query_ =}` query of the {= feature|words =} feature: {= purpose =}
+
+use crate::{= feature_ =}::main::{= Feature =};
+
+/// What the caller asks `{= query_ =}` for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct {= Query =}Request {
+    pub {= ? field: ident | the request's first field =}: {= ? field_type: type | that field's type =},
+}
+
+/// The `{= query_ =}` query: {= purpose =}
+///
+/// A query changes nothing and never calls a command, so it can run while a command is running.
+/// It reaches what it needs through the ports that `{= feature_ =}` holds, never an adapter.
+pub fn {= query_ =}({= feature_ =}: &{= Feature =}, request: &{= Query =}Request) -> {= ? returns: type | what it gives back: the data it read =} {
+    {= ? steps: block | its steps, each a call to a private helper below =}
+}

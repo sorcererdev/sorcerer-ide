@@ -1,0 +1,158 @@
+# The rules scry reviews changed code against, with a model. The mechanical half of the
+# architecture rules is also checked by `spellbook check` (.sorcerer/spellbook/rules.toml); the
+# judgement half is here. Keep these, CLAUDE.md and docs/architecture.md in step.
+
+# --- the architecture -------------------------------------------------------------------------
+
+[[rule]]
+id = "features-first"
+text = """
+The path says what the code is for. Each feature is a folder `src/<feature>/` holding
+`main.rs`, `commands/`, `queries/` and a private `internals/` with `domain/`, `ports/` and
+`adapters/`. Pure shared types live in `src/kernel/`; project-wide ports such as the clock
+live in `src/platform/`. A folder named for a kind of code that serves many features (`utils`,
+`helpers`, `common`, `services`) is a finding."""
+
+[[rule]]
+id = "commands-change-queries-read"
+text = """
+A command is the only code that changes state, and it returns its outcome. A query changes
+nothing and never calls a command, so it can run while a command is running. A command may
+call a query of its own feature. A function under `queries/` that changes state, or one under
+`commands/` that only reads, is a finding."""
+
+[[rule]]
+id = "kernel-is-pure"
+text = """
+Code under `src/kernel/` is deterministic and fast: the same input always gives the same
+output. It reads no files, runs no processes, makes no network calls, reads no clock or
+environment, uses no randomness (and no order that depends on it, such as a `HashMap`'s
+iteration order), and has no ports. An id is worked out from what it names, never generated.
+It uses nothing else in the crate."""
+
+[[rule]]
+id = "domain-is-pure"
+text = """
+A feature's `internals/domain/` uses the kernel and the standard library only. It does no I/O,
+names no port, adapter, command, query or platform item, and its functions take values and
+return values, so it is tested without doubles."""
+
+[[rule]]
+id = "ports-speak-the-domain"
+text = """
+A port is a trait under `internals/ports/` (or `src/platform/ports/`) that is `Send + Sync`,
+named for what a command or query needs in its own words (`DocumentStore`, not
+`SqliteDocuments`). Its methods take and return domain and kernel types only: never a type of
+the technology behind it (a database row, a file handle, a process)."""
+
+[[rule]]
+id = "adapters-only-in-main"
+text = """
+Commands and queries depend on port traits. Adapters implement the ports and hold no feature
+logic: a decision belongs in the domain, a command or a query. Only a `main.rs` builds an
+adapter and injects it; no other file names anything under an `adapters/` folder. Adapters are
+the only code that touches the database, Git, files, the clock or anything else outside the
+process."""
+
+[[rule]]
+id = "calls-go-down"
+text = """
+A feature is reached only through its commands and queries, never its `internals/`. Calls go
+down the stack of features, never sideways or upward: a feature may call the commands and
+queries of the features beneath it. What travels up is an event that a command returned. Every
+change to code goes through one command of the feature that owns the live code."""
+
+[[rule]]
+id = "tests-at-the-service-level"
+text = """
+Tests drive a feature through its commands and queries, built in memory by its `main.rs`, from
+`tests/`. Each test is fast, deterministic and isolated: it sets up what it needs, shares
+nothing with another test, runs in parallel with the rest, never sleeps, never reads the real
+clock where a fixed one would do, never touches the network and never calls a model. A test
+that reaches into a feature's internals, or depends on the order tests run in, is a finding."""
+
+[[rule]]
+id = "nothing-outside-the-repository"
+text = """
+Code, comments, documents and scripts never point at something a reader of the repository
+cannot open: no paths on one person's machine, no private notes or repositories, no design
+documents kept elsewhere, no personal names or addresses. What a reader needs to understand the
+code is in the repository or in documentation that is publicly available."""
+
+# --- how the code reads (CLAUDE.md) ---------------------------------------------------------------
+
+[[rule]]
+id = "one-level-per-body"
+text = """
+A function body stays at one level of abstraction: it either names its steps (calls to helpers
+whose names say what each step is for) or does one step's detail. A body that mixes the two, a
+story interrupted by loops over fields, string formatting or matching on low-level cases, is a
+finding; say which block should become a named helper and what its name would say."""
+
+[[rule]]
+id = "story-functions-are-short"
+text = """
+The top function of a file reads as the list of what happens, in order; each line is a call
+whose name says the step. A story function that runs to dozens of lines, or makes the reader
+hold several steps in their head at once, is a finding."""
+
+[[rule]]
+id = "section-comments-become-names"
+text = """
+A comment that heads a block of a body (`// the units to send, in batches`) marks a helper that
+was not written: the block becomes a function with that name. Such a comment is a finding."""
+
+[[rule]]
+id = "log-text-apart"
+text = """
+Text built for a log, a report or command output is built in its own function (`log_…`,
+`…_text`), not inline in the logic it describes, so the logic reads without it."""
+
+[[rule]]
+id = "helpers-below-their-caller"
+text = """
+A helper sits below its caller in the same file, private, in reading order, so a reader goes
+down the file and does not leave it. A helper file of unrelated odds and ends is a finding, and
+so is a wrapper that only renames one call, a helper named after mechanics (`process_item`,
+`handle_reply_2`), or a split so fine that the detail is more than two jumps from the story."""
+
+[[rule]]
+id = "arguments-that-travel-together"
+text = """
+Arguments that are passed together through several functions become a small struct with
+methods. A function taking the same three or more values as its caller, passed straight on, is
+a finding; say what the struct would be called."""
+
+[[rule]]
+id = "plain-names"
+text = """
+Names use the established word for a thing first, and a made-up word only where none exists.
+No abbreviation a newcomer could not expand (`rq`, `cnt`, `res`). A name says what the thing is
+for, not how it is made (`units_not_yet_reviewed`, not `filter_units`)."""
+
+[[rule]]
+id = "comments-say-why"
+text = """
+A function, type or module whose name does not say everything has a doc comment a newcomer can
+follow: plain full sentences, the real numbers and limits ("at most 3 findings per file"), what
+the return value means, and a short worked example where the behaviour is not obvious.
+Compressed jargon or CAPITALISED argument names are a finding. A comment inside a body explains
+a why the code cannot show (a rule, a trap); a comment that repeats what the code does is a
+finding."""
+
+[[rule]]
+id = "invariants-are-types"
+text = """
+What the code relies on is a type, not a sentence in a comment: a list that must stay sorted,
+or one step's result that is the next step's only input, has its own type whose constructor
+guarantees it; a bool whose meaning a reader must look up is an enum. A Vec or bool carrying
+such a promise is a finding; say what the type would be called."""
+
+[[rule]]
+id = "immutable-by-default"
+text = """
+Values are built once and replaced rather than changed in place, where that reads at least as
+well: a method returning the new value over one taking `&mut self`, a fold over a loop with a
+flag, recursion with what is left over a reassigning loop. A loop that reassigns several
+variables when a fold would read as clearly is a finding. A working copy the design mutates on
+purpose is not."""

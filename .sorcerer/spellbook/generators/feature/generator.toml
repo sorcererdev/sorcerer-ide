@@ -1,0 +1,61 @@
+name        = "Feature"
+summary     = "A feature: its folder with main.rs, commands/, queries/ and a private internals/"
+description = """
+Creates src/FEATURE/ laid out as every feature is: mod.rs (declarations only), main.rs (builds \
+the feature, real or in memory), commands/ (the only code that changes state), queries/ (change \
+nothing) and a private internals/ holding domain/, ports/ and adapters/. The module lists are \
+spellbook regions, and lib.rs gains the feature's `pub mod` line from its region, so nothing is \
+typed by hand. Add to it with the command, query and port generators."""
+language    = "rust"
+examples    = ["spellbook new feature --set feature=documents --set \"purpose=the single buffer you edit, an ordered list of blocks.\""]
+
+[inputs.feature]
+type   = "ident"
+prompt = "The feature, named for what it is responsible for (workspace, documents, history)"
+
+[inputs.purpose]
+type   = "text"
+prompt = "What the feature is responsible for, one sentence for its doc comment (the code as it is now: files, live text, the one way to change code.)"
+
+[derive]
+feature_ = "{= feature|snake =}"
+Feature  = "{= feature|pascal =}"
+dir      = "src/{= feature_ =}"
+
+[[edits]]
+create   = "{= dir =}/mod.rs"
+template = "mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/main.rs"
+template = "main.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/commands/mod.rs"
+template = "commands_mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/queries/mod.rs"
+template = "queries_mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/internals/mod.rs"
+template = "internals_mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/internals/domain/mod.rs"
+template = "domain_mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/internals/ports/mod.rs"
+template = "ports_mod.rs.dt"
+
+[[edits]]
+create   = "{= dir =}/internals/adapters/mod.rs"
+template = "adapters_mod.rs.dt"
+
+[notes]
+after = [
+  "add its first command or query: spellbook new command --set feature={= feature_ =} --set command=…",
+  "a port it needs: spellbook new port --set feature={= feature_ =} --set port=… --set adapter=…",
+]

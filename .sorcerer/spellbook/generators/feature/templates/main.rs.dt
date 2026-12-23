@@ -1,0 +1,28 @@
+//! Builds the {= feature|words =} feature: with its real adapters when the core runs, or with
+//! in-memory doubles for tests.
+//!
+//! [`{= Feature =}`] is the feature as its commands and queries take it, as their first
+//! argument. Each port they need is one of its fields, and the two ways of building it say which
+//! adapter fills each one: the program's `main.rs` calls [`{= Feature =}::real`], a test calls
+//! [`{= Feature =}::in_memory`]. This is the only file of the feature that names an adapter.
+
+pub struct {= Feature =} {
+    // The ports, each filled by `real` and `in_memory` below.
+}
+
+impl {= Feature =} {
+    /// The feature as the running core uses it, with its real adapters.
+    pub fn real() -> Self {
+        Self {
+            // Each port's real adapter.
+        }
+    }
+
+    /// The feature with an in-memory double for every adapter, for tests: nothing touches the
+    /// disk, the network or the real clock, so a test is fast, deterministic and isolated.
+    pub fn in_memory() -> Self {
+        Self {
+            // Each port's in-memory double.
+        }
+    }
+}

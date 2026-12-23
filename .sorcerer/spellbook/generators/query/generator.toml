@@ -1,0 +1,37 @@
+name        = "Query"
+summary     = "A query of a feature: it reads and changes nothing"
+description = """
+Creates src/FEATURE/queries/QUERY.rs: the request the query takes and its one public function, \
+which takes the feature (built by the feature's main.rs) and the request and returns what it \
+read. A query changes nothing and never calls a command. It reaches what it needs through the \
+ports the feature holds, never an adapter, and its steps are private helpers below it. The \
+`pub mod` line in queries/mod.rs is a spellbook region, so it is written for you."""
+language    = "rust"
+examples    = ["spellbook new query --set feature=workspace --set query=read_node --set \"purpose=the text of one node and the version it was read at.\""]
+
+[inputs.feature]
+type   = "enum"
+one_of = "features"
+prompt = "The feature the query belongs to (a folder under src/ with a main.rs)"
+
+[inputs.query]
+type   = "ident"
+prompt = "The query, named for what it reads (read_node, outline_of_file)"
+
+[inputs.purpose]
+type   = "text"
+prompt = "What the query gives back, one sentence for its doc comment (the text of one node and the version it was read at.)"
+
+[query.features]
+glob  = "src/*/main.rs"
+value = "parent folder"
+
+[derive]
+feature_ = "{= feature|snake =}"
+Feature  = "{= feature|pascal =}"
+query_   = "{= query|snake =}"
+Query    = "{= query|pascal =}"
+
+[[edits]]
+create   = "src/{= feature_ =}/queries/{= query_ =}.rs"
+template = "query.rs.dt"

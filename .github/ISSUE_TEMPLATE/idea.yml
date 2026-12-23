@@ -1,0 +1,26 @@
+name: Idea or proposal
+description: A change to the design, the layout, the rules or the plan
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The design is still moving. docs/architecture.md says what is agreed and lists the open
+        questions; an idea that answers one of them is especially welcome.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard, missing or wrong today, in plain words.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you considered

@@ -1,0 +1,149 @@
+# The Sorcerer IDE's own conventions, checked by `spellbook check` (in CI, and on save in the
+# editor).
+#
+# These are the mechanical half of the architecture rules in `.sorcerer/scry.toml` and
+# docs/architecture.md: only what a syntax match can name exactly. Each rule looks at `use`
+# lines and at paths written in the code (`crate::platform::adapters::…`); a path is found by
+# the names of its parts, so a rule names the folders a layer may not reach (`adapters`,
+# `commands`, `queries`, `main`, `platform`, `ports`), not the ones it may.
+#
+# What a syntax match cannot say, and so is left to scry and review (each is a gap to close in
+# spellbook itself, not with a script beside it):
+#
+# - Which feature a file is in. A rule's `files` binds `{feature}`, but a `match` regex cannot
+#   use that value, so "feature A may not call feature B", "calls go down the stack, never
+#   sideways" and "no feature reaches into another feature's internals/" cannot be written.
+#   The last is enforced by the compiler: each feature declares `mod internals;` privately.
+# - A path that climbs with `super::super::…` and names no folder on the way (`use
+#   super::super::Thing`). How far a climb reaches depends on how deep the file is, which a
+#   regex over the path's text does not know.
+# - What a type is made of. "Ports speak only in domain and kernel types" is checked only as
+#   "a port names no adapter, command, query or platform item"; a port method that takes a file
+#   handle or a database row is not found.
+# - Other crates. There are no dependencies yet; when there are, which crates `kernel/` and
+#   `domain/` may use is a list these rules will need.
+# - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
+#
+# No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
+# unit tests that sit beside the kernel are held to the kernel's rules too.
+
+# --- the layers inside a feature ---------------------------------------------------------------
+
+[rules.domain-uses-the-kernel-only]
+files    = "src/{feature}/internals/domain/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "(?s)\\buse\\s+(crate|super|self)\\b.*\\b(adapters|commands|queries|main|platform|ports)\\b" },
+  { kind = "scoped_identifier", regex = "^(crate|super|self)::(\\w+::)*(adapters|commands|queries|main|platform|ports)\\b" },
+] }
+message  = "domain/ uses the kernel and the standard library only: no ports, adapters, commands, queries or platform"
+severity = "error"
+why      = "scry.toml domain-is-pure; docs/architecture.md, Inside one feature"
+
+[rules.ports-speak-domain-and-kernel]
+files    = "src/{feature}/internals/ports/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "(?s)\\buse\\s+(crate|super|self)\\b.*\\b(adapters|commands|queries|main|platform)\\b" },
+  { kind = "scoped_identifier", regex = "^(crate|super|self)::(\\w+::)*(adapters|commands|queries|main|platform)\\b" },
+] }
+message  = "a port speaks only in domain and kernel types: it names no adapter, command, query or platform item"
+severity = "error"
+why      = "scry.toml ports-speak-the-domain; docs/architecture.md, Inside one feature"
+
+[rules.commands-name-no-adapter]
+files    = "src/{feature}/commands/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\badapters\\b" },
+  { kind = "scoped_identifier", regex = "(^|::)adapters(::|$)" },
+] }
+message  = "a command depends on port traits and never names an adapter, its own feature's or anyone's: main.rs injects them"
+severity = "error"
+why      = "scry.toml adapters-only-in-main; docs/architecture.md, Ports and injection"
+
+[rules.queries-name-no-adapter]
+files    = "src/{feature}/queries/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\badapters\\b" },
+  { kind = "scoped_identifier", regex = "(^|::)adapters(::|$)" },
+] }
+message  = "a query depends on port traits and never names an adapter, its own feature's or anyone's: main.rs injects them"
+severity = "error"
+why      = "scry.toml adapters-only-in-main; docs/architecture.md, Ports and injection"
+
+[rules.queries-call-no-command]
+files    = "src/{feature}/queries/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bcommands\\b" },
+  { kind = "scoped_identifier", regex = "(^|::)commands(::|$)" },
+] }
+message  = "a query changes nothing, so it never calls a command (a command may call a query)"
+severity = "error"
+why      = "scry.toml commands-change-queries-read; docs/architecture.md, Commands and queries"
+
+# --- across the crate ----------------------------------------------------------------------------
+
+# commands/ and queries/ are left to the two rules above, which say it in their own words, so a
+# finding there is reported once.
+[rules.adapters-named-only-in-main]
+files    = "src/**.rs"
+exclude  = ["src/main.rs", "src/**/main.rs", "src/**/adapters/**", "src/*/commands/**", "src/*/queries/**"]
+match    = { any = [
+  { kind = "use_declaration", regex = "\\badapters\\b" },
+  { kind = "scoped_identifier", regex = "(^|::)adapters(::|$)" },
+] }
+message  = "only a main.rs names an adapter: it builds the adapters and injects them where a port is needed"
+severity = "error"
+why      = "scry.toml adapters-only-in-main; docs/architecture.md, Ports and injection"
+
+# Everything but the program's start and the adapters: the kernel, every domain/, every
+# commands/ and queries/, the ports, and each feature's main.rs (which builds adapters and lets
+# them do the I/O).
+[rules.no-io-outside-adapters]
+files    = "src/**.rs"
+exclude  = ["src/main.rs", "src/**/adapters/**"]
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bstd::(fs|process|env|net)\\b|\\bstd::\\{[^}]*\\b(fs|process|env|net)\\b|\\bstd::io::(stdin|stdout|stderr)\\b|\\b(rand|getrandom)::" },
+  { kind = "scoped_identifier", regex = "^(std::(fs|process|env|net)\\b|std::io::(stdin|stdout|stderr)$|(\\w+::)*(SystemTime|Instant|Utc|Local)::now$|(rand|getrandom)::)" },
+  { kind = "macro_invocation", regex = "^(e?print(ln)?|dbg)!" },
+] }
+message  = "no I/O here: no files, processes, environment, network, console, clock or randomness. Take the value as an argument or go through a port, whose adapter does it"
+severity = "error"
+why      = "scry.toml kernel-is-pure, domain-is-pure, adapters-only-in-main; docs/architecture.md, The pure kernel"
+
+[rules.kernel-uses-nothing-else]
+files    = "src/kernel/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bcrate::\\{" },
+  { kind = "use_declaration", regex = "\\bcrate::", not = { regex = "\\bcrate::kernel\\b" } },
+  { kind = "scoped_identifier", regex = "^crate::", not = { regex = "^crate::kernel\\b" } },
+] }
+message  = "the kernel uses nothing else in the crate: every feature uses it, so it can depend on none of them"
+severity = "error"
+why      = "scry.toml kernel-is-pure; docs/architecture.md, The pure kernel"
+
+# --- mod.rs and lib.rs hold declarations only ------------------------------------------------------
+
+[rules.mod-rs-declarations-only]
+files    = "src/**/mod.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "a mod.rs holds only mod and use lines; move this to a file named for what it does"
+severity = "error"
+why      = "mod.rs shows the tree, named files show the work"
+
+[rules.lib-rs-declarations-only]
+files    = "src/lib.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "lib.rs holds only mod and use lines: it is there so tests/ can reach the features"
+severity = "error"
+why      = "lib.rs shows the tree, named files show the work"

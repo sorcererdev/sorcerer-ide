@@ -1,0 +1,54 @@
+name: ci
+# A branch with a pull request is checked once, by the pull_request run; main is checked on every
+# push. A new push to a pull request cancels its run still going for the older commit; a run on
+# main is never cancelled, so every merged commit gets its full check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      # the compiled dependencies and target/, kept between runs; saved only from main, so pull
+      # requests start from main's build and do not evict each other
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --no-fail-fast
+  conventions:
+    # The repository's own rules (.sorcerer/spellbook/rules.toml) and module lists
+    # (.sorcerer/spellbook/regions.toml), checked by spellbook. They read the source, which is the
+    # same on every platform, so they run on Linux only. spellbook is installed from a pinned
+    # Sorcerer release with its shell installer, the way the Sorcerer README installs it; raise
+    # the pin when the rules need a newer spellbook.
+    runs-on: ubuntu-latest
+    env:
+      SPELLBOOK_RELEASE: v0.16.3
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            "https://github.com/sorcererdev/sorcerer/releases/download/${SPELLBOOK_RELEASE}/sorcerer-spellbook-installer.sh" | sh
+          echo "$SORCERER_SPELLBOOK_INSTALL_DIR" >> "$GITHUB_PATH"
+        env:
+          SORCERER_SPELLBOOK_INSTALL_DIR: ${{ runner.temp }}/spellbook
+          SORCERER_SPELLBOOK_NO_MODIFY_PATH: "1"
+      - run: spellbook --version
+      - run: spellbook check
+      - run: spellbook sync --check

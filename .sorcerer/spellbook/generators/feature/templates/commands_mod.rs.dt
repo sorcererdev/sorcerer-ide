@@ -1,0 +1,5 @@
+//! The commands of the {= feature|words =} feature: the only code that changes its state. Each
+//! takes the feature and a request, and returns its outcome.
+
+// spellbook:region files-of-a-folder
+// spellbook:end files-of-a-folder

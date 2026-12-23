@@ -1,0 +1,37 @@
+name        = "Command"
+summary     = "A command of a feature: the only kind of code that changes state"
+description = """
+Creates src/FEATURE/commands/COMMAND.rs: the request the command takes and its one public \
+function, which takes the feature (built by the feature's main.rs) and the request and returns \
+its outcome. It reaches what it needs through the ports the feature holds, never an adapter, and \
+its steps are private helpers below it. The `pub mod` line in commands/mod.rs is a spellbook \
+region, so it is written for you."""
+language    = "rust"
+examples    = ["spellbook new command --set feature=workspace --set command=apply_edit --set \"purpose=applies an edit to the live text, refusing it when the node changed since the author read it.\""]
+
+[inputs.feature]
+type   = "enum"
+one_of = "features"
+prompt = "The feature the command belongs to (a folder under src/ with a main.rs)"
+
+[inputs.command]
+type   = "ident"
+prompt = "The command, a verb phrase (apply_edit, save_file)"
+
+[inputs.purpose]
+type   = "text"
+prompt = "What the command changes, one sentence for its doc comment (applies an edit to the live text.)"
+
+[query.features]
+glob  = "src/*/main.rs"
+value = "parent folder"
+
+[derive]
+feature_ = "{= feature|snake =}"
+Feature  = "{= feature|pascal =}"
+command_ = "{= command|snake =}"
+Command  = "{= command|pascal =}"
+
+[[edits]]
+create   = "src/{= feature_ =}/commands/{= command_ =}.rs"
+template = "command.rs.dt"

@@ -1,0 +1,12 @@
+[package]
+name = "sorcerer-ide"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "The core of the Sorcerer IDE: code edited as definitions, with agents working through a fixed API"
+authors = ["The Sorcerer IDE authors"]
+repository = "https://github.com/sorcererdev/sorcerer-ide"
+# Nothing usable yet: not published to crates.io until there is.
+publish = false
+
+[dependencies]

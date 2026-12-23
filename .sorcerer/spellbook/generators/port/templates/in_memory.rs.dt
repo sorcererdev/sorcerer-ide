@@ -1,0 +1,16 @@
+//! The in-memory {= port|words =}: the test double of the {= port|words =} port of the
+//! {= feature|words =} feature.
+
+use crate::{= feature_ =}::internals::ports::{= port_ =}::{= Port =};
+
+/// A {= port|words =} that keeps everything in memory, so a test that uses it is fast,
+/// deterministic and isolated: it touches no disk, network or clock, and shares nothing with
+/// another test.
+#[derive(Debug, Default)]
+pub struct InMemory{= Port =};
+
+impl {= Port =} for InMemory{= Port =} {
+    fn {= ? method: ident | its first method, named for what a command or query asks of it =}(&self) -> {= ? returns: type | what that method returns, in domain or kernel types =} {
+        {= ? in_memory_body: block | the method done in memory, as a test needs it =}
+    }
+}

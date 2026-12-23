@@ -1,0 +1,41 @@
+# The module lists spellbook keeps: the `mod` lines of lib.rs and of every mod.rs that lists the
+# files of its folder. Hand edits inside a region are overwritten. Add a module by creating its
+# file (or running a generator) and then `spellbook sync`; delete the file and sync drops the line.
+#
+# Left out, because their lists are fixed by the layout rather than by the files on disk:
+#   src/<feature>/mod.rs             commands, queries, main and the private internals
+#   src/<feature>/internals/mod.rs   domain, ports and adapters
+#
+# A module that grows into a folder of its own (`commands/cancel/mod.rs`) is not listed by these
+# regions yet: add a region for that shape when the first one appears.
+
+# lib.rs: one `pub mod` line per top-level folder (the kernel, the platform, each feature).
+[regions.top-level-modules]
+file    = "src/lib.rs"
+query   = { glob = "{= dir =}/*/mod.rs" }
+item    = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+# platform/: its ports and adapters, and later the shared database and Git access, each a folder.
+[regions.platform-parts]
+file    = "src/platform/mod.rs"
+query   = { glob = "{= dir =}/*/mod.rs" }
+item    = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+# Every other mod.rs (the kernel, platform/ports, platform/adapters, each feature's commands/ and
+# queries/, and its internals' domain/, ports/ and adapters/): one `pub mod` line per sibling file.
+[regions.files-of-a-folder]
+file    = "src/**/mod.rs"
+exclude = ["src/platform/mod.rs", "src/*/mod.rs", "src/*/internals/mod.rs"]
+query   = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item    = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+# The kernel's own files. (src/kernel/mod.rs is a top-level mod.rs, which the region above leaves
+# out with the features'.)
+[regions.kernel-files]
+file    = "src/kernel/mod.rs"
+query   = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item    = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]

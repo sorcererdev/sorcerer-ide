@@ -1,0 +1,93 @@
+name        = "Port"
+summary     = "A port of a feature: its trait, a real adapter, an in-memory double, and both wired into main.rs"
+description = """
+Creates the port's trait in src/FEATURE/internals/ports/PORT.rs (Send + Sync, one method to \
+start from, named for what a command or query needs), its real adapter in \
+internals/adapters/ADAPTER.rs and its in-memory double in internals/adapters/in_memory_PORT.rs. \
+It then adds the port as a field of the feature in main.rs, filled with the real adapter by \
+`real()` and with the double by `in_memory()`: main.rs stays the only file that names them. The \
+`pub mod` lines are spellbook regions. Until a command or query reads the new field, the \
+compiler warns that it is never read."""
+language    = "rust"
+examples    = ["spellbook new port --set feature=documents --set port=document_store --set adapter=sqlite_document_store --set \"purpose=keeps each document's blocks between runs.\""]
+
+[inputs.feature]
+type   = "enum"
+one_of = "features"
+prompt = "The feature the port belongs to (a folder under src/ with a main.rs)"
+
+[inputs.port]
+type   = "ident"
+prompt = "The port, named for what a command or query needs (document_store, file_system), not the technology behind it"
+
+[inputs.adapter]
+type   = "ident"
+prompt = "Its real adapter, named for what it is built on (sqlite_document_store, disk_file_system)"
+
+[inputs.purpose]
+type   = "text"
+prompt = "What the port gives the feature, one sentence for its doc comment (keeps each document's blocks between runs.)"
+
+[query.features]
+glob  = "src/*/main.rs"
+value = "parent folder"
+
+[derive]
+feature_ = "{= feature|snake =}"
+Feature  = "{= feature|pascal =}"
+port_    = "{= port|snake =}"
+Port     = "{= port|pascal =}"
+adapter_ = "{= adapter|snake =}"
+Adapter  = "{= adapter|pascal =}"
+internals = "src/{= feature_ =}/internals"
+main     = "src/{= feature_ =}/main.rs"
+
+[[edits]]
+create   = "{= internals =}/ports/{= port_ =}.rs"
+template = "port.rs.dt"
+
+[[edits]]
+create   = "{= internals =}/adapters/{= adapter_ =}.rs"
+template = "adapter.rs.dt"
+
+[[edits]]
+create   = "{= internals =}/adapters/in_memory_{= port_ =}.rs"
+template = "in_memory.rs.dt"
+
+# main.rs: the imports, the field, and the adapter each way of building the feature puts in it.
+
+[[edits]]
+insert = "{= main =}"
+at     = "end of imports"
+text   = "use std::sync::Arc;"
+unless = { matches = "^use std::sync::Arc;$" }
+
+[[edits]]
+insert = "{= main =}"
+at     = "end of imports"
+text   = "use crate::{= feature_ =}::internals::ports::{= port_ =}::{= Port =};"
+
+[[edits]]
+insert = "{= main =}"
+at     = "end of imports"
+text   = "use crate::{= feature_ =}::internals::adapters::{= adapter_ =}::{= Adapter =};"
+
+[[edits]]
+insert = "{= main =}"
+at     = "end of imports"
+text   = "use crate::{= feature_ =}::internals::adapters::in_memory_{= port_ =}::InMemory{= Port =};"
+
+[[edits]]
+insert = "{= main =}"
+at     = "after marker // The ports, each filled by `real` and `in_memory` below."
+text   = "pub(super) {= port_ =}: Arc<dyn {= Port =}>,"
+
+[[edits]]
+insert = "{= main =}"
+at     = "after marker // Each port's real adapter."
+text   = "{= port_ =}: Arc::new({= Adapter =}),"
+
+[[edits]]
+insert = "{= main =}"
+at     = "after marker // Each port's in-memory double."
+text   = "{= port_ =}: Arc::new(InMemory{= Port =}),"

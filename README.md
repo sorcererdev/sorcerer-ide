@@ -1,0 +1,75 @@
+# Sorcerer IDE
+
+An IDE that rethinks editing around definitions instead of files, built for working with agents
+through a fixed API.
+
+The aim: you edit one buffer made of live references to the definitions you care about, wherever
+they live. Every node of the code has an id that survives edits, so the IDE can follow a
+definition over time and say who changed it and why. Agents work through the same core as you
+do, by a fixed set of tools: there is no chat and no free-text channel, and each thing an agent
+may do is an explicit, named command.
+
+This repository is the core: the part that holds the code, the edits, the history and the agent
+sessions, and that windows, the command line and agents talk to.
+
+## Status
+
+Early. Nothing is usable yet. What is here is the layout, the rules that keep it, and the
+generators that add to it. The plan, in small steps, each ending with something you can run:
+
+1. The repository and its rules (this step).
+2. The kernel: text, the syntax tree, node ids and edits, with benchmarks.
+3. One thin path through every layer: open a repository, read a node, change it and save it,
+   driven from the command line.
+4. Agents and the tool server: an agent session edits this repository through the core.
+5. Documents and the window, with Vim basics.
+6. History, then tasks dispatched to agents from the IDE.
+
+## Layout
+
+One crate, laid out by feature: the path says what the code is for.
+
+```
+src/
+  main.rs            starts the core; builds the adapters and injects them
+  lib.rs             module declarations only, so tests/ can reach the features
+  kernel/            pure types and functions: text, the tree, node ids, edits. No I/O.
+  platform/          project-wide ports, such as the clock, with their adapters
+  <feature>/         one folder per feature (none yet), made by the generator:
+    main.rs          builds the feature, with real adapters or in memory
+    commands/        the only code that changes state
+    queries/         read, and change nothing
+    internals/       private to the feature: domain/, ports/ and adapters/
+tests/               service-level tests, through commands and queries
+docs/                how the core is built (start with architecture.md)
+.sorcerer/           the repository's rules and generators, for the Sorcerer tools
+```
+
+[docs/architecture.md](docs/architecture.md) explains each part and the rules between them.
+
+## Building and checking
+
+You need Rust (the stable channel; `rust-toolchain.toml` asks for `rustfmt` and `clippy` too).
+
+```sh
+cargo build
+cargo run                                  # prints the name and version, for now
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+The layout's rules are checked by `spellbook`, one of the
+[Sorcerer](https://github.com/sorcererdev/sorcerer) tools:
+
+```sh
+spellbook check          # the architecture rules in .sorcerer/spellbook/rules.toml
+spellbook sync --check   # the module lists in mod.rs and lib.rs are up to date
+```
+
+CI runs all of these on every pull request. [CONTRIBUTING.md](CONTRIBUTING.md) says how to
+install spellbook and how to add a feature.
+
+## Licence
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

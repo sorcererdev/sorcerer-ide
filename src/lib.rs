@@ -1,0 +1,10 @@
+//! The Sorcerer IDE core as a library: the program in `main.rs` and the service-level tests in
+//! `tests/` reach every feature through it.
+//!
+//! This file holds module declarations only. `spellbook sync` keeps the list: create a module's
+//! folder (the `feature` generator does) and run it, rather than typing the line.
+
+// spellbook:region top-level-modules (from src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod kernel;
+pub mod platform;
+// spellbook:end top-level-modules
