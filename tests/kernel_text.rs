@@ -105,6 +105,22 @@ fn equal_text_is_the_same_version() {
 }
 
 #[test]
+fn an_edited_text_has_the_right_version_whether_or_not_the_original_was_read_first() {
+    let read_first = Text::new(MONEY_TEST);
+    let version_before = read_first.version();
+    let edited_after_reading = read_first.replace(209..209, "5").unwrap();
+
+    let not_read = Text::new(MONEY_TEST);
+    let edited_without_reading = not_read.replace(209..209, "5").unwrap();
+
+    let expected = Text::new(&edited_after_reading.to_string()).version();
+    assert_eq!(edited_after_reading.version(), expected);
+    assert_eq!(edited_without_reading.version(), expected);
+    assert_ne!(expected, version_before);
+    assert_eq!(read_first.clone().version(), version_before);
+}
+
+#[test]
 fn an_empty_text_works() {
     let text = Text::new("");
 

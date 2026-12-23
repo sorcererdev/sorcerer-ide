@@ -4,6 +4,7 @@
 
 use std::fmt;
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use crop::Rope;
 
@@ -23,6 +24,9 @@ use super::hash::{Hash, Version};
 #[derive(Clone, Debug)]
 pub struct Text {
     rope: Rope,
+    /// The version, worked out the first time it is asked for. A text never changes, so the
+    /// answer never does.
+    version: OnceLock<Version>,
 }
 
 /// Why an offset or a range was refused.
@@ -49,6 +53,7 @@ impl Text {
     pub fn new(text: &str) -> Text {
         Text {
             rope: Rope::from(text),
+            version: OnceLock::new(),
         }
     }
 
@@ -63,10 +68,13 @@ impl Text {
     }
 
     /// The hash of the whole text. Two texts with the same bytes have the same version, however
-    /// they were made: a text edited and edited back has the first version again.
+    /// they were made: a text edited and edited back has the first version again. The hash is
+    /// worked out once per text and remembered; a text made by `replace` starts without it.
     pub fn version(&self) -> Version {
-        let pieces = self.rope.chunks().map(str::as_bytes);
-        Version::from_hash(Hash::of_pieces(self.len(), pieces))
+        *self.version.get_or_init(|| {
+            let pieces = self.rope.chunks().map(str::as_bytes);
+            Version::from_hash(Hash::of_pieces(self.len(), pieces))
+        })
     }
 
     /// The bytes of `range` as a string. `slice(12..15)` of `it("formats €4.20")` is `"€"`;
@@ -82,7 +90,10 @@ impl Text {
         self.check_range(&range)?;
         let mut rope = self.rope.clone();
         rope.replace(range, with);
-        Ok(Text { rope })
+        Ok(Text {
+            rope,
+            version: OnceLock::new(),
+        })
     }
 
     /// The line and column of a byte offset. The offset `len()` is allowed: after a final line
