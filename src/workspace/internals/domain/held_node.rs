@@ -1,6 +1,6 @@
 //! Held nodes: the id of a node as an author read it, written short.
 
-use crate::kernel::hex_start::HexStart;
+use crate::kernel::hex_start::{HexStart, HexStartError};
 
 /// The id of a node as an author holds it: its position, and the starts of its version and its
 /// hash as they were typed. `106@5613ed51.76887934` is position 106, in the version that starts
@@ -16,4 +16,43 @@ pub struct HeldNode {
     pub version: HexStart,
     /// The start of the node's hash.
     pub hash: HexStart,
+}
+
+/// The short text form of a node id, taken apart but not yet judged: `106@5613ed51.76887934` is
+/// position 106, version digits `5613ed51` and hash digits `76887934`.
+///
+/// `parse` checks the shape only (a number, `@`, some digits, `.`, some digits), so that
+/// `106@5613.76887934` parses. `held` then judges the digits: those are too short, so it refuses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortForm<'a> {
+    pub position: u32,
+    pub version: &'a str,
+    pub hash: &'a str,
+}
+
+impl<'a> ShortForm<'a> {
+    /// The parts of `text`, or `None` when it is not `<position>@<version>.<hash>` with a whole
+    /// number first and something on each side of the dot.
+    pub fn parse(text: &'a str) -> Option<ShortForm<'a>> {
+        let (position, ids) = text.split_once('@')?;
+        let (version, hash) = ids.split_once('.')?;
+        if version.is_empty() || hash.is_empty() {
+            return None;
+        }
+        Some(ShortForm {
+            position: position.parse().ok()?,
+            version,
+            hash,
+        })
+    }
+
+    /// The node held, when the version and the hash are each 8 to 32 hex digits; otherwise why
+    /// the version, or failing that the hash, is not a start.
+    pub fn held(&self) -> Result<HeldNode, HexStartError> {
+        Ok(HeldNode {
+            position: self.position,
+            version: HexStart::parse(self.version)?,
+            hash: HexStart::parse(self.hash)?,
+        })
+    }
 }

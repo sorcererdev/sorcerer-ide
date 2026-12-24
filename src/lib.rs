@@ -5,9 +5,11 @@
 //! folder (the `feature` generator does) and run it, rather than typing the line.
 
 // spellbook:region top-level-modules (from src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod agents;
 pub mod cli;
 pub mod kernel;
 pub mod platform;
 pub mod protocol;
+pub mod tool_server;
 pub mod workspace;
 // spellbook:end top-level-modules

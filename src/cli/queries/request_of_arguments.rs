@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use clap::{Parser, Subcommand, error::ErrorKind};
 
 use crate::protocol::messages::{Request, WireNode};
+use crate::workspace::ShortForm;
 
 /// Where the person stands: the repository's root and the folder they typed the command in, both
 /// absolute (the caller makes them canonical).
@@ -24,6 +25,8 @@ pub struct Standing {
 pub enum Invocation {
     /// Run the core, for the repository holding `folder` (or the current folder).
     Serve { folder: Option<PathBuf> },
+    /// Connect an agent to the running core, over standard input and output.
+    Tools,
     /// Send one request. When `stdin_needed` is true the request's `text` is empty and the caller
     /// fills it with [`new_text_of_standard_input`].
     Send {
@@ -97,6 +100,9 @@ struct Arguments {
 enum Command {
     /// Run the core for this repository.
     Serve { folder: Option<PathBuf> },
+    /// Connect an agent to the running core over standard input and output (an agent starts
+    /// this; see .mcp.json).
+    Tools,
     /// Stop the core; refused while anything is unsaved unless --discard.
     Stop {
         #[arg(long)]
@@ -121,6 +127,8 @@ enum Command {
     Save { file: Option<String> },
     /// Drop a file's unsaved edits.
     Discard { file: String },
+    /// List the coding-agent sessions connected now.
+    Sessions,
 }
 
 fn is_help_or_version(kind: ErrorKind) -> bool {
@@ -135,6 +143,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
     };
     match command {
         Command::Serve { folder } => Ok(Invocation::Serve { folder }),
+        Command::Tools => Ok(Invocation::Tools),
         Command::Stop { discard } => Ok(sends(Request::Stop { discard })),
         Command::Status => Ok(sends(Request::UnsavedFiles)),
         Command::Nodes {
@@ -162,6 +171,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
             file: typed.as_deref().map(file),
         })),
         Command::Discard { file: typed } => Ok(sends(Request::DiscardEdits { file: file(&typed) })),
+        Command::Sessions => Ok(sends(Request::Sessions)),
     }
 }
 
@@ -178,20 +188,15 @@ fn lines_of_text(text: &str) -> Result<(usize, usize), String> {
 
 /// `106@5613ed51.76887934` as a node. The digits themselves are for the workspace to judge.
 fn node_of_text(text: &str) -> Result<WireNode, String> {
-    let bad = || {
+    let form = ShortForm::parse(text).ok_or_else(|| {
         format!(
             "`{text}` is not a node: write it as <position>@<version>.<hash>, such as 106@5613ed51.76887934"
         )
-    };
-    let (position, ids) = text.split_once('@').ok_or_else(bad)?;
-    let (version, hash) = ids.split_once('.').ok_or_else(bad)?;
-    if version.is_empty() || hash.is_empty() {
-        return Err(bad());
-    }
+    })?;
     Ok(WireNode {
-        position: position.parse().map_err(|_| bad())?,
-        version: version.to_string(),
-        hash: hash.to_string(),
+        position: form.position,
+        version: form.version.to_string(),
+        hash: form.hash.to_string(),
     })
 }
 

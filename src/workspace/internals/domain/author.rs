@@ -1,20 +1,56 @@
 //! Authors and events: who changed a file, and what each command did.
 
+use std::fmt;
+
 use crate::kernel::hash::Version;
 
 use super::file_path::FilePath;
 
-/// Who made a change: a person at the command line, or the disk, when a file changed outside the
-/// core (an editor, `git pull`).
+/// The number of a coding agent's session: the first to connect is 1, the next 2, and so on.
+///
+/// `SessionNumber::FIRST.next().get()` is 2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SessionNumber(u64);
+
+impl SessionNumber {
+    /// The number of the first session.
+    pub const FIRST: SessionNumber = SessionNumber(1);
+
+    /// The number of the session after this one.
+    pub fn next(self) -> SessionNumber {
+        SessionNumber(self.0 + 1)
+    }
+
+    /// The number as a plain integer.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Who made a change: a person at the command line, the disk, when a file changed outside the
+/// core (an editor, `git pull`), or a coding agent's numbered session.
+///
+/// As text they read `person`, `disk` and `session 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Author {
     Person,
     Disk,
+    Session(SessionNumber),
+}
+
+impl fmt::Display for Author {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Author::Person => write!(formatter, "person"),
+            Author::Disk => write!(formatter, "disk"),
+            Author::Session(number) => write!(formatter, "session {}", number.get()),
+        }
+    }
 }
 
 /// What a command did, as it returns it. A replace of one node of version A that gives version B
 /// is `FileChanged { old: A, new: B, author: Person }`; writing B to the disk is
-/// `FileSaved { version: B }`.
+/// `FileSaved { version: B, author }`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The text of an open file changed from version `old` to version `new`.
@@ -24,6 +60,10 @@ pub enum Event {
         new: Version,
         author: Author,
     },
-    /// The text of an open file, at `version`, was written to the disk.
-    FileSaved { file: FilePath, version: Version },
+    /// The text of an open file, at `version`, was written to the disk, as `author` asked.
+    FileSaved {
+        file: FilePath,
+        version: Version,
+        author: Author,
+    },
 }

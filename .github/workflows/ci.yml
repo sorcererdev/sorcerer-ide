@@ -13,6 +13,7 @@ permissions:
   contents: read
 jobs:
   test:
+    timeout-minutes: 30
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -37,6 +38,7 @@ jobs:
         env:
           SORCERER_BENCH_REPORT_ONLY: "1"
   conventions:
+    timeout-minutes: 30
     # The repository's own rules (.sorcerer/spellbook/rules.toml) and module lists
     # (.sorcerer/spellbook/regions.toml), checked by spellbook. They read the source, which is the
     # same on every platform, so they run on Linux only. spellbook is installed from a pinned

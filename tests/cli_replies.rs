@@ -3,11 +3,14 @@
 
 mod support;
 
-use sorcerer_ide::cli::queries::reply_text::{link_error_text, reply_text};
+use sorcerer_ide::cli::queries::reply_text::{
+    bridge_error_text, core_closed_text, link_error_text, reply_text,
+};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireUnsaved,
+    WireSession, WireUnsaved,
 };
+use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -233,4 +236,85 @@ fn the_other_link_errors() {
         "serving is built for Unix only"
     );
     assert!(link_error_text(&LinkError::Broken("boom".to_string())).contains("boom"));
+}
+
+#[test]
+fn sessions_text_as_in_section_5_7() {
+    let sessions = vec![
+        WireSession {
+            number: 1,
+            client: Some("claude-code 2.1.337".to_string()),
+            connected_seconds: 185,
+        },
+        WireSession {
+            number: 2,
+            client: None,
+            connected_seconds: 20,
+        },
+    ];
+
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(sessions)));
+
+    assert!(shown.success);
+    assert_eq!(
+        shown.text,
+        "1  claude-code 2.1.337  connected for 3 min\n2  (not yet named)      connected for 0 min"
+    );
+}
+
+#[test]
+fn no_sessions_text() {
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(vec![])));
+
+    assert_eq!(shown.text, "no sessions are connected");
+    assert!(shown.success);
+}
+
+#[test]
+fn sessions_text_lines_up_a_client_with_a_non_ascii_letter() {
+    let session = |number, client: Option<&str>| WireSession {
+        number,
+        client: client.map(str::to_string),
+        connected_seconds: 0,
+    };
+    let sessions = vec![session(1, Some("caf\u{e9}")), session(2, None)];
+
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(sessions)));
+
+    assert_eq!(
+        shown.text,
+        "1  caf\u{e9}             connected for 0 min\n2  (not yet named)  connected for 0 min"
+    );
+}
+
+#[test]
+fn a_bridge_with_no_core_says_how_to_start_one() {
+    assert_eq!(
+        bridge_error_text(&ToolsLinkError::NoCore),
+        "no core is serving this repository; start one with `sorcerer-ide serve`"
+    );
+}
+
+#[test]
+fn each_other_failure_of_the_agents_link_has_its_text() {
+    let texts = [
+        ToolsLinkError::AlreadyServing,
+        ToolsLinkError::NotOnThisSystem,
+        ToolsLinkError::Broken("the disk is full".to_string()),
+    ]
+    .map(|error| bridge_error_text(&error));
+
+    assert_eq!(
+        texts,
+        [
+            "a core is already serving this repository",
+            "serving is built for Unix only",
+            "the link to the core failed: the disk is full",
+        ]
+    );
+}
+
+#[test]
+fn a_bridge_the_core_closed_does_not_say_that_the_core_stopped() {
+    assert_eq!(core_closed_text(), "the core closed the connection");
 }

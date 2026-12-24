@@ -244,3 +244,14 @@ fn a_final_newline_is_dropped_from_the_new_text() {
 fn a_final_crlf_is_dropped_from_the_new_text() {
     assert_eq!(new_text_of_standard_input("x\r\n"), "x");
 }
+
+#[test]
+fn sessions_asks_for_the_sessions() {
+    assert_eq!(invoke(&["sessions"], "/r"), Ok(sends(Request::Sessions)));
+}
+
+#[test]
+fn tools_is_not_a_request() {
+    assert_eq!(invoke(&["tools"], "/r"), Ok(Invocation::Tools));
+    assert!(invoke(&["tools", "nodes"], "/r").is_err());
+}

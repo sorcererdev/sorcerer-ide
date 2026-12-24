@@ -2,8 +2,9 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireUnsaved,
+    WireSession, WireUnsaved,
 };
+use crate::tool_server::ToolsLinkError;
 
 /// What to print, and whether the command went well (a refusal is not success).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +59,40 @@ pub fn link_error_text(error: &LinkError) -> String {
     }
 }
 
+/// Why an agent could not be connected to the core, or the core could not listen for agents, with
+/// what to do about it where there is something to do.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::bridge_error_text;
+/// use sorcerer_ide::tool_server::ToolsLinkError;
+/// assert_eq!(
+///     bridge_error_text(&ToolsLinkError::NoCore),
+///     "no core is serving this repository; start one with `sorcerer-ide serve`"
+/// );
+/// ```
+pub fn bridge_error_text(error: &ToolsLinkError) -> String {
+    match error {
+        ToolsLinkError::NoCore => {
+            "no core is serving this repository; start one with `sorcerer-ide serve`".to_string()
+        }
+        ToolsLinkError::AlreadyServing => "a core is already serving this repository".to_string(),
+        ToolsLinkError::NotOnThisSystem => "serving is built for Unix only".to_string(),
+        ToolsLinkError::Broken(message) => format!("the link to the core failed: {message}"),
+    }
+}
+
+/// What the bridge says when the core ended the session. It does not say that the core stopped: a
+/// line over 16 MiB, or a fault in the core while it answers, ends one session and the core goes
+/// on.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::core_closed_text;
+/// assert_eq!(core_closed_text(), "the core closed the connection");
+/// ```
+pub fn core_closed_text() -> &'static str {
+    "the core closed the connection"
+}
+
 fn answer_text(answer: &Answer) -> String {
     match answer {
         Answer::Nodes(lines) => nodes_text(lines),
@@ -66,6 +101,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Replaced { node, .. } => replaced_text(node.as_ref()),
         Answer::Saved { events } => saved_text(events),
         Answer::Discarded { events } => discarded_text(events),
+        Answer::Sessions(sessions) => sessions_text(sessions),
         Answer::Stopped => "stopped".to_string(),
     }
 }
@@ -159,6 +195,41 @@ fn unsaved_text(files: &[WireUnsaved]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// One line per session: its number, its client padded to the widest (`(not yet named)` when it
+/// has none), and the whole minutes it has been connected, two spaces between the columns. With
+/// none connected, a sentence says so.
+///
+/// 185 seconds is `connected for 3 min`; 20 seconds is `connected for 0 min`.
+fn sessions_text(sessions: &[WireSession]) -> String {
+    if sessions.is_empty() {
+        return "no sessions are connected".to_string();
+    }
+    let clients: Vec<&str> = sessions.iter().map(client_text).collect();
+    let width = clients
+        .iter()
+        .map(|client| client.chars().count())
+        .max()
+        .unwrap_or(0);
+    sessions
+        .iter()
+        .zip(clients)
+        .map(|(session, client)| session_line_text(session, client, width))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn client_text(session: &WireSession) -> &str {
+    session.client.as_deref().unwrap_or("(not yet named)")
+}
+
+fn session_line_text(session: &WireSession, client: &str, client_width: usize) -> String {
+    format!(
+        "{}  {client:<client_width$}  connected for {} min",
+        session.number,
+        session.connected_seconds / 60
+    )
 }
 
 fn refusal_text(refusal: &WireRefusal) -> String {

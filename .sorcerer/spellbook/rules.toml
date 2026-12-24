@@ -20,9 +20,14 @@
 # - What a type is made of. "Ports speak only in domain and kernel types" is checked only as
 #   "a port names no adapter, command, query or platform item"; a port method that takes a file
 #   handle or a database row is not found.
+# - What a domain may name of another feature. A domain uses the kernel and std only, and the
+#   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`).
+#   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
+#   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
 #   uses `blake3`, `crop` and `similar`, and no domain uses a crate; `tree-sitter` stays in
-#   `workspace`'s adapters, `serde` in `protocol/messages.rs` and `clap` in `cli`. A list of
+#   `workspace`'s adapters, `serde` in `protocol/messages.rs` and `tool_server/messages.rs` (and in
+#   the files that read and write them), and `clap` in `cli`. A list of
 #   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
 #
@@ -37,7 +42,7 @@ match    = { any = [
   { kind = "use_declaration", regex = "(?s)\\buse\\s+(crate|super|self)\\b.*\\b(adapters|commands|queries|main|platform|ports)\\b" },
   { kind = "scoped_identifier", regex = "^(crate|super|self)::(\\w+::)*(adapters|commands|queries|main|platform|ports)\\b" },
 ] }
-message  = "domain/ uses the kernel and the standard library only: no ports, adapters, commands, queries or platform"
+message  = "domain/ uses the kernel and the standard library only, and the vocabulary a lower feature re-exports: no ports, adapters, commands, queries or platform"
 severity = "error"
 why      = "scry.toml domain-is-pure; docs/architecture.md, Inside one feature"
 

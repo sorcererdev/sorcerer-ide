@@ -36,6 +36,8 @@ pub enum Request {
     SaveFile { file: Option<String> },
     /// Drop a file's unsaved edits.
     DiscardEdits { file: String },
+    /// The sessions connected now.
+    Sessions,
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -74,8 +76,19 @@ pub struct WireUnsaved {
     pub disk_moved: bool,
 }
 
-/// Something a command did to a file. `what` is `file_changed` (with `old`, `new` and `author`,
-/// which is `person` or `disk`) or `file_saved` (with `new` only, the version written).
+/// A connected session: its number, its client as `name version` once it has said so, and the
+/// whole seconds it has been connected. `claude-code 2.1.337` connected for 185 seconds is
+/// `{"number":1,"client":"claude-code 2.1.337","connected_seconds":185}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSession {
+    pub number: u64,
+    pub client: Option<String>,
+    pub connected_seconds: u64,
+}
+
+/// Something a command did to a file. `what` is `file_changed` (with `old` and `new`) or
+/// `file_saved` (with `new` only, the version written). Both carry `author`: `person`, `disk` or
+/// a session such as `session 1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     pub what: String,
@@ -103,6 +116,8 @@ pub enum Answer {
     Discarded {
         events: Vec<WireEvent>,
     },
+    /// The connected sessions, in order of number.
+    Sessions(Vec<WireSession>),
     Stopped,
 }
 

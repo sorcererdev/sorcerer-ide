@@ -43,7 +43,7 @@ pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec
         }
         let checked = check_every_target(workspace, open, request);
         Ok(match checked.files {
-            Ok(files) => write_each(workspace, checked.open, files),
+            Ok(files) => write_each(workspace, checked.open, files, request.author),
             Err(refusal) => (checked.open, Err(refusal)),
         })
     })
@@ -109,6 +109,7 @@ fn write_each(
     workspace: &Workspace,
     open: OpenFiles,
     files: Vec<(FilePath, OpenFile)>,
+    author: Author,
 ) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
     let mut open = open;
     let mut events = Vec::new();
@@ -126,6 +127,7 @@ fn write_each(
         events.push(Event::FileSaved {
             file: path,
             version,
+            author,
         });
     }
     (open, Ok(events))

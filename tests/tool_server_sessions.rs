@@ -1,0 +1,280 @@
+//! `tool_server`'s sessions over the in-memory link: a connection is a session, from its opening
+//! to its end, whichever way it ends. And how a refusal of the core's sockets reaches the caller,
+//! with a double that refuses.
+
+mod support;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::queries::sessions::sessions;
+use sorcerer_ide::platform::adapters::refused_core_sockets::RefusedCoreSockets;
+use sorcerer_ide::platform::ports::core_sockets::CoreSocketsError;
+use sorcerer_ide::tool_server::commands::bridge::bridge;
+use sorcerer_ide::tool_server::commands::listen_for_sessions::listen_for_sessions;
+use sorcerer_ide::tool_server::commands::serve_tools::serve_tools;
+use sorcerer_ide::tool_server::commands::stop_serving::stop_serving;
+use sorcerer_ide::tool_server::main::{TestSession, TestSessions, ToolServer};
+use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
+use sorcerer_ide::workspace::main::Workspace;
+use support::{MovedClock, while_serving};
+
+const BAD_PATH: &str = "bad.rs";
+
+/// A tool server in memory, the agents it opens sessions in, and its clients' ends.
+struct Room {
+    server: ToolServer,
+    agents: Arc<Agents>,
+    clients: TestSessions,
+}
+
+/// A room whose disk holds one file, `bad.rs`, and a panic for whoever reads it.
+fn room() -> Room {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(BAD_PATH, "fn bad() {}\n");
+    disk.panic_when_read(BAD_PATH);
+    let agents = agents();
+    let (server, clients) =
+        ToolServer::in_memory_with_sessions(Arc::new(workspace), Arc::clone(&agents));
+    Room {
+        server,
+        agents,
+        clients,
+    }
+}
+
+fn agents() -> Arc<Agents> {
+    Arc::new(Agents::in_memory(Arc::new(MovedClock::at_seconds(1_000))))
+}
+
+impl Room {
+    /// The numbers of the sessions connected now.
+    fn connected(&self) -> Vec<u64> {
+        sessions(&self.agents)
+            .iter()
+            .map(|session| session.number.get())
+            .collect()
+    }
+
+    /// Waits until the sessions connected are `numbers`; fails the test after 30 seconds, which no
+    /// passing test comes near.
+    fn wait_until_connected(&self, numbers: &[u64]) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while self.connected() != numbers {
+            assert!(
+                Instant::now() < deadline,
+                "waited 30 seconds for the sessions {numbers:?}, and they are {:?}",
+                self.connected()
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    /// A client that has sent one `ping` and had its answer, so its session is open.
+    fn connected_client(&self) -> TestSession {
+        let client = self.clients.connect();
+        client.send(&ping(1));
+        assert_eq!(client.next_reply(), Some(pong(1)));
+        client
+    }
+}
+
+fn ping(id: u32) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "method": "ping"}).to_string()
+}
+
+fn pong(id: u32) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string()
+}
+
+fn call_nodes(file: &str) -> String {
+    json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "nodes", "arguments": {"file": file}}})
+    .to_string()
+}
+
+#[test]
+fn two_connections_are_two_sessions() {
+    let room = room();
+
+    let connected = while_serving(&room.server, |_| {
+        let _first = room.connected_client();
+        let _second = room.connected_client();
+        room.connected()
+    });
+
+    assert_eq!(connected, [1, 2]);
+}
+
+#[test]
+fn closing_one_ends_that_session() {
+    let room = room();
+
+    let connected = while_serving(&room.server, |_| {
+        let first = room.connected_client();
+        let _second = room.connected_client();
+        first.end();
+        room.connected()
+    });
+
+    assert_eq!(connected, [2]);
+}
+
+#[test]
+fn a_session_may_call_all_five_tools() {
+    let room = room();
+
+    let listed = while_serving(&room.server, |_| {
+        let client = room.clients.connect();
+        client.send(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+        client.next_reply().unwrap()
+    });
+
+    let listed: Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn a_client_that_goes_without_ending_its_lines_ends_its_session() {
+    let room = room();
+
+    while_serving(&room.server, |_| {
+        let first = room.connected_client();
+        let _second = room.connected_client();
+        drop(first);
+        room.wait_until_connected(&[2]);
+    });
+}
+
+#[test]
+fn a_reply_that_reaches_nobody_ends_the_session() {
+    let room = room();
+
+    while_serving(&room.server, |_| {
+        let mut first = room.connected_client();
+        let _second = room.connected_client();
+        first.stop_reading();
+        first.send(&ping(2));
+        // The first client could still send, so only the lost reply ends its session.
+        room.wait_until_connected(&[2]);
+    });
+}
+
+#[test]
+fn stop_ends_an_idle_session() {
+    let room = room();
+
+    while_serving(&room.server, |listening| {
+        let client = room.connected_client();
+        stop_serving(&room.server, listening);
+        assert_eq!(client.next_reply(), None);
+        assert!(room.connected().is_empty());
+    });
+}
+
+#[test]
+fn stop_ends_a_session_that_has_sent_nothing() {
+    let room = room();
+
+    while_serving(&room.server, |listening| {
+        let client = room.clients.connect();
+        // The session is open once it is listed, and has had no line to answer.
+        room.wait_until_connected(&[1]);
+        stop_serving(&room.server, listening);
+        assert_eq!(client.next_reply(), None);
+        assert!(room.connected().is_empty());
+    });
+}
+
+#[test]
+fn stop_before_serving_leaves_nobody_waiting() {
+    let room = room();
+    let listening = listen_for_sessions(&room.server).unwrap();
+    let waiting = room.clients.connect();
+    waiting.send(&ping(1));
+
+    stop_serving(&room.server, &listening);
+
+    assert_eq!(waiting.next_reply(), None);
+    assert_eq!(room.clients.connect().next_reply(), None);
+    assert_eq!(serve_tools(&room.server, &listening), Ok(()));
+    assert!(room.connected().is_empty());
+}
+
+#[test]
+fn a_panic_ends_one_session() {
+    let room = room();
+
+    // The panic's message on standard error is expected: it is the fault this test plays.
+    while_serving(&room.server, |_| {
+        let faulty = room.connected_client();
+        let other = room.connected_client();
+        faulty.send(&call_nodes(BAD_PATH));
+        assert_eq!(faulty.next_reply(), None);
+        assert_eq!(room.connected(), [2]);
+
+        other.send(&ping(3));
+        assert_eq!(other.next_reply(), Some(pong(3)));
+        let _new = room.connected_client();
+        assert_eq!(room.connected(), [2, 3]);
+    });
+
+    assert!(room.connected().is_empty());
+}
+
+#[test]
+fn the_bridge_gives_every_reply_before_it_ends() {
+    let room = room();
+    room.clients
+        .run_bridge_with(&[&ping(1), &ping(2), &ping(3)]);
+
+    let ended = while_serving(&room.server, |_| bridge(&room.server));
+
+    assert_eq!(ended, Ok(BridgeEnd::InputEnded));
+    assert_eq!(room.clients.bridge_output(), [pong(1), pong(2), pong(3)]);
+}
+
+#[test]
+fn a_core_listens_once_at_a_time_in_memory() {
+    let room = room();
+    assert_eq!(bridge(&room.server), Err(ToolsLinkError::NoCore));
+
+    let listening = listen_for_sessions(&room.server).unwrap();
+    assert_eq!(
+        listen_for_sessions(&room.server).err(),
+        Some(ToolsLinkError::AlreadyServing)
+    );
+
+    drop(listening);
+    assert_eq!(bridge(&room.server), Err(ToolsLinkError::NoCore));
+    assert!(listen_for_sessions(&room.server).is_ok());
+}
+
+#[test]
+fn a_refusal_of_the_sockets_reaches_the_caller() {
+    let refusals = [
+        (CoreSocketsError::NoCore, ToolsLinkError::NoCore),
+        (
+            CoreSocketsError::AlreadyServing,
+            ToolsLinkError::AlreadyServing,
+        ),
+        (
+            CoreSocketsError::NotOnThisSystem,
+            ToolsLinkError::NotOnThisSystem,
+        ),
+        (
+            CoreSocketsError::Broken("no room".to_string()),
+            ToolsLinkError::Broken("no room".to_string()),
+        ),
+    ];
+    for (refusal, expected) in refusals {
+        let (workspace, _disk) = Workspace::in_memory();
+        let sockets = Arc::new(RefusedCoreSockets::with(refusal));
+        let server = ToolServer::real(Arc::new(workspace), agents(), sockets);
+
+        assert_eq!(listen_for_sessions(&server).err(), Some(expected.clone()));
+        assert_eq!(bridge(&server), Err(expected));
+    }
+}

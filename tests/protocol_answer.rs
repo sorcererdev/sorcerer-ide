@@ -5,18 +5,34 @@ mod support;
 
 use std::sync::Arc;
 
+use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client};
+use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode};
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WireSession};
 use sorcerer_ide::workspace::main::Workspace;
-use support::{A_PATH, NOW_COMMENTED, VERSION_A};
+use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A};
 
 const NOW_TEXT: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
 
 fn protocol_with_version_a() -> Protocol {
+    protocol_with_agents(&agents_at_1000())
+}
+
+fn agents_at_1000() -> (Arc<Agents>, Arc<MovedClock>) {
+    let clock = Arc::new(MovedClock::at_seconds(1_000));
+    (
+        Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>)),
+        clock,
+    )
+}
+
+fn protocol_with_agents((agents, _clock): &(Arc<Agents>, Arc<MovedClock>)) -> Protocol {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
-    Protocol::in_memory(Arc::new(workspace))
+    Protocol::in_memory(Arc::new(workspace), Arc::clone(agents))
 }
 
 fn now_node() -> WireNode {
@@ -93,6 +109,7 @@ fn replace_then_save() {
     };
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].what, "file_saved");
+    assert_eq!(events[0].author.as_deref(), Some("person"));
 
     let Reply::Ok(Answer::Unsaved(files)) = answer(&protocol, Request::UnsavedFiles) else {
         panic!("expected the unsaved files");
@@ -230,4 +247,80 @@ fn a_replace_after_stop_is_refused_as_closed() {
     let reply = answer(&protocol, replace_now());
 
     assert_eq!(refusal_reason(&reply), "closed");
+}
+
+#[test]
+fn sessions_with_none_one_and_two() {
+    let held = agents_at_1000();
+    let (agents, clock) = &held;
+    let protocol = protocol_with_agents(&held);
+    let asks = || answer(&protocol, Request::Sessions);
+    assert_eq!(asks(), Reply::Ok(Answer::Sessions(vec![])));
+
+    let first = open_session(
+        agents,
+        &OpenSessionRequest {
+            may_call: Grant::of(["nodes"]),
+        },
+    );
+    let client = Client::cleaned("claude-code", "2.1.337");
+    name_client(
+        agents,
+        &NameClientRequest {
+            session: first,
+            client,
+        },
+    );
+    clock.forward(185);
+    let one = WireSession {
+        number: 1,
+        client: Some("claude-code 2.1.337".to_string()),
+        connected_seconds: 185,
+    };
+    assert_eq!(asks(), Reply::Ok(Answer::Sessions(vec![one.clone()])));
+
+    open_session(
+        agents,
+        &OpenSessionRequest {
+            may_call: Grant::of([]),
+        },
+    );
+    clock.forward(20);
+    let two = WireSession {
+        number: 2,
+        client: None,
+        connected_seconds: 20,
+    };
+    let one_later = WireSession {
+        connected_seconds: 205,
+        ..one
+    };
+    assert_eq!(asks(), Reply::Ok(Answer::Sessions(vec![one_later, two])));
+}
+
+#[test]
+fn the_sessions_request_is_written_as_json() {
+    let json = serde_json::to_string(&Request::Sessions).unwrap();
+    assert_eq!(json, r#"{"ask":"sessions"}"#);
+}
+
+#[test]
+fn a_client_that_cleaning_leaves_empty_is_no_client() {
+    let held = agents_at_1000();
+    let (agents, _clock) = &held;
+    let protocol = protocol_with_agents(&held);
+    let session = open_session(
+        agents,
+        &OpenSessionRequest {
+            may_call: Grant::of([]),
+        },
+    );
+    let client = Client::cleaned("\u{1b}", "\u{1b}");
+    name_client(agents, &NameClientRequest { session, client });
+
+    let Reply::Ok(Answer::Sessions(sessions)) = answer(&protocol, Request::Sessions) else {
+        panic!("expected the sessions");
+    };
+
+    assert_eq!(sessions[0].client, None);
 }

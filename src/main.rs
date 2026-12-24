@@ -1,9 +1,10 @@
 //! The Sorcerer IDE program, and its composition root.
 //!
 //! This is the one place that builds the real adapters and hands them to the features that need
-//! them. It reads the command line, finds the repository, and then either serves it (`serve`) or
-//! sends one request to the core that serves it and prints the reply. Typed in a repository's
-//! folder, `sorcerer-ide read src/a.rs 106@5613ed51.76887934` prints that node's text.
+//! them. It reads the command line, finds the repository, and then does one of three things: it
+//! serves the repository (`serve`), it connects an agent to the core that serves it (`tools`), or
+//! it sends that core one request and prints the reply. Typed in a repository's folder,
+//! `sorcerer-ide read src/a.rs 106@5613ed51.76887934` prints that node's text.
 //!
 //! The program ends with 0 when all went well, 1 when the core refused the request or could not
 //! be reached, and 2 when the command line or the folder is wrong.
@@ -13,13 +14,24 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use sorcerer_ide::cli::queries::reply_text::{ReplyText, link_error_text, reply_text};
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::cli::queries::reply_text::{
+    ReplyText, bridge_error_text, core_closed_text, link_error_text, reply_text,
+};
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, new_text_of_standard_input, request_of_arguments,
 };
-use sorcerer_ide::protocol::commands::{send::send, serve::serve};
+use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
+use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
+use sorcerer_ide::protocol::commands::{listen::listen, send::send, serve::serve};
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::tool_server::commands::{
+    bridge::bridge, listen_for_sessions::listen_for_sessions, serve_tools::serve_tools,
+    stop_serving::stop_serving,
+};
+use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
+use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
 use sorcerer_ide::workspace::main::{Workspace, repository_root};
 
 fn main() -> ExitCode {
@@ -44,6 +56,7 @@ fn standing_here() -> Option<Standing> {
 fn run(arguments: &[String], standing: &Standing) -> ExitCode {
     match request_of_arguments(arguments, standing) {
         Ok(Invocation::Serve { folder }) => serve_repository(folder.as_deref(), standing),
+        Ok(Invocation::Tools) => connect_an_agent(&standing.root),
         Ok(Invocation::Send {
             request,
             stdin_needed,
@@ -64,14 +77,81 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
         report("not inside a Git repository");
         return ExitCode::from(2);
     };
-    let workspace = Arc::new(Workspace::real(root.clone()));
-    let protocol = Protocol::real(workspace, &root);
-    println!("serving this repository; stop with `sorcerer-ide stop`");
-    match serve(&protocol) {
+    match listen_and_serve(&WaysIn::to_the_core_at(&root)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            report(&link_error_text(&error));
+        Err(message) => {
+            report(&message);
             ExitCode::from(1)
+        }
+    }
+}
+
+/// Serves requests and agents until a client stops the core; a failure is given in words.
+/// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
+/// that line finds the core; a core that cannot serve prints no such line.
+fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
+    let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
+    let sessions =
+        listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
+    println!("serving this repository; stop with `sorcerer-ide stop`");
+    std::thread::scope(|scope| {
+        scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
+        let _agents_stop_too = StopsAgentsWhenDropped {
+            tool_server: &ways_in.tool_server,
+            sessions: &sessions,
+        };
+        serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
+    })
+}
+
+/// Ends the agents' sessions when it is dropped: once the core serves no more requests, whichever
+/// way that came about, a panic included. Neither way in may call the other, so the end of one is
+/// passed on here; without it the core would wait for its agents for ever.
+struct StopsAgentsWhenDropped<'a> {
+    tool_server: &'a ToolServer,
+    sessions: &'a SessionListening,
+}
+
+impl Drop for StopsAgentsWhenDropped<'_> {
+    fn drop(&mut self) {
+        stop_serving(self.tool_server, self.sessions);
+    }
+}
+
+/// Serves the agents' sessions until they are stopped. A failure is reported at once, and the core
+/// goes on answering requests.
+fn serve_agents(tool_server: &ToolServer, sessions: &SessionListening) {
+    if let Err(error) = serve_tools(tool_server, sessions) {
+        report(&agents_cut_off_text(&error));
+    }
+}
+
+fn agents_cut_off_text(error: &ToolsLinkError) -> String {
+    format!("agents can no longer connect: {}", bridge_error_text(error))
+}
+
+/// The two ways into the core of one repository: requests from the command line, and agents'
+/// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
+/// is seen through the other, and one lock covers both.
+struct WaysIn {
+    protocol: Protocol,
+    tool_server: ToolServer,
+}
+
+impl WaysIn {
+    /// The ways into the core for the repository at `root`, for the core itself or for a client of
+    /// it. A client uses only the link of one of them; its workspace and agents stay empty.
+    fn to_the_core_at(root: &Path) -> WaysIn {
+        let workspace = Arc::new(Workspace::real(root.to_path_buf()));
+        let agents = Arc::new(Agents::real());
+        let sockets = Arc::new(UnixCoreSockets::for_root(root));
+        WaysIn {
+            protocol: Protocol::real(
+                Arc::clone(&workspace),
+                Arc::clone(&agents),
+                Arc::clone(&sockets) as Arc<dyn CoreSockets>,
+            ),
+            tool_server: ToolServer::real(workspace, agents, sockets),
         }
     }
 }
@@ -88,6 +168,22 @@ fn root_to_serve(folder: Option<&Path>, standing: &Standing) -> Option<PathBuf> 
     }
 }
 
+/// Carries an agent's messages to the core that serves `root` until either side ends. Standard
+/// output carries the core's replies and nothing else; anything said here goes to standard error.
+fn connect_an_agent(root: &Path) -> ExitCode {
+    match bridge(&WaysIn::to_the_core_at(root).tool_server) {
+        Ok(BridgeEnd::InputEnded) => ExitCode::SUCCESS,
+        Ok(BridgeEnd::CoreClosed) => {
+            report(core_closed_text());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            report(&bridge_error_text(&error));
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn send_request(request: Request, stdin_needed: bool, root: &Path) -> ExitCode {
     let request = match with_new_text(request, stdin_needed) {
         Ok(request) => request,
@@ -96,9 +192,7 @@ fn send_request(request: Request, stdin_needed: bool, root: &Path) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    // Only the link is used to send, so the workspace is the one that `serve` would build.
-    let protocol = Protocol::real(Arc::new(Workspace::real(root.to_path_buf())), root);
-    match send(&protocol, &request) {
+    match send(&WaysIn::to_the_core_at(root).protocol, &request) {
         Ok(reply) => print_reply(&reply_text(&reply)),
         Err(error) => {
             report(&link_error_text(&error));

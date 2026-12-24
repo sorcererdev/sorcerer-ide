@@ -1,0 +1,615 @@
+//! `tool_server`: the five tools, each one call of the workspace, on the example of §2. A call is
+//! made as a session, and what it answers is the text an agent reads.
+
+mod support;
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sorcerer_ide::agents::Grant;
+use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::tool_server::Tool;
+use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
+use sorcerer_ide::tool_server::main::ToolServer;
+use sorcerer_ide::workspace::commands::close_workspace::{
+    CloseWorkspaceRequest, Unsaved, close_workspace,
+};
+use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::{Author, Event, SessionNumber};
+use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A, VERSION_D};
+
+const NOW_ID: &str = "106@5613ed51.76887934";
+/// `now` as version A has it.
+const NOW_IN_A: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
+const NOW_CHANGED_ID: &str = "106@82d8e9cc.89d5d34a";
+const ALL_FIVE: [&str; 5] = [
+    "nodes",
+    "read_node",
+    "replace_node",
+    "save_file",
+    "unsaved_files",
+];
+
+/// A tool server on a workspace whose disk holds version A, and a session opened with all five
+/// tools.
+struct Room {
+    server: ToolServer,
+    workspace: Arc<Workspace>,
+    agents: Arc<Agents>,
+    disk: TestDisk,
+    session: SessionNumber,
+}
+
+fn room() -> Room {
+    room_granting(&ALL_FIVE)
+}
+
+fn room_granting(tools: &[&str]) -> Room {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    let workspace = Arc::new(workspace);
+    let clock = Arc::new(MovedClock::at_seconds(1_000));
+    let agents = Arc::new(Agents::in_memory(clock as Arc<_>));
+    let server = ToolServer::in_memory(Arc::clone(&workspace), Arc::clone(&agents));
+    let session = open_with(&agents, tools);
+    Room {
+        server,
+        workspace,
+        agents,
+        disk,
+        session,
+    }
+}
+
+fn open_with(agents: &Agents, tools: &[&str]) -> SessionNumber {
+    let may_call = Grant::of(tools.iter().copied());
+    open_session(agents, &OpenSessionRequest { may_call })
+}
+
+impl Room {
+    fn call_as(&self, session: SessionNumber, tool: Tool, arguments: Value) -> ToolAnswer {
+        let Value::Object(arguments) = arguments else {
+            panic!("a test gives the arguments as an object");
+        };
+        call_tool(
+            &self.server,
+            &CallToolRequest {
+                session,
+                tool,
+                arguments,
+            },
+        )
+    }
+
+    fn call(&self, tool: Tool, arguments: Value) -> ToolAnswer {
+        self.call_as(self.session, tool, arguments)
+    }
+
+    /// The text of a call that is not refused.
+    fn text_of(&self, tool: Tool, arguments: Value) -> String {
+        let answer = self.call(tool, arguments);
+        assert!(!answer.refused, "refused: {}", answer.text);
+        answer.text
+    }
+
+    /// The text of a call that is refused.
+    fn refusal_of(&self, tool: Tool, arguments: Value) -> String {
+        let answer = self.call(tool, arguments);
+        assert!(answer.refused, "not refused: {}", answer.text);
+        answer.text
+    }
+}
+
+fn replace_now(room: &Room, session: SessionNumber, node: &str) -> ToolAnswer {
+    room.call_as(
+        session,
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": node, "text": NOW_COMMENTED}),
+    )
+}
+
+#[test]
+fn the_calls_of_section_2() {
+    let room = room();
+
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": "function_item"}),
+    );
+    assert_eq!(
+        listed,
+        " 88@5613ed51.a1c689ce  function_item  lines 29-31  pub fn at(time: SystemTime) -> Self {\n\
+         106@5613ed51.76887934  function_item  lines 35-37  fn now(&self) -> SystemTime {"
+    );
+
+    let read = room.text_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
+    assert_eq!(
+        read,
+        format!("{NOW_ID}  lines 35-37\nfn now(&self) -> SystemTime {{\n        self.time\n    }}")
+    );
+
+    let replaced = replace_now(&room, room.session, NOW_ID);
+    assert!(!replaced.refused);
+    assert_eq!(
+        replaced.text,
+        format!("changed, not saved. The node is now {NOW_CHANGED_ID}")
+    );
+    let author = Author::Session(SessionNumber::FIRST);
+    assert!(matches!(
+        replaced.events.as_slice(),
+        [Event::FileChanged { author: who, .. }] if *who == author
+    ));
+
+    let unsaved = room.text_of(Tool::UnsavedFiles, json!({}));
+    assert_eq!(unsaved, format!("{A_PATH}  unsaved"));
+
+    let saved = room.call(Tool::SaveFile, json!({"file": A_PATH}));
+    assert!(!saved.refused);
+    assert_eq!(saved.text, format!("saved {A_PATH}"));
+    assert!(matches!(
+        saved.events.as_slice(),
+        [Event::FileSaved { author: who, .. }] if *who == author
+    ));
+    assert!(room.disk.read(A_PATH).unwrap().contains(NOW_COMMENTED));
+    assert_eq!(
+        room.text_of(Tool::UnsavedFiles, json!({})),
+        "nothing unsaved"
+    );
+    assert_eq!(
+        room.text_of(Tool::SaveFile, json!({"file": A_PATH})),
+        format!("nothing to save in {A_PATH}")
+    );
+}
+
+#[test]
+fn two_sessions_and_one_node() {
+    let room = room();
+    let second = open_with(&room.agents, &ALL_FIVE);
+    assert_eq!(second.get(), 2);
+
+    let first_change = replace_now(&room, second, NOW_ID);
+    assert!(!first_change.refused);
+    let again = replace_now(&room, room.session, NOW_ID);
+
+    assert!(again.refused);
+    assert_eq!(
+        again.text,
+        format!(
+            "the node changed since you read it. It is now:\n{NOW_CHANGED_ID}  lines 35-38\n\
+             fn now(&self) -> SystemTime {{\n        // the time given\n        self.time\n    }}"
+        )
+    );
+    let author = first_change.events.first();
+    assert!(matches!(
+        author,
+        Some(Event::FileChanged { author: Author::Session(who), .. }) if who.get() == 2
+    ));
+}
+
+#[test]
+fn a_session_with_two_tools_may_not_replace() {
+    let room = room_granting(&["nodes", "read_node"]);
+
+    let refused = replace_now(&room, room.session, NOW_ID);
+
+    assert!(refused.refused);
+    assert_eq!(refused.text, "this session may not call `replace_node`.");
+    assert!(refused.events.is_empty());
+    let unsaved = sorcerer_ide::workspace::queries::unsaved_files::unsaved_files(&room.workspace);
+    assert_eq!(unsaved.unwrap(), vec![]);
+}
+
+/// A Rust file of `count` lines `use a;`, each with one `identifier` node.
+fn uses(count: usize) -> String {
+    "use a;\n".repeat(count)
+}
+
+#[test]
+fn a_long_list_is_counted() {
+    let room = room();
+    let functions: String = (0..60).map(|n| format!("fn f{n}() {{}}\n")).collect();
+    room.disk.write("src/many.rs", &functions);
+
+    let counted = room.text_of(Tool::Nodes, json!({"file": "src/many.rs"}));
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/many.rs", "kind": "function_item"}),
+    );
+    let by_lines = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/many.rs", "lines": [1, 50]}),
+    );
+
+    assert_eq!(
+        counted,
+        "242 nodes. Narrow by kind or by lines. 60 block, 60 function_item, 60 identifier, \
+         60 parameters, 1 file, 1 source_file"
+    );
+    assert_eq!(listed.lines().count(), 60);
+    assert_eq!(
+        by_lines,
+        "202 nodes on lines 1-50. Narrow by kind as well. 50 block, 50 function_item, \
+         50 identifier, 50 parameters, 1 file, 1 source_file"
+    );
+}
+
+#[test]
+fn a_long_list_by_kind_or_by_both() {
+    let room = room();
+    room.disk.write("src/long.rs", &uses(201));
+    room.disk.write("src/edge.rs", &uses(200));
+
+    let by_kind = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/long.rs", "kind": "identifier"}),
+    );
+    let by_both = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/long.rs", "kind": "identifier", "lines": [1, 201]}),
+    );
+    let exactly_200 = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/edge.rs", "kind": "identifier"}),
+    );
+
+    assert_eq!(by_kind, "201 identifier nodes. Narrow by lines as well.");
+    assert_eq!(
+        by_both,
+        "201 identifier nodes on lines 1-201. Narrow to fewer lines."
+    );
+    assert_eq!(exactly_200.lines().count(), 200);
+    assert!(
+        exactly_200
+            .lines()
+            .all(|line| line.contains("  identifier  "))
+    );
+}
+
+#[test]
+fn a_count_over_a_thousand_has_a_comma() {
+    let room = room();
+    room.disk.write("src/huge.rs", &uses(1_122));
+
+    let counted = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/huge.rs", "kind": "identifier"}),
+    );
+
+    assert_eq!(counted, "1,122 identifier nodes. Narrow by lines as well.");
+}
+
+#[test]
+fn an_absolute_path_is_refused_with_the_way_on() {
+    let room = room();
+
+    let refused = room.refusal_of(Tool::Nodes, json!({"file": "/work/ide/src/a.rs"}));
+
+    assert_eq!(
+        refused,
+        "`/work/ide/src/a.rs` is not a path inside the repository. Give the path from its root, \
+         such as `src/main.rs`."
+    );
+}
+
+#[test]
+fn null_is_the_same_as_absent() {
+    let room = room();
+
+    let with_nulls = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": null, "lines": null}),
+    );
+    let without = room.text_of(Tool::Nodes, json!({"file": A_PATH}));
+
+    assert_eq!(with_nulls, without);
+    assert!(with_nulls.starts_with("  0@5613ed51."));
+}
+
+#[test]
+fn an_unknown_argument_is_named() {
+    let room = room();
+
+    let nodes = room.refusal_of(Tool::Nodes, json!({"file": A_PATH, "line": 3}));
+    let unsaved = room.refusal_of(Tool::UnsavedFiles, json!({"file": A_PATH}));
+
+    assert_eq!(
+        nodes,
+        "`nodes` takes no `line`. It takes `file`, `kind`, `lines`."
+    );
+    assert_eq!(
+        unsaved,
+        "`unsaved_files` takes no `file`. It takes no arguments."
+    );
+}
+
+#[test]
+fn a_missing_argument_is_named() {
+    let room = room();
+
+    let node = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH}));
+    let file = room.refusal_of(Tool::SaveFile, json!({}));
+
+    assert_eq!(node, "`read_node` needs `node`.");
+    assert_eq!(file, "`save_file` needs `file`.");
+}
+
+#[test]
+fn an_argument_of_the_wrong_type_is_named() {
+    let room = room();
+
+    let file = room.refusal_of(Tool::Nodes, json!({"file": 7}));
+    let kind = room.refusal_of(Tool::Nodes, json!({"file": A_PATH, "kind": ["a"]}));
+
+    assert_eq!(file, "`file` must be text.");
+    assert_eq!(kind, "`kind` must be text.");
+}
+
+#[test]
+fn lines_of_the_wrong_shape() {
+    let room = room();
+    let shape = "`lines` must be two whole numbers, the first and last line, such as [35, 37].";
+
+    for lines in [
+        json!("1-60"),
+        json!([1]),
+        json!([1, 2, 3]),
+        json!([1.5, 2]),
+        json!([-1, 2]),
+    ] {
+        let refused = room.refusal_of(Tool::Nodes, json!({"file": A_PATH, "lines": lines}));
+        assert_eq!(refused, shape, "for {lines}");
+    }
+}
+
+#[test]
+fn no_nodes_says_so() {
+    let room = room();
+    let empty =
+        "no nodes there. Try another kind or other lines, or call `nodes` with the file alone.";
+
+    let backwards = room.text_of(Tool::Nodes, json!({"file": A_PATH, "lines": [60, 1]}));
+    let no_such_kind = room.text_of(Tool::Nodes, json!({"file": A_PATH, "kind": "nothing"}));
+
+    assert_eq!(backwards, empty);
+    assert_eq!(no_such_kind, empty);
+}
+
+#[test]
+fn a_bad_node_id_is_refused() {
+    let room = room();
+
+    for bad in ["106", "106@5613.7688"] {
+        let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": bad}));
+        assert_eq!(
+            refused,
+            format!(
+                "`{bad}` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
+            )
+        );
+    }
+}
+
+#[test]
+fn a_string_is_taken_as_given() {
+    let room = room();
+
+    let refused = room.refusal_of(
+        Tool::ReadNode,
+        json!({"file": A_PATH, "node": " 106@5613ed51.76887934"}),
+    );
+
+    assert!(refused.starts_with("` 106@5613ed51.76887934` is not a node id."));
+}
+
+#[test]
+fn each_refusal_names_the_next_call() {
+    let room = room();
+    let read = json!({"file": A_PATH, "node": NOW_ID});
+
+    // The disk changed under a file with nothing unsaved, after a change and its undoing.
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED}),
+    );
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_CHANGED_ID, "text": NOW_IN_A}),
+    );
+    room.disk.write(A_PATH, &VERSION_D);
+    assert_eq!(
+        room.refusal_of(Tool::ReadNode, read.clone()),
+        "the file changed outside the editor; call `nodes` again for a fresh id."
+    );
+    room.disk.write(A_PATH, VERSION_A);
+
+    // A parse break and an empty text.
+    let breaks = room.refusal_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": "fn now( {"}),
+    );
+    let empty = room.refusal_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": ""}),
+    );
+    assert_eq!(
+        breaks,
+        "the new text would leave the file with a parse error. Nothing was changed."
+    );
+    assert_eq!(
+        empty,
+        "the new text is empty. A node cannot be deleted with this tool."
+    );
+
+    // The disk moved under unsaved edits.
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED}),
+    );
+    room.disk.write(A_PATH, &VERSION_D);
+    assert_eq!(
+        room.refusal_of(Tool::SaveFile, json!({"file": A_PATH})),
+        format!(
+            "{A_PATH} changed on disk since it was opened, so it was not saved. Only the person \
+             can settle this, with `sorcerer-ide discard {A_PATH}`."
+        )
+    );
+
+    // The core is stopping.
+    close_workspace(
+        &room.workspace,
+        &CloseWorkspaceRequest {
+            unsaved: Unsaved::Discard,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        room.refusal_of(Tool::UnsavedFiles, json!({})),
+        "the core is stopping. Nothing was done."
+    );
+}
+
+#[test]
+fn an_id_of_no_node_or_of_another_version_is_refused() {
+    let room = room();
+
+    let gone = room.refusal_of(
+        Tool::ReadNode,
+        json!({"file": A_PATH, "node": "9999@5613ed51.76887934"}),
+    );
+    let other_version = room.refusal_of(
+        Tool::ReadNode,
+        json!({"file": A_PATH, "node": "106@aaaaaaaa.76887934"}),
+    );
+
+    assert_eq!(gone, "that version has no such node; call `nodes` again.");
+    assert_eq!(
+        other_version,
+        "that version of the file is no longer kept; call `nodes` again for a fresh id."
+    );
+}
+
+#[test]
+fn a_replace_that_leaves_no_node_says_so() {
+    let room = room();
+    let two_functions = "fn now() {}\n    fn then() {}";
+
+    let answer = room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": two_functions}),
+    );
+
+    assert_eq!(
+        answer,
+        "changed, not saved. The new text is not one node of the same kind, so the id leads \
+         nowhere: call `nodes` for fresh ids."
+    );
+}
+
+#[test]
+fn tool_server_never_refuses_what_workspace_accepts() {
+    let room = room();
+    let calls = [
+        (Tool::Nodes, json!({"file": A_PATH})),
+        (Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID})),
+        (
+            Tool::ReplaceNode,
+            json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED}),
+        ),
+        (Tool::UnsavedFiles, json!({})),
+        (Tool::SaveFile, json!({"file": A_PATH})),
+    ];
+
+    for (tool, arguments) in calls {
+        let answer = room.call(tool, arguments);
+        assert!(!answer.refused, "{}: {}", tool.name(), answer.text);
+    }
+}
+
+#[test]
+fn the_tools_are_named() {
+    for tool in Tool::ALL {
+        assert_eq!(Tool::named(tool.name()), Some(tool));
+    }
+    assert_eq!(Tool::named("replace_nodes"), None);
+}
+
+#[test]
+fn lines_given_as_whole_numbers_with_no_fraction_are_taken() {
+    let room = room();
+
+    let listed = room.text_of(Tool::Nodes, json!({"file": A_PATH, "lines": [35.0, 37.0]}));
+
+    assert!(listed.contains("function_item  lines 35-37"));
+}
+
+#[test]
+fn the_grant_is_checked_before_the_arguments() {
+    let room = room_granting(&["nodes"]);
+
+    let refused = room.refusal_of(Tool::ReplaceNode, json!({"node": 7, "stray": true}));
+
+    assert_eq!(refused, "this session may not call `replace_node`.");
+}
+
+#[test]
+fn null_for_a_required_argument_is_the_wrong_type() {
+    let room = room();
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": null}));
+
+    assert_eq!(refused, "`node` must be text.");
+}
+
+#[test]
+fn a_file_that_is_not_there_or_not_text_is_refused_in_the_workspaces_words() {
+    let room = room();
+    room.disk.write_bytes("src/blob.bin", &[0xff, 0xfe]);
+
+    let missing = room.refusal_of(Tool::Nodes, json!({"file": "src/missing.rs"}));
+    let inside_git = room.refusal_of(Tool::Nodes, json!({"file": ".git/config"}));
+    let not_text = room.refusal_of(Tool::Nodes, json!({"file": "src/blob.bin"}));
+
+    assert_eq!(missing, "no such file: src/missing.rs.");
+    assert_eq!(
+        inside_git,
+        "`.git/config` is inside .git, which is not read."
+    );
+    assert_eq!(not_text, "src/blob.bin is not UTF-8 text.");
+}
+
+#[test]
+fn a_node_that_a_replace_removed_is_gone() {
+    let room = room();
+    let two_functions = "fn now() {}\n    fn then() {}";
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": two_functions}),
+    );
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
+
+    assert_eq!(refused, "the node is gone; call `nodes` again.");
+}
+
+#[test]
+fn an_id_inside_a_replaced_node_must_be_read_again() {
+    let room = room();
+    let inside_at = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": "type_identifier", "lines": [29, 29]}),
+    );
+    let inside_at = inside_at.split_whitespace().next().unwrap().to_string();
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": "88@5613ed51.a1c689ce", "text": support::AT_RENAMED}),
+    );
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": inside_at}));
+
+    assert_eq!(
+        refused,
+        "the node was followed through a replace only by a guess; call `nodes` again for a \
+         fresh id."
+    );
+}

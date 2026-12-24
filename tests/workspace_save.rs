@@ -15,7 +15,7 @@ use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
-use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal};
+use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal, SessionNumber};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 const B_PATH: &str = "src/b.rs";
@@ -98,7 +98,7 @@ fn save_writes_the_new_bytes() {
     let written = disk.read(A_PATH).unwrap();
     assert_eq!(written.len(), 1_072);
     assert_eq!(written, held_text(&workspace, A_PATH));
-    let [Event::FileSaved { file, version }] = events.as_slice() else {
+    let [Event::FileSaved { file, version, .. }] = events.as_slice() else {
         panic!("not one save: {events:?}");
     };
     assert_eq!(file.as_str(), A_PATH);
@@ -370,4 +370,35 @@ fn a_disk_that_is_not_utf8_with_nothing_unsaved_is_refused() {
         nodes(&workspace, &request),
         Err(Refusal::NotUtf8 { file: file(A_PATH) })
     );
+}
+
+#[test]
+fn a_save_carries_its_author() {
+    let (workspace, _disk) = workspace_with_version_a();
+    comment_now(&workspace);
+    let request = SaveFileRequest {
+        file: Some(file(A_PATH)),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+
+    let events = save_file(&workspace, &request).unwrap();
+
+    let [Event::FileSaved { author, .. }] = events.as_slice() else {
+        panic!("not one save: {events:?}");
+    };
+    assert_eq!(*author, Author::Session(SessionNumber::FIRST));
+}
+
+#[test]
+fn authors_as_text() {
+    let texts: Vec<String> = [
+        Author::Person,
+        Author::Disk,
+        Author::Session(SessionNumber::FIRST),
+        Author::Session(SessionNumber::FIRST.next()),
+    ]
+    .iter()
+    .map(Author::to_string)
+    .collect();
+    assert_eq!(texts, ["person", "disk", "session 1", "session 2"]);
 }
