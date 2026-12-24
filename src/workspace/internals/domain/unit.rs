@@ -79,17 +79,46 @@ fn sibling_above(file: &OpenFile, position: u32) -> Option<u32> {
 }
 
 /// Whether the node at `above` belongs to the one at `below`, the sibling after it: it is of a
-/// leading kind, it starts its own line (`// why` in `let a = 1; // why` does not), and it ends
-/// on the line just above, as a blank line would end the lead.
+/// leading kind, it ends on the line just above or on the same line, as a blank line ends the
+/// lead, and nothing but leading nodes stands before it on its line.
 ///
-/// Two attributes on one line, `#[inline] #[test]`, lead nothing: the second does not start the
-/// line, and the lead stops at it. So text put before the function below them lands between them
-/// and the function, and the attributes then apply to the new text.
+/// Above `fn b() {}`, both nodes of the line `#[test] // slow` lead, and so does the `#[test]` of
+/// `#[test] fn b() {}`. Were one left out, text put before `b` would take its attribute over.
+///
+/// A known limit: a blank line ends the lead even under an attribute. With `#[test]`, a blank line
+/// and then `fn b() {}`, text put before `b` lands below the blank line, so `#[test]` applies to
+/// the new text and `b` is no longer a test.
 fn leads(file: &OpenFile, above: u32, below: u32, facts: &LineFacts) -> bool {
-    facts.is_leading_kind(file.tree.kind(above))
-        && !facts.is_inner_comment(&file.node_text(above))
-        && indent_of(file, above).is_some()
-        && file.lines(above).1 + 1 == file.lines(below).0
+    let lines_down = file.lines(below).0 - file.lines(above).1;
+    is_of_a_leading_kind(file, above, facts)
+        && lines_down <= 1
+        && only_leading_nodes_before(file, above, facts)
+}
+
+/// Whether the node at `position` is an attribute or comment that can lead: not one about what is
+/// around it, as `//! The clock port.` is.
+fn is_of_a_leading_kind(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
+    facts.is_leading_kind(file.tree.kind(position))
+        && !facts.is_inner_comment(&file.node_text(position))
+}
+
+/// Whether everything before the node at `position` on its first line, white space aside, is
+/// siblings that can lead. It is so for `// slow` in `#[test] // slow`, and for neither comment of
+/// `let a = 1; /* b */ // c`, which stand after code.
+fn only_leading_nodes_before(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
+    let leading_node_just_before = |node: &u32| {
+        sibling_above(file, *node)
+            .filter(|before| is_of_a_leading_kind(file, *before, facts))
+            .filter(|before| only_white_space_between(file, *before, *node))
+    };
+    iter::successors(Some(position), leading_node_just_before)
+        .any(|node| indent_of(file, node).is_some())
+}
+
+fn only_white_space_between(file: &OpenFile, before: u32, after: u32) -> bool {
+    let nodes = file.tree.nodes();
+    let between = nodes[before as usize].range.end..nodes[after as usize].range.start;
+    file.slice(between).trim().is_empty()
 }
 
 /// The white space before the node at `position` on its first line, or `None` when there is

@@ -251,9 +251,11 @@ A node's **lead** is the run of nodes directly above it that belong to it. Going
 node through its earlier siblings (nodes with the same parent), a sibling is in the lead when:
 
 - its kind is one the grammar says leads (below), and
-- it starts its own line (a comment after code, `let a = 1; // why`, leads nothing), and
-- it ends on the line just above the one where the next node of the run starts. A blank line
-  ends the lead.
+- it ends on the line just above the one where the next node of the run starts, or on that same
+  line. A blank line ends the lead. And
+- everything before it on its first line, white space aside, is itself siblings that lead. So a
+  comment after code (`let a = 1; // why`) leads nothing, and nor does either comment of
+  `let a = 1; /* b */ // c`.
 
 A node that is itself of a leading kind has no lead.
 
@@ -272,6 +274,25 @@ In version A of `tests/clock.rs`:
   3 is blank besides.
 
 A node with its lead is called a **unit** below. The unit of node 188 is lines 37 to 42.
+
+Nodes that share a line lead together. In
+
+```rust
+fn a() {}
+
+#[test] // slow
+fn b() {}
+```
+
+the lead of `b` is the comment and the attribute, so its unit is lines 3 and 4, and `fn c() {}` put
+before `b` goes in above `#[test]`. Were only whole-line nodes to lead, it would land below that
+line and take the attribute over: `c` would be a test, and `b` no longer one. In the same way
+`#[inline] #[test]` on one line leads whole, and `#[test] fn a() {}` on one line is one unit that
+stands on its own line.
+
+A known limit: a blank line ends the lead even under an attribute, and rustfmt leaves such a blank
+line in place. With `#[test]`, a blank line and then `fn b() {}`, an insert of `fn c() {}` before
+`b` lands below the blank line, so `c` becomes a test and `b` is no longer one.
 
 Which kinds lead is a fact about a grammar, so it is answered by the parser port, beside the
 spans. The rule above is the domain's.

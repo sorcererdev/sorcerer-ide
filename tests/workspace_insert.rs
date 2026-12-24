@@ -290,26 +290,59 @@ fn where_an_insert_lands() {
     let between = "impl D {\n    fn a() {}\n\n    fn c() {}\n\n    #[inline]\n    fn b() {}\n}\n";
     let first = "impl D {\n    fn c() {}\n\n    fn a() {}\n\n    #[inline]\n    fn b() {}\n}\n";
     let last = "impl D {\n    fn a() {}\n\n    #[inline]\n    fn b() {}\n\n    fn c() {}\n}\n";
-    let table: [(&str, Side, &str, &str); 6] = [
-        (two, Side::After, "fn a() {}", between),
-        (two, Side::Before, "fn a() {}", first),
-        (two, Side::Before, "fn b() {}", between),
-        (two, Side::After, "fn b() {}", last),
+    let c = "fn c() {}";
+    let table: [(&str, Side, &str, &str, &str); 7] = [
+        (two, Side::After, "fn a() {}", c, between),
+        (two, Side::Before, "fn a() {}", c, first),
+        (two, Side::Before, "fn b() {}", c, between),
+        (two, Side::After, "fn b() {}", c, last),
         (
             "impl D {\n    fn a() {}\n}\n",
             Side::After,
             "fn a() {}",
+            c,
             "impl D {\n    fn a() {}\n    fn c() {}\n}\n",
         ),
         (
             "fn a() {}\n// why\n\nfn b() {}\n",
             Side::Before,
             "fn b() {}",
+            c,
             "fn a() {}\n// why\n\nfn c() {}\n\nfn b() {}\n",
         ),
+        (
+            "impl D {\n\t/// Costs €4.\n\tfn a() {}\n\n\tfn b() {}\n}\n",
+            Side::After,
+            "fn a() {}",
+            "/// Costs €5.\n\tfn c() {}",
+            "impl D {\n\t/// Costs €4.\n\tfn a() {}\n\n\t/// Costs €5.\n\tfn c() {}\n\n\tfn b() {}\n}\n",
+        ),
     ];
-    for (before, side, node, after) in table {
-        assert_eq!(small_file_after(before, side, node, "fn c() {}"), after);
+    for (before, side, node, text, after) in table {
+        assert_eq!(small_file_after(before, side, node, text), after);
+    }
+}
+
+/// An attribute followed by a comment, or by another attribute, on its line still leads the item
+/// below, and so does one on the item's own line. Were it left behind, the text put in before
+/// the item would take it over: `b` would stop being a test and `c` would be one.
+#[test]
+fn an_attribute_that_shares_its_line_stays_with_its_item() {
+    for item in [
+        "#[test] // slow\nfn b() {}\n",
+        "#[inline] #[test]\nfn b() {}\n",
+        "#[test] fn b() {}\n",
+        "/* one\ntwo */ #[test] // slow\nfn b() {}\n",
+    ] {
+        let before = format!("fn a() {{}}\n\n{item}");
+        assert_eq!(
+            small_file_after(&before, Side::Before, "fn b() {}", "fn c() {}"),
+            format!("fn a() {{}}\n\nfn c() {{}}\n\n{item}")
+        );
+        assert_eq!(
+            small_file_after(&before, Side::After, "fn b() {}", "fn c() {}"),
+            format!("fn a() {{}}\n\n{item}\nfn c() {{}}\n")
+        );
     }
 }
 
@@ -335,6 +368,12 @@ fn a_comment_after_code_leads_nothing() {
     assert_eq!(
         small_file_after(before, Side::Before, "let y = 2;", "let z = 3;"),
         "fn a() {\n    let x = 1; // why\n    let z = 3;\n    let y = 2;\n}\n"
+    );
+
+    let two_comments = "fn a() {\n    let x = 1; /* b */ // c\n    let y = 2;\n}\n";
+    assert_eq!(
+        small_file_after(two_comments, Side::Before, "let y = 2;", "let z = 3;"),
+        "fn a() {\n    let x = 1; /* b */ // c\n    let z = 3;\n    let y = 2;\n}\n"
     );
 
     let (workspace, _disk) = workspace_with(SMALL, before);
@@ -622,16 +661,19 @@ fn a_disk_change_comes_first_in_the_events() {
     );
 }
 
-/// `text` without the lines `lines` and without `blank` blank lines beside them: above them for
-/// an insert after a node, below them for one before it.
+/// `text` without the lines `lines` and without `blank` lines beside them, which must be blank:
+/// above them for an insert after a node, below them for one before it.
 fn without_the_insert(text: &str, lines: (usize, usize), blank: usize, side: Side) -> String {
-    let taken_out = match side {
-        Side::Before => lines.0..=lines.1 + blank,
-        Side::After => lines.0 - blank..=lines.1,
+    let beside = match side {
+        Side::Before => lines.1 + 1..lines.1 + 1 + blank,
+        Side::After => lines.0 - blank..lines.0,
     };
-    text.split_inclusive('\n')
-        .enumerate()
-        .filter(|(index, _)| !taken_out.contains(&(index + 1)))
+    let numbered = || (1..).zip(text.split_inclusive('\n'));
+    for (number, line) in numbered().filter(|(number, _)| beside.contains(number)) {
+        assert_eq!(line.trim(), "", "line {number} was put in and is not blank");
+    }
+    numbered()
+        .filter(|(number, _)| !beside.contains(number) && !(lines.0..=lines.1).contains(number))
         .map(|(_, line)| line)
         .collect()
 }
@@ -683,8 +725,10 @@ fn beside_every_node_of_a_real_file() {
     let clock = beside_every_node_of(CLOCK_PATH, CLOCK_A);
     let fixed_clock = beside_every_node_of(A_PATH, VERSION_A);
 
-    println!("(accepted, refused): clock_a {clock:?}, version A {fixed_clock:?}");
-    assert!(clock.0 >= 40, "only {} inserts went in", clock.0);
+    assert!(
+        clock.0 >= 40,
+        "(accepted, refused): clock_a {clock:?}, version A {fixed_clock:?}"
+    );
     assert_eq!(clock.0 + clock.1, 2 * 212);
     assert_eq!(fixed_clock.0 + fixed_clock.1, 2 * 116);
 }
