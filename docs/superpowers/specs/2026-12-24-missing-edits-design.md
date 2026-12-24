@@ -1,0 +1,615 @@
+# The missing edits: every change to a file goes through the core
+
+2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts; the plan
+of part 1 is `docs/superpowers/plans/2026-12-24-missing-edits-1.md`.
+
+## 1. Why
+
+An agent can list a file's nodes, read one, replace one and save. That is all the core can do,
+and only Rust files have nodes. For anything else Claude Code uses its own Edit and Write, so
+most of the work on this repository still goes round the core.
+
+How much goes round it: build steps 3 and 4 together added 117 Rust files and changed 35. They
+also added or changed Markdown, TOML, JSON and YAML files. A core that can only replace a node
+that already exists covers the smaller half of that.
+
+This step adds the edits that are missing, until every change an agent makes to a file in this
+repository goes through the core, and Claude Code's Edit and Write are switched off here. That
+is the point where agent-led work on the IDE is done in the IDE's core, and the point the window
+(the next step) is designed on top of.
+
+Reading, searching and running commands stay with Claude Code's own tools (Read, Grep, Bash).
+Moving those into the core is later work (section 4.1).
+
+## 2. The example
+
+One small task, done with the new tools only: "add a test that two fixed clocks agree, and move
+the system clock's test into a file of its own". Every number below is real: it was worked out
+on this repository at commit `939e102`.
+
+The file is `tests/clock.rs`: 42 lines, 1,473 bytes, 212 nodes, version A (`f5742195`). It has
+three tests. Each is two nodes side by side, an `attribute_item` (`#[test]`) and a
+`function_item`:
+
+```
+  sorcerer · nodes   file: tests/clock.rs, kind: function_item
+     66@f5742195.b9b7ae4a  function_item  lines 16-22  fn a_fixed_clock_always_gives_the_time_it_was_set_to() {
+    113@f5742195.5ba67b5e  function_item  lines 25-35  fn a_clock_can_be_shared_between_threads() {
+    188@f5742195.88cb94e6  function_item  lines 38-42  fn the_system_clock_gives_a_time_after_this_code_was_written() {
+```
+
+**1. Add a test after the second one.**
+
+```
+  sorcerer · insert_node   file: tests/clock.rs, after: 113@f5742195.5ba67b5e, text:
+      #[test]
+      fn two_fixed_clocks_set_to_one_time_agree() {
+          let start_of_2026 = SystemTime::UNIX_EPOCH + Duration::from_secs(START_OF_2026);
+          let (first, second) = (FixedClock::at(start_of_2026), FixedClock::at(start_of_2026));
+
+          assert_eq!(first.now(), second.now());
+      }
+
+    inserted at lines 37-43, not saved. The new nodes:
+    185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]
+    188@6710f452.27c6dc82  function_item   lines 38-43  fn two_fixed_clocks_set_to_one_time_agree() {
+```
+
+The text is 274 bytes. The core put it below line 35 with one blank line on each side, as the
+tests around it have, so 276 bytes went in at byte 1,266. The file is version B (`6710f452`):
+50 lines, 1,749 bytes, 258 nodes. The third test is now node 234, on lines 46 to 50, and its
+hash is still `88cb94e6`.
+
+**2. Make the new file.**
+
+```
+  sorcerer · create_file   file: tests/system_clock.rs, text: (16 lines: the doc line, three
+                           `use` lines, the constant, and the third test)
+    created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)
+```
+
+The new file is 538 bytes and 67 nodes. Nothing is on the disk yet.
+
+**3. Delete the third test from `tests/clock.rs`.** The agent still holds the id it read in
+version A.
+
+```
+  sorcerer · delete_node   file: tests/clock.rs, node: 188@f5742195.88cb94e6
+    deleted lines 45-50, not saved:
+       #[test]
+       fn the_system_clock_gives_a_time_after_this_code_was_written() {
+           let clock: &dyn Clock = &SystemClock;
+
+           assert!(clock.now() > SystemTime::UNIX_EPOCH + Duration::from_secs(START_OF_2026));
+       }
+```
+
+The id from version A was followed through the insert to node 234 of version B, exactly, with
+the same hash, so the delete is accepted (the check `replace_node` makes). The `#[test]` above
+the function went with it (the unit is lines 45 to 50), and so did blank line 44: 207 bytes. Version C
+(`21a77f4e`): 43 lines, 1,542 bytes, 231 nodes.
+
+**4. Delete the `use` line the file no longer needs.**
+
+```
+  sorcerer · delete_node   file: tests/clock.rs, node: 36@f5742195.92a6b6e9
+    deleted line 9, not saved:
+       use sorcerer_ide::platform::adapters::system_clock::SystemClock;
+```
+
+65 bytes: the line and its line end. Version D (`9b0ae4ec`): 42 lines, 1,477 bytes, 221 nodes.
+
+**5. Save both, run the tests, and give the old file a better name.**
+
+```
+  sorcerer · save_file     file: tests/clock.rs
+  sorcerer · save_file     file: tests/system_clock.rs
+  Bash · cargo test                                   (Claude Code's own tool)
+  sorcerer · rename_file   file: tests/clock.rs, to: tests/fixed_clock.rs
+    renamed tests/clock.rs to tests/fixed_clock.rs
+```
+
+The rename is on the disk at once. The file is still version D, and every id read under the old
+name still names the same node under the new one: the second test is
+`103@9b0ae4ec.5ba67b5e` in `tests/fixed_clock.rs`.
+
+Had the agent changed its mind after step 2, it would have removed the new file with
+`delete_file`, naming the file's own node: `file: tests/system_clock.rs, node:
+0@6c751d0e.4671137c`.
+
+## 3. Goals, non-goals, anti-goals
+
+**Goals**
+
+- The session of section 2 works on this repository with Claude Code's Edit and Write denied.
+- Five new edits: insert a node, delete a node, make a file, delete a file, rename a file. Each
+  is one command of `workspace`, one tool, and one command at the command line.
+- Each new edit that removes or overwrites text makes the check `replace_node` makes: it names
+  an id the author read, and is refused when the node changed since.
+- A function's doc comment and attributes go where the function goes (section 5.2).
+- An insert or a delete leaves the ids of the rest of the file usable. They are exact edits, so
+  every id is followed for certain, and a node outside the edit keeps its hash. The nodes around
+  the edit (the file, an `impl` that gained a method) have changed, and say so, as after a
+  replace inside them.
+- TOML, Markdown, JSON and YAML files have nodes, so a Markdown section or a TOML table is read
+  and changed as a Rust function is.
+- A file of a kind the core has no grammar for can still be made, replaced whole, renamed and
+  deleted.
+
+**Non-goals** (each is later work)
+
+- Search and running commands (`cargo test`, `cargo fmt`, the generators) through the core.
+  Claude Code keeps Read, Grep and Bash. So this is not airtight: a shell can still write a
+  file. The rule against that stays in `CLAUDE.md`.
+- One call that makes several edits, all or none (section 4.2).
+- Keeping ids through a formatter. `cargo fmt` rewrites a file from outside, so ids held on
+  that file must be listed again, as today.
+- A node's children as a query of their own. `nodes` narrowed by kind or lines is enough for
+  the edits here.
+- Renaming or deleting a folder in one call; files that are not text (an image); a new grammar
+  beyond the four named.
+- Undo. The window brings it.
+- A different set of tools for each session. Every session gets all ten.
+
+**Anti-goals**
+
+- A second way of doing anything. A tool call and the same request typed at the command line
+  end in the same command of `workspace`.
+- An edit that removes text its author has not read.
+- A name that is "changed, not saved". The core holds unsaved text; it never holds an unsaved
+  name (section 4.4).
+- A rule about code in `tool_server`, `protocol` or `cli`.
+- Rules for one test framework or one project's habits. What a grammar says is all the core
+  knows about a language.
+
+## 4. Approaches
+
+### 4.1 Where "the missing edits" ends
+
+- **Every write goes through the core; reading, searching and running stay with Claude Code.**
+  **Chosen by the maintainer.** It is the smallest step that lets Edit and Write be switched
+  off, and the window can be designed on a complete set of edits.
+- **Every file tool goes.** The same, plus search and commands through the core, so Claude Code
+  keeps nothing. It is the whole of dogfooding, but search and running commands are each a
+  design of their own, and the window would wait for both.
+
+### 4.2 The shape of the edits
+
+- **Small separate tools**: `insert_node`, `delete_node`, `create_file`, `delete_file`,
+  `rename_file`. **Chosen by the maintainer.** Each does one thing, with its own check and its
+  own refusal, as `replace_node` does. They can be built and tried one at a time. A change in
+  five places is five calls, and one refused half-way leaves the earlier ones made, though not
+  saved.
+- **One `change` tool that takes a list of edits**, all or none, even across files. Fewer
+  calls, and no half-made change. But ids shift inside the list, one bad edit refuses all of
+  them, and it is harder for an agent to write. If half-made changes prove a real problem, this
+  is added later on top of the same commands.
+- **Replace the parent to insert or delete.** It nearly works today. But the agent must send
+  the whole parent again (all of `tests/clock.rs` to add one test), and two agents working in
+  one file would keep refusing each other.
+
+### 4.3 What goes with a node
+
+In the Rust grammar the `#[test]` and the doc comment above a function are nodes beside it, not
+inside it.
+
+- **A node's lead goes with it.** Delete a function and its doc comment and attributes go too;
+  insert before a function and the text lands above them. `replace_node` still changes exactly
+  the node named. **Chosen by the maintainer.**
+- **Exactly the node named, always.** Simplest to state, and wrong in use: deleting the third
+  test would leave a `#[test]` on line 44 that now applies to nothing, which does not compile.
+- **A list of nodes in one call** (`delete_node` with the attribute and the function). Correct,
+  and it makes the agent do the work the grammar can do.
+
+### 4.4 When a new, deleted or renamed file reaches the disk
+
+- **Unsaved text, never unsaved names.** `create_file` gives a file that is unsaved until
+  `save_file`, like any other edit: its text is held by the core. `delete_file` and
+  `rename_file` act on the disk at once. **Chosen** (the author's call; the maintainer saw it).
+  The core then has no state "deleted, but not yet" or "renamed, but not yet" to explain, to
+  save in part, or to show in a window. Git is the way back from a delete.
+- **Everything waits for a save.** One rule for all five. But a delete waiting for a save needs
+  a marker for a file that is no longer there, a rename needs two, and `save`, `discard`,
+  `stop` and `unsaved_files` would each need to know about them.
+
+### 4.5 Files that are not Rust
+
+- **A real grammar for each language**: TOML, Markdown, JSON and YAML now. **Chosen.** The same
+  tools then work on every language, and it follows the direction already set: work with the
+  language's own structure.
+- **A tool that replaces lines by number** for files without a grammar. Easy to build. It is a
+  second way to edit, it has no check that the author read what it overwrites, and it would
+  quietly become the way round the nodes.
+
+A file with no grammar (`LICENSE`, `.gitignore`) stays one node, replaced whole, as today.
+
+## 5. Design
+
+### 5.1 What changes where
+
+```
+  tool_server   five more tools                    cli + protocol   five more requests
+        \                                              /
+         ------------------  workspace  --------------
+              commands: insert_node, delete_node, create_file, delete_file, rename_file
+              domain:   a node and its lead; the lines it stands on; the three new refusals
+              ports:    files (remove, rename, new folders); parser (four more grammars,
+                        and which kinds of node lead)
+                               |
+                             kernel   (no change expected)
+```
+
+The kernel already has what is needed: an insert and a delete are each one exact edit, and
+`carry` follows every node across it. If the builder finds the kernel must change, that is a
+question for the maintainer before it is done.
+
+`agents` changes only in that a session is granted ten tools.
+
+### 5.2 A node and its lead
+
+A node's **lead** is the run of nodes directly above it that belong to it. Going up from the
+node through its earlier siblings (nodes with the same parent), a sibling is in the lead when:
+
+- its kind is one the grammar says leads (below), and
+- it starts its own line (a comment after code, `let a = 1; // why`, leads nothing), and
+- it ends on the line just above the one where the next node of the run starts. A blank line
+  ends the lead.
+
+A node that is itself of a leading kind has no lead.
+
+| language | kinds that lead |
+|---|---|
+| Rust | `attribute_item`, `line_comment`, `block_comment`; not an inner doc comment (`//!`, `/*!`), which belongs to what is around it |
+| TOML, YAML, JSON | `comment` |
+| Markdown | none |
+
+In version A of `tests/clock.rs`:
+
+- the third test, node 188 (lines 38 to 42), has the lead node 185, `#[test]` on line 37. Line
+  36 is blank, so the lead stops there;
+- the constant, node 59 (line 13), has the lead node 56, the doc comment on line 12;
+- the first `use`, node 8 (line 4), has no lead: lines 1 and 2 are inner doc comments, and line
+  3 is blank besides.
+
+A node with its lead is called a **unit** below. The unit of node 188 is lines 37 to 42.
+
+Which kinds lead is a fact about a grammar, so it is answered by the parser port, beside the
+spans. The rule above is the domain's.
+
+### 5.3 The lines a unit stands on
+
+`insert_node` and `delete_node` work on units that **stand on their own lines**: nothing but
+white space is on the unit's first line before it, and nothing but white space and at most one
+separator is on its last line after it. Every item, statement, TOML table and Markdown section
+is like that. A node that shares a line with other code (one argument of a call, the `u64` of
+line 13) is refused, with the id of the node around it: replacing that node is the way to make
+such a change.
+
+The separator matters because in the Rust grammar the comma after an enum's variant or a
+struct's field is outside the node. Without it, adding one variant to `Refusal` would mean
+replacing the whole enum. Which characters separate is a fact about a grammar, answered by the
+parser port beside the kinds that lead: `,` in Rust, JSON and TOML, and none in YAML and
+Markdown. A delete removes whole lines, so the comma goes with its variant. An insert's text
+carries its own comma, as the line should read: `AlreadyThere { file: FilePath },`.
+
+Where a language has no comma after the last member (JSON), adding after the last member or
+deleting it would break the parse, so it is refused for that reason, and the object is replaced
+instead.
+
+Both edits then work in whole lines:
+
+**Deleting** removes the unit's lines, each with its line end. Blank lines are not left doubled
+or stranded: when the lines above and below the gap are both blank, the blank lines above go
+too; when the unit was the first of its siblings, the blank lines below it go; when it was the
+last, the blank lines above it. In step 3 of the example the unit is lines 45 to 50 and the last
+of its siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has code on both sides:
+65 bytes, and nothing more.
+
+**Inserting** puts the text on new lines, directly below the unit of the node named by `after`,
+or directly above the unit of the node named by `before`.
+
+- White space at either end of the text is dropped. The first line is given the indent of the
+  unit it lands beside. Every other line stands as it was given, as with `replace_node`.
+- Blank lines: the text joins the unit it was put beside, spaced as that unit is from its
+  neighbour on the other side. After X, it goes directly below X with as many blank lines
+  between them as X has above it; whatever stood below X now stands below the text, untouched.
+  Before X is the mirror. When X has no neighbour on that other side, the count on the side it
+  does have is used; beside an only child, none.
+
+In step 1 the second test has one blank line above it, so the new test goes in with one blank
+line between them, and the blank line that was below the second test is now below the new one.
+A `use` put after line 6 of version A lands on line 7 with no blank line, since line 5 is
+directly above line 6: it joins lines 4 to 6 and the blank line stays below it.
+
+The reply always shows the text as it landed, with its lines. (In a prototype, an agent's new
+test once landed at column 0 and nothing told it.)
+
+### 5.4 `insert_node`
+
+Takes a file, a node id as `before` or `after`, the text, and the author.
+
+1. Take the file as it is now, after a look at the disk, as `replace_node` does.
+2. Follow the id to the node it names now. It is refused when the node is gone, or was followed
+   only by a guess ("read again"). It is **not** refused when the node's text has changed: an
+   insert overwrites nothing, and "after this function" means the same.
+3. Refuse the file's root (nothing stands beside it), a unit that shares a line, and text that
+   is empty once trimmed.
+4. Make one exact edit (section 5.3), parse, and refuse a text that breaks a clean parse.
+5. Keep the new file with one more step. Give back the nodes that landed: the outermost new
+   nodes inside the inserted lines, each with its id, kind, lines and first line.
+
+There is no `inside`. A container with nothing in it (`impl Clock for X {}`) is small by
+definition, so it is replaced whole with `replace_node`; a file with no nodes is replaced by
+its file node; and "at the end of the file" is `after` the last item.
+
+### 5.5 `delete_node`
+
+Takes a file, a node id, and the author.
+
+1. Take the file as it is now, after a look at the disk.
+2. Check the id exactly as `replace_node` does: refused when the node is gone, changed, or
+   followed by a guess.
+3. Refuse the file's root (that is `delete_file`) and a unit that shares a line.
+4. Make one exact edit that removes the unit's lines (section 5.3), parse, and refuse when it
+   breaks a clean parse.
+5. Keep the new file with one more step. Give back the lines removed and their text.
+
+Only the node named is checked. Its lead was not read by id, which is why the reply shows
+everything that was removed.
+
+### 5.6 `create_file`
+
+Takes a path, the text, and the author.
+
+- Refused when a file is already there, on the disk or open (`AlreadyThere`); when the path
+  leaves the root, goes into `.git`, or reaches its place through a link (the checks of today,
+  made on the folders that exist); and when the language has a grammar and the text does not
+  parse cleanly.
+- The text is taken exactly as given, and may be empty.
+- The file is then open and unsaved. `nodes`, `read_node` and every edit work on it;
+  `unsaved_files` lists it; `stop` is refused while it is unsaved, as for any edit.
+- `save_file` writes it, making the folders that are missing. It is refused as "changed on
+  disk" if something has appeared at the path meanwhile, and it never writes over that file:
+  the write itself fails when the path is taken, so there is no gap between the look and the
+  write.
+- The person's `discard` drops it: the file is closed, nothing is on the disk, and the reply is
+  a success. (Today a discard that finds nothing on the disk answers "no such file".)
+
+The reply gives the file node's id, which `delete_file` takes.
+
+### 5.7 `delete_file`
+
+Takes a path, the id of the file's own node (position 0), and the author.
+
+- The id is checked as `replace_node` checks one: the author deletes the file it read, at the
+  version it read. After a change it has not seen, it is refused and shown the way on.
+- Unsaved edits do not stop it. Whoever deletes has read the text as it is now, unsaved edits
+  included, and a delete removes the text either way.
+- Refused as "changed on disk" when the disk moved under unsaved edits: that is still for the
+  person to settle.
+- The file is removed from the disk at once, if it is there, and closed. A file made with
+  `create_file` and never saved is only closed.
+- A file whose bytes are not UTF-8 cannot be read, so it has no id and cannot be deleted here.
+
+### 5.8 `rename_file`
+
+Takes a path, the new path, and the author.
+
+- Refused when there is no such file; when something is already at the new path
+  (`AlreadyThere`); when the new path fails the path checks; and as "changed on disk" when the
+  disk moved under unsaved edits.
+- The file is renamed on the disk at once, making the folders that are missing, and never over
+  another file. An open file is kept under the new name with its unsaved edits still unsaved. A
+  file that was never saved is only renamed in the core.
+- A file that is not open is not opened.
+- When both names are read by the same grammar, the text and the tree are the same, so the
+  steps are kept and every id read under the old name is good under the new one. An id has no
+  path in it. When the grammar differs (`notes.txt` to `notes.md`), the file is parsed again
+  and its steps start again.
+- A rename that changes only the case of the name (`readme.md` to `README.md`) is allowed, on
+  a disk that ignores case too.
+
+Folders left empty by a delete or a rename are left alone. Git does not see them.
+
+### 5.9 The disk
+
+The `files` port gains `remove`, `rename` and a way to write a file that must not be there yet,
+and writing makes missing folders. Neither `rename` nor the write of a new file may replace a
+file that is already at the path, even one that appeared a moment before. For a path with nothing at
+it, `spelling` says where the file would lie, from the folders that do exist, so that a link in
+the middle of a new path is refused as it is for a file that is there.
+
+An open file remembers what the workspace last saw on the disk. Today that is a version, or
+"nothing", and "nothing" always means the file went missing under unsaved edits, so a save is
+refused. A new file also has nothing on the disk, and its save must go through. So what was
+last seen becomes one of three: a version; not there yet (the file was made here and never
+written); or gone (it was there and went missing under unsaved edits). `save_file` writes over
+the first only when the disk still holds that version, over the second only when the path is
+still empty, and never over the third.
+
+### 5.10 Events
+
+Every command still returns its events, and nothing else carries them yet.
+
+- `insert_node` and `delete_node` give `FileChanged`, from the old version to the new, with the
+  author, as `replace_node` does.
+- `create_file` gives `FileCreated` (file, version, author). The later save gives `FileSaved`.
+- `delete_file` gives `FileDeleted` (file, the version it held, author).
+- `rename_file` gives `FileRenamed` (from, to, author).
+
+### 5.11 Other languages
+
+The parser reads a file as the language its name ends with: `.rs` Rust, `.toml` TOML, `.md`
+Markdown, `.json` JSON, `.yml` and `.yaml` YAML. Any other file has one node, the file.
+
+- Markdown uses the grammar of blocks only: a section, a paragraph, a list item and a fenced
+  block are nodes; the words inside a paragraph are not.
+- The rule for a broken parse is unchanged: a file that does not parse cleanly has one node, and
+  an edit may not turn a clean parse into a broken one.
+- `.mcp.json` in this repository is one line of 72 bytes. Its nodes share that line, so
+  `insert_node` and `delete_node` refuse them and `replace_node` does the work. That is the
+  rule of section 5.3 doing what it should.
+
+The first task of this part is a short experiment, before any rule is built on it: add the four
+grammars to a throwaway program and list the nodes of `README.md` (86 lines), `Cargo.toml` (29
+lines), `.mcp.json` (1 line), `.github/workflows/ci.yml` (61 lines) and `docs/architecture.md`
+(340 lines). It records, for each: whether the crate builds with the tree-sitter in use;
+whether the file parses cleanly; how many nodes it has and how big the list is; and how a
+section, a table and a mapping sit on their lines (whether a Markdown section's bytes include
+the blank lines after it, where a TOML table ends). If sections 5.2 and 5.3 do not fit a
+grammar as written, the builder stops there and brings the choice to the maintainer.
+
+### 5.12 The tools, the command line and the protocol
+
+| tool | arguments | calls |
+|---|---|---|
+| `insert_node` | `file`, `text`, and one of `before` or `after` | `workspace::insert_node` |
+| `delete_node` | `file`, `node` | `workspace::delete_node` |
+| `create_file` | `file`, `text` | `workspace::create_file` |
+| `delete_file` | `file`, `node` | `workspace::delete_file` |
+| `rename_file` | `file`, `to` | `workspace::rename_file` |
+
+With the five of today that is ten. Every argument has a short description in the tool's schema,
+as now. A call with both `before` and `after`, or neither, is refused and told to give one. The
+instructions sent at `initialize` gain three lines: new code goes in with `insert_node` beside a
+node, or `create_file`; a delete names the id that was read; a new file is not on the disk until
+`save_file`.
+
+At the command line, with the text on standard input where there is one:
+
+```
+sorcerer-ide insert <file> --after <node>      (or --before <node>)
+sorcerer-ide delete <file> <node>
+sorcerer-ide create <file>
+sorcerer-ide delete-file <file> <node>
+sorcerer-ide rename <file> <to>
+```
+
+Each is one new request and reply in `protocol`'s messages, mapped by hand as the others are,
+and one more arm in `cli`'s two queries. The author is `person` at the command line and
+`session n` through a tool.
+
+The three new refusals, in the words a person or an agent reads:
+
+- `AlreadyThere`: "there is already a file at tests/system_clock.rs."
+- `SharesALine`: "the node shares its line with other code. Replace the node around it,
+  59@f5742195.64daec3f, instead."
+- `NothingBesideTheRoot`: "nothing can be put beside a file's root, or deleted in its place.
+  Give a node inside it; to delete the file, use `delete_file`."
+
+### 5.13 Switching Edit and Write off
+
+The last part changes the repository, not the core.
+
+- A committed `.claude/settings.json` denies Claude Code's Edit and Write for paths inside the
+  repository. Paths outside it stay writable, so a session's own notes are untouched. The exact
+  form of the rule is confirmed against Claude Code's documentation and by trying it, as the
+  first task of this part.
+- The section "Changing code through the core" of `CLAUDE.md` is rewritten: every change to a
+  file is made with the tools; save before running `cargo`; the generators (`spellbook new`,
+  `spellbook sync`) and `cargo fmt` are run from the shell and are the only things that write
+  files there; after one of them has run, list a file's nodes again before changing it.
+- `CONTRIBUTING.md` says what a contributor working with an agent needs: the program installed
+  (`cargo install --path .`) and a core serving (`sorcerer-ide serve`). With no core serving,
+  the agent has no way to change a file, and says so.
+
+What this does not close, and is accepted for now: a shell can write a file; a Git worktree is a
+second folder and needs a core of its own; subagents share their parent's session.
+
+## 6. Dependencies
+
+Four grammar crates, each under the MIT licence: `tree-sitter-toml-ng` 0.7.0, `tree-sitter-md`
+0.5.4, `tree-sitter-json` 0.24.8, `tree-sitter-yaml` 0.7.2 (the latest versions on 2026-12-24).
+Whether each works with the `tree-sitter` 0.27 in use is the first question of the experiment
+in section 5.11. Nothing else is added.
+
+## 7. Tests
+
+At the service level, as the rest: a workspace built with `in_memory()`, driven through its
+commands and queries.
+
+- The example of section 2, step by step, with its versions, node numbers, lines and byte
+  counts as the expected values. The four versions of `tests/clock.rs` are kept as fixtures.
+- For each command, each refusal of its section, and that a refused command changes nothing.
+- The lead: each row of the examples in 5.2; a blank line ends it; an inner doc comment is not
+  in it; a leading node has none.
+- Spacing: an insert between two siblings, at each end, and beside an only child; a delete in
+  each of those places; an indented unit (a method in an `impl`).
+- Ids after an edit: after an insert or a delete, an id held on a node outside the edit is
+  followed for certain and still accepted by `replace_node`; an id held on a node around the
+  edit is followed for certain and refused as changed.
+- Separators: a variant added to an enum and a field deleted from a struct, each with its
+  comma; the last member of a JSON object refused for the parse.
+- A property test: for a random unit that stands on its own lines in a real file, deleting it
+  and inserting its text back beside the neighbour it had gives the same lines of code in the
+  same order, with no blank line doubled and none at the start or end of a block. (Blank lines
+  need not come back exactly: a first sibling put back joins the one below it.)
+- The disk, on a real folder: a new file's folders are made; a save never writes over a file
+  that appeared; a rename never replaces a file; a new path through a link is refused; a
+  case-only rename works.
+- `tool_server`, `protocol` and `cli`: each new tool and request reaches its command and shows
+  its reply and its refusals; the whole program, once, for the example.
+- One measurement, kept with the others: `insert_node` and `delete_node` on `src/kernel/kept.rs`
+  (1,172 lines, 6,320 nodes), through a tool call.
+
+No test calls a model. The runs with a real Claude Code are done by hand (section 8).
+
+## 8. The four parts, and what can be run at the end of each
+
+Each part has its own plan, written when the part before it is merged, and ends with a hand run
+by the maintainer.
+
+1. **`create_file` and `insert_node`**, with the lead and the spacing rules, the disk's three
+   states and new folders. Hand run: steps 1 and 2 of the example from a Claude Code session,
+   then `save_file` and `cargo test`.
+2. **`delete_node`, `delete_file` and `rename_file`.** Hand run: the whole example.
+3. **The four grammars**, after the experiment. Hand run: ask a session to add a row to a table
+   in `README.md` and a dependency to `Cargo.toml`, with the tools only.
+4. **Switching off.** Hand run: the example again in an interactive Claude Code, with Edit and
+   Write denied, and one task of real work on this repository done the same way.
+
+## 9. Calls made by the author, open to overrule
+
+Decided by the maintainer: the scope (4.1), small separate tools (4.2), and that a lead goes
+with its node (4.3). They saw and accepted in outline: unsaved text and never unsaved names (4.4),
+real grammars for four languages (4.5), a rename keeping ids, and the four parts.
+
+The author's calls since then, each a change or an addition to what they saw:
+
+0. **A separator may follow a unit on its last line** (5.3), so that an enum's variant and a
+   struct's field can be inserted and deleted. Found by the review; without it the commonest
+   small additions would each be a whole-node replace. It adds one fact for the parser port to
+   answer.
+1. **No `inside`.** It was in the outline. An empty container is small, so it is replaced whole;
+   leaving `inside` out avoids a rule about how deep to indent.
+2. **`delete_file` takes the file node's id and is not stopped by unsaved edits.** The outline
+   said it would be refused while the file had unsaved edits. But then a session could never
+   remove a file it had just made by mistake (a session cannot discard), and a delete with no
+   id would be the one edit that removes text nobody has shown they read.
+3. **`rename_file` is not stopped by unsaved edits either.** The outline said refused. Nothing
+   is lost by a rename: the edits stay unsaved under the new name.
+4. **`insert_node` accepts a node whose text has changed**, and refuses one that is gone or
+   guessed.
+5. **Insert and delete work in whole lines**, and refuse a node that shares its line.
+6. **Spacing**: the blank-line rules of 5.3 (an inserted unit joins the one it was put beside);
+   the first line indented by the core, the rest as given; white space at the ends of the text
+   dropped.
+7. **`create_file` refuses text that does not parse**, and allows empty text. Saving a new file
+   can never replace a file that appeared at its path.
+8. **Empty folders are left alone.**
+9. **A case-only rename is allowed.**
+10. **Which kinds lead** (the table in 5.2), and that the parser port answers it.
+11. **Three new events and three new refusals**, with the names given.
+12. **The names at the command line**: `insert`, `delete`, `create`, `delete-file`, `rename`.
+13. **Markdown's nodes are blocks only.**
+
+## 10. Left to the builder
+
+- The names and shapes of the request and reply types, and how the three disk states are
+  written.
+- How the parser port says which kinds lead, and how the grammars are chosen by file name.
+- How `rename` avoids replacing a file on each system, and how a case-only rename is done.
+- How the text of each reply is laid out, within what section 2 shows.
+- How the domain code is split into files, under the repository's rules.
+- Whether the open issues that touch the same code (#2, #5, #9) are closed on the way. None is
+  in scope unless the work makes it free.
