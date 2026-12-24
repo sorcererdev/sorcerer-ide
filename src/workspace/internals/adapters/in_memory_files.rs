@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, WrittenNew};
+use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
 
 /// Files kept in a map in memory, by path, so a test that uses them is fast, deterministic and
 /// isolated: it touches no disk, network or clock, and shares nothing with another test. A test
@@ -55,6 +55,21 @@ impl InMemoryFiles {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The file `path` lies beneath, if any: `src/x` for `src/x/new.rs` when `src/x` is a file.
+    fn file_above(&self, path: &str) -> Option<String> {
+        let files = self.files();
+        path.match_indices('/')
+            .map(|(at, _)| &path[..at])
+            .find(|front| files.contains_key(*front))
+            .map(str::to_string)
+    }
+
+    /// Whether some file lies beneath `path`: the map holds no folders of its own.
+    fn is_a_folder(&self, path: &str) -> bool {
+        let beneath = format!("{path}/");
+        self.files().keys().any(|file| file.starts_with(&beneath))
+    }
+
     fn reading_panics(&self, path: &str) -> bool {
         let panicking = self
             .panicking
@@ -71,18 +86,26 @@ impl InMemoryFiles {
 
 impl Files for InMemoryFiles {
     /// The map has no links and keeps case, so a file's own spelling is the path it is kept at,
-    /// and the path it would be kept at when there is no file yet.
+    /// and the path it would be kept at when there is no file yet. A path beneath a file is in no
+    /// folder, as on a real disk.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
-        Ok(Spelling::Under(file.as_str().to_string()))
+        Ok(match self.file_above(file.as_str()) {
+            Some(part) => Spelling::NotInAFolder { part },
+            None => Spelling::Under(file.as_str().to_string()),
+        })
     }
 
-    fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {
+    fn read(&self, file: &FilePath) -> Result<Found, String> {
         assert!(
             !self.reading_panics(file.as_str()),
             "a read of {} was set to panic",
             file.as_str()
         );
-        Ok(self.bytes(file.as_str()))
+        Ok(match self.bytes(file.as_str()) {
+            Some(bytes) => Found::File(bytes),
+            None if self.is_a_folder(file.as_str()) => Found::Folder,
+            None => Found::Nothing,
+        })
     }
 
     fn write(&self, file: &FilePath, bytes: &[u8]) -> Result<(), String> {
@@ -94,7 +117,10 @@ impl Files for InMemoryFiles {
         if let Some(appeared) = self.appearing().remove(file.as_str()) {
             self.write_bytes(file.as_str(), &appeared);
         }
-        if self.bytes(file.as_str()).is_some() {
+        if self.file_above(file.as_str()).is_some() {
+            return Ok(WrittenNew::NotInAFolder);
+        }
+        if self.bytes(file.as_str()).is_some() || self.is_a_folder(file.as_str()) {
             return Ok(WrittenNew::PathTaken);
         }
         self.write_bytes(file.as_str(), bytes);

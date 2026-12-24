@@ -12,7 +12,7 @@ use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
-    OnDisk, refuse_another_spelling, text_on_the_disk, tree_of,
+    OnDisk, is_a_folder, refuse_another_spelling, text_on_the_disk, tree_of,
 };
 
 /// What the caller asks `discard_edits` to do.
@@ -30,7 +30,8 @@ pub struct DiscardEditsRequest {
 /// - A path that is not the file's own spelling: refused (see `refuse_another_spelling`).
 /// - A file that is not open: nothing to do, no events.
 /// - A file gone from the disk: closed, and refused as `NoSuchFile`.
-/// - A disk that is not UTF-8: refused as `NotUtf8`, the file kept as it is.
+/// - A disk that is not UTF-8: refused as `NotUtf8`, the file kept as it is. A folder at the path
+///   is refused too, in the same way.
 /// - Otherwise one `FileChanged` from the version held to the disk's, or no event when they are
 ///   the same text.
 ///
@@ -58,6 +59,7 @@ pub fn discard_edits(
                     file: request.file.clone(),
                 }),
             ),
+            OnDisk::Folder => (open.clone(), Err(is_a_folder(&request.file))),
             OnDisk::Nothing => (
                 open.without(&request.file),
                 Err(Refusal::NoSuchFile {

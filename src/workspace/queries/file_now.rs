@@ -7,12 +7,13 @@ use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
-use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::steps::Steps;
+use crate::workspace::internals::ports::files::Found;
 use crate::workspace::main::Workspace;
 
 /// A file as it is now.
@@ -35,7 +36,8 @@ pub(in crate::workspace) enum DiskNow {
     /// the file is new and nothing is at its path yet.
     AsLastSeen,
     /// The disk holds other bytes under unsaved edits: another text, or bytes that are not UTF-8.
-    /// Or the path of a new file is taken, or has come to mean another file.
+    /// Or the path of a new file is taken, by a file or a folder, or has come to mean another
+    /// file, or lies beneath a file.
     Moved,
     /// The file is gone from the disk, under unsaved edits.
     Gone,
@@ -46,6 +48,7 @@ pub(in crate::workspace) enum OnDisk {
     Nothing,
     Text(Text),
     NotText,
+    Folder,
 }
 
 /// What a look at a file found, and the open files with what it took in. A command keeps
@@ -96,17 +99,20 @@ pub(in crate::workspace) fn file_now(
 /// too, before a save writes through it. Only for a new file is another spelling a move and not a
 /// refusal: with `src/new.rs` and `src/New.rs` both made here, on a disk that ignores case, saving
 /// the first makes the second another name for it. The second is then a file whose path is taken,
-/// so `unsaved_files` still answers and lists it, and it can be discarded.
+/// so `unsaved_files` still answers and lists it, and it can be discarded. The same holds for a
+/// new `src/x/new.rs` once `src/x` is a file. Only a disk that cannot answer refuses the look.
 pub(in crate::workspace) fn look_at_the_disk(
     workspace: &Workspace,
     open: &OpenFiles,
     path: &FilePath,
 ) -> Looked {
-    if let Err(refusal) = refuse_another_spelling(workspace, path) {
+    let spelling = match spelling_on_the_disk(workspace, path) {
+        Ok(spelling) => spelling,
+        Err(refusal) => return Looked::refused(open.clone(), refusal),
+    };
+    if let Err(refusal) = path.check_spelling(spelling) {
         return match open.get(path) {
-            Some(held) if held.not_there_yet() && means_another_file(&refusal) => {
-                Looked::moved(open, held, DiskNow::Moved)
-            }
+            Some(held) if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
             _ => Looked::refused(open.clone(), refusal),
         };
     }
@@ -119,21 +125,11 @@ pub(in crate::workspace) fn look_at_the_disk(
     }
 }
 
-/// Whether [`refuse_another_spelling`] refused because the path leads to another file, and not
-/// because the disk could not say where it leads.
-fn means_another_file(refusal: &Refusal) -> bool {
-    matches!(
-        refusal,
-        Refusal::AnotherSpelling { .. }
-            | Refusal::PathOutsideTheRoot { .. }
-            | Refusal::PathIntoGit { .. }
-    )
-}
-
 fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow, Refusal> {
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,
         OnDisk::NotText => return Err(Refusal::NotUtf8 { file: path.clone() }),
+        OnDisk::Folder => return Err(is_a_folder(path)),
         OnDisk::Nothing => return Err(Refusal::NoSuchFile { file: path.clone() }),
     };
     let tree = tree_of(workspace, path, &text);
@@ -174,6 +170,8 @@ fn held_file_now(
         }
         OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::NotText => bytes_that_are_not_text(open, path, held),
+        OnDisk::Folder if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
+        OnDisk::Folder => Looked::refused(open.clone(), is_a_folder(path)),
         OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
             let file = OpenFile {
@@ -280,14 +278,26 @@ pub(in crate::workspace) fn refuse_another_spelling(
     workspace: &Workspace,
     path: &FilePath,
 ) -> Result<(), Refusal> {
-    let spelling = workspace
+    path.check_spelling(spelling_on_the_disk(workspace, path)?)
+}
+
+/// How the disk spells `path`; a disk that cannot say is refused with its message.
+fn spelling_on_the_disk(workspace: &Workspace, path: &FilePath) -> Result<Spelling, Refusal> {
+    workspace
         .files
         .spelling(path)
         .map_err(|message| Refusal::Disk {
             file: path.clone(),
             message,
-        })?;
-    path.check_spelling(spelling)
+        })
+}
+
+/// The refusal of a path at which there is a folder: "the disk refused src: it is a folder."
+pub(in crate::workspace) fn is_a_folder(path: &FilePath) -> Refusal {
+    Refusal::Disk {
+        file: path.clone(),
+        message: "it is a folder".to_string(),
+    }
 }
 
 /// What the disk holds at `path`; a read the disk cannot do is refused with the disk's message.
@@ -295,16 +305,17 @@ pub(in crate::workspace) fn text_on_the_disk(
     workspace: &Workspace,
     path: &FilePath,
 ) -> Result<OnDisk, Refusal> {
-    let bytes = workspace
+    let found = workspace
         .files
         .read(path)
         .map_err(|message| Refusal::Disk {
             file: path.clone(),
             message,
         })?;
-    Ok(match bytes {
-        None => OnDisk::Nothing,
-        Some(bytes) => match String::from_utf8(bytes) {
+    Ok(match found {
+        Found::Nothing => OnDisk::Nothing,
+        Found::Folder => OnDisk::Folder,
+        Found::File(bytes) => match String::from_utf8(bytes) {
             Ok(text) => OnDisk::Text(Text::new(&text)),
             Err(_) => OnDisk::NotText,
         },

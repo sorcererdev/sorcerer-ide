@@ -330,3 +330,42 @@ fn a_created_file_gone_after_its_save_follows_the_old_rule() {
     assert_eq!(refused, Err(changed_on_disk(NEW)));
     assert_eq!(disk.read(NEW), None);
 }
+
+/// `src/x` and `src/x/new.rs` are both made here; the save writes the first, so the second lies
+/// beneath a file. It is a new file whose place is taken, and stops nothing else.
+#[test]
+fn a_new_file_beneath_another_new_file_stops_nothing_else() {
+    let (workspace, disk) = Workspace::in_memory();
+    create(&workspace, "src/x", "x\n").unwrap();
+    create(&workspace, "src/x/new.rs", NEW_TEXT).unwrap();
+
+    let refused = save(&workspace, None);
+
+    assert_eq!(
+        refused,
+        Err(Refusal::SavedInPart {
+            saved: vec![file("src/x")],
+            file: file("src/x/new.rs"),
+            message: "part of its path is not a folder".to_string(),
+        })
+    );
+    assert_eq!(disk.read("src/x/new.rs"), None);
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/x/new.rs", true)])
+    );
+    assert_eq!(save(&workspace, None), Err(changed_on_disk("src/x/new.rs")));
+    assert_eq!(discard(&workspace, "src/x/new.rs").unwrap().len(), 1);
+    assert_eq!(unsaved_files(&workspace), Ok(vec![]));
+}
+
+#[test]
+fn a_folder_at_the_path_of_a_new_file_is_a_move() {
+    let (workspace, disk) = workspace_with_a_new_file();
+    disk.write("src/new.rs/a.rs", OTHER_TEXT);
+
+    assert_eq!(unsaved_files(&workspace), Ok(vec![unsaved(NEW, true)]));
+    assert_eq!(save(&workspace, None), Err(changed_on_disk(NEW)));
+    assert_eq!(discard(&workspace, NEW).unwrap().len(), 1);
+    assert_eq!(unsaved_files(&workspace), Ok(vec![]));
+}

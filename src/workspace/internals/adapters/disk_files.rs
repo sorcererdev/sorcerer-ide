@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, WrittenNew};
+use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
 
 /// The files under the repository's root on the disk. `src/a.rs` is read from `root/src/a.rs`; a
 /// `FilePath` cannot leave the root, so nothing outside it is read.
@@ -23,21 +23,28 @@ impl Files for DiskFiles {
     ///
     /// A file with nothing at it is spelt by the folders that are there: with `linked` a link to
     /// `src`, `linked/new.rs` is spelt `src/new.rs`. A link that leads nowhere has nothing
-    /// at it, so `broken` and `broken/new.rs` are spelt as typed.
+    /// at it, so `broken` and `broken/new.rs` are spelt as typed. Where the front that is there
+    /// is a file, with parts left to go beneath it, nothing can be made there.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
         let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;
         let parts: Vec<&str> = file.as_str().split('/').collect();
-        let own = own_path_of_what_is_there(&root, &parts)?;
-        Ok(match own.strip_prefix(&root) {
-            Ok(under) => Spelling::Under(with_slashes(under)),
-            Err(_) => Spelling::Outside,
-        })
+        let (own, left) = longest_front_that_is_there(&root, &parts)?;
+        if !left.is_empty() && !own.is_dir() {
+            let part = parts[..parts.len() - left.len()].join("/");
+            return Ok(Spelling::NotInAFolder { part });
+        }
+        Ok(spelling_under(&root, own, left))
     }
 
-    fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {
-        match std::fs::read(self.root.join(file.as_str())) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+    /// Reading a folder fails with one error on Unix and another on Windows, where it reads like
+    /// a file that may not be opened. So when a read fails, the path is asked whether it is a
+    /// folder, and the error is not used to tell.
+    fn read(&self, file: &FilePath) -> Result<Found, String> {
+        let path = self.root.join(file.as_str());
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(Found::File(bytes)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Found::Nothing),
+            Err(_) if path.is_dir() => Ok(Found::Folder),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -66,7 +73,11 @@ impl Files for DiskFiles {
     /// `put_in_a_free_place`). The temporary file is taken away however that ends.
     fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String> {
         let target = self.root.join(file.as_str());
-        make_the_folders_of(&target).map_err(|error| error.to_string())?;
+        match make_the_folders_of(&target) {
+            Ok(()) => {}
+            Err(error) if is_something_else_there(&error) => return Ok(WrittenNew::NotInAFolder),
+            Err(error) => return Err(error.to_string()),
+        }
         let temporary = temporary_beside(&target);
         let written = write_synced(&temporary, bytes, None)
             .and_then(|()| put_in_a_free_place(&temporary, &target, bytes));
@@ -77,21 +88,15 @@ impl Files for DiskFiles {
     }
 }
 
-/// The system's own path of the parts of a path under `root`, where some of the last parts may
-/// have nothing at them: the longest front that is there is made its own path (`canonicalize`),
-/// and the parts left are put back on the end as typed. With `linked` a link to `src`, and
-/// `src` holding no `deep`, the parts `["linked", "deep", "new.rs"]` give
-/// `root/src/deep/new.rs`.
-///
-/// A front that is there but is not a folder, with parts left to go beneath it, is an `Err`:
-/// nothing can be made inside a file.
-fn own_path_of_what_is_there(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
-    let (own, left) = longest_front_that_is_there(root, parts)?;
-    if !left.is_empty() && !own.is_dir() {
-        let front = &parts[..parts.len() - left.len()];
-        return Err(format!("{} is not a folder", front.join("/")));
+/// The spelling of `own`, the own path of what is there, with the parts `left` put back on the
+/// end as typed. With `own` the path `root/src`, and `["deep", "new.rs"]` left, it is
+/// `src/deep/new.rs`.
+fn spelling_under(root: &Path, own: PathBuf, left: &[&str]) -> Spelling {
+    let whole = left.iter().fold(own, |path, part| path.join(part));
+    match whole.strip_prefix(root) {
+        Ok(under) => Spelling::Under(with_slashes(under)),
+        Err(_) => Spelling::Outside,
     }
-    Ok(left.iter().fold(own, |path, part| path.join(part)))
 }
 
 /// The own path of the longest front of `parts` that is there, with the parts left after it.
@@ -139,12 +144,23 @@ fn make_the_folders_of(target: &Path) -> std::io::Result<()> {
     target.parent().map_or(Ok(()), std::fs::create_dir_all)
 }
 
+/// Whether the making of folders failed because something that is not a folder is in the way: a
+/// file or a link that leads nowhere where a folder should be, or a file above it.
+fn is_something_else_there(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::AlreadyExists | ErrorKind::NotADirectory
+    )
+}
+
 /// Gives the file at `temporary`, which holds `bytes`, the name `target` too, unless something
 /// has that name. A hard link does both in one step: `src/new.rs` is either the whole new file or
 /// what was there before, never half of one. A link that leads nowhere counts as something.
 ///
 /// Some disks have no hard links (a USB stick in FAT, some network disks). There the file is made
-/// in its place instead.
+/// in its place instead. The link's own error is dropped then, as any other failure of the link is
+/// taken to mean that. If the file cannot be made in its place either, that second error is the
+/// one told.
 fn put_in_a_free_place(
     temporary: &Path,
     target: &Path,

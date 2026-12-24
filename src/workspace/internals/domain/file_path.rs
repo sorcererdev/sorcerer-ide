@@ -57,7 +57,8 @@ impl FilePath {
     /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
     /// only ever one open file. A path with nothing at it is checked as it would lie. A link that
     /// leads outside the root, or into `.git` in any case, is refused as that path typed would
-    /// be. Any other spelling is refused with the file's own.
+    /// be. A path beneath a file is refused as one the disk cannot hold. Any other spelling is
+    /// refused with the file's own.
     ///
     /// ```
     /// use sorcerer_ide::workspace::{FilePath, Refusal, Spelling};
@@ -77,6 +78,12 @@ impl FilePath {
             Spelling::Under(own) if own == self.0 => return Ok(()),
             Spelling::Under(own) => own,
             Spelling::Outside => return Err(self.outside_the_root()),
+            Spelling::NotInAFolder { part } => {
+                return Err(Refusal::Disk {
+                    file: self.clone(),
+                    message: format!("{part} is not a folder"),
+                });
+            }
         };
         match FilePath::new(&own) {
             Ok(spelling) => Err(Refusal::AnotherSpelling {
@@ -109,6 +116,9 @@ pub enum Spelling {
     Under(String),
     /// The path leads, through a link, to something outside the root.
     Outside,
+    /// No file can be at the path: `part`, the front of it that is there, is not a folder. With
+    /// a file at `src/x`, the `part` of `src/x/new.rs` is `src/x`.
+    NotInAFolder { part: String },
 }
 
 /// Whether one part of a path could name something other than a file or folder under the one

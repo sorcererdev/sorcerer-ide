@@ -12,7 +12,9 @@ use crate::workspace::queries::file_now::{DiskNow, file_now};
 pub struct UnsavedFile {
     pub file: FilePath,
     /// Whether the disk now holds something other than what the workspace last saw there, or the
-    /// file is gone, or the path of a new file is taken: a save would be refused.
+    /// file is gone, or the path of a new file is taken: a save would be refused. It is false for
+    /// a new file whose path is a link that leads nowhere, or lies beneath one, though that save
+    /// is refused too: a look finds nothing there, and only the write finds the link.
     pub disk_moved: bool,
 }
 

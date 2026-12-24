@@ -35,7 +35,8 @@ pub struct SaveFileRequest {
 /// 3. Write each file, and keep it with the version written as the version on the disk. A new
 ///    file is written only where nothing is, with its missing folders. If a file has appeared
 ///    there since the look, that file is left alone and the save is refused as `ChangedOnDisk`,
-///    or as `SavedInPart` when others were written first.
+///    or as `SavedInPart` when others were written first. The same goes for `src/x/new.rs` when
+///    `src/x` is a file, even one this save has just written.
 ///
 /// With `now` of version A commented, saving that file writes its 1,072 bytes and gives
 /// `FileSaved` at the commented version. Had the disk been rewritten as version D first, the save
@@ -154,6 +155,9 @@ fn write_each(
 enum NotWritten {
     /// The file is new, and another program made one at its path since the look at the disk.
     PathTaken,
+    /// The file is new, and part of its path is not a folder, such as another new file that this
+    /// same save wrote.
+    NotInAFolder,
     /// The disk refused, with the system's message.
     Refused(String),
 }
@@ -169,6 +173,7 @@ fn write_one(workspace: &Workspace, path: &FilePath, file: &OpenFile) -> Result<
     match workspace.files.write_new(path, text.as_bytes()) {
         Ok(WrittenNew::Written) => Ok(()),
         Ok(WrittenNew::PathTaken) => Err(NotWritten::PathTaken),
+        Ok(WrittenNew::NotInAFolder) => Err(NotWritten::NotInAFolder),
         Err(message) => Err(NotWritten::Refused(message)),
     }
 }
@@ -178,19 +183,25 @@ impl NotWritten {
     /// none written it says what happened to `file`, `ChangedOnDisk` or `Disk`. Otherwise it is
     /// `SavedInPart`, naming those written, so the reply never hides a file that was written.
     fn refusal(self, file: FilePath, saved: Vec<FilePath>) -> Refusal {
-        match self {
-            NotWritten::PathTaken if saved.is_empty() => Refusal::ChangedOnDisk { file },
-            NotWritten::Refused(message) if saved.is_empty() => Refusal::Disk { file, message },
-            NotWritten::PathTaken => Refusal::SavedInPart {
-                saved,
-                file,
-                message: "a file has appeared there".to_string(),
-            },
-            NotWritten::Refused(message) => Refusal::SavedInPart {
+        if !saved.is_empty() {
+            let message = self.message();
+            return Refusal::SavedInPart {
                 saved,
                 file,
                 message,
-            },
+            };
+        }
+        match self {
+            NotWritten::PathTaken | NotWritten::NotInAFolder => Refusal::ChangedOnDisk { file },
+            NotWritten::Refused(message) => Refusal::Disk { file, message },
+        }
+    }
+
+    fn message(self) -> String {
+        match self {
+            NotWritten::PathTaken => "a file has appeared there".to_string(),
+            NotWritten::NotInAFolder => "part of its path is not a folder".to_string(),
+            NotWritten::Refused(message) => message,
         }
     }
 }

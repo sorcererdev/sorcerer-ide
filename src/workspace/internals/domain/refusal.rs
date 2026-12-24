@@ -46,7 +46,8 @@ pub enum Refusal {
     Closed,
     /// A save of several files stopped part-way: the files in `saved` were written, then the
     /// disk refused `file`, and nothing after it was written. The message is the system's, or "a
-    /// file has appeared there" when another program made a file at the path of a new one.
+    /// file has appeared there" when another program made a file at the path of a new one, or
+    /// "part of its path is not a folder" when a new one has no folder to be in.
     SavedInPart {
         saved: Vec<FilePath>,
         file: FilePath,

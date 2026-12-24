@@ -113,6 +113,36 @@ fn create(workspace: &Workspace, path: &str, text: &str) -> Result<Created, Refu
     create_file(workspace, &request)
 }
 
+/// Drops the unsaved edits of the file at `path`.
+fn discard(workspace: &Workspace, path: &str) -> Result<Vec<Event>, Refusal> {
+    let request = DiscardEditsRequest {
+        file: FilePath::new(path).unwrap(),
+        author: Author::Person,
+    };
+    discard_edits(workspace, &request)
+}
+
+/// Closes the workspace, refused while anything is unsaved.
+fn close(workspace: &Workspace) -> Result<(), Refusal> {
+    let request = CloseWorkspaceRequest {
+        unsaved: Unsaved::Refuse,
+    };
+    close_workspace(workspace, &request)
+}
+
+fn unsaved(path: &str, disk_moved: bool) -> UnsavedFile {
+    UnsavedFile {
+        file: FilePath::new(path).unwrap(),
+        disk_moved,
+    }
+}
+
+fn changed_on_disk(path: &str) -> Refusal {
+    Refusal::ChangedOnDisk {
+        file: FilePath::new(path).unwrap(),
+    }
+}
+
 /// The names in `folder`, in order.
 fn names_in(folder: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(folder)
@@ -417,12 +447,7 @@ fn a_link_that_leads_nowhere_is_not_written_through() {
 
     let refused = save(&workspace, Some("src/new.rs"));
 
-    assert_eq!(
-        refused,
-        Err(Refusal::ChangedOnDisk {
-            file: FilePath::new("src/new.rs").unwrap()
-        })
-    );
+    assert_eq!(refused, Err(changed_on_disk("src/new.rs")));
     // The link itself is still there; the file it names was not made, and nothing else was left.
     assert_eq!(names_in(&dir.path().join("src")), ["a.rs", "new.rs"]);
 }
@@ -457,7 +482,6 @@ fn two_new_files_that_are_one_file_on_the_disk() {
         eprintln!("skipped: the temporary folder's disk is case-sensitive");
         return;
     }
-    let second = FilePath::new("src/New.rs").unwrap();
     let workspace = Workspace::real(dir.path().to_path_buf());
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
     create(&workspace, "src/New.rs", "fn m() {}\n").unwrap();
@@ -466,27 +490,132 @@ fn two_new_files_that_are_one_file_on_the_disk() {
 
     assert_eq!(
         unsaved_files(&workspace),
-        Ok(vec![UnsavedFile {
-            file: second.clone(),
-            disk_moved: true
-        }])
+        Ok(vec![unsaved("src/New.rs", true)])
     );
-    let changed_on_disk = Err(Refusal::ChangedOnDisk {
-        file: second.clone(),
-    });
-    assert_eq!(save(&workspace, None), changed_on_disk);
-    assert_eq!(save(&workspace, Some("src/New.rs")), changed_on_disk);
+    let refused = Err(changed_on_disk("src/New.rs"));
+    assert_eq!(save(&workspace, None), refused);
+    assert_eq!(save(&workspace, Some("src/New.rs")), refused);
     assert_eq!(
         fs::read_to_string(dir.path().join("src/new.rs")).unwrap(),
         "fn n() {}\n"
     );
-    let discard = DiscardEditsRequest {
-        file: second,
-        author: Author::Person,
+    assert_eq!(discard(&workspace, "src/New.rs").unwrap().len(), 1);
+    assert_eq!(close(&workspace), Ok(()));
+}
+
+/// Two new files, `src/x` and `src/x/new.rs`: saving the first leaves no place for the second.
+#[test]
+fn a_new_file_beneath_another_new_file_stops_nothing_else() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    create(&workspace, "src/x", "x\n").unwrap();
+    create(&workspace, "src/x/new.rs", "fn n() {}\n").unwrap();
+
+    let refused = save(&workspace, None);
+
+    assert_eq!(
+        refused,
+        Err(Refusal::SavedInPart {
+            saved: vec![FilePath::new("src/x").unwrap()],
+            file: FilePath::new("src/x/new.rs").unwrap(),
+            message: "part of its path is not a folder".to_string(),
+        })
+    );
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/x/new.rs", true)])
+    );
+    assert_eq!(save(&workspace, None), Err(changed_on_disk("src/x/new.rs")));
+    let function = first_function(&workspace, "src/a.rs");
+    replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
+    assert_eq!(save(&workspace, Some("src/a.rs")).unwrap().len(), 1);
+    assert_eq!(
+        close(&workspace),
+        Err(Refusal::Unsaved {
+            files: vec![FilePath::new("src/x/new.rs").unwrap()]
+        })
+    );
+    assert_eq!(discard(&workspace, "src/x/new.rs").unwrap().len(), 1);
+    assert_eq!(close(&workspace), Ok(()));
+    assert_eq!(fs::read_to_string(dir.path().join("src/x")).unwrap(), "x\n");
+}
+
+#[test]
+fn a_folder_at_the_path_of_a_new_file_is_a_move() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
+    fs::create_dir(dir.path().join("src/new.rs")).unwrap();
+
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/new.rs", true)])
+    );
+    assert_eq!(save(&workspace, None), Err(changed_on_disk("src/new.rs")));
+    assert_eq!(
+        close(&workspace),
+        Err(Refusal::Unsaved {
+            files: vec![FilePath::new("src/new.rs").unwrap()]
+        })
+    );
+    assert_eq!(discard(&workspace, "src/new.rs").unwrap().len(), 1);
+    assert_eq!(close(&workspace), Ok(()));
+}
+
+#[test]
+fn a_new_file_beneath_a_link_that_leads_nowhere_is_not_written() {
+    let dir = repository();
+    std::os::unix::fs::symlink("missing", dir.path().join("broken")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    create(&workspace, "broken/new.rs", "fn n() {}\n").unwrap();
+
+    assert_eq!(
+        save(&workspace, None),
+        Err(changed_on_disk("broken/new.rs"))
+    );
+    assert!(!dir.path().join("missing").exists());
+}
+
+#[test]
+fn a_folder_is_refused_in_words() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        functions(&workspace, "src"),
+        Err(Refusal::Disk {
+            file: FilePath::new("src").unwrap(),
+            message: "it is a folder".to_string()
+        })
+    );
+}
+
+/// A disk that refuses the write is not a file in the way: the refusal is the disk's, and the
+/// file can be saved once the disk allows it.
+#[test]
+fn a_new_file_the_disk_refuses_is_still_unsaved() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let refused = save(&workspace, None);
+
+    // Given back before anything can fail, so that the temporary folder can be removed.
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let Err(Refusal::Disk { file, .. }) = refused else {
+        panic!("not refused by the disk: {refused:?}");
     };
-    assert_eq!(discard_edits(&workspace, &discard).unwrap().len(), 1);
-    let refuse = CloseWorkspaceRequest {
-        unsaved: Unsaved::Refuse,
-    };
-    assert_eq!(close_workspace(&workspace, &refuse), Ok(()));
+    assert_eq!(file.as_str(), "src/new.rs");
+    assert_eq!(names_in(&folder), ["a.rs"], "no temporary file is left");
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/new.rs", false)])
+    );
+    assert_eq!(save(&workspace, None).unwrap().len(), 1);
+    assert_eq!(
+        fs::read_to_string(folder.join("new.rs")).unwrap(),
+        "fn n() {}\n"
+    );
 }
