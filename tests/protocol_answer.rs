@@ -93,6 +93,7 @@ fn replace_then_save() {
     };
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].what, "file_saved");
+    assert_eq!(events[0].author.as_deref(), Some("person"));
 
     let Reply::Ok(Answer::Unsaved(files)) = answer(&protocol, Request::UnsavedFiles) else {
         panic!("expected the unsaved files");

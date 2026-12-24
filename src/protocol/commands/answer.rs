@@ -229,21 +229,18 @@ fn wire_event(event: Event) -> WireEvent {
             file: file.as_str().to_string(),
             old: Some(old.to_string()),
             new: new.to_string(),
-            author: Some(author_name(author).to_string()),
+            author: Some(author.to_string()),
         },
-        Event::FileSaved { file, version } => WireEvent {
+        Event::FileSaved {
+            file,
+            version,
+            author,
+        } => WireEvent {
             what: "file_saved".to_string(),
             file: file.as_str().to_string(),
             old: None,
             new: version.to_string(),
-            author: None,
+            author: Some(author.to_string()),
         },
-    }
-}
-
-fn author_name(author: Author) -> &'static str {
-    match author {
-        Author::Person => "person",
-        Author::Disk => "disk",
     }
 }

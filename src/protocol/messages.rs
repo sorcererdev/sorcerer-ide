@@ -74,8 +74,9 @@ pub struct WireUnsaved {
     pub disk_moved: bool,
 }
 
-/// Something a command did to a file. `what` is `file_changed` (with `old`, `new` and `author`,
-/// which is `person` or `disk`) or `file_saved` (with `new` only, the version written).
+/// Something a command did to a file. `what` is `file_changed` (with `old` and `new`) or
+/// `file_saved` (with `new` only, the version written). Both carry `author`: `person`, `disk` or
+/// a session such as `session 1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     pub what: String,

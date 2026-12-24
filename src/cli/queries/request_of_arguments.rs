@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use clap::{Parser, Subcommand, error::ErrorKind};
 
 use crate::protocol::messages::{Request, WireNode};
+use crate::workspace::ShortForm;
 
 /// Where the person stands: the repository's root and the folder they typed the command in, both
 /// absolute (the caller makes them canonical).
@@ -178,20 +179,15 @@ fn lines_of_text(text: &str) -> Result<(usize, usize), String> {
 
 /// `106@5613ed51.76887934` as a node. The digits themselves are for the workspace to judge.
 fn node_of_text(text: &str) -> Result<WireNode, String> {
-    let bad = || {
+    let form = ShortForm::parse(text).ok_or_else(|| {
         format!(
             "`{text}` is not a node: write it as <position>@<version>.<hash>, such as 106@5613ed51.76887934"
         )
-    };
-    let (position, ids) = text.split_once('@').ok_or_else(bad)?;
-    let (version, hash) = ids.split_once('.').ok_or_else(bad)?;
-    if version.is_empty() || hash.is_empty() {
-        return Err(bad());
-    }
+    })?;
     Ok(WireNode {
-        position: position.parse().map_err(|_| bad())?,
-        version: version.to_string(),
-        hash: hash.to_string(),
+        position: form.position,
+        version: form.version.to_string(),
+        hash: form.hash.to_string(),
     })
 }
 

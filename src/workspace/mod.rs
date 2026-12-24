@@ -10,8 +10,8 @@ mod internals;
 pub mod main;
 pub mod queries;
 
-pub use internals::domain::author::{Author, Event};
+pub use internals::domain::author::{Author, Event, SessionNumber};
 pub use internals::domain::file_path::{FilePath, Spelling};
-pub use internals::domain::held_node::HeldNode;
+pub use internals::domain::held_node::{HeldNode, ShortForm};
 pub use internals::domain::node_now::NodeNow;
 pub use internals::domain::refusal::{ReadAgain, Refusal};

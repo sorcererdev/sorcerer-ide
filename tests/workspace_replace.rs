@@ -11,7 +11,9 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeNow, ReadAgain, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Event, FilePath, HeldNode, NodeNow, ReadAgain, Refusal, SessionNumber,
+};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, held};
 
 /// A workspace whose disk holds version A at its path.
@@ -382,4 +384,30 @@ fn a_broken_file_can_be_replaced_whole() {
         read(&workspace, "src/b.rs", held(broken)),
         Err(Refusal::ReadAgain(ReadAgain::VersionNotKept))
     );
+}
+
+#[test]
+fn a_replace_carries_a_session_as_its_author() {
+    let workspace = workspace_with_version_a();
+    let now = id_at(&workspace, A_PATH, 106);
+    let request = ReplaceNodeRequest {
+        file: file(A_PATH),
+        node: held(now),
+        text: NOW_COMMENTED.to_string(),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+
+    let replaced = replace_node(&workspace, &request).unwrap();
+
+    let [
+        Event::FileChanged {
+            old, new, author, ..
+        },
+    ] = replaced.events.as_slice()
+    else {
+        panic!("not one change: {:?}", replaced.events);
+    };
+    assert!(old.to_string().starts_with("5613ed51"));
+    assert!(new.to_string().starts_with("82d8e9cc"));
+    assert_eq!(*author, Author::Session(SessionNumber::FIRST));
 }
