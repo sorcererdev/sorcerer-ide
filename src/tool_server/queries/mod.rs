@@ -3,4 +3,5 @@
 
 // spellbook:region files-of-a-folder (from src/tool_server/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod tool_text;
+pub mod tools_of_session;
 // spellbook:end files-of-a-folder

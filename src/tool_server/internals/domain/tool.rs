@@ -50,4 +50,33 @@ impl Tool {
             Tool::UnsavedFiles => &[],
         }
     }
+
+    /// The names of the arguments the tool cannot be called without: `file` and `node` for
+    /// `read_node`. `kind` and `lines` of `nodes` are not among them.
+    pub fn required_arguments(self) -> &'static [&'static str] {
+        match self {
+            Tool::Nodes | Tool::SaveFile => &["file"],
+            Tool::ReadNode => &["file", "node"],
+            Tool::ReplaceNode => &["file", "node", "text"],
+            Tool::UnsavedFiles => &[],
+        }
+    }
+
+    /// What the tool does, in the words an agent is shown beside its name.
+    pub fn description(self) -> &'static str {
+        match self {
+            Tool::Nodes => {
+                "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it \
+                 gives a count of each kind instead, so narrow by `kind` or `lines`."
+            }
+            Tool::ReadNode => "The text of one node as it is now, with its id and lines.",
+            Tool::ReplaceNode => {
+                "Replace the whole text of one node with `text`, exactly as given, with no line \
+                 break added. Give the id you read; it is refused if the node changed since. The \
+                 change is not on the disk until `save_file`."
+            }
+            Tool::SaveFile => "Write one file's changes to the disk.",
+            Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",
+        }
+    }
 }

@@ -7,6 +7,7 @@
 pub mod commands;
 mod internals;
 pub mod main;
+pub mod messages;
 pub mod queries;
 
 pub use internals::domain::tool::Tool;
