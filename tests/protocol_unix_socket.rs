@@ -154,6 +154,36 @@ fn read_over_the_socket() {
     assert!(!socket_of(&dir).exists());
 }
 
+/// All the nodes of the file: a reply of several 8 KB reads.
+fn all_nodes() -> Request {
+    Request::Nodes {
+        file: A_PATH.to_string(),
+        kind: None,
+        lines: None,
+    }
+}
+
+#[test]
+fn every_reply_longer_than_one_read_arrives() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let outcomes = with_a_core(&protocol, || {
+        (0..200)
+            .map(|_| send_once_serving(&protocol, &all_nodes()))
+            .collect::<Vec<_>>()
+    })
+    .stopped_cleanly();
+
+    assert_eq!(outcomes.len(), 200);
+    for outcome in &outcomes {
+        let Ok(Reply::Ok(Answer::Nodes(lines))) = outcome else {
+            panic!("expected the nodes, got {outcome:?}")
+        };
+        assert_eq!(lines.len(), 116);
+    }
+}
+
 #[test]
 fn a_second_serve_is_refused() {
     let dir = repository();

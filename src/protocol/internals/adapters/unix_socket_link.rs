@@ -418,7 +418,12 @@ mod on_unix {
             })?;
             stream
                 .set_write_timeout(Some(LINE_WAIT))
-                .map_err(|error| self.broken(&error))?;
+                .map_err(|error| match error.kind() {
+                    // macOS refuses a timeout on a connection the core has already closed: it
+                    // closed before anything was sent.
+                    ErrorKind::InvalidInput => LinkError::NoCore,
+                    _ => self.broken(&error),
+                })?;
             Ok(stream)
         }
 
@@ -590,7 +595,13 @@ mod on_unix {
             if left.is_zero() {
                 return Err(ErrorKind::TimedOut.into());
             }
-            self.stream.set_read_timeout(Some(left))?;
+            match self.stream.set_read_timeout(Some(left)) {
+                Ok(()) => {}
+                // macOS refuses a timeout on a connection the other end has closed. The read
+                // below then gives what is left, or the end, without waiting.
+                Err(error) if error.kind() == ErrorKind::InvalidInput => {}
+                Err(error) => return Err(error),
+            }
             let mut stream = self.stream;
             stream.read(buffer)
         }
