@@ -223,7 +223,9 @@ impl Reply {
         }
     }
 
-    /// The reply as one line of JSON: the JSON writer escapes every line break in a text.
+    /// The reply as one line of JSON: the JSON writer escapes every line break in a text, but
+    /// writes U+2028 and U+2029 as they are, and some line readers in JavaScript end a line at
+    /// them.
     fn as_line(&self) -> String {
         let message = match &self.outcome {
             Ok(result) => json!({"jsonrpc": "2.0", "id": self.id, "result": result}),
@@ -233,6 +235,11 @@ impl Reply {
                 "error": {"code": error.code, "message": error.message},
             }),
         };
-        message.to_string()
+        // Outside a string neither character can occur in JSON, so a replace only reaches
+        // strings, where `\u2028` means the same character.
+        message
+            .to_string()
+            .replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029")
     }
 }

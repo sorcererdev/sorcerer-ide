@@ -266,3 +266,132 @@ fn the_text_crosses_json_unchanged() {
     let (_, read_body) = text_of(&reply).split_once('\n').unwrap();
     assert_eq!(read_body, body);
 }
+
+#[test]
+fn line_separators_of_unicode_do_not_cross_raw() {
+    let room = room();
+    let body = "fn now(&self) -> SystemTime {\n    // a\u{2028}b\u{2029}c\n    self.time\n}";
+    let replaced = room.call(
+        1,
+        "replace_node",
+        json!({"file": A_PATH, "node": NOW_ID, "text": body}),
+    );
+    let new_id = text_of(&replaced).rsplit(' ').next().unwrap().to_string();
+
+    let raw = room
+        .raw(
+            &json!({"jsonrpc": "2.0", "id": "x\u{2028}y", "method": "tools/call", "params": {
+                "name": "read_node", "arguments": {"file": A_PATH, "node": new_id}}})
+            .to_string(),
+        )
+        .unwrap();
+
+    for separator in ['\u{2028}', '\u{2029}', '\n', '\r'] {
+        assert!(!raw.contains(separator), "raw {separator:?} in the reply");
+    }
+    let reply: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(reply["id"], "x\u{2028}y");
+    let (_, read_body) = text_of(&reply).split_once('\n').unwrap();
+    assert_eq!(read_body, body);
+}
+
+#[test]
+fn ids_that_are_not_a_number_or_a_string() {
+    let room = room();
+
+    for id in ["true", "{}"] {
+        let reply = room.reply(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"ping"}}"#));
+        assert_eq!(error_code(&reply), -32600, "for id {id}");
+        assert_eq!(reply["id"], Value::Null, "for id {id}");
+    }
+    let fractional = room.reply(r#"{"jsonrpc":"2.0","id":1.5,"method":"ping"}"#);
+    assert_eq!(fractional["id"], json!(1.5));
+}
+
+#[test]
+fn a_notification_is_never_answered_nor_acted_on() {
+    let room = room();
+    let replace = json!({"jsonrpc": "2.0", "method": "tools/call", "params": {
+        "name": "replace_node",
+        "arguments": {"file": A_PATH, "node": NOW_ID, "text": "fn now(&self) -> SystemTime { self.time }"}}});
+
+    assert_eq!(room.raw(&replace.to_string()), None);
+    let unsaved = room.call(1, "unsaved_files", json!({}));
+    assert_eq!(text_of(&unsaved), "nothing unsaved");
+
+    let initialize = r#"{"jsonrpc":"2.0","method":"initialize","params":{"clientInfo":{"name":"claude-code","version":"2.1.337"}}}"#;
+    assert_eq!(room.raw(initialize), None);
+    assert_eq!(sessions(&room.agents)[0].client, None);
+}
+
+#[test]
+fn lines_that_are_odd_but_readable() {
+    let room = room();
+
+    let not_utf8 = answer_message(&room.server, room.session, &[0xff, 0xfe, b'{']).unwrap();
+    let not_utf8: Value = serde_json::from_str(&not_utf8).unwrap();
+    assert_eq!(error_code(&not_utf8), -32700);
+
+    let without_version = room.reply(r#"{"id":2,"method":"ping"}"#);
+    assert_eq!(without_version["result"], json!({}));
+}
+
+#[test]
+fn an_initialize_that_names_nothing() {
+    let room = room();
+    let wrong_types = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":"claude-code"}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":1,"version":2}}}"#,
+    ];
+
+    for line in wrong_types {
+        let reply = room.reply(line);
+        assert_eq!(
+            reply["result"]["protocolVersion"], "2025-11-25",
+            "for {line}"
+        );
+        assert_eq!(sessions(&room.agents)[0].client, None, "for {line}");
+    }
+}
+
+#[test]
+fn arguments_that_are_not_an_object() {
+    let room = room();
+
+    for arguments in ["[]", r#""file""#, "7"] {
+        let reply = room.reply(&format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"nodes","arguments":{arguments}}}}}"#
+        ));
+        assert_eq!(error_code(&reply), -32602, "for {arguments}");
+    }
+}
+
+#[test]
+fn the_instructions_and_descriptions_are_the_briefs() {
+    let room = room();
+    let instructions = "These tools read and change the code held by the Sorcerer IDE core for this repository.
+Find a node with `nodes`, narrowed by `kind` (such as function_item) or by `lines`. Read it with `read_node`.
+`replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
+When a call is refused, do what the refusal says.
+A change is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
+Paths are given from the repository's root.";
+    let descriptions = [
+        "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it gives a count of each kind instead, so narrow by `kind` or `lines`.",
+        "The text of one node as it is now, with its id and lines.",
+        "Replace the whole text of one node with `text`, exactly as given, with no line break added. Give the id you read; it is refused if the node changed since. The change is not on the disk until `save_file`.",
+        "Write one file's changes to the disk.",
+        "The files with changes not yet on the disk, whoever made them.",
+    ];
+
+    let initialized = room.reply(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
+    let listed = room.reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+
+    assert_eq!(initialized["result"]["instructions"], instructions);
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    let shown: Vec<&str> = tools
+        .iter()
+        .map(|tool| tool["description"].as_str().unwrap())
+        .collect();
+    assert_eq!(shown, descriptions);
+}
