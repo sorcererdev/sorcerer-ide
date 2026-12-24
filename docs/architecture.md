@@ -83,8 +83,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   database, Git, the clock, a process or anything else outside the process. Each port has a real
   adapter and an in-memory double.
 - **`main.rs`** builds the feature. `real()` fills each port with its real adapter, and
-  `in_memory()` with its double. Today the feature is a struct with one field per port, which
-  every command and query takes as its first argument.
+  `in_memory()` with its double. The feature is a struct with one field per port, which every
+  command and query takes as its first argument; a feature with state also holds it there, as
+  `workspace` does (see "What `workspace` and `protocol` are, as built").
 
 ## Commands and queries
 

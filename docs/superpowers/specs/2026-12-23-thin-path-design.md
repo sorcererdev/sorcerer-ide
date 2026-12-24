@@ -242,7 +242,8 @@ order:
 1. it carries to nothing: refused, "the node is gone";
 2. the node it lands on has another hash: refused, "the node changed since you read it", with
    that node's current text and id;
-3. any step on the way was a guess: refused, "read the node again";
+3. any step on the way was a guess: refused, "list the file's nodes again (`nodes <file>`) for a
+   fresh id";
 4. otherwise the change is made.
 
 A guess is a guess wherever it came from: a diff of the disk, or the diff inside a node that
@@ -266,11 +267,11 @@ old `at`. `now` lies outside them: it is at position 107, bytes 1002–1055, and
 3. The hash of node 107 is `76887934`, the id's. No step was a guess. Accept.
 4. Replace bytes 1002–1055 with the new text (a comment line added, 79 bytes). The result must
    parse cleanly.
-5. The file is version C (`6aebf20e`, 1,137 bytes, 118 nodes). The reply gives the node's id in
-   C, `107@6aebf20e.7b842a0d`, so the author can go on without reading again.
+5. The file is version C (`76b554dc`, 1,084 bytes, 118 nodes). The reply gives the node's id in
+   C, `107@76b554dc.89d5d34a`, so the author can go on without reading again.
 
 **The node changed: refused.** The second author's change arrives with the same A id. Carried
-forward it lands on node 107 of version C, whose hash is `7b842a0d`, not `76887934`. Refused:
+forward it lands on node 107 of version C, whose hash is `89d5d34a`, not `76887934`. Refused:
 "the node changed since you read it", with the node's current text and id in the reply.
 
 **A step was a guess: refused.** Back at version A, with nothing unsaved. This time the same
@@ -278,16 +279,20 @@ rename of `at` arrives from outside: a formatter or `git checkout` rewrites the 
 (version D, `9ae981a5`, 1,061 bytes, 117 nodes). Nobody saw which bytes went where, so the
 workspace takes the disk's text as a diff of the whole file, and the kernel marks every pair
 across it guessed, including `now` (106 to 107), whose hash is unchanged. The third author's
-change is refused: "the file changed outside the editor; read the node again."
+change is refused: "the file changed outside the editor; list the file's nodes again (`nodes
+<file>`) for a fresh id."
 
-After an outside change, then, every id held on that file needs one fresh read. This is the
-simple rule. A finer one (trust what lies outside the lines that changed) is a kernel question
+After an outside change, then, every id held on that file needs a fresh id from `nodes`. This is
+the simple rule. A finer one (trust what lies outside the lines that changed) is a kernel question
 and is not taken here.
 
 **Other refusals**
 
 - The id's version is not among the file's steps (it is from before the core started, or the
   steps were trimmed): "read again".
+- `read_node` follows an id as `replace_node` does, but answers a node that changed with its
+  text now and its new id. It refuses an id followed through a guess, whatever the node's hash,
+  so after a guess the way on is `nodes`, never `read`.
 - The new text leaves the file with a parse error where it was clean before. For example,
   replacing `now` with its text less the closing `}`. Nothing is changed.
 - The new text is empty.
@@ -362,9 +367,9 @@ link to clients"), so another encoding is another adapter:
 {"ask":"read_node","file":"src/platform/adapters/fixed_clock.rs",
  "node":{"position":106,"version":"5613ed51","hash":"76887934"}}
 
-{"ok":{"text":"fn now(&self) -> SystemTime {\n        self.time\n    }",
+{"ok":{"node_text":{"text":"fn now(&self) -> SystemTime {\n        self.time\n    }",
  "node":{"position":106,"version":"5613ed51abcf9b64049bfbf8309a7715",
-         "hash":"7688793463fd3c2471600ef9466c8913"},"lines":[35,37]}}
+         "hash":"7688793463fd3c2471600ef9466c8913"},"lines":[35,37]}}}
 ```
 
 A version or a hash may be sent as its first 8 or more hex digits. `workspace` matches by that

@@ -20,8 +20,10 @@
 # - What a type is made of. "Ports speak only in domain and kernel types" is checked only as
 #   "a port names no adapter, command, query or platform item"; a port method that takes a file
 #   handle or a database row is not found.
-# - Other crates. There are no dependencies yet; when there are, which crates `kernel/` and
-#   `domain/` may use is a list these rules will need.
+# - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
+#   uses `blake3`, `crop` and `similar`, and no domain uses a crate; `tree-sitter` stays in
+#   `workspace`'s adapters, `serde` in `protocol/messages.rs` and `clap` in `cli`. A list of
+#   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
