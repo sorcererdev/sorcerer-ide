@@ -2,14 +2,19 @@
 //! feature.
 
 use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use crate::tool_server::internals::domain::link_error::{BridgeEnd, ToolsLinkError};
 use crate::tool_server::internals::domain::session_line::{LONGEST_MESSAGE, Reached, SessionLine};
 use crate::tool_server::internals::ports::session_link::{
     SessionLines, SessionLink, SessionListener,
 };
+
+/// How long a test's client waits for a reply, or for the core to let its session go, before it
+/// fails the test. No passing test comes near it.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// A session link that keeps everything in memory, so a test that uses it is fast, deterministic
 /// and isolated: it touches no disk, network or clock, and shares nothing with another test.
@@ -45,7 +50,7 @@ impl SessionLink for InMemorySessionLink {
             session.send(line);
         }
         session.end_sending();
-        *locked(&self.bridge_output) = session.replies.iter().collect();
+        *locked(&self.bridge_output) = std::iter::from_fn(|| session.next_reply()).collect();
         Ok(BridgeEnd::InputEnded)
     }
 }
@@ -86,9 +91,9 @@ enum Core {
     Listening {
         /// The connections `serve` has not taken yet, the oldest first.
         waiting: VecDeque<InMemorySessionLines>,
-        /// A way to each connection made so far, for the end marker of `stop`. One to a session
-        /// that is over reaches nobody.
-        taken_or_waiting: Vec<Sender<Sent>>,
+        /// A way to each connection made so far, for the end marker of `stop`. It does not keep
+        /// the connection open: once the client has dropped its end, there is no way any more.
+        taken_or_waiting: Vec<Weak<Sender<Sent>>>,
     },
     /// The core has stopped. No other can listen until its listener is dropped.
     Stopped,
@@ -110,7 +115,7 @@ impl MeetingPoint {
             return None;
         };
         let (client, lines) = connection();
-        taken_or_waiting.push(client.lines.clone());
+        taken_or_waiting.push(Arc::downgrade(&client.lines));
         waiting.push_back(lines);
         self.changed.notify_all();
         Some(client)
@@ -155,7 +160,7 @@ impl SessionListener for InMemorySessionListener {
             taken_or_waiting, ..
         } = before
         {
-            for lines in taken_or_waiting {
+            for lines in taken_or_waiting.iter().filter_map(Weak::upgrade) {
                 // A session that is over needs no end.
                 let _ = lines.send(Sent::End);
             }
@@ -181,7 +186,10 @@ enum Sent {
 fn connection() -> (TestSession, InMemorySessionLines) {
     let (lines, arriving) = channel();
     let (reply_to, replies) = channel();
-    let client = TestSession { lines, replies };
+    let client = TestSession {
+        lines: Arc::new(lines),
+        replies,
+    };
     let core = InMemorySessionLines { arriving, reply_to };
     (client, core)
 }
@@ -197,6 +205,7 @@ impl SessionLines for InMemorySessionLines {
         match self.arriving.recv() {
             Ok(Sent::Line(line)) if line.len() > LONGEST_MESSAGE => Some(SessionLine::TooLong),
             Ok(Sent::Line(line)) => Some(SessionLine::Whole(line.into_bytes())),
+            // The client ended its side or the core stopped, or the client has gone.
             Ok(Sent::End) | Err(_) => None,
         }
     }
@@ -212,7 +221,7 @@ impl SessionLines for InMemorySessionLines {
 /// An agent's end of one connection, as a test drives it. Dropping it breaks the connection off,
 /// as a killed bridge does.
 pub struct TestSession {
-    lines: Sender<Sent>,
+    lines: Arc<Sender<Sent>>,
     replies: Receiver<String>,
 }
 
@@ -222,13 +231,25 @@ impl TestSession {
         let _ = self.lines.send(Sent::Line(line.to_string()));
     }
 
-    /// The next reply, waiting for it, or `None` when the core has closed the connection.
+    /// The next reply, waiting for it, or `None` when the core has closed the connection. Panics
+    /// after 30 seconds, so a core that never answers fails the test rather than hanging it.
     pub fn next_reply(&self) -> Option<String> {
-        self.replies.recv().ok()
+        match self.replies.recv_timeout(LONGEST_WAIT) {
+            Ok(reply) => Some(reply),
+            Err(RecvTimeoutError::Disconnected) => None,
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("the core neither replied nor closed the connection in {LONGEST_WAIT:?}")
+            }
+        }
+    }
+
+    /// From now on no reply reaches this client, which can still send.
+    pub fn stop_reading(&mut self) {
+        self.replies = channel().1;
     }
 
     /// Closes the connection, and returns once the core has let the session go. A core that
-    /// listens must be serving, or this waits until it does or stops.
+    /// listens must be serving, or this panics after 30 seconds, as `next_reply` does.
     pub fn end(self) {
         self.end_sending();
         while self.next_reply().is_some() {}
@@ -237,12 +258,6 @@ impl TestSession {
     fn end_sending(&self) {
         // A connection the core has closed needs no end.
         let _ = self.lines.send(Sent::End);
-    }
-}
-
-impl Drop for TestSession {
-    fn drop(&mut self) {
-        self.end_sending();
     }
 }
 

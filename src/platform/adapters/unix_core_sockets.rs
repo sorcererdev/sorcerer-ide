@@ -119,7 +119,7 @@ mod on_unix {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex, PoisonError, Weak};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
     use std::time::{Duration, Instant};
 
     use super::UnixCoreSockets;
@@ -133,6 +133,9 @@ mod on_unix {
 
     /// How long a write waits for the other end to take it.
     const WRITE_WAIT: Duration = Duration::from_secs(30);
+
+    /// How long to wait before trying again what failed for want of a free file handle.
+    const TRY_AGAIN_AFTER: Duration = Duration::from_millis(10);
 
     /// How many probe files this process has made, so each has a name of its own.
     static PROBES: AtomicU64 = AtomicU64::new(0);
@@ -471,26 +474,30 @@ mod on_unix {
         /// for another connection, and then the loop is not waiting: it takes the next one at
         /// once and ends. The listener is closed before the threads are joined, which ends such a
         /// connect.
+        ///
+        /// A `serve_one` that panics closes its own connection only. The others go on, and the
+        /// panic reaches the caller once every one has finished.
         fn take_connections(
             &self,
             serve_one: &(dyn Fn(&dyn Connection) + Sync),
         ) -> Result<(), CoreSocketsError> {
-            let Some(listener) = self.connections.start_taking() else {
+            let Some(taking) = self.connections.start_taking() else {
                 return Ok(());
             };
             std::thread::scope(|scope| {
                 let ended = loop {
-                    let stream = match self.next_connection(&listener) {
-                        Ok(stream) => stream,
+                    let stream = match self.next_connection(&taking.listener) {
+                        Ok(Some(stream)) => stream,
+                        Ok(None) => break Ok(()),
                         Err(error) => break Err(error),
                     };
                     match self.connections.take(&stream) {
-                        Taken::Kept(number) => {
+                        Taken::Kept(kept) => {
                             scope.spawn(move || {
+                                let _kept = kept;
                                 if let Some(connection) = self.socket.taken(stream) {
                                     serve_one(&connection);
                                 }
-                                self.connections.forget(number);
                             });
                         }
                         Taken::NotKept => {}
@@ -498,7 +505,7 @@ mod on_unix {
                     }
                 };
                 self.connections.stop();
-                drop(listener);
+                drop(taking);
                 ended
             })
         }
@@ -510,21 +517,41 @@ mod on_unix {
     }
 
     impl BoundSocket {
-        /// The next connection, past any failure worth trying again.
-        fn next_connection(&self, listener: &UnixListener) -> Result<UnixStream, CoreSocketsError> {
+        /// The next connection, past any failure worth trying again, or `None` when the listener
+        /// is found to be stopping before one is tried again.
+        fn next_connection(
+            &self,
+            listener: &UnixListener,
+        ) -> Result<Option<UnixStream>, CoreSocketsError> {
             loop {
                 match listener.accept() {
-                    Ok((connection, _)) => return Ok(connection),
-                    Err(error) if worth_trying_again(&error) => std::thread::yield_now(),
+                    Ok((connection, _)) => return Ok(Some(connection)),
+                    Err(error) if worth_trying_again(&error) => {
+                        if self.connections.stopping_after_a_pause() {
+                            return Ok(None);
+                        }
+                    }
                     Err(error) => return Err(self.socket.broken(&error)),
                 }
             }
         }
 
+        /// Connects once to the loop that takes connections, if it runs, so that it sees that the
+        /// listener is stopping.
+        ///
+        /// With no file handle free the connect fails while the loop may still be waiting, so it
+        /// is tried again until one is free or the loop has ended. Any other failure is left: a
+        /// refused connect means that the listener is closed, and so the loop over, or that it
+        /// has no room, and then the loop is about to take a connection and end.
         fn wake_the_loop(&self) {
-            // If the connect fails the loop has already ended, or will never start, which is all
-            // the call is for.
-            let _ = UnixStream::connect(&self.socket.path);
+            while self.connections.are_being_taken() {
+                match UnixStream::connect(&self.socket.path) {
+                    Err(error) if no_handle_is_free(&error) => {
+                        self.connections.pause_while_taking();
+                    }
+                    _ => return,
+                }
+            }
         }
     }
 
@@ -535,15 +562,20 @@ mod on_unix {
         }
     }
 
-    /// Whether a failed `accept` is worth trying again rather than ending the listening: a client that
-    /// gave up while being taken, a signal, or no file handle free for now. The last two are
-    /// ENFILE (23) and EMFILE (24), the same numbers on Linux and macOS, which the standard
-    /// library does not name.
+    /// Whether a failed `accept` is worth trying again rather than ending the listening: a client
+    /// that gave up while being taken, a signal, or no file handle free for now.
     fn worth_trying_again(error: &io::Error) -> bool {
         matches!(
             error.kind(),
             ErrorKind::ConnectionAborted | ErrorKind::Interrupted
-        ) || matches!(error.raw_os_error(), Some(23 | 24))
+        ) || no_handle_is_free(error)
+    }
+
+    /// Whether a call failed because the system, or this process, has no file handle free: ENFILE
+    /// (23) and EMFILE (24), the same numbers on Linux and macOS, which the standard library does
+    /// not name.
+    fn no_handle_is_free(error: &io::Error) -> bool {
+        matches!(error.raw_os_error(), Some(23 | 24))
     }
 
     /// The connections being served, each kept by a second handle so that `stop` can end it, and
@@ -551,24 +583,55 @@ mod on_unix {
     /// is either ended by `stop` or not served at all.
     struct Connections {
         open: Mutex<Open>,
+        /// Told when the listener is stopping, and when the loop that takes connections ends.
+        changed: Condvar,
     }
 
     struct Open {
         /// The bound listener, until `start_taking` gives it to the loop or `stop` closes it.
         waiting: Option<UnixListener>,
+        /// Whether the loop that takes connections is running.
+        being_taken: bool,
         stopping: bool,
         next: u64,
         handles: HashMap<u64, UnixStream>,
     }
 
     /// What became of a connection `Connections::take` was given.
-    enum Taken {
-        /// To be served; its number is given back to `forget` once it is.
-        Kept(u64),
+    enum Taken<'a> {
+        /// To be served, and kept for as long.
+        Kept(Kept<'a>),
         /// No second handle could be made (no file handle free), so it is dropped unserved.
         NotKept,
         /// The listener is stopping, so it is dropped unserved.
         Stopping,
+    }
+
+    /// One connection's place among those `stop` ends. Dropping it closes the second handle, also
+    /// when the serving panicked: the client would otherwise wait on it until `stop`.
+    struct Kept<'a> {
+        connections: &'a Connections,
+        number: u64,
+    }
+
+    impl Drop for Kept<'_> {
+        fn drop(&mut self) {
+            self.connections.locked().handles.remove(&self.number);
+        }
+    }
+
+    /// The listener while the loop takes connections from it. Dropping it says that the loop has
+    /// ended, and closes the listener.
+    struct Taking<'a> {
+        connections: &'a Connections,
+        listener: UnixListener,
+    }
+
+    impl Drop for Taking<'_> {
+        fn drop(&mut self) {
+            self.connections.locked().being_taken = false;
+            self.connections.changed.notify_all();
+        }
     }
 
     impl Connections {
@@ -576,21 +639,32 @@ mod on_unix {
             Connections {
                 open: Mutex::new(Open {
                     waiting: Some(listener),
+                    being_taken: false,
                     stopping: false,
                     next: 0,
                     handles: HashMap::new(),
                 }),
+                changed: Condvar::new(),
             }
         }
 
-        /// The listener to take connections from, given once. `None` after `stop`.
-        fn start_taking(&self) -> Option<UnixListener> {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            open.waiting.take()
+        fn locked(&self) -> MutexGuard<'_, Open> {
+            self.open.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
-        fn take(&self, connection: &UnixStream) -> Taken {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        /// The listener to take connections from, given once. `None` after `stop`.
+        fn start_taking(&self) -> Option<Taking<'_>> {
+            let mut open = self.locked();
+            let listener = open.waiting.take()?;
+            open.being_taken = true;
+            Some(Taking {
+                connections: self,
+                listener,
+            })
+        }
+
+        fn take(&self, connection: &UnixStream) -> Taken<'_> {
+            let mut open = self.locked();
             if open.stopping {
                 return Taken::Stopping;
             }
@@ -600,26 +674,50 @@ mod on_unix {
             let number = open.next;
             open.next += 1;
             open.handles.insert(number, handle);
-            Taken::Kept(number)
-        }
-
-        fn forget(&self, number: u64) {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            open.handles.remove(&number);
+            Taken::Kept(Kept {
+                connections: self,
+                number,
+            })
         }
 
         /// Marks the listener as stopping and ends the reading side of every open connection: a
         /// thread waiting to read gets the end at once and finishes. A thread already answering
         /// still writes its reply. A listener no loop has taken yet is closed, so a connect to it
         /// is refused rather than left waiting.
+        ///
+        /// The second handles are closed too, since they have done their work: `stop` needs a
+        /// free handle to wake the loop, and there may be no other.
         fn stop(&self) {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut open = self.locked();
             open.stopping = true;
             open.waiting = None;
-            for handle in open.handles.values() {
+            for (_, handle) in open.handles.drain() {
                 // Already closed by the client is as good as ended.
                 let _ = handle.shutdown(Shutdown::Read);
             }
+            self.changed.notify_all();
+        }
+
+        fn are_being_taken(&self) -> bool {
+            self.locked().being_taken
+        }
+
+        /// Whether the listener is stopping, once it is or a short pause is over.
+        fn stopping_after_a_pause(&self) -> bool {
+            self.pause_while(|open| !open.stopping).stopping
+        }
+
+        /// A short pause, cut short when the loop that takes connections ends.
+        fn pause_while_taking(&self) {
+            drop(self.pause_while(|open| open.being_taken));
+        }
+
+        /// Waits while `unchanged` holds, at most `TRY_AGAIN_AFTER`.
+        fn pause_while(&self, unchanged: impl Fn(&Open) -> bool) -> MutexGuard<'_, Open> {
+            self.changed
+                .wait_timeout_while(self.locked(), TRY_AGAIN_AFTER, |open| unchanged(open))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0
         }
     }
 

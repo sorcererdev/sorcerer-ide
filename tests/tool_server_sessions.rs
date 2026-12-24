@@ -5,6 +5,7 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sorcerer_ide::agents::main::Agents;
@@ -55,6 +56,20 @@ impl Room {
             .iter()
             .map(|session| session.number.get())
             .collect()
+    }
+
+    /// Waits until the sessions connected are `numbers`; fails the test after 30 seconds, which no
+    /// passing test comes near.
+    fn wait_until_connected(&self, numbers: &[u64]) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while self.connected() != numbers {
+            assert!(
+                Instant::now() < deadline,
+                "waited 30 seconds for the sessions {numbers:?}, and they are {:?}",
+                self.connected()
+            );
+            std::thread::yield_now();
+        }
     }
 
     /// A client that has sent one `ping` and had its answer, so its session is open.
@@ -122,20 +137,41 @@ fn a_session_may_call_all_five_tools() {
 }
 
 #[test]
+fn a_client_that_goes_without_ending_its_lines_ends_its_session() {
+    let room = room();
+
+    while_serving(&room.server, |_| {
+        let first = room.connected_client();
+        let _second = room.connected_client();
+        drop(first);
+        room.wait_until_connected(&[2]);
+    });
+}
+
+#[test]
+fn a_reply_that_reaches_nobody_ends_the_session() {
+    let room = room();
+
+    while_serving(&room.server, |_| {
+        let mut first = room.connected_client();
+        let _second = room.connected_client();
+        first.stop_reading();
+        first.send(&ping(2));
+        // The first client could still send, so only the lost reply ends its session.
+        room.wait_until_connected(&[2]);
+    });
+}
+
+#[test]
 fn stop_ends_an_idle_session() {
     let room = room();
-    let listening = listen_for_sessions(&room.server).unwrap();
 
-    let (served, reply) = std::thread::scope(|scope| {
-        let serving = scope.spawn(|| serve_tools(&room.server, &listening));
+    while_serving(&room.server, |listening| {
         let client = room.connected_client();
-        stop_serving(&room.server, &listening);
-        (serving.join().unwrap(), client.next_reply())
+        stop_serving(&room.server, listening);
+        assert_eq!(client.next_reply(), None);
+        assert!(room.connected().is_empty());
     });
-
-    assert_eq!(served, Ok(()));
-    assert_eq!(reply, None);
-    assert!(room.connected().is_empty());
 }
 
 #[test]
@@ -145,9 +181,7 @@ fn stop_ends_a_session_that_has_sent_nothing() {
     while_serving(&room.server, |listening| {
         let client = room.clients.connect();
         // The session is open once it is listed, and has had no line to answer.
-        while room.connected().is_empty() {
-            std::thread::yield_now();
-        }
+        room.wait_until_connected(&[1]);
         stop_serving(&room.server, listening);
         assert_eq!(client.next_reply(), None);
         assert!(room.connected().is_empty());

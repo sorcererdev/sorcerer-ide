@@ -222,6 +222,33 @@ fn stop_ends_an_idle_connection() {
 }
 
 #[test]
+fn a_panic_closes_that_connection_and_not_the_listening() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener = sockets.listen(CoreSocket::Tools).unwrap();
+
+    // The panic's message on standard error is expected: it is the fault this test plays.
+    let (served, faulty, next) = std::thread::scope(|scope| {
+        let serving = scope.spawn(|| {
+            listener.take_connections(&|connection| {
+                let asked = read_to_the_end(connection, soon()).unwrap_or_default();
+                assert_ne!(asked, b"panic", "the fault this test plays");
+                let _ = connection.write_all(&asked);
+            })
+        });
+        let faulty = ask(&sockets, b"panic");
+        let next = ask(&sockets, b"hello");
+        listener.stop();
+        (serving.join(), faulty, next)
+    });
+
+    assert_eq!(faulty.unwrap(), b"");
+    assert_eq!(next.unwrap(), b"hello");
+    // The panic is not lost: it reaches the caller once every connection has finished.
+    assert!(served.is_err());
+}
+
+#[test]
 fn end_writing_leaves_reading_open() {
     let dir = TempDir::new().unwrap();
     let sockets = sockets_of(&dir);
