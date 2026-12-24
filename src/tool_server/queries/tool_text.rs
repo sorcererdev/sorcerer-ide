@@ -1,0 +1,351 @@
+//! The `tool_text` query of the tool server feature: the words of each answer, written for an
+//! agent.
+
+use std::collections::BTreeMap;
+
+use crate::kernel::node_id::NodeId;
+use crate::tool_server::Tool;
+use crate::workspace::queries::nodes::NodeLine;
+use crate::workspace::queries::unsaved_files::UnsavedFile;
+use crate::workspace::{Event, FilePath, NodeNow, ReadAgain, Refusal};
+
+/// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
+/// stays well under the size Claude Code cuts a tool's answer at.
+const MOST_NODES_LISTED: usize = 200;
+
+/// What the caller asks `tool_text` for: the words of one outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolTextRequest<'a> {
+    pub outcome: &'a ToolOutcome,
+}
+
+/// How a call to a tool ended, before it is put in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolOutcome {
+    /// The nodes found, and how the call narrowed them.
+    Nodes {
+        found: Vec<NodeLine>,
+        asked: Narrowing,
+    },
+    /// The node as `read_node` read it.
+    Read(NodeNow),
+    /// The change `replace_node` made: the node in the new version, if the replaced node
+    /// became one, and the events.
+    Replaced {
+        node: Option<NodeNow>,
+        events: Vec<Event>,
+    },
+    /// What `save_file` did to `file`: no events when there was nothing to save.
+    Saved { file: FilePath, events: Vec<Event> },
+    /// The files with unsaved edits.
+    Unsaved(Vec<UnsavedFile>),
+    /// The session was not given this tool.
+    NotAllowed(Tool),
+    /// An argument that is missing, unknown or of the wrong type.
+    Faulty(ArgumentFault),
+    /// The workspace refused.
+    Refused(Refusal),
+}
+
+/// How a call to `nodes` narrowed its answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowing {
+    pub kind: Option<String>,
+    pub lines: Option<(usize, usize)>,
+}
+
+/// What is wrong with the arguments of a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArgumentFault {
+    /// The tool needs `argument` and it was not given.
+    Missing { tool: Tool, argument: &'static str },
+    /// The tool takes no argument called `argument`.
+    Unknown { tool: Tool, argument: String },
+    /// `argument` must be text and is not.
+    NotText { argument: &'static str },
+    /// `lines` is not two whole numbers.
+    NotTwoNumbers,
+    /// `given` is not a node id such as `106@5613ed51.76887934`.
+    NotANodeId { given: String },
+}
+
+impl ToolOutcome {
+    /// Whether the agent is told no: it is not allowed, its arguments are wrong, or the
+    /// workspace refused. The text is then what to do next.
+    pub fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            ToolOutcome::NotAllowed(_) | ToolOutcome::Faulty(_) | ToolOutcome::Refused(_)
+        )
+    }
+}
+
+/// The `tool_text` query: the words of one outcome, written for an agent, who reads them and
+/// calls again. It says what to call next by the tool's name.
+///
+/// With the replace of the example (`now` of version A, commented), the words are `changed, not
+/// saved. The node is now 106@82d8e9cc.89d5d34a`. For the same replace from a stale id they are
+/// `the node changed since you read it. It is now:`, then the node as `read_node` gives it.
+///
+/// ```
+/// use sorcerer_ide::tool_server::queries::tool_text::{ToolOutcome, ToolTextRequest, tool_text};
+/// use sorcerer_ide::workspace::Refusal;
+///
+/// let outcome = ToolOutcome::Refused(Refusal::Closed);
+/// assert_eq!(
+///     tool_text(&ToolTextRequest { outcome: &outcome }),
+///     "the core is stopping. Nothing was done."
+/// );
+/// ```
+pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
+    match request.outcome {
+        ToolOutcome::Nodes { found, asked } => nodes_text(found, asked),
+        ToolOutcome::Read(now) => node_now_text(now),
+        ToolOutcome::Replaced { node, .. } => replaced_text(node.as_ref()),
+        ToolOutcome::Saved { file, events } => saved_text(file, events),
+        ToolOutcome::Unsaved(files) => unsaved_text(files),
+        ToolOutcome::NotAllowed(tool) => {
+            format!("this session may not call `{}`.", tool.name())
+        }
+        ToolOutcome::Faulty(fault) => fault_text(fault),
+        ToolOutcome::Refused(refusal) => refusal_text(refusal),
+    }
+}
+
+// --- nodes ---
+
+fn nodes_text(found: &[NodeLine], asked: &Narrowing) -> String {
+    if found.is_empty() {
+        return "no nodes there. Try another kind or other lines, or call `nodes` with the file \
+                alone."
+            .to_string();
+    }
+    if found.len() <= MOST_NODES_LISTED {
+        return listed_text(found);
+    }
+    counted_text(found, asked)
+}
+
+/// One line per node: the position right-aligned to the widest, the id, the kind, the lines and
+/// the first line of the node, two spaces between the columns.
+fn listed_text(found: &[NodeLine]) -> String {
+    let width = found
+        .iter()
+        .map(|line| line.id.position.to_string().len())
+        .max()
+        .unwrap_or(0);
+    let lines: Vec<String> = found.iter().map(|line| listed_line(line, width)).collect();
+    lines.join("\n")
+}
+
+fn listed_line(line: &NodeLine, position_width: usize) -> String {
+    let (position, digits) = id_parts(&line.id);
+    format!(
+        "{position:>position_width$}@{digits}  {}  lines {}-{}  {}",
+        line.kind, line.lines.0, line.lines.1, line.first_line
+    )
+}
+
+/// The count of nodes in place of the list, and how to narrow it. For 6,320 nodes: `6,320 nodes.
+/// Narrow by kind or by lines. 1,122 identifier, 642 field_identifier, …`.
+fn counted_text(found: &[NodeLine], asked: &Narrowing) -> String {
+    let total = with_commas(found.len());
+    match (&asked.kind, asked.lines) {
+        (None, None) => format!(
+            "{total} nodes. Narrow by kind or by lines. {}",
+            counts_by_kind(found)
+        ),
+        (None, Some((first, last))) => format!(
+            "{total} nodes on lines {first}-{last}. Narrow by kind as well. {}",
+            counts_by_kind(found)
+        ),
+        (Some(kind), None) => format!("{total} {kind} nodes. Narrow by lines as well."),
+        (Some(kind), Some((first, last))) => {
+            format!("{total} {kind} nodes on lines {first}-{last}. Narrow to fewer lines.")
+        }
+    }
+}
+
+/// Every kind with its count, most frequent first and, among equals, by name:
+/// `60 block, 60 function_item, 1 source_file`.
+fn counts_by_kind(found: &[NodeLine]) -> String {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for line in found {
+        *counts.entry(line.kind.as_str()).or_default() += 1;
+    }
+    let mut counts: Vec<(&str, usize)> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let counts: Vec<String> = counts
+        .into_iter()
+        .map(|(kind, count)| format!("{} {kind}", with_commas(count)))
+        .collect();
+    counts.join(", ")
+}
+
+/// The number with a comma before each group of three digits: 6320 is `6,320`.
+fn with_commas(number: usize) -> String {
+    let digits = number.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+// --- one node ---
+
+/// `106@5613ed51.76887934`: the position, then the first 8 digits of the version and of the hash.
+fn short_id(id: &NodeId) -> String {
+    let (position, digits) = id_parts(id);
+    format!("{position}@{digits}")
+}
+
+fn id_parts(id: &NodeId) -> (u32, String) {
+    let version = id.version.to_string();
+    let hash = id.hash.to_string();
+    (id.position, format!("{}.{}", &version[..8], &hash[..8]))
+}
+
+/// The node's id and lines, then its text below.
+fn node_now_text(now: &NodeNow) -> String {
+    format!(
+        "{}  lines {}-{}\n{}",
+        short_id(&now.id),
+        now.lines.0,
+        now.lines.1,
+        now.text
+    )
+}
+
+fn replaced_text(node: Option<&NodeNow>) -> String {
+    match node {
+        Some(now) => format!("changed, not saved. The node is now {}", short_id(&now.id)),
+        None => "changed, not saved. The new text is not one node of the same kind, so the id \
+                 leads nowhere: call `nodes` for fresh ids."
+            .to_string(),
+    }
+}
+
+// --- saving ---
+
+fn saved_text(file: &FilePath, events: &[Event]) -> String {
+    if events.is_empty() {
+        format!("nothing to save in {file}")
+    } else {
+        format!("saved {file}")
+    }
+}
+
+fn unsaved_text(files: &[UnsavedFile]) -> String {
+    if files.is_empty() {
+        return "nothing unsaved".to_string();
+    }
+    let lines: Vec<String> = files.iter().map(unsaved_line).collect();
+    lines.join("\n")
+}
+
+fn unsaved_line(unsaved: &UnsavedFile) -> String {
+    if unsaved.disk_moved {
+        format!("{}  unsaved, and changed on disk", unsaved.file)
+    } else {
+        format!("{}  unsaved", unsaved.file)
+    }
+}
+
+// --- what is wrong with a call ---
+
+fn fault_text(fault: &ArgumentFault) -> String {
+    match fault {
+        ArgumentFault::Missing { tool, argument } => {
+            format!("`{}` needs `{argument}`.", tool.name())
+        }
+        ArgumentFault::Unknown { tool, argument } => {
+            format!(
+                "`{}` takes no `{argument}`. {}",
+                tool.name(),
+                what_the_tool_takes(*tool)
+            )
+        }
+        ArgumentFault::NotText { argument } => format!("`{argument}` must be text."),
+        ArgumentFault::NotTwoNumbers => "`lines` must be two whole numbers, the first and last \
+                                         line, such as [35, 37]."
+            .to_string(),
+        ArgumentFault::NotANodeId { given } => format!(
+            "`{given}` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
+        ),
+    }
+}
+
+/// `It takes `file`, `kind`, `lines`.`, or `It takes no arguments.`
+fn what_the_tool_takes(tool: Tool) -> String {
+    let names: Vec<String> = tool
+        .arguments()
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect();
+    if names.is_empty() {
+        "It takes no arguments.".to_string()
+    } else {
+        format!("It takes {}.", names.join(", "))
+    }
+}
+
+// --- the workspace's refusals ---
+
+/// The refusal in the words an agent needs: what happened and the call that goes on. Every
+/// variant is named, so a new one does not compile until it is placed here.
+fn refusal_text(refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::PathOutsideTheRoot { path } => format!(
+            "`{path}` is not a path inside the repository. Give the path from its root, such as \
+             `src/main.rs`."
+        ),
+        Refusal::NodeChanged { now } => format!(
+            "the node changed since you read it. It is now:\n{}",
+            node_now_text(now)
+        ),
+        Refusal::ReadAgain(why) => read_again_text(*why),
+        Refusal::NodeGone => "the node is gone; call `nodes` again.".to_string(),
+        Refusal::NoSuchNode => "that version has no such node; call `nodes` again.".to_string(),
+        Refusal::TwoVersionsFit { start } => {
+            format!("two versions of the file start with `{start}`; give the id with more digits.")
+        }
+        Refusal::BreaksTheParse => {
+            "the new text would leave the file with a parse error. Nothing was changed.".to_string()
+        }
+        Refusal::EmptyText => {
+            "the new text is empty. A node cannot be deleted with this tool.".to_string()
+        }
+        Refusal::ChangedOnDisk { file } => format!(
+            "{file} changed on disk since it was opened, so it was not saved. Only the person \
+             can settle this, with `sorcerer-ide discard {file}`."
+        ),
+        Refusal::Closed => "the core is stopping. Nothing was done.".to_string(),
+        Refusal::PathIntoGit { .. }
+        | Refusal::AnotherSpelling { .. }
+        | Refusal::NoSuchFile { .. }
+        | Refusal::NotUtf8 { .. }
+        | Refusal::Unsaved { .. }
+        | Refusal::Disk { .. }
+        | Refusal::SavedInPart { .. } => refusal.text(),
+    }
+}
+
+fn read_again_text(why: ReadAgain) -> String {
+    match why {
+        ReadAgain::ChangedOutside => {
+            "the file changed outside the editor; call `nodes` again for a fresh id."
+        }
+        ReadAgain::GuessedInsideAReplace => {
+            "the node was followed through a replace only by a guess; call `nodes` again for a \
+             fresh id."
+        }
+        ReadAgain::VersionNotKept => {
+            "that version of the file is no longer kept; call `nodes` again for a fresh id."
+        }
+    }
+    .to_string()
+}
