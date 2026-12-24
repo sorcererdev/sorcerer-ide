@@ -393,7 +393,6 @@ fn a_bad_node_id_is_refused() {
 #[test]
 fn a_string_is_taken_as_given() {
     let room = room();
-    room.disk.write("src/b.rs", "fn b() {}\n");
 
     let refused = room.refusal_of(
         Tool::ReadNode,
@@ -471,7 +470,7 @@ fn each_refusal_names_the_next_call() {
 }
 
 #[test]
-fn a_node_that_is_gone_or_ambiguous_says_so() {
+fn an_id_of_no_node_or_of_another_version_is_refused() {
     let room = room();
 
     let gone = room.refusal_of(
@@ -533,4 +532,84 @@ fn the_tools_are_named() {
         assert_eq!(Tool::named(tool.name()), Some(tool));
     }
     assert_eq!(Tool::named("replace_nodes"), None);
+}
+
+#[test]
+fn lines_given_as_whole_numbers_with_no_fraction_are_taken() {
+    let room = room();
+
+    let listed = room.text_of(Tool::Nodes, json!({"file": A_PATH, "lines": [35.0, 37.0]}));
+
+    assert!(listed.contains("function_item  lines 35-37"));
+}
+
+#[test]
+fn the_grant_is_checked_before_the_arguments() {
+    let room = room_granting(&["nodes"]);
+
+    let refused = room.refusal_of(Tool::ReplaceNode, json!({"node": 7, "stray": true}));
+
+    assert_eq!(refused, "this session may not call `replace_node`.");
+}
+
+#[test]
+fn null_for_a_required_argument_is_the_wrong_type() {
+    let room = room();
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": null}));
+
+    assert_eq!(refused, "`node` must be text.");
+}
+
+#[test]
+fn a_file_that_is_not_there_or_not_text_is_refused_in_the_workspaces_words() {
+    let room = room();
+    room.disk.write_bytes("src/blob.bin", &[0xff, 0xfe]);
+
+    let missing = room.refusal_of(Tool::Nodes, json!({"file": "src/missing.rs"}));
+    let inside_git = room.refusal_of(Tool::Nodes, json!({"file": ".git/config"}));
+    let not_text = room.refusal_of(Tool::Nodes, json!({"file": "src/blob.bin"}));
+
+    assert_eq!(missing, "no such file: src/missing.rs.");
+    assert_eq!(
+        inside_git,
+        "`.git/config` is inside .git, which is not read."
+    );
+    assert_eq!(not_text, "src/blob.bin is not UTF-8 text.");
+}
+
+#[test]
+fn a_node_that_a_replace_removed_is_gone() {
+    let room = room();
+    let two_functions = "fn now() {}\n    fn then() {}";
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": two_functions}),
+    );
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
+
+    assert_eq!(refused, "the node is gone; call `nodes` again.");
+}
+
+#[test]
+fn an_id_inside_a_replaced_node_must_be_read_again() {
+    let room = room();
+    let inside_at = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": "type_identifier", "lines": [29, 29]}),
+    );
+    let inside_at = inside_at.split_whitespace().next().unwrap().to_string();
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": "88@5613ed51.a1c689ce", "text": support::AT_RENAMED}),
+    );
+
+    let refused = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": inside_at}));
+
+    assert_eq!(
+        refused,
+        "the node was followed through a replace only by a guess; call `nodes` again for a \
+         fresh id."
+    );
 }

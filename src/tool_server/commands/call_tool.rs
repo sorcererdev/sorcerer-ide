@@ -82,7 +82,12 @@ fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
     match outcome {
         ToolOutcome::Replaced { events, .. } => events.clone(),
         ToolOutcome::Saved { events, .. } => events.clone(),
-        _ => Vec::new(),
+        ToolOutcome::Nodes { .. }
+        | ToolOutcome::Read(_)
+        | ToolOutcome::Unsaved(_)
+        | ToolOutcome::NotAllowed(_)
+        | ToolOutcome::Faulty(_)
+        | ToolOutcome::Refused(_) => Vec::new(),
     }
 }
 
@@ -211,14 +216,28 @@ fn refused(refusal: Refusal) -> ToolOutcome {
     ToolOutcome::Refused(refusal)
 }
 
-/// `[35, 37]` as `(35, 37)`; anything else, such as `"35-37"`, `[1]`, `[1.5, 2]` or `[-1, 2]`,
-/// is `None`.
+/// `[35, 37]` as `(35, 37)`, and `[35.0, 37.0]` too, since a number with no fraction is a whole
+/// number; anything else, such as `"35-37"`, `[1]`, `[1.5, 2]` or `[-1, 2]`, is `None`.
 fn two_whole_numbers(value: &Value) -> Option<(usize, usize)> {
     let [first, last] = value.as_array()?.as_slice() else {
         return None;
     };
-    let line = |number: &Value| usize::try_from(number.as_u64()?).ok();
-    Some((line(first)?, line(last)?))
+    Some((line_number(first)?, line_number(last)?))
+}
+
+/// A line number: a whole number from 0 up, written with or without a `.0`.
+fn line_number(value: &Value) -> Option<usize> {
+    let whole = match value.as_u64() {
+        Some(whole) => whole,
+        None => whole_float(value.as_f64()?)?,
+    };
+    usize::try_from(whole).ok()
+}
+
+/// The number as a whole number from 0 up, or `None` when it has a fraction or is below 0.
+fn whole_float(number: f64) -> Option<u64> {
+    let in_range = number >= 0.0 && number < u64::MAX as f64;
+    (in_range && number.fract() == 0.0).then_some(number as u64)
 }
 
 // --- the workspace ---
