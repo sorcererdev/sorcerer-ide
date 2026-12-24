@@ -21,7 +21,7 @@ and edits.
 ```
 src/
   main.rs            the program: reads the command line, builds the adapters, injects them,
-                     serves or sends one request and prints the reply
+                     serves, sends one request and prints the reply, or connects an agent (`tools`)
   lib.rs             module declarations only, so tests/ can reach the features
   kernel/            pure types and functions: no I/O, no ports, no clock, no randomness
   platform/          project-wide ports (the clock, the core's sockets) with their adapters; later
@@ -211,11 +211,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Files` port says how the disk spells a file (its own path under the root, links followed),
   and the workspace refuses any other spelling with `another_spelling`, which names the right
   one. A link that leads out of the root or into `.git` is refused as that path typed would be.
-- **`protocol`** has one function from a request to a reply (`answer`), `serve` and `send`. Its
-  message types live in `messages.rs`, a public file beside `main.rs`, so `cli` and the
-  clients can name them while `internals/` stays private. Its one port, `Link`, has a Unix socket
-  adapter (one JSON object per line) and an in-memory double. It holds no rule: each message maps
-  to one command or query of `workspace`.
+- **`protocol`** has one function from a request to a reply (`answer`), and `serve`, `listen` and
+  `send`. Its message types live in `messages.rs`, a public file beside `main.rs`, so `cli` and
+  the clients can name them while `internals/` stays private. Its one port, `Link`, has a socket
+  adapter (`socket_link`, over the port `CoreSockets` of `platform`; one JSON object per line) and
+  an in-memory double. It holds no rule: each message maps to one command or query, of
+  `workspace`, or of `agents` for `sessions`.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
@@ -233,8 +234,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   name and version are text from outside: `Client::cleaned` is the only way to make one, and it
   keeps 64 characters each and drops anything that is not a letter, a digit, a dot, a dash or a
   space. What the client says decides nothing; the session is the connection.
-- **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, written by
-  hand with `serde` in `messages.rs` (no async runtime). One connection is one session: it opens
+- **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, read and
+  written by hand with `serde_json` in `commands/answer_message.rs`, `commands/call_tool.rs` and
+  `queries/tools_of_session.rs`; `messages.rs` holds only `ToolDescription` (no async runtime). One connection is one session: it opens
   the session, answers each line in order with at most one line back, and closes the session when
   the connection ends. `answer_message` takes a session and one line and gives a reply or nothing,
   so tests need no socket. A tool call goes through `agents::may_call`, then one command or query
@@ -277,7 +279,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   a line ends; a reply being written is still written. A tool call that arrives in between is
   refused as `closed`. The bridges then end, and Claude Code shows the server as gone. `stop` is
   not refused because a session is connected, only for unsaved edits. A client that does not read
-  its replies can hold `stop` up for 30 seconds, the limit of each write.
+  its replies can hold `stop` up for 30 seconds for each write the core makes to it; one that
+  reads a little every 29 seconds can hold it for longer.
 - **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
   its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
   session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
@@ -308,8 +311,12 @@ each made with the `feature` generator.
 - **protocol** (built): the messages a window or the command line sends and receives. Each message maps
   to one command or one query; it holds no rule of its own.
 - **tool_server** (built, as above): the agent API. Each tool is one command or query, called on
-  behalf of a session, checked against what that session may call. An agent has no other way to
-  act and no free-text channel.
+  behalf of a session, checked against what that session may call. The tools are the way in that
+  is known by session: each call is recorded as that session's. They are not yet the only way. An
+  agent that also has a shell can run `sorcerer-ide replace`, `save`, `discard` or `stop`, which
+  reach the core through the requests socket, and is then recorded as `person`. So in this step
+  `person` means whoever typed at the command line, and what a session may not do (discard, stop)
+  holds only for the tools. A tool has no free-text channel.
 - **platform**: what the whole project shares: ports for common utilities, such as the clock and
   the core's sockets (both built), and later the shared database connection and Git access.
 

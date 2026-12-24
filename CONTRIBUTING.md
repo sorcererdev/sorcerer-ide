@@ -31,9 +31,11 @@ editing files. It needs `sorcerer-ide` on your path:
 cargo install --path .
 ```
 
-You can decline. An interactive Claude Code asks you to approve the server first; if you say no,
-or never install the program, nothing else changes: the agent uses its ordinary file tools and
-every check above runs as before. No test starts an agent.
+Claude Code lists the server as waiting for approval until a person has approved it in an
+interactive session. Print mode (`claude -p`) starts it without asking. Running it starts
+`sorcerer-ide tools` from your path, which only talks to a core you started yourself. You can
+decline: if you say no, or never install the program, nothing else changes: the agent uses its
+ordinary file tools and every check above runs as before. No test starts an agent.
 
 ## The checks
 

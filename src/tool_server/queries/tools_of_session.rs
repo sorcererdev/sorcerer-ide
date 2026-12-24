@@ -55,15 +55,17 @@ fn schema_of(tool: Tool) -> Value {
     })
 }
 
-/// `lines` is the first and last line; every other argument is text.
+/// `lines` is the first and last line; every other argument is text. Each has its description.
 fn property_of(argument: &str) -> Value {
+    let description = Tool::argument_description(argument);
     match argument {
         "lines" => json!({
             "type": "array",
             "items": {"type": "integer"},
             "minItems": 2,
             "maxItems": 2,
+            "description": description,
         }),
-        _ => json!({"type": "string"}),
+        _ => json!({"type": "string", "description": description}),
     }
 }

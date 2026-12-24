@@ -96,8 +96,9 @@ pub trait Connection: Send + Sync {
     /// What the other end wrote before it closed the connection is still read, and then the end.
     fn read(&self, buffer: &mut [u8], until: Option<Instant>) -> io::Result<usize>;
 
-    /// Writes all of `bytes`. A write waits at most 30 seconds for the other end to take it, and
-    /// then gives `ErrorKind::TimedOut`.
+    /// Writes all of `bytes`. Each system write waits at most 30 seconds for the other end to
+    /// take it, and then gives `ErrorKind::TimedOut`; a reader that takes a little every 29
+    /// seconds can therefore hold the call for longer.
     fn write_all(&self, bytes: &[u8]) -> io::Result<()>;
 
     /// Says that nothing more will be written: the other end reads the end of the input. This end

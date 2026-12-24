@@ -227,13 +227,29 @@ fn tools_list_shows_what_the_session_may_call() {
         json!({
             "type": "object",
             "properties": {
-                "file": {"type": "string"},
-                "kind": {"type": "string"},
-                "lines": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+                "file": {
+                    "type": "string",
+                    "description": "The file's path from the repository's root, such as src/main.rs.",
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Only nodes of this kind, such as function_item.",
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "Only nodes within these lines: the first and the last, such as [35, 37].",
+                },
             },
             "required": ["file"],
             "additionalProperties": false,
         })
+    );
+    assert_eq!(
+        tools[1]["inputSchema"]["properties"]["node"]["description"],
+        "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934."
     );
     assert_eq!(
         tools[1]["description"],

@@ -53,6 +53,8 @@ read it, `replace_node` to change it, `save_file` to write the file.
   with `replace_node` is not on the disk until it is saved.
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   Do not work round it.
+- The command line's `replace`, `save`, `discard` and `stop` are the person's: an agent uses the
+  tools, and does not run them from a shell.
 
 ## Adding code
 

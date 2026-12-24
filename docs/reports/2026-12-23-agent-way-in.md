@@ -23,9 +23,10 @@ taught about the generators and the spec. The design is in
   agents' listener when `serve` returns, also by a panic.
 - **The repository:** `.mcp.json`, and a section of `CLAUDE.md`, `CONTRIBUTING.md`,
   `README.md`, `docs/architecture.md`, `rules.toml` and `scry.toml` brought in step.
-- **Issues:** the commits close #3 (both sockets bound before "serving") and #4 (a panic ends one
-  request) once they reach main. The first half of #9 (a discard's step is recorded as the
-  person's) stays open; the second half is closed.
+- **Issues:** the commits close #3 (both sockets bound before "serving") and #4 (a panic inside a
+  command ends one request, not the core) once they reach main. A panic in the adapter around a
+  command is not covered: a later `stop` can still turn into a panic. The first half of #9 (a
+  discard's step is recorded as the person's) stays open; the second half is closed.
 
 ## What the experiment of Task 1 answered
 
@@ -40,7 +41,8 @@ Code 2.1.337 on macOS in print mode:
    open question.
 4. `.mcp.json` in the form of section 5.8 is accepted. Print mode started the server with nothing
    approved; `claude mcp list` called it "pending approval". The interactive question was not
-   seen.
+   seen; CONTRIBUTING.md says only that Claude Code lists the server as waiting for approval until
+   a person approves it in an interactive session, and that print mode starts it without asking.
 5. The server had `PATH`, `USER` and `TMPDIR`. `XDG_RUNTIME_DIR` was passed through only when
    set where Claude Code started.
 
@@ -84,8 +86,10 @@ In both runs:
 hash alone. The `node` argument has no description in the tool's schema (it is `{"type":
 "string"}`), and the description of `read_node` and `replace_node` does not say what a node id
 looks like. The refusal named the right form and the agent recovered at once, so it cost one
-call. A line on the argument ("an id from `nodes`, such as `106@5613ed51.76887934`") would
-probably avoid it. This is reported, not changed: the code is as built.
+call. A line on the argument would probably avoid it. This was done in the final fix wave: every
+argument of every tool now has a short description in the tool's schema, and `node` says "The
+whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934." (the schema goes past
+the plan's on purpose).
 
 One more thing: the dry run did not show an interactive Claude Code, which asks to approve the
 server, and it did not show the server being shown as gone when the core stops.
@@ -156,15 +160,19 @@ For the maintainer to confirm or overrule.
   unsaved. The next save is refused ("changed on disk"); `discard` settles it.
 - `nodes` lists the root twice: `file` (node 0) and `source_file`.
 - An agent that does not read its replies can hold `stop` up for 30 seconds, the limit of each
-  write.
+  system write; one that reads a little every 29 seconds can hold it for longer.
+- An agent that also has a shell can run `sorcerer-ide replace|save|discard|stop` and is recorded
+  as `person`, so in this step `person` means whoever typed at the command line.
+- `replace_node` on the one `file` node of a file that is not Rust overwrites the file whole.
+- `save_file` of a file that is not open says "nothing to save" (issue #5).
+- `read_node` has no limit on the size of its answer, as `nodes` has.
 - Subagents share their parent's session; nothing in a call tells them apart.
-- The `node` argument of the tools has no description (see the dry run).
 - The queue of accepted connections has no limit of its own. With the limit on open files at 64
   and over 100 clients, some connections were dropped; at 256 none were.
 - CI on main was red on Windows since step 3 (dead code in the old socket adapter, and
   `tests/workspace_real_disk.rs` using Unix-only code without a guard). Both are changed on this
-  branch, but Windows is proved only when CI runs. The macOS job has had no runner, and the CI
-  jobs have no timeout.
+  branch, but Windows is proved only when CI runs. The macOS job has had no runner. Each CI job now
+  has `timeout-minutes: 30`.
 - Not run: Linux, Windows, an interactive Claude Code.
 
 ## Where the generators and `spellbook check` did not fit

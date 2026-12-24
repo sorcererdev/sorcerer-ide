@@ -79,4 +79,20 @@ impl Tool {
             Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",
         }
     }
+
+    /// What an argument is, in the words an agent is shown beside its name: `node` is "The whole
+    /// id of the node, as `nodes` gives it, such as 106@5613ed51.76887934." The same argument
+    /// means the same in every tool that takes it.
+    pub fn argument_description(argument: &str) -> &'static str {
+        match argument {
+            "file" => "The file's path from the repository's root, such as src/main.rs.",
+            "kind" => "Only nodes of this kind, such as function_item.",
+            "lines" => "Only nodes within these lines: the first and the last, such as [35, 37].",
+            "node" => {
+                "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934."
+            }
+            "text" => "The node's whole new text.",
+            _ => "",
+        }
+    }
 }
