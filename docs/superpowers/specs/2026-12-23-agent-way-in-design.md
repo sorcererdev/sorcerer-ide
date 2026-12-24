@@ -285,12 +285,15 @@ It needs no socket.
 | anything else with an id | the error "method not found" (-32601) |
 | a line that is not JSON, or not a request | the error "parse error" (-32700) or "invalid request" (-32600) |
 
-The handshake is the one of the 2025-11-25 revision, which the installed Claude Code falls back
-to. The 2026-07-28 revision has no handshake and opens with `server/discover`. What Claude Code
-needs as the answer to that probe before it falls back is not written down anywhere we could
-find, so the plan's first task finds out with a throwaway server (section 8). If the newer
-revision has to be spoken as well, it is more rows in this table: nothing else here depends on
+The handshake is the one of the 2025-11-25 revision. The 2026-07-28 revision has no handshake and
+opens with `server/discover`. Claude Code 2.1.337 sends that first, with the id
+`"server-discover-probe-1"` (a string). The "method not found" of the table is enough: it then
+sends `initialize`, about 2 milliseconds later, on the same connection (section 8). If the newer
+revision has to be spoken one day, it is more rows in this table: nothing else here depends on
 the handshake, since a session is a connection.
+
+What Claude Code sends carries more than we read: a title, a description and a website in
+`clientInfo`, and a `_meta` object in the `params` of `tools/call`. Both are ignored.
 
 **The instructions** sent with `initialize`, in a few lines: these tools read and change the
 code held by the Sorcerer IDE core; find a node with `nodes`, narrowed by kind or lines; a
@@ -413,9 +416,9 @@ The author in an event is written `person`, `disk` or `session 1`.
 ### 5.8 The repository
 
 - **`.mcp.json`**, committed at the root:
-  `{"mcpServers":{"sorcerer":{"command":"sorcerer-ide","args":["tools"]}}}`. Claude Code asks
-  each person once whether to trust it. `sorcerer-ide` must be on the path
-  (`cargo install --path .`).
+  `{"mcpServers":{"sorcerer":{"command":"sorcerer-ide","args":["tools"]}}}`. An interactive
+  Claude Code wants each person's approval first; print mode (`claude -p`) starts the server
+  without asking (section 8). `sorcerer-ide` must be on the path (`cargo install --path .`).
 - **`CLAUDE.md`** gains a short section: when the `sorcerer` tools are there, change existing
   Rust code with them (`nodes`, `read_node`, `replace_node`, `save_file`), and use the ordinary
   file tools for what they cannot do yet: new files, new functions, files that are not Rust.
@@ -490,8 +493,25 @@ every line it is sent), before anything is built:
    are the same session, since there is one bridge for each Claude Code process;
 4. that a project's `.mcp.json` in the form of section 5.8 is accepted.
 
-The maintainer sees the answers before the build goes on. Answers 1 and 2 change rows of section 5.4.
-Answer 3 is written into `docs/architecture.md`, where it is an open question today.
+**The answers** (2026-12-23, macOS, Claude Code 2.1.337 in print mode; Linux was not tried):
+
+1. `server/discover` comes first. The error -32601 leads to `initialize` with protocol version
+   2025-11-25, then `notifications/initialized` and `tools/list`. No row of section 5.4 changes.
+2. `{"name":"claude-code","title":"Claude Code","version":"2.1.337",…}`, with a description and a
+   website.
+3. A subagent sees the tools. Its call arrives on the same pipe, and nothing in it says that a
+   subagent sent it, so it is the same session. This is written into `docs/architecture.md`,
+   where it is an open question today.
+4. The form is accepted. Print mode started the server with nothing approved, while
+   `claude mcp list` called the same server "pending approval". The question an interactive
+   session asks was not seen.
+5. The server had `PATH`, `USER` and `TMPDIR`. `XDG_RUNTIME_DIR` was not set where Claude Code
+   was started; when it was, the server had it too. A core and a Claude Code started from
+   different environments can still look in different folders for the socket.
+
+One more thing the log showed: Claude Code ends the server with an interrupt signal (SIGINT), and
+the script was gone before it read the end of its input, four times out of four. A bridge that is
+killed is the ordinary end of a session, not a rare one.
 
 One measurement is recorded: the time of one `read_node` call through the bridge, from the line
 written to the line read.
