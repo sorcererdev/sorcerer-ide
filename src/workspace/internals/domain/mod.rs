@@ -1,0 +1,13 @@
+//! The domain of the workspace feature: its own types and pure functions. It uses
+//! the kernel and the standard library only, and does no I/O.
+
+// spellbook:region files-of-a-folder (from src/workspace/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod author;
+pub mod file_path;
+pub mod held_node;
+pub mod node_now;
+pub mod open_file;
+pub mod open_files;
+pub mod refusal;
+pub mod steps;
+// spellbook:end files-of-a-folder

@@ -26,6 +26,7 @@ pub mod carry;
 pub mod diff;
 pub mod edit;
 pub mod hash;
+pub mod hex_start;
 pub mod kept;
 pub mod node_id;
 pub mod text;

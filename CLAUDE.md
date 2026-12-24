@@ -28,6 +28,12 @@ full; this file is the short form.
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
 
+`src/cli/` is the command line as pure queries (arguments to a request, a reply to text): no
+ports, no adapters, no I/O. `src/main.rs` is the program and reads, prints and composes. A
+feature's open files are state behind one lock (`workspace`); its public vocabulary is
+re-exported by `mod.rs` with `pub use`, and `protocol`'s message types are the public
+`messages.rs`.
+
 `spellbook check` enforces the mechanical half (`.sorcerer/spellbook/rules.toml`); scry reviews
 the rest (`.sorcerer/scry.toml`). Keep CLAUDE.md, scry.toml, rules.toml and
 docs/architecture.md in step.

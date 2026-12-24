@@ -1,0 +1,155 @@
+//! The messages of the protocol: plain data, one request and one reply. They hold no rule; the
+//! encoding is the link adapter's business. They derive `serde` so that an adapter can write them
+//! as JSON, with `snake_case` names and, for a request, its kind in the `ask` field.
+//!
+//! This file has no generator: it is a public file beside `main.rs`, which the feature's
+//! generators do not make.
+
+use serde::{Deserialize, Serialize};
+
+/// What a client asks. One request is one row of the workspace's commands and queries, plus
+/// `Stop`.
+///
+/// Read as JSON, the request for the text of `now` in version A is
+/// `{"ask":"read_node","file":"src/platform/adapters/fixed_clock.rs","node":{"position":106,
+/// "version":"5613ed51","hash":"76887934"}}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "ask", rename_all = "snake_case")]
+pub enum Request {
+    /// The nodes of a file, only those of one kind or within a range of lines when given.
+    Nodes {
+        file: String,
+        kind: Option<String>,
+        lines: Option<(usize, usize)>,
+    },
+    /// The text of one node.
+    ReadNode { file: String, node: WireNode },
+    /// The files with unsaved edits.
+    UnsavedFiles,
+    /// Replace one node's text.
+    ReplaceNode {
+        file: String,
+        node: WireNode,
+        text: String,
+    },
+    /// Write one file, or every unsaved file when none is named, to the disk.
+    SaveFile { file: Option<String> },
+    /// Drop a file's unsaved edits.
+    DiscardEdits { file: String },
+    /// Stop the core; refused while anything is unsaved unless `discard` is true.
+    Stop { discard: bool },
+}
+
+/// A node as a client writes or reads it: its position, and the digits of its version and hash.
+/// A request may carry 8 to 32 digits of each; a reply always carries all 32.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireNode {
+    pub position: u32,
+    pub version: String,
+    pub hash: String,
+}
+
+/// A node as it is now: its id, its text and its first and last lines (from 1, both included).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireNodeNow {
+    pub node: WireNode,
+    pub text: String,
+    pub lines: (usize, usize),
+}
+
+/// One line of a file's list of nodes: `now` of version A is kind `function_item`, lines
+/// `(35, 37)`, first line `fn now(&self) -> SystemTime {`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireNodeLine {
+    pub node: WireNode,
+    pub kind: String,
+    pub lines: (usize, usize),
+    pub first_line: String,
+}
+
+/// A file with unsaved edits, and whether the disk has moved since it was read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireUnsaved {
+    pub file: String,
+    pub disk_moved: bool,
+}
+
+/// Something a command did to a file. `what` is `file_changed` (with `old`, `new` and `author`,
+/// which is `person` or `disk`) or `file_saved` (with `new` only, the version written).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireEvent {
+    pub what: String,
+    pub file: String,
+    pub old: Option<String>,
+    pub new: String,
+    pub author: Option<String>,
+}
+
+/// What a request gave when it was done.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Nodes(Vec<WireNodeLine>),
+    NodeText(WireNodeNow),
+    Unsaved(Vec<WireUnsaved>),
+    /// `node` is `None` when the replaced node is no longer in the file.
+    Replaced {
+        node: Option<WireNodeNow>,
+        events: Vec<WireEvent>,
+    },
+    Saved {
+        events: Vec<WireEvent>,
+    },
+    Discarded {
+        events: Vec<WireEvent>,
+    },
+    Stopped,
+}
+
+/// Why a request was not done. `reason` is the name of the workspace's refusal in `snake_case`
+/// (`node_changed`, `read_again`, `unsaved`, ...) or `bad_node`, the one `protocol` gives itself.
+/// `text` says it in plain words. `now` is the node as it is now, for `node_changed`; `files`
+/// are the unsaved files, for `unsaved`, and the files that were saved, for `saved_in_part`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireRefusal {
+    pub reason: String,
+    pub text: String,
+    pub now: Option<WireNodeNow>,
+    pub files: Vec<String>,
+}
+
+/// The one reply to a request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    Ok(Answer),
+    Refused(WireRefusal),
+}
+
+impl Reply {
+    /// Whether the core stops after sending this reply: only for `Ok(Stopped)`.
+    ///
+    /// ```
+    /// use sorcerer_ide::protocol::messages::{Answer, Reply};
+    /// assert!(Reply::Ok(Answer::Stopped).ends_serving());
+    /// assert!(!Reply::Ok(Answer::Saved { events: vec![] }).ends_serving());
+    /// ```
+    pub fn ends_serving(&self) -> bool {
+        matches!(self, Reply::Ok(Answer::Stopped))
+    }
+}
+
+/// Why a request could not be sent, or the core could not serve.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkError {
+    /// No core is serving.
+    NoCore,
+    /// Another core is already serving.
+    AlreadyServing,
+    /// The core did not answer in time.
+    NoAnswer,
+    /// This link does not exist on this system.
+    NotOnThisSystem,
+    /// The link failed, with the system's message.
+    Broken(String),
+}

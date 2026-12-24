@@ -1,0 +1,38 @@
+//! The `read_node` query of the workspace feature: the text of one node as it is now and its id
+//! in the current version, refusing an id that cannot be followed for certain.
+
+use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::held_node::HeldNode;
+use crate::workspace::internals::domain::node_now::NodeNow;
+use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::domain::steps::Checked;
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_now::file_now;
+
+/// What the caller asks `read_node` for: the node of `file` that `node` names, as read earlier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadNodeRequest {
+    pub file: FilePath,
+    pub node: HeldNode,
+}
+
+/// The `read_node` query: the text of one node as it is now and its id in the current version,
+/// refusing an id that cannot be followed for certain.
+///
+/// It applies the version check of `replace_node`, but a node that changed is not refused: its
+/// text now and its new id are the answer. So `now` read at `106@5613ed51.76887934` in version
+/// A, after `at` was renamed (version B), reads as position 107 of B, with the same text. An id
+/// that leads to nothing, through a guess, or from a version not kept is refused (see
+/// `Refusal`).
+///
+/// A query changes nothing and never calls a command: a file that is not open is read from the
+/// disk and stays closed.
+pub fn read_node(workspace: &Workspace, request: &ReadNodeRequest) -> Result<NodeNow, Refusal> {
+    let open = workspace.open.now()?;
+    let now = file_now(workspace, &open, &request.file)?;
+    let file = now.file;
+    match file.steps.check(&request.node, &file.tree) {
+        Checked::Same(position) | Checked::Changed(position) => Ok(file.node_now(position)),
+        Checked::Refused(refusal) => Err(refusal),
+    }
+}

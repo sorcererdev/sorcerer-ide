@@ -1,0 +1,17 @@
+//! The workspace feature: the code as it is now: the open files, the one way to change code, and
+//! saving it.
+//!
+//! It is reached only through its commands and queries, which take the feature that `main.rs`
+//! builds. Its `internals` (domain, ports and adapters) are private: no other feature can reach
+//! them. The types its commands and queries take and give back are re-exported here.
+
+pub mod commands;
+mod internals;
+pub mod main;
+pub mod queries;
+
+pub use internals::domain::author::{Author, Event};
+pub use internals::domain::file_path::{FilePath, Spelling};
+pub use internals::domain::held_node::HeldNode;
+pub use internals::domain::node_now::NodeNow;
+pub use internals::domain::refusal::{ReadAgain, Refusal};

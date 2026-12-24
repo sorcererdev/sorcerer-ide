@@ -1,12 +1,14 @@
-//! Shared by the test files: the example file of the kernel design, the texts made from it, and
-//! two ways to build a tree. Each test file uses some of these, so an unused one, or an unused
-//! re-export, is not a fault.
+//! Shared by the test files: the example files of the kernel and thin-path designs, the texts
+//! made from them, and two ways to build a tree. Each test file uses some of these, so an unused
+//! one, or an unused re-export, is not a fault.
 #![allow(dead_code, unused_imports)]
 
 pub mod brackets;
+pub mod fixed_clock;
 pub mod money_test;
 pub mod typescript;
 
 pub use brackets::brackets;
+pub use fixed_clock::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 pub use money_test::{MONEY_TEST, NEGATIVE_TEST, NEW_TEST};
 pub use typescript::typescript;

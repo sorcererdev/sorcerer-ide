@@ -1,0 +1,169 @@
+//! A reply, or a failure to get one, as the text the command line prints.
+
+use crate::protocol::messages::{
+    Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
+    WireUnsaved,
+};
+
+/// What to print, and whether the command went well (a refusal is not success).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyText {
+    pub text: String,
+    pub success: bool,
+}
+
+/// Says a reply in plain words. A refusal prints the workspace's own text, and for a changed node
+/// the node as it is now below it.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::reply_text;
+/// use sorcerer_ide::protocol::messages::{Answer, Reply};
+/// let shown = reply_text(&Reply::Ok(Answer::Stopped));
+/// assert_eq!(shown.text, "stopped");
+/// assert!(shown.success);
+/// ```
+pub fn reply_text(reply: &Reply) -> ReplyText {
+    match reply {
+        Reply::Ok(answer) => ReplyText {
+            text: answer_text(answer),
+            success: true,
+        },
+        Reply::Refused(refusal) => ReplyText {
+            text: refusal_text(refusal),
+            success: false,
+        },
+    }
+}
+
+/// Why no reply came, with what to do about it where there is something to do.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::link_error_text;
+/// use sorcerer_ide::protocol::messages::LinkError;
+/// assert_eq!(
+///     link_error_text(&LinkError::AlreadyServing),
+///     "a core is already serving this repository"
+/// );
+/// ```
+pub fn link_error_text(error: &LinkError) -> String {
+    match error {
+        LinkError::NoCore => {
+            "no core is running for this repository; start one with `sorcerer-ide serve`"
+                .to_string()
+        }
+        LinkError::AlreadyServing => "a core is already serving this repository".to_string(),
+        LinkError::NoAnswer => "the core did not answer within 30 seconds".to_string(),
+        LinkError::NotOnThisSystem => "serving is built for Unix only".to_string(),
+        LinkError::Broken(message) => format!("the link to the core failed: {message}"),
+    }
+}
+
+fn answer_text(answer: &Answer) -> String {
+    match answer {
+        Answer::Nodes(lines) => nodes_text(lines),
+        Answer::NodeText(now) => now.text.clone(),
+        Answer::Unsaved(files) => unsaved_text(files),
+        Answer::Replaced { node, .. } => replaced_text(node.as_ref()),
+        Answer::Saved { events } => saved_text(events),
+        Answer::Discarded { events } => discarded_text(events),
+        Answer::Stopped => "stopped".to_string(),
+    }
+}
+
+/// One line per node: the position right-aligned to the widest, the id, the kind, the lines and
+/// the first line of the node, two spaces between the columns.
+fn nodes_text(lines: &[WireNodeLine]) -> String {
+    let width = lines
+        .iter()
+        .map(|line| line.node.position.to_string().len())
+        .max()
+        .unwrap_or(0);
+    lines
+        .iter()
+        .map(|line| node_line_text(line, width))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn node_line_text(line: &WireNodeLine, position_width: usize) -> String {
+    let position = format!("{:>position_width$}", line.node.position);
+    format!(
+        "{position}@{}  {}  lines {}-{}  {}",
+        short_digits(&line.node),
+        line.kind,
+        line.lines.0,
+        line.lines.1,
+        line.first_line
+    )
+}
+
+/// `5613ed51.76887934`: the first 8 digits of the version and of the hash.
+fn short_digits(node: &WireNode) -> String {
+    format!("{}.{}", first_8(&node.version), first_8(&node.hash))
+}
+
+fn first_8(digits: &str) -> &str {
+    digits.get(..8).unwrap_or(digits)
+}
+
+fn short_id(node: &WireNode) -> String {
+    format!("{}@{}", node.position, short_digits(node))
+}
+
+fn replaced_text(node: Option<&WireNodeNow>) -> String {
+    match node {
+        Some(now) => format!(
+            "changed, not saved. The node is now {}",
+            short_id(&now.node)
+        ),
+        None => {
+            "changed, not saved. The node is gone: the new text is not one node of the same kind."
+                .to_string()
+        }
+    }
+}
+
+fn saved_text(events: &[WireEvent]) -> String {
+    let saved: Vec<String> = events
+        .iter()
+        .filter(|event| event.what == "file_saved")
+        .map(|event| format!("saved {}", event.file))
+        .collect();
+    if saved.is_empty() {
+        "nothing to save".to_string()
+    } else {
+        saved.join("\n")
+    }
+}
+
+fn discarded_text(events: &[WireEvent]) -> String {
+    if events.is_empty() {
+        return "nothing to discard".to_string();
+    }
+    events
+        .iter()
+        .map(|event| format!("discarded the edits to {}", event.file))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn unsaved_text(files: &[WireUnsaved]) -> String {
+    if files.is_empty() {
+        return "nothing unsaved".to_string();
+    }
+    files
+        .iter()
+        .map(|unsaved| match unsaved.disk_moved {
+            true => format!("{}  unsaved, and changed on disk", unsaved.file),
+            false => format!("{}  unsaved", unsaved.file),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn refusal_text(refusal: &WireRefusal) -> String {
+    match &refusal.now {
+        Some(now) => format!("{}\n{}\n{}", refusal.text, short_id(&now.node), now.text),
+        None => refusal.text.clone(),
+    }
+}

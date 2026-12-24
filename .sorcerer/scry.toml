@@ -10,7 +10,9 @@ text = """
 The path says what the code is for. Each feature is a folder `src/<feature>/` holding
 `main.rs`, `commands/`, `queries/` and a private `internals/` with `domain/`, `ports/` and
 `adapters/`. Pure shared types live in `src/kernel/`; project-wide ports such as the clock
-live in `src/platform/`. A folder named for a kind of code that serves many features (`utils`,
+live in `src/platform/`. `src/cli/` is the one folder that is not a feature: pure queries from
+arguments to a request and from a reply to text, with no ports, adapters or I/O (`src/main.rs`
+reads and prints). A folder named for a kind of code that serves many features (`utils`,
 `helpers`, `common`, `services`) is a finding."""
 
 [[rule]]

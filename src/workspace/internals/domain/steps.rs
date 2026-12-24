@@ -1,0 +1,195 @@
+//! The steps since a file was opened, and the version check: whether an id an author read still
+//! names the node it named, in the file as it is now.
+
+use std::collections::VecDeque;
+use std::iter;
+use std::sync::Arc;
+
+use crate::kernel::carry::Map;
+use crate::kernel::hash::Version;
+use crate::kernel::kept::{Coverage, Evidence};
+use crate::kernel::tree::Tree;
+
+use super::author::Author;
+use super::held_node::HeldNode;
+use super::refusal::{ReadAgain, Refusal};
+
+/// How many steps a file keeps. An id read before the oldest of them must be read again.
+pub const KEPT_STEPS: usize = 256;
+
+/// One change to an open file: the kernel's map from the tree before it to the tree after, the
+/// version it gave, and who made it.
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub map: Arc<Map>,
+    pub to: Version,
+    pub by: Author,
+}
+
+/// The steps since a file was opened, oldest first, at most [`KEPT_STEPS`] of them. The versions
+/// they know are `start`, then each step's `to`: a file opened at version A and changed twice
+/// knows A, B and C.
+#[derive(Clone, Debug)]
+pub struct Steps {
+    start: Version,
+    steps: VecDeque<Step>,
+}
+
+/// What the version check found of a held id, in the file now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Checked {
+    /// The node is at this position now, with the hash the author read.
+    Same(u32),
+    /// The node is at this position now, but its hash is not the one the author read.
+    Changed(u32),
+    /// The id cannot be followed for certain to a node of the file now.
+    Refused(Refusal),
+}
+
+impl Steps {
+    /// No steps yet: the file was opened at `version`.
+    pub fn starting_at(version: Version) -> Steps {
+        Steps {
+            start: version,
+            steps: VecDeque::new(),
+        }
+    }
+
+    /// These steps and `step` after them. Past [`KEPT_STEPS`] the oldest is dropped, and the
+    /// version it gave becomes the first one known.
+    pub fn then(&self, step: Step) -> Steps {
+        let mut steps = self.steps.clone();
+        steps.push_back(step);
+        let start = if steps.len() > KEPT_STEPS {
+            steps.pop_front().map_or(self.start, |oldest| oldest.to)
+        } else {
+            self.start
+        };
+        Steps { start, steps }
+    }
+
+    /// Where the node `held` names is in `now`, the tree after the last step, and whether it is
+    /// the node the author read.
+    ///
+    /// 1. Find the version the id was read in. A start no known version fits must be read again;
+    ///    a start two different versions fit is refused. A version known at several places (a
+    ///    node replaced, then put back) is taken at its latest.
+    /// 2. Follow the position through each later step's map. A node with no partner is gone.
+    /// 3. A node whose hash is not the one read has changed.
+    /// 4. A node followed through any guess must be read again: changed outside when the disk
+    ///    made a guessed step, else guessed inside a replace.
+    /// 5. Otherwise it is the same node.
+    ///
+    /// In §5.4, `now` read at 106 in version A is followed one step to 107 in version B, exact,
+    /// with its hash `76887934` unchanged: `Same(107)`.
+    pub fn check(&self, held: &HeldNode, now: &Tree) -> Checked {
+        match self.followed(held, now) {
+            Ok(followed) => followed.checked(held, now),
+            Err(refusal) => Checked::Refused(refusal),
+        }
+    }
+
+    /// Steps 1 and 2 of the check: the node the id lands on in `now`, or why there is none.
+    fn followed(&self, held: &HeldNode, now: &Tree) -> Result<Followed, Refusal> {
+        let place = self.place_of(held)?;
+        let followed = self.follow(place, held.position)?;
+        if followed.position as usize >= now.nodes().len() {
+            return Err(Refusal::NoSuchNode);
+        }
+        Ok(followed)
+    }
+
+    /// Every known version, oldest first, each with the index of the first step after it.
+    fn versions(&self) -> impl Iterator<Item = (usize, Version)> + '_ {
+        let after_each_step = self.steps.iter().map(|step| step.to);
+        iter::once(self.start).chain(after_each_step).enumerate()
+    }
+
+    /// The index of the first step after the latest version `held.version` fits.
+    fn place_of(&self, held: &HeldNode) -> Result<usize, Refusal> {
+        let fitting: Vec<(usize, Version)> = self
+            .versions()
+            .filter(|(_, version)| held.version.fits(&version.hash()))
+            .collect();
+        let Some(&(latest, version)) = fitting.last() else {
+            return Err(Refusal::ReadAgain(ReadAgain::VersionNotKept));
+        };
+        if fitting.iter().any(|(_, other)| *other != version) {
+            return Err(Refusal::TwoVersionsFit {
+                start: held.version.as_str().to_string(),
+            });
+        }
+        Ok(latest)
+    }
+
+    /// Where `position` is after the steps from `place` on. Refused as gone when it pairs with
+    /// nothing at some step, and as no such node when it lies past the end of the tree it was
+    /// read in, which only a made-up id can do.
+    fn follow(&self, place: usize, position: u32) -> Result<Followed, Refusal> {
+        let read_in_an_older_tree = self.steps.get(place).map(|step| nodes_before(&step.map));
+        if read_in_an_older_tree.is_some_and(|nodes| position as usize >= nodes) {
+            return Err(Refusal::NoSuchNode);
+        }
+        let start = Followed {
+            position,
+            weakest: Evidence::Exact,
+            guessed_by_the_disk: false,
+        };
+        self.steps
+            .range(place..)
+            .try_fold(start, |followed, step| followed.through(step))
+            .ok_or(Refusal::NodeGone)
+    }
+}
+
+/// How many nodes the tree before a step had. A step's map is whole, so each old node is either
+/// in a pair or gone. Replaces and changes taken in from the disk both give whole maps, since
+/// their kept bytes describe the whole change.
+fn nodes_before(map: &Map) -> usize {
+    debug_assert_eq!(
+        map.coverage(),
+        Coverage::Whole,
+        "a step's map says of every old node whether it was carried"
+    );
+    map.pairs().len() + map.gone().len()
+}
+
+/// A position followed through the steps, with the weakest evidence on the way and whether a
+/// guessed step was the disk's.
+struct Followed {
+    position: u32,
+    weakest: Evidence,
+    guessed_by_the_disk: bool,
+}
+
+impl Followed {
+    /// The position after `step`, or `None` when the node pairs with nothing there.
+    fn through(self, step: &Step) -> Option<Followed> {
+        let pair = step.map.new_of(self.position)?;
+        let guessed = pair.evidence == Evidence::Guessed;
+        Some(Followed {
+            position: pair.new,
+            weakest: self.weakest.min(pair.evidence),
+            guessed_by_the_disk: self.guessed_by_the_disk || (guessed && step.by == Author::Disk),
+        })
+    }
+
+    /// Steps 3 to 5 of the check, on the node landed on in `now`. After a change outside the
+    /// editor every id needs a fresh read, so a guess by the disk is named before one inside a
+    /// replace.
+    fn checked(self, held: &HeldNode, now: &Tree) -> Checked {
+        let hash = now.nodes()[self.position as usize].hash;
+        if !held.hash.fits(&hash) {
+            return Checked::Changed(self.position);
+        }
+        match (self.weakest, self.guessed_by_the_disk) {
+            (Evidence::Guessed, true) => {
+                Checked::Refused(Refusal::ReadAgain(ReadAgain::ChangedOutside))
+            }
+            (Evidence::Guessed, false) => {
+                Checked::Refused(Refusal::ReadAgain(ReadAgain::GuessedInsideAReplace))
+            }
+            _ => Checked::Same(self.position),
+        }
+    }
+}

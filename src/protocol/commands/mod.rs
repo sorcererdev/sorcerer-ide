@@ -1,0 +1,8 @@
+//! The commands of the protocol feature: the only code that changes its state. Each
+//! takes the feature and a request, and returns its outcome.
+
+// spellbook:region files-of-a-folder (from src/protocol/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod answer;
+pub mod send;
+pub mod serve;
+// spellbook:end files-of-a-folder

@@ -49,6 +49,11 @@ impl Version {
     pub(super) fn from_hash(hash: Hash) -> Version {
         Version(hash)
     }
+
+    /// The hash a version is made of: the same 32 digits when printed.
+    pub fn hash(&self) -> Hash {
+        self.0
+    }
 }
 
 impl fmt::Display for Version {

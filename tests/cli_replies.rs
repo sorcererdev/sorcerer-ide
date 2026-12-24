@@ -1,0 +1,236 @@
+//! The `cli` query that turns a reply into text: `nodes` as in the spec's §2, and each answer and
+//! refusal in plain words.
+
+mod support;
+
+use sorcerer_ide::cli::queries::reply_text::{link_error_text, reply_text};
+use sorcerer_ide::protocol::messages::{
+    Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
+    WireUnsaved,
+};
+use sorcerer_ide::workspace::FilePath;
+use sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use support::{A_PATH, VERSION_A};
+
+const VERSION_C: &str = "76b554dcaaaaaaaaaaaaaaaaaaaaaaaa";
+const HASH_107: &str = "89d5d34abbbbbbbbbbbbbbbbbbbbbbbb";
+
+fn node_107() -> WireNode {
+    WireNode {
+        position: 107,
+        version: VERSION_C.to_string(),
+        hash: HASH_107.to_string(),
+    }
+}
+
+fn refusal(reason: &str, text: &str) -> WireRefusal {
+    WireRefusal {
+        reason: reason.to_string(),
+        text: text.to_string(),
+        now: None,
+        files: vec![],
+    }
+}
+
+fn event(what: &str, file: &str) -> WireEvent {
+    WireEvent {
+        what: what.to_string(),
+        file: file.to_string(),
+        old: None,
+        new: "0".repeat(32),
+        author: None,
+    }
+}
+
+/// The two `function_item` lines of version A, as the workspace gives them.
+fn function_items_of_version_a() -> Vec<WireNodeLine> {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    let request = NodesRequest {
+        file: FilePath::new(A_PATH).unwrap(),
+        kind: Some("function_item".to_string()),
+        lines: None,
+    };
+    nodes(&workspace, &request)
+        .unwrap()
+        .into_iter()
+        .map(|line| WireNodeLine {
+            node: WireNode {
+                position: line.id.position,
+                version: line.id.version.to_string(),
+                hash: line.id.hash.to_string(),
+            },
+            kind: line.kind,
+            lines: line.lines,
+            first_line: line.first_line,
+        })
+        .collect()
+}
+
+#[test]
+fn nodes_text_as_in_section_2() {
+    let reply = Reply::Ok(Answer::Nodes(function_items_of_version_a()));
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(
+        shown.text,
+        " 88@5613ed51.a1c689ce  function_item  lines 29-31  pub fn at(time: SystemTime) -> Self {\n\
+         106@5613ed51.76887934  function_item  lines 35-37  fn now(&self) -> SystemTime {"
+    );
+    assert!(shown.success);
+}
+
+#[test]
+fn read_text_is_the_node_text() {
+    let reply = Reply::Ok(Answer::NodeText(WireNodeNow {
+        node: node_107(),
+        text: "fn now() {}".to_string(),
+        lines: (1, 1),
+    }));
+
+    assert_eq!(reply_text(&reply).text, "fn now() {}");
+}
+
+#[test]
+fn replaced_text() {
+    let reply = Reply::Ok(Answer::Replaced {
+        node: Some(WireNodeNow {
+            node: node_107(),
+            text: "x".to_string(),
+            lines: (1, 1),
+        }),
+        events: vec![],
+    });
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(
+        shown.text,
+        "changed, not saved. The node is now 107@76b554dc.89d5d34a"
+    );
+    assert!(shown.success);
+}
+
+#[test]
+fn gone_text() {
+    let reply = Reply::Ok(Answer::Replaced {
+        node: None,
+        events: vec![],
+    });
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "changed, not saved. The node is gone: the new text is not one node of the same kind."
+    );
+}
+
+#[test]
+fn save_names_each_file() {
+    let reply = Reply::Ok(Answer::Saved {
+        events: vec![event("file_saved", "a.rs"), event("file_saved", "b.rs")],
+    });
+
+    assert_eq!(reply_text(&reply).text, "saved a.rs\nsaved b.rs");
+}
+
+#[test]
+fn save_with_nothing_unsaved() {
+    let reply = Reply::Ok(Answer::Saved { events: vec![] });
+
+    assert_eq!(reply_text(&reply).text, "nothing to save");
+}
+
+#[test]
+fn discard_names_the_file() {
+    let reply = Reply::Ok(Answer::Discarded {
+        events: vec![event("file_changed", "a.rs")],
+    });
+
+    assert_eq!(reply_text(&reply).text, "discarded the edits to a.rs");
+}
+
+#[test]
+fn status_with_nothing_unsaved() {
+    let reply = Reply::Ok(Answer::Unsaved(vec![]));
+
+    assert_eq!(reply_text(&reply).text, "nothing unsaved");
+}
+
+#[test]
+fn status_lists_each_file() {
+    let reply = Reply::Ok(Answer::Unsaved(vec![
+        WireUnsaved {
+            file: "a.rs".to_string(),
+            disk_moved: false,
+        },
+        WireUnsaved {
+            file: "b.rs".to_string(),
+            disk_moved: true,
+        },
+    ]));
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "a.rs  unsaved\nb.rs  unsaved, and changed on disk"
+    );
+}
+
+#[test]
+fn stop_text() {
+    assert_eq!(reply_text(&Reply::Ok(Answer::Stopped)).text, "stopped");
+}
+
+#[test]
+fn a_refusal_prints_its_text_and_fails() {
+    let reply = Reply::Refused(refusal("node_gone", "the node is gone"));
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(shown.text, "the node is gone");
+    assert!(!shown.success);
+}
+
+#[test]
+fn node_changed_shows_the_current_node() {
+    let mut changed = refusal("node_changed", "the node changed since you read it");
+    changed.now = Some(WireNodeNow {
+        node: node_107(),
+        text: "fn now() {\n    1\n}".to_string(),
+        lines: (35, 37),
+    });
+
+    let shown = reply_text(&Reply::Refused(changed));
+
+    assert_eq!(
+        shown.text,
+        "the node changed since you read it\n107@76b554dc.89d5d34a\nfn now() {\n    1\n}"
+    );
+    assert!(!shown.success);
+}
+
+#[test]
+fn no_core_text() {
+    assert_eq!(
+        link_error_text(&LinkError::NoCore),
+        "no core is running for this repository; start one with `sorcerer-ide serve`"
+    );
+}
+
+#[test]
+fn the_other_link_errors() {
+    assert_eq!(
+        link_error_text(&LinkError::AlreadyServing),
+        "a core is already serving this repository"
+    );
+    assert_eq!(
+        link_error_text(&LinkError::NoAnswer),
+        "the core did not answer within 30 seconds"
+    );
+    assert_eq!(
+        link_error_text(&LinkError::NotOnThisSystem),
+        "serving is built for Unix only"
+    );
+    assert!(link_error_text(&LinkError::Broken("boom".to_string())).contains("boom"));
+}

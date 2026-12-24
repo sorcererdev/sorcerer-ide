@@ -1,0 +1,134 @@
+//! File paths: a file named by its path from the repository's root, refused if it would leave the
+//! root or go into `.git`.
+
+use std::fmt;
+
+use super::refusal::Refusal;
+
+/// The path of a file from the repository's root, with `/` between its parts, such as
+/// `src/kernel/text.rs`.
+///
+/// A path that exists is safe to join to the root: it is not empty, it does not start with `/`,
+/// and no part of it is empty, `.` or `..`, so it can only name something under the root. No
+/// part is `.git`, in any case (`.GIT` too), so it never names the repository's own records.
+/// There is one way to spell each file: `./src/a.rs` and `src//a.rs` are refused, not read as
+/// `src/a.rs`. A disk can still give one file two names, by a link or by ignoring case, so the
+/// workspace also checks a path against the file's own spelling on the disk (see [`Spelling`])
+/// and refuses any other.
+///
+/// ```
+/// use sorcerer_ide::workspace::{FilePath, Refusal};
+///
+/// assert_eq!(FilePath::new("src/kernel/text.rs").unwrap().as_str(), "src/kernel/text.rs");
+/// assert_eq!(
+///     FilePath::new("src/../../x"),
+///     Err(Refusal::PathOutsideTheRoot { path: "src/../../x".to_string() })
+/// );
+/// assert_eq!(
+///     FilePath::new(".git/config"),
+///     Err(Refusal::PathIntoGit { path: ".git/config".to_string() })
+/// );
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FilePath(String);
+
+impl FilePath {
+    /// The path, or why it is refused. A path that would leave the root is refused as outside it
+    /// even when it also names `.git`.
+    pub fn new(path: &str) -> Result<FilePath, Refusal> {
+        if path.starts_with('/') || path.split('/').any(leaves_the_root) {
+            return Err(Refusal::PathOutsideTheRoot {
+                path: path.to_string(),
+            });
+        }
+        if path.split('/').any(goes_into_git) {
+            return Err(Refusal::PathIntoGit {
+                path: path.to_string(),
+            });
+        }
+        Ok(FilePath(path.to_string()))
+    }
+
+    /// The path as it was given, such as `src/kernel/text.rs`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
+    /// only ever one open file. Nothing at the path is fine: the path is taken as typed, and the
+    /// workspace then finds no such file. A link that leads outside the root, or into `.git` in
+    /// any case, is refused as that path typed would be. Any other spelling is refused with the
+    /// file's own.
+    ///
+    /// ```
+    /// use sorcerer_ide::workspace::{FilePath, Refusal, Spelling};
+    ///
+    /// let typed = FilePath::new("src/A.rs").unwrap();
+    /// assert_eq!(
+    ///     typed.check_spelling(Spelling::Under("src/a.rs".to_string())),
+    ///     Err(Refusal::AnotherSpelling {
+    ///         path: typed.clone(),
+    ///         spelling: FilePath::new("src/a.rs").unwrap(),
+    ///     })
+    /// );
+    /// assert_eq!(typed.check_spelling(Spelling::Under("src/A.rs".to_string())), Ok(()));
+    /// assert_eq!(typed.check_spelling(Spelling::Nothing), Ok(()));
+    /// ```
+    pub fn check_spelling(&self, spelling: Spelling) -> Result<(), Refusal> {
+        let own = match spelling {
+            Spelling::Nothing => return Ok(()),
+            Spelling::Under(own) if own == self.0 => return Ok(()),
+            Spelling::Under(own) => own,
+            Spelling::Outside => return Err(self.outside_the_root()),
+        };
+        match FilePath::new(&own) {
+            Ok(spelling) => Err(Refusal::AnotherSpelling {
+                path: self.clone(),
+                spelling,
+            }),
+            Err(Refusal::PathIntoGit { .. }) => Err(Refusal::PathIntoGit {
+                path: self.0.clone(),
+            }),
+            Err(_) => Err(self.outside_the_root()),
+        }
+    }
+
+    fn outside_the_root(&self) -> Refusal {
+        Refusal::PathOutsideTheRoot {
+            path: self.0.clone(),
+        }
+    }
+}
+
+/// How the disk names the file at a path: its own spelling, with every link followed and each
+/// name as the disk holds it. On a disk that ignores case, `src/A.rs` is spelt `src/a.rs` when
+/// the file was made as `a.rs`; a link `src/b.rs` to `a.rs` is spelt `src/a.rs` too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Spelling {
+    /// Nothing is at the path, as for a file not made yet.
+    Nothing,
+    /// The file's own path from the root, with `/` between its parts. It is `""` for the root
+    /// itself.
+    Under(String),
+    /// The path leads, through a link, to something outside the root.
+    Outside,
+}
+
+/// Whether one part of a path could name something other than a file or folder under the one
+/// before it. On Windows a `\` also separates parts and a `:` names a drive (`C:`), so both are
+/// refused everywhere, which keeps a path's meaning the same on every system.
+fn leaves_the_root(part: &str) -> bool {
+    matches!(part, "" | "." | "..") || part.contains(['\\', ':'])
+}
+
+/// Whether one part of a path is `.git`. Case is ignored: on the usual macOS and Windows disks
+/// `.GIT` is the same folder as `.git`.
+fn goes_into_git(part: &str) -> bool {
+    part.eq_ignore_ascii_case(".git")
+}
+
+impl fmt::Display for FilePath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}

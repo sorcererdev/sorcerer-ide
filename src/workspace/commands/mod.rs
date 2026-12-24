@@ -1,0 +1,9 @@
+//! The commands of the workspace feature: the only code that changes its state. Each
+//! takes the feature and a request, and returns its outcome.
+
+// spellbook:region files-of-a-folder (from src/workspace/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod close_workspace;
+pub mod discard_edits;
+pub mod replace_node;
+pub mod save_file;
+// spellbook:end files-of-a-folder

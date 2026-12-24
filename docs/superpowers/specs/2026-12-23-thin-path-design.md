@@ -327,8 +327,15 @@ There is no watcher. Each command that touches an open file first reads its byte
 A query on an open file answers from memory when the file has unsaved edits, and from the disk
 when it has none, without changing what is held.
 
+**One file, one spelling** (added by the fix wave, ruling R11). Every command and query first
+asks the disk for the file's own spelling, its path under the root with links followed and each
+name in the case the disk holds. Any other spelling is refused, naming the right one: on macOS,
+`src/A.rs` for `src/a.rs`, or a link `src/b.rs` to `a.rs`. A link out of the root or into `.git`
+is refused as that path typed would be. So two open files are never one file on the disk.
+
 `save_file` writes the whole file by writing a new file beside it and renaming it over the old
-one, so a crash never leaves half a file.
+one, so a crash never leaves half a file. The new file gets the old one's permissions (a script
+stays runnable) and is forced to the disk before the rename (fix wave, I1).
 
 ### 5.6 `protocol`
 

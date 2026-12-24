@@ -1,8 +1,9 @@
 # Architecture
 
 This is how the core of the Sorcerer IDE is put together, for someone opening the code for the
-first time. It says what is agreed, what is built, and what is still open. Most of the core is
-not built yet: the sections on boundaries say so where it matters.
+first time. It says what is agreed, what is built, and what is still open. Built so far are the
+kernel, `workspace` and `protocol`, the `cli` queries and the program that joins them; the rest
+is planned, and the sections on boundaries say so where it matters.
 
 ## The idea in one paragraph
 
@@ -19,10 +20,12 @@ and edits.
 
 ```
 src/
-  main.rs            the program's start: builds the adapters and injects them
+  main.rs            the program: reads the command line, builds the adapters, injects them,
+                     serves or sends one request and prints the reply
   lib.rs             module declarations only, so tests/ can reach the features
   kernel/            pure types and functions: no I/O, no ports, no clock, no randomness
   platform/          project-wide ports (the clock) with their adapters; later the database and Git
+  cli/               the command line as two pure queries; no ports and no adapters
   <feature>/
     mod.rs           declarations only
     main.rs          builds this feature, with real adapters or in memory
@@ -37,6 +40,10 @@ tests/               service-level tests
 
 There is one crate for now, with a module per feature. `src/lib.rs` exists so that the tests in
 `tests/` can reach every feature; `src/main.rs` is the program.
+
+`cli/` is not a feature: it has no state, no commands and no ports. Its `queries/` turn the
+arguments into a request (`request_of_arguments`) and a reply into text (`reply_text`), and do no
+I/O; `src/main.rs` reads the arguments and standard input and prints.
 
 A feature's `main.rs` is an ordinary module. It is named `main.rs` on purpose: in every folder,
 `main.rs` is where things are built and joined, and it is the only file that names an adapter.
@@ -178,14 +185,41 @@ values, and has benchmarks with budgets (`cargo bench`).
 
 Where spellbook falls short of a rule, the fix goes into spellbook, not into a script beside it.
 
+## What `workspace` and `protocol` are, as built
+
+- **`workspace`** holds the open files as state behind one lock: each is its text, its tree, what
+  the disk held when it was read, and the maps (steps) since it was opened. A command takes the
+  lock and replaces the whole state; a query reads a snapshot of it and never sees a command half
+  done. The types its commands and queries take and return (`FilePath`, `HeldNode`, `Refusal`,
+  `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
+  else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
+  disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
+  nothing outside does. Its ports are `Files` and `Parser`.
+- **One file on the disk is one open file.** A disk can give a file two names: a link, or a
+  name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
+  `Files` port says how the disk spells a file (its own path under the root, links followed),
+  and the workspace refuses any other spelling with `another_spelling`, which names the right
+  one. A link that leads out of the root or into `.git` is refused as that path typed would be.
+- **`protocol`** has one function from a request to a reply (`answer`), `serve` and `send`. Its
+  message types live in `messages.rs`, a public file beside `main.rs`, so `cli` and the
+  clients can name them while `internals/` stays private. Its one port, `Link`, has a Unix socket
+  adapter (one JSON object per line) and an in-memory double. It holds no rule: each message maps
+  to one command or query of `workspace`.
+- **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
+  command lock, and every command or query after that is refused as `closed`. So a request that
+  arrives while the core stops is either done before the close, where it counts as unsaved, or
+  refused after it; it is never done and then lost.
+- **Where commands are put in order** is settled for now: one lock inside `workspace`. A second
+  way in (`tool_server`) would reach the same commands, so the same lock puts them in order.
+
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel` (built) and `platform` (the clock). They arrive one at a
-time, each made with the `feature` generator.
+None of these exists yet except `kernel`, `workspace` and `protocol` (built, as above) and
+`platform` (the clock). They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.
-- **workspace**: the code as it is right now, saved or not. Every change to code goes through
+- **workspace** (built): the code as it is right now, saved or not. Every change to code goes through
   it, whoever makes it, and it refuses a change to a node that changed since the author read it.
 - **documents**: the single buffer you edit, an ordered list of blocks, most of them live
   references to nodes in the code. It holds no code of its own; it shows the workspace's.
@@ -198,7 +232,7 @@ time, each made with the `feature` generator.
 - **tasks**: something you hand to an agent through the IDE, and the record of how it went: its
   questions and its changes, with reasons, to accept or revert. It rests on `agents`. Your own
   edits belong to no task; history records them.
-- **protocol**: the messages a window or the command line sends and receives. Each message maps
+- **protocol** (built): the messages a window or the command line sends and receives. Each message maps
   to one command or one query; it holds no rule of its own.
 - **tool_server**: the agent API. Each tool is one command or query, called on behalf of a
   session, checked against what that session may call. An agent has no other way to act and no
@@ -211,8 +245,9 @@ time, each made with the `feature` generator.
 These are not settled. A proposal that answers one is welcome (open an issue).
 
 - **The name `workspace`.** It owns the live code; `code` may say that better.
-- **Where commands are put in order and events passed on.** Both ways in, `protocol` and
-  `tool_server`, need the same queue. It could live in `main.rs` or be a boundary of its own.
+- **Where events are passed on.** Commands are put in order by the lock in `workspace`. Events
+  a command returns reach only the reply for now; a feature that asks for them (`history`) needs a
+  channel, which could live in `main.rs` or be a boundary of its own.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
 - **Subagents.** Whether a subagent an agent starts inherits the tool server and the ban on

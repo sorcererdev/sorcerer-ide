@@ -1,15 +1,138 @@
-//! The start of the Sorcerer IDE core, and its composition root.
+//! The Sorcerer IDE program, and its composition root.
 //!
 //! This is the one place that builds the real adapters and hands them to the features that need
-//! them. Each feature's own `main.rs` says how that feature is built; this file will call each of
-//! them in turn. There are no features yet, so for now it only says which program and version it
-//! is.
+//! them. It reads the command line, finds the repository, and then either serves it (`serve`) or
+//! sends one request to the core that serves it and prints the reply. Typed in a repository's
+//! folder, `sorcerer-ide read src/a.rs 106@5613ed51.76887934` prints that node's text.
+//!
+//! The program ends with 0 when all went well, 1 when the core refused the request or could not
+//! be reached, and 2 when the command line or the folder is wrong.
 
-fn main() {
-    println!("{}", name_and_version_text());
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use sorcerer_ide::cli::queries::reply_text::{ReplyText, link_error_text, reply_text};
+use sorcerer_ide::cli::queries::request_of_arguments::{
+    Invocation, Standing, new_text_of_standard_input, request_of_arguments,
+};
+use sorcerer_ide::protocol::commands::{send::send, serve::serve};
+use sorcerer_ide::protocol::main::Protocol;
+use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::workspace::main::{Workspace, repository_root};
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match standing_here() {
+        Some(standing) => run(&arguments, &standing),
+        None => {
+            report("not inside a Git repository");
+            ExitCode::from(2)
+        }
+    }
 }
 
-/// The line the program prints: its name and its version, such as `sorcerer-ide 0.0.0`.
-fn name_and_version_text() -> String {
-    format!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+/// Where the person stands: the current folder and the root of the repository holding it, both
+/// absolute and canonical, so the socket and the paths agree whichever way the folder was named.
+fn standing_here() -> Option<Standing> {
+    let here = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let root = repository_root(&here)?;
+    Some(Standing { root, here })
+}
+
+fn run(arguments: &[String], standing: &Standing) -> ExitCode {
+    match request_of_arguments(arguments, standing) {
+        Ok(Invocation::Serve { folder }) => serve_repository(folder.as_deref(), standing),
+        Ok(Invocation::Send {
+            request,
+            stdin_needed,
+        }) => send_request(request, stdin_needed, &standing.root),
+        Ok(Invocation::Help(text)) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(usage) => {
+            report(usage.trim_end());
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
+    let Some(root) = root_to_serve(folder, standing) else {
+        report("not inside a Git repository");
+        return ExitCode::from(2);
+    };
+    let workspace = Arc::new(Workspace::real(root.clone()));
+    let protocol = Protocol::real(workspace, &root);
+    println!("serving this repository; stop with `sorcerer-ide stop`");
+    match serve(&protocol) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&link_error_text(&error));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// The root of the repository to serve: the one holding `folder` as typed from here, or the one
+/// the person stands in when no folder is given.
+fn root_to_serve(folder: Option<&Path>, standing: &Standing) -> Option<PathBuf> {
+    match folder {
+        None => Some(standing.root.clone()),
+        Some(folder) => {
+            let named = std::fs::canonicalize(standing.here.join(folder)).ok()?;
+            repository_root(&named)
+        }
+    }
+}
+
+fn send_request(request: Request, stdin_needed: bool, root: &Path) -> ExitCode {
+    let request = match with_new_text(request, stdin_needed) {
+        Ok(request) => request,
+        Err(message) => {
+            report(&message);
+            return ExitCode::from(1);
+        }
+    };
+    // Only the link is used to send, so the workspace is the one that `serve` would build.
+    let protocol = Protocol::real(Arc::new(Workspace::real(root.to_path_buf())), root);
+    match send(&protocol, &request) {
+        Ok(reply) => print_reply(&reply_text(&reply)),
+        Err(error) => {
+            report(&link_error_text(&error));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// The request with its `text` read from standard input, when it needs one.
+fn with_new_text(request: Request, stdin_needed: bool) -> Result<Request, String> {
+    if !stdin_needed {
+        return Ok(request);
+    }
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .map_err(|error| format!("cannot read the new text from standard input: {error}"))?;
+    let text = new_text_of_standard_input(&input);
+    Ok(match request {
+        Request::ReplaceNode { file, node, .. } => Request::ReplaceNode { file, node, text },
+        other => other,
+    })
+}
+
+fn print_reply(shown: &ReplyText) -> ExitCode {
+    if shown.success {
+        println!("{}", shown.text);
+        ExitCode::SUCCESS
+    } else {
+        report(&shown.text);
+        ExitCode::from(1)
+    }
+}
+
+fn report(text: &str) {
+    eprintln!("{text}");
 }

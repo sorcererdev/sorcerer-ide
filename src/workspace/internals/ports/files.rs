@@ -1,0 +1,24 @@
+//! The files port of the workspace feature: reads and writes the bytes of a file under the
+//! repository's root.
+
+use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
+
+/// The files port: reads and writes the bytes of a file under the repository's root.
+///
+/// The feature's commands and queries depend on this trait, never on what implements it. Its
+/// methods speak only in domain and kernel types. When the core runs, `main.rs` fills it with
+/// the real adapter, the disk under the root; in tests, with a map in memory.
+pub trait Files: Send + Sync {
+    /// How the disk spells the file at `file`: its own path from the root, with links followed
+    /// and each name as the disk holds it, or that nothing is there, or that it lies outside the
+    /// root. An `Err` holds the system's message.
+    fn spelling(&self, file: &FilePath) -> Result<Spelling, String>;
+
+    /// The bytes of the file at `file`, or `None` when there is no file there. An `Err` holds the
+    /// system's message when the file is there but cannot be read, such as a folder at the path.
+    fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String>;
+
+    /// Puts `bytes` at `file`, whole, in place of what was there: after a crash the file holds
+    /// either the old bytes or the new, never half of each. An `Err` holds the system's message.
+    fn write(&self, file: &FilePath, bytes: &[u8]) -> Result<(), String>;
+}

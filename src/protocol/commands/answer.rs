@@ -1,0 +1,249 @@
+//! The `answer` command of the protocol feature: turns one request into one reply.
+
+use crate::kernel::hex_start::{HexStart, HexStartError};
+use crate::protocol::main::Protocol;
+use crate::protocol::messages::{
+    Answer, Reply, Request, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
+    WireUnsaved,
+};
+use crate::workspace::commands::close_workspace::{
+    CloseWorkspaceRequest, Unsaved, close_workspace,
+};
+use crate::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
+use crate::workspace::queries::nodes::{NodesRequest, nodes};
+use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
+use crate::workspace::queries::unsaved_files::unsaved_files;
+use crate::workspace::{Author, Event, FilePath, HeldNode, NodeNow, Refusal};
+
+/// The `answer` command: each request is one call to the workspace, made as `Author::Person`,
+/// and its outcome or refusal is the reply. `protocol` decides nothing beyond that.
+///
+/// A path or a node that the workspace's own types refuse to hold never reaches it: the path's
+/// refusal is the workspace's (`path_outside_the_root`), and digits that are not a start of
+/// 8 to 32 hex digits are `bad_node`, the one refusal `protocol` writes itself.
+///
+/// With `Nodes` of the example file, the reply is `Ok(Nodes(..))` with 116 lines; with
+/// `ReadNode` of `106@5613ed51.76887934` it is `Ok(NodeText(..))` holding the text of `now`.
+pub fn answer(protocol: &Protocol, request: Request) -> Reply {
+    match call_the_workspace(protocol, request) {
+        Ok(answer) => Reply::Ok(answer),
+        Err(refusal) => Reply::Refused(*refusal),
+    }
+}
+
+/// A refusal on its way out, boxed so that every `Result` of this file stays small.
+type Refused = Box<WireRefusal>;
+
+fn call_the_workspace(protocol: &Protocol, request: Request) -> Result<Answer, Refused> {
+    let workspace = &*protocol.workspace;
+    match request {
+        Request::Nodes { file, kind, lines } => {
+            let request = NodesRequest {
+                file: path(&file)?,
+                kind,
+                lines,
+            };
+            let found = nodes(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Nodes(
+                found.into_iter().map(wire_node_line).collect(),
+            ))
+        }
+        Request::ReadNode { file, node } => {
+            let request = ReadNodeRequest {
+                file: path(&file)?,
+                node: held_node(&node)?,
+            };
+            let now = read_node(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::NodeText(wire_node_now(now)))
+        }
+        Request::UnsavedFiles => {
+            let files = unsaved_files(workspace).map_err(wire_refusal)?;
+            Ok(Answer::Unsaved(
+                files.into_iter().map(wire_unsaved).collect(),
+            ))
+        }
+        Request::ReplaceNode { file, node, text } => {
+            let request = ReplaceNodeRequest {
+                file: path(&file)?,
+                node: held_node(&node)?,
+                text,
+                author: Author::Person,
+            };
+            let replaced = replace_node(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Replaced {
+                node: replaced.node.map(wire_node_now),
+                events: wire_events(replaced.events),
+            })
+        }
+        Request::SaveFile { file } => {
+            let file = file.map(|file| path(&file)).transpose()?;
+            let request = SaveFileRequest {
+                file,
+                author: Author::Person,
+            };
+            let events = save_file(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Saved {
+                events: wire_events(events),
+            })
+        }
+        Request::DiscardEdits { file } => {
+            let request = DiscardEditsRequest {
+                file: path(&file)?,
+                author: Author::Person,
+            };
+            let events = discard_edits(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Discarded {
+                events: wire_events(events),
+            })
+        }
+        Request::Stop { discard } => {
+            let unsaved = if discard {
+                Unsaved::Discard
+            } else {
+                Unsaved::Refuse
+            };
+            close_workspace(workspace, &CloseWorkspaceRequest { unsaved }).map_err(wire_refusal)?;
+            Ok(Answer::Stopped)
+        }
+    }
+}
+
+fn path(file: &str) -> Result<FilePath, Refused> {
+    FilePath::new(file).map_err(wire_refusal)
+}
+
+fn held_node(node: &WireNode) -> Result<HeldNode, Refused> {
+    Ok(HeldNode {
+        position: node.position,
+        version: hex_start(&node.version)?,
+        hash: hex_start(&node.hash)?,
+    })
+}
+
+fn hex_start(digits: &str) -> Result<HexStart, Refused> {
+    HexStart::parse(digits).map_err(|error| bad_node(digits, &error))
+}
+
+fn bad_node(digits: &str, error: &HexStartError) -> Refused {
+    let problem = match error {
+        HexStartError::TooShort { digits } => {
+            format!("it has {digits} digits and needs at least 8")
+        }
+        HexStartError::TooLong { digits } => format!("it has {digits} digits and at most 32 fit"),
+        HexStartError::NotHex { at } => format!("the character at place {at} is not a hex digit"),
+    };
+    Box::new(WireRefusal {
+        reason: "bad_node".to_string(),
+        text: format!("`{digits}` is not the start of a version or hash: {problem}."),
+        now: None,
+        files: Vec::new(),
+    })
+}
+
+fn wire_refusal(refusal: Refusal) -> Refused {
+    Box::new(WireRefusal {
+        reason: reason_of(&refusal).to_string(),
+        text: refusal.text(),
+        now: match &refusal {
+            Refusal::NodeChanged { now } => Some(wire_node_now(now.clone())),
+            _ => None,
+        },
+        files: match &refusal {
+            Refusal::Unsaved { files } | Refusal::SavedInPart { saved: files, .. } => {
+                files.iter().map(|file| file.as_str().to_string()).collect()
+            }
+            _ => Vec::new(),
+        },
+    })
+}
+
+fn reason_of(refusal: &Refusal) -> &'static str {
+    match refusal {
+        Refusal::PathOutsideTheRoot { .. } => "path_outside_the_root",
+        Refusal::PathIntoGit { .. } => "path_into_git",
+        Refusal::AnotherSpelling { .. } => "another_spelling",
+        Refusal::NoSuchFile { .. } => "no_such_file",
+        Refusal::NotUtf8 { .. } => "not_utf8",
+        Refusal::NodeGone => "node_gone",
+        Refusal::NodeChanged { .. } => "node_changed",
+        Refusal::ReadAgain(_) => "read_again",
+        Refusal::TwoVersionsFit { .. } => "two_versions_fit",
+        Refusal::NoSuchNode => "no_such_node",
+        Refusal::BreaksTheParse => "breaks_the_parse",
+        Refusal::EmptyText => "empty_text",
+        Refusal::ChangedOnDisk { .. } => "changed_on_disk",
+        Refusal::Unsaved { .. } => "unsaved",
+        Refusal::Disk { .. } => "disk",
+        Refusal::Closed => "closed",
+        Refusal::SavedInPart { .. } => "saved_in_part",
+    }
+}
+
+fn wire_node_now(now: NodeNow) -> WireNodeNow {
+    WireNodeNow {
+        node: WireNode {
+            position: now.id.position,
+            version: now.id.version.to_string(),
+            hash: now.id.hash.to_string(),
+        },
+        text: now.text,
+        lines: now.lines,
+    }
+}
+
+fn wire_node_line(line: crate::workspace::queries::nodes::NodeLine) -> WireNodeLine {
+    WireNodeLine {
+        node: WireNode {
+            position: line.id.position,
+            version: line.id.version.to_string(),
+            hash: line.id.hash.to_string(),
+        },
+        kind: line.kind,
+        lines: line.lines,
+        first_line: line.first_line,
+    }
+}
+
+fn wire_unsaved(file: crate::workspace::queries::unsaved_files::UnsavedFile) -> WireUnsaved {
+    WireUnsaved {
+        file: file.file.as_str().to_string(),
+        disk_moved: file.disk_moved,
+    }
+}
+
+fn wire_events(events: Vec<Event>) -> Vec<WireEvent> {
+    events.into_iter().map(wire_event).collect()
+}
+
+fn wire_event(event: Event) -> WireEvent {
+    match event {
+        Event::FileChanged {
+            file,
+            old,
+            new,
+            author,
+        } => WireEvent {
+            what: "file_changed".to_string(),
+            file: file.as_str().to_string(),
+            old: Some(old.to_string()),
+            new: new.to_string(),
+            author: Some(author_name(author).to_string()),
+        },
+        Event::FileSaved { file, version } => WireEvent {
+            what: "file_saved".to_string(),
+            file: file.as_str().to_string(),
+            old: None,
+            new: version.to_string(),
+            author: None,
+        },
+    }
+}
+
+fn author_name(author: Author) -> &'static str {
+    match author {
+        Author::Person => "person",
+        Author::Disk => "disk",
+    }
+}

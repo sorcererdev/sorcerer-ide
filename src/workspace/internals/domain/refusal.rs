@@ -1,0 +1,132 @@
+//! Refusals: every reason the workspace gives for not doing what it was asked.
+
+use super::file_path::FilePath;
+use super::node_now::NodeNow;
+
+/// Why the workspace did not do what it was asked. Nothing is changed by a request that is
+/// refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The path would leave the repository's root, such as `../x.rs` or `/etc/passwd`, or spells
+    /// a file another way, such as `./src/a.rs`.
+    PathOutsideTheRoot { path: String },
+    /// The path goes into `.git`, such as `.git/config`.
+    PathIntoGit { path: String },
+    /// The path names a file the disk spells another way, through a link or in another case,
+    /// such as `src/A.rs` for `src/a.rs`. One file is one open file, under its own spelling.
+    AnotherSpelling { path: FilePath, spelling: FilePath },
+    /// There is no file at the path.
+    NoSuchFile { file: FilePath },
+    /// The file's bytes are not UTF-8 text.
+    NotUtf8 { file: FilePath },
+    /// The node the author read is no longer in the file.
+    NodeGone,
+    /// The node the author read has changed since; `now` is the node as it is now.
+    NodeChanged { now: NodeNow },
+    /// The node can no longer be followed for certain: the author must read it again.
+    ReadAgain(ReadAgain),
+    /// Two different versions both start with the digits given.
+    TwoVersionsFit { start: String },
+    /// The version has no node at the position given.
+    NoSuchNode,
+    /// The new text would break the parse of a file that parsed cleanly.
+    BreaksTheParse,
+    /// The new text is empty.
+    EmptyText,
+    /// The file changed on the disk while it had unsaved edits.
+    ChangedOnDisk { file: FilePath },
+    /// These files have unsaved edits.
+    Unsaved { files: Vec<FilePath> },
+    /// The disk refused to read or write the file, with the system's message.
+    Disk { file: FilePath, message: String },
+    /// The workspace was closed, as the core is stopping: nothing more is done or answered.
+    Closed,
+    /// A save of several files stopped part-way: the files in `saved` were written, then the
+    /// disk refused `file` with the system's message, and nothing after it was written.
+    SavedInPart {
+        saved: Vec<FilePath>,
+        file: FilePath,
+        message: String,
+    },
+}
+
+/// Why a node must be read again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadAgain {
+    /// The file changed outside the core, and the node was followed through that change only by
+    /// a guess.
+    ChangedOutside,
+    /// A replace changed the file, and the node was followed through it only by a guess.
+    GuessedInsideAReplace,
+    /// The version the author read is not among those kept.
+    VersionNotKept,
+}
+
+impl Refusal {
+    /// The refusal in plain words, as a person at the command line reads it. `NodeChanged` is
+    /// "the node changed since you read it", and `Unsaved` for `src/a.rs` and `src/b.rs` is
+    /// "these files have unsaved edits: src/a.rs, src/b.rs".
+    pub fn text(&self) -> String {
+        match self {
+            Refusal::PathOutsideTheRoot { path } => {
+                format!("`{path}` is not a path inside the repository.")
+            }
+            Refusal::PathIntoGit { path } => format!("`{path}` is inside .git, which is not read."),
+            Refusal::AnotherSpelling { path, spelling } => {
+                format!("`{path}` is another name for `{spelling}`: use `{spelling}`.")
+            }
+            Refusal::NoSuchFile { file } => format!("no such file: {file}."),
+            Refusal::NotUtf8 { file } => format!("{file} is not UTF-8 text."),
+            Refusal::NodeGone => "the node is gone.".to_string(),
+            Refusal::NodeChanged { .. } => "the node changed since you read it.".to_string(),
+            Refusal::ReadAgain(why) => why.text(),
+            Refusal::TwoVersionsFit { start } => {
+                format!("two versions of the file start with `{start}`: type more digits.")
+            }
+            Refusal::NoSuchNode => "the version has no node at that position.".to_string(),
+            Refusal::BreaksTheParse => {
+                "the new text would leave the file with a parse error.".to_string()
+            }
+            Refusal::EmptyText => "the new text is empty.".to_string(),
+            Refusal::ChangedOnDisk { file } => {
+                format!("{file} changed on disk since it was opened.")
+            }
+            Refusal::Unsaved { files } => {
+                format!("these files have unsaved edits: {}", names(files))
+            }
+            Refusal::Disk { file, message } => format!("the disk refused {file}: {message}."),
+            Refusal::Closed => "the workspace is closed: the core is stopping.".to_string(),
+            Refusal::SavedInPart {
+                saved,
+                file,
+                message,
+            } => format!(
+                "saved {}, then the disk refused {file}: {message}. Nothing after it was saved.",
+                names(saved)
+            ),
+        }
+    }
+}
+
+/// The files' paths, with `, ` between them: `src/a.rs, src/b.rs`.
+fn names(files: &[FilePath]) -> String {
+    let names: Vec<&str> = files.iter().map(FilePath::as_str).collect();
+    names.join(", ")
+}
+
+impl ReadAgain {
+    fn text(self) -> String {
+        match self {
+            ReadAgain::ChangedOutside => {
+                "the file changed outside the editor; read the node again.".to_string()
+            }
+            ReadAgain::GuessedInsideAReplace => {
+                "the node was followed through a replace only by a guess; read the node again."
+                    .to_string()
+            }
+            ReadAgain::VersionNotKept => {
+                "that version of the file is no longer kept; read the node again.".to_string()
+            }
+        }
+    }
+}
