@@ -125,6 +125,44 @@ fn a_step_from_the_disk_is_a_guess() {
     assert_eq!((*old, *author), (d_version, Author::Person));
 }
 
+/// Version A on the disk with `now` given a comment line: an outside change to `now` itself.
+fn version_a_with_now_commented() -> String {
+    VERSION_A.replace(&now_in_version_a(), NOW_COMMENTED)
+}
+
+#[test]
+fn a_read_through_a_guess_is_refused_when_the_hash_is_unchanged() {
+    let (workspace, disk) = workspace_with_version_a();
+    opened_with_nothing_unsaved(&workspace);
+    let a_now = id_at(&workspace, 106);
+
+    disk.write(A_PATH, &VERSION_D);
+    let refused = read(&workspace, held(a_now));
+
+    assert_eq!(refused, Err(Refusal::ReadAgain(ReadAgain::ChangedOutside)));
+    assert!(
+        refused.unwrap_err().text().contains("`nodes <file>`"),
+        "the refusal says how to go on"
+    );
+    let d_now = id_at(&workspace, 107);
+    assert_eq!(d_now.hash, a_now.hash);
+    assert_eq!(read(&workspace, held(d_now)).unwrap().id, d_now);
+}
+
+#[test]
+fn a_read_through_a_guess_is_refused_when_the_hash_changed() {
+    let (workspace, disk) = workspace_with_version_a();
+    opened_with_nothing_unsaved(&workspace);
+    let a_now = id_at(&workspace, 106);
+
+    disk.write(A_PATH, &version_a_with_now_commented());
+    let refused = read(&workspace, held(a_now));
+
+    assert_eq!(refused, Err(Refusal::ReadAgain(ReadAgain::ChangedOutside)));
+    let d_now = id_at(&workspace, 106);
+    assert_ne!(d_now.hash, a_now.hash, "the disk changed `now` itself");
+}
+
 #[test]
 fn a_disk_change_comes_first_in_the_events() {
     let (workspace, disk) = workspace_with_version_a();

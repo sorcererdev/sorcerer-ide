@@ -89,6 +89,21 @@ impl Steps {
         }
     }
 
+    /// Where the node `held` names is in `now`, whatever its hash, when it can be followed for
+    /// certain: the check of `read_node`. Steps 1, 2 and 4 of [`Steps::check`], without step 3,
+    /// since a read answers with the node as it is now.
+    ///
+    /// In §5.4, `now` read at 106 in version A is at 107 of version B, exact: `Ok(107)`. After
+    /// the same rename arrives from the disk (version D), the step to D is a guess, so the id is
+    /// refused as changed outside, though the hash of node 107 is still `76887934`.
+    pub fn followed_for_certain(&self, held: &HeldNode, now: &Tree) -> Result<u32, Refusal> {
+        let followed = self.followed(held, now)?;
+        match followed.guess() {
+            Some(why) => Err(Refusal::ReadAgain(why)),
+            None => Ok(followed.position),
+        }
+    }
+
     /// Steps 1 and 2 of the check: the node the id lands on in `now`, or why there is none.
     fn followed(&self, held: &HeldNode, now: &Tree) -> Result<Followed, Refusal> {
         let place = self.place_of(held)?;
@@ -182,14 +197,19 @@ impl Followed {
         if !held.hash.fits(&hash) {
             return Checked::Changed(self.position);
         }
+        match self.guess() {
+            Some(why) => Checked::Refused(Refusal::ReadAgain(why)),
+            None => Checked::Same(self.position),
+        }
+    }
+
+    /// Why the node must be read again when a step on the way was a guess, or `None` when every
+    /// step was certain.
+    fn guess(&self) -> Option<ReadAgain> {
         match (self.weakest, self.guessed_by_the_disk) {
-            (Evidence::Guessed, true) => {
-                Checked::Refused(Refusal::ReadAgain(ReadAgain::ChangedOutside))
-            }
-            (Evidence::Guessed, false) => {
-                Checked::Refused(Refusal::ReadAgain(ReadAgain::GuessedInsideAReplace))
-            }
-            _ => Checked::Same(self.position),
+            (Evidence::Guessed, true) => Some(ReadAgain::ChangedOutside),
+            (Evidence::Guessed, false) => Some(ReadAgain::GuessedInsideAReplace),
+            _ => None,
         }
     }
 }

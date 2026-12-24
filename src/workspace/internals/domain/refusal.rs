@@ -115,18 +115,24 @@ fn names(files: &[FilePath]) -> String {
 }
 
 impl ReadAgain {
+    /// Why, and the way on. `read` refuses the same id for the same reason, so the way on is a
+    /// fresh id from the file's nodes: "the file changed outside the editor; list the file's
+    /// nodes again (`nodes <file>`) for a fresh id."
     fn text(self) -> String {
+        format!("{}; {}", self.reason_text(), list_the_nodes_again_text())
+    }
+
+    fn reason_text(self) -> &'static str {
         match self {
-            ReadAgain::ChangedOutside => {
-                "the file changed outside the editor; read the node again.".to_string()
-            }
+            ReadAgain::ChangedOutside => "the file changed outside the editor",
             ReadAgain::GuessedInsideAReplace => {
-                "the node was followed through a replace only by a guess; read the node again."
-                    .to_string()
+                "the node was followed through a replace only by a guess"
             }
-            ReadAgain::VersionNotKept => {
-                "that version of the file is no longer kept; read the node again.".to_string()
-            }
+            ReadAgain::VersionNotKept => "that version of the file is no longer kept",
         }
     }
+}
+
+fn list_the_nodes_again_text() -> &'static str {
+    "list the file's nodes again (`nodes <file>`) for a fresh id."
 }

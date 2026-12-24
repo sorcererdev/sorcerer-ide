@@ -5,7 +5,6 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::steps::Checked;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::file_now;
 
@@ -19,11 +18,13 @@ pub struct ReadNodeRequest {
 /// The `read_node` query: the text of one node as it is now and its id in the current version,
 /// refusing an id that cannot be followed for certain.
 ///
-/// It applies the version check of `replace_node`, but a node that changed is not refused: its
-/// text now and its new id are the answer. So `now` read at `106@5613ed51.76887934` in version
-/// A, after `at` was renamed (version B), reads as position 107 of B, with the same text. An id
-/// that leads to nothing, through a guess, or from a version not kept is refused (see
-/// `Refusal`).
+/// It follows the id as `replace_node` does, but a node that changed is not refused: its text
+/// now and its new id are the answer. So `now` read at `106@5613ed51.76887934` in version A,
+/// after `at` was renamed through the editor (version B), reads as position 107 of B, with the
+/// same text. An id that leads to nothing or from a version not kept is refused, and so is one
+/// followed through a guess, whether the node's hash changed or not: after the same rename
+/// arrives from the disk (version D), the A id is refused, and the way on is to list the file's
+/// nodes again (see `Refusal`).
 ///
 /// A query changes nothing and never calls a command: a file that is not open is read from the
 /// disk and stays closed.
@@ -31,8 +32,6 @@ pub fn read_node(workspace: &Workspace, request: &ReadNodeRequest) -> Result<Nod
     let open = workspace.open.now()?;
     let now = file_now(workspace, &open, &request.file)?;
     let file = now.file;
-    match file.steps.check(&request.node, &file.tree) {
-        Checked::Same(position) | Checked::Changed(position) => Ok(file.node_now(position)),
-        Checked::Refused(refusal) => Err(refusal),
-    }
+    let position = file.steps.followed_for_certain(&request.node, &file.tree)?;
+    Ok(file.node_now(position))
 }
