@@ -1,5 +1,6 @@
 //! `workspace` on the real disk: a file read under the repository's root, and the root found from
 //! a folder inside it. Each test works in its own temporary folder.
+#![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
