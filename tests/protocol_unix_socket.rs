@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocket;
 use sorcerer_ide::protocol::commands::listen::listen;
@@ -57,6 +58,7 @@ fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let workspace = Arc::new(Workspace::real(root.to_path_buf()));
     Protocol::real(
         workspace,
+        Arc::new(Agents::real()),
         Arc::new(UnixCoreSockets::in_folder(folder, root)),
     )
 }

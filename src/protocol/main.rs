@@ -2,10 +2,12 @@
 //! doubles for tests.
 //!
 //! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace
-//! every request is answered from, and the link that carries requests and replies. The two ways
+//! and the agents that requests are answered from, and the link that carries requests and
+//! replies. The two ways
 //! of building it say which adapter fills the link: the program's `main.rs` calls
 //! [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is the only file of the feature
 //! that names an adapter.
+use crate::agents::main::Agents;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
@@ -16,6 +18,8 @@ use std::sync::Arc;
 pub struct Protocol {
     /// The workspace each request is answered from.
     pub(super) workspace: Arc<Workspace>,
+    /// The sessions connected now, which `sessions` reports.
+    pub(super) agents: Arc<Agents>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
 }
@@ -28,9 +32,14 @@ pub struct Listening(pub(super) Box<dyn RequestListener>);
 impl Protocol {
     /// The feature as the running core uses it, with its real adapters. `sockets` are those of the
     /// repository's core: the core listens on the one for requests, and a client sends to it.
-    pub fn real(workspace: Arc<Workspace>, sockets: Arc<dyn CoreSockets>) -> Self {
+    pub fn real(
+        workspace: Arc<Workspace>,
+        agents: Arc<Agents>,
+        sockets: Arc<dyn CoreSockets>,
+    ) -> Self {
         Self {
             workspace,
+            agents,
             // Each port's real adapter.
             link: Arc::new(SocketLink::over(sockets)),
         }
@@ -38,9 +47,10 @@ impl Protocol {
 
     /// The feature with an in-memory double for every adapter, for tests: nothing touches the
     /// disk, the network or the real clock, so a test is fast, deterministic and isolated.
-    pub fn in_memory(workspace: Arc<Workspace>) -> Self {
+    pub fn in_memory(workspace: Arc<Workspace>, agents: Arc<Agents>) -> Self {
         Self {
             workspace,
+            agents,
             // Each port's in-memory double.
             link: Arc::new(InMemoryLink::default()),
         }

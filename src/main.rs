@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::cli::queries::reply_text::{ReplyText, link_error_text, reply_text};
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, new_text_of_standard_input, request_of_arguments,
@@ -82,11 +83,13 @@ fn listen_and_serve(protocol: &Protocol) -> Result<(), LinkError> {
     serve(protocol, listening)
 }
 
-/// The protocol feature for the repository at `root`. A client uses only its link, so the
-/// workspace is then the one that `serve` would build.
+/// The protocol feature for the repository at `root`, with the one `Agents` of this run. A client
+/// uses only its link, so the workspace and the agents are then the ones that `serve` would
+/// build, and unused.
 fn protocol_of(root: &Path) -> Protocol {
     Protocol::real(
         Arc::new(Workspace::real(root.to_path_buf())),
+        Arc::new(Agents::real()),
         Arc::new(UnixCoreSockets::for_root(root)),
     )
 }

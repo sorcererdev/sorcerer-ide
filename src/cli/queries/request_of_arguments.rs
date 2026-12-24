@@ -122,6 +122,8 @@ enum Command {
     Save { file: Option<String> },
     /// Drop a file's unsaved edits.
     Discard { file: String },
+    /// List the coding-agent sessions connected now.
+    Sessions,
 }
 
 fn is_help_or_version(kind: ErrorKind) -> bool {
@@ -163,6 +165,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
             file: typed.as_deref().map(file),
         })),
         Command::Discard { file: typed } => Ok(sends(Request::DiscardEdits { file: file(&typed) })),
+        Command::Sessions => Ok(sends(Request::Sessions)),
     }
 }
 

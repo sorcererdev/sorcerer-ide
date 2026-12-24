@@ -2,7 +2,7 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireUnsaved,
+    WireSession, WireUnsaved,
 };
 
 /// What to print, and whether the command went well (a refusal is not success).
@@ -66,6 +66,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Replaced { node, .. } => replaced_text(node.as_ref()),
         Answer::Saved { events } => saved_text(events),
         Answer::Discarded { events } => discarded_text(events),
+        Answer::Sessions(sessions) => sessions_text(sessions),
         Answer::Stopped => "stopped".to_string(),
     }
 }
@@ -159,6 +160,37 @@ fn unsaved_text(files: &[WireUnsaved]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// One line per session: its number, its client padded to the widest (`(not yet named)` when it
+/// has none), and the whole minutes it has been connected, two spaces between the columns. With
+/// none connected, a sentence says so.
+///
+/// 185 seconds is `connected for 3 min`; 20 seconds is `connected for 0 min`.
+fn sessions_text(sessions: &[WireSession]) -> String {
+    if sessions.is_empty() {
+        return "no sessions are connected".to_string();
+    }
+    let clients: Vec<&str> = sessions.iter().map(client_text).collect();
+    let width = clients.iter().map(|client| client.len()).max().unwrap_or(0);
+    sessions
+        .iter()
+        .zip(clients)
+        .map(|(session, client)| session_line_text(session, client, width))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn client_text(session: &WireSession) -> &str {
+    session.client.as_deref().unwrap_or("(not yet named)")
+}
+
+fn session_line_text(session: &WireSession, client: &str, client_width: usize) -> String {
+    format!(
+        "{}  {client:<client_width$}  connected for {} min",
+        session.number,
+        session.connected_seconds / 60
+    )
 }
 
 fn refusal_text(refusal: &WireRefusal) -> String {

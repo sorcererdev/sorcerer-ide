@@ -6,7 +6,7 @@ mod support;
 use sorcerer_ide::cli::queries::reply_text::{link_error_text, reply_text};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireUnsaved,
+    WireSession, WireUnsaved,
 };
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::main::Workspace;
@@ -233,4 +233,36 @@ fn the_other_link_errors() {
         "serving is built for Unix only"
     );
     assert!(link_error_text(&LinkError::Broken("boom".to_string())).contains("boom"));
+}
+
+#[test]
+fn sessions_text_as_in_section_5_7() {
+    let sessions = vec![
+        WireSession {
+            number: 1,
+            client: Some("claude-code 2.1.337".to_string()),
+            connected_seconds: 185,
+        },
+        WireSession {
+            number: 2,
+            client: None,
+            connected_seconds: 20,
+        },
+    ];
+
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(sessions)));
+
+    assert!(shown.success);
+    assert_eq!(
+        shown.text,
+        "1  claude-code 2.1.337  connected for 3 min\n2  (not yet named)      connected for 0 min"
+    );
+}
+
+#[test]
+fn no_sessions_text() {
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(vec![])));
+
+    assert_eq!(shown.text, "no sessions are connected");
+    assert!(shown.success);
 }

@@ -1,10 +1,12 @@
 //! The `answer` command of the protocol feature: turns one request into one reply.
 
+use crate::agents::SessionNow;
+use crate::agents::queries::sessions::sessions;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireUnsaved,
+    WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -17,17 +19,20 @@ use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
 use crate::workspace::{Author, Event, FilePath, HeldNode, NodeNow, Refusal};
 
-/// The `answer` command: each request is one call to the workspace, made as `Author::Person`,
-/// and its outcome or refusal is the reply. `protocol` decides nothing beyond that.
+/// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
+/// for `Sessions` one call to `agents`, and its outcome or refusal is the reply. `protocol`
+/// decides nothing beyond that.
 ///
 /// A path or a node that the workspace's own types refuse to hold never reaches it: the path's
 /// refusal is the workspace's (`path_outside_the_root`), and digits that are not a start of
 /// 8 to 32 hex digits are `bad_node`, the one refusal `protocol` writes itself.
 ///
 /// With `Nodes` of the example file, the reply is `Ok(Nodes(..))` with 116 lines; with
-/// `ReadNode` of `106@5613ed51.76887934` it is `Ok(NodeText(..))` holding the text of `now`.
+/// `ReadNode` of `106@5613ed51.76887934` it is `Ok(NodeText(..))` holding the text of `now`; with
+/// `Sessions` and one session named `claude-code` `2.1.337` and connected 185 seconds, it is
+/// `Ok(Sessions(..))` with that one session.
 pub fn answer(protocol: &Protocol, request: Request) -> Reply {
-    match call_the_workspace(protocol, request) {
+    match call_a_feature(protocol, request) {
         Ok(answer) => Reply::Ok(answer),
         Err(refusal) => Reply::Refused(*refusal),
     }
@@ -36,7 +41,7 @@ pub fn answer(protocol: &Protocol, request: Request) -> Reply {
 /// A refusal on its way out, boxed so that every `Result` of this file stays small.
 type Refused = Box<WireRefusal>;
 
-fn call_the_workspace(protocol: &Protocol, request: Request) -> Result<Answer, Refused> {
+fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refused> {
     let workspace = &*protocol.workspace;
     match request {
         Request::Nodes { file, kind, lines } => {
@@ -98,6 +103,12 @@ fn call_the_workspace(protocol: &Protocol, request: Request) -> Result<Answer, R
                 events: wire_events(events),
             })
         }
+        Request::Sessions => Ok(Answer::Sessions(
+            sessions(&protocol.agents)
+                .into_iter()
+                .map(wire_session)
+                .collect(),
+        )),
         Request::Stop { discard } => {
             let unsaved = if discard {
                 Unsaved::Discard
@@ -210,6 +221,14 @@ fn wire_unsaved(file: crate::workspace::queries::unsaved_files::UnsavedFile) -> 
     WireUnsaved {
         file: file.file.as_str().to_string(),
         disk_moved: file.disk_moved,
+    }
+}
+
+fn wire_session(session: SessionNow) -> WireSession {
+    WireSession {
+        number: session.number.get(),
+        client: session.client.and_then(|client| client.in_one_line()),
+        connected_seconds: session.connected_for.as_secs(),
     }
 }
 
