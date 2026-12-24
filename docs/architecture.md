@@ -236,14 +236,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   space. What the client says decides nothing; the session is the connection.
 - **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, read and
   written by hand with `serde_json` in `commands/answer_message.rs`, `commands/call_tool.rs` and
-  `queries/tools_of_session.rs`; `messages.rs` holds only `ToolDescription` (no async runtime). One connection is one session: it opens
-  the session, answers each line in order with at most one line back, and closes the session when
-  the connection ends. `answer_message` takes a session and one line and gives a reply or nothing,
-  so tests need no socket. A tool call goes through `agents::may_call`, then one command or query
-  of `workspace` with `Author::Session(n)`. The five tools are `nodes`, `read_node`,
-  `replace_node`, `save_file` and `unsaved_files`. It holds no rule about code: a refusal is
-  `workspace`'s, put in words for an agent. The server's name is `sorcerer`, so Claude Code shows
-  the tools as `mcp__sorcerer__nodes` and so on.
+  `queries/tools_of_session.rs`; `messages.rs` holds only `ToolDescription` (no async runtime).
+  One connection is one session: it opens the session, answers each line in order with at most one
+  line back, and closes the session when the connection ends. `answer_message` takes a session and
+  one line and gives a reply or nothing, so tests need no socket. A tool call goes through
+  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The five
+  tools are `nodes`, `read_node`, `replace_node`, `save_file` and `unsaved_files`. It holds no
+  rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
+  `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -294,8 +294,9 @@ each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.
-- **workspace** (built): the code as it is right now, saved or not. Every change to code goes through
-  it, whoever makes it, and it refuses a change to a node that changed since the author read it.
+- **workspace** (built): the code as it is right now, saved or not. Every change to code goes
+  through it, whoever makes it, and it refuses a change to a node that changed since the author
+  read it.
 - **documents**: the single buffer you edit, an ordered list of blocks, most of them live
   references to nodes in the code. It holds no code of its own; it shows the workspace's.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
@@ -308,8 +309,8 @@ each made with the `feature` generator.
 - **tasks**: something you hand to an agent through the IDE, and the record of how it went: its
   questions and its changes, with reasons, to accept or revert. It rests on `agents`. Your own
   edits belong to no task; history records them.
-- **protocol** (built): the messages a window or the command line sends and receives. Each message maps
-  to one command or one query; it holds no rule of its own.
+- **protocol** (built): the messages a window or the command line sends and receives. Each message
+  maps to one command or one query; it holds no rule of its own.
 - **tool_server** (built, as above): the agent API. Each tool is one command or query, called on
   behalf of a session, checked against what that session may call. The tools are the way in that
   is known by session: each call is recorded as that session's. They are not yet the only way. An

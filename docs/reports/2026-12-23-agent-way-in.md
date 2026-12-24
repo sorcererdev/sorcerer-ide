@@ -91,13 +91,21 @@ argument of every tool now has a short description in the tool's schema, and `no
 whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934." (the schema goes past
 the plan's on purpose). The next section says whether it was tried again.
 
-**A third dry run, after the fix wave** (HEAD 00afd30, in a fresh clone, the same set-up and
-prompt, haiku, a budget of $0.50). It did not answer the question. Claude Code connected the
-server and listed the five tools, but the model did not call one of them in either of two
-attempts (about $0.003 and $0.002 in all): it looked with `grep` and Read, and tried its own
-Edit, which print mode refused without permission. The file on the disk did not change and no
-session was shown. So whether the first `node` is now the whole id has not been seen; the earlier
-two runs used the tools, this model did not. It was not tried a third time.
+**After the fix wave**, the same set-up and prompt were tried again in folders of two kinds:
+
+| where the clone was | runs | what Claude Code did |
+|---|---|---|
+| an ordinary temporary folder | 4, haiku | used the core's tools for the change every time, and gave the whole node id at the first try every time |
+| a folder Claude Code keeps for a session's scratch files | 14: 11 haiku, 3 sonnet | never called a tool; tried its own Edit, which print mode refused without permission |
+
+The difference was `CLAUDE.md`. Asked, Claude Code quoted the section "Changing code through the
+core" in the first folder and said that it had no such file in the second. So the description of
+`node` does what it was added for, and what leads an agent to the tools is `CLAUDE.md`: with the
+tools connected but that file not read, it uses its own Edit. In the second folder, a prompt that
+began with "Use the sorcerer tools" was enough: three runs of three made the change through them
+(one gave the bare hash first and was put right by the refusal). Two attempts made before these also
+used no tool; where their clone lay was not written down.
+In a repository with no such section in its `CLAUDE.md`, a person has to ask for the tools.
 
 One more thing: the dry run did not show an interactive Claude Code, which asks to approve the
 server, and it did not show the server being shown as gone when the core stops.

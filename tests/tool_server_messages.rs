@@ -240,7 +240,7 @@ fn tools_list_shows_what_the_session_may_call() {
                     "items": {"type": "integer"},
                     "minItems": 2,
                     "maxItems": 2,
-                    "description": "Only nodes within these lines: the first and the last, such as [35, 37].",
+                    "description": "Only nodes with a line in this range: the first and the last line, counted from 1, both included, such as [35, 37].",
                 },
             },
             "required": ["file"],

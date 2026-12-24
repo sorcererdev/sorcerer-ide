@@ -87,7 +87,9 @@ impl Tool {
         match argument {
             "file" => "The file's path from the repository's root, such as src/main.rs.",
             "kind" => "Only nodes of this kind, such as function_item.",
-            "lines" => "Only nodes within these lines: the first and the last, such as [35, 37].",
+            "lines" => {
+                "Only nodes with a line in this range: the first and the last line, counted from 1, both included, such as [35, 37]."
+            }
             "node" => {
                 "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934."
             }
