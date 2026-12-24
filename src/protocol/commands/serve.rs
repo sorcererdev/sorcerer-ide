@@ -23,8 +23,10 @@ pub fn serve(protocol: &Protocol, listening: Listening) -> Result<(), LinkError>
 }
 
 fn answer_or_refuse_a_fault(protocol: &Protocol, request: Request) -> Reply {
-    // Asserting that unwinding is safe is true here: `workspace` swaps its state in whole, so a
-    // panic never leaves it half changed, and it takes over a lock a panic poisoned.
+    // Asserting that unwinding is safe holds for what the workspace keeps in memory: it is swapped
+    // in whole, and a lock a panic poisoned is taken over. It does not hold for the disk: a save
+    // that panics between two files may have written the first. The workspace still lists that
+    // file as unsaved, so `status` shows it and `discard` settles it.
     catch_unwind(AssertUnwindSafe(|| answer(protocol, request))).unwrap_or_else(|_| core_fault())
 }
 
