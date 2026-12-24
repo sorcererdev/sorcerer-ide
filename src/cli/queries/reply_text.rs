@@ -178,9 +178,19 @@ fn discarded_text(events: &[WireEvent]) -> String {
     }
     events
         .iter()
-        .map(|event| format!("discarded the edits to {}", event.file))
+        .map(discarded_line)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `discarded the edits to src/a.rs`, or for a new file, which the discard took away whole,
+/// `discarded src/new.rs, which was never saved`.
+fn discarded_line(event: &WireEvent) -> String {
+    if event.what == "file_deleted" {
+        format!("discarded {}, which was never saved", event.file)
+    } else {
+        format!("discarded the edits to {}", event.file)
+    }
 }
 
 fn unsaved_text(files: &[WireUnsaved]) -> String {

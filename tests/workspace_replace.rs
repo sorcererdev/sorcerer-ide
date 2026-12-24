@@ -9,10 +9,10 @@ use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{
-    Author, Event, FilePath, HeldNode, NodeNow, ReadAgain, Refusal, SessionNumber,
+    Author, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, SessionNumber,
 };
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, held};
 

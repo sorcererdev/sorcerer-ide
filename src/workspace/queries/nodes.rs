@@ -1,8 +1,8 @@
 //! The `nodes` query of the workspace feature: the nodes of a file, each with its id, kind, lines
 //! and first line of text, narrowed by kind or by lines.
 
-use crate::kernel::node_id::NodeId;
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
@@ -15,20 +15,6 @@ pub struct NodesRequest {
     pub file: FilePath,
     pub kind: Option<String>,
     pub lines: Option<(usize, usize)>,
-}
-
-/// One node as `nodes` lists it. `now` in version A is position 106, of kind `function_item`, on
-/// lines 35 to 37, with the first line `fn now(&self) -> SystemTime {`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeLine {
-    /// The node's id in the file's current version.
-    pub id: NodeId,
-    /// Its kind, such as `function_item`. Node 0 is `file`.
-    pub kind: String,
-    /// Its first and last lines, counted from 1, both included.
-    pub lines: (usize, usize),
-    /// Its text up to the first line end.
-    pub first_line: String,
 }
 
 /// The `nodes` query: the nodes of a file, in pre-order, each with its id, kind, lines and first
@@ -61,18 +47,5 @@ impl NodesRequest {
 }
 
 fn node_lines(file: &OpenFile) -> impl Iterator<Item = NodeLine> + '_ {
-    let tree = &file.tree;
-    (0..tree.nodes().len() as u32).map(move |position| NodeLine {
-        id: tree.id(position),
-        kind: tree.kind(position).to_string(),
-        lines: file.lines(position),
-        first_line: first_line_of(&file.node_text(position)),
-    })
-}
-
-/// The node's text up to its first `\n`, without the `\r` before it in a file with `\r\n` line
-/// ends.
-fn first_line_of(node_text: &str) -> String {
-    let first = node_text.split('\n').next().unwrap_or_default();
-    first.strip_suffix('\r').unwrap_or(first).to_string()
+    (0..file.tree.nodes().len() as u32).map(|position| file.node_line(position))
 }

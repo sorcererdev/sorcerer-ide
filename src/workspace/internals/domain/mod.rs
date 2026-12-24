@@ -5,6 +5,8 @@
 pub mod author;
 pub mod file_path;
 pub mod held_node;
+pub mod last_seen;
+pub mod node_line;
 pub mod node_now;
 pub mod open_file;
 pub mod open_files;

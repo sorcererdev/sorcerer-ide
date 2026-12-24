@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::Files;
+use crate::workspace::internals::ports::files::{Files, WrittenNew};
 
 /// The files under the repository's root on the disk. `src/a.rs` is read from `root/src/a.rs`; a
 /// `FilePath` cannot leave the root, so nothing outside it is read.
@@ -59,6 +59,21 @@ impl Files for DiskFiles {
                 let _ = std::fs::remove_file(&temporary);
                 error.to_string()
             })
+    }
+
+    /// Makes the missing folders, writes a temporary file beside the target and forces it to the
+    /// disk, then puts it in its place in a way that fails when the place is taken (see
+    /// `put_in_a_free_place`). The temporary file is taken away however that ends.
+    fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String> {
+        let target = self.root.join(file.as_str());
+        make_the_folders_of(&target).map_err(|error| error.to_string())?;
+        let temporary = temporary_beside(&target);
+        let written = write_synced(&temporary, bytes, None)
+            .and_then(|()| put_in_a_free_place(&temporary, &target, bytes));
+        // Best effort: a temporary file left behind is only litter, which the next write of the
+        // file takes away first.
+        let _ = std::fs::remove_file(&temporary);
+        written.map_err(|error| error.to_string())
     }
 }
 
@@ -118,15 +133,65 @@ fn permissions_of(target: &Path) -> Result<Option<Permissions>, String> {
     }
 }
 
+/// Makes the folders `target` lies in, those that are missing: `src/deep` and `src/deep/er` for
+/// `src/deep/er/new.rs` when only `src` is there.
+fn make_the_folders_of(target: &Path) -> std::io::Result<()> {
+    target.parent().map_or(Ok(()), std::fs::create_dir_all)
+}
+
+/// Gives the file at `temporary`, which holds `bytes`, the name `target` too, unless something
+/// has that name. A hard link does both in one step: `src/new.rs` is either the whole new file or
+/// what was there before, never half of one. A link that leads nowhere counts as something.
+///
+/// Some disks have no hard links (a USB stick in FAT, some network disks). There the file is made
+/// in its place instead.
+fn put_in_a_free_place(
+    temporary: &Path,
+    target: &Path,
+    bytes: &[u8],
+) -> std::io::Result<WrittenNew> {
+    match std::fs::hard_link(temporary, target) {
+        Ok(()) => Ok(WrittenNew::Written),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(WrittenNew::PathTaken),
+        Err(_) => write_in_a_free_place(target, bytes),
+    }
+}
+
+/// Makes the file at `target`, unless something is there, and writes `bytes` to it. A write that
+/// fails, as on a full disk, takes the file away again; a crash can leave half of it.
+fn write_in_a_free_place(target: &Path, bytes: &[u8]) -> std::io::Result<WrittenNew> {
+    let made = match File::create_new(target) {
+        Ok(made) => made,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => return Ok(WrittenNew::PathTaken),
+        Err(error) => return Err(error),
+    };
+    let written = write_and_sync(made, bytes);
+    if written.is_err() {
+        // Best effort: the write's own error is the one to tell.
+        let _ = std::fs::remove_file(target);
+    }
+    written.map(|()| WrittenNew::Written)
+}
+
+/// Writes `bytes` to `file`, waits until the disk holds them, and closes it.
+fn write_and_sync(mut file: File, bytes: &[u8]) -> std::io::Result<()> {
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 /// Writes `bytes` to a new file at `temporary`, with `permissions` when given, and waits until
 /// the disk holds them: a rename of a file not yet on the disk can leave an empty file after a
 /// power cut.
+///
+/// A file a crash left at `temporary` is taken away, not written to: `write_new` may have given
+/// it the name of a real file already, and writing to one name changes what the other holds.
 fn write_synced(
     temporary: &Path,
     bytes: &[u8],
     permissions: Option<Permissions>,
 ) -> std::io::Result<()> {
-    let mut written = File::create(temporary)?;
+    remove_if_there(temporary)?;
+    let mut written = File::create_new(temporary)?;
     written.write_all(bytes)?;
     if let Some(permissions) = permissions {
         written.set_permissions(permissions)?;
@@ -134,9 +199,16 @@ fn write_synced(
     written.sync_all()
 }
 
-/// The path of the file written first, next to `target`, then renamed over it: `src/a.rs` is
-/// written as `src/.a.rs.sorcerer-ide.tmp`. The same folder keeps the rename on one disk, where
-/// it replaces the file in one step.
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+/// The path of the file written first, next to `target`, then renamed over it or linked to it:
+/// `src/a.rs` is written as `src/.a.rs.sorcerer-ide.tmp`. The same folder keeps both on one disk,
+/// where the file takes its place in one step.
 fn temporary_beside(target: &Path) -> PathBuf {
     let name = target
         .file_name()

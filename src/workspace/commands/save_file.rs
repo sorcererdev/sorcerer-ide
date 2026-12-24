@@ -3,9 +3,11 @@
 
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::ports::files::WrittenNew;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
     DiskNow, FileNow, look_at_the_disk, refuse_another_spelling,
@@ -26,11 +28,14 @@ pub struct SaveFileRequest {
 ///    named file that is not the file's own spelling is refused (see `refuse_another_spelling`);
 ///    one that is not open, or has nothing unsaved, has nothing to save: `Ok` with no events.
 /// 2. Look at the disk under each, and refuse the whole save as `ChangedOnDisk` if the disk
-///    moved or the file is gone under any of them, or with the look's refusal, such as a file
-///    the disk now spells another way. Every file is checked before any is written, so a refused
-///    save writes nothing. As each open file is its own spelling, no two are one file on the disk,
-///    and no write lands on a file another of them holds.
-/// 3. Write each file, and keep it with the version written as the version on the disk.
+///    moved or the file is gone under any of them, or something is at the path of a new one, or
+///    with the look's refusal, such as a file the disk now spells another way. Every file is
+///    checked before any is written, so a save refused here writes nothing. As each open file on
+///    the disk is its own spelling, no write lands on a file another of them holds.
+/// 3. Write each file, and keep it with the version written as the version on the disk. A new
+///    file is written only where nothing is, with its missing folders. If a file has appeared
+///    there since the look, that file is left alone and the save is refused as `ChangedOnDisk`,
+///    or as `SavedInPart` when others were written first.
 ///
 /// With `now` of version A commented, saving that file writes its 1,072 bytes and gives
 /// `FileSaved` at the commented version. Had the disk been rewritten as version D first, the save
@@ -38,15 +43,29 @@ pub struct SaveFileRequest {
 /// refused.
 pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec<Event>, Refusal> {
     workspace.open.change(|open| {
-        if let Some(file) = &request.file {
-            refuse_another_spelling(workspace, file)?;
-        }
+        refuse_a_name_not_its_own(workspace, open, request)?;
         let checked = check_every_target(workspace, open, request);
         Ok(match checked.files {
             Ok(files) => write_each(workspace, checked.open, files, request.author),
             Err(refusal) => (checked.open, Err(refusal)),
         })
     })
+}
+
+/// Refuses a file the request names by another spelling than its own. A new file is left to the
+/// look, which counts a path that has come to mean another file as changed on disk.
+fn refuse_a_name_not_its_own(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    request: &SaveFileRequest,
+) -> Result<(), Refusal> {
+    let Some(file) = &request.file else {
+        return Ok(());
+    };
+    if open.get(file).is_some_and(|held| held.not_there_yet()) {
+        return Ok(());
+    }
+    refuse_another_spelling(workspace, file)
 }
 
 /// The files ready to write, or why the save is refused, and the open files with what the looks
@@ -102,9 +121,8 @@ fn ready_to_write(now: FileNow, path: &FilePath) -> Result<Option<OpenFile>, Ref
     Ok(now.file.unsaved().then_some(now.file))
 }
 
-/// Writes each file in turn. A write the disk refuses stops the save with the files written so
-/// far kept as saved: refused as `Disk` when it was the first, and as `SavedInPart`, naming those
-/// written, when it was not, so the reply never hides a file that was written.
+/// Writes each file in turn. A file that cannot be written stops the save with the files written
+/// so far kept as saved (see `NotWritten::refusal`).
 fn write_each(
     workspace: &Workspace,
     open: OpenFiles,
@@ -114,13 +132,12 @@ fn write_each(
     let mut open = open;
     let mut events = Vec::new();
     for (path, file) in files {
-        let written = workspace.files.write(&path, file.whole_text().as_bytes());
-        if let Err(message) = written {
-            return (open, Err(stopped_at(path, message, &events)));
+        if let Err(why) = write_one(workspace, &path, &file) {
+            return (open, Err(why.refusal(path, files_saved(&events))));
         }
         let version = file.text.version();
         let saved = OpenFile {
-            disk: Some(version),
+            disk: LastSeen::Version(version),
             ..file
         };
         open = open.with(&path, saved);
@@ -133,22 +150,60 @@ fn write_each(
     (open, Ok(events))
 }
 
-/// The refusal of a save the disk stopped at `file`, after the saves of `events`.
-fn stopped_at(file: FilePath, message: String, events: &[Event]) -> Refusal {
-    let saved: Vec<FilePath> = events
+/// Why a file could not be written.
+enum NotWritten {
+    /// The file is new, and another program made one at its path since the look at the disk.
+    PathTaken,
+    /// The disk refused, with the system's message.
+    Refused(String),
+}
+
+/// Writes the whole text of `file` at `path`: over the version last seen there, or for a new
+/// file only where nothing is.
+fn write_one(workspace: &Workspace, path: &FilePath, file: &OpenFile) -> Result<(), NotWritten> {
+    let text = file.whole_text();
+    if !file.not_there_yet() {
+        let written = workspace.files.write(path, text.as_bytes());
+        return written.map_err(NotWritten::Refused);
+    }
+    match workspace.files.write_new(path, text.as_bytes()) {
+        Ok(WrittenNew::Written) => Ok(()),
+        Ok(WrittenNew::PathTaken) => Err(NotWritten::PathTaken),
+        Err(message) => Err(NotWritten::Refused(message)),
+    }
+}
+
+impl NotWritten {
+    /// The refusal of a save stopped at `file`, after the files in `saved` were written. With
+    /// none written it says what happened to `file`, `ChangedOnDisk` or `Disk`. Otherwise it is
+    /// `SavedInPart`, naming those written, so the reply never hides a file that was written.
+    fn refusal(self, file: FilePath, saved: Vec<FilePath>) -> Refusal {
+        match self {
+            NotWritten::PathTaken if saved.is_empty() => Refusal::ChangedOnDisk { file },
+            NotWritten::Refused(message) if saved.is_empty() => Refusal::Disk { file, message },
+            NotWritten::PathTaken => Refusal::SavedInPart {
+                saved,
+                file,
+                message: "a file has appeared there".to_string(),
+            },
+            NotWritten::Refused(message) => Refusal::SavedInPart {
+                saved,
+                file,
+                message,
+            },
+        }
+    }
+}
+
+/// The files the events say were saved.
+fn files_saved(events: &[Event]) -> Vec<FilePath> {
+    events
         .iter()
         .filter_map(|event| match event {
             Event::FileSaved { file, .. } => Some(file.clone()),
-            Event::FileChanged { .. } => None,
+            Event::FileChanged { .. } | Event::FileCreated { .. } | Event::FileDeleted { .. } => {
+                None
+            }
         })
-        .collect();
-    if saved.is_empty() {
-        Refusal::Disk { file, message }
-    } else {
-        Refusal::SavedInPart {
-            saved,
-            file,
-            message,
-        }
-    }
+        .collect()
 }

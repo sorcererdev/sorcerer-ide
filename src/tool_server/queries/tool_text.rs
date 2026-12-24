@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 
 use crate::kernel::node_id::NodeId;
 use crate::tool_server::Tool;
-use crate::workspace::queries::nodes::NodeLine;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
-use crate::workspace::{Event, FilePath, NodeNow, ReadAgain, Refusal};
+use crate::workspace::{Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal};
 
 /// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
 /// stays well under the size Claude Code cuts a tool's answer at.
@@ -327,6 +326,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::PathIntoGit { .. }
         | Refusal::AnotherSpelling { .. }
         | Refusal::NoSuchFile { .. }
+        | Refusal::AlreadyThere { .. }
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

@@ -87,6 +87,12 @@ impl TestDisk {
         self.0.delete(path);
     }
 
+    /// Puts `text` at `path` when the workspace next writes a new file there, after its look at
+    /// the disk and before its write: another program made the file at the same moment.
+    pub fn appears_at_next_write_new(&self, path: &str, text: &str) {
+        self.0.appears_at_next_write_new(path, text.as_bytes());
+    }
+
     /// From now on a read of `path` panics, to play a fault in the core. A test uses it to see
     /// that one request's panic does not take the core down.
     pub fn panic_when_read(&self, path: &str) {

@@ -41,7 +41,7 @@ fn event(what: &str, file: &str) -> WireEvent {
         what: what.to_string(),
         file: file.to_string(),
         old: None,
-        new: "0".repeat(32),
+        new: Some("0".repeat(32)),
         author: None,
     }
 }
@@ -152,6 +152,20 @@ fn discard_names_the_file() {
     });
 
     assert_eq!(reply_text(&reply).text, "discarded the edits to a.rs");
+}
+
+#[test]
+fn discard_of_a_new_file_says_it_was_never_saved() {
+    let mut deleted = event("file_deleted", "src/new.rs");
+    deleted.old = deleted.new.take();
+    let reply = Reply::Ok(Answer::Discarded {
+        events: vec![deleted],
+    });
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "discarded src/new.rs, which was never saved"
+    );
 }
 
 #[test]

@@ -1,11 +1,12 @@
 //! The `discard_edits` command of the workspace feature: drops a file's unsaved edits and takes
-//! the disk's text.
+//! the disk's text, or drops a file that was never saved.
 
 use crate::kernel::diff::diff;
 use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -24,6 +25,8 @@ pub struct DiscardEditsRequest {
 /// The `discard_edits` command: the disk's text replaces the text held, as one diffed step by
 /// the author, and the file has nothing unsaved.
 ///
+/// - A new file, made here and never saved: closed, with one `FileDeleted`. The disk is not looked
+///   at, so this always works, even when another file has appeared at the path.
 /// - A path that is not the file's own spelling: refused (see `refuse_another_spelling`).
 /// - A file that is not open: nothing to do, no events.
 /// - A file gone from the disk: closed, and refused as `NoSuchFile`.
@@ -39,8 +42,12 @@ pub fn discard_edits(
     request: &DiscardEditsRequest,
 ) -> Result<Vec<Event>, Refusal> {
     workspace.open.change(|open| {
+        let held = open.get(&request.file);
+        if let Some(new) = held.filter(|held| held.not_there_yet()) {
+            return Ok(new_file_dropped(open, new, request));
+        }
         refuse_another_spelling(workspace, &request.file)?;
-        let Some(held) = open.get(&request.file) else {
+        let Some(held) = held else {
             return Ok((open.clone(), Ok(Vec::new())));
         };
         Ok(match text_on_the_disk(workspace, &request.file)? {
@@ -61,6 +68,20 @@ pub fn discard_edits(
     })
 }
 
+/// The open files without `new`, a file never saved, and the event that says it is gone.
+fn new_file_dropped(
+    open: &OpenFiles,
+    new: &OpenFile,
+    request: &DiscardEditsRequest,
+) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
+    let event = Event::FileDeleted {
+        file: request.file.clone(),
+        version: new.text.version(),
+        author: request.author,
+    };
+    (open.without(&request.file), Ok(vec![event]))
+}
+
 /// The open files with `held` changed to the disk's text, and the events.
 fn file_taking_the_disk(
     workspace: &Workspace,
@@ -71,7 +92,7 @@ fn file_taking_the_disk(
 ) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
     if disk_text.version() == held.text.version() {
         let file = OpenFile {
-            disk: Some(disk_text.version()),
+            disk: LastSeen::Version(disk_text.version()),
             ..held.clone()
         };
         return (open.with(&request.file, file), Ok(Vec::new()));
@@ -82,7 +103,7 @@ fn file_taking_the_disk(
     let tree = tree_of(workspace, &request.file, &applied.text);
     let changed = held.changed(applied, tree, request.author).file;
     let file = OpenFile {
-        disk: Some(changed.text.version()),
+        disk: LastSeen::Version(changed.text.version()),
         ..changed
     };
     let event = Event::FileChanged {

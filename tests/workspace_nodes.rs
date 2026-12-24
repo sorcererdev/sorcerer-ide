@@ -4,8 +4,8 @@
 mod support;
 
 use sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
-use sorcerer_ide::workspace::{FilePath, Refusal};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::{FilePath, NodeLine, Refusal};
 use support::{A_PATH, VERSION_A};
 
 /// A workspace whose disk holds version A at its path.

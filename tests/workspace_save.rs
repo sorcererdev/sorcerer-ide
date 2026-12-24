@@ -12,10 +12,10 @@ use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, disc
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
-use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal, SessionNumber};
+use sorcerer_ide::workspace::{Author, Event, FilePath, NodeLine, Refusal, SessionNumber};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 const B_PATH: &str = "src/b.rs";

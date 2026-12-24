@@ -11,8 +11,8 @@ use crate::workspace::queries::file_now::{DiskNow, file_now};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsavedFile {
     pub file: FilePath,
-    /// Whether the disk now holds something other than what the workspace last saw there, or
-    /// nothing at all: a save would be refused.
+    /// Whether the disk now holds something other than what the workspace last saw there, or the
+    /// file is gone, or the path of a new file is taken: a save would be refused.
     pub disk_moved: bool,
 }
 

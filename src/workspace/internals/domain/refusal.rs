@@ -17,6 +17,8 @@ pub enum Refusal {
     AnotherSpelling { path: FilePath, spelling: FilePath },
     /// There is no file at the path.
     NoSuchFile { file: FilePath },
+    /// There is already a file at the path of a file to be made, on the disk or open.
+    AlreadyThere { file: FilePath },
     /// The file's bytes are not UTF-8 text.
     NotUtf8 { file: FilePath },
     /// The node the author read is no longer in the file.
@@ -33,7 +35,8 @@ pub enum Refusal {
     BreaksTheParse,
     /// The new text is empty.
     EmptyText,
-    /// The file changed on the disk while it had unsaved edits.
+    /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
+    /// path of a new one.
     ChangedOnDisk { file: FilePath },
     /// These files have unsaved edits.
     Unsaved { files: Vec<FilePath> },
@@ -42,7 +45,8 @@ pub enum Refusal {
     /// The workspace was closed, as the core is stopping: nothing more is done or answered.
     Closed,
     /// A save of several files stopped part-way: the files in `saved` were written, then the
-    /// disk refused `file` with the system's message, and nothing after it was written.
+    /// disk refused `file`, and nothing after it was written. The message is the system's, or "a
+    /// file has appeared there" when another program made a file at the path of a new one.
     SavedInPart {
         saved: Vec<FilePath>,
         file: FilePath,
@@ -76,6 +80,7 @@ impl Refusal {
                 format!("`{path}` is another name for `{spelling}`: use `{spelling}`.")
             }
             Refusal::NoSuchFile { file } => format!("no such file: {file}."),
+            Refusal::AlreadyThere { file } => format!("there is already a file at {file}."),
             Refusal::NotUtf8 { file } => format!("{file} is not UTF-8 text."),
             Refusal::NodeGone => "the node is gone.".to_string(),
             Refusal::NodeChanged { .. } => "the node changed since you read it.".to_string(),

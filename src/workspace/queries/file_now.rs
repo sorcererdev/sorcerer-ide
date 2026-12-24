@@ -8,6 +8,7 @@ use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -30,9 +31,11 @@ pub(in crate::workspace) struct FileNow {
 /// writes only over a disk `AsLastSeen`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::workspace) enum DiskNow {
-    /// The disk holds the version last seen, or was taken in, or holds exactly the text held.
+    /// The disk holds the version last seen, or was taken in, or holds exactly the text held; or
+    /// the file is new and nothing is at its path yet.
     AsLastSeen,
     /// The disk holds other bytes under unsaved edits: another text, or bytes that are not UTF-8.
+    /// Or the path of a new file is taken, or has come to mean another file.
     Moved,
     /// The file is gone from the disk, under unsaved edits.
     Gone,
@@ -81,21 +84,31 @@ pub(in crate::workspace) fn file_now(
 /// - the disk holds bytes that are not UTF-8 under unsaved edits: the same, a move
 ///   (`bytes_that_are_not_text`); with nothing unsaved it is refused as `NotUtf8`;
 /// - the file is gone and nothing is unsaved: it is closed, and refused as `NoSuchFile`;
-/// - the file is gone under unsaved edits: the file as held, now with no disk version.
+/// - the file is gone under unsaved edits: the file as held, now last seen as `Gone`;
+/// - the file is new, made here and never saved, and nothing is at its path: the file as held.
+///   Anything else at the path is a move, as under any unsaved edits.
 ///
 /// So version A opened and left alone, then rewritten on the disk as version D (`at` renamed),
 /// is D, one guessed step after A: an id of `now` read in A must be read again.
 ///
 /// Before all of that, a path that is not the file's own spelling is refused (see
 /// [`refuse_another_spelling`]), open or not: so a link swapped in under an open file is found
-/// too, before a save writes through it.
+/// too, before a save writes through it. Only for a new file is another spelling a move and not a
+/// refusal: with `src/new.rs` and `src/New.rs` both made here, on a disk that ignores case, saving
+/// the first makes the second another name for it. The second is then a file whose path is taken,
+/// so `unsaved_files` still answers and lists it, and it can be discarded.
 pub(in crate::workspace) fn look_at_the_disk(
     workspace: &Workspace,
     open: &OpenFiles,
     path: &FilePath,
 ) -> Looked {
     if let Err(refusal) = refuse_another_spelling(workspace, path) {
-        return Looked::refused(open.clone(), refusal);
+        return match open.get(path) {
+            Some(held) if held.not_there_yet() && means_another_file(&refusal) => {
+                Looked::moved(open, held, DiskNow::Moved)
+            }
+            _ => Looked::refused(open.clone(), refusal),
+        };
     }
     match open.get(path) {
         Some(held) => held_file_now(workspace, open, path, held),
@@ -106,6 +119,17 @@ pub(in crate::workspace) fn look_at_the_disk(
     }
 }
 
+/// Whether [`refuse_another_spelling`] refused because the path leads to another file, and not
+/// because the disk could not say where it leads.
+fn means_another_file(refusal: &Refusal) -> bool {
+    matches!(
+        refusal,
+        Refusal::AnotherSpelling { .. }
+            | Refusal::PathOutsideTheRoot { .. }
+            | Refusal::PathIntoGit { .. }
+    )
+}
+
 fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow, Refusal> {
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,
@@ -114,7 +138,7 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
     };
     let tree = tree_of(workspace, path, &text);
     let file = OpenFile {
-        disk: Some(text.version()),
+        disk: LastSeen::Version(text.version()),
         steps: Steps::starting_at(text.version()),
         text,
         tree,
@@ -138,7 +162,9 @@ fn held_file_now(
         Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
     match on_disk {
-        OnDisk::Text(text) if Some(text.version()) == held.disk => Looked::as_held(open, held),
+        OnDisk::Text(text) if LastSeen::Version(text.version()) == held.disk => {
+            Looked::as_held(open, held)
+        }
         OnDisk::Text(text) if text.version() == held.text.version() => {
             disk_holds_what_is_held(open, path, held)
         }
@@ -148,9 +174,10 @@ fn held_file_now(
         }
         OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::NotText => bytes_that_are_not_text(open, path, held),
+        OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
             let file = OpenFile {
-                disk: None,
+                disk: LastSeen::Gone,
                 ..held.clone()
             };
             Looked::kept(open.with(path, file.clone()), file, DiskNow::Gone)
@@ -167,7 +194,7 @@ fn held_file_now(
 /// unsaved and nothing is refused.
 fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
     let file = OpenFile {
-        disk: Some(held.text.version()),
+        disk: LastSeen::Version(held.text.version()),
         ..held.clone()
     };
     Looked::kept(open.with(path, file.clone()), file, DiskNow::AsLastSeen)
@@ -198,7 +225,7 @@ fn file_taking_in(
     let tree = tree_of(workspace, path, &applied.text);
     let changed = held.changed(applied, tree, Author::Disk).file;
     OpenFile {
-        disk: Some(changed.text.version()),
+        disk: LastSeen::Version(changed.text.version()),
         ..changed
     }
 }

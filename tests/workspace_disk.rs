@@ -10,9 +10,11 @@ use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodeLine, NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeNow, ReadAgain, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal,
+};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 /// The struct `FixedClock` (node 75 of version A) with a comment line added.
@@ -177,7 +179,7 @@ fn a_disk_change_comes_first_in_the_events() {
         .iter()
         .map(|event| match event {
             Event::FileChanged { author, .. } => *author,
-            Event::FileSaved { .. } => panic!("not a change: {event:?}"),
+            other => panic!("not a change: {other:?}"),
         })
         .collect();
     assert_eq!(authors, [Author::Disk, Author::Person]);

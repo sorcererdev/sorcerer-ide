@@ -17,7 +17,7 @@ use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
-use crate::workspace::{Author, Event, FilePath, HeldNode, NodeNow, Refusal};
+use crate::workspace::{Author, Event, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
 /// for `Sessions` one call to `agents`, and its outcome or refusal is the reply. `protocol`
@@ -176,6 +176,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::PathIntoGit { .. } => "path_into_git",
         Refusal::AnotherSpelling { .. } => "another_spelling",
         Refusal::NoSuchFile { .. } => "no_such_file",
+        Refusal::AlreadyThere { .. } => "already_there",
         Refusal::NotUtf8 { .. } => "not_utf8",
         Refusal::NodeGone => "node_gone",
         Refusal::NodeChanged { .. } => "node_changed",
@@ -204,7 +205,7 @@ fn wire_node_now(now: NodeNow) -> WireNodeNow {
     }
 }
 
-fn wire_node_line(line: crate::workspace::queries::nodes::NodeLine) -> WireNodeLine {
+fn wire_node_line(line: NodeLine) -> WireNodeLine {
     WireNodeLine {
         node: WireNode {
             position: line.id.position,
@@ -247,7 +248,7 @@ fn wire_event(event: Event) -> WireEvent {
             what: "file_changed".to_string(),
             file: file.as_str().to_string(),
             old: Some(old.to_string()),
-            new: new.to_string(),
+            new: Some(new.to_string()),
             author: Some(author.to_string()),
         },
         Event::FileSaved {
@@ -258,7 +259,29 @@ fn wire_event(event: Event) -> WireEvent {
             what: "file_saved".to_string(),
             file: file.as_str().to_string(),
             old: None,
-            new: version.to_string(),
+            new: Some(version.to_string()),
+            author: Some(author.to_string()),
+        },
+        Event::FileCreated {
+            file,
+            version,
+            author,
+        } => WireEvent {
+            what: "file_created".to_string(),
+            file: file.as_str().to_string(),
+            old: None,
+            new: Some(version.to_string()),
+            author: Some(author.to_string()),
+        },
+        Event::FileDeleted {
+            file,
+            version,
+            author,
+        } => WireEvent {
+            what: "file_deleted".to_string(),
+            file: file.as_str().to_string(),
+            old: Some(version.to_string()),
+            new: None,
             author: Some(author.to_string()),
         },
     }

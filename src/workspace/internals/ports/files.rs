@@ -3,6 +3,15 @@
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 
+/// How the writing of a new file ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WrittenNew {
+    /// The file is on the disk, whole.
+    Written,
+    /// Something is at the path already, and it was left as it was.
+    PathTaken,
+}
+
 /// The files port: reads and writes the bytes of a file under the repository's root.
 ///
 /// The feature's commands and queries depend on this trait, never on what implements it. Its
@@ -23,4 +32,11 @@ pub trait Files: Send + Sync {
     /// Puts `bytes` at `file`, whole, in place of what was there: after a crash the file holds
     /// either the old bytes or the new, never half of each. An `Err` holds the system's message.
     fn write(&self, file: &FilePath, bytes: &[u8]) -> Result<(), String>;
+
+    /// Puts `bytes` in a new file at `file`, making the folders that are missing. It never
+    /// replaces anything: when something is at the path, even something that appeared a moment
+    /// before or a link that leads nowhere, it is left as it was and the answer is `PathTaken`.
+    /// So of two programs that write `src/new.rs` at the same time, only one gets `Written`. An
+    /// `Err` holds the system's message.
+    fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String>;
 }

@@ -55,9 +55,9 @@ impl FilePath {
     }
 
     /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
-    /// only ever one open file. A path with nothing at it is checked as it would lie. A link that leads outside the root, or into `.git` in
-    /// any case, is refused as that path typed would be. Any other spelling is refused with the
-    /// file's own.
+    /// only ever one open file. A path with nothing at it is checked as it would lie. A link that
+    /// leads outside the root, or into `.git` in any case, is refused as that path typed would
+    /// be. Any other spelling is refused with the file's own.
     ///
     /// ```
     /// use sorcerer_ide::workspace::{FilePath, Refusal, Spelling};
