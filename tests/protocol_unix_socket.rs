@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
+use sorcerer_ide::platform::ports::core_sockets::CoreSocket;
+use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
 use sorcerer_ide::protocol::main::Protocol;
@@ -52,11 +55,14 @@ fn protocol_on(dir: &TempDir) -> Protocol {
 fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let root = dir.path();
     let workspace = Arc::new(Workspace::real(root.to_path_buf()));
-    Protocol::real_with_socket_folder(workspace, root, folder)
+    Protocol::real(
+        workspace,
+        Arc::new(UnixCoreSockets::in_folder(folder, root)),
+    )
 }
 
 fn socket_of(dir: &TempDir) -> PathBuf {
-    Protocol::socket_path_in(&sockets(dir), dir.path())
+    UnixCoreSockets::in_folder(&sockets(dir), dir.path()).path_of(CoreSocket::Requests)
 }
 
 fn now_node() -> WireNode {
@@ -82,18 +88,6 @@ fn replace_now(text: &str) -> Request {
     }
 }
 
-/// Sends `request` once the core in another thread has bound its socket: until then `send`
-/// gives `NoCore`, so it is tried again, at most 100,000 times, yielding between tries.
-fn send_once_serving(protocol: &Protocol, request: &Request) -> Result<Reply, LinkError> {
-    for _ in 0..100_000 {
-        match send(protocol, request) {
-            Err(LinkError::NoCore) => std::thread::yield_now(),
-            outcome => return outcome,
-        }
-    }
-    Err(LinkError::NoCore)
-}
-
 /// What one run of a core gave: what the test did while it served, the reply to the `stop` that
 /// ended it, and what `serve` returned.
 struct Run<T> {
@@ -112,13 +106,15 @@ impl<T> Run<T> {
 }
 
 /// Runs `while_serving` with a core serving `protocol` in another thread, then stops the core
-/// (discarding unsaved edits). Nothing is asserted while the core serves: a failed assertion
-/// there would leave the core running and the test waiting on it for ever.
+/// (discarding unsaved edits). The socket is bound before the thread starts, so the first request
+/// finds the core. Nothing is asserted while the core serves: a failed assertion there would leave
+/// the core running and the test waiting on it for ever.
 fn with_a_core<T: Send>(protocol: &Protocol, while_serving: impl FnOnce() -> T + Send) -> Run<T> {
+    let listening = listen(protocol).unwrap();
     std::thread::scope(|scope| {
-        let serving = scope.spawn(|| serve(protocol));
+        let serving = scope.spawn(|| serve(protocol, listening));
         let outcome = while_serving();
-        let stopped = send_once_serving(protocol, &Request::Stop { discard: true });
+        let stopped = send(protocol, &Request::Stop { discard: true });
         Run {
             outcome,
             stopped,
@@ -143,8 +139,7 @@ fn read_over_the_socket() {
     let dir = repository();
     let protocol = protocol_on(&dir);
 
-    let read =
-        with_a_core(&protocol, || send_once_serving(&protocol, &read_now())).stopped_cleanly();
+    let read = with_a_core(&protocol, || send(&protocol, &read_now())).stopped_cleanly();
 
     assert_eq!(node_text(&read), NOW_TEXT);
     let Ok(Reply::Ok(Answer::NodeText(now))) = read else {
@@ -170,7 +165,7 @@ fn every_reply_longer_than_one_read_arrives() {
 
     let outcomes = with_a_core(&protocol, || {
         (0..200)
-            .map(|_| send_once_serving(&protocol, &all_nodes()))
+            .map(|_| send(&protocol, &all_nodes()))
             .collect::<Vec<_>>()
     })
     .stopped_cleanly();
@@ -191,8 +186,8 @@ fn a_second_serve_is_refused() {
     let second = protocol_on(&dir);
 
     let (ready, second_served) = with_a_core(&protocol, || {
-        let ready = send_once_serving(&protocol, &Request::UnsavedFiles);
-        (ready, serve(&second))
+        let ready = send(&protocol, &Request::UnsavedFiles);
+        (ready, listen(&second).map(|_| ()))
     })
     .stopped_cleanly();
 
@@ -210,8 +205,7 @@ fn a_stale_socket_file_is_replaced() {
         .unwrap();
     fs::write(socket_of(&dir), "").unwrap();
 
-    let read =
-        with_a_core(&protocol, || send_once_serving(&protocol, &read_now())).stopped_cleanly();
+    let read = with_a_core(&protocol, || send(&protocol, &read_now())).stopped_cleanly();
 
     assert_eq!(node_text(&read), NOW_TEXT);
 }
@@ -223,7 +217,7 @@ fn two_clients_replace_the_same_node_one_wins() {
     let other_text = "fn now(&self) -> SystemTime {\n        // another\n        self.time\n    }";
 
     let (ready, replies) = with_a_core(&protocol, || {
-        let ready = send_once_serving(&protocol, &Request::UnsavedFiles);
+        let ready = send(&protocol, &Request::UnsavedFiles);
         let replies = std::thread::scope(|scope| {
             let first = scope.spawn(|| send(&protocol, &replace_now(NOW_COMMENTED)));
             let second = scope.spawn(|| send(&protocol, &replace_now(other_text)));
@@ -260,7 +254,7 @@ fn an_idle_client_does_not_keep_the_core_serving() {
     let started = Instant::now();
 
     let (ready, idle, after) = with_a_core(&protocol, || {
-        let ready = send_once_serving(&protocol, &Request::UnsavedFiles);
+        let ready = send(&protocol, &Request::UnsavedFiles);
         let idle = UnixStream::connect(socket_of(&dir));
         // Connections are taken in order, so once this one is answered the idle one was taken.
         let after = send(&protocol, &Request::UnsavedFiles);
@@ -281,7 +275,7 @@ fn a_line_of_16_mib_with_no_line_end_is_a_bad_message() {
     let protocol = protocol_on(&dir);
 
     let (ready, reply) = with_a_core(&protocol, || {
-        let ready = send_once_serving(&protocol, &Request::UnsavedFiles);
+        let ready = send(&protocol, &Request::UnsavedFiles);
         let reply = UnixStream::connect(socket_of(&dir)).and_then(|mut stream| {
             stream.write_all(&vec![b' '; LONGEST_REQUEST])?;
             let mut line = String::new();
@@ -308,7 +302,7 @@ fn a_socket_folder_others_can_read_is_refused() {
     fs::set_permissions(sockets(&dir), fs::Permissions::from_mode(0o755)).unwrap();
 
     let refused = |error: Option<&LinkError>| matches!(error, Some(LinkError::Broken(text)) if text.contains("mode 0700") && text.contains("0755"));
-    let served = serve(&protocol);
+    let served = listen(&protocol).map(|_| ());
     let sent = send(&protocol, &read_now());
 
     assert!(refused(served.as_ref().err()), "{served:?}");
@@ -322,7 +316,7 @@ fn a_socket_path_over_103_bytes_is_refused() {
     let protocol = protocol_with_sockets_in(&dir, &deep);
 
     let too_long = |error: Option<&LinkError>| matches!(error, Some(LinkError::Broken(text)) if text.starts_with("socket path too long"));
-    let served = serve(&protocol);
+    let served = listen(&protocol).map(|_| ());
     let sent = send(&protocol, &read_now());
 
     assert!(too_long(served.as_ref().err()), "{served:?}");
@@ -351,7 +345,7 @@ fn the_socket_is_only_the_user_s_and_no_probe_is_left() {
     let protocol = protocol_on(&dir);
 
     let (ready, mode, names) = with_a_core(&protocol, || {
-        let ready = send_once_serving(&protocol, &Request::UnsavedFiles);
+        let ready = send(&protocol, &Request::UnsavedFiles);
         let mode = fs::metadata(socket_of(&dir)).map(|found| found.permissions().mode() & 0o777);
         (ready, mode, names_in_the_socket_folder(&dir))
     })
@@ -392,9 +386,8 @@ fn a_lock_file_that_is_a_link_is_refused() {
 
     let refused = |error: Option<&LinkError>| matches!(error, Some(LinkError::Broken(text)) if text.contains("lock file"));
     let sent = send(&protocol, &read_now());
-    // Asserted before `serve`, which would serve for ever if the link were followed.
-    assert!(refused(sent.as_ref().err()), "{sent:?}");
-    let served = serve(&protocol);
+    let served = listen(&protocol).map(|_| ());
 
+    assert!(refused(sent.as_ref().err()), "{sent:?}");
     assert!(refused(served.as_ref().err()), "{served:?}");
 }

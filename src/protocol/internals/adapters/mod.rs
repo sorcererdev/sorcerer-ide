@@ -3,5 +3,5 @@
 
 // spellbook:region files-of-a-folder (from src/protocol/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod in_memory_link;
-pub mod unix_socket_link;
+pub mod socket_link;
 // spellbook:end files-of-a-folder

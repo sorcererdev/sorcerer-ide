@@ -17,9 +17,10 @@ use sorcerer_ide::cli::queries::reply_text::{ReplyText, link_error_text, reply_t
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, new_text_of_standard_input, request_of_arguments,
 };
-use sorcerer_ide::protocol::commands::{send::send, serve::serve};
+use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
+use sorcerer_ide::protocol::commands::{listen::listen, send::send, serve::serve};
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::workspace::main::{Workspace, repository_root};
 
 fn main() -> ExitCode {
@@ -64,16 +65,30 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
         report("not inside a Git repository");
         return ExitCode::from(2);
     };
-    let workspace = Arc::new(Workspace::real(root.clone()));
-    let protocol = Protocol::real(workspace, &root);
-    println!("serving this repository; stop with `sorcerer-ide stop`");
-    match serve(&protocol) {
+    match listen_and_serve(&protocol_of(&root)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             report(&link_error_text(&error));
             ExitCode::from(1)
         }
     }
+}
+
+/// Serves until a client stops the core. "Serving" is printed once the socket is bound, so a
+/// client started on seeing that line finds the core; a core that cannot serve prints no such line.
+fn listen_and_serve(protocol: &Protocol) -> Result<(), LinkError> {
+    let listening = listen(protocol)?;
+    println!("serving this repository; stop with `sorcerer-ide stop`");
+    serve(protocol, listening)
+}
+
+/// The protocol feature for the repository at `root`. A client uses only its link, so the
+/// workspace is then the one that `serve` would build.
+fn protocol_of(root: &Path) -> Protocol {
+    Protocol::real(
+        Arc::new(Workspace::real(root.to_path_buf())),
+        Arc::new(UnixCoreSockets::for_root(root)),
+    )
 }
 
 /// The root of the repository to serve: the one holding `folder` as typed from here, or the one
@@ -96,9 +111,7 @@ fn send_request(request: Request, stdin_needed: bool, root: &Path) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    // Only the link is used to send, so the workspace is the one that `serve` would build.
-    let protocol = Protocol::real(Arc::new(Workspace::real(root.to_path_buf())), root);
-    match send(&protocol, &request) {
+    match send(&protocol_of(root), &request) {
         Ok(reply) => print_reply(&reply_text(&reply)),
         Err(error) => {
             report(&link_error_text(&error));

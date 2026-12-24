@@ -1,13 +1,15 @@
 //! The built program, run as a person runs it: `serve` in one process, the other commands in
 //! more, over a real socket, on a real disk in a temporary folder. This is the session of §2 of
-//! the thin-path design. It needs no sleeping: a command that finds no core is run again.
+//! the thin-path design. It needs no sleeping and no second try: a core that has printed that it
+//! is serving answers the next command.
 #![cfg(unix)]
 
 mod support;
 
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
@@ -62,29 +64,49 @@ impl Repository {
         child.wait_with_output().unwrap()
     }
 
-    fn serve(&self) -> Child {
-        self.command(&["serve"])
+    /// A core serving this repository, once it has printed its first line.
+    fn serve(&self) -> Core {
+        let mut process = self
+            .command(&["serve"])
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
-            .unwrap()
-    }
-
-    /// Runs `status` until the core answers. The core may not be listening yet, so "no core is
-    /// running" is tried again, up to 100,000 times, and a core that ended is a failure.
-    fn wait_until_serving(&self, core: &mut Child) {
-        for _ in 0..100_000 {
-            if self.run(&["status"]).status.success() {
-                return;
-            }
-            assert!(core.try_wait().unwrap().is_none(), "the core ended early");
-            std::thread::yield_now();
+            .unwrap();
+        let mut output = BufReader::new(process.stdout.take().unwrap());
+        let mut first_line = String::new();
+        output.read_line(&mut first_line).unwrap();
+        Core {
+            process,
+            first_line,
+            output,
         }
-        panic!("the core never answered");
     }
 
     fn file(&self) -> PathBuf {
         self.folder.path().join(A_PATH)
+    }
+}
+
+/// A `serve` running in its own process. A test that fails before `stop` ends it all the same.
+struct Core {
+    process: Child,
+    first_line: String,
+    output: BufReader<ChildStdout>,
+}
+
+impl Core {
+    /// Waits for the core to end: how it ended, and all it printed on standard output.
+    fn ended(mut self) -> (ExitStatus, String) {
+        let mut printed = self.first_line.clone();
+        self.output.read_to_string(&mut printed).unwrap();
+        (self.process.wait().unwrap(), printed)
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        // Ended already is what a passing test leaves: there is nothing to do then.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
     }
 }
 
@@ -101,8 +123,7 @@ const NOW: &str = "106@5613ed51.76887934";
 #[test]
 fn the_session_of_section_2() {
     let repository = Repository::with_version_a();
-    let mut core = repository.serve();
-    repository.wait_until_serving(&mut core);
+    let core = repository.serve();
 
     let nodes = repository.run(&["nodes", A_PATH, "--kind", "function_item"]);
     assert!(nodes.status.success());
@@ -145,11 +166,30 @@ fn the_session_of_section_2() {
 
     let stopped = repository.run(&["stop"]);
     assert_eq!(out(&stopped), "stopped\n");
-    let core_output = core.wait_with_output().unwrap();
-    assert!(core_output.status.success());
-    assert!(
-        out(&core_output).starts_with("serving this repository; stop with `sorcerer-ide stop`")
+    let (ended, printed) = core.ended();
+    assert!(ended.success());
+    assert!(printed.starts_with("serving this repository; stop with `sorcerer-ide stop`"));
+}
+
+#[test]
+fn serving_is_printed_once_it_is_true() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    assert_eq!(
+        core.first_line,
+        "serving this repository; stop with `sorcerer-ide stop`\n"
     );
+
+    let status = repository.run(&["status"]);
+    assert!(status.status.success(), "{}", err(&status));
+
+    let second = repository.run(&["serve"]);
+    assert_eq!(second.status.code(), Some(1));
+    assert_eq!(out(&second), "");
+    assert_eq!(err(&second), "a core is already serving this repository\n");
+
+    assert!(repository.run(&["stop"]).status.success());
+    assert!(core.ended().0.success());
 }
 
 #[test]

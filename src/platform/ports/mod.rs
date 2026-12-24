@@ -3,4 +3,5 @@
 
 // spellbook:region files-of-a-folder (from src/platform/ports/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod clock;
+pub mod core_sockets;
 // spellbook:end files-of-a-folder
