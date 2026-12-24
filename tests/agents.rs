@@ -112,15 +112,15 @@ fn a_session_is_not_named_until_its_client_says_so() {
 #[test]
 fn a_client_s_name_is_cleaned() {
     let dirty = Client::cleaned("claude\u{1b}[31m-code", "2.1.337");
-    assert_eq!(dirty.name, "claude31m-code");
-    assert_eq!(dirty.version, "2.1.337");
+    assert_eq!(dirty.name(), "claude31m-code");
+    assert_eq!(dirty.version(), "2.1.337");
 
     let long = Client::cleaned(&"a".repeat(100), &"1".repeat(100));
-    assert_eq!(long.name.chars().count(), 64);
-    assert_eq!(long.version.chars().count(), 64);
+    assert_eq!(long.name().chars().count(), 64);
+    assert_eq!(long.version().chars().count(), 64);
 
-    assert_eq!(Client::cleaned("a b\n", "1_0").version, "10");
-    assert_eq!(Client::cleaned("a b\n", "1_0").name, "a b");
+    assert_eq!(Client::cleaned("a b\n", "1_0").version(), "10");
+    assert_eq!(Client::cleaned("a b\n", "1_0").name(), "a b");
 }
 
 #[test]
@@ -151,4 +151,11 @@ fn a_grant_is_a_set_of_names() {
     let grant = Grant::of(["nodes", "nodes", "save_file"]);
     let names: BTreeSet<&str> = ["nodes", "save_file"].into();
     assert_eq!(grant, Grant::of(names));
+}
+
+#[test]
+fn cleaning_keeps_letters_of_any_script() {
+    let client = Client::cleaned("caf\u{e9}", "\u{65e5}\u{672c}1");
+    assert_eq!(client.name(), "caf\u{e9}");
+    assert_eq!(client.version(), "\u{65e5}\u{672c}1");
 }

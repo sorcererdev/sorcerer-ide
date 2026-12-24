@@ -172,7 +172,11 @@ fn sessions_text(sessions: &[WireSession]) -> String {
         return "no sessions are connected".to_string();
     }
     let clients: Vec<&str> = sessions.iter().map(client_text).collect();
-    let width = clients.iter().map(|client| client.len()).max().unwrap_or(0);
+    let width = clients
+        .iter()
+        .map(|client| client.chars().count())
+        .max()
+        .unwrap_or(0);
     sessions
         .iter()
         .zip(clients)

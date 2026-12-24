@@ -266,3 +266,20 @@ fn no_sessions_text() {
     assert_eq!(shown.text, "no sessions are connected");
     assert!(shown.success);
 }
+
+#[test]
+fn sessions_text_lines_up_a_client_with_a_non_ascii_letter() {
+    let session = |number, client: Option<&str>| WireSession {
+        number,
+        client: client.map(str::to_string),
+        connected_seconds: 0,
+    };
+    let sessions = vec![session(1, Some("caf\u{e9}")), session(2, None)];
+
+    let shown = reply_text(&Reply::Ok(Answer::Sessions(sessions)));
+
+    assert_eq!(
+        shown.text,
+        "1  caf\u{e9}             connected for 0 min\n2  (not yet named)  connected for 0 min"
+    );
+}

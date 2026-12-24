@@ -3,10 +3,10 @@
 //!
 //! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace
 //! and the agents that requests are answered from, and the link that carries requests and
-//! replies. The two ways
-//! of building it say which adapter fills the link: the program's `main.rs` calls
-//! [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is the only file of the feature
-//! that names an adapter.
+//! replies. The two ways of building it say which adapter fills the link: the program's
+//! `main.rs` calls [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is the only
+//! file of the feature that names an adapter.
+
 use crate::agents::main::Agents;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;

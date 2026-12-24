@@ -303,3 +303,24 @@ fn the_sessions_request_is_written_as_json() {
     let json = serde_json::to_string(&Request::Sessions).unwrap();
     assert_eq!(json, r#"{"ask":"sessions"}"#);
 }
+
+#[test]
+fn a_client_that_cleaning_leaves_empty_is_no_client() {
+    let held = agents_at_1000();
+    let (agents, _clock) = &held;
+    let protocol = protocol_with_agents(&held);
+    let session = open_session(
+        agents,
+        &OpenSessionRequest {
+            may_call: Grant::of([]),
+        },
+    );
+    let client = Client::cleaned("\u{1b}", "\u{1b}");
+    name_client(agents, &NameClientRequest { session, client });
+
+    let Reply::Ok(Answer::Sessions(sessions)) = answer(&protocol, Request::Sessions) else {
+        panic!("expected the sessions");
+    };
+
+    assert_eq!(sessions[0].client, None);
+}

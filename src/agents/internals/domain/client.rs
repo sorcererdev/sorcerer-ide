@@ -7,8 +7,8 @@
 /// is the way to make one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Client {
-    pub name: String,
-    pub version: String,
+    name: String,
+    version: String,
 }
 
 /// The longest a name or a version is kept, in characters.
@@ -16,20 +16,31 @@ const LONGEST_PART: usize = 64;
 
 impl Client {
     /// A client from what it said, with each part cleaned: anything that is not a letter, a
-    /// digit, a dot, a dash or a space is dropped, then the first 64 characters are kept.
+    /// digit, a dot, a dash or a space is dropped, then the first 64 characters are kept. Letters
+    /// and digits of any script are kept: `café` stays `café`.
     ///
     /// ```
     /// use sorcerer_ide::agents::Client;
     /// let client = Client::cleaned("claude\u{1b}[31m-code", "2.1.337");
-    /// assert_eq!(client.name, "claude31m-code");
-    /// assert_eq!(client.version, "2.1.337");
-    /// assert_eq!(Client::cleaned(&"a".repeat(100), "1").name.len(), 64);
+    /// assert_eq!(client.name(), "claude31m-code");
+    /// assert_eq!(client.version(), "2.1.337");
+    /// assert_eq!(Client::cleaned(&"a".repeat(100), "1").name().len(), 64);
     /// ```
     pub fn cleaned(name: &str, version: &str) -> Client {
         Client {
             name: cleaned_part(name),
             version: cleaned_part(version),
         }
+    }
+
+    /// The name, cleaned.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The version, cleaned.
+    pub fn version(&self) -> &str {
+        &self.version
     }
 
     /// The name and the version with a space between, trimmed; `None` when that leaves nothing.
