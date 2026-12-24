@@ -8,7 +8,7 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -92,6 +92,15 @@ impl Repository {
             );
             std::thread::yield_now();
         }
+    }
+
+    /// The file of the socket for agents, while a core listens on it: the one that ends in `.mcp`.
+    fn agents_socket(&self) -> PathBuf {
+        std::fs::read_dir(self.folder.path().join("x/sorcerer-ide"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.extension().is_some_and(|extension| extension == "mcp"))
+            .unwrap()
     }
 
     fn on_disk(&self) -> String {
@@ -223,18 +232,22 @@ impl Drop for Running {
 }
 
 /// What a program prints on one of its two outputs, read by a thread of its own so that a wait
-/// for it can have a deadline. Each line keeps its line end.
-struct Printed(Receiver<String>);
+/// for it can have a deadline. Each line keeps its line end. Output that cannot be read, such as
+/// bytes that are not UTF-8, arrives as the error it gave, so it is not taken for the end.
+struct Printed(Receiver<io::Result<String>>);
 
 impl Printed {
     fn by(stream: impl Read + Send + 'static) -> Printed {
         let (sender, lines) = channel();
         std::thread::spawn(move || {
             let mut stream = BufReader::new(stream);
-            let mut line = String::new();
-            while stream.read_line(&mut line).unwrap() > 0 {
+            while let Some(line) = line_of(&mut stream).transpose() {
+                let failed = line.is_err();
                 // A test that has ended reads no more; the rest is still taken from the program.
-                let _ = sender.send(std::mem::take(&mut line));
+                let _ = sender.send(line);
+                if failed {
+                    return;
+                }
             }
         });
         Printed(lines)
@@ -243,7 +256,7 @@ impl Printed {
     /// The next line, or `None` once the program has closed this output.
     fn next_line(&self) -> Option<String> {
         match self.0.recv_timeout(LONGEST_WAIT) {
-            Ok(line) => Some(line),
+            Ok(line) => Some(line.expect("the output can be read")),
             Err(RecvTimeoutError::Disconnected) => None,
             Err(RecvTimeoutError::Timeout) => panic!("nothing was printed in {LONGEST_WAIT:?}"),
         }
@@ -252,6 +265,13 @@ impl Printed {
     fn the_rest(&self) -> String {
         std::iter::from_fn(|| self.next_line()).collect()
     }
+}
+
+/// The next line of `stream` with its line end, or `None` at the end.
+fn line_of(stream: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut line = String::new();
+    let read = stream.read_line(&mut line)?;
+    Ok((read > 0).then_some(line))
 }
 
 /// What Claude Code 2.1.337 sends to open a session.
@@ -288,6 +308,12 @@ fn version_a_commented() -> String {
 }
 
 const NOW: &str = "106@5613ed51.76887934";
+
+#[test]
+#[should_panic(expected = "InvalidData")]
+fn output_that_cannot_be_read_is_not_the_end_of_the_output() {
+    Printed::by(&b"\xff\n"[..]).the_rest();
+}
 
 #[test]
 fn the_session_of_section_2() {
@@ -448,6 +474,22 @@ fn stop_ends_a_bridge_that_sits_idle() {
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     closed_by_the_core(bridge);
     core.ended_well();
+}
+
+#[test]
+fn stop_ends_the_core_when_the_file_of_the_agents_socket_is_gone() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let first_line = core.first_line.clone();
+    std::fs::remove_file(repository.agents_socket()).unwrap();
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+
+    let next_core = repository.serve();
+    assert_eq!(next_core.first_line, first_line);
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    next_core.ended_well();
 }
 
 #[test]

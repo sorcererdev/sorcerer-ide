@@ -5,7 +5,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
@@ -219,6 +219,90 @@ fn stop_ends_an_idle_connection() {
 
     assert_eq!(served, Ok(()));
     assert_eq!(how_it_ended.try_recv().unwrap().unwrap(), 0);
+}
+
+/// A core that takes connections from `listener` and answers `name` to anything a client asks.
+///
+/// It runs on a thread of its own and not in a scope, so that a `stop` that does not end it fails
+/// the test at a deadline: a scope would wait for it for ever. What `take_connections` returned is
+/// sent once the thread has let its share of `listener` go.
+fn answer_with(
+    name: &'static [u8],
+    listener: &Arc<dyn Listener>,
+) -> Receiver<Result<(), CoreSocketsError>> {
+    let listener = Arc::clone(listener);
+    let (ended, how_it_ended) = channel();
+    std::thread::spawn(move || {
+        let served = listener.take_connections(&|connection| {
+            let _ = read_to_the_end(connection, soon());
+            let _ = connection.write_all(name);
+        });
+        drop(listener);
+        let _ = ended.send(served);
+    });
+    how_it_ended
+}
+
+#[test]
+fn stop_ends_the_taking_when_the_socket_s_file_is_gone() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener: Arc<dyn Listener> = sockets.listen(CoreSocket::Tools).unwrap().into();
+    let served = answer_with(b"the first core", &listener);
+    // Once this is answered, the core is taking connections.
+    assert_eq!(ask(&sockets, b"hello").unwrap(), b"the first core");
+
+    std::fs::remove_file(sockets.path_of(CoreSocket::Tools)).unwrap();
+    listener.stop();
+
+    assert_eq!(served.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+
+    // The next core takes the lock, and its clients reach it and not the one that stopped.
+    drop(listener);
+    let next_core = sockets_of(&dir);
+    let listener: Arc<dyn Listener> = next_core.listen(CoreSocket::Tools).unwrap().into();
+    let served = answer_with(b"the next core", &listener);
+    let answer = ask(&next_core, b"hello");
+    listener.stop();
+    assert_eq!(answer.unwrap(), b"the next core");
+    assert_eq!(served.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+}
+
+#[test]
+fn a_client_of_a_core_that_has_stopped_is_not_left_waiting() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener: Arc<dyn Listener> = sockets.listen(CoreSocket::Tools).unwrap().into();
+    let served = answer_with(b"the core", &listener);
+    assert_eq!(ask(&sockets, b"hello").unwrap(), b"the core");
+
+    listener.stop();
+    assert_eq!(served.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+
+    // The listener is not dropped yet, so the socket's file is still there.
+    match sockets.connect(CoreSocket::Tools) {
+        Err(error) => assert_eq!(error, CoreSocketsError::NoCore),
+        Ok(client) => match client.read(&mut [0; 64], soon()) {
+            Ok(read) => assert_eq!(read, 0),
+            Err(error) => assert_eq!(error.kind(), io::ErrorKind::ConnectionReset),
+        },
+    }
+}
+
+#[test]
+fn a_second_stop_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener: Arc<dyn Listener> = sockets.listen(CoreSocket::Tools).unwrap().into();
+    let served = answer_with(b"the core", &listener);
+    assert_eq!(ask(&sockets, b"hello").unwrap(), b"the core");
+
+    listener.stop();
+    listener.stop();
+
+    assert_eq!(served.recv_timeout(Duration::from_secs(10)), Ok(Ok(())));
+    listener.stop();
+    assert_eq!(listener.take_connections(&|_| {}), Ok(()));
 }
 
 #[test]

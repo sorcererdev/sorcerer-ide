@@ -69,7 +69,8 @@ pub trait CoreSockets: Send + Sync {
 /// A socket the core listens on.
 pub trait Listener: Send + Sync {
     /// Gives each connection to `serve_one` on its own thread, until `stop`; returns once every
-    /// one has finished. A connection is closed when its `serve_one` returns.
+    /// one has finished. A connection is closed when its `serve_one` returns. One for which no
+    /// thread can be started is closed unserved, and the others go on.
     ///
     /// It takes connections once: after `stop`, or when called again, it returns `Ok(())` at once.
     fn take_connections(
@@ -79,8 +80,9 @@ pub trait Listener: Send + Sync {
 
     /// Takes no more connections, and ends the reading side of every open one: a thread waiting
     /// in [`Connection::read`] gets `Ok(0)`. A reply being written is still written. It may be
-    /// called from any thread, also before `take_connections`. With no file handle free it waits
-    /// until one is, or until the loop that takes connections has ended.
+    /// called from any thread, also before `take_connections`, and more than once. It needs neither
+    /// the socket's file nor a free file handle, and does not wait for `take_connections` to
+    /// return. A client that connects after it is refused, or reads the end at once.
     fn stop(&self);
 }
 

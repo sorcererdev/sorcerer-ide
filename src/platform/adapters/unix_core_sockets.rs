@@ -109,7 +109,7 @@ impl CoreSockets for UnixCoreSockets {
 
 #[cfg(unix)]
 mod on_unix {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::{BTreeSet, HashMap, VecDeque};
     use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions, TryLockError};
     use std::io::{self, ErrorKind, Read, Write};
     use std::net::Shutdown;
@@ -120,6 +120,7 @@ mod on_unix {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+    use std::thread::{Builder, Scope};
     use std::time::{Duration, Instant};
 
     use super::UnixCoreSockets;
@@ -159,7 +160,7 @@ mod on_unix {
         let listener = socket.bind()?;
         Ok(BoundSocket {
             socket,
-            connections: Connections::waiting_on(listener),
+            connections: Arc::new(Connections::waiting_on(listener)),
             _share: share,
         })
     }
@@ -461,19 +462,19 @@ mod on_unix {
     /// A bound socket, with the connections taken on it.
     pub(super) struct BoundSocket {
         socket: Socket,
-        connections: Connections,
+        /// Shared with the thread that accepts, which may outlive this value.
+        connections: Arc<Connections>,
         /// Let go last, once `drop` has removed the socket's file.
         _share: Share,
     }
 
     impl Listener for BoundSocket {
-        /// Takes connections, each served in its own thread, until `stop`, which connects once
-        /// itself, so that the loop, waiting for the next connection, wakes and ends.
+        /// Takes connections, each served in its own thread, until `stop`.
         ///
-        /// The wake-up connect cannot wait for ever. It waits only when the listener has no room
-        /// for another connection, and then the loop is not waiting: it takes the next one at
-        /// once and ends. The listener is closed before the threads are joined, which ends such a
-        /// connect.
+        /// The standard library has no way to end a waiting `accept`, so `accept` runs in a
+        /// thread of its own, which hands each connection over. This one waits for a connection
+        /// or for `stop`, whichever is first, and never for the accepting thread to end: that one
+        /// may stay in `accept` (see `accept_until_stopping`).
         ///
         /// A `serve_one` that panics closes its own connection only. The others go on, and the
         /// panic reaches the caller once every one has finished.
@@ -481,130 +482,136 @@ mod on_unix {
             &self,
             serve_one: &(dyn Fn(&dyn Connection) + Sync),
         ) -> Result<(), CoreSocketsError> {
-            let Some(taking) = self.connections.start_taking() else {
+            let Some(listener) = self.connections.start_taking() else {
                 return Ok(());
             };
+            self.start_accepting(listener)?;
             std::thread::scope(|scope| {
                 let ended = loop {
-                    let stream = match self.next_connection(&taking.listener) {
-                        Ok(Some(stream)) => stream,
+                    match self.connections.next_arrived() {
+                        Ok(Some(stream)) => self.serve_in_a_thread(scope, stream, serve_one),
                         Ok(None) => break Ok(()),
-                        Err(error) => break Err(error),
-                    };
-                    match self.connections.take(&stream) {
-                        Taken::Kept(kept) => {
-                            scope.spawn(move || {
-                                let _kept = kept;
-                                if let Some(connection) = self.socket.taken(stream) {
-                                    serve_one(&connection);
-                                }
-                            });
-                        }
-                        Taken::NotKept => {}
-                        Taken::Stopping => break Ok(()),
+                        Err(error) => break Err(self.socket.broken(&error)),
                     }
                 };
                 self.connections.stop();
-                drop(taking);
                 ended
             })
         }
 
         fn stop(&self) {
             self.connections.stop();
-            self.wake_the_loop();
+            self.let_the_accepting_thread_end();
         }
     }
 
     impl BoundSocket {
-        /// The next connection, past any failure worth trying again, or `None` when the listener
-        /// is found to be stopping before one is tried again.
-        fn next_connection(
-            &self,
-            listener: &UnixListener,
-        ) -> Result<Option<UnixStream>, CoreSocketsError> {
-            loop {
-                match listener.accept() {
-                    Ok((connection, _)) => return Ok(Some(connection)),
-                    Err(error) if worth_trying_again(&error) => {
-                        if self.connections.stopping_after_a_pause() {
-                            return Ok(None);
-                        }
-                    }
-                    Err(error) => return Err(self.socket.broken(&error)),
-                }
-            }
+        /// Starts the thread that accepts on `listener`. It borrows nothing, so nobody has to
+        /// wait for it, and it has no share of the lock.
+        fn start_accepting(&self, listener: UnixListener) -> Result<(), CoreSocketsError> {
+            let connections = Arc::clone(&self.connections);
+            Builder::new()
+                .spawn(move || accept_until_stopping(&listener, &connections))
+                .map(drop)
+                .map_err(|error| self.socket.broken(&error))
         }
 
-        /// Connects once to the loop that takes connections, if it runs, so that it sees that the
-        /// listener is stopping.
-        ///
-        /// With no file handle free the connect fails while the loop may still be waiting, so it
-        /// is tried again until one is free or the loop has ended. Any other failure is left: a
-        /// refused connect means that the listener is closed, and so the loop over, or that it
-        /// has no room, and then the loop is about to take a connection and end.
-        fn wake_the_loop(&self) {
-            while self.connections.are_being_taken() {
-                match UnixStream::connect(&self.socket.path) {
-                    Err(error) if no_handle_is_free(&error) => {
-                        self.connections.pause_while_taking();
-                    }
-                    _ => return,
+        /// Serves one connection in a thread of its own. With no file handle free for its second
+        /// handle, or no thread to be had, this connection is dropped unserved, so its client
+        /// reads the end, and the core goes on taking others.
+        fn serve_in_a_thread<'scope>(
+            &'scope self,
+            scope: &'scope Scope<'scope, '_>,
+            stream: UnixStream,
+            serve_one: &'scope (dyn Fn(&dyn Connection) + Sync),
+        ) {
+            let Some(kept) = self.connections.keep(&stream) else {
+                return;
+            };
+            // A thread that cannot be started drops what it was given: the connection closes.
+            let _ = Builder::new().spawn_scoped(scope, move || {
+                let _kept = kept;
+                if let Some(connection) = self.socket.taken(stream) {
+                    serve_one(&connection);
                 }
-            }
+            });
+        }
+
+        /// Connects once, so that a thread waiting in `accept` sees that the listener is stopping
+        /// and closes it. This is a courtesy, and nothing waits for it. It fails when the
+        /// socket's file is gone or no file handle is free; the thread then stays in `accept`
+        /// until a client connects or the process ends.
+        fn let_the_accepting_thread_end(&self) {
+            let _ = UnixStream::connect(&self.socket.path);
         }
     }
 
     impl Drop for BoundSocket {
         fn drop(&mut self) {
-            // Gone already is as good as removed: there is nothing to report either way.
+            // Gone already is as good as removed: there is nothing to report either way. A thread
+            // still in `accept` can be reached by nobody from here on, and the lock is still held,
+            // so the file is never that of the next core, which binds a socket of its own.
             let _ = fs::remove_file(&self.socket.path);
         }
     }
 
+    /// Accepts on `listener` and hands each connection to `connections`, past any failure worth
+    /// trying again, until one that is not or until the listener is stopping. The listener closes
+    /// as this returns, and a connect is then refused.
+    ///
+    /// Nothing ends an `accept` but a connection, so after `stop` this may go on waiting. It does
+    /// no harm there: a client that still connects is dropped at once and reads the end, and that
+    /// ends this too.
+    fn accept_until_stopping(listener: &UnixListener, connections: &Connections) {
+        loop {
+            let next = match listener.accept() {
+                Ok((stream, _)) => connections.arrived(stream),
+                Err(error) if worth_trying_again(&error) => connections.pause(),
+                Err(error) => connections.failed(error),
+            };
+            if next == Accepting::Ends {
+                return;
+            }
+        }
+    }
+
+    /// Whether the thread that accepts goes on to the next connection.
+    #[derive(PartialEq, Eq)]
+    enum Accepting {
+        GoesOn,
+        Ends,
+    }
+
     /// Whether a failed `accept` is worth trying again rather than ending the listening: a client
-    /// that gave up while being taken, a signal, or no file handle free for now.
+    /// that gave up while being taken, a signal, or no file handle free for now. The last is
+    /// ENFILE (23) or EMFILE (24), the same numbers on Linux and macOS, which the standard library
+    /// does not name.
     fn worth_trying_again(error: &io::Error) -> bool {
         matches!(
             error.kind(),
             ErrorKind::ConnectionAborted | ErrorKind::Interrupted
-        ) || no_handle_is_free(error)
+        ) || matches!(error.raw_os_error(), Some(23 | 24))
     }
 
-    /// Whether a call failed because the system, or this process, has no file handle free: ENFILE
-    /// (23) and EMFILE (24), the same numbers on Linux and macOS, which the standard library does
-    /// not name.
-    fn no_handle_is_free(error: &io::Error) -> bool {
-        matches!(error.raw_os_error(), Some(23 | 24))
-    }
-
-    /// The connections being served, each kept by a second handle so that `stop` can end it, and
-    /// whether the listener is stopping. One lock covers both, so a connection taken as it stops
-    /// is either ended by `stop` or not served at all.
+    /// The connections that have arrived and those being served, and whether the listener is
+    /// stopping. One lock covers all three, so a connection that arrives as it stops is either
+    /// ended by `stop` or not served at all.
     struct Connections {
         open: Mutex<Open>,
-        /// Told when the listener is stopping, and when the loop that takes connections ends.
+        /// Told when a connection arrives, when `accept` fails and when the listener is stopping.
         changed: Condvar,
     }
 
     struct Open {
-        /// The bound listener, until `start_taking` gives it to the loop or `stop` closes it.
+        /// The bound listener, until `start_taking` gives it away or `stop` closes it.
         waiting: Option<UnixListener>,
-        /// Whether the loop that takes connections is running.
-        being_taken: bool,
+        /// What `accept` gave and `take_connections` has not seen yet, the oldest first. A failure
+        /// is the last there is. Empty once the listener is stopping.
+        arrived: VecDeque<io::Result<UnixStream>>,
         stopping: bool,
         next: u64,
+        /// A second handle of each connection being served, so that `stop` can end it.
         handles: HashMap<u64, UnixStream>,
-    }
-
-    /// What became of a connection `Connections::take` was given.
-    enum Taken<'a> {
-        /// To be served, and kept for as long.
-        Kept(Kept<'a>),
-        /// No second handle could be made (no file handle free), so it is dropped unserved.
-        NotKept,
-        /// The listener is stopping, so it is dropped unserved.
-        Stopping,
     }
 
     /// One connection's place among those `stop` ends. Dropping it closes the second handle, also
@@ -620,26 +627,12 @@ mod on_unix {
         }
     }
 
-    /// The listener while the loop takes connections from it. Dropping it says that the loop has
-    /// ended, and closes the listener.
-    struct Taking<'a> {
-        connections: &'a Connections,
-        listener: UnixListener,
-    }
-
-    impl Drop for Taking<'_> {
-        fn drop(&mut self) {
-            self.connections.locked().being_taken = false;
-            self.connections.changed.notify_all();
-        }
-    }
-
     impl Connections {
         fn waiting_on(listener: UnixListener) -> Connections {
             Connections {
                 open: Mutex::new(Open {
                     waiting: Some(listener),
-                    being_taken: false,
+                    arrived: VecDeque::new(),
                     stopping: false,
                     next: 0,
                     handles: HashMap::new(),
@@ -652,72 +645,89 @@ mod on_unix {
             self.open.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
-        /// The listener to take connections from, given once. `None` after `stop`.
-        fn start_taking(&self) -> Option<Taking<'_>> {
-            let mut open = self.locked();
-            let listener = open.waiting.take()?;
-            open.being_taken = true;
-            Some(Taking {
-                connections: self,
-                listener,
-            })
+        /// The listener to accept on, given once. `None` after `stop`.
+        fn start_taking(&self) -> Option<UnixListener> {
+            self.locked().waiting.take()
         }
 
-        fn take(&self, connection: &UnixStream) -> Taken<'_> {
+        /// Hands over a connection just accepted, or drops it when the listener is stopping.
+        fn arrived(&self, stream: UnixStream) -> Accepting {
+            self.hand_over(Ok(stream), Accepting::GoesOn)
+        }
+
+        /// Hands over the failure that ends the accepting.
+        fn failed(&self, error: io::Error) -> Accepting {
+            self.hand_over(Err(error), Accepting::Ends)
+        }
+
+        fn hand_over(&self, arrived: io::Result<UnixStream>, next: Accepting) -> Accepting {
             let mut open = self.locked();
             if open.stopping {
-                return Taken::Stopping;
+                return Accepting::Ends;
             }
-            let Ok(handle) = connection.try_clone() else {
-                return Taken::NotKept;
-            };
+            open.arrived.push_back(arrived);
+            self.changed.notify_all();
+            next
+        }
+
+        /// A short pause before `accept` is tried again, cut short by `stop`.
+        fn pause(&self) -> Accepting {
+            let (open, _) = self
+                .changed
+                .wait_timeout_while(self.locked(), TRY_AGAIN_AFTER, |open| !open.stopping)
+                .unwrap_or_else(PoisonError::into_inner);
+            if open.stopping {
+                Accepting::Ends
+            } else {
+                Accepting::GoesOn
+            }
+        }
+
+        /// The next connection that arrives, waiting for one, or `None` once the listener is
+        /// stopping. A failure of `accept` comes after every connection accepted before it.
+        fn next_arrived(&self) -> io::Result<Option<UnixStream>> {
+            self.changed
+                .wait_while(self.locked(), |open| {
+                    !open.stopping && open.arrived.is_empty()
+                })
+                .unwrap_or_else(PoisonError::into_inner)
+                .arrived
+                .pop_front()
+                .transpose()
+        }
+
+        /// Keeps a second handle of `connection` for as long as it is served. `None` when it is
+        /// not to be served: the listener is stopping, or no file handle is free.
+        fn keep(&self, connection: &UnixStream) -> Option<Kept<'_>> {
+            let mut open = self.locked();
+            if open.stopping {
+                return None;
+            }
+            let handle = connection.try_clone().ok()?;
             let number = open.next;
             open.next += 1;
             open.handles.insert(number, handle);
-            Taken::Kept(Kept {
+            Some(Kept {
                 connections: self,
                 number,
             })
         }
 
-        /// Marks the listener as stopping and ends the reading side of every open connection: a
-        /// thread waiting to read gets the end at once and finishes. A thread already answering
-        /// still writes its reply. A listener no loop has taken yet is closed, so a connect to it
-        /// is refused rather than left waiting.
-        ///
-        /// The second handles are closed too, since they have done their work: `stop` needs a
-        /// free handle to wake the loop, and there may be no other.
+        /// Marks the listener as stopping, which ends `take_connections`, and ends the reading
+        /// side of every open connection: a thread waiting to read gets the end at once and
+        /// finishes. A thread already answering still writes its reply. A connection that arrived
+        /// and is not served yet is dropped. A listener nobody accepts on yet is closed, so a
+        /// connect to it is refused rather than left waiting.
         fn stop(&self) {
             let mut open = self.locked();
             open.stopping = true;
             open.waiting = None;
+            open.arrived.clear();
             for (_, handle) in open.handles.drain() {
                 // Already closed by the client is as good as ended.
                 let _ = handle.shutdown(Shutdown::Read);
             }
             self.changed.notify_all();
-        }
-
-        fn are_being_taken(&self) -> bool {
-            self.locked().being_taken
-        }
-
-        /// Whether the listener is stopping, once it is or a short pause is over.
-        fn stopping_after_a_pause(&self) -> bool {
-            self.pause_while(|open| !open.stopping).stopping
-        }
-
-        /// A short pause, cut short when the loop that takes connections ends.
-        fn pause_while_taking(&self) {
-            drop(self.pause_while(|open| open.being_taken));
-        }
-
-        /// Waits while `unchanged` holds, at most `TRY_AGAIN_AFTER`.
-        fn pause_while(&self, unchanged: impl Fn(&Open) -> bool) -> MutexGuard<'_, Open> {
-            self.changed
-                .wait_timeout_while(self.locked(), TRY_AGAIN_AFTER, |open| unchanged(open))
-                .unwrap_or_else(PoisonError::into_inner)
-                .0
         }
     }
 
