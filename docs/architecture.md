@@ -2,8 +2,8 @@
 
 This is how the core of the Sorcerer IDE is put together, for someone opening the code for the
 first time. It says what is agreed, what is built, and what is still open. Built so far are the
-kernel, `workspace` and `protocol`, the `cli` queries and the program that joins them; the rest
-is planned, and the sections on boundaries say so where it matters.
+kernel, `workspace`, `agents`, `protocol` and `tool_server`, the `cli` queries and the program
+that joins them; the rest is planned, and the sections on boundaries say so where it matters.
 
 ## The idea in one paragraph
 
@@ -24,7 +24,8 @@ src/
                      serves or sends one request and prints the reply
   lib.rs             module declarations only, so tests/ can reach the features
   kernel/            pure types and functions: no I/O, no ports, no clock, no randomness
-  platform/          project-wide ports (the clock) with their adapters; later the database and Git
+  platform/          project-wide ports (the clock, the core's sockets) with their adapters; later
+                     the database and Git
   cli/               the command line as two pure queries; no ports and no adapters
   <feature>/
     mod.rs           declarations only
@@ -72,8 +73,11 @@ A feature's `main.rs` is an ordinary module. It is named `main.rs` on purpose: i
 An arrow means "depends on". Every arrow ends at `domain/`, the kernel or `platform`, and nothing
 depends on `adapters/` except `main.rs`, so there is no cycle to make.
 
-- **`domain/`** uses the kernel and the standard library, and nothing else. Its functions take
-  values and return values, so it is tested without doubles.
+- **`domain/`** uses the kernel and the standard library, and the vocabulary a lower feature
+  re-exports, and nothing else. (`agents`' domain names `workspace`'s `SessionNumber`, the number
+  of a session, which `workspace` records as an author and so must own. `spellbook check` does not
+  see this exception.) Its functions take values and return values, so it is tested without
+  doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
   Every port is `Send + Sync`, since the core shares it across threads.
@@ -147,11 +151,17 @@ new one. It has no commands or queries, only types and functions. Its design is 
                          |
                        kernel                 plain types, no I/O
 
+  Built: kernel, workspace, agents, protocol, tool_server. Both ways in rest on workspace and
+  agents; neither calls the other. agents rests on workspace for one type only (the session's
+  number).
+
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
-the open questions below.
+the open questions below. As built, `agents` has no port of its own and uses the clock; it rests
+on `workspace` for `SessionNumber`, and both `protocol` and `tool_server` rest on `agents` and
+`workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -210,13 +220,74 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
   refused after it; it is never done and then lost.
-- **Where commands are put in order** is settled for now: one lock inside `workspace`. A second
-  way in (`tool_server`) would reach the same commands, so the same lock puts them in order.
+- **Where commands are put in order** is settled: one lock inside `workspace`. The second way in
+  (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
+  them.
+
+## What `agents` and `tool_server` are, as built
+
+- **`agents`** holds the sessions connected now, behind a lock. A session is a number (1, 2, 3 …
+  from when the core started, never used twice in one run), the time it connected (from the
+  `Clock` port), what the client says it is, and the set of tools it may call. Commands:
+  `open_session`, `name_client`, `close_session`. Queries: `sessions` and `may_call`. The client's
+  name and version are text from outside: `Client::cleaned` is the only way to make one, and it
+  keeps 64 characters each and drops anything that is not a letter, a digit, a dot, a dash or a
+  space. What the client says decides nothing; the session is the connection.
+- **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, written by
+  hand with `serde` in `messages.rs` (no async runtime). One connection is one session: it opens
+  the session, answers each line in order with at most one line back, and closes the session when
+  the connection ends. `answer_message` takes a session and one line and gives a reply or nothing,
+  so tests need no socket. A tool call goes through `agents::may_call`, then one command or query
+  of `workspace` with `Author::Session(n)`. The five tools are `nodes`, `read_node`,
+  `replace_node`, `save_file` and `unsaved_files`. It holds no rule about code: a refusal is
+  `workspace`'s, put in words for an agent. The server's name is `sorcerer`, so Claude Code shows
+  the tools as `mcp__sorcerer__nodes` and so on.
+  - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
+    unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
+    not a request (a `result` with no `method`, say) is -32600; any other method with an id is
+    -32601. U+2028 and U+2029 are escaped in every reply.
+  - `nodes` answers a list of more than 200 nodes with a count for each kind, and asks the agent
+    to narrow by `kind` or `lines`. The command line's `nodes` is unchanged. `nodes` lists the
+    root twice, as `file` (node 0) and `source_file`, as `workspace` does.
+  - A message may be 16 MiB, room for a whole file; a longer line is answered with one error
+    and ends that session. A panic while answering a message ends that session only.
+  - Its one port, `SessionLink`, has a socket adapter and an in-memory double. `bridge` is the
+    client's end, run by `sorcerer-ide tools`: it copies standard input to the socket and the
+    socket to standard output, and prints anything else on standard error. It ends when its
+    input ends or the core closes the connection (`the core closed the connection`; not "stopped",
+    since a line over the limit or a panic also ends one session while the core goes on).
+- **`protocol` rests on `agents`** to answer `sessions`: the number of each session, its client
+  if known, and the seconds it has been connected. `workspace` records `Author::Session(n)` on
+  `file_changed` and `file_saved` without checking that the session exists, as it does for a
+  person.
+- **`CoreSockets`** (in `platform/`) is the port for the place where one core listens. A core has
+  two sockets in one folder that only the user can open, whose files share the first 16 hex digits
+  of a name that stands for the repository: `.sock` for requests (`Requests`) and `.mcp` for agents
+  (`Tools`). One lock says "a core is serving this repository" and covers both: the first `listen`
+  takes it, the second shares it, and it is let go when the last listener is dropped. So no two
+  cores serve one repository, and nobody listens without the lock. `src/main.rs` builds the
+  adapter once and hands it to both features, so neither names the other's adapter and nothing is
+  copied. Both sockets are bound before `serve` prints "serving". Its adapter is Unix only; on
+  Windows every call answers `NotOnThisSystem`. A listener's `accept` runs on a thread of its
+  own, so `stop` needs neither the socket's file nor a free file handle.
+- **What ends first when the core stops.** `stop` arrives through `protocol`, which closes the
+  workspace and replies "stopped". `protocol` cannot tell `tool_server`, so `src/main.rs` does it:
+  when `protocol`'s `serve` returns, a guard calls `stop_serving`, also when `serve` panics. That
+  takes no more connections and ends the reading side of every open one, so a session waiting for
+  a line ends; a reply being written is still written. A tool call that arrives in between is
+  refused as `closed`. The bridges then end, and Claude Code shows the server as gone. `stop` is
+  not refused because a session is connected, only for unsaved edits. A client that does not read
+  its replies can hold `stop` up for 30 seconds, the limit of each write.
+- **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
+  its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
+  session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
+  should be known apart is left to the step that gives sessions different grants.
 
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel`, `workspace` and `protocol` (built, as above) and
-`platform` (the clock). They arrive one at a time, each made with the `feature` generator.
+None of these exists yet except `kernel`, `workspace`, `agents`, `protocol` and `tool_server`
+(built, as above) and `platform` (the clock and the core's sockets). They arrive one at a time,
+each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.
@@ -227,19 +298,20 @@ None of these exists yet except `kernel`, `workspace` and `protocol` (built, as 
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
-- **agents**: running a session that can make tool calls, and saying what it may call. Which
-  model or provider is behind a session is known only to this feature's adapters, so other
-  providers can be added.
+- **agents** (built, as above): the sessions connected now, and what each may call. Still to
+  come: running a session, and the port for the provider behind it. Which model or provider is
+  behind a session is to be known only to this feature's adapters, so other providers can be
+  added.
 - **tasks**: something you hand to an agent through the IDE, and the record of how it went: its
   questions and its changes, with reasons, to accept or revert. It rests on `agents`. Your own
   edits belong to no task; history records them.
 - **protocol** (built): the messages a window or the command line sends and receives. Each message maps
   to one command or one query; it holds no rule of its own.
-- **tool_server**: the agent API. Each tool is one command or query, called on behalf of a
-  session, checked against what that session may call. An agent has no other way to act and no
-  free-text channel.
-- **platform**: what the whole project shares: ports for common utilities, such as the clock
-  (built), and later the shared database connection and Git access.
+- **tool_server** (built, as above): the agent API. Each tool is one command or query, called on
+  behalf of a session, checked against what that session may call. An agent has no other way to
+  act and no free-text channel.
+- **platform**: what the whole project shares: ports for common utilities, such as the clock and
+  the core's sockets (both built), and later the shared database connection and Git access.
 
 ## Open questions
 
@@ -251,7 +323,10 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   channel, which could live in `main.rs` or be a boundary of its own.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
-- **Subagents.** Whether a subagent an agent starts inherits the tool server and the ban on
-  plain file edits. This needs a short experiment.
+- **Edits made with Claude Code's own tools.** Its Edit writes to the disk, and the core takes
+  that in as an outside change. A session with unsaved edits in that file then cannot save it
+  (`changed on disk since it was opened`) and cannot discard; the person settles it with
+  `sorcerer-ide discard`. `CLAUDE.md` says how to stay clear of it. Switching off the plain file
+  tools waits for the edits the core cannot make yet.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.

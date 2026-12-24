@@ -35,9 +35,10 @@ It uses nothing else in the crate."""
 [[rule]]
 id = "domain-is-pure"
 text = """
-A feature's `internals/domain/` uses the kernel and the standard library only. It does no I/O,
-names no port, adapter, command, query or platform item, and its functions take values and
-return values, so it is tested without doubles."""
+A feature's `internals/domain/` uses the kernel and the standard library only, and the
+vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`). It
+does no I/O, names no port, adapter, command, query or platform item, and its functions take
+values and return values, so it is tested without doubles."""
 
 [[rule]]
 id = "ports-speak-the-domain"

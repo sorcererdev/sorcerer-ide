@@ -1,6 +1,7 @@
 # The agent's way in: `agents` and `tool_server`
 
-2026-12-23. Status: **approved 2026-12-23, not yet built.** Build step 4.
+2026-12-23. Status: **built 2026-12-23; the hand run by the maintainer is still to come** (section 8; the
+report is `docs/reports/2026-12-23-agent-way-in.md`). Build step 4.
 
 ## 1. Why
 

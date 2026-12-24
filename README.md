@@ -14,14 +14,17 @@ sessions, and that windows, the command line and agents talk to.
 
 ## Status
 
-Early. Nothing is usable yet. What is here is the layout, the rules that keep it, and the
-generators that add to it. The plan, in small steps, each ending with something you can run:
+Early. What is here is the layout, the rules that keep it, the generators that add to it, and a
+core you can drive from the command line or let a coding agent use. The plan, in small steps,
+each ending with something you can run:
 
 1. The repository and its rules (this step).
 2. The kernel: text, the syntax tree, node ids and edits, with benchmarks.
 3. One thin path through every layer: open a repository, read a node, change it and save it,
    driven from the command line.
-4. Agents and the tool server: an agent session edits this repository through the core.
+4. Agents and the tool server: an agent session edits this repository through the core (built;
+   see [the report](docs/reports/2026-12-23-agent-way-in.md)). Try it: run `sorcerer-ide serve`
+   in this repository, then start Claude Code in it. `.mcp.json` connects it to the core.
 5. Documents and the window, with Vim basics.
 6. History, then tasks dispatched to agents from the IDE.
 
@@ -31,11 +34,17 @@ One crate, laid out by feature: the path says what the code is for.
 
 ```
 src/
-  main.rs            starts the core; builds the adapters and injects them
+  main.rs            the program: serves, connects an agent or sends a request; builds the
+                     adapters and injects them
   lib.rs             module declarations only, so tests/ can reach the features
   kernel/            pure types and functions: text, the tree, node ids, edits. No I/O.
-  platform/          project-wide ports, such as the clock, with their adapters
-  <feature>/         one folder per feature (none yet), made by the generator:
+  platform/          project-wide ports, such as the clock and the core's sockets, with their adapters
+  cli/               the command line as pure queries: arguments to a request, a reply to text
+  workspace/         the code as it is now: open files, nodes, edits, saves
+  agents/            the sessions connected now, and what each may call
+  protocol/          the messages of the command line's socket
+  tool_server/       the agent's tools, spoken in the Model Context Protocol
+  <feature>/         one folder per feature, made by the generator:
     main.rs          builds the feature, with real adapters or in memory
     commands/        the only code that changes state
     queries/         read, and change nothing
@@ -53,7 +62,8 @@ You need Rust (the stable channel; `rust-toolchain.toml` asks for `rustfmt` and 
 
 ```sh
 cargo build
-cargo run                                  # prints the name and version, for now
+cargo run -- serve                         # runs the core for this repository
+cargo run -- nodes src/main.rs             # in a second terminal: one request to the running core
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test

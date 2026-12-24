@@ -11,7 +11,9 @@ full; this file is the short form.
   what the code is for.
 - **Commands change, queries read.** A command is the only code that changes state. A query
   changes nothing and never calls a command; a command may call a query of its own feature.
-- **`domain/` uses the kernel and std only.** No ports, adapters, commands, queries or platform.
+- **`domain/` uses the kernel and std only, and the vocabulary a lower feature re-exports.** No
+  ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
+  `SessionNumber`; `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the
@@ -37,6 +39,20 @@ re-exported by `mod.rs` with `pub use`, and `protocol`'s message types are the p
 `spellbook check` enforces the mechanical half (`.sorcerer/spellbook/rules.toml`); scry reviews
 the rest (`.sorcerer/scry.toml`). Keep CLAUDE.md, scry.toml, rules.toml and
 docs/architecture.md in step.
+
+## Changing code through the core
+
+When the `sorcerer` tools are there (`mcp__sorcerer__nodes`, `read_node`, `replace_node`,
+`save_file` and `unsaved_files`; `.mcp.json` starts them, and a core must be serving with
+`sorcerer-ide serve`), change existing Rust code with them: `nodes` to find a node, `read_node` to
+read it, `replace_node` to change it, `save_file` to write the file.
+
+- Use the ordinary file tools for what the core cannot do yet: new files, new functions, and files
+  that are not Rust.
+- Call `save_file` before running `cargo`, and before using Edit on the same file. A change made
+  with `replace_node` is not on the disk until it is saved.
+- A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
+  Do not work round it.
 
 ## Adding code
 
