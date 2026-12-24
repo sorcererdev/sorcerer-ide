@@ -20,16 +20,18 @@ pub struct DiskFiles {
 impl Files for DiskFiles {
     /// The system's own path of the file (`canonicalize`), from the root's own path. On the
     /// usual macOS disk that gives each name as it was made, so `src/A.rs` is spelt `src/a.rs`.
+    ///
+    /// A file with nothing at it is spelt by the folders that are there: with `linked` a link to
+    /// `src`, `linked/new.rs` is spelt `src/new.rs`. A link that leads nowhere has nothing
+    /// at it, so `broken` and `broken/new.rs` are spelt as typed.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
         let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;
-        match std::fs::canonicalize(root.join(file.as_str())) {
-            Ok(own) => Ok(match own.strip_prefix(&root) {
-                Ok(under) => Spelling::Under(with_slashes(under)),
-                Err(_) => Spelling::Outside,
-            }),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Spelling::Nothing),
-            Err(error) => Err(error.to_string()),
-        }
+        let parts: Vec<&str> = file.as_str().split('/').collect();
+        let own = own_path_of_what_is_there(&root, &parts)?;
+        Ok(match own.strip_prefix(&root) {
+            Ok(under) => Spelling::Under(with_slashes(under)),
+            Err(_) => Spelling::Outside,
+        })
     }
 
     fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {
@@ -58,6 +60,48 @@ impl Files for DiskFiles {
                 error.to_string()
             })
     }
+}
+
+/// The system's own path of the parts of a path under `root`, where some of the last parts may
+/// have nothing at them: the longest front that is there is made its own path (`canonicalize`),
+/// and the parts left are put back on the end as typed. With `linked` a link to `src`, and
+/// `src` holding no `deep`, the parts `["linked", "deep", "new.rs"]` give
+/// `root/src/deep/new.rs`.
+///
+/// A front that is there but is not a folder, with parts left to go beneath it, is an `Err`:
+/// nothing can be made inside a file.
+fn own_path_of_what_is_there(root: &Path, parts: &[&str]) -> Result<PathBuf, String> {
+    let (own, left) = longest_front_that_is_there(root, parts)?;
+    if !left.is_empty() && !own.is_dir() {
+        let front = &parts[..parts.len() - left.len()];
+        return Err(format!("{} is not a folder", front.join("/")));
+    }
+    Ok(left.iter().fold(own, |path, part| path.join(part)))
+}
+
+/// The own path of the longest front of `parts` that is there, with the parts left after it.
+/// The root, the empty front, is always there.
+fn longest_front_that_is_there<'a>(
+    root: &Path,
+    parts: &'a [&'a str],
+) -> Result<(PathBuf, &'a [&'a str]), String> {
+    let Some((_, folders)) = parts.split_last() else {
+        return Ok((root.to_path_buf(), parts));
+    };
+    match std::fs::canonicalize(root.join(parts.join("/"))) {
+        Ok(own) => Ok((own, &[])),
+        Err(error) if is_nothing_there(&error) => {
+            let (own, left) = longest_front_that_is_there(root, folders)?;
+            Ok((own, &parts[parts.len() - left.len() - 1..]))
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Whether a failed `canonicalize` means nothing is at the path: it is not there, or a part
+/// before the last is a file and so has nothing beneath it.
+fn is_nothing_there(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 /// The permissions of the file at `target`, to give the new file the same (a script stays

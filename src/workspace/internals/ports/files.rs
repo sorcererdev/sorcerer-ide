@@ -10,8 +10,10 @@ use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 /// the real adapter, the disk under the root; in tests, with a map in memory.
 pub trait Files: Send + Sync {
     /// How the disk spells the file at `file`: its own path from the root, with links followed
-    /// and each name as the disk holds it, or that nothing is there, or that it lies outside the
-    /// root. An `Err` holds the system's message.
+    /// and each name as the disk holds it, or that it lies outside the root. A file that is not
+    /// there is spelt by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
+    /// `src/new.rs`. Whether a file is there is `read`'s answer alone. An `Err` holds the
+    /// system's message, and says so when a folder of the path is a file.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String>;
 
     /// The bytes of the file at `file`, or `None` when there is no file there. An `Err` holds the

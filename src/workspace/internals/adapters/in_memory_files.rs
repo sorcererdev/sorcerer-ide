@@ -56,12 +56,10 @@ impl InMemoryFiles {
 }
 
 impl Files for InMemoryFiles {
-    /// The map has no links and keeps case, so a file's own spelling is the path it is kept at.
+    /// The map has no links and keeps case, so a file's own spelling is the path it is kept at,
+    /// and the path it would be kept at when there is no file yet.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
-        Ok(match self.bytes(file.as_str()) {
-            Some(_) => Spelling::Under(file.as_str().to_string()),
-            None => Spelling::Nothing,
-        })
+        Ok(Spelling::Under(file.as_str().to_string()))
     }
 
     fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {

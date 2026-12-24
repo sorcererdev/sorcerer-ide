@@ -216,6 +216,65 @@ fn a_file_not_made_yet_is_no_such_file() {
 }
 
 #[test]
+fn a_new_path_through_a_link_is_refused_with_its_own_name() {
+    let dir = repository();
+    std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
+    fs::create_dir(dir.path().join("src/deep")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        functions(&workspace, "linked/new.rs"),
+        Err(another_spelling("linked/new.rs", "src/new.rs"))
+    );
+    assert_eq!(
+        functions(&workspace, "linked/deep/new.rs"),
+        Err(another_spelling("linked/deep/new.rs", "src/deep/new.rs"))
+    );
+}
+
+#[test]
+fn a_new_path_through_a_link_out_of_the_root_is_refused() {
+    let dir = repository();
+    let outside = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        functions(&workspace, "out/new.rs"),
+        Err(Refusal::PathOutsideTheRoot {
+            path: "out/new.rs".to_string()
+        })
+    );
+}
+
+#[test]
+fn a_new_path_through_a_link_into_git_is_refused() {
+    let dir = repository();
+    std::os::unix::fs::symlink(".git", dir.path().join("hooks")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        functions(&workspace, "hooks/new"),
+        Err(Refusal::PathIntoGit {
+            path: "hooks/new".to_string()
+        })
+    );
+}
+
+#[test]
+fn a_new_path_in_folders_not_made_yet_is_no_such_file() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        functions(&workspace, "src/deep/er/new.rs"),
+        Err(Refusal::NoSuchFile {
+            file: FilePath::new("src/deep/er/new.rs").unwrap()
+        })
+    );
+}
+
+#[test]
 fn a_save_the_disk_stops_part_way_says_which_files_were_saved() {
     let dir = repository();
     let folder = dir.path().join("src/sub");

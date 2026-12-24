@@ -55,8 +55,7 @@ impl FilePath {
     }
 
     /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
-    /// only ever one open file. Nothing at the path is fine: the path is taken as typed, and the
-    /// workspace then finds no such file. A link that leads outside the root, or into `.git` in
+    /// only ever one open file. A path with nothing at it is checked as it would lie. A link that leads outside the root, or into `.git` in
     /// any case, is refused as that path typed would be. Any other spelling is refused with the
     /// file's own.
     ///
@@ -72,11 +71,9 @@ impl FilePath {
     ///     })
     /// );
     /// assert_eq!(typed.check_spelling(Spelling::Under("src/A.rs".to_string())), Ok(()));
-    /// assert_eq!(typed.check_spelling(Spelling::Nothing), Ok(()));
     /// ```
     pub fn check_spelling(&self, spelling: Spelling) -> Result<(), Refusal> {
         let own = match spelling {
-            Spelling::Nothing => return Ok(()),
             Spelling::Under(own) if own == self.0 => return Ok(()),
             Spelling::Under(own) => own,
             Spelling::Outside => return Err(self.outside_the_root()),
@@ -102,11 +99,11 @@ impl FilePath {
 
 /// How the disk names the file at a path: its own spelling, with every link followed and each
 /// name as the disk holds it. On a disk that ignores case, `src/A.rs` is spelt `src/a.rs` when
-/// the file was made as `a.rs`; a link `src/b.rs` to `a.rs` is spelt `src/a.rs` too.
+/// the file was made as `a.rs`; a link `src/b.rs` to `a.rs` is spelt `src/a.rs` too. A file not
+/// made yet is spelt by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
+/// spelt `src/new.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spelling {
-    /// Nothing is at the path, as for a file not made yet.
-    Nothing,
     /// The file's own path from the root, with `/` between its parts. It is `""` for the root
     /// itself.
     Under(String),
