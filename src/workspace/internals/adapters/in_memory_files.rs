@@ -1,6 +1,6 @@
 //! The in-memory files: the test double of the files port of the workspace feature.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
@@ -12,6 +12,8 @@ use crate::workspace::internals::ports::files::Files;
 #[derive(Debug, Default)]
 pub struct InMemoryFiles {
     files: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// The paths whose reading panics, to play a fault in the core.
+    panicking: Mutex<BTreeSet<String>>,
 }
 
 impl InMemoryFiles {
@@ -30,6 +32,23 @@ impl InMemoryFiles {
         self.files().get(path).cloned()
     }
 
+    /// From now on `read` of `path` panics.
+    pub fn panic_when_read(&self, path: &str) {
+        let mut panicking = self
+            .panicking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        panicking.insert(path.to_string());
+    }
+
+    fn reading_panics(&self, path: &str) -> bool {
+        let panicking = self
+            .panicking
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        panicking.contains(path)
+    }
+
     fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
         // A poisoned lock is taken over: a test that panicked has failed already.
         self.files.lock().unwrap_or_else(PoisonError::into_inner)
@@ -46,6 +65,11 @@ impl Files for InMemoryFiles {
     }
 
     fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {
+        assert!(
+            !self.reading_panics(file.as_str()),
+            "a read of {} was set to panic",
+            file.as_str()
+        );
         Ok(self.bytes(file.as_str()))
     }
 

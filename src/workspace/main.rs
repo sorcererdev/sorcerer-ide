@@ -87,6 +87,12 @@ impl TestDisk {
         self.0.delete(path);
     }
 
+    /// From now on a read of `path` panics, to play a fault in the core. A test uses it to see
+    /// that one request's panic does not take the core down.
+    pub fn panic_when_read(&self, path: &str) {
+        self.0.panic_when_read(path);
+    }
+
     /// The text at `path`, or `None` when there is no file there. Panics if the bytes there are
     /// not UTF-8: a test reads back only the text it or the workspace wrote.
     pub fn read(&self, path: &str) -> Option<String> {

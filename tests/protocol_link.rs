@@ -98,3 +98,41 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
         assert_eq!(send(&protocol, &stop()), Err(expected));
     }
 }
+
+#[test]
+fn a_panic_answers_that_request_and_the_core_goes_on() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    disk.write("bad.rs", "fn bad() {}\n");
+    disk.panic_when_read("bad.rs");
+    let protocol = Protocol::in_memory(Arc::new(workspace));
+    let listening = listen(&protocol).unwrap();
+
+    // The panic's message on standard error is expected: it is the fault this test plays.
+    let served = std::thread::scope(|scope| {
+        let serving = scope.spawn(|| serve(&protocol, listening));
+
+        let nodes_of = |file: &str| Request::Nodes {
+            file: file.to_string(),
+            kind: None,
+            lines: None,
+        };
+        let Ok(Reply::Refused(refusal)) = send(&protocol, &nodes_of("bad.rs")) else {
+            panic!("expected a refusal");
+        };
+        assert_eq!(refusal.reason, "core_fault");
+        assert_eq!(
+            refusal.text,
+            "the core failed on this request. `sorcerer-ide status` lists what is unsaved."
+        );
+        let Ok(Reply::Ok(Answer::Nodes(lines))) = send(&protocol, &nodes_of(A_PATH)) else {
+            panic!("expected the nodes");
+        };
+        assert_eq!(lines.len(), 116);
+        assert_eq!(send(&protocol, &stop()), Ok(Reply::Ok(Answer::Stopped)));
+
+        serving.join().unwrap()
+    });
+
+    assert_eq!(served, Ok(()));
+}
