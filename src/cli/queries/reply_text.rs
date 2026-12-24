@@ -4,6 +4,7 @@ use crate::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
     WireSession, WireUnsaved,
 };
+use crate::tool_server::ToolsLinkError;
 
 /// What to print, and whether the command went well (a refusal is not success).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +57,40 @@ pub fn link_error_text(error: &LinkError) -> String {
         LinkError::NotOnThisSystem => "serving is built for Unix only".to_string(),
         LinkError::Broken(message) => format!("the link to the core failed: {message}"),
     }
+}
+
+/// Why an agent could not be connected to the core, or the core could not listen for agents, with
+/// what to do about it where there is something to do.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::bridge_error_text;
+/// use sorcerer_ide::tool_server::ToolsLinkError;
+/// assert_eq!(
+///     bridge_error_text(&ToolsLinkError::NoCore),
+///     "no core is serving this repository; start one with `sorcerer-ide serve`"
+/// );
+/// ```
+pub fn bridge_error_text(error: &ToolsLinkError) -> String {
+    match error {
+        ToolsLinkError::NoCore => {
+            "no core is serving this repository; start one with `sorcerer-ide serve`".to_string()
+        }
+        ToolsLinkError::AlreadyServing => "a core is already serving this repository".to_string(),
+        ToolsLinkError::NotOnThisSystem => "serving is built for Unix only".to_string(),
+        ToolsLinkError::Broken(message) => format!("the link to the core failed: {message}"),
+    }
+}
+
+/// What the bridge says when the core ended the session. It does not say that the core stopped: a
+/// line over 16 MiB, or a fault in the core while it answers, ends one session and the core goes
+/// on.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::reply_text::core_closed_text;
+/// assert_eq!(core_closed_text(), "the core closed the connection");
+/// ```
+pub fn core_closed_text() -> &'static str {
+    "the core closed the connection"
 }
 
 fn answer_text(answer: &Answer) -> String {

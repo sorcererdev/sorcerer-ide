@@ -1,18 +1,27 @@
-//! The built program, run as a person runs it: `serve` in one process, the other commands in
-//! more, over a real socket, on a real disk in a temporary folder. This is the session of §2 of
-//! the thin-path design. It needs no sleeping and no second try: a core that has printed that it
-//! is serving answers the next command.
+//! The built program, run as a person or an agent runs it: `serve` in one process, the other
+//! commands in more, over real sockets, on a real disk in a temporary folder. These are the
+//! session of §2 of the thin-path design, typed, and that of §2 of the agent-way-in design, sent
+//! through `sorcerer-ide tools`. A core that has printed that it is serving answers the next
+//! command, so nothing sleeps. Every wait has a deadline, so a fault fails a test and never
+//! leaves it hanging.
 #![cfg(unix)]
 
 mod support;
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use serde_json::{Value, json};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
+
+/// The longest any one wait may take. No passing test comes near it.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// A repository in a temporary folder, with version A in it, and a socket folder of its own so
 /// that no other test or program shares the socket.
@@ -42,43 +51,51 @@ impl Repository {
         command
     }
 
-    fn run(&self, arguments: &[&str]) -> Output {
-        self.command(arguments).output().unwrap()
+    fn run(&self, arguments: &[&str]) -> Ended {
+        self.run_with_input(arguments, "")
     }
 
-    fn run_with_input(&self, arguments: &[&str], input: &str) -> Output {
-        use std::io::Write;
-        let mut child = self
-            .command(arguments)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        child.wait_with_output().unwrap()
+    fn run_with_input(&self, arguments: &[&str], input: &str) -> Ended {
+        let mut running = Running::start(&mut self.command(arguments));
+        running.write(input);
+        running.close_input();
+        running.ended()
     }
 
     /// A core serving this repository, once it has printed its first line.
     fn serve(&self) -> Core {
-        let mut process = self
-            .command(&["serve"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut output = BufReader::new(process.stdout.take().unwrap());
-        let mut first_line = String::new();
-        output.read_line(&mut first_line).unwrap();
+        let running = Running::start(&mut self.command(&["serve"]));
+        let first_line = running.output.next_line().unwrap_or_default();
         Core {
-            process,
+            running,
             first_line,
-            output,
         }
+    }
+
+    /// The bridge an agent starts, with its input open.
+    fn tools(&self) -> Running {
+        Running::start(&mut self.command(&["tools"]))
+    }
+
+    /// Asks for the sessions until the answer is `expected`: a session is opened and closed a
+    /// moment after its bridge starts and ends.
+    fn wait_for_sessions(&self, expected: &str) {
+        let deadline = Instant::now() + LONGEST_WAIT;
+        loop {
+            let sessions = self.run(&["sessions"]);
+            if sessions.out == expected {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "waited for {expected:?}, and it is {sessions:?}"
+            );
+            std::thread::yield_now();
+        }
+    }
+
+    fn on_disk(&self) -> String {
+        std::fs::read_to_string(self.file()).unwrap()
     }
 
     fn file(&self) -> PathBuf {
@@ -86,23 +103,118 @@ impl Repository {
     }
 }
 
-/// A `serve` running in its own process. A test that fails before `stop` ends it all the same.
+/// A `serve` running in its own process.
 struct Core {
-    process: Child,
+    running: Running,
     first_line: String,
-    output: BufReader<ChildStdout>,
 }
 
 impl Core {
-    /// Waits for the core to end: how it ended, and all it printed on standard output.
-    fn ended(mut self) -> (ExitStatus, String) {
-        let mut printed = self.first_line.clone();
-        self.output.read_to_string(&mut printed).unwrap();
-        (self.process.wait().unwrap(), printed)
+    /// Waits for the core to end by itself, well and without a complaint.
+    fn ended_well(self) {
+        let ended = self.running.ended();
+        assert!(ended.status.success(), "{ended:?}");
+        assert_eq!(ended.err, "");
     }
 }
 
-impl Drop for Core {
+/// One run of the program that has not been waited for yet. A test that fails before its end
+/// kills it.
+struct Running {
+    process: Child,
+    input: Option<ChildStdin>,
+    output: Printed,
+    errors: Printed,
+}
+
+/// How a run ended, and what it printed that the test had not read before.
+#[derive(Debug)]
+struct Ended {
+    status: ExitStatus,
+    out: String,
+    err: String,
+}
+
+impl Running {
+    fn start(command: &mut Command) -> Running {
+        // macOS makes a pipe and marks it as not to be inherited in two steps. A program started
+        // by another test between the two would keep this one's input open, so they take turns.
+        static STARTING: Mutex<()> = Mutex::new(());
+        let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut process = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        Running {
+            input: process.stdin.take(),
+            output: Printed::by(process.stdout.take().unwrap()),
+            errors: Printed::by(process.stderr.take().unwrap()),
+            process,
+        }
+    }
+
+    /// Writes `text`, which must be short enough for a pipe to hold: a write has no deadline.
+    fn write(&mut self, text: &str) {
+        let input = self.input.as_mut().unwrap();
+        input.write_all(text.as_bytes()).unwrap();
+    }
+
+    fn close_input(&mut self) {
+        self.input = None;
+    }
+
+    /// Sends one message to a bridge and gives the one line that answers it.
+    fn ask(&mut self, message: &Value) -> Value {
+        self.write(&format!("{message}\n"));
+        let reply = self.output.next_line().expect("the output ended");
+        serde_json::from_str(&reply).unwrap()
+    }
+
+    /// Calls a tool through a bridge and gives its text, once the tool has not refused.
+    fn call(&mut self, id: u32, tool: &str, arguments: Value) -> String {
+        let reply = self.ask(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": tool, "arguments": arguments}}));
+        assert_eq!(reply["id"], id, "{reply}");
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn kill(mut self) {
+        self.process.kill().unwrap();
+        self.ended();
+    }
+
+    /// Waits for the program to end. Its input stays as it is: a test that wants it closed closes
+    /// it first.
+    fn ended(mut self) -> Ended {
+        let out = self.output.the_rest();
+        let err = self.errors.the_rest();
+        Ended {
+            status: self.exit_status(),
+            out,
+            err,
+        }
+    }
+
+    /// How the process ended. Its output has ended before, so it is about to be gone.
+    fn exit_status(&mut self) -> ExitStatus {
+        let deadline = Instant::now() + LONGEST_WAIT;
+        loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "the program did not end");
+            std::thread::yield_now();
+        }
+    }
+}
+
+impl Drop for Running {
     fn drop(&mut self) {
         // Ended already is what a passing test leaves: there is nothing to do then.
         let _ = self.process.kill();
@@ -110,12 +222,69 @@ impl Drop for Core {
     }
 }
 
-fn out(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
+/// What a program prints on one of its two outputs, read by a thread of its own so that a wait
+/// for it can have a deadline. Each line keeps its line end.
+struct Printed(Receiver<String>);
+
+impl Printed {
+    fn by(stream: impl Read + Send + 'static) -> Printed {
+        let (sender, lines) = channel();
+        std::thread::spawn(move || {
+            let mut stream = BufReader::new(stream);
+            let mut line = String::new();
+            while stream.read_line(&mut line).unwrap() > 0 {
+                // A test that has ended reads no more; the rest is still taken from the program.
+                let _ = sender.send(std::mem::take(&mut line));
+            }
+        });
+        Printed(lines)
+    }
+
+    /// The next line, or `None` once the program has closed this output.
+    fn next_line(&self) -> Option<String> {
+        match self.0.recv_timeout(LONGEST_WAIT) {
+            Ok(line) => Some(line),
+            Err(RecvTimeoutError::Disconnected) => None,
+            Err(RecvTimeoutError::Timeout) => panic!("nothing was printed in {LONGEST_WAIT:?}"),
+        }
+    }
+
+    fn the_rest(&self) -> String {
+        std::iter::from_fn(|| self.next_line()).collect()
+    }
 }
 
-fn err(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
+/// What Claude Code 2.1.337 sends to open a session.
+fn initialize() -> Value {
+    json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {"roots": {}},
+        "clientInfo": {
+            "name": "claude-code",
+            "title": "Claude Code",
+            "version": "2.1.337",
+            "description": "Anthropic's agentic coding tool",
+            "websiteUrl": "https://claude.com/claude-code"
+        }
+    }})
+}
+
+fn ping(id: u32) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "ping"})
+}
+
+fn pong(id: u32) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": {}})
+}
+
+/// The arguments that put [`NOW_COMMENTED`] in place of `now`.
+fn comment_now() -> Value {
+    json!({"file": A_PATH, "node": NOW, "text": NOW_COMMENTED})
+}
+
+/// Version A with [`NOW_COMMENTED`] in place of `now`.
+fn version_a_commented() -> String {
+    VERSION_A.replacen(&VERSION_A[990..1043], NOW_COMMENTED, 1)
 }
 
 const NOW: &str = "106@5613ed51.76887934";
@@ -128,14 +297,14 @@ fn the_session_of_section_2() {
     let nodes = repository.run(&["nodes", A_PATH, "--kind", "function_item"]);
     assert!(nodes.status.success());
     assert_eq!(
-        out(&nodes),
+        nodes.out,
         " 88@5613ed51.a1c689ce  function_item  lines 29-31  pub fn at(time: SystemTime) -> Self {\n\
          106@5613ed51.76887934  function_item  lines 35-37  fn now(&self) -> SystemTime {\n"
     );
 
     let read = repository.run(&["read", A_PATH, NOW]);
     assert_eq!(
-        out(&read),
+        read.out,
         "fn now(&self) -> SystemTime {\n        self.time\n    }\n"
     );
 
@@ -143,32 +312,25 @@ fn the_session_of_section_2() {
     let replaced = repository.run_with_input(&["replace", A_PATH, NOW], &new_text);
     assert!(replaced.status.success());
     assert!(
-        out(&replaced).starts_with("changed, not saved. The node is now 106@"),
+        replaced
+            .out
+            .starts_with("changed, not saved. The node is now 106@"),
         "{}",
-        out(&replaced)
+        replaced.out
     );
 
     let again = repository.run_with_input(&["replace", A_PATH, NOW], &new_text);
     assert_eq!(again.status.code(), Some(1));
-    assert!(err(&again).contains("the node changed since you read it"));
+    assert!(again.err.contains("the node changed since you read it"));
 
-    assert_eq!(
-        std::fs::read_to_string(repository.file()).unwrap(),
-        VERSION_A
-    );
+    assert_eq!(repository.on_disk(), VERSION_A);
     let saved = repository.run(&["save", A_PATH]);
-    assert_eq!(out(&saved), format!("saved {A_PATH}\n"));
-    let on_disk = std::fs::read_to_string(repository.file()).unwrap();
-    assert_eq!(
-        on_disk,
-        VERSION_A.replacen(&VERSION_A[990..1043], NOW_COMMENTED, 1)
-    );
+    assert_eq!(saved.out, format!("saved {A_PATH}\n"));
+    assert_eq!(repository.on_disk(), version_a_commented());
 
     let stopped = repository.run(&["stop"]);
-    assert_eq!(out(&stopped), "stopped\n");
-    let (ended, printed) = core.ended();
-    assert!(ended.success());
-    assert!(printed.starts_with("serving this repository; stop with `sorcerer-ide stop`"));
+    assert_eq!(stopped.out, "stopped\n");
+    core.ended_well();
 }
 
 #[test]
@@ -181,27 +343,28 @@ fn serving_is_printed_once_it_is_true() {
     );
 
     let status = repository.run(&["status"]);
-    assert!(status.status.success(), "{}", err(&status));
+    assert!(status.status.success(), "{}", status.err);
 
     let second = repository.run(&["serve"]);
     assert_eq!(second.status.code(), Some(1));
-    assert_eq!(out(&second), "");
-    assert_eq!(err(&second), "a core is already serving this repository\n");
+    assert_eq!(second.out, "");
+    assert_eq!(second.err, "a core is already serving this repository\n");
 
     assert!(repository.run(&["stop"]).status.success());
-    assert!(core.ended().0.success());
+    core.ended_well();
 }
 
 #[test]
 fn outside_a_repository_it_says_so_and_ends_with_2() {
     let folder = TempDir::new().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"))
-        .arg("status")
-        .current_dir(folder.path())
-        .output()
-        .unwrap();
+    let output = Running::start(
+        Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"))
+            .arg("status")
+            .current_dir(folder.path()),
+    )
+    .ended();
     assert_eq!(output.status.code(), Some(2));
-    assert!(err(&output).contains("not inside a Git repository"));
+    assert!(output.err.contains("not inside a Git repository"));
 }
 
 #[test]
@@ -209,7 +372,7 @@ fn a_mistake_in_the_arguments_ends_with_2() {
     let repository = Repository::with_version_a();
     let output = repository.run(&["frobnicate"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(!err(&output).is_empty());
+    assert!(!output.err.is_empty());
 }
 
 #[test]
@@ -217,5 +380,138 @@ fn with_no_core_running_it_says_how_to_start_one() {
     let repository = Repository::with_version_a();
     let output = repository.run(&["status"]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(err(&output).contains("sorcerer-ide serve"));
+    assert!(output.err.contains("sorcerer-ide serve"));
+}
+
+#[test]
+fn an_agent_s_session() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+
+    let opened = bridge.ask(&initialize());
+    assert_eq!(opened["id"], 0);
+    assert_eq!(opened["result"]["protocolVersion"], "2025-11-25");
+    bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+    assert_eq!(
+        bridge.call(1, "nodes", json!({"file": A_PATH, "kind": "function_item"})),
+        " 88@5613ed51.a1c689ce  function_item  lines 29-31  pub fn at(time: SystemTime) -> Self {\n\
+         106@5613ed51.76887934  function_item  lines 35-37  fn now(&self) -> SystemTime {"
+    );
+    assert_eq!(
+        bridge.call(2, "read_node", json!({"file": A_PATH, "node": NOW})),
+        "106@5613ed51.76887934  lines 35-37\n\
+         fn now(&self) -> SystemTime {\n        self.time\n    }"
+    );
+    assert_eq!(
+        bridge.call(3, "replace_node", comment_now()),
+        "changed, not saved. The node is now 106@82d8e9cc.89d5d34a"
+    );
+
+    let sessions = repository.run(&["sessions"]);
+    assert_eq!(
+        sessions.out,
+        "1  claude-code 2.1.337  connected for 0 min\n"
+    );
+    let typed = repository.run_with_input(&["replace", A_PATH, NOW], NOW_COMMENTED);
+    assert_eq!(typed.status.code(), Some(1));
+    assert!(typed.err.contains("106@82d8e9cc.89d5d34a"), "{typed:?}");
+
+    assert_eq!(repository.on_disk(), VERSION_A);
+    assert_eq!(
+        bridge.call(4, "save_file", json!({"file": A_PATH})),
+        format!("saved {A_PATH}")
+    );
+    assert_eq!(repository.on_disk(), version_a_commented());
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+}
+
+/// Checks that a bridge whose input is still open ends well because the core closed the
+/// connection, and that every line it printed on standard output has been read as a reply.
+fn closed_by_the_core(bridge: Running) {
+    let ended = bridge.ended();
+    assert_eq!(ended.status.code(), Some(0));
+    assert_eq!(ended.err, "the core closed the connection\n");
+    assert_eq!(ended.out, "");
+}
+
+#[test]
+fn stop_ends_a_bridge_that_sits_idle() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let bridge = repository.tools();
+    repository.wait_for_sessions("1  (not yet named)  connected for 0 min\n");
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+}
+
+#[test]
+fn every_reply_arrives_when_the_input_is_closed_at_once() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let requests: String = (1..=50).map(|id| format!("{}\n", ping(id))).collect();
+
+    let ended = repository.run_with_input(&["tools"], &requests);
+
+    let replies: Vec<Value> = ended
+        .out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies, (1..=50).map(pong).collect::<Vec<_>>());
+    assert_eq!(ended.status.code(), Some(0));
+    assert_eq!(ended.err, "");
+    assert!(repository.run(&["stop"]).status.success());
+    core.ended_well();
+}
+
+#[test]
+fn tools_with_no_core() {
+    let repository = Repository::with_version_a();
+
+    let ended = repository.tools().ended();
+
+    assert_eq!(ended.status.code(), Some(1));
+    assert_eq!(
+        ended.err,
+        "no core is serving this repository; start one with `sorcerer-ide serve`\n"
+    );
+    assert_eq!(ended.out, "");
+}
+
+#[test]
+fn a_killed_bridge_ends_its_session() {
+    let repository = Repository::with_version_a();
+    let _core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.call(1, "replace_node", comment_now());
+
+    bridge.kill();
+
+    repository.wait_for_sessions("no sessions are connected\n");
+    let status = repository.run(&["status"]);
+    assert_eq!(status.out, format!("{A_PATH}  unsaved\n"));
+}
+
+#[test]
+fn stop_is_refused_for_a_session_s_unsaved_edits() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.call(1, "replace_node", comment_now());
+
+    let refused = repository.run(&["stop"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.err.contains(A_PATH), "{refused:?}");
+    assert_eq!(bridge.ask(&ping(2)), pong(2));
+
+    assert_eq!(repository.run(&["stop", "--discard"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+    assert_eq!(repository.on_disk(), VERSION_A);
 }

@@ -3,11 +3,14 @@
 
 mod support;
 
-use sorcerer_ide::cli::queries::reply_text::{link_error_text, reply_text};
+use sorcerer_ide::cli::queries::reply_text::{
+    bridge_error_text, core_closed_text, link_error_text, reply_text,
+};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
     WireSession, WireUnsaved,
 };
+use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -282,4 +285,36 @@ fn sessions_text_lines_up_a_client_with_a_non_ascii_letter() {
         shown.text,
         "1  caf\u{e9}             connected for 0 min\n2  (not yet named)  connected for 0 min"
     );
+}
+
+#[test]
+fn a_bridge_with_no_core_says_how_to_start_one() {
+    assert_eq!(
+        bridge_error_text(&ToolsLinkError::NoCore),
+        "no core is serving this repository; start one with `sorcerer-ide serve`"
+    );
+}
+
+#[test]
+fn each_other_failure_of_the_agents_link_has_its_text() {
+    let texts = [
+        ToolsLinkError::AlreadyServing,
+        ToolsLinkError::NotOnThisSystem,
+        ToolsLinkError::Broken("the disk is full".to_string()),
+    ]
+    .map(|error| bridge_error_text(&error));
+
+    assert_eq!(
+        texts,
+        [
+            "a core is already serving this repository",
+            "serving is built for Unix only",
+            "the link to the core failed: the disk is full",
+        ]
+    );
+}
+
+#[test]
+fn a_bridge_the_core_closed_does_not_say_that_the_core_stopped() {
+    assert_eq!(core_closed_text(), "the core closed the connection");
 }

@@ -25,6 +25,8 @@ pub struct Standing {
 pub enum Invocation {
     /// Run the core, for the repository holding `folder` (or the current folder).
     Serve { folder: Option<PathBuf> },
+    /// Connect an agent to the running core, over standard input and output.
+    Tools,
     /// Send one request. When `stdin_needed` is true the request's `text` is empty and the caller
     /// fills it with [`new_text_of_standard_input`].
     Send {
@@ -98,6 +100,9 @@ struct Arguments {
 enum Command {
     /// Run the core for this repository.
     Serve { folder: Option<PathBuf> },
+    /// Connect an agent to the running core over standard input and output (an agent starts
+    /// this; see .mcp.json).
+    Tools,
     /// Stop the core; refused while anything is unsaved unless --discard.
     Stop {
         #[arg(long)]
@@ -138,6 +143,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
     };
     match command {
         Command::Serve { folder } => Ok(Invocation::Serve { folder }),
+        Command::Tools => Ok(Invocation::Tools),
         Command::Stop { discard } => Ok(sends(Request::Stop { discard })),
         Command::Status => Ok(sends(Request::UnsavedFiles)),
         Command::Nodes {

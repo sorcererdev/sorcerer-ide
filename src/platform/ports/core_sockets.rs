@@ -79,7 +79,8 @@ pub trait Listener: Send + Sync {
 
     /// Takes no more connections, and ends the reading side of every open one: a thread waiting
     /// in [`Connection::read`] gets `Ok(0)`. A reply being written is still written. It may be
-    /// called from any thread, also before `take_connections`.
+    /// called from any thread, also before `take_connections`. With no file handle free it waits
+    /// until one is, or until the loop that takes connections has ended.
     fn stop(&self);
 }
 

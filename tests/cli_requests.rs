@@ -249,3 +249,9 @@ fn a_final_crlf_is_dropped_from_the_new_text() {
 fn sessions_asks_for_the_sessions() {
     assert_eq!(invoke(&["sessions"], "/r"), Ok(sends(Request::Sessions)));
 }
+
+#[test]
+fn tools_is_not_a_request() {
+    assert_eq!(invoke(&["tools"], "/r"), Ok(Invocation::Tools));
+    assert!(invoke(&["tools", "nodes"], "/r").is_err());
+}
