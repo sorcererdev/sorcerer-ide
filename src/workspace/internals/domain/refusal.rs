@@ -1,6 +1,9 @@
 //! Refusals: every reason the workspace gives for not doing what it was asked.
 
+use crate::kernel::node_id::NodeId;
+
 use super::file_path::FilePath;
+use super::held_node::short_id;
 use super::node_now::NodeNow;
 
 /// Why the workspace did not do what it was asked. Nothing is changed by a request that is
@@ -31,6 +34,11 @@ pub enum Refusal {
     TwoVersionsFit { start: String },
     /// The version has no node at the position given.
     NoSuchNode,
+    /// Nothing can go on a line of its own beside the node, since it has other code on its first
+    /// or last line; `around` is its parent. The `u64` of `const START_OF_2026: u64 = …` is one.
+    SharesALine { around: NodeId },
+    /// The node is the whole file, and nothing stands beside that.
+    NothingBesideTheRoot,
     /// The new text would break the parse of a file that parsed cleanly.
     BreaksTheParse,
     /// The new text is empty.
@@ -90,6 +98,16 @@ impl Refusal {
                 format!("two versions of the file start with `{start}`: type more digits.")
             }
             Refusal::NoSuchNode => "the version has no node at that position.".to_string(),
+            Refusal::SharesALine { around } => format!(
+                "the node shares its line with other code. Replace the node around it, {}, \
+                 instead.",
+                short_id(around)
+            ),
+            Refusal::NothingBesideTheRoot => {
+                "nothing can be put beside a file's root. Give a node inside it; to change the \
+                 whole file, replace the file's own node."
+                    .to_string()
+            }
             Refusal::BreaksTheParse => {
                 "the new text would leave the file with a parse error.".to_string()
             }

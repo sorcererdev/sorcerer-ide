@@ -1,5 +1,6 @@
 //! One open file: its text, its tree, what the disk held, and the steps since it was opened.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::kernel::carry::{Map, carry};
@@ -98,9 +99,26 @@ impl OpenFile {
     /// The text of the node at `position`, exactly as the file holds it.
     pub fn node_text(&self, position: u32) -> String {
         let range = self.tree.nodes()[position as usize].range.clone();
+        self.slice(range)
+    }
+
+    /// The bytes of `line`, counted from 1, with its line end. In version A, line 35 starts at
+    /// byte 986 with the indent of `now`. Panics if the text has no such line.
+    pub fn line_range(&self, line: usize) -> Range<usize> {
+        let start = self
+            .text
+            .start_of_line(line)
+            .expect("the line of a node of this file is a line of its text");
+        let end = self.text.start_of_line(line + 1);
+        start..end.unwrap_or(self.text.len())
+    }
+
+    /// The text of `range`, which a node or a line of this file gave. Panics if it is not inside
+    /// the text, on character boundaries.
+    pub fn slice(&self, range: Range<usize>) -> String {
         self.text
             .slice(range)
-            .expect("a node's bytes lie inside its text, on character boundaries")
+            .expect("the bytes of a node or a line lie inside the text, on character boundaries")
     }
 
     /// The lines of the first and last characters of the node at `position`, counted from 1. A

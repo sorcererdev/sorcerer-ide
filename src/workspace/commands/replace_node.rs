@@ -4,7 +4,6 @@
 use crate::kernel::carry::Map;
 use crate::kernel::diff::diff_within;
 use crate::kernel::kept::{Applied, Kept};
-use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
@@ -14,7 +13,8 @@ use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::steps::Checked;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk, tree_of};
+use crate::workspace::queries::file_after::file_after;
+use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
 
 /// What the caller asks `replace_node` to do: put `text` in place of the node of `file` that
 /// `node` names, as `author` read it.
@@ -103,19 +103,13 @@ fn file_with_the_node_replaced(
     now: FileNow,
     request: &ReplaceNodeRequest,
 ) -> Result<FileReplaced, Refusal> {
-    let file = &now.file;
-    let position = node_to_replace(file, request)?;
-    let applied = text_with_the_node_replaced(file, position, &request.text);
-    let tree = tree_of(workspace, &request.file, &applied.text);
-    if file.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
-        return Err(Refusal::BreaksTheParse);
-    }
-    let changed = file.changed(applied, tree, request.author);
-    let events = events_of(now.taken_in, file, &changed.file, request);
+    let position = node_to_replace(&now.file, request)?;
+    let applied = text_with_the_node_replaced(&now.file, position, &request.text);
+    let after = file_after(workspace, &request.file, now, applied, request.author)?;
     Ok(FileReplaced {
-        node: node_after(changed.map.as_deref(), position),
-        file: changed.file,
-        events,
+        node: node_after(after.map.as_deref(), position),
+        file: after.file,
+        events: after.events,
     })
 }
 
@@ -124,22 +118,6 @@ fn text_with_the_node_replaced(file: &OpenFile, position: u32, text: &str) -> Ap
     let change = diff_within(&file.text, range, text)
         .expect("a node's bytes lie inside its text, on character boundaries");
     Kept::of_change(&file.text, &change).expect("a diff of the text applies to the text")
-}
-
-/// The change the look took in from the disk, if any, then this replace's.
-fn events_of(
-    taken_in: Option<Event>,
-    old: &OpenFile,
-    new: &OpenFile,
-    request: &ReplaceNodeRequest,
-) -> Vec<Event> {
-    let replaced = Event::FileChanged {
-        file: request.file.clone(),
-        old: old.text.version(),
-        new: new.text.version(),
-        author: request.author,
-    };
-    taken_in.into_iter().chain([replaced]).collect()
 }
 
 /// Where the node at `position` went. Without a map only the file node is followed, since the

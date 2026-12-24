@@ -5,6 +5,7 @@
 pub mod close_workspace;
 pub mod create_file;
 pub mod discard_edits;
+pub mod insert_node;
 pub mod replace_node;
 pub mod save_file;
 // spellbook:end files-of-a-folder

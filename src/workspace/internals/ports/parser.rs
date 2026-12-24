@@ -1,11 +1,12 @@
 //! The parser port of the workspace feature: the nodes of a file's text, as spans, and whether
-//! the parse was clean.
+//! the parse was clean, with what the language says of the lines its nodes stand on.
 
 use std::ops::Range;
 
 use crate::kernel::text::Text;
 use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::line_facts::LineFacts;
 
 /// What a parser found in a text: the (kind, byte range) of each node, in pre-order, as the
 /// kernel's `Tree::build` takes them, and whether the whole text parsed without an error.
@@ -14,7 +15,8 @@ pub struct Parsed {
     pub parse: Parse,
 }
 
-/// The parser port: the nodes of a file's text, as spans, and whether the parse was clean.
+/// The parser port: the nodes of a file's text, as spans, whether the parse was clean, and the
+/// facts of the language that decide which lines belong to a node.
 ///
 /// The feature's commands and queries depend on this trait, never on what implements it. Its
 /// methods speak only in domain and kernel types. Parsing touches nothing outside the process,
@@ -22,4 +24,8 @@ pub struct Parsed {
 pub trait Parser: Send + Sync {
     /// The spans of `text`, read as the language its path names: `src/a.rs` as Rust.
     fn parse(&self, file: &FilePath, text: &Text) -> Parsed;
+
+    /// Which nodes belong to the node below them, and what may follow a node on its line, in the
+    /// language the path names: in Rust, attributes and comments, and `,`.
+    fn line_facts(&self, file: &FilePath) -> LineFacts;
 }

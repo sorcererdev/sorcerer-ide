@@ -183,6 +183,8 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::ReadAgain(_) => "read_again",
         Refusal::TwoVersionsFit { .. } => "two_versions_fit",
         Refusal::NoSuchNode => "no_such_node",
+        Refusal::SharesALine { .. } => "shares_a_line",
+        Refusal::NothingBesideTheRoot => "nothing_beside_the_root",
         Refusal::BreaksTheParse => "breaks_the_parse",
         Refusal::EmptyText => "empty_text",
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",

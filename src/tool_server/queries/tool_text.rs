@@ -3,10 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::kernel::node_id::NodeId;
 use crate::tool_server::Tool;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
-use crate::workspace::{Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal};
+use crate::workspace::{Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal, short_id};
 
 /// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
 /// stays well under the size Claude Code cuts a tool's answer at.
@@ -125,23 +124,26 @@ fn nodes_text(found: &[NodeLine], asked: &Narrowing) -> String {
     counted_text(found, asked)
 }
 
-/// One line per node: the position right-aligned to the widest, the id, the kind, the lines and
-/// the first line of the node, two spaces between the columns.
+/// One line per node: the id, right-aligned so that the `@`s stand under each other, the kind, the
+/// lines and the first line of the node, two spaces between the columns.
 fn listed_text(found: &[NodeLine]) -> String {
     let width = found
         .iter()
-        .map(|line| line.id.position.to_string().len())
+        .map(|line| short_id(&line.id).len())
         .max()
         .unwrap_or(0);
     let lines: Vec<String> = found.iter().map(|line| listed_line(line, width)).collect();
     lines.join("\n")
 }
 
-fn listed_line(line: &NodeLine, position_width: usize) -> String {
-    let (position, digits) = id_parts(&line.id);
+fn listed_line(line: &NodeLine, id_width: usize) -> String {
     format!(
-        "{position:>position_width$}@{digits}  {}  lines {}-{}  {}",
-        line.kind, line.lines.0, line.lines.1, line.first_line
+        "{:>id_width$}  {}  lines {}-{}  {}",
+        short_id(&line.id),
+        line.kind,
+        line.lines.0,
+        line.lines.1,
+        line.first_line
     )
 }
 
@@ -195,18 +197,6 @@ fn with_commas(number: usize) -> String {
 }
 
 // --- one node ---
-
-/// `106@5613ed51.76887934`: the position, then the first 8 digits of the version and of the hash.
-fn short_id(id: &NodeId) -> String {
-    let (position, digits) = id_parts(id);
-    format!("{position}@{digits}")
-}
-
-fn id_parts(id: &NodeId) -> (u32, String) {
-    let version = id.version.to_string();
-    let hash = id.hash.to_string();
-    (id.position, format!("{}.{}", &version[..8], &hash[..8]))
-}
 
 /// The node's id and lines, then its text below.
 fn node_now_text(now: &NodeNow) -> String {
@@ -327,6 +317,8 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::AnotherSpelling { .. }
         | Refusal::NoSuchFile { .. }
         | Refusal::AlreadyThere { .. }
+        | Refusal::SharesALine { .. }
+        | Refusal::NothingBesideTheRoot
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

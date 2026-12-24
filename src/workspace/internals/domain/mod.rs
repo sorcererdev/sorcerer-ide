@@ -5,11 +5,14 @@
 pub mod author;
 pub mod file_path;
 pub mod held_node;
+pub mod insertion;
 pub mod last_seen;
+pub mod line_facts;
 pub mod node_line;
 pub mod node_now;
 pub mod open_file;
 pub mod open_files;
 pub mod refusal;
 pub mod steps;
+pub mod unit;
 // spellbook:end files-of-a-folder
