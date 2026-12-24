@@ -96,12 +96,26 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
         scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
-        let served = serve(&ways_in.protocol, requests);
-        // Neither way in may call the other, so the end of one is passed on here. Without it the
-        // scope would wait for the agents' thread for ever.
-        stop_serving(&ways_in.tool_server, &sessions);
-        served.map_err(|error| link_error_text(&error))
+        let _agents_stop_too = StopsAgentsWhenDropped {
+            tool_server: &ways_in.tool_server,
+            sessions: &sessions,
+        };
+        serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
+}
+
+/// Ends the agents' sessions when it is dropped: once the core serves no more requests, whichever
+/// way that came about, a panic included. Neither way in may call the other, so the end of one is
+/// passed on here; without it the core would wait for its agents for ever.
+struct StopsAgentsWhenDropped<'a> {
+    tool_server: &'a ToolServer,
+    sessions: &'a SessionListening,
+}
+
+impl Drop for StopsAgentsWhenDropped<'_> {
+    fn drop(&mut self) {
+        stop_serving(self.tool_server, self.sessions);
+    }
 }
 
 /// Serves the agents' sessions until they are stopped. A failure is reported at once, and the core
