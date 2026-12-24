@@ -10,4 +10,5 @@ pub mod main;
 pub mod messages;
 pub mod queries;
 
+pub use internals::domain::link_error::{BridgeEnd, ToolsLinkError};
 pub use internals::domain::tool::Tool;

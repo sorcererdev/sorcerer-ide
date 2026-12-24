@@ -7,10 +7,12 @@ pub mod brackets;
 pub mod fixed_clock;
 pub mod money_test;
 pub mod moved_clock;
+pub mod serving;
 pub mod typescript;
 
 pub use brackets::brackets;
 pub use fixed_clock::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 pub use money_test::{MONEY_TEST, NEGATIVE_TEST, NEW_TEST};
 pub use moved_clock::MovedClock;
+pub use serving::while_serving;
 pub use typescript::typescript;

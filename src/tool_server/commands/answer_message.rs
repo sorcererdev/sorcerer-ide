@@ -53,6 +53,16 @@ pub fn answer_message(
     Some(reply.as_line())
 }
 
+/// The reply to a line over 16 MiB, which is not kept and so cannot be read: the error -32600,
+/// with the id `null`.
+pub(in crate::tool_server) fn too_long_reply() -> String {
+    let too_long = Unreadable {
+        code: INVALID_REQUEST,
+        message: "the message is over 16 MiB".to_string(),
+    };
+    Reply::failed(Value::Null, too_long).as_line()
+}
+
 // --- reading a line ---
 
 /// A line that is a message.
