@@ -1,0 +1,267 @@
+//! The tidying of what the grammars of TOML, YAML, Markdown and JSON give, so that the domain's
+//! rules about lines hold for them as they do for Rust: no node says nothing of its own, a comment
+//! stands beside what it is written beside, and a node ends at its text.
+//!
+//! The spans are the named nodes in pre-order, so a node is followed by the nodes inside it, and
+//! the first is the grammar's root. The root is never changed.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use super::language::Language;
+
+/// The kind of a node and the bytes it covers.
+pub type Span = (String, Range<usize>);
+
+/// The spans of a `text` that parsed cleanly as `language`, tidied. Those of Rust need nothing.
+pub fn tidied(language: Language, text: &str, spans: Vec<Span>) -> Vec<Span> {
+    match language {
+        Language::Rust => spans,
+        Language::Json => ended_at_their_text(text, spans),
+        Language::Toml => {
+            let spans = with_comments_beside_the_table_below(text, spans);
+            ended_at_their_text(text, spans)
+        }
+        Language::Yaml => {
+            let spans = without_kinds(&YAML_WRAPPERS, spans);
+            let spans = with_comments_out_of_deeper_blocks(text, spans);
+            let spans = with_comments_in_the_block_below(text, spans);
+            ended_at_their_text(text, spans)
+        }
+        Language::Markdown => {
+            let line_starts = LineStartsInBlocks::of(text, &spans);
+            let spans = without_kinds(&MARKDOWN_WRAPPERS, spans);
+            let end_at_text = |range: &Range<usize>| line_starts.end_before_them(text, range);
+            ended_at(end_at_text, spans)
+        }
+    }
+}
+
+/// The word `a` is a `flow_node`, a `plain_scalar` and a `string_scalar`, all over the same byte.
+const YAML_WRAPPERS: [&str; 3] = ["block_node", "flow_node", "plain_scalar"];
+
+const MARKDOWN_WRAPPERS: [&str; 2] = ["inline", BLOCK_CONTINUATION];
+
+/// The indent or the `>` at the start of a line inside a Markdown block.
+const BLOCK_CONTINUATION: &str = "block_continuation";
+
+/// The spans but for those of `kinds`. What was inside one is then in the node around it.
+fn without_kinds(kinds: &[&str], spans: Vec<Span>) -> Vec<Span> {
+    spans
+        .into_iter()
+        .filter(|(kind, _)| !kinds.contains(&kind.as_str()))
+        .collect()
+}
+
+// --- where a node ends ---
+
+/// The spans, each but the root ended at its last character that is not white space. In
+/// `[a]\nx = 1\n\n[b]\n` the grammar ends the first table at the `[` of the second, and here it ends
+/// at the `1`.
+fn ended_at_their_text(text: &str, spans: Vec<Span>) -> Vec<Span> {
+    ended_at(|range| end_of_text(text, range), spans)
+}
+
+/// The spans, each but the root ended where `end_of` says, and without those that have nothing
+/// left.
+fn ended_at(end_of: impl Fn(&Range<usize>) -> usize, spans: Vec<Span>) -> Vec<Span> {
+    let mut spans = spans.into_iter();
+    let root = spans.next();
+    let inner = spans
+        .map(|(kind, range)| (kind, range.start..end_of(&range)))
+        .filter(|(_, range)| !range.is_empty());
+    root.into_iter().chain(inner).collect()
+}
+
+fn end_of_text(text: &str, range: &Range<usize>) -> usize {
+    range.start + text[range.clone()].trim_end().len()
+}
+
+/// The `block_continuation` nodes of a Markdown text that are not white space alone: the start of
+/// each, by the end of its text. In `> q1\n>\n> q2` they are the last two `>`.
+struct LineStartsInBlocks {
+    start_by_end: HashMap<usize, usize>,
+}
+
+impl LineStartsInBlocks {
+    fn of(text: &str, spans: &[Span]) -> LineStartsInBlocks {
+        let start_by_end = spans
+            .iter()
+            .filter(|(kind, _)| kind == BLOCK_CONTINUATION)
+            .map(|(_, range)| (end_of_text(text, range), range.start))
+            .filter(|(end, start)| start < end)
+            .collect();
+        LineStartsInBlocks { start_by_end }
+    }
+
+    /// Where the text of a node over `range` ends, with every `>` that is only the start of a line
+    /// cut off its end. The grammar gives the first paragraph of `> q1\n>\n> q2` as `q1\n>`, and
+    /// its text ends after `q1`.
+    fn end_before_them(&self, text: &str, range: &Range<usize>) -> usize {
+        let end_of_text_before = |end: usize| end_of_text(text, &(range.start..end));
+        let cut = |end: &usize| {
+            let start = self.start_by_end.get(end)?;
+            (*start >= range.start).then(|| end_of_text_before(*start))
+        };
+        std::iter::successors(Some(end_of_text_before(range.end)), cut)
+            .last()
+            .unwrap_or(range.start)
+    }
+}
+
+// --- which node a comment stands beside ---
+
+/// The spans of a TOML text, with the comments directly above a table's header between that table
+/// and the one before it. The grammar has them inside the one before: in `[a]\n# about b\n[b]\n` it
+/// ends the table `a` after the comment, and here it ends at its `]`.
+///
+/// A comment is the last thing in the table it leaves, so the order of the spans stands.
+fn with_comments_beside_the_table_below(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
+    let tables: Vec<usize> = (0..spans.len())
+        .filter(|at| is_a_toml_table(&spans[*at].0))
+        .collect();
+    for neighbours in tables.windows(2) {
+        let (above, below) = (neighbours[0], neighbours[1]);
+        let run = run_directly_above(text, &spans, below);
+        if !run.is_empty() {
+            spans[above].1.end = spans[run.start].1.start;
+        }
+    }
+    spans
+}
+
+fn is_a_toml_table(kind: &str) -> bool {
+    matches!(kind, "table" | "table_array_element")
+}
+
+/// The spans of a YAML text, with each comment at the end of a block out of every block it is not
+/// indented for. In `b:\n  c: 1\n# about f\nf: 3\n` the grammar has the comment inside the mapping
+/// `c: 1`, and here it stands between the pairs `b` and `f`.
+///
+/// The last comment is moved first, so that the one above it is then at the end of its block. A
+/// comment is the last thing in each block it leaves, so the order of the spans stands.
+fn with_comments_out_of_deeper_blocks(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
+    let parents = parents_of(&spans);
+    let comments = (0..spans.len())
+        .rev()
+        .filter(|at| is_a_comment_on_its_own_line(text, &spans[*at]));
+    for comment in comments.collect::<Vec<_>>() {
+        let range = spans[comment].1.clone();
+        let mut around = parents[comment];
+        while let Some(block) = around.filter(|block| leaves(text, &range, &spans[*block])) {
+            spans[block].1.end = range.start;
+            around = parents[block];
+        }
+    }
+    spans
+}
+
+/// Whether the comment over `comment`, inside the node `around`, is the last thing in it and is
+/// not indented as what the node holds: less than a mapping or a sequence, or no more than a pair
+/// or an item.
+fn leaves(text: &str, comment: &Range<usize>, (kind, around): &Span) -> bool {
+    let indent = column(text, comment.start);
+    let start = column(text, around.start);
+    let is_not_indented_for_it = match kind.as_str() {
+        "block_mapping" | "block_sequence" => indent < start,
+        "block_mapping_pair" | "block_sequence_item" => indent <= start,
+        _ => false,
+    };
+    is_not_indented_for_it && text[comment.end..around.end].trim_start().is_empty()
+}
+
+/// The spans of a YAML text, with the comments directly above a mapping or a sequence, at its own
+/// indent, as the first things in it. In `b:\n  # first\n  c: 1\n` the grammar has the comment
+/// beside the mapping `c: 1`, and here it is in it, beside the pair.
+///
+/// A node that starts where the mapping does, as the `document` of `# top\na: 1\n`, is around it and
+/// takes the comments in too. So in pre-order the comments come after both.
+fn with_comments_in_the_block_below(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
+    let blocks: Vec<usize> = (0..spans.len())
+        .filter(|at| matches!(spans[*at].0.as_str(), "block_mapping" | "block_sequence"))
+        .collect();
+    for block in blocks {
+        take_in_the_comments_above(text, &mut spans, block);
+    }
+    spans
+}
+
+/// Starts the node at `block`, and those around it that start where it does, at the first of the
+/// comments directly above it, and puts the comments after them in the list.
+fn take_in_the_comments_above(text: &str, spans: &mut [Span], block: usize) {
+    let outermost = outermost_that_starts_with(spans, block);
+    let run = run_at_the_indent_of(text, spans, outermost);
+    let start = spans[run.start].1.start;
+    for (_, range) in &mut spans[outermost..=block] {
+        range.start = start;
+    }
+    spans[run.start..=block].rotate_left(run.len());
+}
+
+/// The position of the outermost node that starts at the byte the one at `position` does. Those
+/// around it that do so stand just before it in pre-order.
+fn outermost_that_starts_with(spans: &[Span], position: usize) -> usize {
+    let start = spans[position].1.start;
+    (0..position)
+        .rev()
+        .take_while(|before| spans[*before].1.start == start)
+        .last()
+        .unwrap_or(position)
+}
+
+/// The part of the run directly above the node at `below` that starts at the node's own column.
+fn run_at_the_indent_of(text: &str, spans: &[Span], below: usize) -> Range<usize> {
+    let run = run_directly_above(text, spans, below);
+    let indent = column(text, spans[below].1.start);
+    let is_at_the_indent = |comment: &usize| column(text, spans[*comment].1.start) == indent;
+    let start = run.clone().rev().take_while(is_at_the_indent).last();
+    start.unwrap_or(run.end)..run.end
+}
+
+/// The positions of the comments directly above the node at `below`: each on a line of its own, on
+/// the line just above the next. Empty when there is none, or a blank line parts them from it.
+fn run_directly_above(text: &str, spans: &[Span], below: usize) -> Range<usize> {
+    let is_in_the_run = |comment: &usize| {
+        let next = &spans[*comment + 1].1;
+        is_a_comment_on_its_own_line(text, &spans[*comment])
+            && is_one_line_end(&text[spans[*comment].1.end..next.start])
+    };
+    let start = (0..below).rev().take_while(is_in_the_run).last();
+    start.unwrap_or(below)..below
+}
+
+fn is_a_comment_on_its_own_line(text: &str, (kind, range): &Span) -> bool {
+    kind == "comment"
+        && text[start_of_line(text, range.start)..range.start]
+            .trim()
+            .is_empty()
+}
+
+/// Whether `between`, the text from one node to the next, is one line end and white space.
+fn is_one_line_end(between: &str) -> bool {
+    between.trim().is_empty() && between.matches('\n').count() == 1
+}
+
+/// How many bytes stand before `offset` on its line.
+fn column(text: &str, offset: usize) -> usize {
+    offset - start_of_line(text, offset)
+}
+
+fn start_of_line(text: &str, offset: usize) -> usize {
+    text[..offset]
+        .rfind('\n')
+        .map_or(0, |line_end| line_end + 1)
+}
+
+/// The position of the node around each node, and `None` for the root. Going back from a node, the
+/// nearest that takes it in is the node just before it or one around that.
+fn parents_of(spans: &[Span]) -> Vec<Option<usize>> {
+    let mut parents: Vec<Option<usize>> = Vec::with_capacity(spans.len());
+    for (position, (_, range)) in spans.iter().enumerate() {
+        let takes_it_in = |outer: &usize| range.end <= spans[*outer].1.end;
+        let parent =
+            std::iter::successors(position.checked_sub(1), |node| parents[*node]).find(takes_it_in);
+        parents.push(parent);
+    }
+    parents
+}

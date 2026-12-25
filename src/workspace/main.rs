@@ -49,8 +49,8 @@ impl Workspace {
     /// use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
     ///
     /// let (workspace, disk) = Workspace::in_memory();
-    /// disk.write("README.md", "# Title\n");
-    /// let request = NodesRequest { file: FilePath::new("README.md").unwrap(), kind: None, lines: None };
+    /// disk.write("notes.txt", "# Title\n");
+    /// let request = NodesRequest { file: FilePath::new("notes.txt").unwrap(), kind: None, lines: None };
     /// assert_eq!(nodes(&workspace, &request).unwrap().len(), 1);
     /// ```
     pub fn in_memory() -> (Workspace, TestDisk) {

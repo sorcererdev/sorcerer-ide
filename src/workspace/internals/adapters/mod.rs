@@ -4,6 +4,8 @@
 // spellbook:region files-of-a-folder (from src/workspace/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod disk_files;
 pub mod in_memory_files;
+pub mod language;
 pub mod repository_root;
+pub mod tidy_spans;
 pub mod tree_sitter_parser;
 // spellbook:end files-of-a-folder
