@@ -7,6 +7,7 @@
 // spellbook:region top-level-modules (from src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod agents;
 pub mod cli;
+pub mod documents;
 pub mod kernel;
 pub mod platform;
 pub mod protocol;

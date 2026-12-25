@@ -1,0 +1,15 @@
+//! The documents feature: named, ordered lists of blocks, each a stretch of one file.
+//!
+//! It is reached only through its commands and queries, which take the feature that `main.rs`
+//! builds. Its `internals` (domain, ports and adapters) are private: no other feature can reach
+//! them. The types its commands and queries take and give back are re-exported here.
+
+pub mod commands;
+mod internals;
+pub mod main;
+pub mod queries;
+
+pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
+pub use internals::domain::document::{DocumentNow, Place};
+pub use internals::domain::document_name::DocumentName;
+pub use internals::domain::refusal::DocumentsRefusal;
