@@ -7,7 +7,10 @@ use sorcerer_ide::protocol::messages::{
 
 use crate::colour::colours::Colours;
 use crate::copy::DocumentCopy;
+use crate::frame::Frame;
 use crate::input::Input;
+use crate::layout::DocumentLayout;
+use crate::scroll::Scroll;
 
 /// The view of one document: its copy of the blocks, the status row, and the exchange that opens
 /// it.
@@ -16,11 +19,19 @@ use crate::input::Input;
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
 /// then adds that node at the top: three replies, one request in flight at a time. It is settled
 /// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
+/// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
+/// and the exchange that opens it.
+///
+/// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
+/// document its link watches. With no block of that file in it, it asks for the file's own node,
+/// then adds that node at the top: three replies, one request in flight at a time. It is settled
+/// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
 pub struct View {
     copy: DocumentCopy,
+    layout: DocumentLayout,
+    scroll: Scroll,
     opening: Opening,
     status: String,
-    #[expect(dead_code, reason = "the rows, still to come, colour the copy with it")]
     colours: Box<dyn Colours>,
 }
 
@@ -30,6 +41,8 @@ impl View {
     pub fn opening(show: Option<String>, colours: Box<dyn Colours>) -> View {
         View {
             copy: DocumentCopy::default(),
+            layout: DocumentLayout::default(),
+            scroll: Scroll::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
             status: String::new(),
             colours,
@@ -41,8 +54,12 @@ impl View {
     pub fn take(&mut self, input: Input) {
         match input {
             Input::FromCore(reply) => self.take_reply(&reply),
-            // Rows are not laid out yet, so scrolling and size change nothing.
-            Input::Scroll { .. } | Input::Resize { .. } => {}
+            Input::Scroll { rows } => {
+                self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
+            }
+            Input::Resize { rows } => {
+                self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+            }
         }
     }
 
@@ -77,8 +94,28 @@ impl View {
         &self.status
     }
 
+    /// What the window shows now: the rows from its top, as many as it has, and the status. A
+    /// window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows gives
+    /// none.
+    pub fn frame(&self) -> Frame {
+        Frame {
+            rows: self
+                .layout
+                .rows(self.copy.blocks(), self.scroll.top(), self.scroll.height()),
+            status: self.status.clone(),
+        }
+    }
+
     fn take_reply(&mut self, reply: &Reply) {
-        self.copy = copy_after(std::mem::take(&mut self.copy), reply);
+        let previous = std::mem::take(&mut self.copy);
+        self.copy = copy_after(previous.clone(), reply);
+        self.layout = DocumentLayout::after(
+            previous.blocks(),
+            std::mem::take(&mut self.layout),
+            self.copy.blocks(),
+            self.colours.as_ref(),
+        );
+        self.scroll = self.scroll.within(self.layout.total_rows());
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, &self.copy);
         self.status = match reply {
