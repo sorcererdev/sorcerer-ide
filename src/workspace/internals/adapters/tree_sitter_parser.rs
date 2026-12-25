@@ -1,7 +1,7 @@
 //! The tree-sitter parser adapter: the parser port of the workspace feature, as the running core
 //! and the tests use it.
 
-use tree_sitter::TreeCursor;
+use tree_sitter::{Tree, TreeCursor};
 
 use crate::kernel::text::Text;
 use crate::kernel::tree::Parse;
@@ -11,6 +11,7 @@ use crate::workspace::internals::ports::parser::{Parsed, Parser};
 
 use super::language::Language;
 use super::tidy_spans::{Span, tidied};
+use super::yaml_guard;
 
 /// The parser built on tree-sitter: the grammar of the language a path names, and no spans for a
 /// path that names none, such as `LICENSE`. It keeps named nodes only, the grammar's root among
@@ -37,29 +38,34 @@ impl Parser for TreeSitterParser {
     }
 }
 
-/// The nodes of a text in pre-order, and whether it parsed without an error. The nodes of a broken
-/// parse are guesses, and are given as the grammar has them. A tree-sitter parser cannot be
-/// shared between threads, so each call makes its own.
+/// The nodes of a text in pre-order, or none when it does not parse cleanly: the nodes of a broken
+/// parse are guesses.
 fn parse_as(language: Language, source: &str) -> Parsed {
+    match clean_tree_of(language, source) {
+        Some(tree) => Parsed {
+            spans: tidied(language, source, named_nodes_in_pre_order(tree.walk())),
+            parse: Parse::Clean,
+        },
+        None => Parsed {
+            spans: Vec::new(),
+            parse: Parse::Broken,
+        },
+    }
+}
+
+/// The grammar's tree, or `None` when the text does not parse cleanly. A tree-sitter parser cannot
+/// be shared between threads, so each call makes its own.
+fn clean_tree_of(language: Language, source: &str) -> Option<Tree> {
     let mut parser = tree_sitter::Parser::new();
     parser
         .set_language(&language.grammar())
         .expect("each grammar fits the tree-sitter version it is built with");
-    let parsed = parser
+    if language == Language::Yaml {
+        return yaml_guard::clean_tree(&mut parser, source);
+    }
+    parser
         .parse(source, None)
-        .expect("a parse with no time limit and no cancelling always ends with a tree");
-    let root = parsed.root_node();
-    let spans = named_nodes_in_pre_order(root.walk());
-    if root.has_error() {
-        return Parsed {
-            spans,
-            parse: Parse::Broken,
-        };
-    }
-    Parsed {
-        spans: tidied(language, source, spans),
-        parse: Parse::Clean,
-    }
+        .filter(|tree| !tree.root_node().has_error())
 }
 
 fn named_nodes_in_pre_order(mut cursor: TreeCursor<'_>) -> Vec<Span> {

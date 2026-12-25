@@ -8,4 +8,5 @@ pub mod language;
 pub mod repository_root;
 pub mod tidy_spans;
 pub mod tree_sitter_parser;
+pub mod yaml_guard;
 // spellbook:end files-of-a-folder

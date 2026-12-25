@@ -148,7 +148,11 @@ fn with_comments_out_of_deeper_blocks(text: &str, mut spans: Vec<Span>) -> Vec<S
     for comment in comments.collect::<Vec<_>>() {
         let range = spans[comment].1.clone();
         let mut around = parents[comment];
-        while let Some(block) = around.filter(|block| leaves(text, &range, &spans[*block])) {
+        while let Some(block) = around {
+            let outside = parents[block].map(|parent| &spans[parent]);
+            if !leaves(text, &range, &spans[block], outside) {
+                break;
+            }
             spans[block].1.end = range.start;
             around = parents[block];
         }
@@ -156,14 +160,26 @@ fn with_comments_out_of_deeper_blocks(text: &str, mut spans: Vec<Span>) -> Vec<S
     spans
 }
 
-/// Whether the comment over `comment`, inside the node `around`, is the last thing in it and is
-/// not indented as what the node holds: less than a mapping or a sequence, or no more than a pair
+/// Whether the comment over `comment` is the last thing in the node `around`, which holds it, and is
+/// not indented as what that node holds: less than a mapping or a sequence, or no more than a pair
 /// or an item.
-fn leaves(text: &str, comment: &Range<usize>, (kind, around): &Span) -> bool {
+///
+/// A sequence need not be indented more than the pair it is the value of. In
+/// `c:\n- 1\n# about d\nd: 2\n` the comment is indented as the items are, but no item follows, so it
+/// is taken to stand beside the pair: `outside`, the node around the sequence.
+fn leaves(
+    text: &str,
+    comment: &Range<usize>,
+    (kind, around): &Span,
+    outside: Option<&Span>,
+) -> bool {
     let indent = column(text, comment.start);
     let start = column(text, around.start);
+    let is_a_pair_at_the_indent =
+        |(kind, pair): &Span| kind == "block_mapping_pair" && column(text, pair.start) == indent;
     let is_not_indented_for_it = match kind.as_str() {
-        "block_mapping" | "block_sequence" => indent < start,
+        "block_mapping" => indent < start,
+        "block_sequence" => indent < start || outside.is_some_and(is_a_pair_at_the_indent),
         "block_mapping_pair" | "block_sequence_item" => indent <= start,
         _ => false,
     };

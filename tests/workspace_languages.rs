@@ -7,10 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
-use sorcerer_ide::workspace::{Author, FilePath, NodeLine};
+use sorcerer_ide::workspace::{Author, FilePath, NodeLine, Refusal};
 use support::held;
 
 const TWO_TABLES: &str = "[a] # head\nx = 1 # why\n\n# about b\n# more b\n[b]\ny = 2\n";
@@ -238,6 +239,25 @@ fn each_of_several_yaml_comments_goes_to_its_own_indent() {
 }
 
 #[test]
+fn a_comment_below_a_yaml_sequence_that_is_not_indented_stands_beside_the_pairs() {
+    let listed = listed("a.yaml", "c:\n- 1\n# about d\nd: 2\n");
+
+    let mapping = around(&listed, "block_mapping_pair", "d: 2");
+    assert_eq!(around(&listed, "comment", "# about d"), mapping);
+    assert_eq!(around(&listed, "block_mapping_pair", "c:"), mapping);
+    assert_eq!(of_kind(&listed, "block_sequence"), [((2, 2), "- 1")]);
+}
+
+#[test]
+fn a_comment_between_yaml_items_that_are_not_indented_stands_beside_them() {
+    let listed = listed("a.yaml", "c:\n- 1\n# about 2\n- 2\n");
+
+    let sequence = around(&listed, "block_sequence_item", "- 2");
+    assert_eq!(listed[sequence].kind, "block_sequence");
+    assert_eq!(around(&listed, "comment", "# about 2"), sequence);
+}
+
+#[test]
 fn a_comment_above_the_first_yaml_item_is_in_the_sequence() {
     let listed = listed("a.yaml", "f:\n  # one\n  # two\n  - x\n");
 
@@ -285,6 +305,98 @@ fn both_yaml_names_give_the_same_nodes() {
         listed("a.yml", NESTED_MAPPINGS),
         listed("a.yaml", NESTED_MAPPINGS)
     );
+}
+
+// The YAML grammar stops the whole program at 254 open blocks (see `yaml_guard.rs`), so were its
+// guard to fail, these tests would not fail one by one: the test program would be aborted.
+
+#[test]
+fn a_yaml_text_nested_too_deep_is_one_node() {
+    let growing = |line: &str, count: usize| -> String {
+        let nested = |depth| format!("{}{line}\n", " ".repeat(depth));
+        (0..count).map(nested).collect()
+    };
+    let items_on_one_line = |count| "- ".repeat(count) + "x\n";
+    for (text, expected) in [
+        (items_on_one_line(140), "block_sequence_item"),
+        (growing("k:", 140), "block_mapping_pair"),
+    ] {
+        assert_eq!(
+            of_kind(&listed_when_open("a.yaml", &text), expected).len(),
+            140
+        );
+    }
+    for text in [
+        items_on_one_line(141),
+        growing("k:", 141),
+        items_on_one_line(254),
+        growing("k:", 254),
+        "? ".repeat(100_000),
+        growing("- k:", 2_000),
+        growing("- k:\r", 2_000),
+        "- - - -\n".to_string() + &growing("  - ? -", 300),
+    ] {
+        assert_eq!(
+            kinds(&listed("a.yaml", &text)),
+            ["file"],
+            "{} bytes",
+            text.len()
+        );
+    }
+}
+
+#[test]
+fn a_broken_yaml_text_nested_too_deep_is_one_node() {
+    let items = "- ".repeat(300);
+    let broken =
+        ["\"a\" ", "}\n", "a: b: ", "\ta: 1\n", "'\n"].map(|start| start.to_string() + &items);
+    let one_after_another = "\"a\" - ".repeat(300);
+    for text in broken.iter().chain([&one_after_another]) {
+        assert_eq!(kinds(&listed("a.yaml", text)), ["file"], "{:?}", &text[..8]);
+    }
+}
+
+#[test]
+fn an_edit_that_would_nest_yaml_too_deep_is_refused() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write("a.yaml", "a: 1\n");
+    let request = NodesRequest {
+        file: FilePath::new("a.yaml").unwrap(),
+        kind: Some("file".to_string()),
+        lines: None,
+    };
+    let whole = nodes(&workspace, &request).unwrap().remove(0);
+
+    let replaced = replace_node(
+        &workspace,
+        &ReplaceNodeRequest {
+            file: request.file,
+            node: held(whole.id),
+            text: "- ".repeat(300),
+            author: Author::Person,
+        },
+    );
+
+    assert!(
+        matches!(replaced, Err(Refusal::BreaksTheParse)),
+        "{replaced:?}"
+    );
+}
+
+#[test]
+fn a_long_flat_yaml_text_is_not_too_deep() {
+    let many_pairs = "- a: 1 # - ? : \n  b: 'x - y'\n".repeat(1_000);
+    let one_long_line = format!("a: {{{}}}\n", "\"k\": 1, ".repeat(1_000));
+    let prose_in_a_line = format!("a: \"{}\"\n", "- one: two? - three\\n".repeat(1_000));
+    for text in [many_pairs, one_long_line, prose_in_a_line] {
+        let request = CreateFileRequest {
+            file: FilePath::new("a.yaml").unwrap(),
+            text,
+            author: Author::Person,
+        };
+        let (workspace, _disk) = Workspace::in_memory();
+        assert!(create_file(&workspace, &request).is_ok());
+    }
 }
 
 // --- Markdown ---
@@ -348,6 +460,35 @@ fn a_json_file_has_nodes() {
 }
 
 // --- every language ---
+
+#[test]
+fn deep_nesting_that_no_grammar_stops_at_is_read() {
+    let brackets = "[".repeat(10_000) + &"]".repeat(10_000);
+    let deep = [
+        ("a.json", brackets.clone()),
+        ("a.toml", format!("a = {brackets}\n")),
+        ("a.yaml", format!("a: {brackets}\n")),
+        ("a.md", "> ".repeat(1_000) + "x\n"),
+        ("a.md", "- ".repeat(1_000) + "x\n"),
+        ("a.md", "1. ".repeat(1_000) + "x\n"),
+        (
+            "a.md",
+            (0..1_000)
+                .map(|depth| "  ".repeat(depth) + "- x\n")
+                .collect(),
+        ),
+    ];
+    for (path, text) in deep {
+        let (workspace, disk) = Workspace::in_memory();
+        disk.write(path, &text);
+        let request = NodesRequest {
+            file: FilePath::new(path).unwrap(),
+            kind: Some("file".to_string()),
+            lines: None,
+        };
+        assert_eq!(nodes(&workspace, &request).unwrap().len(), 1, "{path}");
+    }
+}
 
 #[test]
 fn a_file_of_no_known_language_is_one_node() {
