@@ -339,9 +339,9 @@ spans. The rule above is the domain's.
 white space is on the unit's first line before it, and nothing but white space, at most one
 separator and at most one trailing comment (section 5.2) is on its last line after it. The
 neighbour below a unit is a sibling of its bottom, so a node's own comment is not its neighbour.
-Every item, statement, TOML table and Markdown section is like that. A node that shares a line with other code (one argument of a call, the `u64` of
-line 13) is refused, with the id of the node around it: replacing that node is the way to make
-such a change.
+Every item, statement, TOML table and Markdown section is like that. A node that shares a line
+with other code (one argument of a call, the `u64` of line 13) is refused, with the id of the
+node around it: replacing that node is the way to make such a change.
 
 The separator matters because in the Rust grammar the comma after an enum's variant or a
 struct's field is outside the node. Without it, adding one variant to `Refusal` would mean
@@ -361,9 +361,9 @@ or stranded: when the lines above and below the gap are both blank, the blank li
 too; when the unit was the first of its siblings, the blank lines below it go; when it was the
 last, the blank lines above it. A line end is part of each line removed, so a deleted last line of
 a file leaves the file with a line end even if it had none: the line above keeps its own, and the
-file ends with it. In step 3 of the example the unit is lines 45 to 50 and the last
-of its siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has code on both sides:
-65 bytes, and nothing more.
+file ends with it. In step 3 of the example the unit is lines 45 to 50 and the last of its
+siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has code on both sides: 65
+bytes, and nothing more.
 
 **Inserting** puts the text on new lines, directly below the unit of the node named by `after`,
 or directly above the unit of the node named by `before`.
@@ -449,8 +449,9 @@ Takes a path, the text, and the author.
   disk" if something has appeared at the path meanwhile, and it never writes over that file:
   the write itself fails when the path is taken, so there is no gap between the look and the
   write. The whole file is written beside its place and then linked into place (`hard_link`,
-  which fails when the path is taken). On a disk without hard links the file is made in place
-  with `create_new`, which also never replaces a file, but a crash there can leave half of it.
+  which fails when the path is taken). Where the disk refuses the link (as a disk without hard
+  links does) the file is made in place with `create_new`, which also never replaces a file, but a
+  crash there can leave half of it.
 - The person's `discard` drops it: the file is closed, nothing is on the disk, and the reply is
   a success. (Before this step a discard that found nothing on the disk answered "no such
   file".) It gives the event `FileDeleted` (file, the version it held, author), so that a
@@ -516,9 +517,9 @@ in the disk adapter: another program replacing the old name between the link and
 same look-then-act gap as `delete_file`'s), and, in the fallback, a file put at the new name
 between a refused rename and its clean-up. A rename that changes only the case of the name asks
 the disk, which says something is there; it is allowed when that something is the file itself and
-not a link to it. For a path with nothing at
-it, `spelling` says where the file would lie, from the folders that do exist, so that a link in
-the middle of a new path is refused as it is for a file that is there.
+not a link to it. For a path with nothing at it, `spelling` says where the file would lie, from
+the folders that do exist, so that a link in the middle of a new path is refused as it is for a
+file that is there.
 
 An open file remembers what the workspace last saw on the disk. Today that is a version, or
 "nothing", and "nothing" always means the file went missing under unsaved edits, so a save is
@@ -556,13 +557,24 @@ Markdown, `.json` JSON, `.yml` and `.yaml` YAML. Any other file has one node, th
   block are nodes; the words inside a paragraph are not.
 - The rule for a broken parse is unchanged: a file that does not parse cleanly has one node, and
   an edit may not turn a clean parse into a broken one.
-- **For part 3: ids across a rename between two real grammars.** `read_node` does not check the
-  node's hash, only its position. Today a rename keeps the steps only when the new name gives the
-  same nodes, and a file that is not Rust has one node, so an old id cannot name another node.
-  Once two real grammars exist, a rename from one to the other (say `notes.txt` to `notes.md`)
-  that keeps its steps could let an id read before the rename read another node afterwards. Part 3
-  must either check the hash in `read_node` or start the steps again whenever the grammar
-  changes.
+- **For part 3: ids across a rename between two real grammars.** `read_node` and `insert_node`
+  follow an id by its version and position only: they do not check its hash
+  (`Steps::followed_for_certain`). `replace_node` and `delete_node` do, and refuse. A rename
+  keeps the steps only when the text, parsed under the new name, gives equal nodes (a node's
+  equality covers its range, parent, end and a hash that covers its kind), and then every id
+  still names the node it did. That branch is safe. The exposure is the other one: when the new
+  name gives other nodes, the steps start again **at the same text version**
+  (`under_the_new_name` in `rename_file.rs`). An id read under the old grammar still names that
+  version, so it is taken as the same position in the new tree. For example, `a.x` holds some text
+  and, as grammar X, has node `2@7c1d…` (a paragraph). Renamed to `a.y`, the same text under
+  grammar Y has a different node 2 (say a key). `read_node` with the old id answers with that
+  key, and `insert_node` with it as `after` puts the new text beside it, while `replace_node`
+  and `delete_node` see the hash differ and refuse. It cannot happen today: a file that is not
+  Rust has one node, so an old inner id gives `NoSuchNode` after a rename to `.txt`, and a `.txt`
+  file had only the file's node, which stays itself. Part 3 must close it, in a way that makes
+  such an old id refused: check the hash in `followed_for_certain`, or give the version a name
+  for the grammar too, so that no id from before the rename fits it. Starting the steps again, as
+  the code does now, does not help, because the version stays the same.
 - `.mcp.json` in this repository is one line of 72 bytes. Its nodes share that line, so
   `insert_node` and `delete_node` refuse them and `replace_node` does the work. That is the
   rule of section 5.3 doing what it should.

@@ -12,7 +12,9 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, Refusal, short_id};
+use sorcerer_ide::workspace::{
+    Author, Event, FilePath, HeldNode, NodeLine, ReadAgain, Refusal, short_id,
+};
 use support::{CLOCK_A, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, held};
 
 const SECOND_TEST: u32 = 113;
@@ -142,6 +144,40 @@ fn an_id_from_before_an_edit_is_refused() {
         Ok(vec![UnsavedFile {
             file: file(CLOCK_PATH),
             disk_moved: false
+        }])
+    );
+}
+
+#[test]
+fn an_id_read_before_another_program_rewrote_the_file_is_refused() {
+    let (workspace, disk) = workspace_with(CLOCK_PATH, CLOCK_A);
+    let before = held_at(&workspace, CLOCK_PATH, 0);
+    disk.write(CLOCK_PATH, "fn c() {}\n");
+
+    let refused = delete(&workspace, CLOCK_PATH, before);
+
+    assert_eq!(refused, Err(Refusal::ReadAgain(ReadAgain::VersionNotKept)));
+    assert_eq!(disk.read(CLOCK_PATH).as_deref(), Some("fn c() {}\n"));
+    nothing_unsaved(&workspace);
+}
+
+#[test]
+fn a_file_gone_under_unsaved_edits_is_for_the_person() {
+    let (workspace, disk) = workspace_with(CLOCK_PATH, CLOCK_A);
+    replace_whole(&workspace, CLOCK_PATH, "fn b() {}\n");
+    let node = held_at(&workspace, CLOCK_PATH, 0);
+    disk.delete(CLOCK_PATH);
+
+    assert_eq!(
+        delete(&workspace, CLOCK_PATH, node),
+        Err(changed_on_disk(CLOCK_PATH))
+    );
+    assert_eq!(disk.read(CLOCK_PATH), None);
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![UnsavedFile {
+            file: file(CLOCK_PATH),
+            disk_moved: true
         }])
     );
 }

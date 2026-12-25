@@ -40,9 +40,9 @@ pub struct ToolAnswer {
     /// Whether the call was refused: not allowed, wrong arguments, or the workspace said no.
     /// The agent reads a refusal and goes on; it is not a failure of the server.
     pub refused: bool,
-    /// The workspace's events: one `FileChanged` after a replace, an insert or a delete, one `FileCreated`
-    /// after a new file, one `FileSaved` after a save that wrote the file. Kept for the history;
-    /// the agent is sent only the text.
+    /// The workspace's events, kept for the history; the agent is sent only the text. A replace,
+    /// an insert or a node delete gives `FileChanged`, a new file `FileCreated`, a save that wrote
+    /// the file `FileSaved`, a file delete `FileDeleted` and a rename `FileRenamed`.
     pub events: Vec<Event>,
 }
 
@@ -205,7 +205,8 @@ impl Given<'_> {
         self.path("file")
     }
 
-    /// The path in a required argument, such as `to`.
+    /// The path in a required argument: for `name` `"to"` and the arguments `{"to": "src/b.rs"}`,
+    /// the path `src/b.rs`. A missing argument, or a path the workspace cannot take, is a refusal.
     fn path(&self, name: &'static str) -> Result<FilePath, ToolOutcome> {
         FilePath::new(&self.text(name)?).map_err(refused)
     }

@@ -876,7 +876,7 @@ fn a_rename_through_a_link_is_refused() {
 }
 
 /// Either folder may be the one that refuses. When it is the old one, the new name is already held
-/// by an empty file, which must go again.
+/// by a hard link to the file, which must go again.
 #[test]
 fn a_rename_the_disk_refuses_changes_nothing() {
     for refusing in ["new", "src"] {

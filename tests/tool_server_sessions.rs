@@ -133,7 +133,27 @@ fn a_session_may_call_all_ten_tools() {
     });
 
     let listed: Value = serde_json::from_str(&listed).unwrap();
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 10);
+    let names: Vec<&str> = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "nodes",
+            "read_node",
+            "replace_node",
+            "insert_node",
+            "delete_node",
+            "create_file",
+            "delete_file",
+            "rename_file",
+            "save_file",
+            "unsaved_files",
+        ]
+    );
 }
 
 #[test]

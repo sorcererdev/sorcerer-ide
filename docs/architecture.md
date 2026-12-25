@@ -269,7 +269,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   the id of the file's own node, checks it as `replace_node` does, and refuses the id of a node
   inside the file (`NodeInsideTheFile`), so that mixing up `delete_node` and `delete_file` does
   not cost the file. It removes the file and closes it, unsaved edits and all; it is refused only
-  when the disk moved under unsaved edits. A file that was never saved is only closed.
+  when the disk moved under unsaved edits, when the id is of a node inside the file, or when the id
+  is stale (read before an edit of the file, or of a text another program has since replaced). A file that was never saved is only closed.
 - **How a rename never replaces a file.** The disk adapter gives the file its new name with a hard
   link, which fails when anything is there, and then removes the old name. Between the two both
   names exist, so a crash leaves the file twice and loses nothing. Where the system refuses the
@@ -282,14 +283,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   case (`readme.md` to `README.md`) is allowed, on a disk that ignores case too, for the file's own
   name only; folders that differ in case are another spelling and refused. An open file is kept
   under the new name with its unsaved edits, and its steps are kept when the text, parsed under
-  the new name, gives the same nodes; otherwise (`notes.txt` to `notes.rs`) they start again.
-
+  the new name, gives the same nodes; otherwise (`notes.txt` to `notes.rs`) they start again, at the
+  same text version. Spec 5.11 says what part 3 must do before two real grammars can meet there.
 - **How a new file is written.** `save_file` of a new file makes the missing folders and writes
   the whole file beside its place under a temporary name. It then links it into place with a
   hard link, which fails when the path is taken, so a file that has appeared there is never
-  written over and there is no gap between the look and the write. On a disk without hard links
-  the file is made in place with `create_new`, which also never replaces a file, but a crash
-  there can leave half of it. Discarding a new file that was never saved closes it and gives
+  written over and there is no gap between the look and the write. Where the disk refuses the link
+  (as a disk without hard links does) the file is made in place with `create_new`, which also
+  never replaces a file, but a crash there can leave half of it. Discarding a new file that was never saved closes it and gives
   `FileDeleted`.
 
 ## What `agents` and `tool_server` are, as built

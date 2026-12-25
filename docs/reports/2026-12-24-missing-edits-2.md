@@ -158,10 +158,17 @@ stand as written except where marked.
 7. **Neighbours are siblings of the node itself (R5), superseded by item 3 where it differs.** A
    delete's blank-line tidying looks at the siblings of the unit's bottom, as spec 5.3 says.
 
-**For part 3 (spec 5.11).** `read_node` does not check the hash, only the position. Once two real
-grammars exist, steps kept through a rename between them could let an old id read another node.
-Part 3 must check the hash or start the steps again when the grammar changes. It is safe today,
-since a file that is not Rust has one node.
+**For part 3 (spec 5.11).** `read_node` and `insert_node` do not check the hash, only the version
+and the position. A rename keeps the steps only when the new name gives equal nodes, and then every
+id is still right. When it gives other nodes, the steps start again at the same text version
+(`under_the_new_name`, `src/workspace/commands/rename_file.rs`), so an id read under the old
+grammar still fits that version and is taken as the same position in the new tree: `read_node`
+and `insert_node` could land on another node, while `replace_node` and `delete_node` check the
+hash and refuse. For example, node `2@7c1d…` was a paragraph under grammar X; after a rename to a
+name of grammar Y the same text has a key at position 2, and `read_node` with the old id answers
+with the key. Part 3 must close it so that such an old id is refused: check the hash in
+`followed_for_certain`, or make the version name the grammar too. Starting the steps again, as the
+code does now, does not help. It is safe today, since a file that is not Rust has one node.
 
 **The plan's other decisions, built as written:** Decision 1 (a trailing comment, with item 2
 above), 2 (`NodeInsideTheFile`), 4 (a change of case is only for the file's own name), 6 (a file

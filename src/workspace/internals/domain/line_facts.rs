@@ -6,7 +6,8 @@
 ///
 /// In Rust an attribute and a comment lead the item below them, except a comment that starts
 /// `//!` or `/*!`, which is about the file or block it is in; a comment after a node on its last
-/// line belongs to it, unless it is a doc comment; and a `,` may follow a node, as it follows the variant in `NodeGone,`.
+/// line belongs to it, unless it is a doc comment; and a `,` may follow a node, as it follows the
+/// variant in `NodeGone,`.
 /// The default is a language with no facts, such as plain text: nothing leads, trails or
 /// separates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

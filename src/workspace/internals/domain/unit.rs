@@ -27,9 +27,9 @@ pub struct Unit {
 /// exactly the same bytes, or `position` itself when its parent covers more.
 ///
 /// In an enum with the variant `A` and `/// One.` above it, the name `A` is an `identifier` that is
-/// all of its `enum_variant`. The doc comment stands beside the variant, not the name, so only the variant's
-/// unit has it. An edit beside either id must be the same edit, or a delete of the name would leave
-/// `/// One.` to the variant below.
+/// all of its `enum_variant`. The doc comment stands beside the variant, not the name, so only
+/// the variant's unit has it. An edit beside either id must be the same edit, or a delete of the
+/// name would leave `/// One.` to the variant below.
 ///
 /// No node stands for a root: in the file `fn a() {}` with no line end the function is all of
 /// `source_file`, and is still itself.

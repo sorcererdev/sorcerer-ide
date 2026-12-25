@@ -53,8 +53,8 @@ pub struct Deleted {
 /// another test was put in above it. It is now node 234, unchanged, so lines 45 to 50 go: its
 /// `#[test]` and its function. Blank line 44 goes too, as nothing is left below it.
 ///
-/// In `#[cfg(x)]` above `if a { … }`, the `if_expression` is all of its `expression_statement`, so
-/// either id deletes both lines. Were the attribute left, it would apply to the next statement.
+/// In `#[cfg(x)]` above `if a { … }`, the `if_expression` is all of its `expression_statement`,
+/// so either id deletes both lines. Were the attribute left, it would apply to the next statement.
 ///
 /// An attribute or comment named by its own id goes alone: deleting node 185 of version A, the
 /// `#[test]` on line 37, leaves the function below it. An insert takes that id for the whole test

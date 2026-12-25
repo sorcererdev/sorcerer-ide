@@ -100,11 +100,11 @@ impl Tool {
             }
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
-                 `after` or `before`. A node's doc comment, its attributes and a comment after it on its line count as part \
-                 of it. \
-                 The first line is indented for you; every other line stands as given. Blank \
-                 lines at the ends of the text are dropped, and the spacing around it is set for \
-                 you. The change is not on the disk until `save_file`."
+                 `after` or `before`. A node's doc comment, its attributes and a comment after it \
+                 on its line count as part of it. The first line is indented for you; every \
+                 other line stands as given. Blank lines at the ends of the text are dropped, \
+                 and the spacing around it is set for you. The change is not on the disk until \
+                 `save_file`."
             }
             Tool::DeleteNode => {
                 "Delete a node, with its doc comment, its attributes and a comment after it on \
@@ -144,11 +144,13 @@ impl Tool {
             (_, "file") => "The file's path from the repository's root, such as src/main.rs.",
             (_, "to") => "The file's new path from the repository's root, such as src/new_name.rs.",
             (Tool::DeleteFile, "node") => {
-                "The whole id of the file's own node, as `nodes` gives it for kind `file`, such as 0@6c751d0e.4671137c."
+                "The whole id of the file's own node, as `nodes` gives it for kind `file`, such as \
+                 0@6c751d0e.4671137c."
             }
             (_, "kind") => "Only nodes of this kind, such as function_item.",
             (_, "lines") => {
-                "Only nodes with a line in this range: the first and the last line, counted from 1, both included, such as [35, 37]."
+                "Only nodes with a line in this range: the first and the last line, counted from \
+                 1, both included, such as [35, 37]."
             }
             (_, "node") => {
                 "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934."

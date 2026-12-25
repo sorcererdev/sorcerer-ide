@@ -51,7 +51,7 @@ pub enum Refusal {
     ChangedOnDisk { file: FilePath },
     /// These files have unsaved edits.
     Unsaved { files: Vec<FilePath> },
-    /// The disk refused to read or write the file, with the system's message.
+    /// The disk refused to read, write, remove or rename the file, with the system's message.
     Disk { file: FilePath, message: String },
     /// The workspace was closed, as the core is stopping: nothing more is done or answered.
     Closed,

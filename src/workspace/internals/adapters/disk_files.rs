@@ -179,8 +179,9 @@ fn is_something_else_there(error: &std::io::Error) -> bool {
 /// has that name. A hard link does both in one step: `src/new.rs` is either the whole new file or
 /// what was there before, never half of one.
 ///
-/// On a disk without hard links (see [`SecondName::Refused`]) the file is made in its place instead.
-/// If it cannot be made there either, that second error is the one told.
+/// When the disk refuses the link (see [`SecondName::Refused`], as a disk without hard links does)
+/// the file is made in its place instead. If it cannot be made there either, that second error is
+/// the one told.
 fn put_in_a_free_place(
     temporary: &Path,
     target: &Path,
@@ -240,8 +241,9 @@ fn write_in_a_free_place(target: &Path, bytes: &[u8]) -> std::io::Result<Written
 ///
 /// When the name is taken by the file itself, as `src/README.md` is by `src/readme.md` on a disk
 /// that ignores case, there is nothing to replace, and the rename is made alone. A disk without
-/// hard links takes the weaker way of `rename_over_an_empty_file`; a `source` that is gone does
-/// not, as there is nothing to rename and the empty file would be left behind.
+/// hard links, or any disk that refuses the link for a reason other than the name being taken,
+/// takes the weaker way of `rename_over_an_empty_file`; a `source` that is gone does not, as there
+/// is nothing to rename and the empty file would be left behind.
 fn rename_to_a_free_place(source: &Path, target: &Path) -> std::io::Result<Renamed> {
     match link_to_a_free_name(source, target) {
         SecondName::Given => remove_the_old_name(source, target),
@@ -273,9 +275,9 @@ fn holds_the_same(source: &Path, target: &Path) -> bool {
     is_a_file && same_bytes().unwrap_or(false)
 }
 
-/// The rename on a disk without hard links: takes the name `target` with an empty file, which fails
-/// when anything has it, and renames `source` over that. A crash between the two leaves the empty
-/// file, and `source` whole.
+/// The rename for a disk that refused the link (a disk without hard links is one): takes the name
+/// `target` with an empty file, which fails when anything has it, and renames `source` over that. A crash between the
+/// two leaves the empty file, and `source` whole.
 ///
 /// It is weaker than a link: a file that another program puts at `target` between the two steps is
 /// replaced, or removed if it lands just as a failed rename is undone.

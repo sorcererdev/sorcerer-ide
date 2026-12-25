@@ -42,7 +42,7 @@ commit before this one), and the same function, `sorted_without_repeats`
 - **The run:** 100 calls of `delete_node`, one at a time. Before each, an `insert_node` (not
   timed) put `// marker` after the function, and the call deleted the comment that insert
   reported, by its new id. A marker stands above a blank line, so it leads nothing, and the
-  delete takes the line and the blank line below it. Each call is timed from the moment its line
+  delete takes the line and the blank line above it. Each call is timed from the moment its line
   is written to the bridge's input to the moment the reply line is read, by a throwaway script.
   Every reply was a success, and after each run the function was still named by the same id.
 

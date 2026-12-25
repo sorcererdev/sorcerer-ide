@@ -79,12 +79,16 @@ pub trait Files: Send + Sync {
     ///
     /// Another program at work at the same moment can still lose a file. One it puts at `from`,
     /// once the renamed file has its new name and before the old one is removed, is removed. One
-    /// it puts at `to` just as a refused rename is undone can be removed too. And only on a disk
-    /// without hard links, one it puts at `to` between the look there and the rename is replaced.
+    /// it puts at `to` just as a refused rename is undone can be removed too. And when the disk
+    /// refuses the link (a disk without hard links does), one it puts at `to` between the look
+    /// there and the rename is replaced.
     fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String>;
 
     /// Takes the file at `file` away. A file that is already gone is `Ok`. A link is taken away
     /// itself, never what it leads to. Folders it leaves empty are left alone. An `Err` holds the
     /// system's message, such as a folder that may not be written.
+    ///
+    /// The caller looks at the file before it removes it, and another program that rewrites it in
+    /// between loses its new text with the file: the gap `rm` has too.
     fn remove(&self, file: &FilePath) -> Result<(), String>;
 }

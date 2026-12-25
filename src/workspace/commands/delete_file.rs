@@ -30,6 +30,10 @@ pub struct DeleteFileRequest {
 ///    touched before every refusal above is ruled out. A disk that refuses is `Disk`, and the
 ///    file stays open as it was.
 ///
+/// The look at the disk and the removal are two steps, so another program that rewrites the file
+/// between them loses its new text with the file: the same gap `mv` and `rm` have. It is named in
+/// the `Files` port's `remove`, and the core cannot close it.
+///
 /// Deleting `tests/clock.rs` with `0@f5742195.…` of its text as it is now removes it from the
 /// disk and gives one `FileDeleted` with that version. With `113@…`, the second test, nothing is
 /// touched and the answer is `NodeInsideTheFile`. A file made with `create_file` and never saved
