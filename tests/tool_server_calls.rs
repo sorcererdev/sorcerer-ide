@@ -739,7 +739,6 @@ fn a_place_that_is_not_an_id() {
 #[test]
 fn the_new_refusals_in_words() {
     let room = room_with_the_clock();
-    room.disk.write("src/small.rs", "fn a() {} fn b() {}\n");
 
     let there = room.refusal_of(Tool::CreateFile, json!({"file": CLOCK_PATH, "text": ""}));
     let root = root_id_of(&room, CLOCK_PATH);
@@ -747,21 +746,9 @@ fn the_new_refusals_in_words() {
         Tool::InsertNode,
         json!({"file": CLOCK_PATH, "before": root, "text": "fn a() {}"}),
     );
-    let small = room.text_of(
-        Tool::Nodes,
-        json!({"file": "src/small.rs", "kind": "function_item"}),
-    );
-    let first_function = small
-        .lines()
-        .next()
-        .unwrap()
-        .split("  ")
-        .next()
-        .unwrap()
-        .trim();
     let shared = room.refusal_of(
         Tool::InsertNode,
-        json!({"file": "src/small.rs", "after": first_function, "text": "fn c() {}"}),
+        json!({"file": CLOCK_PATH, "after": "61@f5742195.491509c1", "text": "fn x() {}"}),
     );
 
     assert_eq!(there, "there is already a file at tests/clock.rs.");
@@ -770,11 +757,10 @@ fn the_new_refusals_in_words() {
         "nothing can be put beside a file's root. Give a node inside it; to change the whole \
          file, replace the file's own node."
     );
-    assert!(
-        shared
-            .starts_with("the node shares its line with other code. Replace the node around it, ")
-            && shared.ends_with(", instead."),
-        "{shared}"
+    assert_eq!(
+        shared,
+        "the node shares its line with other code. Replace the node around it, \
+         59@f5742195.64daec3f, instead."
     );
 }
 
