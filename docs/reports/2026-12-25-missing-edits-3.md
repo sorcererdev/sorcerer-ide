@@ -124,12 +124,17 @@ The spec's section 5.11 has the list. In short:
   with no pair, and a Rust `where` clause at its end); the reply says the node is gone.
 - Deleting a Markdown block can join the blocks around it, and a markup line such as a closing
   fence is a node that can be deleted alone.
-- After a rename to another grammar, a discard to an older version and one more edit,
-  `read_node` and `insert_node` can take an old id for a new one.
+- After a rename to another grammar, any return to a text known before it (a discard, an undo by
+  `replace_node`, a change taken in from the disk) and one more edit, `read_node` and
+  `insert_node` can take an old id for a new one; so can a file that is not open and is moved by
+  `git mv` to a name of another grammar. The spec has the example and the fix.
 - An error that says the change "would leave the file with a parse error" is also given when a
   YAML text would nest too deep. The words are not quite right for it.
 - A YAML file that ends in a block scalar with no line end gets one when text is put after it.
   New text of several lines with `\n` put into a `\r\n` file keeps its own line ends. The YAML
   grammar reads some text lines that start with `#` after `- > # note` as comments.
-- The grammar reads no YAML block mapping past line 32,767; such a file has one node.
+- A YAML file of more than 32,767 lines has one node (the grammar's line number is 16 bits).
+- Only the first line of a text put in is indented for you. In YAML a later line with the wrong
+  indent lands in another place with a clean parse and no refusal. The dry run did not meet it:
+  both its edits were one line. The words say so; a guard comes later.
 - Edit and Write are still allowed. Part 4 switches them off.

@@ -19,7 +19,7 @@ use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
-use support::{files_of_the_four_languages, held};
+use support::{files_of_the_four_languages, held, path_in_the_repository};
 
 const TOML: &str = "a.toml";
 const YAML: &str = "a.yaml";
@@ -994,8 +994,8 @@ static EXAMPLES: LazyLock<Vec<Example>> = LazyLock::new(|| {
         [text.to_string(), text.replace('\n', "\r\n")].map(|text| Example::new(path, text))
     });
     let files = files_of_the_four_languages(root).into_iter().map(|file| {
-        let path = file.strip_prefix(root).unwrap().to_str().unwrap();
-        Example::new(&path.replace('\\', "/"), fs::read_to_string(&file).unwrap())
+        let path = path_in_the_repository(root, &file);
+        Example::new(&path, fs::read_to_string(&file).unwrap())
     });
     small.chain(files).collect()
 });
@@ -1360,4 +1360,17 @@ fn content_put_after_a_bare_document_marker_is_not_a_value_beside() {
         with_after(YAML, "# conf\n---\n", ("document", "---"), "a: 1"),
         text("# conf\n---\na: 1\n")
     );
+}
+
+/// An item with nothing in it may gain content, but text put above it must not make it vanish:
+/// in `k:\n  -\n`, a bare word before the `-` gives `w -`, one word, and the list is gone.
+#[test]
+fn a_word_put_above_an_empty_yaml_item_is_refused() {
+    for before in ["k:\n  -\n", "-\n"] {
+        let outcome = with_before(YAML, before, ("block_sequence_item", "-"), "w");
+        assert!(
+            matches!(outcome, Err(Refusal::ChangesANodeBeside { .. })),
+            "{before:?}: {outcome:?}"
+        );
+    }
 }

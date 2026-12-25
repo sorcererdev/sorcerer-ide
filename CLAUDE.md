@@ -46,9 +46,10 @@ When the `sorcerer` tools are there (ten of them, `mcp__sorcerer__nodes`, `read_
 `replace_node`, `insert_node`, `delete_node`, `create_file`, `delete_file`, `rename_file`,
 `save_file` and `unsaved_files`; `.mcp.json` starts them, and a core must be serving with
 `sorcerer-ide serve`), change Rust, TOML, Markdown, JSON and YAML files with them: `nodes` to
-find a node, `read_node` to read it, `replace_node` to change it, `insert_node` to put new code beside a node (`after` or `before`,
-with the id you read), `delete_node` to take a node out, `create_file` to make a new file,
-`delete_file` to remove one, `rename_file` to move one, `save_file` to write a file.
+find a node, `read_node` to read it, `replace_node` to change it, `insert_node` to put new code
+beside a node (`after` or `before`, with the id you read), `delete_node` to take a node out,
+`create_file` to make a new file, `delete_file` to remove one, `rename_file` to move one,
+`save_file` to write a file.
 
 - The tools know five kinds of file, by name: `.rs`, `.toml`, `.md`, `.json` and `.yml` or
   `.yaml`. A file of any other kind (a `.txt`, a `LICENSE`), or one that does not parse, is one
@@ -56,6 +57,11 @@ with the id you read), `delete_node` to take a node out, `create_file` to make a
   `list_item` and `pipe_table_row` in Markdown; `table` and `pair` in TOML; `block_mapping_pair`
   and `block_sequence_item` in YAML; `pair` and `object` in JSON. For a table row, a dependency
   or a list item, give the id of its neighbour and use `insert_node`.
+- Only the first line of a text you put in is indented for you. Every later line must carry the
+  indent it is to have in the file, as `read_node` shows the lines of the node beside it. In YAML
+  a wrong indent puts a line in another place with no error: after `      - name: b`, give
+  `- name: c` and `        run: z`, not `  run: z`. Read the text as it landed in the reply. In
+  JSON, a new last member goes before the last one, with its comma.
 - New functions and new files go through the core: `insert_node` and `create_file`. A new file is
   not on the disk until `save_file`, and a node put in is not either.
 - Code and entries are deleted through the core: `delete_node` with the id you read. Its lead (the

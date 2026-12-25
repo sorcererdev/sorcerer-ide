@@ -14,8 +14,10 @@ use super::refusal::Refusal;
 /// This can only happen where the indent of a line says what it is part of. In YAML, with
 /// `run: |`, a line of script, `# off` and a comment indented as the script is, deleting `# off`
 /// would make the comment a line of the script. The parse stays clean, so nothing else would tell.
-/// A value is a node with no nodes inside it. A `document` or an item with nothing in it is not
-/// one: text put into it is its first content, and changes no value beside it.
+/// A value is a node with no nodes inside it. A node that may hold nothing yet (a bare `---` or
+/// `-`, see `kinds_that_hold_nothing`) is not one while the edit leaves it in the file: text put
+/// into it is its first content, and changes no value beside it. Were it to vanish, as `-` does
+/// when a word is put above it (`w` and `-` are the one word `w -`), it counts as a value.
 pub fn refuse_a_changed_value(
     before: &OpenFile,
     after: &OpenFile,
@@ -30,11 +32,11 @@ pub fn refuse_a_changed_value(
     let is_a_value_outside = |position: &u32| {
         let node = &nodes[*position as usize];
         let is_outside = node.range.end <= range.start || range.end <= node.range.start;
-        let holds_nothing = matches!(
-            before.tree.kind(*position),
-            "document" | "block_sequence_item"
-        );
-        node.end == position + 1 && is_outside && !holds_nothing
+        let may_gain_content = facts
+            .kinds_that_hold_nothing
+            .contains(&before.tree.kind(*position))
+            && map.new_of(*position).is_some();
+        node.end == position + 1 && is_outside && !may_gain_content
     };
     let is_changed = |position: &u32| {
         let hash_now = map

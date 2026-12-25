@@ -36,6 +36,10 @@ pub struct LineFacts {
     pub node_ends: NodeEnds,
     /// Whether the indent of a line says what it is part of.
     pub indent: Indent,
+    /// The kinds of node that may hold nothing yet, and take their first content from an edit
+    /// beside them: in YAML a `document` (a bare `---`) and a `block_sequence_item` (a bare `-`).
+    /// Where the indent says what a line is part of, such a node is not a value.
+    pub kinds_that_hold_nothing: &'static [&'static str],
 }
 
 /// Where the nodes of a language end.

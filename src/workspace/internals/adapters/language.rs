@@ -52,6 +52,7 @@ impl Language {
             },
             Language::Yaml => LineFacts {
                 indent: Indent::SaysWhatALineIsPartOf,
+                kinds_that_hold_nothing: &["document", "block_sequence_item"],
                 ..LINE_FACTS_OF_COMMENTS
             },
             Language::Markdown => LineFacts {
@@ -88,6 +89,7 @@ const RUST_LINE_FACTS: LineFacts = LineFacts {
     block_edge_kinds: &[],
     node_ends: NodeEnds::MayTakeInALineEnd,
     indent: Indent::Free,
+    kinds_that_hold_nothing: &[],
 };
 
 /// The facts of a language whose comments are all of one sort, as `# why` is in TOML and YAML.
@@ -101,4 +103,5 @@ const LINE_FACTS_OF_COMMENTS: LineFacts = LineFacts {
     block_edge_kinds: &[],
     node_ends: NodeEnds::AtTheirText,
     indent: Indent::Free,
+    kinds_that_hold_nothing: &[],
 };

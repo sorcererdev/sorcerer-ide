@@ -613,7 +613,8 @@ with six decisions. The kernel did not change, and no expected value for a Rust 
    indented as what the block holds leaves it, and the comments directly above a mapping or a
    sequence, at its own column, move in as its first children. So deleting `f: 3` takes the
    `# about f` above it, and deleting the pair above leaves it. A comment on the line of a key
-   with no value is part of the pair, as in TOML.
+   with no value is part of the pair, and so are the comments directly below it, indented more.
+   (TOML has no key without a value.)
 3. **Wrapper nodes are left out**: in YAML `block_node`, `flow_node` and `plain_scalar`, and in
    Markdown `inline` and `block_continuation` (the indent or `>` at the start of a line inside a
    block). Their children stay, under the node around them. A Markdown node that ends with a
@@ -635,7 +636,8 @@ list no longer follows the text. A line such as `- a:` counts for 2 or 3, so mor
 of such lines are needed. A file with `|+` and a blank line after it, or a block scalar with a
 line of white space below it that goes further in than its text, has one node as well: those lines are
 the scalar's value, and the domain takes every blank line between two nodes for spacing. The
-grammar reads no block mapping past line 32,767, so such a file has one node too. The other
+grammar cannot read a file of more than 32,767 lines (its line number is 16 bits), so such a YAML
+file has one node too. The other
 three grammars have no such limit; 10,000 nested brackets and 1,000 nested quotes or items are
 read (Markdown stops opening blocks after a few hundred levels).
 
@@ -660,9 +662,27 @@ document's first content.
 - Deleting a Markdown block can join the blocks around it (a paragraph above and below a deleted
   heading becomes one), and a block's markup line is a node: a closing fence deleted alone turns
   the rest of the file into code. The reply shows the line.
-- After a rename to another grammar, then a discard that brings the text back to an older version,
-  and one more edit, `read_node` and `insert_node` can take an old id for a new one. The other
-  commands refuse it.
+- An id read under one grammar can be taken for a node of another by `read_node` and
+  `insert_node` (the other commands refuse it). It needs no discard: any return to a text known
+  before the rename does it, a discard, an undo by `replace_node`, a change taken in from the
+  disk, and one more edit. For instance, `a.md` holds `a: 1`, a blank line, `b: 2`, a blank line
+  and `c: 3`; read the paragraph `b: 2`; replace the file's node (an unsaved edit); rename the file
+  to `a.yaml`; replace the file's node by the first text again. The old id then reads `a: 1`, and
+  an insert after it lands below `a: 1`. It also happens with no core in the way: a file that is
+  not open, moved or copied to a name of another grammar by `git mv` or a shell, gives the old id
+  the same position in the other tree. An id has no path and no grammar in it. The fix is to let
+  the version an id carries cover the grammar too (5.11, first bullet); it waits for its own plan,
+  and is wanted before part 4.
+- **Only the first line of a new text is indented for you.** Every later line stands as given, so
+  it must carry the indent it is to have in the file. In Rust a wrong indent is looks; in YAML it
+  is meaning, and the edit is accepted with a clean parse. After `      - name: b`, the text
+  `- name: c` and `  run: z` lands `run` at column 2, where the jobs stand, and the reply
+  says only that it was inserted; the right text is `- name: c` and `        run: z`. The
+  tools' words say so, and the reply shows the text as it landed. A guard that refuses an insert
+  whose nodes end outside the lines put in, or a replace whose node is not covered by the new
+  text, comes later. The same holds for `replace_node`.
+- In JSON, a new last member and the deletion of the last one are refused as a parse error. Put
+  the new member before the last one, with its comma, or replace the object.
 - A YAML file that ends in a block scalar with no line end gets the end of its last line when text
   is put after it. New text of several lines with `\n` put into a file with `\r\n` keeps its own
   line ends.
@@ -685,7 +705,7 @@ the two given as `null` or `""` counts as left out, since an agent fills in ever
 instructions sent at `initialize` gain three lines: new code goes in with `insert_node` beside a
 node, or `create_file`; a delete names the id that was read; a new file is not on the disk until
 `save_file`. Part 3 adds a fourth: the tools work on Rust, TOML, Markdown, JSON and YAML files, and
-a file of any other kind is one node. The description of `nodes` still says "such as
+a file of any other kind is one node. The description of the argument `kind` still says "such as
 function_item"; the instructions also name `section` and `pair`.
 
 At the command line, with the text on standard input where there is one:
