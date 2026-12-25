@@ -47,6 +47,23 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
     })
 }
 
+/// The node whose lead the node at `position` is part of, or `position` itself when it is part of
+/// none. In version A of `tests/clock.rs`, node 185 is the `#[test]` on line 37 and leads the
+/// third test, so the answer is 188; for node 188 it is 188. A comment with a blank line below
+/// it, or with nothing but comments below it in its block, leads nothing.
+///
+/// This is not part of `unit_of`, whose unit of an attribute is the attribute alone: an insert
+/// beside an attribute must not part it from its item, but an attribute can be taken on its own.
+pub fn node_led_by(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
+    let next_below = |above: &u32| {
+        sibling_below(file, *above).filter(|below| leads(file, *above, *below, facts))
+    };
+    iter::successors(Some(position), next_below)
+        .last()
+        .filter(|end| !facts.is_leading_kind(file.tree.kind(*end)))
+        .unwrap_or(position)
+}
+
 /// The parent of the node at `position`, or the refusal of a root, which has none but node 0.
 fn node_around(file: &OpenFile, position: u32) -> Result<u32, Refusal> {
     match file.tree.nodes()[position as usize].parent {
@@ -76,6 +93,15 @@ fn sibling_above(file: &OpenFile, position: u32) -> Option<u32> {
     let parent = nodes[position as usize].parent;
     iter::successors(position.checked_sub(1), |node| nodes[*node as usize].parent)
         .find(|node| nodes[*node as usize].parent == parent)
+}
+
+/// The nearest later node with the same parent: the node just after the last one inside this one,
+/// when the parent reaches that far.
+fn sibling_below(file: &OpenFile, position: u32) -> Option<u32> {
+    let nodes = file.tree.nodes();
+    let node = &nodes[position as usize];
+    let parent = &nodes[node.parent? as usize];
+    (node.end < parent.end).then_some(node.end)
 }
 
 /// Whether the node at `above` belongs to the one at `below`, the sibling after it: it is of a

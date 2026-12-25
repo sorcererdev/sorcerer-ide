@@ -8,7 +8,7 @@ use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::unit::unit_of;
+use crate::workspace::internals::domain::unit::{node_led_by, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
@@ -47,7 +47,8 @@ pub struct Inserted {
 ///    followed by a guess. A node whose text changed inside is still a place: an insert
 ///    overwrites nothing.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),
-///    refusing the file's root and a node that shares a line, and then an empty text.
+///    refusing the file's root and a node that shares a line, and then an empty text. An
+///    attribute or comment that leads the node below it stands for that node (see `node_led_by`).
 /// 4. Put the text on new lines above or below them, with the node's indent and spacing (see
 ///    `Insertion`), and parse, refusing a text that breaks a clean parse.
 /// 5. Keep the new file with one more step, and give back the nodes that landed.
@@ -57,6 +58,11 @@ pub struct Inserted {
 /// `185@6710f452.0010e6bb`, its `#[test]`, and `188@6710f452.27c6dc82`, its function. The third
 /// test, read as node 188 in version A, is now node 234 with the same hash, and its old id can
 /// still be used.
+///
+/// `after` the `#[test]` above the third test, node 185 of version A, is the same place as `after`
+/// that test, node 188: the text lands below the function. Directly below the `#[test]` it would
+/// take the attribute over, and the third test would no longer be one. `before` either of the two
+/// lands above the `#[test]`.
 ///
 /// Had the body of the second test been replaced first (its `block`, a node inside it), its id
 /// from version A would still be accepted, and the new test would land below the new body. Had
@@ -109,8 +115,9 @@ fn insertion_asked_for(
     request: &InsertNodeRequest,
 ) -> Result<Insertion, Refusal> {
     let node = request.beside.node();
-    let position = file.steps.followed_for_certain(node, &file.tree)?;
+    let named = file.steps.followed_for_certain(node, &file.tree)?;
     let facts = workspace.parser.line_facts(&request.file);
+    let position = node_led_by(file, named, &facts);
     let unit = unit_of(file, position, &facts)?;
     let text = request.text.trim();
     if text.is_empty() {

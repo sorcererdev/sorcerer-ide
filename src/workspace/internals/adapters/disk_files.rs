@@ -101,6 +101,10 @@ fn spelling_under(root: &Path, own: PathBuf, left: &[&str]) -> Spelling {
 
 /// The own path of the longest front of `parts` that is there, with the parts left after it.
 /// The root, the empty front, is always there.
+///
+/// For `src/deep/new.rs` in a root whose `src` is a folder with no `deep` in it, that is
+/// `root/src`, with `["deep", "new.rs"]` left. With all three there it is `root/src/deep/new.rs`,
+/// with nothing left.
 fn longest_front_that_is_there<'a>(
     root: &Path,
     parts: &'a [&'a str],

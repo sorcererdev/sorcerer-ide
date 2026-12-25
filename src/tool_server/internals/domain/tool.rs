@@ -89,8 +89,9 @@ impl Tool {
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
                  `after` or `before`. A node's doc comment and attributes count as part of it. \
-                 The first line is indented for you; every other line stands as given. The \
-                 change is not on the disk until `save_file`."
+                 The first line is indented for you; every other line stands as given. Blank \
+                 lines at the ends of the text are dropped, and the spacing around it is set for \
+                 you. The change is not on the disk until `save_file`."
             }
             Tool::CreateFile => {
                 "Make a new file with `text`, exactly as given. It is refused if a file is \

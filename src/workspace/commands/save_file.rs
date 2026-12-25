@@ -197,6 +197,7 @@ impl NotWritten {
         }
     }
 
+    /// Why the save stopped, in the words `SavedInPart` gives: "a file has appeared there".
     fn message(self) -> String {
         match self {
             NotWritten::PathTaken => "a file has appeared there".to_string(),

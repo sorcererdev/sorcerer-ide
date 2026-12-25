@@ -399,7 +399,7 @@ Paths are given from the repository's root.";
         "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it gives a count of each kind instead, so narrow by `kind` or `lines`.",
         "The text of one node as it is now, with its id and lines.",
         "Replace the whole text of one node with `text`, exactly as given, with no line break added. Give the id you read; it is refused if the node changed since. The change is not on the disk until `save_file`.",
-        "Put new code beside a node, on lines of its own: give the id of the node as `after` or `before`. A node's doc comment and attributes count as part of it. The first line is indented for you; every other line stands as given. The change is not on the disk until `save_file`.",
+        "Put new code beside a node, on lines of its own: give the id of the node as `after` or `before`. A node's doc comment and attributes count as part of it. The first line is indented for you; every other line stands as given. Blank lines at the ends of the text are dropped, and the spacing around it is set for you. The change is not on the disk until `save_file`.",
         "Make a new file with `text`, exactly as given. It is refused if a file is already there. The file is not on the disk until `save_file`, which makes any missing folders.",
         "Write one file's changes to the disk.",
         "The files with changes not yet on the disk, whoever made them.",

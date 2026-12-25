@@ -722,6 +722,31 @@ fn null_beside_a_real_place_is_absent() {
 }
 
 #[test]
+fn an_empty_text_beside_a_real_place_is_absent() {
+    let room = room_with_the_clock();
+
+    let after = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": "", "after": SECOND_TEST_ID, "text": "fn a() {}"}),
+    );
+    let before = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": SECOND_TEST_ID, "after": "", "text": "fn b() {}"}),
+    );
+    let neither = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": "", "after": "", "text": "fn c() {}"}),
+    );
+
+    assert!(after.starts_with("inserted at lines "), "{after}");
+    assert!(before.starts_with("inserted at lines "), "{before}");
+    assert_eq!(
+        neither,
+        "`insert_node` needs one place: give either `before` or `after`."
+    );
+}
+
+#[test]
 fn a_place_that_is_not_an_id() {
     let room = room_with_the_clock();
 

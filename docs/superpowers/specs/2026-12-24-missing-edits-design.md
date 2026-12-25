@@ -338,6 +338,13 @@ of its siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has cod
 **Inserting** puts the text on new lines, directly below the unit of the node named by `after`,
 or directly above the unit of the node named by `before`.
 
+- A node that is itself in the lead of the node below it stands for that node: the text goes
+  beside the whole unit. `after` node 185, the `#[test]` of the third test, is below the test's
+  function, and `before` the second of two `///` lines is above the first. Put directly below the
+  `#[test]`, the text would take the attribute over. The lead is that of section 5.2, so a comment
+  that leads nothing, such as one with a blank line below it, is a place of its own. This is a
+  rule of the insert, not of the unit: `delete_node` can still take one attribute alone. Its cost
+  is that nothing can be inserted between an attribute and its item; `replace_node` does that.
 - White space at either end of the text is dropped. The first line is given the indent of the
   unit it lands beside. Every other line stands as it was given, as with `replace_node`.
 - Blank lines: the text joins the unit it was put beside, spaced as that unit is from its
@@ -523,7 +530,8 @@ grammar as written, the builder stops there and brings the choice to the maintai
 | `rename_file` | `file`, `to` | `workspace::rename_file` |
 
 With the five of today that is ten. Every argument has a short description in the tool's schema,
-as now. A call with both `before` and `after`, or neither, is refused and told to give one. The
+as now. A call with both `before` and `after`, or neither, is refused and told to give one; one of
+the two given as `null` or `""` counts as left out, since an agent fills in every argument. The
 instructions sent at `initialize` gain three lines: new code goes in with `insert_node` beside a
 node, or `create_file`; a delete names the id that was read; a new file is not on the disk until
 `save_file`.
@@ -553,7 +561,8 @@ The three new refusals, in the words a person or an agent reads:
   change the whole file, replace the file's own node." Part 2 gives it the words about deleting:
   "…, or deleted in its place. Give a node inside it; to delete the file, use `delete_file`."
 
-An empty text for an insert is refused as "the new text is empty. Nothing was changed."
+An empty text, for an insert and a replace alike, is refused by the tools as "the new text is
+empty. Nothing was changed." The command line says "the new text is empty."
 
 ### 5.13 Switching Edit and Write off
 

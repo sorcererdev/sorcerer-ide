@@ -346,6 +346,124 @@ fn an_attribute_that_shares_its_line_stays_with_its_item() {
     }
 }
 
+/// A function with two doc lines and an attribute: a lead of three nodes.
+const B_AND_ITS_LEAD: &str = "/// One.\n/// Two.\n#[test]\nfn b() {}\n";
+
+/// The file `fn a() {}`, a blank line and `b` with its lead, after `fn c() {}` went in beside
+/// the node of that lead whose first line is `lead`.
+fn beside_the_lead_of_b(side: Side, lead: &str) -> String {
+    let before = format!("fn a() {{}}\n\n{B_AND_ITS_LEAD}");
+    small_file_after(&before, side, lead, "fn c() {}")
+}
+
+/// Were the text put directly below the attribute, `c` would be the test and `b` no longer one.
+#[test]
+fn after_an_attribute_is_after_its_item() {
+    assert_eq!(
+        beside_the_lead_of_b(Side::After, "#[test]"),
+        "fn a() {}\n\n/// One.\n/// Two.\n#[test]\nfn b() {}\n\nfn c() {}\n"
+    );
+}
+
+#[test]
+fn before_an_attribute_is_before_the_whole_lead() {
+    assert_eq!(
+        beside_the_lead_of_b(Side::Before, "#[test]"),
+        "fn a() {}\n\nfn c() {}\n\n/// One.\n/// Two.\n#[test]\nfn b() {}\n"
+    );
+}
+
+#[test]
+fn after_the_first_doc_line_is_after_the_item() {
+    assert_eq!(
+        beside_the_lead_of_b(Side::After, "/// One."),
+        "fn a() {}\n\n/// One.\n/// Two.\n#[test]\nfn b() {}\n\nfn c() {}\n"
+    );
+}
+
+#[test]
+fn before_the_second_doc_line_is_before_the_whole_lead() {
+    assert_eq!(
+        beside_the_lead_of_b(Side::Before, "/// Two."),
+        "fn a() {}\n\nfn c() {}\n\n/// One.\n/// Two.\n#[test]\nfn b() {}\n"
+    );
+}
+
+#[test]
+fn after_an_attribute_on_a_field_is_after_the_field() {
+    let before = "struct S {\n    a: u8,\n\n    #[serde(default)]\n    b: u8,\n}\n";
+
+    assert_eq!(
+        small_file_after(before, Side::After, "#[serde(default)]", "c: u8,"),
+        "struct S {\n    a: u8,\n\n    #[serde(default)]\n    b: u8,\n\n    c: u8,\n}\n"
+    );
+}
+
+/// A comment with a blank line below it, or with nothing below it in its block, leads nothing. Nor
+/// does the first of two such comments, since the second is no item.
+#[test]
+fn a_comment_standing_alone_is_a_place_of_its_own() {
+    let above_a_blank_line = "fn a() {}\n\n// Alone.\n\nfn b() {}\n";
+    let last_in_its_block = "fn a() {\n    b();\n    // Alone.\n}\n";
+    let two_comments = "// Alone.\n// Two.\n\nfn b() {}\n";
+    let table = [
+        (
+            above_a_blank_line,
+            Side::After,
+            "fn c() {}",
+            "fn a() {}\n\n// Alone.\n\nfn c() {}\n\nfn b() {}\n",
+        ),
+        (
+            above_a_blank_line,
+            Side::Before,
+            "fn c() {}",
+            "fn a() {}\n\nfn c() {}\n\n// Alone.\n\nfn b() {}\n",
+        ),
+        (
+            last_in_its_block,
+            Side::After,
+            "c();",
+            "fn a() {\n    b();\n    // Alone.\n    c();\n}\n",
+        ),
+        (
+            last_in_its_block,
+            Side::Before,
+            "c();",
+            "fn a() {\n    b();\n    c();\n    // Alone.\n}\n",
+        ),
+        (
+            two_comments,
+            Side::After,
+            "fn c() {}",
+            "// Alone.\nfn c() {}\n// Two.\n\nfn b() {}\n",
+        ),
+    ];
+    for (before, side, text, after) in table {
+        assert_eq!(small_file_after(before, side, "// Alone.", text), after);
+    }
+}
+
+/// The comment above `let b` leads it, so its unit is that of `let b`, which shares its line.
+#[test]
+fn a_lead_of_a_node_that_shares_its_line_is_refused() {
+    let (workspace, _disk) = workspace_with(
+        SMALL,
+        "fn a() {\n    // About b.\n    let b = 2; // why\n}\n",
+    );
+    let about_b = position_of(&workspace, "// About b.");
+    let block = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| line.kind == "block")
+        .unwrap();
+
+    for side in [Side::Before, Side::After] {
+        assert_eq!(
+            insert_at(&workspace, SMALL, side, about_b, "let c = 3;"),
+            Err(Refusal::SharesALine { around: block.id })
+        );
+    }
+}
+
 #[test]
 fn a_variant_goes_in_with_its_comma() {
     let after = small_file_after(

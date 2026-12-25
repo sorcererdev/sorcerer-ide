@@ -185,12 +185,11 @@ impl Given<'_> {
         held_node(self.text("node")?)
     }
 
-    /// The place of an insert: `before` or `after`, one of them. `null` leaves an argument out as
-    /// an absent one does, since an agent fills in every argument of a schema. Both, or neither,
-    /// is not one place.
+    /// The place of an insert: `before` or `after`, one of them. Both, or neither, is not one
+    /// place.
     fn beside(&self) -> Result<Beside, ToolOutcome> {
-        let before = self.optional_text("before")?;
-        let after = self.optional_text("after")?;
+        let before = self.optional_id("before")?;
+        let after = self.optional_id("after")?;
         match (before, after) {
             (Some(id), None) => held_node(id).map(Beside::Before),
             (None, Some(id)) => held_node(id).map(Beside::After),
@@ -198,6 +197,14 @@ impl Given<'_> {
                 Err(ToolOutcome::Faulty(ArgumentFault::NotOnePlace))
             }
         }
+    }
+
+    /// The id in an optional argument. `null` and `""` leave it out as an absent one does, since
+    /// an agent fills in every argument of a schema: `"before": ""` beside a real `after` is an
+    /// insert after that node.
+    fn optional_id(&self, name: &'static str) -> Result<Option<String>, ToolOutcome> {
+        let given = self.optional_text(name)?;
+        Ok(given.filter(|id| !id.is_empty()))
     }
 
     /// The text of a required argument, taken as given: never trimmed.

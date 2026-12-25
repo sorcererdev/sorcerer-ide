@@ -19,6 +19,7 @@ pub enum WrittenNew {
 /// What a read found at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
+    /// No file and no folder: the path is free, or leads nowhere.
     Nothing,
     /// A file, with its bytes.
     File(Vec<u8>),
