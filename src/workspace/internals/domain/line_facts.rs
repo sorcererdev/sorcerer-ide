@@ -5,15 +5,19 @@
 /// them, since they are facts about a grammar; `unit_of` applies them.
 ///
 /// In Rust an attribute and a comment lead the item below them, except a comment that starts
-/// `//!` or `/*!`, which is about the file or block it is in; and a `,` may follow a node, as it
-/// follows the variant in `NodeGone,`. The default is a language with no facts, such as plain
-/// text: nothing leads and nothing separates.
+/// `//!` or `/*!`, which is about the file or block it is in; a comment after a node on its last
+/// line belongs to it; and a `,` may follow a node, as it follows the variant in `NodeGone,`.
+/// The default is a language with no facts, such as plain text: nothing leads, trails or
+/// separates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LineFacts {
     /// The kinds of node that belong to the node on the line below them.
     pub leading_kinds: &'static [&'static str],
     /// Starts of comments that belong to what is around them, so they lead nothing.
     pub inner_comment_starts: &'static [&'static str],
+    /// The kinds of comment that may stand after a node on its last line and belong to it: in
+    /// Rust `line_comment` and `block_comment`, not an attribute, which applies to the next item.
+    pub trailing_kinds: &'static [&'static str],
     /// What may stand after a node on its last line, outside the node.
     pub separator: Option<char>,
 }
@@ -22,6 +26,11 @@ impl LineFacts {
     /// Whether nodes of `kind` lead. In Rust `line_comment` does, and `function_item` does not.
     pub fn is_leading_kind(&self, kind: &str) -> bool {
         self.leading_kinds.contains(&kind)
+    }
+
+    /// Whether nodes of `kind` may trail a node on its line. In Rust `line_comment` does.
+    pub fn is_trailing_kind(&self, kind: &str) -> bool {
+        self.trailing_kinds.contains(&kind)
     }
 
     /// Whether `text` is a comment about what is around it, as `//! The clock port.` is.

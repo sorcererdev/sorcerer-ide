@@ -443,23 +443,83 @@ fn a_comment_standing_alone_is_a_place_of_its_own() {
     }
 }
 
-/// The comment above `let b` leads it, so its unit is that of `let b`, which shares its line.
+/// The comment above `let b` leads it, and the one after it belongs to it, so the unit is three
+/// lines of two comments and the node.
 #[test]
-fn a_lead_of_a_node_that_shares_its_line_is_refused() {
+fn a_lead_stands_for_its_node_with_the_comment_after_it() {
+    let before = "fn a() {\n    // About b.\n    let b = 2; // why\n}\n";
+
+    assert_eq!(
+        small_file_after(before, Side::Before, "// About b.", "let c = 3;"),
+        "fn a() {\n    let c = 3;\n    // About b.\n    let b = 2; // why\n}\n"
+    );
+    assert_eq!(
+        small_file_after(before, Side::After, "// About b.", "let c = 3;"),
+        "fn a() {\n    // About b.\n    let b = 2; // why\n    let c = 3;\n}\n"
+    );
+}
+
+const FIELD_WITH_COMMENT: &str = "struct S {\n    a: u8, // why\n    b: u8,\n}\n";
+const LET_WITH_COMMENT: &str = "fn a() {\n    let w = 0;\n\n    let x = 1; // why\n}\n";
+
+#[test]
+fn a_comment_after_a_node_goes_with_it() {
+    let table = [
+        (
+            FIELD_WITH_COMMENT,
+            Side::After,
+            "a: u8",
+            "c: u8,",
+            "struct S {\n    a: u8, // why\n    c: u8,\n    b: u8,\n}\n",
+        ),
+        (
+            LET_WITH_COMMENT,
+            Side::Before,
+            "let x = 1;",
+            "let v = 5;",
+            "fn a() {\n    let w = 0;\n\n    let v = 5;\n\n    let x = 1; // why\n}\n",
+        ),
+        (
+            LET_WITH_COMMENT,
+            Side::After,
+            "let x = 1;",
+            "let v = 5;",
+            "fn a() {\n    let w = 0;\n\n    let x = 1; // why\n\n    let v = 5;\n}\n",
+        ),
+    ];
+    for (before, side, node, text, after) in table {
+        assert_eq!(small_file_after(before, side, node, text), after);
+    }
+}
+
+/// A block comment that runs on to the next line is more than one line, so it is not taken.
+#[test]
+fn a_comment_that_runs_on_shares_the_line() {
     let (workspace, _disk) = workspace_with(
         SMALL,
-        "fn a() {\n    // About b.\n    let b = 2; // why\n}\n",
+        "struct S {\n    a: u8, /* one\n    two */\n    b: u8,\n}\n",
     );
-    let about_b = position_of(&workspace, "// About b.");
-    let block = all_nodes(&workspace, SMALL)
-        .into_iter()
-        .find(|line| line.kind == "block")
-        .unwrap();
+    let a = position_of(&workspace, "a: u8");
+
+    let refused = insert_at(&workspace, SMALL, Side::After, a, "c: u8,");
+
+    assert!(
+        matches!(refused, Err(Refusal::SharesALine { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn the_comment_after_a_node_is_not_a_place() {
+    let (workspace, _disk) = workspace_with(SMALL, FIELD_WITH_COMMENT);
+    let comment = position_of(&workspace, "// why");
 
     for side in [Side::Before, Side::After] {
-        assert_eq!(
-            insert_at(&workspace, SMALL, side, about_b, "let c = 3;"),
-            Err(Refusal::SharesALine { around: block.id })
+        let refused = insert_at(&workspace, SMALL, side, comment, "c: u8,");
+
+        assert!(
+            matches!(refused, Err(Refusal::SharesALine { .. })),
+            "{refused:?}"
         );
     }
 }
@@ -494,7 +554,7 @@ fn a_comment_after_code_leads_nothing() {
         "fn a() {\n    let x = 1; /* b */ // c\n    let z = 3;\n    let y = 2;\n}\n"
     );
 
-    let (workspace, _disk) = workspace_with(SMALL, before);
+    let (workspace, _disk) = workspace_with(SMALL, two_comments);
     let let_x = position_of(&workspace, "let x = 1;");
     let refused = insert_at(&workspace, SMALL, Side::After, let_x, "let z = 3;");
     assert!(

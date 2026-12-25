@@ -16,6 +16,10 @@ pub struct Unit {
     pub first_line: usize,
     /// The last line of the node.
     pub last_line: usize,
+    /// The last line of the unit: the line of the comment after the node, or `last_line` when
+    /// there is none. For `a: u8, // why` it is the line of the comment, which is also the
+    /// node's.
+    pub bottom: usize,
     /// The white space before the unit on its first line.
     pub indent: String,
 }
@@ -27,6 +31,10 @@ pub struct Unit {
 /// - A unit with other code before it on its first line, or after it on its last, is refused as
 ///   `SharesALine` with the node around it. One separator after it is allowed, so the variant
 ///   `NodeGone` in the line `NodeGone,` has its line to itself.
+/// - One comment may follow the node on its last line, after at most the separator, and then
+///   belongs to the unit: `a: u8, // why` is one unit. A comment that runs on to the next line,
+///   a second comment, or an attribute (which applies to the next item) does not count, so
+///   `let x = 1; /* b */ // c` is refused.
 ///
 /// In version A of `tests/clock.rs`, node 59 is the constant on line 13 and its unit is lines 12
 /// and 13, with the doc comment above. Node 61, the `u64` of line 13, is refused, naming 59.
@@ -37,12 +45,12 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
     };
     let top = top_of_the_lead(file, position, facts);
     let indent = indent_of(file, top).ok_or_else(shares_a_line)?;
-    if !ends_its_line(file, position, facts.separator) {
-        return Err(shares_a_line());
-    }
+    let last_line = file.lines(position).1;
+    let bottom = bottom_of(file, position, facts).ok_or_else(shares_a_line)?;
     Ok(Unit {
         first_line: file.lines(top).0,
-        last_line: file.lines(position).1,
+        last_line,
+        bottom,
         indent,
     })
 }
@@ -156,12 +164,43 @@ fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
     before.trim().is_empty().then_some(before)
 }
 
+/// The last line of the unit of the node at `position`: its own last line when nothing but white
+/// space and at most one separator follows it there, else the line of the comment after it, or
+/// `None` when something else follows.
+fn bottom_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<usize> {
+    let last_line = file.lines(position).1;
+    if ends_its_line(file, position, facts.separator) {
+        return Some(last_line);
+    }
+    trailing_comment(file, position, facts).map(|comment| file.lines(comment).1)
+}
+
+/// The comment after the node at `position` on its last line, if it belongs to the node: the next
+/// sibling is of a trailing kind and stands on that one line only, with at most a separator
+/// between the two and only white space after it. Beside `a: u8, // why` it is `// why`.
+fn trailing_comment(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<u32> {
+    let last_line = file.lines(position).1;
+    let is_on_that_line_only = |comment: &u32| file.lines(*comment) == (last_line, last_line);
+    let nodes = file.tree.nodes();
+    let between = |comment: &u32| {
+        file.slice(nodes[position as usize].range.end..nodes[*comment as usize].range.start)
+    };
+    sibling_below(file, position)
+        .filter(|comment| facts.is_trailing_kind(file.tree.kind(*comment)))
+        .filter(is_on_that_line_only)
+        .filter(|comment| is_white_space_or_separator(&between(comment), facts.separator))
+        .filter(|comment| ends_its_line(file, *comment, None))
+}
+
 /// Whether nothing follows the node at `position` on its last line but white space and at most
 /// one `separator`.
 fn ends_its_line(file: &OpenFile, position: u32, separator: Option<char>) -> bool {
     let line = file.line_range(file.lines(position).1);
     let end = file.tree.nodes()[position as usize].range.end;
-    let after = file.slice(end..line.end);
-    let after = after.trim();
-    after.is_empty() || separator.is_some_and(|separator| after == separator.to_string())
+    is_white_space_or_separator(&file.slice(end..line.end), separator)
+}
+
+fn is_white_space_or_separator(text: &str, separator: Option<char>) -> bool {
+    let text = text.trim();
+    text.is_empty() || separator.is_some_and(|separator| text == separator.to_string())
 }

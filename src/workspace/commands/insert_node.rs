@@ -124,7 +124,7 @@ fn insertion_asked_for(
         return Err(Refusal::EmptyText);
     }
     Ok(match request.beside {
-        Beside::Before(_) => Insertion::before(file, position, &unit, text),
-        Beside::After(_) => Insertion::after(file, position, &unit, text),
+        Beside::Before(_) => Insertion::before(file, &unit, text),
+        Beside::After(_) => Insertion::after(file, &unit, text),
     })
 }
