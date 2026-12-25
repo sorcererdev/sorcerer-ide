@@ -1,7 +1,8 @@
 # The missing edits: every change to a file goes through the core
 
-2026-12-24. Status: **approved 2026-12-24; step 5 is done (2026-12-25).** Build step 5, in four parts, all
-built: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file` and
+2026-12-24. Status: **approved 2026-12-24; step 5 is done (2026-12-25).** Build step 5, in four
+parts, all built: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file`
+and
 `rename_file`, part 3 is the four grammars, part 4 is the two closed limits and the deny rule (see
 the reports of [part 1](../../reports/2026-12-24-missing-edits-1.md),
 [part 2](../../reports/2026-12-24-missing-edits-2.md),
@@ -638,7 +639,8 @@ writes past its buffer. So a text that may open more than 140 blocks inside one 
 parsed and has one node, and the parse stops at its first error, since after one the scanner's
 list no longer follows the text. A line such as `- a:` counts for 2 or 3, so more than 46 levels
 of such lines are needed. A file with `|+` and a blank line after it, or a block scalar with a
-line of white space below it that goes further in than its text, has one node as well: those lines are
+line of white space below it that goes further in than its text, has one node as well: those lines
+are
 the scalar's value, and the domain takes every blank line between two nodes for spacing. The
 grammar cannot read a file of more than 32,767 lines (its line number is 16 bits), so such a YAML
 file has one node too. The other
@@ -654,14 +656,16 @@ document's first content. From part 4 this holds for a replace too: with `1` rep
 `k: 1` above an indented comment, the comment would be the text of `k`.
 
 **YAML that lands elsewhere** (part 4). Only the first line of a new text is indented for you, so
-after `      - name: b` in a workflow, the text `- name: c` and `  run: z` would put `run` at column 3,
+after `      - name: b` in a workflow, the text `- name: c` and `  run: z` would put `run` at
+column 3,
 beside the jobs, with a clean parse and no value changed. An insert or a replace is refused with
 `LandsElsewhere` (5.12) unless, in the file after it:
 
 1. Every node beside the edit stands in the block it stood in. A block is known by the nodes it
    holds, or by its start when that is above the edit: two nodes that stood together still do, two
-   blocks have not become one, and each block is as deep as it was, in the same other block. So `env:` as the last line of the text above, which
-   would take the job `test` in, is refused. The kernel's map is asked only where the nodes beside
+   blocks have not become one, and each block is as deep as it was, in the same other block. So
+   `env:` as the last line of the text above, which would take the job `test` in, is refused. The
+   kernel's map is asked only where the nodes beside
    the edit are, and not where a block went, since a block may lose its id for a comment (known
    limits).
 2. The outermost new nodes are all in one block, and it is the one that holds the node named. An
@@ -683,7 +687,8 @@ document may go in at the end of a document only.
 The rule was tried on 1,013 YAML files (workflows, compose files, lists of maps, settings) and 13
 small ones made for it, each of these also with `\r\n` and with no final line end: 107,000 edits,
 the values before and after read by another parser (libyaml). The first form of the rule let one
-shape through: with all of `args: [a]` in `- args: [a]` replaced by `args:`, `- a` and `- b`, the items
+shape through: with all of `args: [a]` in `- args: [a]` replaced by `args:`, `- a` and `- b`, the
+items
 went into the list around, since the `-` left of the item is no node. A block that starts above the
 edit is therefore known by its start. With that, the text that still landed elsewhere had replaced
 only the key of a pair with no value (known limits). Of about 14,000 refusals as `LandsElsewhere`,
@@ -718,13 +723,17 @@ leads an item of a list, so after that item.
 - **Only the first line of a new text is indented for you.** Every later line stands as given, so
   it must carry the indent it is to have in the file: after `      - name: b`, the right text is
   `- name: c` and `        run: z`. In YAML a text that lands outside its place is refused (above);
-  a wrong indent inside the text, such as a key put in the item before it, is not seen.
+  a wrong indent inside the text is not always refused. A key put in the item before it is not
+  seen, and `docs:` with `  runs-on: x` below it, put beside the pair `conventions:`, lands as
+  two neighbours at one column, with a clean parse. The reply lists three new nodes where one was
+  meant: compare the list and the text as it landed with what you meant (the tools say so).
 - A YAML node with a comment after it on its line cannot be replaced by a text that ends in a
   comment or a block scalar: the comment stays on that line, and would be more of either. Replace
   the block around both.
 - When only the key of a YAML pair with no value is replaced, a text that ends in a comment or a
   block scalar takes the `:` after the key into it, with no refusal. In `volumes:` and `  data:`,
-  the key `data` replaced by `cache # note` leaves `volumes` with the word `cache`. Replace the pair.
+  the key `data` replaced by `cache # note` leaves `volumes` with the word `cache`. Replace the
+  pair.
 - In JSON, a new last member and the deletion of the last one are refused as a parse error. Put
   the new member before the last one, with its comma, or replace the object.
 - A YAML file that ends in a block scalar with no line end gets the end of its last line when text
@@ -887,8 +896,9 @@ by the maintainer.
    to a table in a Markdown file and a dependency to `Cargo.toml`, with the tools only. The hand
    runs of parts 1 to 3 are put off until the IDE is in daily use; the report of part 3 has a
    place for it.
-4. **Switching off.** **Built.** Hand run (put off with the others): the example again in an interactive Claude Code, with Edit and
-   Write denied, and one task of real work on this repository done the same way.
+4. **Switching off.** **Built.** Hand run (put off with the others): the example again in an
+   interactive Claude Code, with Edit and Write denied, and one task of real work on this
+   repository done the same way.
 
 ## 9. Calls made by the author, open to overrule
 
@@ -966,9 +976,11 @@ Calls made while building part 3:
 
 Calls made while building part 4:
 
-34. **YAML that lands outside the place given is refused**, and never indented for its author (5.11).
+34. **YAML that lands outside the place given is refused**, and never indented for its author
+(5.11).
     The place is judged by what stands together before and after, not by the ids of the blocks.
-35. **An item put after a pair is refused**, though it would land in the list or the empty value that
+35. **An item put after a pair is refused**, though it would land in the list or the empty value
+that
     the pair ends with: a step meant for the list around the pair would go astray (5.11).
 36. **`ChangesANodeBeside` is checked on a replace too**, and is the answer when both apply (5.11).
 37. **The deny rule is `Edit(/**)`**, with no hook (5.13). The forms `Edit(//**/repo/**)` and

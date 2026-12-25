@@ -13,7 +13,8 @@ or have the right to submit it under the project's licence (Apache-2.0).
 ## Setting up
 
 - **Rust.** `rust-toolchain.toml` asks for the `stable` channel with `rustfmt` and `clippy`. The
-  crate uses edition 2024, which needs Rust 1.85 or newer.
+  crate uses edition 2024, and its dependency `tree-sitter` 0.27 asks for Rust 1.90, so the crate
+  needs Rust 1.90 or newer; `Cargo.toml` says so with `rust-version`.
 - **spellbook**, one of the [Sorcerer](https://github.com/sorcererdev/sorcerer) tools. The
   repository keeps its architecture rules, its generators and its module lists in
   `.sorcerer/spellbook/`, and spellbook checks and applies them. Install it with
@@ -34,13 +35,23 @@ YAML files, make, delete and rename files, and save. A file of another kind (a `
    `src/`). A session started anywhere else does not read these settings, and its Edit and Write
    are not denied.
 4. Approve the `sorcerer` server when Claude Code asks. Print mode (`claude -p`) starts it without
-   asking. It only talks to the core you started.
+   asking. It only talks to the core you started. Claude Code then asks before each of the ten
+   tools until a person allows `mcp__sorcerer__*` in their own settings (for instance in
+   `.claude/settings.local.json`, which Git does not track). A background subagent may have
+   nobody to ask.
 5. When you are done, `sorcerer-ide stop`. Save or discard what is unsaved first
-   (`sorcerer-ide save`, or `sorcerer-ide discard`).
+   (`sorcerer-ide save`, or `sorcerer-ide discard <file>`; `sorcerer-ide stop --discard` drops
+   everything).
 
-With no core serving, the agent has no way to change a file, and says so. Install again
+With no core serving, the agent has no way to change a file, and says so. Stopping or restarting
+the core ends the link of every connected agent ("the core closed the connection"): reconnect the
+tools (`/mcp` in Claude Code) or start the session again. Install again
 (`cargo install --path .`) after you pull a change to the core, and run `sorcerer-ide stop` before
 you serve again: a core that is running keeps the old code.
+
+The tools change the folder the session was started in. An agent working in a Git worktree must
+not use them from a session of the main folder, or it changes the main folder: a worktree needs a
+core and a session of its own. (Worked out from the code, not tried.)
 
 Leave Claude Code's sandbox off here. Its documents say that with the sandbox on, an Edit rule
 also binds shell commands, so `cargo fmt` and `spellbook sync` could not write either. (Not tried

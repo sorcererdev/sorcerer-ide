@@ -444,7 +444,8 @@ fn each_refusal_names_the_next_call() {
     );
     assert_eq!(
         breaks,
-        "the change would leave the file with a parse error. Nothing was changed."
+        "the change would leave the file with a parse error. Nothing was changed. If the text has \
+         several lines, check that every later line carries the indent it is to have in the file."
     );
     assert_eq!(empty, "the new text is empty. Nothing was changed.");
 
@@ -1041,7 +1042,8 @@ fn a_delete_that_breaks_the_parse_is_refused() {
 
     assert_eq!(
         refused,
-        "the change would leave the file with a parse error. Nothing was changed."
+        "the change would leave the file with a parse error. Nothing was changed. If the text has \
+         several lines, check that every later line carries the indent it is to have in the file."
     );
 }
 
@@ -1092,8 +1094,9 @@ fn yaml_that_would_land_elsewhere_says_where_its_lines_go() {
         refused,
         "part of the text would land outside the place you gave: in this file the indent of a line \
          says what it is part of. The first line starts at column 7; give every later line the \
-         indent it is to have in the file. If the first line itself belongs elsewhere, put the text \
-         beside a node that it is to stand with, or replace a node around the place."
+         indent it is to have in the file. If a line belongs where it would land, replace a \
+         node around the place instead. If the first line itself belongs elsewhere, \
+         put the text beside a node that it is to stand with."
     );
     room.text_of(Tool::InsertNode, insert("- name: c\n        run: z"));
 }

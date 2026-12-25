@@ -401,7 +401,10 @@ fn refusal_text(refusal: &Refusal) -> String {
              file, give its own node: call `nodes` with kind `file`."
         ),
         Refusal::BreaksTheParse => {
-            "the change would leave the file with a parse error. Nothing was changed.".to_string()
+            "the change would leave the file with a parse error. Nothing was changed. If the text has \
+             several lines, check that every later line carries the indent it is to have in the \
+             file."
+                .to_string()
         }
         Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(

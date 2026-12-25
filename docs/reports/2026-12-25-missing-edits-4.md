@@ -88,9 +88,10 @@ one line, the changed lines of `CONTRIBUTING.md` and the new file. The agent's `
 sentence said that edition 2024 needs 1.90, which my prompt had said badly (the edition needs
 1.85; the dependencies need 1.90).
 
-**These changes stay in the clones.** They are not in this commit, and the finding is open:
-`CONTRIBUTING.md` still says 1.85, which is wrong for the dependencies in `Cargo.lock`. The change
-above is a good small next task. Only a build on Rust 1.90 would prove 1.90 enough; none was made.
+**These changes stay in the clones.** They were not in this commit, but the finding was put right
+afterwards, in a fix after the final review: `Cargo.toml` says `rust-version = "1.90"` (what the
+manifest of `tree-sitter` 0.27.3 asks) and `CONTRIBUTING.md` says why. Only a build on Rust 1.90
+would prove 1.90 enough; none was made.
 
 **Words that misled an agent: none from the tools.** The refusals were read and followed each
 time. Two things steered the agent less well than they could: the words of Claude Code's own
@@ -129,52 +130,62 @@ For the maintainer to confirm or overrule. Each is in the spec, section 9.
 
 ## Known limits of parts 1 to 4, worst first
 
-1. **A shell can still write any file.** The rule stops only Claude Code's own file tools:
-   `sed -i x file` or `echo x > file` from Bash still writes, and `CLAUDE.md` only asks the agent
-   not to. A session started below or above the root has no rule at all.
-2. **A twin can be taken for its twin after a change of language.** `[x]` and three lines of
+1. **Only the first line of a text put in is indented for you.** Every later line stands as
+   given, so a doc comment and its item put in as two flush lines land with the comment indented
+   and the item at column 1 (`replace_node` cannot move the first line; `cargo fmt` repairs Rust).
+   Nearly every Rust item goes in with a doc comment, so this costs a turn each time.
+2. **A shell can still write files.** The rule stops only Claude Code's own file tools. `cargo
+   fmt`, `spellbook sync` and `git checkout -- <file>` wrote with the rule on. One run of a
+   redirect (`printf … >> NOTICE`) was refused, but the allow list that run used does not allow
+   redirects either, so the cause was not told apart; `sed -i` was not run (the agent stopped
+   after the refusal). `CLAUDE.md` asks the agent not to. A session started below or above the
+   root has no rule at all, and neither has a Git worktree outside the root: the tools act on the
+   folder the session started in (worked out from the code, not tried).
+3. **A twin can be taken for its twin after a change of language.** `[x]` and three lines of
    `# a` are clean in TOML and YAML, and the id `5@1b3636f4.b936396c` is line 3 in `a.toml` and
    line 2 in `a.yaml`. `read_node` answers line 2 and `delete_node` deletes it. Kind and text are
    right; only the place is wrong.
-3. **A wrong indent inside a YAML text is not seen** when the text lands in the right place. A key
-   put at the indent of the item before it joins that item.
-4. **YAML is judged by a rule, not by a parser.** About 0.2% of edits in real files are refused where YAML would
+4. **A wrong indent inside a YAML text is not always refused**, when the text lands in the right
+   place. A key put at the indent of the item before it joins that item, and `docs:` with
+   `  runs-on: x` below it, put beside the pair `conventions:`, lands as two neighbours. The reply
+   lists three new nodes and shows the text as it landed; the words of the tools and of
+   `CLAUDE.md` say to compare them with what was meant.
+5. **YAML is judged by a rule, not by a parser.** About 0.2% of edits in real files are refused where YAML would
    accept them (an item put by the id of a comment that leads a pair; a new first document), and
    49 in about 107,700 were accepted where it would not (the key of a pair with no value replaced
    by a comment). An item put after a pair, and a whole mapping replaced by text with a second
    item, are refused; replace the item or the pair instead.
-5. **A container loses its id when a comment changes sides.** Deleting `- 1` in `a:\n- 1\n\n# x\n\n- 2`
+6. **A container loses its id when a comment changes sides.** Deleting `- 1` in `a:\n- 1\n\n# x\n\n- 2`
    leaves the sequence starting below the comment. The reply says the node is gone; list again.
-6. **Deleting a Markdown block can join its neighbours,** and a markup line is a node: a closing
+7. **Deleting a Markdown block can join its neighbours,** and a markup line is a node: a closing
    fence deleted alone turns the rest of the file into code.
-7. **A node with a comment after it on its line** cannot be inserted beside (Rust), and in YAML
+8. **A node with a comment after it on its line** cannot be inserted beside (Rust), and in YAML
    cannot be replaced by a text that ends in a comment or a block scalar. Replace the node around
    it.
-8. **A file that is not one of the five kinds is one node,** replaced whole. A whole-file replace
+9. **A file that is not one of the five kinds is one node,** replaced whole. A whole-file replace
    takes the text exactly: a missing last line end is lost (seen in the probe above).
-9. **The disk.** A link that leads nowhere at a new file's path makes every save refused as
+10. **The disk.** A link that leads nowhere at a new file's path makes every save refused as
    changed on disk; on a disk that ignores case, the second of two new files in `src/Deep/` and
    `src/deep/` stays open under its old name; a program that replaces a file between a rename
    or delete and its look at the disk is not noticed; a failed save of a new file leaves the
    folders it made; on Windows a read-only file may refuse the removal of a rename's old name.
-10. **No new group between tight groups** in Rust: text after the last `use` joins the `use`s, and
+11. **No new group between tight groups** in Rust: text after the last `use` joins the `use`s, and
     blank lines at the ends of a text are dropped. A blank line ends a lead even under an
     attribute.
-11. **Line ends.** Text with `\n` put into a `\r\n` file keeps its own line ends; a YAML file that
+12. **Line ends.** Text with `\n` put into a `\r\n` file keeps its own line ends; a YAML file that
     ends in a block scalar with no line end gets one when text is put after it.
-12. **Some YAML files have one node:** a `|+` block scalar with a blank line, a file of more than
+13. **Some YAML files have one node:** a `|+` block scalar with a blank line, a file of more than
     32,767 lines, a text that may open more than 140 blocks inside one another. For the last, an
     edit is refused with "would leave the file with a parse error", which is not quite the reason.
-13. **JSON:** a new last member, and the deletion of the last one, are refused as a parse error;
+14. **JSON:** a new last member, and the deletion of the last one, are refused as a parse error;
     put the new member before the last one, with its comma.
-14. **The YAML grammar** reads lines starting with `#` after `- > # note` as comments, and
+15. **The YAML grammar** reads lines starting with `#` after `- > # note` as comments, and
     replacing only the key of a pair with no value by text ending in a comment takes the `:` into
     it.
-15. **Memory.** 256 steps of a file of 6,320 nodes hold about 28 MB more than before part 4.
-16. **Not run on Windows or Linux in these trials;** CI proves them. The test of an unwritable file
+16. **Memory.** 256 steps of a file of 6,320 nodes hold about 28 MB more than before part 4.
+17. **Not run on Windows or Linux in these trials;** CI proves them. The test of an unwritable file
     panics when the tests run as root. No test covers the fallback of a rename on a disk without
     hard links.
-17. **`CONTRIBUTING.md` says Rust 1.85, and the dependencies need 1.90** (see the real task above).
 18. **The agent's choice of command in print mode:** a shell command with `|`, `;` or `&&` does
     not fit an allow rule for its first word. Not the core's, but it cost an agent several turns.
 

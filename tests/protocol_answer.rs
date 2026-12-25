@@ -775,8 +775,9 @@ fn yaml_that_would_land_elsewhere_is_refused_with_its_words() {
         refusal.text,
         "part of the text would land outside the place you gave: in this file the indent of a line \
          says what it is part of. The first line starts at column 7; give every later line the \
-         indent it is to have in the file. If the first line itself belongs elsewhere, put the text \
-         beside a node that it is to stand with, or replace a node around the place."
+         indent it is to have in the file. If a line belongs where it would land, replace a \
+         node around the place instead. If the first line itself belongs elsewhere, \
+         put the text beside a node that it is to stand with."
     );
 }
 

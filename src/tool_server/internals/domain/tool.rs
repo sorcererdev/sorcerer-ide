@@ -98,7 +98,9 @@ impl Tool {
                  break added. Give the id you read; it is refused if the node changed since. The \
                  change is not on the disk until `save_file`. Every line stands as you give it, so a \
                  line after the first carries its own indent. In YAML the indent says what a line is \
-                 part of, and text that would land outside the node's place is refused."
+                 part of, and text that would land outside the node's place is refused. A wrong indent \
+                 inside the text is not always refused: compare the new nodes and the text as it \
+                 landed, in the reply, with what you meant."
             }
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
@@ -107,7 +109,9 @@ impl Tool {
                  as part of it. Only the first line is indented for you; every \
                  later line must carry the indent it is to have in the file, as `read_node` shows \
                  the lines of the node beside it. In YAML the indent says what a line is part of, and \
-                 text that would land outside the place you gave is refused. For \
+                 text that would land outside the place you gave is refused. A wrong indent inside \
+                 the text is not always refused: compare the list of new nodes and the text as it \
+                 landed, in the reply, with what you meant. For \
                  `- name: c` and `run: z` below `      - name: b`, give `- name: c` and \
                  `        run: z`. Blank lines at the ends of the text are dropped, \
                  and the spacing around it is set for you. The change is not on the disk until \

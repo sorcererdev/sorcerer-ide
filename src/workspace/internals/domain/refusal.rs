@@ -181,9 +181,9 @@ impl NewText {
             NewText::SeveralLines => format!(
                 "part of the text would land outside the place you gave: in this file the indent \
                  of a line says what it is part of. The first line starts at column {column}; give \
-                 every later line the indent it is to have in the file. If the first line itself \
-                 belongs elsewhere, put the text beside a node that it is to stand with, or \
-                 replace a node around the place."
+                 every later line the indent it is to have in the file. If a line belongs where it \
+                 would land, replace a node around the place instead. If the first line itself \
+                 belongs elsewhere, put the text beside a node that it is to stand with."
             ),
         }
     }
