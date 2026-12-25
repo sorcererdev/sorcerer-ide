@@ -128,7 +128,7 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,
         OnDisk::NotText => return Err(Refusal::NotUtf8 { file: path.clone() }),
-        OnDisk::Folder => return Err(is_a_folder(path)),
+        OnDisk::Folder => return Err(Refusal::a_folder(path)),
         OnDisk::Nothing => return Err(Refusal::NoSuchFile { file: path.clone() }),
     };
     let tree = tree_of(workspace, path, &text);
@@ -166,7 +166,7 @@ fn held_file_now(
         OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::NotText => bytes_that_are_not_text(open, path, held),
         OnDisk::Folder if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
-        OnDisk::Folder => Looked::refused(open.clone(), is_a_folder(path)),
+        OnDisk::Folder => Looked::refused(open.clone(), Refusal::a_folder(path)),
         OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
             let file = OpenFile {
@@ -299,14 +299,6 @@ fn spelling_on_the_disk(workspace: &Workspace, path: &FilePath) -> Result<Spelli
             file: path.clone(),
             message,
         })
-}
-
-/// The refusal of a path at which there is a folder: "the disk refused src: it is a folder."
-pub(in crate::workspace) fn is_a_folder(path: &FilePath) -> Refusal {
-    Refusal::Disk {
-        file: path.clone(),
-        message: "it is a folder".to_string(),
-    }
 }
 
 /// What the disk holds at `path`; a read the disk cannot do is refused with the disk's message.

@@ -165,7 +165,25 @@ impl Refusal {
             ),
         }
     }
+
+    /// The refusal of a path at which there is a folder, not a file: "the disk refused src: it is
+    /// a folder."
+    pub fn a_folder(file: &FilePath) -> Refusal {
+        Refusal::Disk {
+            file: file.clone(),
+            message: A_FOLDER.to_string(),
+        }
+    }
+
+    /// Whether this is the refusal of a path at which there is a folder, as [`Refusal::a_folder`]
+    /// makes it: true for `src` in a repository whose `src` is a folder.
+    pub fn is_a_folder(&self) -> bool {
+        matches!(self, Refusal::Disk { message, .. } if message == A_FOLDER)
+    }
 }
+
+/// The disk's message for a path at which there is a folder, not a file.
+const A_FOLDER: &str = "it is a folder";
 
 impl NewText {
     /// Why a text whose first line starts at `column` is refused, and the way on. Only a text of

@@ -43,5 +43,5 @@ fn document_now(
 }
 
 fn block_now(documents: &Documents, block: &Block) -> Result<BlockNow, DocumentsRefusal> {
-    block.now(file_text(&documents.workspace, block.file()))
+    block.now(&file_text(&documents.workspace, block.file()))
 }

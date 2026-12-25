@@ -12,7 +12,7 @@ use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
-    OnDisk, is_a_folder, refuse_another_spelling, text_on_the_disk, tree_of,
+    OnDisk, refuse_another_spelling, text_on_the_disk, tree_of,
 };
 
 /// What the caller asks `discard_edits` to do.
@@ -59,7 +59,7 @@ pub fn discard_edits(
                     file: request.file.clone(),
                 }),
             ),
-            OnDisk::Folder => (open.clone(), Err(is_a_folder(&request.file))),
+            OnDisk::Folder => (open.clone(), Err(Refusal::a_folder(&request.file))),
             OnDisk::Nothing => (
                 open.without(&request.file),
                 Err(Refusal::NoSuchFile {

@@ -16,6 +16,7 @@ use sorcerer_ide::documents::{
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
 use support::{
     A_PATH, AT_RENAMED, NOW_COMMENTED, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, held,
@@ -309,6 +310,89 @@ fn after_the_file_is_deleted_its_block_is_lost() {
     assert_eq!(lost.text, "");
     assert_eq!(lost.kind, "file");
     assert!(lost.version.to_string().starts_with("5613ed51"));
+}
+
+#[test]
+fn a_folder_at_the_files_path_makes_its_block_lost() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+
+    disk.delete(A_PATH);
+    disk.write(&format!("{A_PATH}/inner.rs"), "fn a() {}\n");
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert_eq!(read.blocks[0].state, BlockState::Lost);
+    assert_eq!(read.blocks[0].text, "");
+}
+
+#[test]
+fn a_block_whose_file_is_not_utf8_is_unreadable_and_says_why() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+
+    disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    let unreadable = &read.blocks[0];
+    assert_eq!(
+        unreadable.state,
+        BlockState::Unreadable {
+            reason: Refusal::NotUtf8 { file: file(A_PATH) }
+        }
+    );
+    assert_eq!(unreadable.text, "");
+    assert_eq!(unreadable.lines, (1, 38));
+    assert_eq!(unreadable.kind, "file");
+    assert!(unreadable.version.to_string().starts_with("5613ed51"));
+    assert!(!unreadable.unsaved);
+}
+
+#[test]
+fn a_file_with_an_unreadable_block_takes_no_new_block() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+    let at = held_at(&workspace, A_PATH, AT);
+
+    disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+
+    let refused = add(&documents, "main", A_PATH, at, Place::Bottom);
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::BlockBehind {
+            block: BlockNumber(1)
+        }
+    );
+}
+
+#[test]
+fn a_whole_file_blocks_lines_are_the_workspaces() {
+    let texts = [
+        "fn a() {}\n\n\n",
+        "fn a() {}",
+        "fn a() {}\n// end",
+        "fn a() {}\r\n\r\n",
+        "\n",
+        "",
+    ];
+    for text in texts {
+        let (workspace, disk) = Workspace::in_memory();
+        disk.write("src/edge.rs", text);
+        let workspace = Arc::new(workspace);
+        let documents = Documents::in_memory(Arc::clone(&workspace));
+        let whole_file = held_at(&workspace, "src/edge.rs", 0);
+        let request = WholeLinesRequest {
+            file: file("src/edge.rs"),
+            node: whole_file.clone(),
+        };
+        let measured = whole_lines(&workspace, &request).unwrap();
+        open_document(&documents, &name("main")).unwrap();
+
+        let added = add(&documents, "main", "src/edge.rs", whole_file, Place::Top).unwrap();
+
+        let read = document_text(&documents, &name("main")).unwrap();
+        assert_eq!(added.lines, measured.lines, "for {text:?}");
+        assert_eq!(read.blocks[0].lines, measured.lines, "for {text:?}");
+    }
 }
 
 #[test]

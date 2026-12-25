@@ -30,19 +30,25 @@ impl fmt::Display for BlockNumber {
     }
 }
 
-/// Whether a block's text can be shown now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whether a block's text can be shown now. Only a shown block has text; in the three other
+/// states it keeps its place, its label, its lines and its own version.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlockState {
     /// The text is there. The block is the whole file, or its file is still at the version its
     /// lines were measured in.
     Shown,
-    /// The block's file is there, but at another version than the one its lines were measured
-    /// in, or it cannot be read, so where its lines are now is not known. A block of less than a
+    /// The block's file is there and can be read, but it is at another version than the one the
+    /// block's lines were measured in, so where they are now is not known. A block of less than a
     /// file cannot yet follow a change (that comes with typed edits), so once its file changes it
-    /// stays behind. It keeps its place and its label, and has no text.
+    /// stays behind.
     Behind,
-    /// The block's file is not there: it was deleted or moved away. Like a block that is behind,
-    /// it keeps its place and its label and has no text; unlike one, there is no file at all.
+    /// The block's file is there but cannot be read, and `reason` is the workspace's refusal:
+    /// `NotUtf8` once its bytes are not UTF-8 text, or `Disk` with the system's message. It is
+    /// shown again once the file can be read: a whole-file block at once, a stretch only if the
+    /// file is back at its version.
+    Unreadable { reason: Refusal },
+    /// The block's file is not there: it was deleted or moved away, or a folder stands at its
+    /// path.
     Lost,
 }
 
@@ -61,15 +67,16 @@ pub struct BlockNow {
     /// The first line of that node, its lead left out.
     pub first_line: String,
     pub state: BlockState,
-    /// The first and the last line, counted from 1, both included. A block that is behind or
-    /// lost gives the lines it was last measured in.
+    /// The first and the last line, counted from 1, both included. A block that is not shown
+    /// gives the lines it was last measured in.
     pub lines: (usize, usize),
-    /// The block's whole lines, each line end included; empty when it is behind or lost.
+    /// The block's whole lines, each line end included; empty when it is not shown.
     pub text: String,
     /// The file's version now when the block is shown; the version the block was measured in
-    /// when it is behind or lost.
+    /// when it is not.
     pub version: Version,
-    /// Whether the file has changes not yet saved. False for a lost block.
+    /// Whether the file has changes not yet saved. False for a block that is lost or cannot be
+    /// read.
     pub unsaved: bool,
 }
 
@@ -127,27 +134,46 @@ impl Block {
         Ok(())
     }
 
-    /// The block as it is now, given what the workspace answered when its file's text was
-    /// asked for. A file that is not there gives a lost block, one that cannot be read a block
-    /// that is behind. Only a workspace that is closed, as the core stops, is a refusal.
-    pub fn now(&self, file: Result<FileText, Refusal>) -> Result<BlockNow, DocumentsRefusal> {
+    /// The block as it is now, given what the workspace answered when its file's text was asked
+    /// for. A file that is not there, or a folder at its path, gives a lost block; any other
+    /// refusal a block that cannot be read, with that refusal as its reason. Only a workspace
+    /// that is closed, as the core stops, is a refusal here too.
+    pub fn now(&self, file: &Result<FileText, Refusal>) -> Result<BlockNow, DocumentsRefusal> {
         match file {
             Ok(file) => Ok(self.read_in(file)),
-            Err(Refusal::NoSuchFile { .. }) => Ok(self.without_text(BlockState::Lost, false)),
             Err(Refusal::Closed) => Err(DocumentsRefusal::Workspace(Refusal::Closed)),
-            Err(_) => Ok(self.without_text(BlockState::Behind, false)),
+            Err(refusal) if is_not_there(refusal) => Ok(self.without_text(BlockState::Lost, false)),
+            Err(refusal) => {
+                let state = BlockState::Unreadable {
+                    reason: refusal.clone(),
+                };
+                Ok(self.without_text(state, false))
+            }
+        }
+    }
+
+    /// `Ok` unless this block is behind its file or cannot read it, given what the workspace
+    /// answered for the file's text. Then it is refused as `BlockBehind`: where the block's lines
+    /// are now is not known, so a new block of the file might overlap it. A shown block is `Ok`,
+    /// and so is a lost one, as there is no file to add a block from.
+    pub fn caught_up(&self, file: &Result<FileText, Refusal>) -> Result<(), DocumentsRefusal> {
+        match self.now(file)?.state {
+            BlockState::Shown | BlockState::Lost => Ok(()),
+            BlockState::Behind | BlockState::Unreadable { .. } => {
+                Err(DocumentsRefusal::BlockBehind { block: self.number })
+            }
         }
     }
 
     /// The whole file, measured again; the stretch, while the file is at its version; else a
     /// block that is behind.
-    fn read_in(&self, file: FileText) -> BlockNow {
+    fn read_in(&self, file: &FileText) -> BlockNow {
         if self.measured.whole_file {
             let lines = (1, last_line(&file.text));
-            self.shown(lines, file.text.clone(), &file)
+            self.shown(lines, file.text.clone(), file)
         } else if file.version == self.measured.version {
             let text = file.text[self.measured.bytes.clone()].to_string();
-            self.shown(self.measured.lines, text, &file)
+            self.shown(self.measured.lines, text, file)
         } else {
             self.without_text(BlockState::Behind, file.unsaved)
         }
@@ -190,6 +216,12 @@ impl Block {
     }
 }
 
+/// Whether the workspace's refusal says there is no file at the path: nothing at all, or a
+/// folder.
+fn is_not_there(refusal: &Refusal) -> bool {
+    matches!(refusal, Refusal::NoSuchFile { .. }) || refusal.is_a_folder()
+}
+
 /// Whether two ranges of bytes have a byte in common. `986..1044` and `1044..1046` do not.
 fn share_a_byte(one: &Range<usize>, other: &Range<usize>) -> bool {
     one.start < other.end && other.start < one.end
@@ -197,6 +229,8 @@ fn share_a_byte(one: &Range<usize>, other: &Range<usize>) -> bool {
 
 /// The number of the line `text` ends on, counted from 1, a last line end not starting a line of
 /// its own: 38 for the 1,046 bytes of version A, which end with one, and 1 for an empty text.
+/// It is the workspace's count for the file's own node (see `WholeLines::of_the_file`), which a
+/// test holds it to.
 fn last_line(text: &str) -> usize {
     let before_the_last_line_end = text.strip_suffix('\n').unwrap_or(text);
     1 + before_the_last_line_end.matches('\n').count()

@@ -27,7 +27,7 @@ pub struct AddBlockRequest {
 /// refused as `Workspace(NodeChanged)`. `now` in version A of `fixed_clock.rs` (node 106) is
 /// lines 35 to 37; node 0 is the whole file, lines 1 to 38. A block that would overlap one
 /// already there is refused, naming that block, and so is one whose file has a block that is
-/// behind. A refused block adds nothing.
+/// behind or cannot be read (`BlockBehind`), checked first. A refused block adds nothing.
 ///
 /// The documents' lock is held from the check to the block's place in the list, so two blocks
 /// added at once get two numbers and cannot overlap.
@@ -46,12 +46,14 @@ fn with_the_block(
     document: &Document,
     request: &AddBlockRequest,
 ) -> Result<(Document, BlockNow), DocumentsRefusal> {
+    let text = file_text(&documents.workspace, &request.file);
+    document.caught_up_with(&request.file, &text)?;
     let lines_request = WholeLinesRequest {
         file: request.file.clone(),
         node: request.node.clone(),
     };
     let measured = whole_lines(&documents.workspace, &lines_request)?;
     let (changed, block) = document.with_block(request.file.clone(), measured, request.place)?;
-    let now = block.now(file_text(&documents.workspace, &request.file))?;
+    let now = block.now(&file_text(&documents.workspace, &request.file))?;
     Ok((changed, now))
 }

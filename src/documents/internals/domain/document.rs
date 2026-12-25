@@ -2,7 +2,7 @@
 
 use std::iter;
 
-use crate::workspace::{FilePath, WholeLines};
+use crate::workspace::{FilePath, FileText, Refusal, WholeLines};
 
 use super::block::{Block, BlockNow, BlockNumber};
 use super::document_name::DocumentName;
@@ -43,6 +43,21 @@ impl Document {
     /// The blocks, top first.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// `Ok` unless a block of `file` is behind it or cannot read it, given what the workspace
+    /// answered for the file's text: then refused as `BlockBehind`, naming the first such block
+    /// from the top. A new block of `file` cannot be checked against one whose lines are not
+    /// known now.
+    pub fn caught_up_with(
+        &self,
+        file: &FilePath,
+        text: &Result<FileText, Refusal>,
+    ) -> Result<(), DocumentsRefusal> {
+        self.blocks
+            .iter()
+            .filter(|block| block.file() == file)
+            .try_for_each(|block| block.caught_up(text))
     }
 
     /// The document with a block of `file` over the lines `measured` at `place`, and that
