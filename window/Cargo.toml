@@ -15,3 +15,7 @@ sorcerer-ide-view = { path = "../view" }
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["runtime_shaders", "font-kit"] }
+log = "0.4"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }

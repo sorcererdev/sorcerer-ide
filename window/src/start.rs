@@ -1,0 +1,132 @@
+#![cfg(target_os = "macos")]
+//! The program: it finds the core serving the repository it was started in, settles a view of
+//! `main` on it, and opens one window over that view until the window is closed.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use gpui::{
+    App, AppContext, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px,
+    size,
+};
+use gpui_platform::application;
+use sorcerer_ide_view::colour::GrammarColours;
+use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
+use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
+use sorcerer_ide_view::sorcerer_ide::cli::queries::reply_text::link_error_text;
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
+use sorcerer_ide_view::view::View;
+
+use crate::document_window::{DocumentWindow, title_of};
+use crate::stderr_log;
+
+/// The document the window shows.
+const DOCUMENT: &str = "main";
+
+/// How long each reply of the opening exchange is awaited.
+const REPLY_WAIT: Duration = Duration::from_secs(5);
+
+/// Runs the program with `typed`, the file named on its command line, if any, and gives its exit
+/// code.
+///
+/// Started in a repository whose core serves, with `src/platform/adapters/fixed_clock.rs`, it
+/// opens one window titled `sorcerer-ide — Sorcerer IDE` with that file at the top of `main`, and
+/// ends with 0 once the window is closed. Outside a repository it ends with 2; with no core serving
+/// it says so, opens no window and ends with 1. A file the core refuses still opens the window,
+/// with the refusal in the status row.
+pub fn start(typed: Option<String>) -> ExitCode {
+    stderr_log::install();
+    let Some((standing, here)) = standing_here() else {
+        eprintln!("{}", not_in_a_repository_text());
+        return ExitCode::from(2);
+    };
+    let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
+    match settled_view(&standing, show) {
+        // The link stays open while the window runs, so the core keeps the connection.
+        Ok((view, _link)) => {
+            run_the_window(view, standing.repository);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{}", link_failure_text(&error));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// The repository the program was started in, and the folder it was started in, canonical, as
+/// [`path_from_the_root`] needs it. `None` outside a repository.
+fn standing_here() -> Option<(Standing, PathBuf)> {
+    let here = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let standing = find_core(&here)?;
+    Some((standing, here))
+}
+
+/// A view of `main` on the core serving the repository, settled: the document has come and
+/// `show`, when the document has no block of it, is added at the top or refused. The link it
+/// settled on comes with it.
+fn settled_view(
+    standing: &Standing,
+    show: Option<String>,
+) -> Result<(View, SocketCoreLink), LinkError> {
+    let link = SocketCoreLink::watching(&standing.root, DOCUMENT)?;
+    let mut view = View::opening(show, Box::new(GrammarColours::new()));
+    settle(&mut view, &link, REPLY_WAIT)?;
+    Ok((view, link))
+}
+
+/// Opens the window over `view` and runs until it is closed: the program ends with its last
+/// window.
+fn run_the_window(view: View, repository: String) {
+    application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx: &mut App| {
+            let options = window_options(&repository, cx);
+            // The task must be detached: dropping it would cancel the opening.
+            cx.open_window(options, move |window, cx| {
+                cx.new(|cx| DocumentWindow::new(view, &repository, window, cx))
+            })
+            .detach_and_log_err(cx);
+            cx.activate(true);
+        });
+}
+
+/// The window: 960 by 720 pixels in the middle of the main display, titled for `repository`.
+///
+/// `inactive_frame_interval` is `None` so that a window that is not the active one paints at the
+/// display's rate: GPUI's default of 33.3 ms showed a change up to one frame late
+/// (docs/measurements/2026-12-26-missed-frame.md). The limits for low power and heat stay as GPUI
+/// sets them.
+fn window_options(repository: &str, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(960.), px(720.)),
+            cx,
+        ))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title_of(repository).into()),
+            ..TitlebarOptions::default()
+        }),
+        inactive_frame_interval: None,
+        ..WindowOptions::default()
+    }
+}
+
+fn not_in_a_repository_text() -> &'static str {
+    "not inside a Git repository"
+}
+
+/// What went wrong with the link, in words: the core's own text, but for no core serving and a
+/// reply that did not come within the 5 seconds this program waits.
+fn link_failure_text(error: &LinkError) -> String {
+    match error {
+        LinkError::NoCore => {
+            "no core is serving this repository; start one with `sorcerer-ide serve`".to_string()
+        }
+        LinkError::NoAnswer => "the core did not answer within 5 seconds".to_string(),
+        other => link_error_text(other),
+    }
+}
