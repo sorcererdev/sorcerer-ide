@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
+use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
 
 /// The files under the repository's root on the disk. `src/a.rs` is read from `root/src/a.rs`; a
 /// `FilePath` cannot leave the root, so nothing outside it is read.
@@ -85,6 +85,19 @@ impl Files for DiskFiles {
         // file takes away first.
         let _ = std::fs::remove_file(&temporary);
         written.map_err(|error| error.to_string())
+    }
+
+    /// Makes the missing folders, then renames in a way that fails when the new path is taken (see
+    /// `rename_to_a_free_place`).
+    fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String> {
+        let source = self.root.join(from.as_str());
+        let target = self.root.join(to.as_str());
+        match make_the_folders_of(&target) {
+            Ok(()) => {}
+            Err(error) if is_something_else_there(&error) => return Ok(Renamed::NotInAFolder),
+            Err(error) => return Err(error.to_string()),
+        }
+        rename_to_a_free_place(&source, &target).map_err(|error| error.to_string())
     }
 
     /// `remove_file` takes a link away itself, not what it leads to.
@@ -196,6 +209,47 @@ fn write_in_a_free_place(target: &Path, bytes: &[u8]) -> std::io::Result<Written
         let _ = std::fs::remove_file(target);
     }
     written.map(|()| WrittenNew::Written)
+}
+
+/// Gives the file at `source` the name `target`, unless something has that name. A rename alone
+/// would replace what is there, so the name is first taken with an empty file, which fails when
+/// anything has it, and the file is renamed over that. A crash between the two leaves the empty
+/// file, and `source` whole.
+///
+/// When the name is taken by the file itself, as `src/README.md` is by `src/readme.md` on a disk
+/// that ignores case, there is nothing to replace, and the rename is made alone.
+fn rename_to_a_free_place(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    match File::create_new(target) {
+        // Closed before the rename: Windows may refuse to replace a file that is open.
+        Ok(empty) => drop(empty),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            return rename_in_another_case(source, target);
+        }
+        Err(error) => return Err(error),
+    }
+    let renamed = std::fs::rename(source, target);
+    if renamed.is_err() {
+        // Best effort: the rename's own error is the one to tell.
+        let _ = std::fs::remove_file(target);
+    }
+    renamed.map(|()| Renamed::Renamed)
+}
+
+/// Renames `source` to `target`, a name that is taken, when it is the file itself that has it.
+fn rename_in_another_case(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    if !is_the_file_itself(source, target)? {
+        return Ok(Renamed::PathTaken);
+    }
+    std::fs::rename(source, target).map(|()| Renamed::Renamed)
+}
+
+/// Whether `target`, where something is, is `source` under another spelling. A link that leads to
+/// `source` is a thing of its own, and so is a hard link, whose own path is another.
+fn is_the_file_itself(source: &Path, target: &Path) -> std::io::Result<bool> {
+    if std::fs::symlink_metadata(target)?.is_symlink() {
+        return Ok(false);
+    }
+    Ok(std::fs::canonicalize(source)? == std::fs::canonicalize(target)?)
 }
 
 /// Writes `bytes` to `file`, waits until the disk holds them, and closes it.

@@ -74,6 +74,13 @@ pub enum Event {
         version: Version,
         author: Author,
     },
+    /// The file at `from` is at `to` now, with the text it had. Nothing else changed: unsaved
+    /// edits are still unsaved.
+    FileRenamed {
+        from: FilePath,
+        to: FilePath,
+        author: Author,
+    },
     /// The text of an open file, at `version`, was written to the disk, as `author` asked.
     FileSaved {
         file: FilePath,

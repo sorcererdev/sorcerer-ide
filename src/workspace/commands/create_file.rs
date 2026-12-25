@@ -11,7 +11,7 @@ use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::steps::Steps;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk, tree_of};
+use crate::workspace::queries::file_now::{look_at_the_disk, refuse_a_file_already_there, tree_of};
 
 /// What the caller asks `create_file` to do: make `file`, holding `text` exactly as given, which
 /// may be empty.
@@ -57,19 +57,6 @@ pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result
             Err(refusal) => (looked.open, Err(refusal)),
         })
     })
-}
-
-/// Goes on only when the look found no file at `path`. A look refused for another reason, such as
-/// a path through a link, is refused for that reason.
-fn refuse_a_file_already_there(
-    looked: Result<FileNow, Refusal>,
-    path: &FilePath,
-) -> Result<(), Refusal> {
-    match looked {
-        Err(Refusal::NoSuchFile { .. }) => Ok(()),
-        Ok(_) | Err(Refusal::NotUtf8 { .. }) => Err(Refusal::AlreadyThere { file: path.clone() }),
-        Err(refusal) => Err(refusal),
-    }
 }
 
 /// The file the request describes, with nothing on the disk yet and no steps, or why its text is

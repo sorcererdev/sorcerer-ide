@@ -42,6 +42,7 @@ fn event(what: &str, file: &str) -> WireEvent {
         file: file.to_string(),
         old: None,
         new: Some("0".repeat(32)),
+        to: None,
         author: None,
     }
 }

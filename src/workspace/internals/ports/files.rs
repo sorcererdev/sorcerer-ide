@@ -16,6 +16,22 @@ pub enum WrittenNew {
     NotInAFolder,
 }
 
+/// How a rename ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "named as `WrittenNew` is, whose first variant is `Written`"
+)]
+pub enum Renamed {
+    /// The file is at its new path, and nothing is at the old one.
+    Renamed,
+    /// Something is at the new path already, and both were left as they were.
+    PathTaken,
+    /// The new path has no folder to be in, and none can be made: a part of it is something else,
+    /// as for [`WrittenNew::NotInAFolder`]. Nothing was renamed.
+    NotInAFolder,
+}
+
 /// What a read found at a path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -54,6 +70,14 @@ pub trait Files: Send + Sync {
     /// So of two programs that write `src/new.rs` at the same time, only one gets `Written`. An
     /// `Err` holds the system's message.
     fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String>;
+
+    /// Gives the file at `from` the path `to`, making the folders that are missing. It never
+    /// replaces anything: when something is at `to`, even something that appeared a moment before
+    /// or a link, both are left as they were and the answer is `PathTaken`. On a disk that ignores
+    /// case the file itself is at `src/README.md` when it is `src/readme.md`; such a change of
+    /// case of its own name is a rename. An `Err` holds the system's message, and the file is then
+    /// still at `from`, with nothing at `to`.
+    fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String>;
 
     /// Takes the file at `file` away. A file that is already gone is `Ok`. A link is taken away
     /// itself, never what it leads to. Folders it leaves empty are left alone. An `Err` holds the

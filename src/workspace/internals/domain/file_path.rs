@@ -54,6 +54,33 @@ impl FilePath {
         &self.0
     }
 
+    /// Whether this path is `other` with only the case of the file's own name changed: the folders
+    /// are the same, and the names are equal but for case. A path is no change of case of itself.
+    ///
+    /// ```
+    /// use sorcerer_ide::workspace::FilePath;
+    ///
+    /// let readme = FilePath::new("src/readme.md").unwrap();
+    /// let is_one = |path: &str| FilePath::new(path).unwrap().is_a_change_of_case_of(&readme);
+    /// assert!(is_one("src/README.md"));
+    /// assert!(!is_one("SRC/readme.md"));
+    /// assert!(!is_one("src/readme.txt"));
+    /// assert!(!is_one("src/readme.md"));
+    /// ```
+    pub fn is_a_change_of_case_of(&self, other: &FilePath) -> bool {
+        let (folder, name) = self.folder_and_name();
+        let (other_folder, other_name) = other.folder_and_name();
+        folder == other_folder
+            && name != other_name
+            && name.to_lowercase() == other_name.to_lowercase()
+    }
+
+    /// The folders and the file's own name: `src/kernel` and `text.rs`, or `""` and `README.md`
+    /// for a file in the root.
+    fn folder_and_name(&self) -> (&str, &str) {
+        self.0.rsplit_once('/').unwrap_or(("", &self.0))
+    }
+
     /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
     /// only ever one open file. A path with nothing at it is checked as it would lie. A link that
     /// leads outside the root, or into `.git` in any case, is refused as that path typed would

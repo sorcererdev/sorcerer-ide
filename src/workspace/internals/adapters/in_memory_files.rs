@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
+use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
 
 /// Files kept in a map in memory, by path, so a test that uses them is fast, deterministic and
 /// isolated: it touches no disk, network or clock, and shares nothing with another test. A test
@@ -14,8 +14,8 @@ pub struct InMemoryFiles {
     files: Mutex<BTreeMap<String, Vec<u8>>>,
     /// The paths whose reading panics, to play a fault in the core.
     panicking: Mutex<BTreeSet<String>>,
-    /// The files that appear just before `write_new` writes at their path, to play another
-    /// program that makes the same file at the same time.
+    /// The files that appear just before `write_new` or `rename` puts a file at their path, to
+    /// play another program that makes the same file at the same time.
     appearing: Mutex<BTreeMap<String, Vec<u8>>>,
 }
 
@@ -44,8 +44,8 @@ impl InMemoryFiles {
         panicking.insert(path.to_string());
     }
 
-    /// Puts `bytes` at `path` when `write_new` is next called for it, before it writes.
-    pub fn appears_at_next_write_new(&self, path: &str, bytes: &[u8]) {
+    /// Puts `bytes` at `path` when `write_new` or `rename` is next about to put a file there.
+    pub fn appears_at_next_new_file(&self, path: &str, bytes: &[u8]) {
         self.appearing().insert(path.to_string(), bytes.to_vec());
     }
 
@@ -53,6 +53,19 @@ impl InMemoryFiles {
         self.appearing
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts at `path` the file set to appear there, if any.
+    fn let_it_appear(&self, path: &str) {
+        let appeared = self.appearing().remove(path);
+        if let Some(bytes) = appeared {
+            self.write_bytes(path, &bytes);
+        }
+    }
+
+    /// Whether a file or a folder is at `path`.
+    fn is_taken(&self, path: &str) -> bool {
+        self.bytes(path).is_some() || self.is_a_folder(path)
     }
 
     /// The file `path` lies beneath, if any: `src/x` for `src/x/new.rs` when `src/x` is a file.
@@ -114,17 +127,31 @@ impl Files for InMemoryFiles {
     }
 
     fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String> {
-        if let Some(appeared) = self.appearing().remove(file.as_str()) {
-            self.write_bytes(file.as_str(), &appeared);
-        }
+        self.let_it_appear(file.as_str());
         if self.file_above(file.as_str()).is_some() {
             return Ok(WrittenNew::NotInAFolder);
         }
-        if self.bytes(file.as_str()).is_some() || self.is_a_folder(file.as_str()) {
+        if self.is_taken(file.as_str()) {
             return Ok(WrittenNew::PathTaken);
         }
         self.write_bytes(file.as_str(), bytes);
         Ok(WrittenNew::Written)
+    }
+
+    fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String> {
+        self.let_it_appear(to.as_str());
+        if self.file_above(to.as_str()).is_some() {
+            return Ok(Renamed::NotInAFolder);
+        }
+        if self.is_taken(to.as_str()) {
+            return Ok(Renamed::PathTaken);
+        }
+        let bytes = self
+            .bytes(from.as_str())
+            .ok_or_else(|| "there is no file to rename".to_string())?;
+        self.write_bytes(to.as_str(), &bytes);
+        self.delete(from.as_str());
+        Ok(Renamed::Renamed)
     }
 
     fn remove(&self, file: &FilePath) -> Result<(), String> {

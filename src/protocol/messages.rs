@@ -104,15 +104,17 @@ pub struct WireSession {
 }
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
-/// `file_saved` (with `new` only, the version written), `file_created` (with `new` only) or
-/// `file_deleted` (with `old` only, the version it held). Each carries `author`: `person`, `disk`
-/// or a session such as `session 1`.
+/// `file_saved` (with `new` only, the version written), `file_created` (with `new` only),
+/// `file_deleted` (with `old` only, the version it held) or `file_renamed` (with `to` only, the new
+/// path; `file` is the old one). Each carries `author`: `person`, `disk` or a session such as
+/// `session 1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     pub what: String,
     pub file: String,
     pub old: Option<String>,
     pub new: Option<String>,
+    pub to: Option<String>,
     pub author: Option<String>,
 }
 
