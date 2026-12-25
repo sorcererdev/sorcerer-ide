@@ -1,0 +1,17 @@
+[package]
+name = "sorcerer-ide-window"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+description = "The window of the Sorcerer IDE: the toolkit, drawing what the view describes"
+authors = ["The Sorcerer IDE authors"]
+repository = "https://github.com/sorcererdev/sorcerer-ide"
+publish = false
+
+[dependencies]
+sorcerer-ide-view = { path = "../view" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["runtime_shaders", "font-kit"] }

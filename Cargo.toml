@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "view", "window"]
+resolver = "3"
+
 [package]
 name = "sorcerer-ide"
 version = "0.0.0"

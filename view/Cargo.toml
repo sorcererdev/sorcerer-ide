@@ -1,0 +1,13 @@
+[package]
+name = "sorcerer-ide-view"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+description = "The view of the Sorcerer IDE: what to show, as plain values, with no toolkit"
+authors = ["The Sorcerer IDE authors"]
+repository = "https://github.com/sorcererdev/sorcerer-ide"
+publish = false
+
+[dependencies]
+sorcerer-ide = { path = ".." }

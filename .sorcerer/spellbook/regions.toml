@@ -39,3 +39,54 @@ file = "src/kernel/mod.rs"
 query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
 item = "pub mod {= stem =};"
 init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+# The view and the window: each crate's lib.rs lists its folders and its sibling files. The
+# window's list leaves out main.rs, the program. The module lines carry no `cfg`: a file that is
+# for one system starts with `#![cfg(target_os = "macos")]` instead.
+[regions.view-top-level-folders]
+file = "view/src/lib.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.view-top-level-files]
+file = "view/src/lib.rs"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/lib.rs"] }
+item = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.window-top-level-folders]
+file = "window/src/lib.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.window-top-level-files]
+file = "window/src/lib.rs"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/lib.rs", "{= dir =}/main.rs"] }
+item = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.view-folders-of-a-folder]
+file = "view/src/**/mod.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.view-files-of-a-folder]
+file = "view/src/**/mod.rs"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.window-folders-of-a-folder]
+file = "window/src/**/mod.rs"
+query = { glob = "{= dir =}/*/mod.rs" }
+item = "pub mod {= parent =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]
+
+[regions.window-files-of-a-folder]
+file = "window/src/**/mod.rs"
+query = { glob = "{= dir =}/*.rs", exclude = ["{= dir =}/mod.rs"] }
+item = "pub mod {= stem =};"
+init_at = ["after last line matching ^pub mod ", "end of imports"]

@@ -154,3 +154,93 @@ query    = """
 message  = "lib.rs holds only mod and use lines: it is there so tests/ can reach the features"
 severity = "error"
 why      = "lib.rs shows the tree, named files show the work"
+
+# --- the view and the window (their own crates, beside the core) ------------------------------------
+
+# The view works on plain values. Its link to the outside world (the core's socket, the files
+# it watches) lives in view/src/link/ and nowhere else. This is the match of
+# `no-io-outside-adapters`, over the view's files.
+[rules.view-does-no-io]
+files    = "view/src/**.rs"
+exclude  = ["view/src/link/**"]
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bstd::(fs|process|env|net)\\b|\\bstd::\\{[^}]*\\b(fs|process|env|net)\\b|\\bstd::io::(stdin|stdout|stderr)\\b|\\b(rand|getrandom)::" },
+  { kind = "scoped_identifier", regex = "^(std::(fs|process|env|net)\\b|std::io::(stdin|stdout|stderr)$|(\\w+::)*(SystemTime|Instant|Utc|Local)::now$|(rand|getrandom)::)" },
+  { kind = "macro_invocation", regex = "^(e?print(ln)?|dbg)!" },
+] }
+message  = "no I/O in the view outside its link: take the value as input"
+severity = "error"
+why      = "docs/architecture.md, the view; Window part 1 design"
+
+# Two rules, one per place: a rule's `files` takes one glob string, not a list.
+[rules.toolkit-only-in-the-window-core]
+files    = "src/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bgpui(_platform)?\\b" },
+  { kind = "scoped_identifier", regex = "\\bgpui(_platform)?\\b" },
+] }
+message  = "only the window crate names the toolkit"
+severity = "error"
+why      = "Window part 1 design: no toolkit type outside window/"
+
+[rules.toolkit-only-in-the-window-view]
+files    = "view/**.rs"
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bgpui(_platform)?\\b" },
+  { kind = "scoped_identifier", regex = "\\bgpui(_platform)?\\b" },
+] }
+message  = "only the window crate names the toolkit"
+severity = "error"
+why      = "Window part 1 design: no toolkit type outside window/"
+
+[rules.view-mod-rs-declarations-only]
+files    = "view/src/**/mod.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "a mod.rs holds only mod and use lines; move this to a file named for what it does"
+severity = "error"
+why      = "mod.rs shows the tree, named files show the work"
+
+[rules.view-lib-rs-declarations-only]
+files    = "view/src/lib.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "lib.rs holds only mod and use lines: it shows the tree"
+severity = "error"
+why      = "lib.rs shows the tree, named files show the work"
+
+[rules.window-mod-rs-declarations-only]
+files    = "window/src/**/mod.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "a mod.rs holds only mod and use lines; move this to a file named for what it does"
+severity = "error"
+why      = "mod.rs shows the tree, named files show the work"
+
+[rules.window-lib-rs-declarations-only]
+files    = "window/src/lib.rs"
+query    = """
+(source_file
+  [(function_item) (struct_item) (enum_item) (union_item) (impl_item) (trait_item)
+   (const_item) (static_item) (type_item) (macro_definition) (macro_invocation)
+   (foreign_mod_item) (extern_crate_declaration)
+   (mod_item body: (declaration_list))] @finding)
+"""
+message  = "lib.rs holds only mod and use lines: it shows the tree"
+severity = "error"
+why      = "lib.rs shows the tree, named files show the work"
