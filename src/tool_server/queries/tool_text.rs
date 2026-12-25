@@ -368,6 +368,10 @@ fn refusal_text(refusal: &Refusal) -> String {
              `delete_file`."
                 .to_string()
         }
+        Refusal::NodeInsideTheFile { file } => format!(
+            "that node is inside {file}. To delete the node, use `delete_node`; to delete the \
+             file, give its own node: call `nodes` with kind `file`."
+        ),
         Refusal::BreaksTheParse => {
             "the change would leave the file with a parse error. Nothing was changed.".to_string()
         }

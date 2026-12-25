@@ -54,4 +54,9 @@ pub trait Files: Send + Sync {
     /// So of two programs that write `src/new.rs` at the same time, only one gets `Written`. An
     /// `Err` holds the system's message.
     fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String>;
+
+    /// Takes the file at `file` away. A file that is already gone is `Ok`. A link is taken away
+    /// itself, never what it leads to. Folders it leaves empty are left alone. An `Err` holds the
+    /// system's message, such as a folder that may not be written.
+    fn remove(&self, file: &FilePath) -> Result<(), String>;
 }

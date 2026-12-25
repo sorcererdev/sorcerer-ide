@@ -86,6 +86,11 @@ impl Files for DiskFiles {
         let _ = std::fs::remove_file(&temporary);
         written.map_err(|error| error.to_string())
     }
+
+    /// `remove_file` takes a link away itself, not what it leads to.
+    fn remove(&self, file: &FilePath) -> Result<(), String> {
+        remove_if_there(&self.root.join(file.as_str())).map_err(|error| error.to_string())
+    }
 }
 
 /// The spelling of `own`, the own path of what is there, with the parts `left` put back on the

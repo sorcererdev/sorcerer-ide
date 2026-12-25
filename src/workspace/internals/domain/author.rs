@@ -67,8 +67,8 @@ pub enum Event {
         version: Version,
         author: Author,
     },
-    /// A file was taken away; `version` is the text it held. Discarding a file that was never
-    /// saved gives this.
+    /// A file was taken away; `version` is the text it held. Both a delete and the discard of a
+    /// file that was never saved give this.
     FileDeleted {
         file: FilePath,
         version: Version,

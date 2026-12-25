@@ -11,6 +11,7 @@ use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
@@ -618,4 +619,86 @@ fn a_new_file_the_disk_refuses_is_still_unsaved() {
         fs::read_to_string(folder.join("new.rs")).unwrap(),
         "fn n() {}\n"
     );
+}
+
+/// Deletes the file at `path`, giving the id of its own node as an author holds it.
+fn delete(workspace: &Workspace, path: &str, node: HeldNode) -> Result<Vec<Event>, Refusal> {
+    let request = DeleteFileRequest {
+        file: FilePath::new(path).unwrap(),
+        node,
+        author: Author::Person,
+    };
+    delete_file(workspace, &request)
+}
+
+/// The own node of the file at `path`, node 0, as an author holds it.
+fn file_node(workspace: &Workspace, path: &str) -> HeldNode {
+    let listing = NodesRequest {
+        file: FilePath::new(path).unwrap(),
+        kind: None,
+        lines: None,
+    };
+    let id = nodes(workspace, &listing).unwrap()[0].id;
+    HeldNode {
+        position: id.position,
+        version: HexStart::parse(&id.version.to_string()[..8]).unwrap(),
+        hash: HexStart::parse(&id.hash.to_string()[..8]).unwrap(),
+    }
+}
+
+#[test]
+fn a_deleted_file_leaves_its_folder() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let node = file_node(&workspace, "src/a.rs");
+
+    let events = delete(&workspace, "src/a.rs", node).unwrap();
+
+    assert_eq!(events.len(), 1);
+    assert!(!dir.path().join("src/a.rs").exists());
+    assert!(dir.path().join("src").is_dir());
+}
+
+/// A disk that refuses the delete is not a file gone: the file stays on the disk, and open with
+/// its unsaved edit.
+#[test]
+fn a_file_in_a_folder_that_may_not_be_written_stays() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let function = first_function(&workspace, "src/a.rs");
+    replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
+    let node = file_node(&workspace, "src/a.rs");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let refused = delete(&workspace, "src/a.rs", node);
+
+    // Given back before anything can fail, so that the temporary folder can be removed.
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let Err(Refusal::Disk { file, .. }) = refused else {
+        panic!("not refused by the disk: {refused:?}");
+    };
+    assert_eq!(file.as_str(), "src/a.rs");
+    assert_eq!(names_in(&folder), ["a.rs"]);
+    assert_eq!(
+        fs::read_to_string(folder.join("a.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/a.rs", false)])
+    );
+}
+
+#[test]
+fn a_file_deleted_through_a_link_is_refused() {
+    let dir = repository();
+    std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let node = file_node(&workspace, "src/a.rs");
+
+    let refused = delete(&workspace, "linked/a.rs", node);
+
+    assert_eq!(refused, Err(another_spelling("linked/a.rs", "src/a.rs")));
+    assert!(dir.path().join("src/a.rs").exists());
 }

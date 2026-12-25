@@ -126,4 +126,9 @@ impl Files for InMemoryFiles {
         self.write_bytes(file.as_str(), bytes);
         Ok(WrittenNew::Written)
     }
+
+    fn remove(&self, file: &FilePath) -> Result<(), String> {
+        self.delete(file.as_str());
+        Ok(())
+    }
 }

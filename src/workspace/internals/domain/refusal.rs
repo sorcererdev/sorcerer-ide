@@ -40,6 +40,8 @@ pub enum Refusal {
     SharesALine { around: NodeId },
     /// The node is the whole file: nothing stands beside that, and it goes only with the file.
     NothingBesideTheRoot,
+    /// A file's delete was given the id of a node inside `file`, not of the file's own node.
+    NodeInsideTheFile { file: FilePath },
     /// The change would break the parse of a file that parsed cleanly.
     BreaksTheParse,
     /// The new text is empty.
@@ -110,6 +112,10 @@ impl Refusal {
                  file, use `delete-file`."
                     .to_string()
             }
+            Refusal::NodeInsideTheFile { file } => format!(
+                "the node is inside {file}. To delete the node, use `delete`; to delete the file, \
+                 give its own node, which `nodes {file} --kind file` lists."
+            ),
             Refusal::BreaksTheParse => {
                 "the change would leave the file with a parse error.".to_string()
             }

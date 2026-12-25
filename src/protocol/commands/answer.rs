@@ -221,6 +221,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::NoSuchNode => "no_such_node",
         Refusal::SharesALine { .. } => "shares_a_line",
         Refusal::NothingBesideTheRoot => "nothing_beside_the_root",
+        Refusal::NodeInsideTheFile { .. } => "node_inside_the_file",
         Refusal::BreaksTheParse => "breaks_the_parse",
         Refusal::EmptyText => "empty_text",
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",

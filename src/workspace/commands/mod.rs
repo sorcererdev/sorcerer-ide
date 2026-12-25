@@ -4,6 +4,7 @@
 // spellbook:region files-of-a-folder (from src/workspace/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod close_workspace;
 pub mod create_file;
+pub mod delete_file;
 pub mod delete_node;
 pub mod discard_edits;
 pub mod insert_node;
