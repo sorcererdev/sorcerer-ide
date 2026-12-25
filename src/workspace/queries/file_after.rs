@@ -9,13 +9,17 @@ use crate::kernel::kept::Applied;
 use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::line_edit::LineEdit;
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile};
 use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::domain::value_beside::refuse_a_changed_value;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{FileNow, tree_of};
 
 /// A file as an edit would leave it.
 pub(in crate::workspace) struct FileAfter {
+    /// The file the edit was made in.
+    pub before: OpenFile,
     /// The file with the edit's text, its tree, and one step more.
     pub file: OpenFile,
     /// Where each node of the file before went, or `None` when either parse is broken.
@@ -56,8 +60,28 @@ pub(in crate::workspace) fn file_after(
         author,
     };
     Ok(FileAfter {
+        before,
         file,
         map,
         events: now.taken_in.into_iter().chain([edited]).collect(),
     })
+}
+
+/// The file `now` as an edit of whole lines would leave it: [`file_after`], for the commands that
+/// put lines in or take them out. An edit that would change a value beside it is refused as
+/// `ChangesANodeBeside` (see `refuse_a_changed_value`).
+pub(in crate::workspace) fn file_after_lines(
+    workspace: &Workspace,
+    path: &FilePath,
+    now: FileNow,
+    edit: &LineEdit,
+    author: Author,
+) -> Result<FileAfter, Refusal> {
+    let facts = workspace.parser.line_facts(path);
+    let applied = edit.applied_to(&now.file, &facts);
+    let after = file_after(workspace, path, now, applied, author)?;
+    if let Some(map) = &after.map {
+        refuse_a_changed_value(&after.before, &after.file, map, &edit.range, &facts)?;
+    }
+    Ok(after)
 }

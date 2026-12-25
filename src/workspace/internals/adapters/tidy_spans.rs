@@ -29,6 +29,7 @@ pub fn tidied(language: Language, text: &str, spans: Vec<Span>) -> Vec<Span> {
         Language::Yaml => {
             let spans = without_kinds(&YAML_WRAPPERS, spans);
             let spans = with_comments_out_of_deeper_blocks(text, spans);
+            let spans = with_comments_in_the_place_of_a_value(text, spans);
             let spans = with_comments_in_the_block_below(text, spans);
             ended_at_their_text(text, spans)
         }
@@ -188,6 +189,80 @@ fn leaves(
         _ => false,
     };
     is_not_indented_for_it && text[comment.end..around.end].trim_ascii().is_empty()
+}
+
+/// The spans of a YAML text, with the comments that stand in the place of a value inside the pair or
+/// item that has none: the one on its line, and those directly below, indented more than it. In
+/// `env:\n  # X: 1\nb: 2\n` the grammar has the comment beside the pair `env`, and here it is in it,
+/// so it goes with it.
+///
+/// The comments come right after the pair or item in pre-order, and what is around it is indented
+/// no more than it, so the order of the spans stands once all of them end after the comments.
+fn with_comments_in_the_place_of_a_value(text: &str, mut spans: Vec<Span>) -> Vec<Span> {
+    let parents = parents_of(&spans);
+    let holders: Vec<usize> = (0..spans.len())
+        .filter(|at| has_no_value(text, &spans, *at))
+        .collect();
+    for holder in holders {
+        let Some(end) = end_of_the_comments_after(text, &spans, holder) else {
+            continue;
+        };
+        for around in std::iter::successors(Some(holder), |node| parents[*node]) {
+            spans[around].1.end = spans[around].1.end.max(end);
+        }
+    }
+    spans
+}
+
+/// Whether the node at `position` is a pair or an item with nothing after its `:` or `-`, comments
+/// aside, or only an anchor or a tag, as `&x` and `!t` are.
+fn has_no_value(text: &str, spans: &[Span], position: usize) -> bool {
+    let (kind, range) = &spans[position];
+    let inside = &spans[position + 1..first_after(spans, position)];
+    let last_inside = inside
+        .iter()
+        .filter(|(kind, _)| kind != "comment")
+        .max_by_key(|(_, range)| end_of_text(text, range));
+    let ends_with_a_mark_alone = |(kind, _): &Span| matches!(kind.as_str(), "anchor" | "tag");
+    match (kind.as_str(), last_inside) {
+        ("block_sequence_item", None) => true,
+        ("block_sequence_item", Some(last)) => ends_with_a_mark_alone(last),
+        ("block_mapping_pair", Some(last)) => {
+            let after_it = text[end_of_text(text, &last.1)..range.end].trim_ascii_start();
+            ends_with_a_mark_alone(last) || after_it.starts_with(':')
+        }
+        _ => false,
+    }
+}
+
+/// The end of the comments after the node at `position` that stand in the place of its value: the
+/// one on its line, and the run below, each on a line of its own, on the line below the one before,
+/// and indented more than the node. `None` when there is none.
+fn end_of_the_comments_after(text: &str, spans: &[Span], position: usize) -> Option<usize> {
+    let indent = column(text, spans[position].1.start);
+    let after = first_after(spans, position);
+    let on_its_line = spans
+        .get(after)
+        .filter(|next| next.0 == "comment" && !is_a_comment_on_its_own_line(text, next));
+    let end_of_its_line = end_of_text(text, &on_its_line.unwrap_or(&spans[position]).1);
+    let below = &spans[after + usize::from(on_its_line.is_some())..];
+    let next_of_the_run = |end: &mut usize, next: &Span| {
+        let is_in_the_run = is_a_comment_on_its_own_line(text, next)
+            && column(text, next.1.start) > indent
+            && is_one_line_end(&text[*end..next.1.start]);
+        *end = end_of_text(text, &next.1);
+        is_in_the_run.then_some(*end)
+    };
+    let end_of_the_run = below.iter().scan(end_of_its_line, next_of_the_run).last();
+    end_of_the_run.or(on_its_line.map(|_| end_of_its_line))
+}
+
+/// The position of the first node after the one at `position` that is not inside it. The spans are
+/// in order of their starts.
+fn first_after(spans: &[Span], position: usize) -> usize {
+    let end = spans[position].1.end;
+    let after = spans.partition_point(|(_, range)| range.start < end);
+    after.max(position + 1)
 }
 
 /// The spans of a YAML text, with the comments directly above a mapping or a sequence, at its own

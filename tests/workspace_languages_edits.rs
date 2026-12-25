@@ -539,39 +539,500 @@ fn a_line_of_a_no_break_space_is_not_blank() {
     );
 }
 
-// --- the files of this repository ---
+// --- text that must stay as it is ---
 
-/// A file of this repository, with its nodes and the text of each.
-struct RealFile {
+/// The comment is indented as what `env` would hold, so it goes with `env`. Left behind, it would be
+/// a line of the script.
+#[test]
+fn a_comment_below_a_key_with_no_value_goes_with_it() {
+    let before = "job:\n  run: |\n    echo a\n  env: # why\n    # X: 1\n    # Y: 2\nnext: 2\n";
+    assert_eq!(
+        without(YAML, before, ("block_mapping_pair", "env: # why")),
+        text("job:\n  run: |\n    echo a\nnext: 2\n")
+    );
+    assert_eq!(
+        without(
+            YAML,
+            "- |\n  a\n-\n  # why\n- c\n",
+            ("block_sequence_item", "- c")
+        ),
+        text("- |\n  a\n-\n  # why\n")
+    );
+    assert_eq!(
+        without(
+            YAML,
+            "a: 1\nenv: !t\n  # X: 1\nb: 2\n",
+            ("block_mapping_pair", "env: !t")
+        ),
+        text("a: 1\nb: 2\n")
+    );
+}
+
+#[test]
+fn an_edit_that_would_change_a_yaml_value_beside_it_is_refused() {
+    let changes_one = |outcome: Result<String, Refusal>| {
+        assert!(
+            matches!(outcome, Err(Refusal::ChangesANodeBeside { .. })),
+            "{outcome:?}"
+        );
+    };
+    let script = "a:\n  run: |\n    echo a\n# off\n    # X: 1\nb: 1\n";
+    changes_one(without(YAML, script, ("comment", "# off")));
+    let note = "- a\n- b\n  # note\n\n- c\n";
+    changes_one(with_before(YAML, note, ("comment", "# note"), "- n"));
+}
+
+/// Lines of white space below a block scalar are part of its value when they are indented more than
+/// its text, even without a `+`.
+#[test]
+fn a_block_scalar_with_a_longer_line_of_spaces_below_stands_alone() {
+    for before in [
+        "run: |\n  a\n    \nb: 1\n",
+        "run: |-\n  a\n\n  \t\nb: 1\n",
+        "run: |1\n   a\n   \nb: 1\n",
+    ] {
+        let (workspace, _disk) = workspace_with(YAML, before);
+        assert_eq!(all_nodes(&workspace, YAML).len(), 1, "{before:?}");
+    }
+    let spacing = "run: |\n  a\n  \nb: 1\n";
+    assert_eq!(
+        without(YAML, spacing, ("block_mapping_pair", "b: 1")),
+        text("run: |\n  a\n")
+    );
+}
+
+#[test]
+fn a_line_joins_the_code_it_is_put_beside() {
+    let code = "p\n```sh\na\nb\n```\nq\n";
+    let content = ("code_fence_content", "a");
+    assert_eq!(
+        with_after(MARKDOWN, code, content, "c"),
+        text("p\n```sh\na\nb\nc\n```\nq\n")
+    );
+    assert_eq!(
+        with_before(MARKDOWN, code, content, "c"),
+        text("p\n```sh\nc\na\nb\n```\nq\n")
+    );
+}
+
+/// The closing fence has one mark more, so that each of the two has a first line of its own.
+#[test]
+fn text_beside_a_fence_is_spaced_on_its_outer_side_only() {
+    let block = "p\n```\n````\nq\n";
+    let opening = ("fenced_code_block_delimiter", "```");
+    let closing = ("fenced_code_block_delimiter", "````");
+    for inside in [
+        with_after(MARKDOWN, block, opening, "c"),
+        with_before(MARKDOWN, block, closing, "c"),
+    ] {
+        assert_eq!(inside, text("p\n```\nc\n````\nq\n"));
+    }
+    assert_eq!(
+        with_before(MARKDOWN, block, opening, "c"),
+        text("p\n\nc\n\n```\n````\nq\n")
+    );
+    assert_eq!(
+        with_after(MARKDOWN, block, closing, "c"),
+        text("p\n```\n````\n\nc\n\nq\n")
+    );
+}
+
+// --- the ids of the nodes around an edit ---
+
+/// What is done inside a container.
+#[derive(Clone, Copy, Debug)]
+enum Inside<'a> {
+    After(Named<'a>, &'a str),
+    Before(Named<'a>, &'a str),
+    Delete(Named<'a>),
+}
+
+impl Inside<'_> {
+    fn is_done(self, workspace: &Workspace, path: &str) {
+        let node = |named| node_named(workspace, path, named);
+        match self {
+            Inside::After(named, new) => {
+                insert(workspace, path, Beside::After(node(named)), new).unwrap();
+            }
+            Inside::Before(named, new) => {
+                insert(workspace, path, Beside::Before(node(named)), new).unwrap();
+            }
+            Inside::Delete(named) => {
+                delete(workspace, path, node(named)).unwrap();
+            }
+        }
+    }
+}
+
+/// Checks that each container keeps its id through the edit: it reads as the text given, a place
+/// beside it can still be named, and a replace and a delete are refused as it has changed.
+fn assert_followed(path: &str, before: &str, edit: Inside, containers: &[(Named, &str)]) {
+    for line_end in ["\n", "\r\n"] {
+        let in_the_file = |text: &str| text.replace('\n', line_end);
+        for &(container, expected) in containers {
+            let (workspace, _disk) = workspace_with(path, &in_the_file(before));
+            let id = node_named(&workspace, path, container);
+            edit.is_done(&workspace, path);
+            let says = format!("{edit:?} in {before:?}, then {container:?}");
+
+            let now = read(&workspace, path, id.clone());
+            assert_eq!(now.map(|now| now.text), Ok(in_the_file(expected)), "{says}");
+            for changing in [
+                replace(&workspace, path, id.clone(), "x").map(|_| ()),
+                delete(&workspace, path, id.clone()).map(|_| ()),
+            ] {
+                assert!(
+                    matches!(changing, Err(Refusal::NodeChanged { .. })),
+                    "{says}: {changing:?}"
+                );
+            }
+            // A text that parses nowhere but in a comment, so only the place is judged.
+            let beside = insert(&workspace, path, Beside::After(id), "# n");
+            assert!(
+                matches!(
+                    beside,
+                    Ok(_) | Err(Refusal::SharesALine { .. } | Refusal::BreaksTheParse)
+                ),
+                "{says}: {beside:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_toml_table_keeps_its_id() {
+    let before = "[a]\nx = 1\n\ny = 2 # why\n\n[b]\nz = 1\n";
+    let table = ("table", "[a]");
+    let y = ("pair", "y = 2 # why");
+    for (edit, after) in [
+        (
+            Inside::After(y, "n = 0"),
+            "[a]\nx = 1\n\ny = 2 # why\n\nn = 0",
+        ),
+        (
+            Inside::Before(("pair", "x = 1"), "n = 0"),
+            "[a]\nn = 0\n\nx = 1\n\ny = 2 # why",
+        ),
+        (Inside::Delete(y), "[a]\nx = 1"),
+        (Inside::Delete(("pair", "x = 1")), "[a]\n\ny = 2 # why"),
+    ] {
+        assert_followed(TOML, before, edit, &[(table, after)]);
+    }
+    let only = Inside::Delete(("pair", "z = 1"));
+    assert_followed(TOML, before, only, &[(("table", "[b]"), "[b]")]);
+}
+
+#[test]
+fn the_yaml_nodes_around_an_edit_keep_their_ids() {
+    let before = "s:\n  - a: 1\n    b: 2\n  - c: 3\nt:\n  # one\n  d: 4\n  e: 5\n";
+    let sequence = ("block_mapping_pair", "s:");
+    let item = ("block_sequence_item", "- a: 1");
+    let second = ("block_sequence_item", "- c: 3");
+    let mapping = ("block_mapping", "a: 1");
+    let b = ("block_mapping_pair", "b: 2");
+    assert_followed(
+        YAML,
+        before,
+        Inside::After(b, "n: 0"),
+        &[
+            (mapping, "a: 1\n    b: 2\n    n: 0"),
+            (item, "- a: 1\n    b: 2\n    n: 0"),
+            (
+                ("block_sequence", "- a: 1"),
+                "- a: 1\n    b: 2\n    n: 0\n  - c: 3",
+            ),
+            (sequence, "s:\n  - a: 1\n    b: 2\n    n: 0\n  - c: 3"),
+        ],
+    );
+    assert_followed(
+        YAML,
+        before,
+        Inside::Delete(b),
+        &[(mapping, "a: 1"), (item, "- a: 1")],
+    );
+    assert_followed(
+        YAML,
+        before,
+        Inside::After(second, "- n: 0"),
+        &[
+            (
+                ("block_sequence", "- a: 1"),
+                "- a: 1\n    b: 2\n  - c: 3\n  - n: 0",
+            ),
+            (sequence, "s:\n  - a: 1\n    b: 2\n  - c: 3\n  - n: 0"),
+        ],
+    );
+    assert_followed(
+        YAML,
+        before,
+        Inside::Before(item, "- n: 0"),
+        &[
+            (
+                ("block_sequence", "- a: 1"),
+                "- n: 0\n  - a: 1\n    b: 2\n  - c: 3",
+            ),
+            (sequence, "s:\n  - n: 0\n  - a: 1\n    b: 2\n  - c: 3"),
+        ],
+    );
+    let t = ("block_mapping_pair", "t:");
+    let inner = ("block_mapping", "# one");
+    let whole = ("block_mapping", "s:");
+    let e = ("block_mapping_pair", "e: 5");
+    let d = ("block_mapping_pair", "d: 4");
+    assert_followed(
+        YAML,
+        before,
+        Inside::Before(d, "n: 0"),
+        &[
+            (inner, "n: 0\n  # one\n  d: 4\n  e: 5"),
+            (t, "t:\n  n: 0\n  # one\n  d: 4\n  e: 5"),
+        ],
+    );
+    assert_followed(
+        YAML,
+        before,
+        Inside::Delete(d),
+        &[(inner, "e: 5"), (t, "t:\n  e: 5")],
+    );
+    let without_e = before.strip_suffix("\n  e: 5\n").unwrap();
+    assert_followed(
+        YAML,
+        before,
+        Inside::Delete(e),
+        &[
+            (inner, "# one\n  d: 4"),
+            (t, "t:\n  # one\n  d: 4"),
+            (whole, without_e),
+        ],
+    );
+    assert_followed(
+        YAML,
+        "t:\n  d: 4\nu: 1\n",
+        Inside::Delete(d),
+        &[(("block_mapping_pair", "t:"), "t:")],
+    );
+    assert_followed(
+        YAML,
+        "t: # why\n  d: 4\nu: 1\n",
+        Inside::Delete(d),
+        &[(("block_mapping_pair", "t: # why"), "t: # why")],
+    );
+}
+
+#[test]
+fn the_markdown_nodes_around_an_edit_keep_their_ids() {
+    let before = "# A\n\np\n\n## B\n\nq\n\n- one\n- two\n\n# C\n\nr\n";
+    let a = ("section", "# A");
+    let b = ("section", "## B");
+    let list = ("list", "- one");
+    let two = ("list_item", "- two");
+    let one = ("list_item", "- one");
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::After(list, "new"),
+        &[
+            (a, "# A\n\np\n\n## B\n\nq\n\n- one\n- two\n\nnew"),
+            (b, "## B\n\nq\n\n- one\n- two\n\nnew"),
+        ],
+    );
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::After(two, "- new"),
+        &[
+            (list, "- one\n- two\n- new"),
+            (b, "## B\n\nq\n\n- one\n- two\n- new"),
+            (a, "# A\n\np\n\n## B\n\nq\n\n- one\n- two\n- new"),
+        ],
+    );
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::Before(one, "- new"),
+        &[(list, "- new\n- one\n- two")],
+    );
+    assert_followed(MARKDOWN, before, Inside::Delete(one), &[(list, "- two")]);
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::Delete(two),
+        &[(list, "- one"), (b, "## B\n\nq\n\n- one")],
+    );
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::Delete(list),
+        &[(b, "## B\n\nq"), (a, "# A\n\np\n\n## B\n\nq")],
+    );
+    assert_followed(
+        MARKDOWN,
+        before,
+        Inside::Delete(("paragraph", "r")),
+        &[(("section", "# C"), "# C")],
+    );
+    // The new paragraph lands at the end of the section above, though the place is named by the one
+    // below.
+    assert_followed(
+        MARKDOWN,
+        "# A\n\np\n\n# C\n",
+        Inside::Before(("section", "# C"), "new"),
+        &[(a, "# A\n\np\n\nnew")],
+    );
+}
+
+#[test]
+fn the_json_nodes_around_an_edit_keep_their_ids() {
+    let before =
+        "{\n  \"o\": {\n    \"a\": 1,\n    \"b\": 2\n  },\n  \"p\": {\n    \"c\": 3\n  }\n}\n";
+    let o = ("pair", "\"o\": {");
+    let a = ("pair", "\"a\": 1");
+    for (edit, after) in [
+        (
+            Inside::After(a, "\"n\": 0,"),
+            "\"o\": {\n    \"a\": 1,\n    \"n\": 0,\n    \"b\": 2\n  }",
+        ),
+        (
+            Inside::Before(a, "\"n\": 0,"),
+            "\"o\": {\n    \"n\": 0,\n    \"a\": 1,\n    \"b\": 2\n  }",
+        ),
+        (Inside::Delete(a), "\"o\": {\n    \"b\": 2\n  }"),
+    ] {
+        assert_followed(JSON, before, edit, &[(o, after)]);
+    }
+    let p = ("pair", "\"p\": {");
+    let only = Inside::Delete(("pair", "\"c\": 3"));
+    assert_followed(JSON, before, only, &[(p, "\"p\": {\n  }")]);
+}
+
+/// Files with no line end after the last line, and with spaces after their lines.
+#[test]
+fn a_container_keeps_its_id_at_the_end_of_a_file_and_beside_spaces() {
+    let y = ("pair", "y = 2");
+    for (before, edit, after) in [
+        (
+            "[a]\nx = 1\ny = 2",
+            Inside::After(y, "n = 0"),
+            "[a]\nx = 1\ny = 2\nn = 0",
+        ),
+        ("[a]\nx = 1\ny = 2", Inside::Delete(y), "[a]\nx = 1\n"),
+        (
+            "[a]\nx = 1 \ny = 2  \n\n",
+            Inside::After(y, "n = 0"),
+            "[a]\nx = 1 \ny = 2  \nn = 0\n\n",
+        ),
+        (
+            "[a]\nx = 1 \ny = 2  \n\n",
+            Inside::Delete(y),
+            "[a]\nx = 1 \n\n",
+        ),
+    ] {
+        let (workspace, _disk) = workspace_with(TOML, before);
+        let table = node_named(&workspace, TOML, ("table", "[a]"));
+        edit.is_done(&workspace, TOML);
+        assert_eq!(text_now(&workspace, TOML), after);
+        let now = read(&workspace, TOML, table).map(|now| now.text);
+        assert_eq!(now, text(after.trim_end()), "{edit:?} in {before:?}");
+    }
+}
+
+// --- any edit of any node ---
+
+/// A file to try edits in, with its nodes and the text of each.
+struct Example {
     path: String,
     text: String,
     nodes: Vec<(NodeLine, String)>,
 }
 
-/// The files of the four languages in this repository.
-static REAL_FILES: LazyLock<Vec<RealFile>> = LazyLock::new(|| {
+/// Small texts with what the files of this repository do not hold: comments in the place of a value,
+/// block scalars of each sort, tight Markdown blocks and spaces after lines.
+const SMALL_TEXTS: [(&str, &str); 13] = [
+    (
+        YAML,
+        "job:\n  run: |\n    echo a\n  env:\n    # X: 1\n  if: b\nnext: 2\n",
+    ),
+    (
+        YAML,
+        "- |\n  a\n\n  b\n-\n  # why\n- c: >-\n    d\n  e: !t\n\n- f\n",
+    ),
+    (
+        YAML,
+        "# top\na:\n- 0\n\n- 1\n\n# x\n\n- 2 # two\n# about b\nb:\n  # one\n  c: 1  \n  d: 2",
+    ),
+    (YAML, "- a\n- b\n  # note\n\n- c\n    # odd\n- d\n"),
+    (YAML, "  a: 1\n  b: 2\n"),
+    (YAML, "a: 1\n---\nb:\n  c: 1\n...\n"),
+    (
+        TOML,
+        "# l\n\na = [\n  1, # one\n  # two\n  2,\n]\n[[c]]\n[[c]]\n# why\nd = 1  \ne = \"\"\"\nx\n\n\"\"\"\n\n\n[f]",
+    ),
+    (
+        JSON,
+        "{\n  \"a\": [\n    1,\n    2\n  ],\n\n  \"b\": {\n    \"c\": 1\n  }\n}\n",
+    ),
+    (
+        MARKDOWN,
+        "# A\np\n## B\n- one\n  - in\n\n  more\n- two\n> q\n\n```sh\na\n\nb\n```\n# C\n",
+    ),
+    (
+        MARKDOWN,
+        "p\n\n    code\n\nq\n\n1. x\n2. y\n\n***\n\n<div>\nz\n</div>\n",
+    ),
+    (
+        MARKDOWN,
+        "| a |\n|---|\n| 1 |\n| 2 |\n\n## B\n\n- only\n\n## C\n\nend",
+    ),
+    (MARKDOWN, "```\n````\n\n- [ ] a\n- [x] b\n\n[l]: u\n"),
+    (MARKDOWN, "\n\n# A\n\n\np\n\n\nq\n\n"),
+];
+
+/// The small texts, each with both line ends, and the files of the four languages here.
+static EXAMPLES: LazyLock<Vec<Example>> = LazyLock::new(|| {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    files_of_the_four_languages(root)
-        .iter()
-        .map(|file| RealFile::read(file.strip_prefix(root).unwrap(), file))
-        .collect()
+    let small = SMALL_TEXTS.iter().flat_map(|(path, text)| {
+        [text.to_string(), text.replace('\n', "\r\n")].map(|text| Example::new(path, text))
+    });
+    let files = files_of_the_four_languages(root).into_iter().map(|file| {
+        let path = file.strip_prefix(root).unwrap().to_str().unwrap();
+        Example::new(&path.replace('\\', "/"), fs::read_to_string(&file).unwrap())
+    });
+    small.chain(files).collect()
 });
 
-impl RealFile {
-    fn read(path: &Path, on_disk: &Path) -> RealFile {
-        let path = path.to_str().unwrap().replace('\\', "/");
-        let text = fs::read_to_string(on_disk).unwrap();
-        let workspace = open_workspace_with(&path, &text);
+/// What is tried on a node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tried {
+    Delete,
+    Before,
+    After,
+}
+
+/// How an edit left the lines of a file: the first and last of those taken out of the text before,
+/// or put in the text now, both included.
+struct Edited {
+    lines: (usize, usize),
+    /// Those lines as the reply gives them, with each line end a `\n`.
+    text: String,
+}
+
+impl Example {
+    fn new(path: &str, text: String) -> Example {
+        let workspace = open_workspace_with(path, &text);
         let with_its_text = |node: NodeLine| {
-            let now = read(&workspace, &path, held(node.id)).unwrap();
+            let now = read(&workspace, path, held(node.id)).unwrap();
             (node, now.text)
         };
-        let nodes = all_nodes(&workspace, &path);
-        RealFile {
+        let nodes = all_nodes(&workspace, path);
+        Example {
             nodes: nodes.into_iter().map(with_its_text).collect(),
-            path,
+            path: path.to_string(),
             text,
         }
+    }
+
+    fn is_markdown(&self) -> bool {
+        self.path.ends_with(".md")
     }
 
     /// The nodes with nothing but white space before them on their first line: any other shares it.
@@ -579,84 +1040,261 @@ impl RealFile {
         let lines: Vec<&str> = self.text.lines().map(str::trim_start).collect();
         let starts_its_line = |node: &&NodeLine| {
             let line = lines.get(node.lines.0 - 1);
-            line.is_some_and(|line| line.starts_with(&node.first_line))
+            line.is_some_and(|line| line.starts_with(node.first_line.trim_start()))
         };
         let nodes = self.nodes.iter().map(|(node, _)| node);
         nodes.filter(starts_its_line).collect()
     }
 
-    /// Deletes `node` in a fresh workspace, and checks what is left. Whether it was deleted.
-    fn check_without(&self, node: &NodeLine) -> bool {
+    /// A text of one line that can stand beside `node`.
+    fn text_beside(&self, node: &NodeLine) -> String {
+        let is_an_item = node.kind.contains("item");
+        // `-`, or `3.` in a list with numbers: another mark would start another list.
+        let mark = node.first_line.split(' ').next().unwrap();
+        let text = match self.path.rsplit('.').next().unwrap() {
+            "toml" => "new = 0",
+            "json" => "\"new\": 0,",
+            "md" if is_an_item => return format!("{mark} new"),
+            "md" if node.kind == "pipe_table_row" => "| new |",
+            "md" => "new",
+            _ if is_an_item => "- new: 0",
+            _ => "new: 0",
+        };
+        text.to_string()
+    }
+
+    /// Tries the edit in a fresh workspace, and checks what is left. Whether it was made.
+    fn check(&self, node: &NodeLine, tried: Tried) -> bool {
         let workspace = open_workspace_with(&self.path, &self.text);
-        let says = format!("deleted {node:?} of {}", self.path);
-        match delete(&workspace, &self.path, held(node.id)) {
-            Ok(deleted) => {
-                self.check_the_lines(&workspace, &deleted, &says);
-                self.check_the_other_nodes(&workspace, &deleted, node, &says);
+        let says = format!("{tried:?} {node:?} of {}:\n{}", self.path, self.text);
+        match self.edited(&workspace, node, tried) {
+            Ok(edited) => {
+                let now = text_now(&workspace, &self.path);
+                assert!(
+                    now.is_empty() || all_nodes(&workspace, &self.path).len() > 1,
+                    "{says}: a broken parse"
+                );
+                if self.text.contains("\r\n") {
+                    assert!(!now.replace("\r\n", "").contains(['\r', '\n']), "{says}");
+                }
+                match tried {
+                    Tried::Delete => self.check_what_was_taken_out(&edited, &now, &says),
+                    _ => self.check_what_was_put_in(node, tried, &edited, &now, &says),
+                }
+                // With no text left the file has no node inside it to keep an id for.
+                if !is_blank(&now) {
+                    self.check_the_other_nodes(&workspace, &edited, node, tried, &says);
+                }
                 true
             }
             Err(
                 Refusal::SharesALine { .. }
                 | Refusal::NothingBesideTheRoot
+                | Refusal::ChangesANodeBeside { .. }
                 | Refusal::BreaksTheParse,
             ) => false,
             Err(refusal) => panic!("{says}: {refusal:?}"),
         }
     }
 
-    /// The text still parses, and only the lines the reply shows are gone, blank ones aside.
-    fn check_the_lines(&self, workspace: &Workspace, deleted: &Deleted, says: &str) {
-        let (first, last) = deleted.lines;
-        let is_blank = |line: &&str| line.trim_ascii().is_empty();
-        let shown: Vec<&str> = lines_from(&self.text, first)
-            .take(last + 1 - first)
-            .collect();
-        assert_eq!(shown.join("\n"), deleted.text, "{says}");
-        let outside = self.text.lines().take(first - 1);
-        let expected: Vec<&str> = outside
-            .chain(lines_from(&self.text, last + 1))
-            .filter(|line| !is_blank(line))
-            .collect();
-        let now = text_now(workspace, &self.path);
-        assert!(
-            now.is_empty() || all_nodes(workspace, &self.path).len() > 1,
-            "{says}: a broken parse"
-        );
-        let left: Vec<&str> = now.lines().filter(|line| !is_blank(line)).collect();
-        assert_eq!(left, expected, "{says}");
-    }
-
-    /// Every node on lines outside the deleted ones still reads by its first id, with its text.
-    fn check_the_other_nodes(
+    fn edited(
         &self,
         workspace: &Workspace,
-        deleted: &Deleted,
         node: &NodeLine,
+        tried: Tried,
+    ) -> Result<Edited, Refusal> {
+        let id = held(node.id);
+        let new = self.text_beside(node);
+        let inserted = match tried {
+            Tried::Delete => {
+                let deleted = delete(workspace, &self.path, id)?;
+                return Ok(Edited {
+                    lines: deleted.lines,
+                    text: deleted.text.replace("\r\n", "\n"),
+                });
+            }
+            Tried::Before => insert(workspace, &self.path, Beside::Before(id), &new)?,
+            Tried::After => insert(workspace, &self.path, Beside::After(id), &new)?,
+        };
+        Ok(Edited {
+            lines: inserted.lines,
+            text: inserted.text.replace("\r\n", "\n"),
+        })
+    }
+
+    /// The lines the reply shows are gone, and with them only blank lines beside them: all of those
+    /// on a side, or none.
+    fn check_what_was_taken_out(&self, edited: &Edited, now: &str, says: &str) {
+        let before = lines_of(&self.text);
+        let (first, last) = edited.lines;
+        assert_eq!(joined(&before[first - 1..last]), edited.text, "{says}");
+        let (above, below) = (&before[..first - 1], &before[last..]);
+        let without_blanks = |side: &[String]| side[..without_blank_ends(side)].to_vec();
+        let reversed = |side: &[String]| side.iter().rev().cloned().collect::<Vec<_>>();
+        let above_alone = without_blanks(above);
+        let below_alone = reversed(&without_blanks(&reversed(below)));
+        let ways = [
+            [above, below].concat(),
+            [&above_alone, below].concat(),
+            [above, &below_alone].concat(),
+            [above_alone, below_alone].concat(),
+        ];
+        assert!(ways.contains(&lines_of(now)), "{says}: left\n{now}");
+    }
+
+    /// The lines the reply shows are in, with the blank lines the rules ask for and no other, and
+    /// every line of the text before is still there.
+    fn check_what_was_put_in(
+        &self,
+        node: &NodeLine,
+        tried: Tried,
+        edited: &Edited,
+        now: &str,
         says: &str,
     ) {
-        let (first, last) = deleted.lines;
-        let is_outside = |other: &NodeLine| other.lines.1 < first || last < other.lines.0;
-        for (other, text) in self.nodes.iter().filter(|(other, _)| is_outside(other)) {
-            let now = read(workspace, &self.path, held(other.id)).map(|now| now.text);
-            if now == Err(Refusal::NodeGone) && self.may_join_what_it_parted(node) {
-                continue;
-            }
-            assert_eq!(now.as_ref(), Ok(text), "{says}, then read {other:?}");
+        let (before, now) = (lines_of(&self.text), lines_of(now));
+        let (first, last) = edited.lines;
+        assert_eq!(joined(&now[first - 1..last]), edited.text, "{says}");
+        let reversed = |lines: &[String]| lines.iter().rev().cloned().collect::<Vec<_>>();
+        // Seen from the node: its side first, and then what is beyond the new text.
+        let (before, near, far) = match tried {
+            Tried::Before => (
+                reversed(&before),
+                reversed(&now[last..]),
+                reversed(&now[..first - 1]),
+            ),
+            _ => (before, now[..first - 1].to_vec(), now[last..].to_vec()),
+        };
+        let unit_end = without_blank_ends(&near);
+        assert_eq!(near[..unit_end], before[..unit_end], "{says}");
+        let beyond = &before[unit_end..];
+        let added_beyond = far.len() - beyond.len();
+        assert_eq!(far[added_beyond..], *beyond, "{says}");
+
+        let gap = near.len() - unit_end;
+        let least = usize::from(self.needs_a_blank_line_beside(node, tried));
+        let is_text_below = beyond.first().is_some_and(|line| !is_blank(line));
+        assert_eq!(
+            added_beyond,
+            if is_text_below { least } else { 0 },
+            "{says}: beyond"
+        );
+        assert!(gap >= least, "{says}: {gap} blank lines");
+        let blank_lines_there = |lines: &[String]| lines.iter().take_while(|l| is_blank(l)).count();
+        let node_line = match tried {
+            Tried::Before => before.len() - node.lines.1,
+            _ => node.lines.0 - 1,
+        };
+        let on_the_other_side = (0..=node_line.min(before.len()))
+            .map(|line| blank_lines_there(&reversed(&before[..line])))
+            .collect::<Vec<_>>();
+        let copied = gap == blank_lines_there(beyond) || on_the_other_side.contains(&gap);
+        assert!(gap == least || copied, "{says}: {gap} blank lines");
+    }
+
+    fn needs_a_blank_line_beside(&self, node: &NodeLine, tried: Tried) -> bool {
+        let is_the_opening_fence = self
+            .nodes
+            .iter()
+            .any(|(block, _)| block.kind == "fenced_code_block" && block.lines.0 == node.lines.0);
+        let needs_none = [
+            "list_item",
+            "code_fence_content",
+            "pipe_table_header",
+            "pipe_table_delimiter_row",
+            "pipe_table_delimiter_cell",
+            "pipe_table_row",
+            "pipe_table_cell",
+        ];
+        match node.kind.as_str() {
+            "fenced_code_block_delimiter" => is_the_opening_fence == (tried == Tried::Before),
+            kind => self.is_markdown() && !needs_none.contains(&kind),
         }
     }
 
-    /// Whether the nodes on both sides of `node` may become one without it, as two Markdown lists
-    /// do without the paragraph between them. Their ids are then gone, which is said, and their
-    /// text stays.
-    fn may_join_what_it_parted(&self, node: &NodeLine) -> bool {
+    /// Every other node still reads by its first id. One on lines outside the edit has its text as
+    /// it was; one around the edit is followed too.
+    fn check_the_other_nodes(
+        &self,
+        workspace: &Workspace,
+        edited: &Edited,
+        node: &NodeLine,
+        tried: Tried,
+        says: &str,
+    ) {
+        let (first, last) = match tried {
+            Tried::Delete => edited.lines,
+            _ => (usize::MAX, 0),
+        };
+        let is_gone = |other: &NodeLine| first <= other.lines.0 && other.lines.1 <= last;
+        for (other, text) in self.nodes.iter().filter(|(other, _)| !is_gone(other)) {
+            let now = read(workspace, &self.path, held(other.id)).map(|now| now.text);
+            let is_around = other.lines.0 <= last && first <= other.lines.1;
+            if now == Err(Refusal::NodeGone)
+                && (self.may_join_what_it_parted(node, tried)
+                    || (is_around && self.leaves_a_comment_to_another(edited)))
+            {
+                continue;
+            }
+            let now = now.unwrap_or_else(|refusal| panic!("{says}, then {other:?}: {refusal:?}"));
+            let is_a_leaf = self.nodes.iter().all(|(inner, _)| {
+                inner.id.position <= other.id.position || inner.lines.0 > other.lines.1
+            });
+            if is_a_leaf && !self.is_markdown() {
+                assert_eq!(&now, text, "{says}, then {other:?}");
+            }
+        }
+    }
+
+    /// Whether the lines taken out of a YAML text stood beside a comment. It may then stand beside
+    /// another node: without the `- 1` of `a:`, `- 1`, `# x`, a blank line and `- 2`, the comment is no
+    /// longer between two items, so the sequence starts below it.
+    fn leaves_a_comment_to_another(&self, edited: &Edited) -> bool {
+        let lines = lines_of(&self.text);
+        let (first, last) = edited.lines;
+        let above = lines[..first - 1].iter().rfind(|line| !is_blank(line));
+        let below = lines[last..].iter().find(|line| !is_blank(line));
+        [".yaml", ".yml"].iter().any(|end| self.path.ends_with(end))
+            && above
+                .into_iter()
+                .chain(below)
+                .any(|line| line.trim_start().starts_with('#'))
+    }
+
+    /// Whether the nodes on both sides of a Markdown node may become one without it, as two lists do
+    /// without the paragraph between them, or a block may end where text is put in it. Their ids are
+    /// then gone, which is said, and their text stays.
+    fn may_join_what_it_parted(&self, node: &NodeLine, tried: Tried) -> bool {
         let parts_nothing = ["section", "pipe_table_row"];
-        self.path.ends_with(".md") && !parts_nothing.contains(&node.kind.as_str())
+        let lines_of_a_block = ["pipe_table_header", "pipe_table_delimiter_row"];
+        let kind = node.kind.as_str();
+        self.is_markdown()
+            && match tried {
+                Tried::Delete => !parts_nothing.contains(&kind),
+                _ => lines_of_a_block.contains(&kind),
+            }
     }
 }
 
-/// The lines of `text` from `first` on, counted from 1.
-fn lines_from(text: &str, first: usize) -> impl Iterator<Item = &str> {
-    text.lines().skip(first - 1)
+/// The lines of a text without their line ends. A line end at the end starts no line.
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines().map(str::to_string).collect()
+}
+
+fn joined(lines: &[String]) -> String {
+    lines.join("\n")
+}
+
+fn is_blank(line: &str) -> bool {
+    line.trim_ascii().is_empty()
+}
+
+/// How many of `lines` there are without the blank ones at the end.
+fn without_blank_ends(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .rposition(|line| !is_blank(line))
+        .map_or(0, |last| last + 1)
 }
 
 /// A workspace that holds the file open, so that a read does not parse it again.
@@ -671,30 +1309,45 @@ fn open_workspace_with(path: &str, text: &str) -> Workspace {
     workspace
 }
 
-/// The same cases on every run, and no file of failing ones, as in `workspace_delete`.
+/// The same cases on every run, and no file of failing ones, as in `workspace_delete`. A place in a
+/// list has no simpler form, so none is looked for.
 fn config() -> Config {
     Config {
-        cases: 128,
+        cases: 192,
         rng_seed: RngSeed::Fixed(20_261_225),
         failure_persistence: None,
+        max_shrink_iters: 0,
         ..Config::default()
     }
 }
 
 #[test]
-fn any_node_of_a_real_file_deleted_leaves_the_others() {
-    let deleted = Cell::new(0);
+fn any_edit_leaves_the_other_lines_and_nodes() {
+    let made = Cell::new(0);
+    let tried = prop_oneof![Just(Tried::Delete), Just(Tried::Before), Just(Tried::After)];
+    let cases = (any::<Index>(), any::<Index>(), tried);
 
-    let tried = TestRunner::new(config()).run(&any::<(Index, Index)>(), |(file, node)| {
-        let file = file.get(&REAL_FILES);
-        let nodes = file.nodes_that_start_a_line();
+    let outcome = TestRunner::new(config()).run(&cases, |(example, node, tried)| {
+        let example = example.get(&EXAMPLES);
+        let nodes = example.nodes_that_start_a_line();
         let node: &&NodeLine = node.get(&nodes);
-        if file.check_without(node) {
-            deleted.set(deleted.get() + 1);
+        if example.check(node, tried) {
+            made.set(made.get() + 1);
         }
         Ok(())
     });
 
-    tried.unwrap();
-    assert!(deleted.get() > 40, "only {} were deleted", deleted.get());
+    outcome.unwrap();
+    assert!(made.get() > 80, "only {} were made", made.get());
+}
+
+#[test]
+fn every_edit_of_the_small_texts_leaves_the_other_lines_and_nodes() {
+    for example in &EXAMPLES[..2 * SMALL_TEXTS.len()] {
+        for node in example.nodes_that_start_a_line() {
+            for tried in [Tried::Delete, Tried::Before, Tried::After] {
+                example.check(node, tried);
+            }
+        }
+    }
 }

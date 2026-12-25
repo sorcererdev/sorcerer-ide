@@ -8,9 +8,10 @@ use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::domain::spacing::least_gap;
 use crate::workspace::internals::domain::unit::{node_led_by, node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_after::file_after;
+use crate::workspace::queries::file_after::file_after_lines;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
 
 /// What the caller asks `insert_node` to do: put `text` in `file` at the place `beside` names, as
@@ -52,7 +53,8 @@ pub struct Inserted {
 ///    its `expression_statement`, so the text lands above that statement's attribute too. An
 ///    attribute or comment that leads the node below it stands for that node (see `node_led_by`).
 /// 4. Put the text on new lines above or below them, with the node's indent and spacing (see
-///    `Insertion`), and parse, refusing a text that breaks a clean parse.
+///    `Insertion`), and parse, refusing a text that breaks a clean parse,
+///    or that would change a value beside it (see `file_after_lines`).
 /// 5. Keep the new file with one more step, and give back the nodes that landed.
 ///
 /// In step 1 of §2, a test of 7 lines goes in after `113@f5742195.5ba67b5e`, the second test of
@@ -94,8 +96,8 @@ fn file_with_the_text_inserted(
     request: &InsertNodeRequest,
 ) -> Result<(OpenFile, Inserted), Refusal> {
     let insertion = insertion_asked_for(workspace, &now.file, request)?;
-    let applied = insertion.applied_to(&now.file.text);
-    let after = file_after(workspace, &request.file, now, applied, request.author)?;
+    let edit = insertion.edit();
+    let after = file_after_lines(workspace, &request.file, now, &edit, request.author)?;
     let new_nodes = insertion.new_nodes(&after.file);
     let inserted = Inserted {
         lines: insertion.lines(),
@@ -127,7 +129,7 @@ fn insertion_asked_for(
     }
     // By the node named, not the one it stands for: an only item of a list is all of the list, and
     // an item put beside it must join that list.
-    let least_gap = facts.least_gap_beside(file.tree.kind(named));
+    let least_gap = least_gap(file, named, &request.beside, &facts);
     Ok(match request.beside {
         Beside::Before(_) => Insertion::before(file, &unit, text, least_gap),
         Beside::After(_) => Insertion::after(file, &unit, text, least_gap),

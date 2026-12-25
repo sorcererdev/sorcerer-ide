@@ -149,7 +149,7 @@ impl Steps {
 
     /// Steps 1 and 2 of the check: the node the id lands on in `now`, or why there is none.
     fn followed(&self, held: &HeldNode, now: &Tree) -> Result<Followed, Refusal> {
-        let place = self.place_of(held)?;
+        let place = self.place_of(held, now)?;
         let followed = self.follow(place, held.position)?;
         if followed.position as usize >= now.nodes().len() {
             return Err(Refusal::NoSuchNode);
@@ -165,7 +165,7 @@ impl Steps {
 
     /// The index of the first step after the latest version `held.version` fits, unless the id was
     /// read before a rename gave that version other nodes.
-    fn place_of(&self, held: &HeldNode) -> Result<usize, Refusal> {
+    fn place_of(&self, held: &HeldNode, now: &Tree) -> Result<usize, Refusal> {
         let fitting: Vec<(usize, Version)> = self
             .versions()
             .filter(|(_, version)| held.version.fits(&version.hash()))
@@ -178,22 +178,32 @@ impl Steps {
                 start: held.version.as_str().to_string(),
             });
         }
-        if self.was_read_under_another_name(held, version) {
+        if self.was_read_under_another_name(held, version, now) {
             return Err(Refusal::ReadAgain(ReadAgain::VersionNotKept));
         }
         Ok(latest)
     }
 
-    /// Whether `held`, read in `version`, names no node that version has under the file's name now.
-    fn was_read_under_another_name(&self, held: &HeldNode, version: Version) -> bool {
-        let names_no_node = |read: &ReadAnew| {
-            let hash = read.hashes.get(held.position as usize);
-            !hash.is_some_and(|hash| held.hash.fits(hash))
+    /// Whether `held`, read in `version`, was read before a rename that gave the file other nodes: it
+    /// names no node that version has under the file's name now. The nodes of the version now are
+    /// those of `now`, and those of the version the rename found were kept.
+    ///
+    /// A known limit: in any other version since the rename, an id cannot be told apart. When the
+    /// text comes back to a version read under the old name and is then edited again, the old id is
+    /// taken for one read under the new name.
+    fn was_read_under_another_name(&self, held: &HeldNode, version: Version, now: &Tree) -> bool {
+        let position = held.position as usize;
+        let Some(read_anew) = &self.read_anew else {
+            return false;
         };
-        self.read_anew
-            .as_deref()
-            .filter(|read| read.version == version)
-            .is_some_and(names_no_node)
+        let hash = if version == now.version() {
+            now.nodes().get(position).map(|node| node.hash)
+        } else if version == read_anew.version {
+            read_anew.hashes.get(position).copied()
+        } else {
+            return false;
+        };
+        !hash.is_some_and(|hash| held.hash.fits(&hash))
     }
 
     /// Where `position` is after the steps from `place` on. Refused as gone when it pairs with

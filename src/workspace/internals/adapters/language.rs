@@ -2,7 +2,7 @@
 //! says of the lines its nodes stand on.
 
 use crate::workspace::internals::domain::file_path::FilePath;
-use crate::workspace::internals::domain::line_facts::LineFacts;
+use crate::workspace::internals::domain::line_facts::{Indent, LineFacts, NodeEnds};
 
 /// A language the parser has a grammar for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,24 +50,29 @@ impl Language {
                 separator: Some(','),
                 ..LINE_FACTS_OF_COMMENTS
             },
-            Language::Yaml => LINE_FACTS_OF_COMMENTS,
+            Language::Yaml => LineFacts {
+                indent: Indent::SaysWhatALineIsPartOf,
+                ..LINE_FACTS_OF_COMMENTS
+            },
             Language::Markdown => LineFacts {
                 blank_line_beside_all_but: Some(&MARKDOWN_LINES_OF_A_BLOCK),
+                block_edge_kinds: &["fenced_code_block_delimiter"],
                 ..LineFacts::default()
             },
         }
     }
 }
 
-/// The Markdown nodes that are lines of a list or a table, which a blank line would part. A cell
-/// has a line to itself only when it is all of its row.
-const MARKDOWN_LINES_OF_A_BLOCK: [&str; 6] = [
+/// The Markdown nodes that are lines of a list or a table, which a blank line would part, or of a
+/// code block, where it would be code. A cell has a line to itself only when it is all of its row.
+const MARKDOWN_LINES_OF_A_BLOCK: [&str; 7] = [
     "list_item",
     "pipe_table_header",
     "pipe_table_delimiter_row",
     "pipe_table_row",
     "pipe_table_delimiter_cell",
     "pipe_table_cell",
+    "code_fence_content",
 ];
 
 /// An inner attribute, `#![allow(dead_code)]`, is of the kind `inner_attribute_item`, so it leads
@@ -80,6 +85,9 @@ const RUST_LINE_FACTS: LineFacts = LineFacts {
     doc_comment_starts: &["///", "/**", "//!", "/*!"],
     separator: Some(','),
     blank_line_beside_all_but: None,
+    block_edge_kinds: &[],
+    node_ends: NodeEnds::MayTakeInALineEnd,
+    indent: Indent::Free,
 };
 
 /// The facts of a language whose comments are all of one sort, as `# why` is in TOML and YAML.
@@ -90,4 +98,7 @@ const LINE_FACTS_OF_COMMENTS: LineFacts = LineFacts {
     doc_comment_starts: &[],
     separator: None,
     blank_line_beside_all_but: None,
+    block_edge_kinds: &[],
+    node_ends: NodeEnds::AtTheirText,
+    indent: Indent::Free,
 };

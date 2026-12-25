@@ -347,6 +347,16 @@ fn an_attribute_that_shares_its_line_stays_with_its_item() {
 }
 
 /// A function with two doc lines and an attribute: a lead of three nodes.
+/// In a file that rustfmt has not seen, the comment above an item may be indented otherwise.
+#[test]
+fn an_insert_takes_the_indent_of_the_first_line_of_the_lead() {
+    let before = "mod m {\n  // why\n    fn a() {}\n}\n";
+    assert_eq!(
+        small_file_after(before, Side::After, "fn a() {}", "fn b() {}"),
+        "mod m {\n  // why\n    fn a() {}\n  fn b() {}\n}\n"
+    );
+}
+
 const B_AND_ITS_LEAD: &str = "/// One.\n/// Two.\n#[test]\nfn b() {}\n";
 
 /// The file `fn a() {}`, a blank line and `b` with its lead, after `fn c() {}` went in beside

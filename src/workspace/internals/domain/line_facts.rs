@@ -28,6 +28,35 @@ pub struct LineFacts {
     /// node does, as in Rust. In Markdown a paragraph put directly below another joins it, so every
     /// block but an item of a list and a row of a table needs one.
     pub blank_line_beside_all_but: Option<&'static [&'static str]>,
+    /// The kinds that open or close a block, which need that blank line on their outer side only.
+    /// In Markdown a line put below the opening fence of a code block is code, and so would a blank
+    /// line be.
+    pub block_edge_kinds: &'static [&'static str],
+    /// Whether a node can end with a line end.
+    pub node_ends: NodeEnds,
+    /// Whether the indent of a line says what it is part of.
+    pub indent: Indent,
+}
+
+/// Where the nodes of a language end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NodeEnds {
+    /// Every node but the roots ends at a character that is not white space.
+    #[default]
+    AtTheirText,
+    /// Some node takes in the line end after it, as a `///` comment does in Rust.
+    MayTakeInALineEnd,
+}
+
+/// What the indent of a line means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Indent {
+    /// Nothing, or no more than looks.
+    #[default]
+    Free,
+    /// What the line is part of, as in YAML: `- new` indented more than `- b` above it is more of
+    /// the word `b`.
+    SaysWhatALineIsPartOf,
 }
 
 impl LineFacts {
@@ -42,7 +71,8 @@ impl LineFacts {
     }
 
     /// The fewest blank lines that may stand between a node of `kind` and new text beside it: 1 for
-    /// a Markdown `paragraph`, and 0 for a `list_item` or anything in Rust.
+    /// a Markdown `paragraph`, and 0 for a `list_item` or anything in Rust. For a kind that opens or
+    /// closes a block it is the gap on the outer side.
     pub fn least_gap_beside(&self, kind: &str) -> usize {
         let needs_one = |needing_none: &[&str]| !needing_none.contains(&kind);
         usize::from(self.blank_line_beside_all_but.is_some_and(needs_one))

@@ -414,6 +414,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::NoSuchFile { .. }
         | Refusal::AlreadyThere { .. }
         | Refusal::SharesALine { .. }
+        | Refusal::ChangesANodeBeside { .. }
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

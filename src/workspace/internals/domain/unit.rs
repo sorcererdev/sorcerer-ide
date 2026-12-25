@@ -3,7 +3,7 @@
 
 use std::iter;
 
-use super::line_facts::LineFacts;
+use super::line_facts::{Indent, LineFacts};
 use super::open_file::OpenFile;
 use super::refusal::Refusal;
 
@@ -19,8 +19,9 @@ pub struct Unit {
     pub last_line: usize,
     /// The last node of the unit: the comment after the node, or the node itself.
     pub bottom: u32,
-    /// The white space before the node on its first line, or before the lead when they share it:
-    /// the indent of new text beside the unit. A comment of the lead may be indented otherwise.
+    /// The indent of new text beside the unit: the white space before the unit on its first line.
+    /// Where the indent says what a line is part of, it is that of the node, as a comment of its
+    /// lead may be indented otherwise.
     pub indent: String,
 }
 
@@ -73,7 +74,12 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
         first_line: file.lines(top).0,
         last_line: file.lines(bottom).1,
         bottom,
-        indent: indent_of(file, position).unwrap_or(indent_of_the_lead),
+        indent: match facts.indent {
+            Indent::Free => indent_of_the_lead,
+            Indent::SaysWhatALineIsPartOf => {
+                indent_of(file, position).unwrap_or(indent_of_the_lead)
+            }
+        },
     })
 }
 

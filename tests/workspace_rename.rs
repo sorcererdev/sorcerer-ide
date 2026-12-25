@@ -7,6 +7,7 @@ mod support;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
+use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -125,6 +126,14 @@ fn rename(workspace: &Workspace, from: &str, to: &str) -> Result<Vec<Event>, Ref
         author: Author::Person,
     };
     rename_file(workspace, &request)
+}
+
+fn discard(workspace: &Workspace, path: &str) {
+    let request = DiscardEditsRequest {
+        file: file(path),
+        author: Author::Person,
+    };
+    discard_edits(workspace, &request).unwrap();
 }
 
 fn renamed(from: &str, to: &str) -> Event {
@@ -503,6 +512,39 @@ fn an_id_read_after_a_rename_to_another_grammar_is_good() {
         delete(&workspace, "a.yaml", first);
         assert_eq!(text_now(&workspace, "a.yaml"), "d: 4\n\nc: 3\n");
     }
+}
+
+/// The discard brings back the text of the version the id was read in, now with other nodes.
+#[test]
+fn an_id_read_under_another_grammar_is_refused_when_its_text_comes_back() {
+    let (workspace, _disk) = workspace_with("a.md", TWO_GRAMMARS);
+    let read_as_markdown = all_held(&workspace, "a.md");
+    replace_whole(&workspace, "a.md", "a: 1\n\nb: 9\n");
+    rename(&workspace, "a.md", "a.yaml").unwrap();
+    discard(&workspace, "a.yaml");
+    assert_eq!(text_now(&workspace, "a.yaml"), TWO_GRAMMARS);
+
+    assert_all_refused(&workspace, "a.yaml", &read_as_markdown);
+}
+
+/// The second rename keeps the steps, as an empty text has the same one node under both names; the
+/// text then comes back to a version the first rename read as YAML.
+#[test]
+fn a_fresh_id_is_good_after_two_renames() {
+    let (workspace, _disk) = workspace_with("a.md", "a: 1\n");
+    rename(&workspace, "a.md", "a.yaml").unwrap();
+    let pair = last_of_kind(&workspace, "a.yaml", "block_mapping_pair");
+    delete(&workspace, "a.yaml", pair);
+    rename(&workspace, "a.yaml", "a.txt").unwrap();
+    replace_whole(&workspace, "a.txt", "a: 1\n");
+
+    let fresh = whole(&workspace, "a.txt");
+
+    assert_eq!(
+        read(&workspace, "a.txt", fresh.clone()).unwrap().text,
+        "a: 1\n"
+    );
+    replace(&workspace, "a.txt", fresh, "b\n");
 }
 
 #[test]

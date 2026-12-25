@@ -3,10 +3,7 @@
 
 use std::ops::Range;
 
-use crate::kernel::edit::{Change, Edit};
-use crate::kernel::kept::{Applied, Kept};
-use crate::kernel::text::Text;
-
+use super::line_edit::LineEdit;
 use super::open_file::OpenFile;
 use super::spacing::{
     blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
@@ -95,15 +92,12 @@ impl Insertion {
         (self.first_line, self.first_line + line_ends_inside)
     }
 
-    /// `text`, the file's, with the bytes put in: one exact edit, so every node beside it is
-    /// followed for certain.
-    pub fn applied_to(&self, text: &Text) -> Applied {
-        let edit = Edit::Exact {
+    /// The bytes and the place they go in at, as an edit.
+    pub fn edit(&self) -> LineEdit {
+        LineEdit {
             range: self.at..self.at,
-            text: self.bytes.clone(),
-        };
-        Kept::of_change(text, &Change { edits: vec![edit] })
-            .expect("a line of the text starts and ends on character boundaries inside it")
+            bytes: self.bytes.clone(),
+        }
     }
 
     /// The outermost of the new nodes of `file`, the file with the bytes in: those that lie
