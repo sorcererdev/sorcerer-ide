@@ -1,4 +1,4 @@
-//! `tool_server`: the seven tools, each one call of the workspace, on the example of §2. A call is
+//! `tool_server`: the ten tools, each one call of the workspace, on the example of §2. A call is
 //! made as a session, and what it answers is the text an agent reads.
 
 mod support;
@@ -18,20 +18,23 @@ use sorcerer_ide::workspace::commands::close_workspace::{
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, Event, SessionNumber};
 use support::{
-    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, MovedClock, NOW_COMMENTED, SYSTEM_CLOCK,
-    SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_D, CLOCK_PATH, MovedClock, NOW_COMMENTED,
+    SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
 };
 
 const NOW_ID: &str = "106@5613ed51.76887934";
 /// `now` as version A has it.
 const NOW_IN_A: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
 const NOW_CHANGED_ID: &str = "106@82d8e9cc.89d5d34a";
-const ALL_TOOLS: [&str; 7] = [
+const ALL_TOOLS: [&str; 10] = [
     "nodes",
     "read_node",
     "replace_node",
     "insert_node",
+    "delete_node",
     "create_file",
+    "delete_file",
+    "rename_file",
     "save_file",
     "unsaved_files",
 ];
@@ -454,7 +457,7 @@ fn each_refusal_names_the_next_call() {
     assert_eq!(
         room.refusal_of(Tool::SaveFile, json!({"file": A_PATH})),
         format!(
-            "{A_PATH} changed on disk since it was opened, so it was not saved. Only the person \
+            "{A_PATH} changed on disk since it was opened, so nothing was done. Only the person \
              can settle this, with `sorcerer-ide discard {A_PATH}`."
         )
     );
@@ -807,5 +810,228 @@ fn an_empty_text_is_refused_for_an_insert_and_made_for_a_file() {
     assert!(
         create.starts_with("created src/empty.rs, not saved. The file is 0@"),
         "{create}"
+    );
+}
+
+// --- delete_node, delete_file and rename_file ---
+
+const THIRD_TEST_ID: &str = "188@f5742195.88cb94e6";
+const SYSTEM_CLOCK_USE_ID: &str = "36@f5742195.92a6b6e9";
+const SYSTEM_CLOCK_FILE_ID: &str = "0@6c751d0e.4671137c";
+
+fn by_session_1(events: &[Event]) -> bool {
+    let author = Author::Session(SessionNumber::FIRST);
+    !events.is_empty()
+        && events.iter().all(|event| match event {
+            Event::FileChanged { author: who, .. }
+            | Event::FileDeleted { author: who, .. }
+            | Event::FileRenamed { author: who, .. } => *who == author,
+            _ => false,
+        })
+}
+
+#[test]
+fn the_whole_example_through_the_tools() {
+    let room = room_with_the_clock();
+    room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "after": SECOND_TEST_ID, "text": AGREE_TEST}),
+    );
+    room.text_of(
+        Tool::CreateFile,
+        json!({"file": SYSTEM_CLOCK_PATH, "text": SYSTEM_CLOCK}),
+    );
+
+    let third = room.call(
+        Tool::DeleteNode,
+        json!({"file": CLOCK_PATH, "node": THIRD_TEST_ID}),
+    );
+    let use_line = room.call(
+        Tool::DeleteNode,
+        json!({"file": CLOCK_PATH, "node": SYSTEM_CLOCK_USE_ID}),
+    );
+
+    assert!(!third.refused, "{}", third.text);
+    assert_eq!(
+        third.text,
+        "deleted lines 45-50, not saved:\n\
+         #[test]\n\
+         fn the_system_clock_gives_a_time_after_this_code_was_written() {\n    \
+             let clock: &dyn Clock = &SystemClock;\n\n    \
+             assert!(clock.now() > SystemTime::UNIX_EPOCH + Duration::from_secs(START_OF_2026));\n\
+         }"
+    );
+    assert!(by_session_1(&third.events), "{:?}", third.events);
+    assert!(!use_line.refused, "{}", use_line.text);
+    assert_eq!(
+        use_line.text,
+        "deleted line 9, not saved:\n\
+         use sorcerer_ide::platform::adapters::system_clock::SystemClock;"
+    );
+    assert!(by_session_1(&use_line.events), "{:?}", use_line.events);
+
+    room.text_of(Tool::SaveFile, json!({"file": CLOCK_PATH}));
+    room.text_of(Tool::SaveFile, json!({"file": SYSTEM_CLOCK_PATH}));
+    assert_eq!(room.disk.read(CLOCK_PATH).unwrap(), CLOCK_D);
+
+    let renamed = room.call(
+        Tool::RenameFile,
+        json!({"file": CLOCK_PATH, "to": "tests/fixed_clock.rs"}),
+    );
+
+    assert!(!renamed.refused, "{}", renamed.text);
+    assert_eq!(
+        renamed.text,
+        "renamed tests/clock.rs to tests/fixed_clock.rs"
+    );
+    assert!(by_session_1(&renamed.events), "{:?}", renamed.events);
+    assert_eq!(room.disk.read(CLOCK_PATH), None);
+    assert_eq!(room.disk.read("tests/fixed_clock.rs").unwrap(), CLOCK_D);
+    let kept = room.text_of(
+        Tool::ReadNode,
+        json!({"file": "tests/fixed_clock.rs", "node": "103@9b0ae4ec.5ba67b5e"}),
+    );
+    assert!(
+        kept.starts_with("103@9b0ae4ec.5ba67b5e  lines 24-34\nfn a_clock_can_be_shared"),
+        "{kept}"
+    );
+}
+
+#[test]
+fn the_file_made_by_mistake_is_deleted() {
+    let room = room_with_the_clock();
+    room.text_of(
+        Tool::CreateFile,
+        json!({"file": SYSTEM_CLOCK_PATH, "text": SYSTEM_CLOCK}),
+    );
+
+    let deleted = room.call(
+        Tool::DeleteFile,
+        json!({"file": SYSTEM_CLOCK_PATH, "node": SYSTEM_CLOCK_FILE_ID}),
+    );
+
+    assert!(!deleted.refused, "{}", deleted.text);
+    assert_eq!(deleted.text, "deleted tests/system_clock.rs");
+    assert!(by_session_1(&deleted.events), "{:?}", deleted.events);
+    assert_eq!(room.disk.read(SYSTEM_CLOCK_PATH), None);
+    assert_eq!(
+        room.refusal_of(Tool::Nodes, json!({"file": SYSTEM_CLOCK_PATH})),
+        "no such file: tests/system_clock.rs."
+    );
+}
+
+#[test]
+fn deletes_and_renames_refused_in_words() {
+    let room = room_with_the_clock();
+    let root = root_id_of(&room, CLOCK_PATH);
+
+    let inside = room.refusal_of(
+        Tool::DeleteFile,
+        json!({"file": CLOCK_PATH, "node": SECOND_TEST_ID}),
+    );
+    let beside_the_root =
+        room.refusal_of(Tool::DeleteNode, json!({"file": CLOCK_PATH, "node": root}));
+    let shared = room.refusal_of(
+        Tool::DeleteNode,
+        json!({"file": CLOCK_PATH, "node": "61@f5742195.491509c1"}),
+    );
+    let there = room.refusal_of(Tool::RenameFile, json!({"file": CLOCK_PATH, "to": A_PATH}));
+    let missing = room.refusal_of(
+        Tool::RenameFile,
+        json!({"file": "src/missing.rs", "to": "src/other.rs"}),
+    );
+    let not_an_id = room.refusal_of(
+        Tool::DeleteFile,
+        json!({"file": CLOCK_PATH, "node": "the file"}),
+    );
+    let no_node = room.refusal_of(Tool::DeleteNode, json!({"file": CLOCK_PATH}));
+    let no_target = room.refusal_of(Tool::RenameFile, json!({"file": CLOCK_PATH}));
+
+    assert_eq!(
+        inside,
+        "that node is inside tests/clock.rs. To delete the node, use `delete_node`; to delete \
+         the file, give its own node: call `nodes` with kind `file`."
+    );
+    assert_eq!(
+        beside_the_root,
+        "nothing can be put beside a file's root, or deleted in its place. Give a node inside it; \
+         to change the whole file, replace the file's own node; to delete the file, use \
+         `delete_file`."
+    );
+    assert_eq!(
+        shared,
+        "the node shares its line with other code. Replace the node around it, \
+         59@f5742195.64daec3f, instead."
+    );
+    assert_eq!(
+        there,
+        "there is already a file at src/platform/adapters/fixed_clock.rs."
+    );
+    assert_eq!(missing, "no such file: src/missing.rs.");
+    assert_eq!(
+        not_an_id,
+        "`the file` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
+    );
+    assert_eq!(no_node, "`delete_node` needs `node`.");
+    assert_eq!(no_target, "`rename_file` needs `to`.");
+}
+
+#[test]
+fn a_changed_node_and_a_disk_that_moved_are_refused_in_words() {
+    let room = room();
+    room.text_of(
+        Tool::ReplaceNode,
+        json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED}),
+    );
+    let root = root_id_of(&room, A_PATH);
+
+    let changed = room.refusal_of(Tool::DeleteNode, json!({"file": A_PATH, "node": NOW_ID}));
+    room.disk.write(A_PATH, &VERSION_D);
+    let moved_delete = room.refusal_of(Tool::DeleteFile, json!({"file": A_PATH, "node": root}));
+    let moved_rename = room.refusal_of(
+        Tool::RenameFile,
+        json!({"file": A_PATH, "to": "src/other.rs"}),
+    );
+
+    assert_eq!(
+        changed,
+        format!(
+            "the node changed since you read it. It is now:\n\
+             106@82d8e9cc.89d5d34a  lines 35-38\n{NOW_COMMENTED}"
+        )
+    );
+    let moved = format!(
+        "{A_PATH} changed on disk since it was opened, so nothing was done. Only the person \
+         can settle this, with `sorcerer-ide discard {A_PATH}`."
+    );
+    assert_eq!(moved_delete, moved);
+    assert_eq!(moved_rename, moved);
+}
+
+#[test]
+fn a_delete_that_breaks_the_parse_is_refused() {
+    let room = room();
+    room.disk
+        .write("src/sum.rs", "fn a() -> u8 {\n    1 +\n        2\n}\n");
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "src/sum.rs", "kind": "integer_literal"}),
+    );
+    let second = listed
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+
+    let refused = room.refusal_of(
+        Tool::DeleteNode,
+        json!({"file": "src/sum.rs", "node": second}),
+    );
+
+    assert_eq!(
+        refused,
+        "the change would leave the file with a parse error. Nothing was changed."
     );
 }

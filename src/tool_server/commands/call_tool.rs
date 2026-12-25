@@ -11,7 +11,10 @@ use crate::tool_server::queries::tool_text::{
     ArgumentFault, Narrowing, ToolOutcome, ToolTextRequest, tool_text,
 };
 use crate::workspace::commands::create_file::{CreateFileRequest, create_file};
+use crate::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
+use crate::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
@@ -37,7 +40,7 @@ pub struct ToolAnswer {
     /// Whether the call was refused: not allowed, wrong arguments, or the workspace said no.
     /// The agent reads a refusal and goes on; it is not a failure of the server.
     pub refused: bool,
-    /// The workspace's events: one `FileChanged` after a replace or an insert, one `FileCreated`
+    /// The workspace's events: one `FileChanged` after a replace, an insert or a delete, one `FileCreated`
     /// after a new file, one `FileSaved` after a save that wrote the file. Kept for the history;
     /// the agent is sent only the text.
     pub events: Vec<Event>,
@@ -87,7 +90,10 @@ fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
     match outcome {
         ToolOutcome::Replaced { events, .. } => events.clone(),
         ToolOutcome::Inserted { events, .. } => events.clone(),
+        ToolOutcome::Deleted { events, .. } => events.clone(),
         ToolOutcome::Created { events, .. } => events.clone(),
+        ToolOutcome::FileDeleted { events, .. } => events.clone(),
+        ToolOutcome::Renamed { events, .. } => events.clone(),
         ToolOutcome::Saved { events, .. } => events.clone(),
         ToolOutcome::Nodes { .. }
         | ToolOutcome::Read(_)
@@ -106,7 +112,10 @@ enum Call {
     ReadNode(ReadNodeRequest),
     ReplaceNode(ReplaceNodeRequest),
     InsertNode(InsertNodeRequest),
+    DeleteNode(DeleteNodeRequest),
     CreateFile(CreateFileRequest),
+    DeleteFile(DeleteFileRequest),
+    RenameFile(RenameFileRequest),
     SaveFile { file: FilePath, author: Author },
     UnsavedFiles,
 }
@@ -140,6 +149,21 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
             file: given.file()?,
             beside: given.beside()?,
             text: given.text("text")?,
+            author,
+        }),
+        Tool::DeleteNode => Call::DeleteNode(DeleteNodeRequest {
+            file: given.file()?,
+            node: given.node()?,
+            author,
+        }),
+        Tool::DeleteFile => Call::DeleteFile(DeleteFileRequest {
+            file: given.file()?,
+            node: given.node()?,
+            author,
+        }),
+        Tool::RenameFile => Call::RenameFile(RenameFileRequest {
+            file: given.file()?,
+            to: given.path("to")?,
             author,
         }),
         Tool::CreateFile => Call::CreateFile(CreateFileRequest {
@@ -178,7 +202,12 @@ impl Given<'_> {
     }
 
     fn file(&self) -> Result<FilePath, ToolOutcome> {
-        FilePath::new(&self.text("file")?).map_err(refused)
+        self.path("file")
+    }
+
+    /// The path in a required argument, such as `to`.
+    fn path(&self, name: &'static str) -> Result<FilePath, ToolOutcome> {
+        FilePath::new(&self.text(name)?).map_err(refused)
     }
 
     fn node(&self) -> Result<HeldNode, ToolOutcome> {
@@ -313,6 +342,26 @@ impl Call {
                     text: inserted.text,
                     nodes: inserted.nodes,
                     events: inserted.events,
+                })
+            }
+            Call::DeleteNode(request) => {
+                delete_node(workspace, &request).map(|deleted| ToolOutcome::Deleted {
+                    lines: deleted.lines,
+                    text: deleted.text,
+                    events: deleted.events,
+                })
+            }
+            Call::DeleteFile(request) => {
+                delete_file(workspace, &request).map(|events| ToolOutcome::FileDeleted {
+                    file: request.file,
+                    events,
+                })
+            }
+            Call::RenameFile(request) => {
+                rename_file(workspace, &request).map(|events| ToolOutcome::Renamed {
+                    file: request.file,
+                    to: request.to,
+                    events,
                 })
             }
             Call::CreateFile(request) => {
