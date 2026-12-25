@@ -6,6 +6,7 @@ pub mod author;
 pub mod deletion;
 pub mod edited_place;
 pub mod file_path;
+pub mod file_text;
 pub mod held_node;
 pub mod insertion;
 pub mod landing;
@@ -21,4 +22,5 @@ pub mod spacing;
 pub mod steps;
 pub mod unit;
 pub mod value_beside;
+pub mod whole_lines;
 // spellbook:end files-of-a-folder
