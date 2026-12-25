@@ -9,7 +9,7 @@ use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_after::file_after_lines;
+use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
 
 /// What the caller asks `delete_node` to do: remove the node of `file` that `node` names, as
@@ -47,7 +47,7 @@ pub struct Deleted {
 ///    stands for it (see `node_stood_for`).
 /// 4. Remove those lines and the blank lines they would leave doubled or stranded (see
 ///    `Deletion`), and parse, refusing a delete that breaks a clean parse
-///    or that would change a value beside it (see `file_after_lines`).
+///    or that would change a value beside it (see `file_after`).
 /// 5. Keep the new file with one more step, and give back what was removed.
 ///
 /// In step 3 of §2, the third test of `tests/clock.rs` was read as `188@f5742195.88cb94e6`, before
@@ -80,8 +80,9 @@ fn file_with_the_node_deleted(
     request: &DeleteNodeRequest,
 ) -> Result<(OpenFile, Deleted), Refusal> {
     let deletion = deletion_asked_for(workspace, &now.file, request)?;
-    let edit = deletion.edit();
-    let after = file_after_lines(workspace, &request.file, now, &edit, request.author)?;
+    let facts = workspace.parser.line_facts(&request.file);
+    let edit = deletion.edit().planned_in(&now.file, &facts);
+    let after = file_after(workspace, &request.file, now, edit, request.author)?;
     let deleted = Deleted {
         lines: deletion.lines,
         text: deletion.text,

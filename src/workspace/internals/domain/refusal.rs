@@ -48,6 +48,12 @@ pub enum Refusal {
     /// text: in YAML the indent of a line says what it is part of. In `- a`, `- b` and `  # note`,
     /// an item put before the comment would be indented as it is, and be more of the word `b`.
     ChangesANodeBeside { node: NodeId },
+    /// The file would still parse and every value beside the edit would stay, but part of the new
+    /// text would stand in another block than the place asked for, or would take in what stands
+    /// beside it. Only where the indent of a line says what it is part of. `column`, from 1, is
+    /// where the first line of the text starts in the file: 7 for an item put after
+    /// `      - name: b`, whose second line, `  run: z`, would be beside the jobs of the file.
+    LandsElsewhere { column: usize },
     /// The new text is empty.
     EmptyText,
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
@@ -130,6 +136,12 @@ impl Refusal {
                 "the change would make a line beside it part of another node, {}, and change its \
                  value. Replace a node around both instead.",
                 short_id(node)
+            ),
+            Refusal::LandsElsewhere { column } => format!(
+                "part of the text would land outside the place you gave: in YAML the indent of a \
+                 line says what it is part of. The first line starts at column {column}; give \
+                 every later line the indent it is to have in the file. If that is where the text \
+                 belongs, replace a node around it all instead."
             ),
             Refusal::EmptyText => "the new text is empty.".to_string(),
             Refusal::ChangedOnDisk { file } => {

@@ -13,6 +13,8 @@ use super::refusal::Refusal;
 /// 42 with no indent. In `a: u8, // why` the unit is that one line, and `bottom` the comment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit {
+    /// The node itself.
+    pub node: u32,
     /// The line the lead starts on, or the node when it has none, counted from 1.
     pub first_line: usize,
     /// The last line of the unit: that of `bottom`.
@@ -71,6 +73,7 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
     let indent_of_the_lead = indent_of(file, top).ok_or_else(shares_a_line)?;
     let bottom = bottom_of(file, position, facts).ok_or_else(shares_a_line)?;
     Ok(Unit {
+        node: position,
         first_line: file.lines(top).0,
         last_line: file.lines(bottom).1,
         bottom,
@@ -109,7 +112,7 @@ fn node_around(file: &OpenFile, position: u32) -> Result<u32, Refusal> {
 }
 
 /// Whether the node at `position` is node 0 or the grammar's own root, whose parent is node 0.
-fn is_a_root(file: &OpenFile, position: u32) -> bool {
+pub fn is_a_root(file: &OpenFile, position: u32) -> bool {
     matches!(file.tree.nodes()[position as usize].parent, None | Some(0))
 }
 

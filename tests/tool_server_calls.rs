@@ -1072,3 +1072,28 @@ fn a_yaml_edit_that_changes_a_node_beside_it_says_so_and_names_the_way_out() {
         "{refused}"
     );
 }
+
+#[test]
+fn yaml_that_would_land_elsewhere_says_where_its_lines_go() {
+    let room = room();
+    let before = "jobs:\n  build:\n    steps:\n      - name: b\n  test: 1\n";
+    room.disk.write("ci.yml", before);
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "ci.yml", "kind": "block_sequence_item"}),
+    );
+    let item = listed.lines().next().unwrap();
+    let item = item.split_whitespace().next().unwrap();
+    let insert = |text: &str| json!({"file": "ci.yml", "after": item, "text": text});
+
+    let refused = room.refusal_of(Tool::InsertNode, insert("- name: c\n  run: z"));
+
+    assert_eq!(
+        refused,
+        "part of the text would land outside the place you gave: in YAML the indent of a line says \
+         what it is part of. The first line starts at column 7; give every later line the indent it \
+         is to have in the file. If that is where the text belongs, replace a node around it all \
+         instead."
+    );
+    room.text_of(Tool::InsertNode, insert("- name: c\n        run: z"));
+}

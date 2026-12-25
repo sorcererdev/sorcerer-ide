@@ -421,7 +421,8 @@ Takes a file, a node id as `before` or `after`, the text, and the author.
    is empty once trimmed. The root is a node with no parent, or whose parent is node 0: in a
    Rust file that is node 0 and also node 1, `source_file`, which covers the whole file as node 0
    does.
-4. Make one exact edit (section 5.3), parse, and refuse a text that breaks a clean parse.
+4. Make one exact edit (section 5.3), parse, and refuse a text that breaks a clean parse. In YAML,
+   refuse one that changes a value beside it, or that lands outside the place given (5.11).
 5. Keep the new file with one more step. Give back the lines the text landed on, the nodes that
    landed (the outermost new nodes inside the inserted lines, each with its id, kind, lines and
    first line), and then the text as it landed. The list cannot show a wrong indent, since a node
@@ -647,7 +648,40 @@ After `run: |`, a line of script, `# off` and a comment indented as the script i
 would turn the comment into a line of the script, with a clean parse. The edit is refused with
 `ChangesANodeBeside` (5.12) when it would give any value outside the edited lines another text. A
 `document` or an item with nothing in it is not a value: text put after a bare `---` is that
-document's first content.
+document's first content. From part 4 this holds for a replace too: with `1` replaced by `|` in
+`k: 1` above an indented comment, the comment would be the text of `k`.
+
+**YAML that lands elsewhere** (part 4). Only the first line of a new text is indented for you, so
+after `      - name: b` in a workflow, the text `- name: c` and `  run: z` would put `run` at column 3,
+beside the jobs, with a clean parse and no value changed. An insert or a replace is refused with
+`LandsElsewhere` (5.12) unless, in the file after it:
+
+1. Every node beside the edit stands in the block it stood in. A block is known by the nodes it
+   holds: two that stood together still do, two blocks have not become one, and each block is as
+   deep as it was, in the same other block. So `env:` as the last line of the text above, which
+   would take the job `test` in, is refused. The kernel's map is asked only where the nodes beside
+   the edit are, and not where a block went, since a block may lose its id for a comment (known
+   limits).
+2. The outermost new nodes are all in one block, and it is the one that holds the node named. An
+   item put after a whole list (by the id of the list, not of its last item) may join the list, as
+   nothing else can stand there. Documents at the end of the text are left out, as they begin at a
+   `---`.
+
+Comments are left out of both, since a comment may change sides in an edit; and beside a comment
+any block is its place, so that `X: 1` below `env:` and `  # X: 1` becomes the value of `env`. A
+file that is one node, or was, is not checked. When a value beside the edit would change too,
+`ChangesANodeBeside` is the answer. The whole file, or any node around the place, can always be
+replaced instead.
+
+Two things are refused that could be read another way. An item put after a pair is refused: after
+`steps:` with a list that is not indented under it, or `env:` with no value, `- c` would go into
+the pair. Name the last item of the list, or replace the pair. And a text that starts a new
+document may go in at the end of a document only.
+
+The rule was tried on 1,013 YAML files (workflows, compose files, lists of maps, settings) and 13
+small ones made for it, each of these also with `\r\n` and with no final line end: 94,000 edits,
+the values before and after read by another parser (libyaml). No text that landed elsewhere was
+accepted. Of about 10,200 refusals, the 166 that parser would not have given were the two above.
 
 **Known limits.**
 
@@ -675,13 +709,12 @@ document's first content.
   `delete_node` deletes line 2. Kind and text are always those of the node that was read; only the
   place is wrong. It was seen with TOML and YAML only.
 - **Only the first line of a new text is indented for you.** Every later line stands as given, so
-  it must carry the indent it is to have in the file. In Rust a wrong indent is looks; in YAML it
-  is meaning, and the edit is accepted with a clean parse. After `      - name: b`, the text
-  `- name: c` and `  run: z` lands `run` at column 2, where the jobs stand, and the reply
-  says only that it was inserted; the right text is `- name: c` and `        run: z`. The
-  tools' words say so, and the reply shows the text as it landed. A guard that refuses an insert
-  whose nodes end outside the lines put in, or a replace whose node is not covered by the new
-  text, comes later. The same holds for `replace_node`.
+  it must carry the indent it is to have in the file: after `      - name: b`, the right text is
+  `- name: c` and `        run: z`. In YAML a text that lands outside its place is refused (above);
+  a wrong indent inside the text, such as a key put in the item before it, is not seen.
+- A YAML node with a comment after it on its line cannot be replaced by a text that ends in a
+  comment or a block scalar: the comment stays on that line, and would be more of either. Replace
+  the block around both.
 - In JSON, a new last member and the deletion of the last one are refused as a parse error. Put
   the new member before the last one, with its comma, or replace the object.
 - A YAML file that ends in a block scalar with no line end gets the end of its last line when text
@@ -736,6 +769,12 @@ The three new refusals, in the words a person or an agent reads:
 - `ChangesANodeBeside` (part 3, wire name `changes_a_node_beside`): "the change would make a line
   beside it part of another node, 59@f5742195.64daec3f, and change its value. Replace a node
   around both instead." It is given for YAML only (5.11).
+- `LandsElsewhere` (part 4, wire name `lands_elsewhere`): "part of the text would land outside the
+  place you gave: in YAML the indent of a line says what it is part of. The first line starts at
+  column 7; give every later line the indent it is to have in the file. If that is where the text
+  belongs, replace a node around it all instead." The column counts characters, from 1.
+- `ReadAgain` has one more reason (part 4), for an id whose hash is not that of its node in the
+  version it names: "the id names no node of the file as it was then".
 - `NodeInsideTheFile`: "that node is inside tests/clock.rs. To delete the node, use `delete_node`;
   to delete the file, give its own node: call `nodes` with kind `file`."
 
@@ -898,6 +937,14 @@ Calls made while building part 3:
 32. **`ChangesANodeBeside`** (5.12): a YAML edit that gives a value beside it another text is
     refused with words of its own, since "parse error" would be untrue.
 33. **The least gap goes on both sides of the new text**, by the kind of the node named (5.11).
+
+Calls made while building part 4:
+
+34. **YAML that lands outside the place given is refused**, and never indented for its author (5.11).
+    The place is judged by what stands together before and after, not by the ids of the blocks.
+35. **An item put after a pair is refused**, though it would land in the list or the empty value that
+    the pair ends with: a step meant for the list around the pair would go astray (5.11).
+36. **`ChangesANodeBeside` is checked on a replace too**, and is the answer when both apply (5.11).
 
 ## 10. Left to the builder
 

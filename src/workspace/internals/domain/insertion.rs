@@ -34,6 +34,8 @@ pub struct Insertion {
     pub block: String,
     /// The line the block starts on, once it is in.
     first_line: usize,
+    /// The node of the unit.
+    beside: u32,
 }
 
 impl Insertion {
@@ -59,6 +61,7 @@ impl Insertion {
             bytes,
             block,
             first_line: unit.last_line + blank_lines + 1,
+            beside: unit.node,
         }
     }
 
@@ -83,6 +86,7 @@ impl Insertion {
             bytes: format!("{gap_beyond}{block}{line_end}{gap}"),
             block,
             first_line: unit.first_line + blank_lines_beyond,
+            beside: unit.node,
         }
     }
 
@@ -97,6 +101,7 @@ impl Insertion {
         LineEdit {
             range: self.at..self.at,
             bytes: self.bytes.clone(),
+            node: self.beside,
         }
     }
 

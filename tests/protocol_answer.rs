@@ -740,6 +740,46 @@ fn a_bad_node_in_a_delete_is_refused_by_protocol() {
     }
 }
 
+#[test]
+fn yaml_that_would_land_elsewhere_is_refused_with_its_words() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(
+        "a.yaml",
+        "jobs:\n  build:\n    steps:\n      - name: b\n  test: 1\n",
+    );
+    let protocol = Protocol::in_memory(Arc::new(workspace), agents_at_1000().0);
+    let Reply::Ok(Answer::Nodes(listed)) = answer(
+        &protocol,
+        Request::Nodes {
+            file: "a.yaml".to_string(),
+            kind: Some("block_sequence_item".to_string()),
+            lines: None,
+        },
+    ) else {
+        panic!("expected the nodes");
+    };
+
+    let Reply::Refused(refusal) = answer(
+        &protocol,
+        Request::ReplaceNode {
+            file: "a.yaml".to_string(),
+            node: listed[0].node.clone(),
+            text: "- name: b\n  run: z".to_string(),
+        },
+    ) else {
+        panic!("expected a refusal");
+    };
+
+    assert_eq!(refusal.reason, "lands_elsewhere");
+    assert_eq!(
+        refusal.text,
+        "part of the text would land outside the place you gave: in YAML the indent of a line says \
+         what it is part of. The first line starts at column 7; give every later line the indent it \
+         is to have in the file. If that is where the text belongs, replace a node around it all \
+         instead."
+    );
+}
+
 /// A script in a YAML file, and a comment indented as the script is: taken out, the comment
 /// beside it would turn into a line of the script.
 const YAML_SCRIPT: &str = "a:\n  run: |\n    echo a\n# off\n    # X: 1\nb: 1\n";

@@ -1035,6 +1035,37 @@ impl Example {
         self.path.ends_with(".md")
     }
 
+    fn is_yaml(&self) -> bool {
+        [".yaml", ".yml"].iter().any(|end| self.path.ends_with(end))
+    }
+
+    /// Each pair or item of a YAML file with the next one of its block: the one of its kind that
+    /// starts at its column, with nothing between the two but comments and blank lines.
+    fn neighbours_in_yaml(&self) -> Vec<(&NodeLine, &NodeLine)> {
+        let lines = lines_of(&self.text);
+        let indent = |node: &NodeLine| {
+            let line = &lines[node.lines.0 - 1];
+            line.len() - line.trim_start().len()
+        };
+        let stand_together = |node: &NodeLine, below: &NodeLine| {
+            let between = lines.get(node.lines.1..below.lines.0 - 1);
+            let says_nothing = |line: &String| is_blank(line) || line.trim_start().starts_with('#');
+            below.kind == node.kind
+                && indent(below) == indent(node)
+                && between.is_some_and(|between| between.iter().all(says_nothing))
+        };
+        let nodes = self.nodes_that_start_a_line();
+        let units = nodes
+            .iter()
+            .filter(|node| ["block_mapping_pair", "block_sequence_item"].contains(&&*node.kind));
+        units
+            .filter_map(|node| {
+                let below = nodes.iter().find(|below| stand_together(node, below))?;
+                Some((*node, *below))
+            })
+            .collect()
+    }
+
     /// The nodes with nothing but white space before them on their first line: any other shares it.
     fn nodes_that_start_a_line(&self) -> Vec<&NodeLine> {
         let lines: Vec<&str> = self.text.lines().map(str::trim_start).collect();
@@ -1093,6 +1124,15 @@ impl Example {
                 | Refusal::ChangesANodeBeside { .. }
                 | Refusal::BreaksTheParse,
             ) => false,
+            // `new: 0` put after a whole list, or before a whole document, is in neither: it joins the
+            // mapping around the list, or that of the document above.
+            Err(Refusal::LandsElsewhere { .. }) => {
+                assert!(
+                    ["block_sequence", "document"].contains(&node.kind.as_str()),
+                    "{says}"
+                );
+                false
+            }
             Err(refusal) => panic!("{says}: {refusal:?}"),
         }
     }
@@ -1254,7 +1294,7 @@ impl Example {
         let (first, last) = edited.lines;
         let above = lines[..first - 1].iter().rfind(|line| !is_blank(line));
         let below = lines[last..].iter().find(|line| !is_blank(line));
-        [".yaml", ".yml"].iter().any(|end| self.path.ends_with(end))
+        self.is_yaml()
             && above
                 .into_iter()
                 .chain(below)
@@ -1371,6 +1411,283 @@ fn a_word_put_above_an_empty_yaml_item_is_refused() {
         assert!(
             matches!(outcome, Err(Refusal::ChangesANodeBeside { .. })),
             "{before:?}: {outcome:?}"
+        );
+    }
+}
+
+// --- YAML that would land outside the place asked for ---
+
+const WORKFLOW: &str = "\
+jobs:
+  build:
+    steps:
+      - name: a
+        run: x
+      - name: b
+        run: y
+  test:
+    steps: []
+";
+
+const ITEM_B: Named = ("block_sequence_item", "- name: b");
+const RUN_Y: Named = ("block_mapping_pair", "run: y");
+
+/// Checks that the edit is refused as landing elsewhere, with the column its first line starts at.
+fn assert_lands_elsewhere(outcome: Result<String, Refusal>, column: usize) {
+    assert_eq!(outcome, Err(Refusal::LandsElsewhere { column }));
+}
+
+#[test]
+fn a_later_line_of_new_yaml_that_lands_outside_the_item_is_refused() {
+    let (workspace, _disk) = workspace_with(YAML, WORKFLOW);
+    let item = node_named(&workspace, YAML, ITEM_B);
+    let before = all_nodes(&workspace, YAML);
+
+    let refused = insert(&workspace, YAML, Beside::After(item), "- name: c\n  run: z");
+
+    assert_eq!(refused, Err(Refusal::LandsElsewhere { column: 7 }));
+    assert_eq!(all_nodes(&workspace, YAML), before);
+    assert_eq!(
+        with_after(YAML, WORKFLOW, ITEM_B, "- name: c\n        run: z"),
+        text(&WORKFLOW.replace("run: y\n", "run: y\n      - name: c\n        run: z\n"))
+    );
+}
+
+#[test]
+fn new_yaml_that_takes_in_what_stands_below_it_is_refused() {
+    assert_lands_elsewhere(with_after(YAML, WORKFLOW, ITEM_B, "- name: c\nenv:"), 7);
+    assert_lands_elsewhere(with_after(YAML, WORKFLOW, RUN_Y, "env:\nq:"), 9);
+    let list = "k:\n- x\n- y\n";
+    let x = ("block_sequence_item", "- x");
+    assert_lands_elsewhere(with_after(YAML, list, x, "- z\nenv:"), 1);
+    assert_lands_elsewhere(with_before(YAML, list, x, "a:"), 1);
+    assert_lands_elsewhere(with_replaced(YAML, list, x, "- x\nenv:"), 1);
+    let build = ("block_mapping_pair", "build: 1");
+    let jobs = "jobs:\n  build: 1\n  test: 2\n";
+    assert_lands_elsewhere(with_replaced(YAML, jobs, build, "build: 1\nenv:"), 3);
+
+    // A key with no value, where nothing below goes further in, takes nothing in.
+    assert_eq!(
+        with_after(YAML, WORKFLOW, RUN_Y, "env:"),
+        text(&WORKFLOW.replace("run: y\n", "run: y\n        env:\n"))
+    );
+}
+
+/// `env:` has no value, so an item put after it would be its value, in the item of `b`.
+#[test]
+fn new_yaml_whose_first_line_lands_in_the_node_named_is_refused() {
+    let before = "- name: b\n  env:\n";
+    let env = ("block_mapping_pair", "env:");
+    assert_lands_elsewhere(with_after(YAML, before, env, "- name: c"), 3);
+}
+
+#[test]
+fn a_yaml_node_replaced_by_text_that_lands_outside_it_is_refused() {
+    assert_lands_elsewhere(
+        with_replaced(YAML, WORKFLOW, ITEM_B, "- name: b\n  run: z"),
+        7,
+    );
+    let mapping = "é: 1\nb: 2\n";
+    let value = ("integer_scalar", "1");
+    assert_lands_elsewhere(with_replaced(YAML, mapping, value, "3\nc: 4"), 4);
+
+    let two_items = "- name: b\n        run: z\n      - name: c";
+    assert_eq!(
+        with_replaced(YAML, WORKFLOW, ITEM_B, two_items),
+        text(&WORKFLOW.replace("- name: b\n        run: y", two_items))
+    );
+    for (before, node, new) in [
+        (WORKFLOW, RUN_Y, "run: |\n          y\n          z"),
+        (WORKFLOW, RUN_Y, "# why\n        run: y"),
+        (WORKFLOW, ("block_mapping_pair", "steps: []"), "x: 1"),
+        ("k:\n  # c\n  a: 1\n", ("block_mapping_pair", "a: 1"), "x"),
+        (mapping, value, "\n  c: 4\n  d: 5"),
+        (mapping, value, "# none"),
+        ("a: {b: 1, c: 2}\n", ("flow_pair", "b: 1"), "b: 1, d: 3"),
+        ("a: 1\n", ("block_mapping_pair", "a: 1"), "a: 1\n---\nb: 2"),
+    ] {
+        let after = before.replacen(node.1, new, 1);
+        assert_eq!(with_replaced(YAML, before, node, new), text(&after));
+    }
+}
+
+/// The whole file, or a node around the place, may always be replaced by what was refused.
+#[test]
+fn replacing_a_yaml_node_around_the_place_is_the_way_out() {
+    let moved = WORKFLOW.replace("run: y", "run: y\n  run: z");
+    let (workspace, _disk) = workspace_with(YAML, WORKFLOW);
+    let whole = held(all_nodes(&workspace, YAML)[0].id);
+    replace(&workspace, YAML, whole, &moved).unwrap();
+    assert_eq!(text_now(&workspace, YAML), moved);
+
+    for before in ["", "\n", "# c\n", "a\n", WORKFLOW] {
+        for after in ["a: 1\n", "- b\n", "# d\n", "\n", "a: 1\n---\nb: 2\n"] {
+            let (workspace, _disk) = workspace_with(YAML, before);
+            let whole = held(all_nodes(&workspace, YAML)[0].id);
+            replace(&workspace, YAML, whole, after).unwrap();
+            assert_eq!(text_now(&workspace, YAML), after, "{before:?}");
+        }
+    }
+
+    let jobs = ("block_mapping_pair", "jobs:");
+    assert_eq!(
+        with_replaced(YAML, WORKFLOW, jobs, moved.trim_end()),
+        text(&moved)
+    );
+}
+
+#[test]
+fn new_yaml_of_several_nodes_at_the_right_indent_goes_in() {
+    let last_pair = ("block_mapping_pair", "b: 2");
+    let item = ("block_sequence_item", "- b");
+    for (before, node, new, after) in [
+        (
+            "t:\n  a: 1\n  b: 2\nu: 3\n",
+            last_pair,
+            "c: 3\n  d:\n    e: 4\n  # end",
+            "t:\n  a: 1\n  b: 2\n  c: 3\n  d:\n    e: 4\n  # end\nu: 3\n",
+        ),
+        (
+            "t:\n- a\n- b\nu: 3\n",
+            item,
+            "- c\n- d\n# end",
+            "t:\n- a\n- b\n- c\n- d\n# end\nu: 3\n",
+        ),
+        // The only item of a list, by its own id and by that of the list.
+        (
+            "t:\n  - b\nu: 3\n",
+            item,
+            "- c: 1\n    d: 2\n  - e",
+            "t:\n  - b\n  - c: 1\n    d: 2\n  - e\nu: 3\n",
+        ),
+        (
+            "t:\n  - b\nu: 3\n",
+            ("block_sequence", "- b"),
+            "- c",
+            "t:\n  - b\n  - c\nu: 3\n",
+        ),
+        (
+            "- a\n- b\n",
+            ("block_sequence", "- a"),
+            "- c",
+            "- a\n- b\n- c\n",
+        ),
+        // The comment that says what `env` may hold becomes the lead of its first pair.
+        (
+            "env: # why\n  # X: 1\nb: 2\n",
+            ("comment", "# X: 1"),
+            "Y: 2\n  Z: 3",
+            "env: # why\n  # X: 1\n  Y: 2\n  Z: 3\nb: 2\n",
+        ),
+        // The key below which the comment stands holds it, though it is indented more.
+        (
+            "t:\n  b: 2\n    # odd\nu: 3\n",
+            last_pair,
+            "c: 3\n  d:",
+            "t:\n  b: 2\n  c: 3\n  d:\n    # odd\nu: 3\n",
+        ),
+        (
+            "a: 1\nb: 2\n",
+            last_pair,
+            "c: 3\n---\nd: 4",
+            "a: 1\nb: 2\nc: 3\n---\nd: 4\n",
+        ),
+    ] {
+        assert_eq!(with_after(YAML, before, node, new), text(after));
+        let crlf = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(
+            with_after(YAML, &crlf(before), node, &crlf(new)),
+            text(&crlf(after))
+        );
+    }
+}
+
+/// The indent is looks in the other languages, so a wrong one is accepted.
+#[test]
+fn text_of_another_language_never_lands_elsewhere() {
+    for (path, before, node, new) in [
+        (
+            TOML,
+            "[a]\nx = 1\n\n[b]\ny = 2\n",
+            ("pair", "x = 1"),
+            "z = 3\n[c]",
+        ),
+        (
+            MARKDOWN,
+            "- a\n- b\n\n# T\n",
+            ("list_item", "- a"),
+            "- c\n\n# U",
+        ),
+        (
+            JSON,
+            "{\n  \"a\": 1,\n  \"b\": 2\n}\n",
+            ("pair", "\"a\": 1"),
+            "\"c\": 3,\n\"d\": 4,",
+        ),
+    ] {
+        with_after(path, before, node, new).unwrap();
+        with_replaced(path, before, node, new.trim_end_matches(',')).unwrap();
+    }
+}
+
+/// The document that the text ends with is new, and takes in nothing. A new one at the start would
+/// part `c: 3` from the pairs beside it.
+#[test]
+fn new_yaml_that_ends_with_a_document_goes_in_at_the_end_only() {
+    let before = "a: 1\nb: 2\n";
+    let a = ("block_mapping_pair", "a: 1");
+    let b = ("block_mapping_pair", "b: 2");
+    let new = "c: 3\n---\nd: 4";
+    assert_eq!(
+        with_after(YAML, before, b, new),
+        text("a: 1\nb: 2\nc: 3\n---\nd: 4\n")
+    );
+    assert_lands_elsewhere(with_after(YAML, before, a, new), 1);
+    assert_lands_elsewhere(with_before(YAML, before, a, new), 1);
+}
+
+/// `new:` in the place of the comment takes the list in, though all that stands around the list is
+/// a key above it, or nothing at all.
+#[test]
+fn a_yaml_comment_replaced_by_a_key_that_takes_in_the_block_below_is_refused() {
+    for before in ["k:\n  # c\n  - a\n", "-\n  # c\n  - a\n"] {
+        assert_lands_elsewhere(with_replaced(YAML, before, ("comment", "# c"), "new:"), 3);
+    }
+}
+
+/// Each pair and item of the YAML files here and of the small texts, taken out with its lead and put
+/// back below its neighbour, or beside itself, with every line at the indent it had.
+#[test]
+fn a_yaml_unit_moved_past_its_neighbour_never_lands_elsewhere() {
+    let mut moved = 0;
+    for example in EXAMPLES.iter().filter(|example| example.is_yaml()) {
+        for (node, neighbour) in example.neighbours_in_yaml() {
+            let workspace = open_workspace_with(&example.path, &example.text);
+            let unit = delete(&workspace, &example.path, held(node.id)).unwrap();
+            let beside = Beside::After(held(neighbour.id));
+            let outcome = insert(&workspace, &example.path, beside, &unit.text);
+            assert!(outcome.is_ok(), "{node:?} of {}: {outcome:?}", example.path);
+
+            for beside in [Beside::Before, Beside::After] {
+                let workspace = open_workspace_with(&example.path, &example.text);
+                let outcome = insert(&workspace, &example.path, beside(held(node.id)), &unit.text);
+                assert!(outcome.is_ok(), "{node:?} of {}: {outcome:?}", example.path);
+            }
+            moved += 1;
+        }
+    }
+    assert!(moved > 50, "only {moved} were moved");
+}
+
+/// The comment would be a line of the text.
+#[test]
+fn a_yaml_node_replaced_by_text_that_changes_a_value_beside_it_is_refused() {
+    let before = "k: 1\n  # c\nb: 2\n";
+    for new in ["|", "|\n  x\nz: |"] {
+        let outcome = with_replaced(YAML, before, ("integer_scalar", "1"), new);
+        assert!(
+            matches!(outcome, Err(Refusal::ChangesANodeBeside { .. })),
+            "{new:?}: {outcome:?}"
         );
     }
 }

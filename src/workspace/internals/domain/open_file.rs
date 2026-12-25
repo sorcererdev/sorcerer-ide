@@ -163,6 +163,13 @@ impl OpenFile {
         (self.line_of(start), self.line_of(start + last_character))
     }
 
+    /// The column of `offset`, where a node or a text of this file starts, counted from 1 in
+    /// characters. In `é: 1` the `1` is at column 4, though three characters before it are four bytes.
+    pub fn column_of(&self, offset: usize) -> usize {
+        let line = self.line_range(self.line_of(offset));
+        self.slice(line.start..offset).chars().count() + 1
+    }
+
     fn line_of(&self, offset: usize) -> usize {
         self.text
             .line_column(offset)

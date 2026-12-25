@@ -20,7 +20,7 @@ These tools read and change the code held by the Sorcerer IDE core for this repo
 Find a node with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read it with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
 New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
-Only the first line of a new text is indented for you: give every later line the indent it is to have in the file. In YAML a wrong indent puts a line in another place with no error, so read the text as it landed in the reply.
+Only the first line of a new text is indented for you: give every later line the indent it is to have in the file. In YAML the indent says what a line is part of, and text that would land outside the place you gave is refused.
 Delete a node with `delete_node`, by the id you read. `delete_file` and `rename_file` act on the disk at once.
 When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.

@@ -59,9 +59,9 @@ beside a node (`after` or `before`, with the id you read), `delete_node` to take
   or a list item, give the id of its neighbour and use `insert_node`.
 - Only the first line of a text you put in is indented for you. Every later line must carry the
   indent it is to have in the file, as `read_node` shows the lines of the node beside it. In YAML
-  a wrong indent puts a line in another place with no error: after `      - name: b`, give
-  `- name: c` and `        run: z`, not `  run: z`. Read the text as it landed in the reply. In
-  JSON, a new last member goes before the last one, with its comma.
+  the indent says what a line is part of, and text that would land outside the place you gave is
+  refused: after `      - name: b`, give `- name: c` and `        run: z`, not `  run: z`. In JSON,
+  a new last member goes before the last one, with its comma.
 - New functions and new files go through the core: `insert_node` and `create_file`. A new file is
   not on the disk until `save_file`, and a node put in is not either.
 - Code and entries are deleted through the core: `delete_node` with the id you read. Its lead (the
