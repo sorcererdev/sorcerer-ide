@@ -360,6 +360,46 @@ fn the_session_of_section_2() {
 }
 
 #[test]
+fn a_file_made_and_added_to_at_the_command_line() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let new_file = "fn a() {}\n";
+
+    let created = repository.run_with_input(&["create", "src/new.rs"], new_file);
+    assert!(
+        created
+            .out
+            .starts_with("created src/new.rs, not saved. The file is 0@")
+            && created.out.ends_with(" (1 line)\n"),
+        "{}",
+        created.out
+    );
+
+    let status = repository.run(&["status"]);
+    assert_eq!(status.out, "src/new.rs  unsaved\n");
+
+    let function = repository.run(&["nodes", "src/new.rs", "--kind", "function_item"]);
+    let id = function.out.split_whitespace().next().unwrap().to_string();
+    let inserted =
+        repository.run_with_input(&["insert", "src/new.rs", "--after", &id], "fn b() {}\n");
+    assert!(
+        inserted
+            .out
+            .starts_with("inserted at lines 2-2, not saved. The new nodes:\n"),
+        "{}",
+        inserted.out
+    );
+
+    let saved = repository.run(&["save", "src/new.rs"]);
+    assert_eq!(saved.out, "saved src/new.rs\n");
+    let on_disk = std::fs::read_to_string(repository.folder.path().join("src/new.rs")).unwrap();
+    assert_eq!(on_disk, "fn a() {}\nfn b() {}\n");
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
+#[test]
 fn serving_is_printed_once_it_is_true() {
     let repository = Repository::with_version_a();
     let core = repository.serve();

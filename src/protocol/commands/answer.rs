@@ -5,19 +5,21 @@ use crate::agents::queries::sessions::sessions;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireSession, WireUnsaved,
+    Answer, Reply, Request, WireBeside, WireEvent, WireNode, WireNodeLine, WireNodeNow,
+    WireRefusal, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
+use crate::workspace::commands::create_file::{CreateFileRequest, create_file};
 use crate::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
-use crate::workspace::{Author, Event, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
+use crate::workspace::{Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
 /// for `Sessions` one call to `agents`, and its outcome or refusal is the reply. `protocol`
@@ -82,6 +84,33 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 events: wire_events(replaced.events),
             })
         }
+        Request::InsertNode { file, beside, text } => {
+            let request = InsertNodeRequest {
+                file: path(&file)?,
+                beside: held_beside(&beside)?,
+                text,
+                author: Author::Person,
+            };
+            let inserted = insert_node(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Inserted {
+                lines: inserted.lines,
+                text: inserted.text,
+                nodes: inserted.nodes.into_iter().map(wire_node_line).collect(),
+                events: wire_events(inserted.events),
+            })
+        }
+        Request::CreateFile { file, text } => {
+            let request = CreateFileRequest {
+                file: path(&file)?,
+                text,
+                author: Author::Person,
+            };
+            let created = create_file(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Created {
+                file: wire_node_line(created.file),
+                events: wire_events(created.events),
+            })
+        }
         Request::SaveFile { file } => {
             let file = file.map(|file| path(&file)).transpose()?;
             let request = SaveFileRequest {
@@ -130,6 +159,13 @@ fn held_node(node: &WireNode) -> Result<HeldNode, Refused> {
         position: node.position,
         version: hex_start(&node.version)?,
         hash: hex_start(&node.hash)?,
+    })
+}
+
+fn held_beside(beside: &WireBeside) -> Result<Beside, Refused> {
+    Ok(match beside {
+        WireBeside::Before(node) => Beside::Before(held_node(node)?),
+        WireBeside::After(node) => Beside::After(held_node(node)?),
     })
 }
 

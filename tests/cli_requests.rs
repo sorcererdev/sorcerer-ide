@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use sorcerer_ide::cli::queries::request_of_arguments::{
-    Invocation, Standing, new_text_of_standard_input, request_of_arguments,
+    Invocation, Standing, new_text_of_standard_input, request_of_arguments, request_with_input,
 };
-use sorcerer_ide::protocol::messages::{Request, WireNode};
+use sorcerer_ide::protocol::messages::{Request, WireBeside, WireNode};
 
 fn standing_at(here: &str) -> Standing {
     Standing {
@@ -254,4 +254,100 @@ fn sessions_asks_for_the_sessions() {
 fn tools_is_not_a_request() {
     assert_eq!(invoke(&["tools"], "/r"), Ok(Invocation::Tools));
     assert!(invoke(&["tools", "nodes"], "/r").is_err());
+}
+
+fn needs_input(request: Request) -> Invocation {
+    Invocation::Send {
+        request,
+        stdin_needed: true,
+    }
+}
+
+#[test]
+fn insert_after_a_node() {
+    assert_eq!(
+        invoke(
+            &["insert", "src/a.rs", "--after", "106@5613ed51.76887934"],
+            "/r"
+        ),
+        Ok(needs_input(Request::InsertNode {
+            file: "src/a.rs".to_string(),
+            beside: WireBeside::After(node_106()),
+            text: String::new(),
+        }))
+    );
+}
+
+#[test]
+fn insert_before_a_node() {
+    assert_eq!(
+        invoke(
+            &["insert", "src/a.rs", "--before", "106@5613ed51.76887934"],
+            "/r"
+        ),
+        Ok(needs_input(Request::InsertNode {
+            file: "src/a.rs".to_string(),
+            beside: WireBeside::Before(node_106()),
+            text: String::new(),
+        }))
+    );
+}
+
+#[test]
+fn insert_needs_one_place() {
+    let node = "106@5613ed51.76887934";
+
+    assert!(invoke(&["insert", "src/a.rs"], "/r").is_err());
+    assert!(
+        invoke(
+            &["insert", "src/a.rs", "--before", node, "--after", node],
+            "/r"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn create_a_file() {
+    assert_eq!(
+        invoke(&["create", "new.rs"], "/r/src"),
+        Ok(needs_input(Request::CreateFile {
+            file: "src/new.rs".to_string(),
+            text: String::new(),
+        }))
+    );
+}
+
+#[test]
+fn each_request_takes_its_input() {
+    let replace = Request::ReplaceNode {
+        file: "src/a.rs".to_string(),
+        node: node_106(),
+        text: String::new(),
+    };
+    let insert = Request::InsertNode {
+        file: "src/a.rs".to_string(),
+        beside: WireBeside::After(node_106()),
+        text: String::new(),
+    };
+    let create = Request::CreateFile {
+        file: "src/a.rs".to_string(),
+        text: String::new(),
+    };
+
+    let texts: Vec<String> = [replace, insert, create]
+        .into_iter()
+        .map(|request| match request_with_input(request, "x\n") {
+            Request::ReplaceNode { text, .. }
+            | Request::InsertNode { text, .. }
+            | Request::CreateFile { text, .. } => text,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+
+    assert_eq!(texts, ["x", "x\n", "x\n"]);
+    assert_eq!(
+        request_with_input(Request::UnsavedFiles, "x"),
+        Request::UnsavedFiles
+    );
 }

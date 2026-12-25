@@ -19,7 +19,7 @@ use sorcerer_ide::cli::queries::reply_text::{
     ReplyText, bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::cli::queries::request_of_arguments::{
-    Invocation, Standing, new_text_of_standard_input, request_of_arguments,
+    Invocation, Standing, request_of_arguments, request_with_input,
 };
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
@@ -210,11 +210,7 @@ fn with_new_text(request: Request, stdin_needed: bool) -> Result<Request, String
     std::io::stdin()
         .read_to_string(&mut input)
         .map_err(|error| format!("cannot read the new text from standard input: {error}"))?;
-    let text = new_text_of_standard_input(&input);
-    Ok(match request {
-        Request::ReplaceNode { file, node, .. } => Request::ReplaceNode { file, node, text },
-        other => other,
-    })
+    Ok(request_with_input(request, &input))
 }
 
 fn print_reply(shown: &ReplyText) -> ExitCode {

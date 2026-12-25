@@ -332,3 +332,77 @@ fn each_other_failure_of_the_agents_link_has_its_text() {
 fn a_bridge_the_core_closed_does_not_say_that_the_core_stopped() {
     assert_eq!(core_closed_text(), "the core closed the connection");
 }
+
+fn line_of(position: u32, kind: &str, lines: (usize, usize), first_line: &str) -> WireNodeLine {
+    WireNodeLine {
+        node: WireNode {
+            position,
+            version: format!("6710f452{}", "0".repeat(24)),
+            hash: "0010e6bb".to_string() + &"0".repeat(24),
+        },
+        kind: kind.to_string(),
+        lines,
+        first_line: first_line.to_string(),
+    }
+}
+
+fn inserted(nodes: Vec<WireNodeLine>) -> Reply {
+    Reply::Ok(Answer::Inserted {
+        lines: (37, 43),
+        text: "#[test]\nfn two() {\n}".to_string(),
+        nodes,
+        events: vec![],
+    })
+}
+
+#[test]
+fn an_insert_lists_its_new_nodes_and_shows_the_text() {
+    let reply = inserted(vec![
+        line_of(185, "attribute_item", (37, 37), "#[test]"),
+        line_of(188, "function_item", (38, 43), "fn two() {"),
+    ]);
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "inserted at lines 37-43, not saved. The new nodes:\n\
+         185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]\n\
+         188@6710f452.0010e6bb  function_item  lines 38-43  fn two() {\n\
+         as it landed:\n\
+         #[test]\nfn two() {\n}"
+    );
+    assert!(reply_text(&reply).success);
+}
+
+#[test]
+fn an_insert_with_no_new_nodes_ends_its_first_line_at_not_saved() {
+    assert_eq!(
+        reply_text(&inserted(vec![])).text,
+        "inserted at lines 37-43, not saved.\nas it landed:\n#[test]\nfn two() {\n}"
+    );
+}
+
+fn created(lines: (usize, usize)) -> Reply {
+    let mut file = line_of(0, "file", lines, "use a;");
+    file.node.version = format!("6c751d0e{}", "0".repeat(24));
+    file.node.hash = format!("4671137c{}", "0".repeat(24));
+    Reply::Ok(Answer::Created {
+        file,
+        events: vec![event("file_created", "tests/system_clock.rs")],
+    })
+}
+
+#[test]
+fn a_create_says_where_and_how_long() {
+    assert_eq!(
+        reply_text(&created((1, 16))).text,
+        "created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)"
+    );
+}
+
+#[test]
+fn a_file_of_one_line_is_one_line() {
+    assert_eq!(
+        reply_text(&created((1, 1))).text,
+        "created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (1 line)"
+    );
+}

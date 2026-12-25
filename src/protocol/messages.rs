@@ -32,6 +32,14 @@ pub enum Request {
         node: WireNode,
         text: String,
     },
+    /// Put new code, on lines of its own, beside a node.
+    InsertNode {
+        file: String,
+        beside: WireBeside,
+        text: String,
+    },
+    /// Make a new file holding `text`; it is not on the disk until it is saved.
+    CreateFile { file: String, text: String },
     /// Write one file, or every unsaved file when none is named, to the disk.
     SaveFile { file: Option<String> },
     /// Drop a file's unsaved edits.
@@ -49,6 +57,15 @@ pub struct WireNode {
     pub position: u32,
     pub version: String,
     pub hash: String,
+}
+
+/// A place beside a node: directly above it or directly below. Below node 113 of version A is
+/// `{"after":{"position":113,"version":"f5742195","hash":"5ba67b5e"}}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireBeside {
+    Before(WireNode),
+    After(WireNode),
 }
 
 /// A node as it is now: its id, its text and its first and last lines (from 1, both included).
@@ -109,6 +126,19 @@ pub enum Answer {
     /// `node` is `None` when the replaced node is no longer in the file.
     Replaced {
         node: Option<WireNodeNow>,
+        events: Vec<WireEvent>,
+    },
+    /// The lines the new text stands on (from 1, both included), the text as it landed, the nodes
+    /// that are new, and the events.
+    Inserted {
+        lines: (usize, usize),
+        text: String,
+        nodes: Vec<WireNodeLine>,
+        events: Vec<WireEvent>,
+    },
+    /// The new file's own node, and the events.
+    Created {
+        file: WireNodeLine,
         events: Vec<WireEvent>,
     },
     Saved {
