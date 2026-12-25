@@ -46,8 +46,8 @@ pub struct Deleted {
 ///    refusing the file's root and a node that shares a line. A node that is all of its parent
 ///    stands for it (see `node_stood_for`).
 /// 4. Remove those lines and the blank lines they would leave doubled or stranded (see
-///    `Deletion`), and parse, refusing a delete that breaks a clean parse
-///    or that would change a value beside it (see `file_after`).
+///    `Deletion`), and parse, refusing a delete that breaks a clean parse or that would change a
+///    value beside it (see `file_after`).
 /// 5. Keep the new file with one more step, and give back what was removed.
 ///
 /// In step 3 of §2, the third test of `tests/clock.rs` was read as `188@f5742195.88cb94e6`, before

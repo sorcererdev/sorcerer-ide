@@ -18,7 +18,9 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
-use sorcerer_ide::workspace::{Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Beside, FilePath, HeldNode, NewText, NodeLine, NodeNow, Refusal,
+};
 use support::{files_of_the_four_languages, held, path_in_the_repository};
 
 const TOML: &str = "a.toml";
@@ -1434,7 +1436,10 @@ const RUN_Y: Named = ("block_mapping_pair", "run: y");
 
 /// Checks that the edit is refused as landing elsewhere, with the column its first line starts at.
 fn assert_lands_elsewhere(outcome: Result<String, Refusal>, column: usize) {
-    assert_eq!(outcome, Err(Refusal::LandsElsewhere { column }));
+    let Err(Refusal::LandsElsewhere { column: said, .. }) = outcome else {
+        panic!("expected a refusal: {outcome:?}");
+    };
+    assert_eq!(said, column);
 }
 
 #[test]
@@ -1445,7 +1450,11 @@ fn a_later_line_of_new_yaml_that_lands_outside_the_item_is_refused() {
 
     let refused = insert(&workspace, YAML, Beside::After(item), "- name: c\n  run: z");
 
-    assert_eq!(refused, Err(Refusal::LandsElsewhere { column: 7 }));
+    let landed = Refusal::LandsElsewhere {
+        column: 7,
+        text: NewText::SeveralLines,
+    };
+    assert_eq!(refused, Err(landed));
     assert_eq!(all_nodes(&workspace, YAML), before);
     assert_eq!(
         with_after(YAML, WORKFLOW, ITEM_B, "- name: c\n        run: z"),
@@ -1653,6 +1662,37 @@ fn a_yaml_comment_replaced_by_a_key_that_takes_in_the_block_below_is_refused() {
     for before in ["k:\n  # c\n  - a\n", "-\n  # c\n  - a\n"] {
         assert_lands_elsewhere(with_replaced(YAML, before, ("comment", "# c"), "new:"), 3);
     }
+}
+
+/// Of the item only its `-` is left, which is no node: the item is still the block the text belongs
+/// in, and the list around it is not.
+#[test]
+fn a_yaml_item_whose_whole_content_is_replaced_keeps_the_new_text() {
+    let before = "containers:\n- args: [a]\n- image: x\n";
+    let pair = ("block_mapping_pair", "args: [a]");
+    let mapping = ("block_mapping", "args: [a]");
+    for node in [pair, mapping] {
+        for new in ["args:\n- a\n- b", "zz:\n- a", "# c\n- a", "zz\n- a"] {
+            assert_lands_elsewhere(with_replaced(YAML, before, node, new), 3);
+        }
+        for new in [
+            "args:\n  - a\n  - b",
+            "args: 1\n  b: 2",
+            "# c\n  args: 1",
+            "- a\n  - b",
+            "zz",
+            "# c",
+        ] {
+            assert_eq!(
+                with_replaced(YAML, before, node, new),
+                text(&before.replace("args: [a]", new))
+            );
+        }
+    }
+    let nested = "-\n  # c\n  - a\n";
+    let item = ("block_sequence_item", "- a");
+    assert_lands_elsewhere(with_replaced(YAML, nested, item, "- a\n- b"), 3);
+    assert_lands_elsewhere(with_replaced(YAML, nested, item, "# d\n- b"), 3);
 }
 
 /// Each pair and item of the YAML files here and of the small texts, taken out with its lead and put

@@ -657,8 +657,8 @@ beside the jobs, with a clean parse and no value changed. An insert or a replace
 `LandsElsewhere` (5.12) unless, in the file after it:
 
 1. Every node beside the edit stands in the block it stood in. A block is known by the nodes it
-   holds: two that stood together still do, two blocks have not become one, and each block is as
-   deep as it was, in the same other block. So `env:` as the last line of the text above, which
+   holds, or by its start when that is above the edit: two nodes that stood together still do, two
+   blocks have not become one, and each block is as deep as it was, in the same other block. So `env:` as the last line of the text above, which
    would take the job `test` in, is refused. The kernel's map is asked only where the nodes beside
    the edit are, and not where a block went, since a block may lose its id for a comment (known
    limits).
@@ -679,9 +679,14 @@ the pair. Name the last item of the list, or replace the pair. And a text that s
 document may go in at the end of a document only.
 
 The rule was tried on 1,013 YAML files (workflows, compose files, lists of maps, settings) and 13
-small ones made for it, each of these also with `\r\n` and with no final line end: 94,000 edits,
-the values before and after read by another parser (libyaml). No text that landed elsewhere was
-accepted. Of about 10,200 refusals, the 166 that parser would not have given were the two above.
+small ones made for it, each of these also with `\r\n` and with no final line end: 107,000 edits,
+the values before and after read by another parser (libyaml). The first form of the rule let one
+shape through: with all of `args: [a]` in `- args: [a]` replaced by `args:`, `- a` and `- b`, the items
+went into the list around, since the `-` left of the item is no node. A block that starts above the
+edit is therefore known by its start. With that, the text that still landed elsewhere had replaced
+only the key of a pair with no value (known limits). Of about 14,000 refusals as `LandsElsewhere`,
+that parser would not have given 204: the two sorts above, and a pair put after a comment that
+leads an item of a list, so after that item.
 
 **Known limits.**
 
@@ -715,6 +720,9 @@ accepted. Of about 10,200 refusals, the 166 that parser would not have given wer
 - A YAML node with a comment after it on its line cannot be replaced by a text that ends in a
   comment or a block scalar: the comment stays on that line, and would be more of either. Replace
   the block around both.
+- When only the key of a YAML pair with no value is replaced, a text that ends in a comment or a
+  block scalar takes the `:` after the key into it, with no refusal. In `volumes:` and `  data:`,
+  the key `data` replaced by `cache # note` leaves `volumes` with the word `cache`. Replace the pair.
 - In JSON, a new last member and the deletion of the last one are refused as a parse error. Put
   the new member before the last one, with its comma, or replace the object.
 - A YAML file that ends in a block scalar with no line end gets the end of its last line when text
@@ -770,9 +778,13 @@ The three new refusals, in the words a person or an agent reads:
   beside it part of another node, 59@f5742195.64daec3f, and change its value. Replace a node
   around both instead." It is given for YAML only (5.11).
 - `LandsElsewhere` (part 4, wire name `lands_elsewhere`): "part of the text would land outside the
-  place you gave: in YAML the indent of a line says what it is part of. The first line starts at
-  column 7; give every later line the indent it is to have in the file. If that is where the text
-  belongs, replace a node around it all instead." The column counts characters, from 1.
+  place you gave: in this file the indent of a line says what it is part of. The first line starts
+  at column 7; give every later line the indent it is to have in the file. If the first line itself
+  belongs elsewhere, put the text beside a node that it is to stand with, or replace a node around
+  the place." For a text of one line: "the text would land outside the place you gave: in this file
+  the indent of a line says what it is part of, and at column 3 this line would be part of another
+  node, or take in the lines below it. Put it beside a node that it is to stand with, or replace a
+  node around the place." The column counts characters, from 1.
 - `ReadAgain` has one more reason (part 4), for an id whose hash is not that of its node in the
   version it names: "the id names no node of the file as it was then".
 - `NodeInsideTheFile`: "that node is inside tests/clock.rs. To delete the node, use `delete_node`;

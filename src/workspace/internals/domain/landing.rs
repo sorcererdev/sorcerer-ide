@@ -9,11 +9,11 @@ use crate::kernel::tree::Tree;
 
 use super::edited_place::EditMade;
 use super::line_facts::{Indent, LineFacts};
-use super::refusal::Refusal;
+use super::refusal::{NewText, Refusal};
 use super::unit::is_a_root;
 
 /// Refuses an edit whose text would land outside the place asked for, in a language where the
-/// indent of a line says what it is part of. The parse is clean and no value changed, so nothing
+/// indent of a line decides what it is part of. The parse is clean and no value changed, so nothing
 /// else would tell.
 ///
 /// 1. The nodes beside the edit stand in the blocks they stood in (see `Blocks::followed`).
@@ -35,25 +35,32 @@ pub fn refuse_text_that_lands_elsewhere(edit: &EditMade, facts: &LineFacts) -> R
     if lands_in_its_place {
         Ok(())
     } else {
-        Err(Refusal::LandsElsewhere {
-            column: column_of_the_text(edit),
-        })
+        Err(refusal_of_the_text(edit))
     }
 }
 
-/// The column where the first line of the new text starts.
-fn column_of_the_text(edit: &EditMade) -> usize {
+/// The refusal, with the column where the first line of the new text starts.
+fn refusal_of_the_text(edit: &EditMade) -> Refusal {
     let put_in = &edit.place.put_in;
     let text = edit.after.slice(put_in.clone());
     let white_space = text.len() - text.trim_ascii_start().len();
-    edit.after.column_of(put_in.start + white_space)
+    Refusal::LandsElsewhere {
+        column: edit.after.column_of(put_in.start + white_space),
+        text: if text.trim_ascii().contains('\n') {
+            NewText::SeveralLines
+        } else {
+            NewText::OneLine
+        },
+    }
 }
 
-/// The blocks of the file before that hold a node beside the edit, each with the block that holds
-/// that node in the file after. A block is any node with nodes inside it: a mapping, an item, a pair.
+/// The blocks of the file before that hold more than the edit, each with the block it is in the file
+/// after. A block is any node with nodes inside it: a mapping, an item, a pair.
 ///
-/// A block is known by what it holds and not by the kernel's map: a mapping whose first comment
-/// changes sides in an edit has no partner there, and is still the same mapping.
+/// A block is known by the nodes beside the edit that it holds, or by its start when that is above
+/// the edit, and not by the kernel's map: a mapping whose first comment changes sides in an edit has
+/// no partner there, and is still the same mapping. The start is all there is of `- a: 1` when `a: 1` is
+/// replaced, since the `-` is no node.
 struct Blocks {
     now_of: HashMap<u32, u32>,
     now: HashSet<u32>,
@@ -63,13 +70,13 @@ impl Blocks {
     /// The blocks, or `None` when the edit moved a node beside it to another block: two nodes that
     /// stood together are parted, two blocks have become one, or a block stands in another one.
     fn followed(landing: &Landing) -> Option<Blocks> {
-        let now_of = landing.blocks_beside_the_edit().try_fold(
-            HashMap::new(),
-            |mut now_of, (block, now)| {
+        let now_of = landing
+            .blocks_of_the_nodes_beside_the_edit()
+            .chain(landing.blocks_that_start_above_the_edit())
+            .try_fold(HashMap::new(), |mut now_of, (block, now)| {
                 let known = *now_of.entry(block).or_insert(now);
                 (known == now).then_some(now_of)
-            },
-        )?;
+            })?;
         let now: HashSet<u32> = now_of.values().copied().collect();
         let blocks = Blocks { now_of, now };
         (blocks.none_became_one() && blocks.stand_where_they_did(landing.edit)).then_some(blocks)
@@ -115,16 +122,35 @@ impl Landing<'_> {
     /// For each node beside the edit, comments left out, the block it stood in and the one it stands
     /// in now. A node with no partner is left out too: if it is a value, `refuse_a_changed_value` has
     /// refused the edit, and if not, the nodes inside it are looked at.
-    fn blocks_beside_the_edit(&self) -> impl Iterator<Item = (u32, u32)> {
+    fn blocks_of_the_nodes_beside_the_edit(&self) -> impl Iterator<Item = (u32, u32)> {
         let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
         positions(before)
-            .filter(|node| self.edit.is_outside(*node) && !self.is_a_comment(before, *node))
+            .filter(|node| self.edit.is_beside(*node) && !self.is_a_comment(before, *node))
             .filter_map(|node| Some((parent(before, node)?, parent(after, self.edit.now(node)?)?)))
+    }
+
+    /// For each block around the edit that starts above it, the node of its kind that starts there
+    /// now, if there is one. The mapping of `# c` and `a: 1` has none when `x` replaces `a: 1`.
+    fn blocks_that_start_above_the_edit(&self) -> impl Iterator<Item = (u32, u32)> {
+        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let start_above = |tree: &Tree, node: u32| {
+            let start = tree.nodes()[node as usize].range.start;
+            (start < self.edit.place.taken_out.start).then_some(start)
+        };
+        let now_at: HashMap<(usize, &str), u32> = positions(after)
+            .filter_map(|node| Some(((start_above(after, node)?, after.kind(node)), node)))
+            .collect();
+        positions(before)
+            .filter(|node| !self.edit.is_beside(*node))
+            .filter_map(move |node| {
+                let start = start_above(before, node)?;
+                Some((node, *now_at.get(&(start, before.kind(node)))?))
+            })
     }
 
     /// Whether the outermost new nodes are all in one block, and the first of them in its place.
     fn is_in_its_place(&self, blocks: &Blocks) -> bool {
-        let new_nodes = self.without_the_documents_at_the_end(self.outermost_new_nodes());
+        let new_nodes = self.without_the_documents_at_the_end(self.outermost_new_nodes(blocks));
         let block_of = |node: &u32| parent(&self.edit.after.tree, *node);
         new_nodes.first().is_none_or(|first| {
             new_nodes
@@ -137,9 +163,9 @@ impl Landing<'_> {
     /// The nodes of the text alone that stand in a node that was there before, comments left out. One
     /// that ends with a comment from beside the text is of the text, as `d:` is above a comment
     /// indented more than it.
-    fn outermost_new_nodes(&self) -> Vec<u32> {
+    fn outermost_new_nodes(&self, blocks: &Blocks) -> Vec<u32> {
         let after = &self.edit.after.tree;
-        let holds_what_was_there = self.nodes_that_hold_what_was_there();
+        let holds_what_was_there = self.nodes_that_hold_what_was_there(blocks);
         let is_in_a_block_that_was_there = |node: &u32| {
             parent(after, *node).is_some_and(|block| {
                 holds_what_was_there[block as usize] || is_a_root(self.edit.after, block)
@@ -152,9 +178,9 @@ impl Landing<'_> {
             .collect()
     }
 
-    /// The nodes but for those at the end that stand directly in the grammar's root: in YAML the
-    /// documents, which begin at a `---` and not by an indent. One with other new text below it is
-    /// left in, since that text is then the start of a document that was there.
+    /// The nodes but for those at the end that stand directly in the grammar's root: the
+    /// documents of a file of several, which begin at a `---` and not by an indent. One with other
+    /// new text below it is left in, since that text is then the start of a document that was there.
     fn without_the_documents_at_the_end(&self, new_nodes: Vec<u32>) -> Vec<u32> {
         let is_in_a_block = |node: &u32| {
             parent(&self.edit.after.tree, *node)
@@ -165,14 +191,17 @@ impl Landing<'_> {
         new_nodes.into_iter().take(kept).collect()
     }
 
-    /// Of each node of the file after, whether it is, or has inside it, a node that the edit left,
-    /// comments left out.
-    fn nodes_that_hold_what_was_there(&self) -> Vec<bool> {
+    /// Of each node of the file after, whether it is, or has inside it, one of the blocks or another
+    /// node that the edit left, comments left out.
+    fn nodes_that_hold_what_was_there(&self, blocks: &Blocks) -> Vec<bool> {
         let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
         let mut holds = vec![false; after.nodes().len()];
         positions(before)
-            .filter(|node| self.edit.is_left(*node) && !self.is_a_comment(before, *node))
+            .filter(|node| {
+                self.edit.is_beside_or_around(*node) && !self.is_a_comment(before, *node)
+            })
             .filter_map(|node| self.edit.now(node))
+            .chain(blocks.now.iter().copied())
             .for_each(|now| holds[now as usize] = true);
         // A node comes before all those inside it, so each has its own answer when its parent asks.
         for node in positions(after).rev() {

@@ -40,7 +40,7 @@ impl EditMade<'_> {
     /// Whether the node of the file before stands wholly beside the edit: above it or below it, and
     /// neither in it nor around it. A node with no bytes, as the file's own node is in an empty
     /// file, stands beside nothing: it may be the one replaced.
-    pub fn is_outside(&self, position: u32) -> bool {
+    pub fn is_beside(&self, position: u32) -> bool {
         let node = &self.before.tree.nodes()[position as usize].range;
         let taken_out = &self.place.taken_out;
         !node.is_empty() && (node.end <= taken_out.start || taken_out.end <= node.start)
@@ -48,7 +48,7 @@ impl EditMade<'_> {
 
     /// Whether some of the node of the file before is outside what was taken out: it stands beside
     /// the edit or around it.
-    pub fn is_left(&self, position: u32) -> bool {
+    pub fn is_beside_or_around(&self, position: u32) -> bool {
         let node = &self.before.tree.nodes()[position as usize].range;
         let taken_out = &self.place.taken_out;
         node.start < taken_out.start || taken_out.end < node.end

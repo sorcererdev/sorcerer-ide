@@ -1090,10 +1090,35 @@ fn yaml_that_would_land_elsewhere_says_where_its_lines_go() {
 
     assert_eq!(
         refused,
-        "part of the text would land outside the place you gave: in YAML the indent of a line says \
-         what it is part of. The first line starts at column 7; give every later line the indent it \
-         is to have in the file. If that is where the text belongs, replace a node around it all \
-         instead."
+        "part of the text would land outside the place you gave: in this file the indent of a line \
+         says what it is part of. The first line starts at column 7; give every later line the \
+         indent it is to have in the file. If the first line itself belongs elsewhere, put the text \
+         beside a node that it is to stand with, or replace a node around the place."
     );
     room.text_of(Tool::InsertNode, insert("- name: c\n        run: z"));
+}
+
+#[test]
+fn one_line_of_yaml_that_would_land_elsewhere_is_told_of_that_line() {
+    let room = room();
+    room.disk.write("ci.yml", "- name: b\n  env:\n");
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "ci.yml", "kind": "block_mapping_pair", "lines": [2, 2]}),
+    );
+    let env = listed.lines().next().unwrap();
+    let env = env.split_whitespace().next().unwrap();
+
+    let refused = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": "ci.yml", "after": env, "text": "- name: c"}),
+    );
+
+    assert_eq!(
+        refused,
+        "the text would land outside the place you gave: in this file the indent of a line says \
+         what it is part of, and at column 3 this line would be part of another node, or take in \
+         the lines below it. Put it beside a node that it is to stand with, or replace a node \
+         around the place."
+    );
 }

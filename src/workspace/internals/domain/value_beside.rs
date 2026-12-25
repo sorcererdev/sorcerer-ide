@@ -6,7 +6,7 @@ use super::refusal::Refusal;
 
 /// Refuses an edit that gave a value outside its place another text.
 ///
-/// This can only happen where the indent of a line says what it is part of. In YAML, with
+/// This can only happen where the indent of a line decides what it is part of. With
 /// `run: |`, a line of script, `# off` and a comment indented as the script is, deleting `# off`
 /// would make the comment a line of the script. The parse stays clean, so nothing else would tell.
 /// A value is a node with no nodes inside it. A node that may hold nothing yet (a bare `---` or
@@ -25,7 +25,7 @@ pub fn refuse_a_changed_value(edit: &EditMade, facts: &LineFacts) -> Result<(), 
             .kinds_that_hold_nothing
             .contains(&before.kind(*position))
             && edit.now(*position).is_some();
-        node.end == position + 1 && edit.is_outside(*position) && !may_gain_content
+        node.end == position + 1 && edit.is_beside(*position) && !may_gain_content
     };
     let is_changed = |position: &u32| {
         let hash_now = edit

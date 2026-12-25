@@ -53,8 +53,8 @@ pub struct Inserted {
 ///    its `expression_statement`, so the text lands above that statement's attribute too. An
 ///    attribute or comment that leads the node below it stands for that node (see `node_led_by`).
 /// 4. Put the text on new lines above or below them, with the node's indent and spacing (see
-///    `Insertion`), and parse, refusing a text that breaks a clean parse,
-///    that would change a value beside it, or that would land in another place (see `file_after`).
+///    `Insertion`), and parse, refusing a text that breaks a clean parse, that would change a value
+///    beside it, or that would land in another place (see `file_after`).
 /// 5. Keep the new file with one more step, and give back the nodes that landed.
 ///
 /// In step 1 of §2, a test of 7 lines goes in after `113@f5742195.5ba67b5e`, the second test of

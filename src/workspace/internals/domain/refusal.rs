@@ -45,15 +45,16 @@ pub enum Refusal {
     /// The change would break the parse of a file that parsed cleanly.
     BreaksTheParse,
     /// The file would still parse, but `node`, which the edit does not touch, would have another
-    /// text: in YAML the indent of a line says what it is part of. In `- a`, `- b` and `  # note`,
-    /// an item put before the comment would be indented as it is, and be more of the word `b`.
+    /// text, in a language where the indent of a line decides what it is part of. In `- a`, `- b`
+    /// and `  # note`, an item put before the comment would be indented as it is, and be more of the
+    /// word `b`.
     ChangesANodeBeside { node: NodeId },
     /// The file would still parse and every value beside the edit would stay, but part of the new
     /// text would stand in another block than the place asked for, or would take in what stands
-    /// beside it. Only where the indent of a line says what it is part of. `column`, from 1, is
-    /// where the first line of the text starts in the file: 7 for an item put after
-    /// `      - name: b`, whose second line, `  run: z`, would be beside the jobs of the file.
-    LandsElsewhere { column: usize },
+    /// beside it. Only in a language where the indent of a line decides what it is part of.
+    /// `column`, from 1, is where the first line of the text starts in the file: 7 for an item put
+    /// after `      - name: b`, whose second line, `  run: z`, would be beside the jobs of the file.
+    LandsElsewhere { column: usize, text: NewText },
     /// The new text is empty.
     EmptyText,
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
@@ -74,6 +75,13 @@ pub enum Refusal {
         file: FilePath,
         message: String,
     },
+}
+
+/// How long a refused text is, which decides what there is to say of its lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewText {
+    OneLine,
+    SeveralLines,
 }
 
 /// Why a node must be read again.
@@ -137,12 +145,7 @@ impl Refusal {
                  value. Replace a node around both instead.",
                 short_id(node)
             ),
-            Refusal::LandsElsewhere { column } => format!(
-                "part of the text would land outside the place you gave: in YAML the indent of a \
-                 line says what it is part of. The first line starts at column {column}; give \
-                 every later line the indent it is to have in the file. If that is where the text \
-                 belongs, replace a node around it all instead."
-            ),
+            Refusal::LandsElsewhere { column, text } => text.lands_elsewhere_text(*column),
             Refusal::EmptyText => "the new text is empty.".to_string(),
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")
@@ -159,6 +162,28 @@ impl Refusal {
             } => format!(
                 "saved {}, then the disk refused {file}: {message}. Nothing after it was saved.",
                 names(saved)
+            ),
+        }
+    }
+}
+
+impl NewText {
+    /// Why a text whose first line starts at `column` is refused, and the way on. Only a text of
+    /// several lines can be put right by its indent.
+    fn lands_elsewhere_text(self, column: usize) -> String {
+        match self {
+            NewText::OneLine => format!(
+                "the text would land outside the place you gave: in this file the indent of a line \
+                 says what it is part of, and at column {column} this line would be part of \
+                 another node, or take in the lines below it. Put it beside a node that it is to \
+                 stand with, or replace a node around the place."
+            ),
+            NewText::SeveralLines => format!(
+                "part of the text would land outside the place you gave: in this file the indent \
+                 of a line says what it is part of. The first line starts at column {column}; give \
+                 every later line the indent it is to have in the file. If the first line itself \
+                 belongs elsewhere, put the text beside a node that it is to stand with, or \
+                 replace a node around the place."
             ),
         }
     }
