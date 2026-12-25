@@ -16,7 +16,7 @@ read.
   650 to 658), by the id first read. Each is timed on its own from the moment its line is written
   to the bridge's input to the moment the reply line is read from its output, by a throwaway
   script. Every reply was a success: the id of a node outside each edit is followed exactly, so
-  the one id served all 100 calls. The file grew to 1,272 lines. The edits were discarded between
+  the one id served all 100 calls. The file grew to 1,372 lines. The edits were discarded between
   runs.
 
 Three runs of 100:

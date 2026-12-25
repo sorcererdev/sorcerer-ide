@@ -92,7 +92,8 @@ For the maintainer to confirm or overrule. Each is also written into the spec.
    is made with `create_new` in place; a crash there can leave half of it. That fallback was tried
    by hand on one kind of disk and no test covers it.
 8. **`NothingBesideTheRoot` does not name `delete_file` yet.** Part 2 does.
-9. **An empty text for an insert says "the new text is empty. Nothing was changed."**
+9. **An empty text, for an insert and a replace alike, gets "the new text is empty. Nothing was
+   changed." from the tools.** The command line says "the new text is empty."
 10. **`create` and `insert` at the command line take standard input exactly.**
 11. **Open issues #2, #5 and #9 were not touched.**
 
@@ -108,6 +109,19 @@ Rulings made while building, beyond those:
 - **A blank line still ends the lead, also between `#[test]` and its function.** An insert before
   such a function lands between them, so the new function takes the attribute. rustfmt leaves such
   a blank line alone. Section 5.2 records it as a known limit.
+- **An insert beside a node in the lead of the node below it uses that node's whole unit.** `after`
+  a `#[test]` lands below its function, and `before` the second of two `///` lines lands above the
+  first. Before the final review, such a text went in between the two, and the function stopped
+  being a test. The rule is the insert's own, so part 2's delete can still take one attribute
+  alone. It costs this: `insert_node` cannot put anything between an attribute and its item;
+  `replace_node` can. A comment that leads nothing is still a place of its own.
+- **`before: ""` beside a real `after` counts as left out, as `null` does**, and the other way
+  round, since agents fill in every argument. It costs that an empty id given by mistake is not
+  reported. With both empty, the call is refused for having no place.
+- **`create_file` accepts a path beneath an open file that is not saved yet**: `src/x/new.rs` while
+  `src/x` is a new file. It costs a save in part: once `src/x` is saved, `src/x/new.rs` has no
+  folder to be in, so it shows as changed on disk and its save is refused. `status` shows it, and
+  a discard clears it.
 - **A left-over temporary file is taken away and never written to** (a crash after the link can
   leave it as a second name of the real file).
 - **The tools' reply text and the command line's are separate functions with the same words**, as
@@ -119,6 +133,20 @@ Rulings made while building, beyond those:
 - An existing file with unsaved edits whose path becomes a folder, or lies beneath a file, makes
   `status`, `save-all` and `stop` refuse as a disk error, and blocks its own discard. This was so
   before this step.
+- A node with a comment after it on its line (`pub b: u8, // why`) cannot be inserted beside, on
+  either side, nor by naming the doc comment or attribute that leads it. Replacing the node around
+  it is the way on. Part 2's delete meets it too.
+- No new group can be started between two groups that stand tight: text after the last `use` joins
+  the `use`s, text before the first `const` joins the `const`s, and blank lines given at the ends
+  of the text are dropped.
+- A blank line ends the lead even under an attribute (see the rulings above).
+- A text with `\n` put into a file with `\r\n` keeps its own line ends inside, so the file has
+  both. `replace_node` does the same.
+- On a disk that ignores case, of two new files in `src/Deep/` and `src/deep/`, the second saved
+  stays open under its old name until the core stops. Nothing is lost: each command on that name
+  is refused with the name to use.
+- A link that leads nowhere at a new file's path: the create is accepted, and every save is refused
+  as changed on disk while `status` says it has not moved.
 - A new file's save that fails after making folders leaves the folders.
 - An insert after a doc comment that ends a file with no final line end changes that comment's id.
 - A file with a byte order mark: its first item is refused as sharing a line. A `\` escape alone
@@ -129,7 +157,7 @@ Rulings made while building, beyond those:
 
 ## Where the generators and `spellbook check` did not fit
 
-Each line is one to file against spellbook.
+Each line is a gap to report to spellbook.
 
 - `new command` has no hole for the outcome struct or the `///` example, and its first `//!` line
   is over 100 columns with a long purpose; it was rewrapped by hand.

@@ -235,15 +235,17 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   disk", so `status` and `stop` still answer; its discard never looks at the disk.
 - **A unit and its lead.** A node's lead is the run of nodes just above it that belong to it: its
   attributes and comments, where the grammar says which kinds lead (for Rust, `attribute_item`,
-  `line_comment` and `block_comment`, but not an inner doc comment). A blank line ends the lead.
-  A node with its lead is a unit. `insert_node` works on units that stand on their own lines: the
+  `line_comment` and `block_comment`, but not an inner doc comment). A blank line ends the lead. A
+  node with its lead is a unit. `insert_node` works on units that stand on their own lines: the
   text goes on new lines below the unit of `after`, or above the unit of `before`, indented as
-  that unit is, with the blank lines that unit has on its other side. A unit that shares a line
-  with other code is refused, with the id of the node around it. The edit is made at the start
-  of the next line, not at the end of the unit's last line, because the Rust grammar counts the
-  line end as part of a `///` comment, and a text put before it would sit inside the comment and
-  lose its id. The file's root, node 0 or the grammar's own root node, has nothing beside it.
-  The reply gives the lines the text landed on, the new nodes, and the text as it landed.
+  that unit is, with the blank lines that unit has on its other side. An attribute or comment that
+  leads the node below it stands for that node, so `after` a `#[test]` is below its function; this
+  is a rule of the insert (`node_led_by`), not of the unit (`unit_of`). A unit that shares a line
+  with other code is refused, with the id of the node around it. The edit is made at the start of
+  the next line, not at the end of the unit's last line, because the Rust grammar counts the line
+  end as part of a `///` comment, and a text put before it would sit inside the comment and lose
+  its id. The file's root, node 0 or the grammar's own root node, has nothing beside it. The reply
+  gives the lines the text landed on, the new nodes, and the text as it landed.
 - **How a new file is written.** `save_file` of a new file makes the missing folders and writes
   the whole file beside its place under a temporary name. It then links it into place with a
   hard link, which fails when the path is taken, so a file that has appeared there is never

@@ -24,8 +24,8 @@ or have the right to submit it under the project's licence (Apache-2.0).
 
 `.mcp.json` at the root tells a coding agent such as Claude Code to start `sorcerer-ide tools`
 when it opens this repository. That connects the agent to a core you run with
-`sorcerer-ide serve`, so it reads and changes Rust code, and makes new Rust files, through the core's tools and not by
-editing files. It needs `sorcerer-ide` on your path:
+`sorcerer-ide serve`, so it reads and changes Rust code, and makes new files, through the core's
+tools and not by editing files. It needs `sorcerer-ide` on your path:
 
 ```sh
 cargo install --path .
