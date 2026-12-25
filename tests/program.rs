@@ -746,3 +746,74 @@ fn an_agent_does_the_whole_example() {
     closed_by_the_core(bridge);
     core.ended_well();
 }
+
+const A_README: &str = "# Notes\n\n| name | n |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nThe end.\n";
+const A_MANIFEST: &str =
+    "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\nserde_json = \"1\"\n";
+
+/// The id on the line of a `nodes` reply that ends with `first_line`.
+fn id_of_the_line_ending(nodes_reply: &str, first_line: &str) -> String {
+    let line = nodes_reply
+        .lines()
+        .find(|line| line.ends_with(first_line))
+        .unwrap_or_else(|| panic!("no line ends with {first_line:?} in {nodes_reply}"));
+    line.split_whitespace().next().unwrap().to_string()
+}
+
+/// A row after the last row of a table in a Markdown file, and a dependency after a pair of a
+/// manifest, each found by `nodes` and saved: the whole text of both files on the disk.
+#[test]
+fn an_agent_changes_a_table_and_a_manifest() {
+    let repository = Repository::with_version_a();
+    for (path, text) in [("README.md", A_README), ("Cargo.toml", A_MANIFEST)] {
+        std::fs::write(repository.folder.path().join(path), text).unwrap();
+    }
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+
+    let rows = bridge.call(
+        1,
+        "nodes",
+        json!({"file": "README.md", "kind": "pipe_table_row"}),
+    );
+    let last_row = id_of_the_line_ending(&rows, "| b | 2 |");
+    let pairs = bridge.call(2, "nodes", json!({"file": "Cargo.toml", "kind": "pair"}));
+    let last_pair = id_of_the_line_ending(&pairs, "serde_json = \"1\"");
+    let row = bridge.call(
+        3,
+        "insert_node",
+        json!({"file": "README.md", "after": last_row, "text": "| c | 3 |"}),
+    );
+    assert!(
+        row.starts_with("inserted at lines 7-7, not saved."),
+        "{row}"
+    );
+    let dependency = bridge.call(
+        4,
+        "insert_node",
+        json!({"file": "Cargo.toml", "after": last_pair, "text": "tempfile = \"3\""}),
+    );
+    assert!(
+        dependency.starts_with("inserted at lines 7-7, not saved."),
+        "{dependency}"
+    );
+    assert_eq!(repository.read_file("README.md"), A_README);
+    assert_eq!(repository.read_file("Cargo.toml"), A_MANIFEST);
+
+    bridge.call(5, "save_file", json!({"file": "README.md"}));
+    bridge.call(6, "save_file", json!({"file": "Cargo.toml"}));
+
+    assert_eq!(
+        repository.read_file("README.md"),
+        "# Notes\n\n| name | n |\n|---|---|\n| a | 1 |\n| b | 2 |\n| c | 3 |\n\nThe end.\n"
+    );
+    assert_eq!(
+        repository.read_file("Cargo.toml"),
+        "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\nserde_json = \"1\"\ntempfile = \"3\"\n"
+    );
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+}

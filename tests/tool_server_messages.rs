@@ -392,19 +392,20 @@ fn arguments_that_are_not_an_object() {
 fn the_instructions_and_descriptions_are_the_briefs() {
     let room = room();
     let instructions = "These tools read and change the code held by the Sorcerer IDE core for this repository.
-Find a node with `nodes`, narrowed by `kind` (such as function_item) or by `lines`. Read it with `read_node`.
+Find a node with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read it with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
 New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
 Delete a node with `delete_node`, by the id you read. `delete_file` and `rename_file` act on the disk at once.
 When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
-Paths are given from the repository's root.";
+Paths are given from the repository's root.
+They work on Rust, TOML, Markdown, JSON and YAML files. A file of any other kind is one node.";
     let descriptions = [
         "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it gives a count of each kind instead, so narrow by `kind` or `lines`.",
         "The text of one node as it is now, with its id and lines.",
         "Replace the whole text of one node with `text`, exactly as given, with no line break added. Give the id you read; it is refused if the node changed since. The change is not on the disk until `save_file`.",
-        "Put new code beside a node, on lines of its own: give the id of the node as `after` or `before`. A node's doc comment, its attributes and a comment after it on its line count as part of it. The first line is indented for you; every other line stands as given. Blank lines at the ends of the text are dropped, and the spacing around it is set for you. The change is not on the disk until `save_file`.",
-        "Delete a node, with its doc comment, its attributes and a comment after it on its line. Give the id you read; it is refused if the node changed since. The answer shows every line that went. The change is not on the disk until `save_file`.",
+        "Put new code beside a node, on lines of its own: give the id of the node as `after` or `before`. The comments and attributes above a node (a doc comment, or the comment above a pair) and a comment after it on its line count as part of it. The first line is indented for you; every other line stands as given. Blank lines at the ends of the text are dropped, and the spacing around it is set for you. The change is not on the disk until `save_file`.",
+        "Delete a node, with the comments and attributes above it and a comment after it on its line. Give the id you read; it is refused if the node changed since. The answer shows every line that went. The change is not on the disk until `save_file`.",
         "Make a new file with `text`, exactly as given. It is refused if a file is already there. The file is not on the disk until `save_file`, which makes any missing folders.",
         "Delete a file. It goes from the disk at once, with any unsaved changes. Give the id of the file's own node, which `nodes` lists as kind `file`; it is refused if the file changed since.",
         "Give a file a new path. It is renamed on the disk at once, and missing folders are made. It is refused if something is already there. Unsaved changes stay unsaved under the new name, and the ids you hold go on working.",

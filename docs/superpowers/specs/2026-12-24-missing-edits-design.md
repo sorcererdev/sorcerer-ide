@@ -1,11 +1,14 @@
 # The missing edits: every change to a file goes through the core
 
-2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Parts 1 and 2 are
+2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Parts 1, 2 and 3 are
 built**: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file` and
-`rename_file` (see the reports of [part 1](../../reports/2026-12-24-missing-edits-1.md) and
-[part 2](../../reports/2026-12-24-missing-edits-2.md)); their plans are
-`docs/superpowers/plans/2026-12-24-missing-edits-1.md` and `-2.md`. Where the build decided
-something the first draft did not say, the section says it now.
+`rename_file`, part 3 is the four grammars (see the reports of
+[part 1](../../reports/2026-12-24-missing-edits-1.md),
+[part 2](../../reports/2026-12-24-missing-edits-2.md) and
+[part 3](../../reports/2026-12-25-missing-edits-3.md)); their plans are
+`docs/superpowers/plans/2026-12-24-missing-edits-1.md`, `-2.md` and
+`2026-12-25-missing-edits-3.md`. Part 4 is not built. Where the build decided something the first
+draft did not say, the section says it now.
 
 ## 1. Why
 
@@ -276,6 +279,10 @@ A node that is itself of a leading kind has no lead.
 | TOML, YAML, JSON | `comment` | `comment` |
 | Markdown | none | none |
 
+In TOML, YAML and JSON the grammar does not always put a comment beside the node it is written
+beside, so the parser port moves it there (section 5.11). A Markdown comment (`<!-- why -->`) is a
+block of its own and leads nothing.
+
 In version A of `tests/clock.rs`:
 
 - the third test, node 188 (lines 38 to 42), has the lead node 185, `#[test]` on line 37. Line
@@ -365,6 +372,17 @@ file ends with it. In step 3 of the example the unit is lines 45 to 50 and the l
 siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has code on both sides: 65
 bytes, and nothing more.
 
+**Containers keep their id through an edit at their edge.** A table, a section, a mapping or a
+list is a node around the unit that is put in or taken out, and the id of a node around an edit
+is followed for certain (section 7). In Rust that holds with the edit at the start of a line
+(5.4 point 6). In the other languages a node ends at its text, not at its line end, so an edit
+at the start of a line would leave a line end of the old text on the wrong side of a container's
+edge, and the container would be gone. There the one exact edit is said to replace all the white
+space from the end of the text above to the start of the text below, with the white space that
+belongs there put back in the bytes. The file after it is the same, byte for byte. In
+`[a]\nx = 1\ny = 2\n`, deleting `y = 2` leaves the table `a` with the id it had. What it cannot
+do is follow a container when a comment changes sides (known limits, 5.11).
+
 **Inserting** puts the text on new lines, directly below the unit of the node named by `after`,
 or directly above the unit of the node named by `before`.
 
@@ -413,7 +431,9 @@ Takes a file, a node id as `before` or `after`, the text, and the author.
    grammar counts the line end as part of a `///` or `//!` comment, so an insert before that
    line end would sit inside the comment and the comment's id would be lost. (Tried beside every
    node of 41 files of this repository: at the line end, 963 of 5,880 inserts lost an id; at the
-   start of the next line, none.)
+   start of the next line, none.) This is for Rust. In TOML, YAML, JSON and Markdown the edit
+   replaces the white space between the text above and the text below, which keeps the id of
+   every container (5.3).
 
 There is no `inside`. A container with nothing in it (`impl Clock for X {}`) is small by
 definition, so it is replaced whole with `replace_node`; a file with no nodes is replaced by
@@ -486,12 +506,15 @@ Takes a path, the new path, and the author.
 - The file is renamed on the disk at once, making the folders that are missing, and never over
   another file. An open file is kept under the new name with its unsaved edits still unsaved. A
   file that was never saved is only renamed in the core.
-- A file that is not open is not opened.
+- A file that is not open is not opened, unless the new name gives it other nodes. `a.md` to
+  `a.yaml` is such a rename: an id read under the old name would then name another node, and a
+  file nobody opened has no steps to refuse it with. So that file is opened for the rename.
+  A rename that keeps the nodes opens nothing.
 - The text is parsed again under the new name. When that gives the same nodes (the same kinds,
   spans and hashes), the steps are kept and every id read under the old name is good under the
   new one: an id has no path in it. So no parser has to say whether two names share a grammar.
   When the nodes differ (`notes.txt` to `notes.rs`, where the text is Rust), the steps start
-  again. The cost is one parse for each rename of an open file. A file that is not UTF-8 cannot be
+  again, and an id read before is refused if it does not fit the tree under the new name (5.11). The cost is one parse for each rename of an open file. A file that is not UTF-8 cannot be
   renamed, open or not: files that are not text are a non-goal.
 - The folders must be the same in a change of case: `src/Deep/a.rs` to `src/deep/a.rs` is another
   spelling and is refused, as every command refuses one.
@@ -557,36 +580,94 @@ Markdown, `.json` JSON, `.yml` and `.yaml` YAML. Any other file has one node, th
   block are nodes; the words inside a paragraph are not.
 - The rule for a broken parse is unchanged: a file that does not parse cleanly has one node, and
   an edit may not turn a clean parse into a broken one.
-- **For part 3: ids across a rename between two real grammars.** `read_node` and `insert_node`
-  follow an id by its version and position only: they do not check its hash
-  (`Steps::followed_for_certain`). `replace_node` and `delete_node` do, and refuse. A rename
-  keeps the steps only when the text, parsed under the new name, gives equal nodes (a node's
-  equality covers its range, parent, end and a hash that covers its kind), and then every id
-  still names the node it did. That branch is safe. The exposure is the other one: when the new
-  name gives other nodes, the steps start again **at the same text version**
-  (`under_the_new_name` in `rename_file.rs`). An id read under the old grammar still names that
-  version, so it is taken as the same position in the new tree. For example, `a.x` holds some text
-  and, as grammar X, has node `2@7c1d…` (a paragraph). Renamed to `a.y`, the same text under
-  grammar Y has a different node 2 (say a key). `read_node` with the old id answers with that
-  key, and `insert_node` with it as `after` puts the new text beside it, while `replace_node`
-  and `delete_node` see the hash differ and refuse. It cannot happen today: a file that is not
-  Rust has one node, so an old inner id gives `NoSuchNode` after a rename to `.txt`, and a `.txt`
-  file had only the file's node, which stays itself. Part 3 must close it, in a way that makes
-  such an old id refused: check the hash in `followed_for_certain`, or give the version a name
-  for the grammar too, so that no id from before the rename fits it. Starting the steps again, as
-  the code does now, does not help, because the version stays the same.
+- **Ids across a rename between two real grammars** (built in part 3). `read_node` and
+  `insert_node` followed an id by its version and position only, so after `a.md` was renamed to
+  `a.yaml` an old id could name another node, a key where it had named a paragraph. Now a file
+  whose steps started again under a new name keeps the hash of each node of the tree it started
+  with, and an id of that version whose hash does not fit is refused as `ReadAgain`, by every
+  command. A rename to a name with the same nodes (`a.yml` to `a.yaml`) keeps every id. One case
+  stays open (known limits below).
 - `.mcp.json` in this repository is one line of 72 bytes. Its nodes share that line, so
   `insert_node` and `delete_node` refuse them and `replace_node` does the work. That is the
   rule of section 5.3 doing what it should.
 
-The first task of this part is a short experiment, before any rule is built on it: add the four
-grammars to a throwaway program and list the nodes of `README.md` (86 lines), `Cargo.toml` (29
-lines), `.mcp.json` (1 line), `.github/workflows/ci.yml` (61 lines) and `docs/architecture.md`
-(340 lines). It records, for each: whether the crate builds with the tree-sitter in use;
-whether the file parses cleanly; how many nodes it has and how big the list is; and how a
-section, a table and a mapping sit on their lines (whether a Markdown section's bytes include
-the blank lines after it, where a TOML table ends). If sections 5.2 and 5.3 do not fit a
-grammar as written, the builder stops there and brings the choice to the maintainer.
+**What the experiment found** (2026-12-25, with a throwaway program). All four crates build with
+the `tree-sitter` 0.27 in use, and all 38 files of these kinds in the repository parse cleanly.
+`README.md` (90 lines) has 121 named nodes, `Cargo.toml` (29 lines) 98, `.mcp.json` (1 line) 21,
+`ci.yml` (61 lines) 362 and `docs/architecture.md` (409 lines) 590. On 24,000 mutated texts for
+each grammar there was no crash and no hang (the worst parse took 2 ms), and every span nested and
+fell on character boundaries. Sections 5.2 and 5.3 did not fit the trees as the grammars give
+them: a Markdown section, a TOML table and the last mapping of a YAML file take in their line end
+and the blank lines after them (`[package]` of `Cargo.toml` is bytes 0 to 384, up to the `[` of
+`[dependencies]`); a comment above a TOML table is inside the table before it; YAML gives one word
+as three nodes over the same bytes. So the build made the trees fit the sections, in the adapter,
+with six decisions. The kernel did not change, and no expected value for a Rust file did.
+
+1. **A node ends at its last character that is not white space** (not in Rust, and not the
+   grammar's root). Replacing a section then keeps the blank line below it, and a delete or an
+   insert finds the unit's last line. A node with nothing left is dropped. White space is that of
+   ASCII: a no-break space is text in YAML and Markdown.
+2. **A comment is moved to the node it is written beside.** In TOML, the comments directly above
+   a table's header leave the table before it (`# about b` goes with `[b]`, and a comment under
+   the last pair of `[a]` stays in `[a]`). In YAML, a comment at the end of a block that is not
+   indented as what the block holds leaves it, and the comments directly above a mapping or a
+   sequence, at its own column, move in as its first children. So deleting `f: 3` takes the
+   `# about f` above it, and deleting the pair above leaves it. A comment on the line of a key
+   with no value is part of the pair, as in TOML.
+3. **Wrapper nodes are left out**: in YAML `block_node`, `flow_node` and `plain_scalar`, and in
+   Markdown `inline` and `block_continuation` (the indent or `>` at the start of a line inside a
+   block). Their children stay, under the node around them. A Markdown node that ends with a
+   `block_continuation` is cut before it, so a bare `>` line at the end of a quote is in no node.
+4. **Beside a Markdown block there is at least one blank line**, except beside the lines of a list
+   or a table and of a code block (`list_item`, the table's header, delimiter row, rows and
+   cells, `code_fence_content`). Without it a paragraph put after one that stands directly under
+   its heading would join it. The least gap goes on both sides of the new text, and by the kind of
+   node named, not the one it stands for. The fences of a code block need a gap on their outer
+   side only.
+5. **An id read before a rename that changed the nodes is refused** (the first bullet above).
+6. **A Markdown comment leads nothing** (5.2).
+
+**A YAML file in step with its grammar.** The YAML grammar can abort the whole process, with every
+unsaved edit in it, on a text whose blocks are nested too deep: with 254 open blocks, its scanner
+writes past its buffer. So a text that may open more than 140 blocks inside one another is not
+parsed and has one node, and the parse stops at its first error, since after one the scanner's
+list no longer follows the text. A line such as `- a:` counts for 2 or 3, so more than 46 levels
+of such lines are needed. A file with `|+` and a blank line after it, or a block scalar with a
+line of white space below it that goes further in than its text, has one node as well: those lines are
+the scalar's value, and the domain takes every blank line between two nodes for spacing. The
+grammar reads no block mapping past line 32,767, so such a file has one node too. The other
+three grammars have no such limit; 10,000 nested brackets and 1,000 nested quotes or items are
+read (Markdown stops opening blocks after a few hundred levels).
+
+**Edits that change a value beside them.** In YAML the indent of a line says what it is part of.
+After `run: |`, a line of script, `# off` and a comment indented as the script is, deleting `# off`
+would turn the comment into a line of the script, with a clean parse. The edit is refused with
+`ChangesANodeBeside` (5.12) when it would give any value outside the edited lines another text. A
+`document` or an item with nothing in it is not a value: text put after a bare `---` is that
+document's first content.
+
+**Known limits.**
+
+- A file of another kind than the five, a file that does not parse, and the YAML and Markdown
+  files above are one node, replaced whole.
+- An error that says the change "would leave the file with a parse error" is also given when the
+  text nests YAML too deep, where the text is fine to read but the core refuses to parse it.
+- A container loses its id when a comment changes sides in an edit. In `a:\n- 1\n\n# x\n\n- 2\n`,
+  deleting `- 1` leaves the sequence starting below the comment. In `[t]\na = 3\n# c` with no line
+  end after `# c`, putting text after `# c` takes the comment into the table. A Rust `where`
+  clause loses its id after an edit at its end as well. The answer is true ("the node is gone"):
+  call `nodes` again.
+- Deleting a Markdown block can join the blocks around it (a paragraph above and below a deleted
+  heading becomes one), and a block's markup line is a node: a closing fence deleted alone turns
+  the rest of the file into code. The reply shows the line.
+- After a rename to another grammar, then a discard that brings the text back to an older version,
+  and one more edit, `read_node` and `insert_node` can take an old id for a new one. The other
+  commands refuse it.
+- A YAML file that ends in a block scalar with no line end gets the end of its last line when text
+  is put after it. New text of several lines with `\n` put into a file with `\r\n` keeps its own
+  line ends.
+- The YAML grammar reads the lines after `- > # note` that start with `#` as comments, where YAML
+  reads them as text.
 
 ### 5.12 The tools, the command line and the protocol
 
@@ -603,7 +684,9 @@ as now. A call with both `before` and `after`, or neither, is refused and told t
 the two given as `null` or `""` counts as left out, since an agent fills in every argument. The
 instructions sent at `initialize` gain three lines: new code goes in with `insert_node` beside a
 node, or `create_file`; a delete names the id that was read; a new file is not on the disk until
-`save_file`.
+`save_file`. Part 3 adds a fourth: the tools work on Rust, TOML, Markdown, JSON and YAML files, and
+a file of any other kind is one node. The description of `nodes` still says "such as
+function_item"; the instructions also name `section` and `pair`.
 
 At the command line, with the text on standard input where there is one:
 
@@ -629,6 +712,9 @@ The three new refusals, in the words a person or an agent reads:
 - `NothingBesideTheRoot`: "nothing can be put beside a file's root, or deleted in its place. Give a
   node inside it; to change the whole file, replace the file's own node; to delete the file, use
   `delete_file`." (`delete-file` at the command line.)
+- `ChangesANodeBeside` (part 3, wire name `changes_a_node_beside`): "the change would make a line
+  beside it part of another node, 59@f5742195.64daec3f, and change its value. Replace a node
+  around both instead." It is given for YAML only (5.11).
 - `NodeInsideTheFile`: "that node is inside tests/clock.rs. To delete the node, use `delete_node`;
   to delete the file, give its own node: call `nodes` with kind `file`."
 
@@ -663,8 +749,8 @@ second folder and needs a core of its own; subagents share their parent's sessio
 
 Four grammar crates, each under the MIT licence: `tree-sitter-toml-ng` 0.7.0, `tree-sitter-md`
 0.5.4, `tree-sitter-json` 0.24.8, `tree-sitter-yaml` 0.7.2 (the latest versions on 2026-12-24).
-Whether each works with the `tree-sitter` 0.27 in use is the first question of the experiment
-in section 5.11. Nothing else is added.
+All four work with the `tree-sitter` 0.27 in use (the experiment in section 5.11). Nothing else
+was added.
 
 ## 7. Tests
 
@@ -693,7 +779,12 @@ commands and queries.
 - `tool_server`, `protocol` and `cli`: each new tool and request reaches its command and shows
   its reply and its refusals; the whole program, once, for the example.
 - One measurement, kept with the others: `insert_node` and `delete_node` on `src/kernel/kept.rs`
-  (1,172 lines, 6,320 nodes), through a tool call.
+  (1,172 lines, 6,320 nodes), through a tool call. Part 3 adds `nodes`, `insert_node` and
+  `delete_node` on `docs/architecture.md`.
+- Part 3: the trees of the four languages (`tests/workspace_languages.rs`); the edits in each,
+  with `\r\n` line ends and a property test over the repository's own files
+  (`tests/workspace_languages_edits.rs`); ids across a rename (`tests/workspace_rename.rs`); an
+  agent that changes a table and a manifest through the running program (`tests/program.rs`).
 
 No test calls a model. The runs with a real Claude Code are done by hand (section 8).
 
@@ -706,8 +797,10 @@ by the maintainer.
    states and new folders. Hand run: steps 1 and 2 of the example from a Claude Code session,
    then `save_file` and `cargo test`.
 2. **`delete_node`, `delete_file` and `rename_file`.** Hand run: the whole example.
-3. **The four grammars**, after the experiment. Hand run: ask a session to add a row to a table
-   in `README.md` and a dependency to `Cargo.toml`, with the tools only.
+3. **The four grammars**, after the experiment. **Built.** Hand run: ask a session to add a row
+   to a table in a Markdown file and a dependency to `Cargo.toml`, with the tools only. The hand
+   runs of parts 1 to 3 are put off until the IDE is in daily use; the report of part 3 has a
+   place for it.
 4. **Switching off.** Hand run: the example again in an interactive Claude Code, with Edit and
    Write denied, and one task of real work on this repository done the same way.
 
@@ -761,6 +854,28 @@ Calls made while building part 2:
 20. **A file that is not UTF-8 cannot be renamed** (5.8).
 21. **A deleted last line leaves the file with a line end** (5.3).
 22. **The words of refusals** (5.12).
+
+Calls made while building part 3:
+
+23. **A node ends at its last character that is not white space**, in every language but Rust
+    (5.11, decision 1).
+24. **A comment is moved to the node it is written beside**, in the adapter, and not by a second
+    rule for leads in the domain (5.11, decision 2).
+25. **Wrapper nodes are left out** (5.11, decision 3).
+26. **At least one blank line beside a Markdown block**, but for the lines of a list, a table and
+    a code block (5.11, decision 4).
+27. **An id read before a rename that changed the nodes is refused**, by its hash (5.11, decision
+    5), and **such a rename opens a file that was not open** (5.8).
+28. **A Markdown comment leads nothing** (5.11, decision 6).
+29. **Containers keep their id through an edit at their edge** (5.3). Not in the plan: found when
+    adding a dependency took away the id of `[dependencies]`. Rust keeps its way of editing.
+30. **A YAML text that may open more than 140 blocks inside one another has one node** (5.11), since
+    the grammar's scanner aborts the process at 254.
+31. **A YAML file with a blank line that belongs to a block scalar has one node** (5.11), and an
+    edit that would make one is refused.
+32. **`ChangesANodeBeside`** (5.12): a YAML edit that gives a value beside it another text is
+    refused with words of its own, since "parse error" would be untrue.
+33. **The least gap goes on both sides of the new text**, by the kind of the node named (5.11).
 
 ## 10. Left to the builder
 

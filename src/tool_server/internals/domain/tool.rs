@@ -100,15 +100,16 @@ impl Tool {
             }
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
-                 `after` or `before`. A node's doc comment, its attributes and a comment after it \
-                 on its line count as part of it. The first line is indented for you; every \
+                 `after` or `before`. The comments and attributes above a node (a doc \
+                 comment, or the comment above a pair) and a comment after it on its line count \
+                 as part of it. The first line is indented for you; every \
                  other line stands as given. Blank lines at the ends of the text are dropped, \
                  and the spacing around it is set for you. The change is not on the disk until \
                  `save_file`."
             }
             Tool::DeleteNode => {
-                "Delete a node, with its doc comment, its attributes and a comment after it on \
-                 its line. Give the id you read; it is refused if the node changed since. The \
+                "Delete a node, with the comments and attributes above it and a comment after it \
+                 on its line. Give the id you read; it is refused if the node changed since. The \
                  answer shows every line that went. The change is not on the disk until \
                  `save_file`."
             }
