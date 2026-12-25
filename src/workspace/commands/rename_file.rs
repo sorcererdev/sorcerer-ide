@@ -29,11 +29,11 @@ pub struct RenameFileRequest {
 /// 2. Look at the new path. Anything there is refused, as in `create_file`: a file on the disk or
 ///    only open here is `AlreadyThere`. A change of case of the file's own name goes on, though a
 ///    disk that ignores case finds the file itself there.
-/// 3. Rename the file on the disk, making the folders that are missing, unless it is not there
-///    yet. The disk is not touched before every refusal above is ruled out. When the disk
-///    refuses, the file stays open as it was, under its old path.
-/// 4. Keep an open file under the new path, its unsaved edits still unsaved (see
-///    `under_the_new_name`). A file that is not open is not opened.
+/// 3. Work out the open files with the file under its new path, its unsaved edits still unsaved
+///    (see `under_the_new_name`). A file that is not open is not opened.
+/// 4. Rename the file on the disk, making the folders that are missing, unless it is not there
+///    yet. The disk is touched last, so nothing can fail between the disk and the open files.
+///    When the disk refuses, the file stays open as it was, under its old path.
 ///
 /// Renaming `tests/clock.rs`, saved at version D, to `tests/fixed_clock.rs` gives one
 /// `FileRenamed`. An id has no path in it, so `103@9b0ae4ec.5ba67b5e`, the second test, reads the
@@ -54,12 +54,10 @@ pub fn rename_file(
         };
         let new = look_at_the_disk(workspace, &old.open, &request.to);
         let renamed = refuse_a_path_not_free(new.now, request)
-            .and_then(|()| rename_on_the_disk(workspace, &now.file, request));
+            .map(|()| open_under_the_new_path(workspace, &new.open, &now.file, request))
+            .and_then(|open| rename_on_the_disk(workspace, &now.file, request).map(|()| open));
         Ok(match renamed {
-            Ok(()) => (
-                open_under_the_new_path(workspace, &new.open, &now.file, request),
-                Ok(events(now, request)),
-            ),
+            Ok(open) => (open, Ok(events(now, request))),
             Err(refusal) => (new.open, Err(refusal)),
         })
     })

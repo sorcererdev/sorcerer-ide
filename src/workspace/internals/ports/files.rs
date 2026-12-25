@@ -71,12 +71,16 @@ pub trait Files: Send + Sync {
     /// `Err` holds the system's message.
     fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String>;
 
-    /// Gives the file at `from` the path `to`, making the folders that are missing. It never
-    /// replaces anything: when something is at `to`, even something that appeared a moment before
-    /// or a link, both are left as they were and the answer is `PathTaken`. On a disk that ignores
-    /// case the file itself is at `src/README.md` when it is `src/readme.md`; such a change of
-    /// case of its own name is a rename. An `Err` holds the system's message, and the file is then
-    /// still at `from`, with nothing at `to`.
+    /// Gives the file at `from` the path `to`, making the folders that are missing. When something
+    /// is at `to`, a link too, both are left as they were and the answer is `PathTaken`. On a disk
+    /// that ignores case the file itself is at `src/README.md` when it is `src/readme.md`; such a
+    /// change of case of its own name is a rename. An `Err` holds the system's message: the rename
+    /// was not made, and what was put at `to` is taken away again unless that could lose a file.
+    ///
+    /// Another program at work at the same moment can still lose a file. One it puts at `from`,
+    /// once the renamed file has its new name and before the old one is removed, is removed. One
+    /// it puts at `to` just as a refused rename is undone can be removed too. And only on a disk
+    /// without hard links, one it puts at `to` between the look there and the rename is replaced.
     fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String>;
 
     /// Takes the file at `file` away. A file that is already gone is `Ok`. A link is taken away
