@@ -21,7 +21,8 @@
 #   "a port names no adapter, command, query or platform item"; a port method that takes a file
 #   handle or a database row is not found.
 # - What a domain may name of another feature. A domain uses the kernel and std only, and the
-#   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`).
+#   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
+#   `documents`' names its `FilePath`, `FileText`, `WholeLines` and `Refusal`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
 #   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
@@ -30,6 +31,16 @@
 #   the files that read and write them), and `clap` in `cli`. A list of
 #   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
+# - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
+#   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
+#   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).
+#   Likewise a region takes one glob, so a crate's files and its folders are two regions each.
+# - Reuse of a match. `view-does-no-io` is a copy of the match of `no-io-outside-adapters`, over
+#   other files; a change to one must be made in the other.
+# - Which crates the view and the window may use, and that every module file of `window/src/`
+#   (but `lib.rs` and `main.rs`) starts with `#![cfg(target_os = "macos")]`. Neither is checked.
+# - That the core's `Cargo.toml` never lists the view or the window. Cargo says it: the view
+#   rests on the core, and a core resting on the view would be a cycle.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.
@@ -170,7 +181,7 @@ match    = { any = [
 ] }
 message  = "no I/O in the view outside its link: take the value as input"
 severity = "error"
-why      = "docs/architecture.md, the view; Window part 1 design"
+why      = "scry.toml the-view-and-the-window; docs/architecture.md, The view and the window"
 
 # Two rules, one per place: a rule's `files` takes one glob string, not a list.
 [rules.toolkit-only-in-the-window-core]
@@ -181,7 +192,7 @@ match    = { any = [
 ] }
 message  = "only the window crate names the toolkit"
 severity = "error"
-why      = "Window part 1 design: no toolkit type outside window/"
+why      = "scry.toml the-view-and-the-window; docs/architecture.md, The view and the window"
 
 [rules.toolkit-only-in-the-window-view]
 files    = "view/**.rs"
@@ -191,7 +202,7 @@ match    = { any = [
 ] }
 message  = "only the window crate names the toolkit"
 severity = "error"
-why      = "Window part 1 design: no toolkit type outside window/"
+why      = "scry.toml the-view-and-the-window; docs/architecture.md, The view and the window"
 
 [rules.view-mod-rs-declarations-only]
 files    = "view/src/**/mod.rs"

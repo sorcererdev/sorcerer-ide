@@ -1,9 +1,11 @@
 # Architecture
 
-This is how the core of the Sorcerer IDE is put together, for someone opening the code for the
-first time. It says what is agreed, what is built, and what is still open. Built so far are the
-kernel, `workspace`, `agents`, `protocol` and `tool_server`, the `cli` queries and the program
-that joins them; the rest is planned, and the sections on boundaries say so where it matters.
+This is how the Sorcerer IDE is put together, for someone opening the code for the first time. It
+says what is agreed, what is built, and what is still open. The workspace has three crates: the
+core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
+`documents` (its first three commands and queries), `protocol` and `tool_server`, the `cli`
+queries and the program that joins them; the view and the window show a file, in colour, and
+scroll it. The rest is planned, and the sections on boundaries say so where it matters.
 
 ## The idea in one paragraph
 
@@ -19,7 +21,7 @@ and edits.
 ## The layout
 
 ```
-src/
+src/                 the core (the root crate, `sorcerer-ide`)
   main.rs            the program: reads the command line, builds the adapters, injects them,
                      serves, sends one request and prints the reply, or connects an agent (`tools`)
   lib.rs             module declarations only, so tests/ can reach the features
@@ -37,10 +39,18 @@ src/
       ports/         traits for what the feature needs from outside
       adapters/      the implementations of those traits, real and in memory
 tests/               service-level tests
+view/                `sorcerer-ide-view`: what to show, as plain values (no toolkit)
+  src/link/          the one place the view does I/O: the core's socket, the clock
+  tests/             the view's tests, with no window
+window/              `sorcerer-ide-window`: the toolkit (GPUI), one element that paints a frame
+  tests/             the window's tests, on macOS only
 ```
 
-There is one crate for now, with a module per feature. `src/lib.rs` exists so that the tests in
-`tests/` can reach every feature; `src/main.rs` is the program.
+The workspace has three crates. The core is the root crate, with a module per feature;
+`src/lib.rs` exists so that the tests in `tests/` can reach every feature, and `src/main.rs` is
+the program. `view/` and `window/` are crates of their own, which rest on the core and which the
+core never names (see "The view and the window"). The two new crates declare
+`rust-version = "1.100"`; the core keeps 1.90.
 
 `cli/` is not a feature: it has no state, no commands and no ports. Its `queries/` turn the
 arguments into a request (`request_of_arguments`) and a reply into text (`reply_text`), and do no
@@ -75,9 +85,10 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 
 - **`domain/`** uses the kernel and the standard library, and the vocabulary a lower feature
   re-exports, and nothing else. (`agents`' domain names `workspace`'s `SessionNumber`, the number
-  of a session, which `workspace` records as an author and so must own. `spellbook check` does not
-  see this exception.) Its functions take values and return values, so it is tested without
-  doubles.
+  of a session, which `workspace` records as an author and so must own; `documents`' domain names
+  `workspace`'s `FilePath`, `FileText`, `WholeLines` and `Refusal`, since a block is a stretch of
+  one of its files. `spellbook check` does not see this exception.) Its functions take values and
+  return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
   Every port is `Send + Sync`, since the core shares it across threads.
@@ -151,17 +162,19 @@ new one. It has no commands or queries, only types and functions. Its design is 
                          |
                        kernel                 plain types, no I/O
 
-  Built: kernel, workspace, agents, protocol, tool_server. Both ways in rest on workspace and
-  agents; neither calls the other. agents rests on workspace for one type only (the session's
-  number).
+  Built: kernel, workspace, agents, documents, protocol, tool_server. Both ways in rest on
+  workspace and agents; neither calls the other. protocol also rests on documents, to answer
+  `watch`, `document` and `add`. agents rests on workspace for one type only (the session's
+  number), and documents rests on workspace for the files its blocks are taken from.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
-the open questions below. As built, `agents` has no port of its own and uses the clock; it rests
-on `workspace` for `SessionNumber`, and both `protocol` and `tool_server` rest on `agents` and
-`workspace`.
+the open questions below. As built, `agents` and `documents` have no port of their own; `agents`
+uses the clock. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
+the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_server` on
+`agents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -182,14 +195,18 @@ drive it through its commands and queries, as a window or an agent would. They a
 - **parallel by default**: `cargo test` runs them all at once.
 
 No test touches the network or calls a model. The kernel, being pure, is also tested with plain
-values, and has benchmarks with budgets (`cargo bench`).
+values, and has benchmarks with budgets (`cargo bench`). The view's tests are in `view/tests/`:
+they drive the view against a core built `in_memory()` in the same process, and need no window.
+The window's are in `window/tests/`, on GPUI's own test support, and run on macOS only.
 
 ## How the rules are kept
 
 - `spellbook check` checks the mechanical rules on every pull request
   (`.sorcerer/spellbook/rules.toml`): which layer may name which, no I/O outside adapters, a
-  pure kernel, declarations only in `mod.rs` and `lib.rs`. The file's opening comment lists
-  what a syntax match cannot check.
+  pure kernel, declarations only in `mod.rs` and `lib.rs`, and, for the two other crates, no I/O
+  in the view outside `view/src/link/`, no toolkit name outside `window/`, and declarations only
+  in their `mod.rs` and `lib.rs`. The file's opening comment lists what a syntax match cannot
+  check.
 - Scry reviews changed code against the rules that need judgement (`.sorcerer/scry.toml`).
 - The generators (`.sorcerer/spellbook/generators/`) make new features, commands, queries and
   ports in the right shape, and `spellbook sync` keeps the module lists.
@@ -205,7 +222,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files` and `Parser`.
+  nothing outside does. Its ports are `Files` and `Parser`. Two queries serve `documents`:
+  `file_text` (a file's whole text, its version, and whether it is unsaved) and `whole_lines` (the
+  whole lines a node stands on, with its lead and the comment after it).
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -378,19 +397,100 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   for Edit and Write (`.claude/settings.json`) binds a subagent too: tried with Claude Code
   2.1.337, one told to use Edit was refused.
 
+## What `documents` is, as built
+
+[The window design](superpowers/specs/2026-12-25-window-design.md) (section 5.4) says what the
+feature is for; this is what part 1 of the window built of it.
+
+- **`documents`** holds named documents behind a lock of its own. A document is an ordered list
+  of **blocks**; a block is the whole lines of one node of one file (with its lead), the version
+  they were measured in, and the node's label (its kind and first line). It keeps no text: each
+  `document_text` reads every block's text from `workspace`. A block's number counts from 1 in its
+  document and is never used twice. The lock is always taken before `workspace`'s, never after.
+  It has no port yet: the store that keeps blocks between runs of the core is part 4's.
+- **Commands and queries.** `open_document` (an empty document when there is none of that name;
+  the default name is `main`), `add_block` (a node, checked as `replace_node` checks one, at the
+  `top` or `bottom`) and the query `document_text`. A block that would overlap another is refused
+  and names it.
+- **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
+  at another version than the one the lines were measured in, and a block of less than a file
+  cannot follow a change yet. `unreadable`: its file is there but cannot be read, and the
+  workspace's refusal is kept as the reason (bytes that are not UTF-8, say). `lost`: its file is
+  gone, or a folder stands at its path. Only a `shown` block has text; the others keep their
+  place, label and lines. `add_block` is refused as `block_behind` in a document that has a
+  `behind` or an `unreadable` block, since an overlap cannot then be ruled out.
+- **Departure from the design (decision 1 of the plan; the maintainer may overrule).** A block
+  opened from a file's own node is the whole file for good: it is measured again at each read, so
+  text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says
+  an edit exactly at a block's edge by someone else is outside the block. Part 1 has no kept
+  bytes to apply that rule with, so the exception stands; part 3 applies 5.4 unless it is
+  overruled.
+- **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
+  the document; the connection then stays open (see above). `document_text` and `add_block` have
+  requests of their own. A block's state is the word `shown`, `behind`, `unreadable` (with a
+  `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
+  block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
+  which changes the core's state and so is the person's.
+- **No push yet.** Replies are written inline, on the connection that asked. The design's queue
+  of lines per connection, so that a push follows the reply that caused it (section 5.5), is part
+  3's, with the port `Announcements`.
+
+## The view and the window
+
+Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
+library (for its message types, and to build one in memory for the view's tests); the core never
+names them.
+
+- **The view's one rule: no I/O outside `view/src/link/`.** Everything else in the view takes its
+  input as a value and gives a frame as a value: there is no toolkit type in it and no clock
+  read; the only thread it starts is the in-process core's, inside the link. `spellbook check`
+  finds the I/O (`view-does-no-io`) and any name of the toolkit
+  (`toolkit-only-in-the-window-core` and `-view`).
+- **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a scroll, a new size) and
+  gives a `Frame`: the visible rows as runs of text in a colour, and the status row. Its parts:
+  the **copy** (`copy.rs`: the text of every block, kept up to date by what the core sends), the
+  **layout** (`layout.rs`: rows from blocks, a header row for each block, only the visible rows
+  made, lines not wrapped, a tab drawn as spaces up to the next multiple of 4 columns, a `\r`
+  before a line end not drawn), the **scroll** (`scroll.rs`: stops at the first and the last
+  line) and the **colour** (`colour/`: the grammars' own highlight queries, by
+  `tree-sitter-highlight`, behind a trait; worked out once for each version of a block's text; a
+  file over 512 KiB is shown uncoloured). The **link** (`link/`) is the one place that does I/O:
+  `CoreLink` is the trait; `SocketCoreLink` speaks to the core's socket, `InProcessCoreLink` to
+  a core built `in_memory()` in the same process (`InProcessCore` owns its serving thread), and
+  `find_core` and `settle` find the repository's socket and make the opening exchange. The
+  opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for the
+  core's document first. A refusal is shown with its text in the status row, and the window still
+  opens.
+- **`sorcerer-ide-window`.** The only code that names GPUI, on macOS (elsewhere the program says
+  it runs on macOS only and ends with 2). `start.rs` finds the repository and the core, makes the
+  opening exchange before the window opens (5 seconds for each reply), and opens one window,
+  titled with the repository's name, with `inactive_frame_interval: None` (see
+  [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
+  one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
+  shapes each row and paints it. `document_window.rs` passes the wheel and the size to the view
+  and follows the system's light or dark setting (`theme.rs`). The window does not read from the
+  core after the opening: a change made after it is shown when the window is started again.
+  Part 3 adds the thread that takes in pushes.
+- **Dependencies added**, each permissive and behind one module or crate: `gpui` and
+  `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
+  colour trait; `log` (MIT or Apache-2.0), in `window/`. The grammars the view uses are the
+  core's own.
+
 ## The boundaries (planned, not built)
 
 None of these exists yet except `kernel`, `workspace`, `agents`, `protocol` and `tool_server`
-(built, as above) and `platform` (the clock and the core's sockets). They arrive one at a time,
-each made with the `feature` generator.
+(built, as above), `documents` (partly built, as above) and `platform` (the clock and the core's
+sockets). They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.
 - **workspace** (built): the code as it is right now, saved or not. Every change to code goes
   through it, whoever makes it, and it refuses a change to a node that changed since the author
   read it.
-- **documents**: the single buffer you edit, an ordered list of blocks, most of them live
-  references to nodes in the code. It holds no code of its own; it shows the workspace's.
+- **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
+  most of them live references to nodes in the code. It holds no code of its own; it shows the
+  workspace's. Built so far: `open_document`, `add_block` and `document_text`. Still to come: typed
+  edits, undo, saving, following a change, and the store that keeps blocks between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
@@ -419,8 +519,10 @@ These are not settled. A proposal that answers one is welcome (open an issue).
 
 - **The name `workspace`.** It owns the live code; `code` may say that better.
 - **Where events are passed on.** Commands are put in order by the lock in `workspace`. Events
-  a command returns reach only the reply for now; a feature that asks for them (`history`) needs a
-  channel, which could live in `main.rs` or be a boundary of its own.
+  a command returns reach only the reply for now. The design settles the channel (section 5.5 of
+  [the window design](superpowers/specs/2026-12-25-window-design.md): a port `Announcements`, a
+  queue, one thread in `src/main.rs`, a push on each connection that watches), and it is built in
+  part 3; until then this stays open.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
 - **Edits made with Claude Code's own tools.** Its Edit writes to the disk, and the core takes
