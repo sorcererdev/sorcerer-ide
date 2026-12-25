@@ -23,6 +23,29 @@ pub struct Unit {
     pub indent: String,
 }
 
+/// The node that the one at `position` stands for: the outermost of the nodes around it that cover
+/// exactly the same bytes, or `position` itself when its parent covers more.
+///
+/// In an enum with the variant `A` and `/// One.` above it, the name `A` is an `identifier` that is
+/// all of its `enum_variant`. The doc comment stands beside the variant, not the name, so only the variant's
+/// unit has it. An edit beside either id must be the same edit, or a delete of the name would leave
+/// `/// One.` to the variant below.
+///
+/// No node stands for a root: in the file `fn a() {}` with no line end the function is all of
+/// `source_file`, and is still itself.
+pub fn node_stood_for(file: &OpenFile, position: u32) -> u32 {
+    let nodes = file.tree.nodes();
+    let parent_of_the_same_bytes = |node: &u32| {
+        nodes[*node as usize]
+            .parent
+            .filter(|parent| nodes[*parent as usize].range == nodes[*node as usize].range)
+            .filter(|parent| !is_a_root(file, *parent))
+    };
+    iter::successors(Some(position), parent_of_the_same_bytes)
+        .last()
+        .unwrap_or(position)
+}
+
 /// The unit of the node at `position`, which must have its lines to itself.
 ///
 /// - The file's root is refused as `NothingBesideTheRoot`: node 0, and the grammar's own root
@@ -70,12 +93,17 @@ pub fn node_led_by(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
         .unwrap_or(position)
 }
 
-/// The parent of the node at `position`, or the refusal of a root, which has none but node 0.
+/// The parent of the node at `position`, or the refusal of a root.
 fn node_around(file: &OpenFile, position: u32) -> Result<u32, Refusal> {
-    match file.tree.nodes()[position as usize].parent {
-        Some(around) if around != 0 => Ok(around),
-        _ => Err(Refusal::NothingBesideTheRoot),
-    }
+    file.tree.nodes()[position as usize]
+        .parent
+        .filter(|_| !is_a_root(file, position))
+        .ok_or(Refusal::NothingBesideTheRoot)
+}
+
+/// Whether the node at `position` is node 0 or the grammar's own root, whose parent is node 0.
+fn is_a_root(file: &OpenFile, position: u32) -> bool {
+    matches!(file.tree.nodes()[position as usize].parent, None | Some(0))
 }
 
 /// The topmost node of the lead of the node at `position`, or `position` itself when it has no

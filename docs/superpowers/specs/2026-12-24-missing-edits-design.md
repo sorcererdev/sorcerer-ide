@@ -291,6 +291,21 @@ line. Which starts are doc comments is a fact of the grammar, answered by the pa
 comment is not checked by id, as a lead is not. `let a = 1; /* b */ // c` and a block comment that
 runs on to the next line are not trailing either, so those lines are still shared.
 
+A node that covers exactly the bytes of its parent stands for that parent, and so on upwards, in
+both `insert_node` and `delete_node`; never for the file's root, node 0 or `source_file`. In
+
+```rust
+enum E {
+    /// One.
+    A,
+    B,
+}
+```
+
+the name `A` is an `identifier` that is all of its `enum_variant`, and the doc comment stands beside
+the variant. Deleting by either id removes the doc comment and the variant; were the name taken
+alone, `/// One.` would be left to describe `B`. The id is still checked against the node it names.
+
 A node with its lead and its trailing comment is called a **unit** below. The unit of node 188 is
 lines 37 to 42. Its **bottom** is its last node: the trailing comment, or the node itself.
 

@@ -34,8 +34,12 @@ pub fn blank_lines_directly_above(file: &OpenFile, unit: &Unit) -> usize {
     lines_up.take_while(|line| is_blank(file, *line)).count()
 }
 
-/// The blank lines directly below the unit, whatever is beyond them, or nothing: the empty line
-/// after the final line end of a file counts as one.
+/// The blank lines directly below the unit, whether or not anything stands below them. With a blank
+/// line and then the closing brace below the only method of an `impl`, it is 1.
+///
+/// A file that ends with a line end has one more, empty line after it, and that line counts: for
+/// `fn a() {}` in a file of that line alone it is 1. It has no bytes, so removing it removes
+/// nothing.
 pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
     let lines_down = unit.last_line + 1..;
     lines_down

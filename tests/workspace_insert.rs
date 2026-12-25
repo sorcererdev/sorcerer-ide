@@ -573,6 +573,25 @@ fn a_node_inside_a_chain_has_no_neighbour_there() {
     );
 }
 
+/// The `if_expression` is all of its `expression_statement`, which the attribute leads. Put
+/// directly above the `if`, `h();` would take the attribute over.
+#[test]
+fn before_a_node_that_is_all_of_its_parent_is_before_its_parent() {
+    let before = "fn f() {\n    #[cfg(x)]\n    if a {\n    }\n    g();\n}\n";
+    let (workspace, _disk) = workspace_with(SMALL, before);
+    let the_if = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| line.kind == "if_expression")
+        .unwrap();
+
+    insert_at(&workspace, SMALL, Side::Before, the_if.id.position, "h();").unwrap();
+
+    assert_eq!(
+        text_now(&workspace, SMALL),
+        "fn f() {\n    h();\n    #[cfg(x)]\n    if a {\n    }\n    g();\n}\n"
+    );
+}
+
 #[test]
 fn a_variant_goes_in_with_its_comma() {
     let after = small_file_after(

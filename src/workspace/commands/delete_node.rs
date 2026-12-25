@@ -7,7 +7,7 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::unit::unit_of;
+use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
@@ -43,7 +43,8 @@ pub struct Deleted {
 /// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing it
 ///    when the node is gone, changed or followed by a guess.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),
-///    refusing the file's root and a node that shares a line.
+///    refusing the file's root and a node that shares a line. A node that is all of its parent
+///    stands for it (see `node_stood_for`).
 /// 4. Remove those lines and the blank lines they would leave doubled or stranded (see
 ///    `Deletion`), and parse, refusing a delete that breaks a clean parse.
 /// 5. Keep the new file with one more step, and give back what was removed.
@@ -51,6 +52,9 @@ pub struct Deleted {
 /// In step 3 of §2, the third test of `tests/clock.rs` was read as `188@f5742195.88cb94e6`, before
 /// another test was put in above it. It is now node 234, unchanged, so lines 45 to 50 go: its
 /// `#[test]` and its function. Blank line 44 goes too, as nothing is left below it.
+///
+/// In `#[cfg(x)]` above `if a { … }`, the `if_expression` is all of its `expression_statement`, so
+/// either id deletes both lines. Were the attribute left, it would apply to the next statement.
 ///
 /// An attribute or comment named by its own id goes alone: deleting node 185 of version A, the
 /// `#[test]` on line 37, leaves the function below it. An insert takes that id for the whole test
@@ -92,7 +96,8 @@ fn deletion_asked_for(
     file: &OpenFile,
     request: &DeleteNodeRequest,
 ) -> Result<Deletion, Refusal> {
-    let position = file.unchanged_node(&request.node)?;
+    let named = file.unchanged_node(&request.node)?;
+    let position = node_stood_for(file, named);
     let facts = workspace.parser.line_facts(&request.file);
     let unit = unit_of(file, position, &facts)?;
     Ok(Deletion::of(file, &unit))

@@ -4,12 +4,13 @@
 
 mod support;
 
+use std::cell::Cell;
 use std::iter;
 use std::sync::LazyLock;
 
 use proptest::prelude::*;
 use proptest::sample::Index;
-use proptest::test_runner::{Config, RngSeed};
+use proptest::test_runner::{Config, RngSeed, TestRunner};
 use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, Deleted, delete_node};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, Inserted, insert_node};
@@ -151,6 +152,18 @@ fn small_file_without(before: &str, node: &str) -> (String, Deleted) {
     let position = position_of(&workspace, node);
     let node = held(id_at(&workspace, SMALL, position));
     let deleted = delete(&workspace, SMALL, node).unwrap();
+    (text_now(&workspace, SMALL), deleted)
+}
+
+/// The same, after the first node of the kind `kind` was deleted: a node that starts with the same
+/// line as the one around it can only be told from it by its kind.
+fn small_file_without_the_first(before: &str, kind: &str) -> (String, Deleted) {
+    let (workspace, _disk) = workspace_with(SMALL, before);
+    let node = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| line.kind == kind)
+        .unwrap();
+    let deleted = delete(&workspace, SMALL, held(node.id)).unwrap();
     (text_now(&workspace, SMALL), deleted)
 }
 
@@ -303,19 +316,60 @@ fn what_a_delete_leaves() {
 #[test]
 fn the_attribute_of_a_match_arm_deleted_alone() {
     let before = "fn main() {\n    match 1 {\n        1 => {}\n\n        #[cfg(x)]\n        _ => {}\n    }\n}\n";
-    let (workspace, _disk) = workspace_with(SMALL, before);
-    let attribute = all_nodes(&workspace, SMALL)
-        .into_iter()
-        .find(|line| line.kind == "attribute_item")
-        .unwrap();
 
-    let deleted = delete(&workspace, SMALL, held(attribute.id)).unwrap();
+    let (after, deleted) = small_file_without_the_first(before, "attribute_item");
 
     assert_eq!(deleted.text, "        #[cfg(x)]");
     assert_eq!(
-        text_now(&workspace, SMALL),
+        after,
         "fn main() {\n    match 1 {\n        1 => {}\n\n        _ => {}\n    }\n}\n"
     );
+}
+
+/// The `if_expression` is all of its `expression_statement`, so either id deletes the statement and
+/// its attribute. Were the attribute left behind, it would apply to `g();`.
+#[test]
+fn a_node_that_is_all_of_its_parent_goes_as_its_parent_does() {
+    let before = "fn f() {\n    #[cfg(x)]\n    if a {\n    }\n    g();\n}\n";
+
+    for kind in ["if_expression", "expression_statement"] {
+        let (after, deleted) = small_file_without_the_first(before, kind);
+
+        assert_eq!(after, "fn f() {\n    g();\n}\n", "{kind}");
+        assert_eq!(deleted.text, "    #[cfg(x)]\n    if a {\n    }", "{kind}");
+        assert_eq!(deleted.lines, (2, 4), "{kind}");
+    }
+}
+
+#[test]
+fn a_variant_deleted_by_its_name_takes_its_doc_comment() {
+    let (after, deleted) = small_file_without_the_first(ENUM_WITH_A_DOC, "identifier");
+
+    assert_eq!(after, "enum E {\n    B,\n}\n");
+    assert_eq!(deleted.text, "    /// One.\n    A,");
+}
+
+#[test]
+fn a_node_that_is_all_of_its_parent_leaves_one_side_s_blank_lines() {
+    let before = "fn f() {\n    a();\n\n    if b {\n    }\n\n    g();\n}\n";
+
+    let (after, _) = small_file_without_the_first(before, "if_expression");
+
+    assert_eq!(after, "fn f() {\n    a();\n\n    g();\n}\n");
+}
+
+/// Without a final line end `fn a() {}` is all of `source_file` too, but it does not stand for the
+/// file, which cannot be deleted.
+#[test]
+fn an_item_that_is_all_of_its_file_does_not_stand_for_the_file() {
+    let (after, deleted) = small_file_without_the_first("fn a() {}", "function_item");
+    assert_eq!(after, "");
+    assert_eq!(deleted.text, "fn a() {}");
+
+    for root in [0, 1] {
+        let refusal = Asked::at(SMALL, "fn a() {}", root).refusal();
+        assert_eq!(refusal, Refusal::NothingBesideTheRoot);
+    }
 }
 
 #[test]
@@ -500,6 +554,21 @@ fn a_changed_gone_or_guessed_node_is_refused() {
     assert_eq!(
         a_test_in_a_file_changed_outside().refusal(),
         Refusal::ReadAgain(ReadAgain::ChangedOutside)
+    );
+}
+
+/// An agent with an old id of the file hears that the file changed, not that it is the root.
+#[test]
+fn the_id_is_judged_before_the_place() {
+    let asked = Asked::at(CLOCK_PATH, CLOCK_A, 0);
+    let second_test = held(asked.id_at(SECOND_TEST));
+    delete(&asked.workspace, CLOCK_PATH, second_test).unwrap();
+
+    let refusal = asked.refusal();
+
+    assert!(
+        matches!(refusal, Refusal::NodeChanged { .. }),
+        "{refusal:?}"
     );
 }
 
@@ -768,12 +837,20 @@ fn config() -> Config {
     }
 }
 
-proptest! {
-    #![proptest_config(config())]
+/// Any one node may be refused, and so may the way back, but not all of them: otherwise nothing
+/// would have been checked.
+#[test]
+fn a_random_unit_deleted_and_put_back() {
+    let put_back = Cell::new(0);
 
-    /// Any node may be refused here, and so may the way back; what is checked is every delete made.
-    #[test]
-    fn a_random_unit_deleted_and_put_back(index in any::<Index>()) {
-        REFUSALS.delete_and_put_back(*index.get(&STARTING_A_LINE));
-    }
+    let tried = TestRunner::new(config()).run(&any::<Index>(), |index| {
+        let ended = REFUSALS.delete_and_put_back(*index.get(&STARTING_A_LINE));
+        if ended == Ended::Deleted(PutBack::Done) {
+            put_back.set(put_back.get() + 1);
+        }
+        Ok(())
+    });
+
+    tried.unwrap();
+    assert!(put_back.get() > 0, "no node was deleted and put back");
 }
