@@ -22,9 +22,12 @@ use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocket;
+use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::listen::listen;
+use sorcerer_ide::protocol::commands::next_reply::next_reply;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
+use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{Answer, LinkError, Reply, Request, WireNode};
 use sorcerer_ide::workspace::main::Workspace;
@@ -298,6 +301,135 @@ fn a_line_of_16_mib_with_no_line_end_is_a_bad_message() {
         panic!("expected a refusal, got {reply:?}");
     };
     assert_eq!(refusal.reason, "bad_message");
+}
+
+/// Ten seconds from now: long enough for any reply, short enough that a test which gets none fails
+/// rather than waiting for ever.
+fn soon() -> Option<Instant> {
+    Some(Instant::now() + Duration::from_secs(10))
+}
+
+fn document_text(document: &str) -> Request {
+    Request::DocumentText {
+        document: document.to_string(),
+    }
+}
+
+#[test]
+fn three_requests_on_one_watching_connection_get_three_replies() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let watched = with_a_core(&protocol, || {
+        watch(&protocol, "main").map(|watched| {
+            let first = next_reply(&watched, soon());
+            // All three go before any reply is read, so lines that arrive together are kept apart.
+            let asked = [read_now(), document_text("main"), read_now()]
+                .iter()
+                .map(|request| ask(&watched, request))
+                .collect::<Vec<_>>();
+            let replies = (0..3)
+                .map(|_| next_reply(&watched, soon()))
+                .collect::<Vec<_>>();
+            (first, asked, replies)
+        })
+    })
+    .stopped_cleanly();
+
+    let (first, asked, replies) = watched.unwrap();
+    assert!(
+        matches!(first, Ok(Some(Reply::Ok(Answer::Document(_))))),
+        "{first:?}"
+    );
+    assert_eq!(asked, vec![Ok(()), Ok(()), Ok(())]);
+    let replies = replies
+        .into_iter()
+        .map(|reply| reply.transpose().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(node_text(&replies[0]), NOW_TEXT);
+    assert!(
+        matches!(replies[1], Ok(Reply::Ok(Answer::Document(_)))),
+        "{:?}",
+        replies[1]
+    );
+    assert_eq!(node_text(&replies[2]), NOW_TEXT);
+}
+
+#[test]
+fn a_watcher_dropped_and_a_stop_after_it_lets_serve_return() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let first = with_a_core(&protocol, || {
+        watch(&protocol, "main").map(|watched| {
+            let first = next_reply(&watched, soon());
+            drop(watched);
+            first
+        })
+    })
+    .stopped_cleanly();
+
+    assert!(
+        matches!(first, Ok(Ok(Some(Reply::Ok(Answer::Document(_)))))),
+        "{first:?}"
+    );
+}
+
+#[test]
+fn a_watcher_still_connected_at_stop_lets_serve_return() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let watched = with_a_core(&protocol, || {
+        watch(&protocol, "main").map(|watched| {
+            let first = next_reply(&watched, soon());
+            (watched, first)
+        })
+    })
+    .stopped_cleanly();
+
+    let (watched, first) = watched.unwrap();
+    assert!(
+        matches!(first, Ok(Some(Reply::Ok(Answer::Document(_))))),
+        "{first:?}"
+    );
+    assert_eq!(next_reply(&watched, soon()), Err(LinkError::NoCore));
+}
+
+#[test]
+fn a_line_of_16_mib_on_a_watching_connection_closes_only_that_connection() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let (lines, after) = with_a_core(&protocol, || {
+        let lines = UnixStream::connect(socket_of(&dir)).and_then(|mut stream| {
+            stream.write_all(b"{\"ask\":\"watch\",\"document\":\"main\"}\n")?;
+            let mut reader = BufReader::new(stream.try_clone()?);
+            let mut watched = String::new();
+            reader.read_line(&mut watched)?;
+            stream.write_all(&vec![b' '; LONGEST_REQUEST])?;
+            let mut refused = String::new();
+            reader.read_line(&mut refused)?;
+            let mut end = String::new();
+            let at_the_end = reader.read_line(&mut end)?;
+            Ok((watched, refused, at_the_end))
+        });
+        (lines, send(&protocol, &Request::UnsavedFiles))
+    })
+    .stopped_cleanly();
+
+    let (watched, refused, at_the_end) = lines.unwrap();
+    let watched: Reply = serde_json::from_str(&watched).unwrap();
+    assert!(
+        matches!(watched, Reply::Ok(Answer::Document(_))),
+        "{watched:?}"
+    );
+    let Reply::Refused(refusal) = serde_json::from_str(&refused).unwrap() else {
+        panic!("expected a refusal, got {refused}");
+    };
+    assert_eq!(refusal.reason, "bad_message");
+    assert_eq!(at_the_end, 0);
+    assert!(is_unsaved_list(&after), "{after:?}");
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::documents::main::Documents;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
-use crate::protocol::internals::ports::link::{Link, RequestListener};
+use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
 use crate::workspace::main::Workspace;
 use std::sync::Arc;
 
@@ -32,6 +32,10 @@ pub struct Protocol {
 /// command needs. A client that sends meanwhile waits for its reply. Dropping it ends the
 /// listening.
 pub struct Listening(pub(super) Box<dyn RequestListener>);
+
+/// A connection to the core that stays open: what the `watch` command gives, and what `ask` and
+/// `next_reply` take. Dropping it closes the connection, and the core goes on serving the others.
+pub struct Watched(pub(super) Box<dyn Watching>);
 
 impl Protocol {
     /// The feature as the running core uses it, with its real adapters. `sockets` are those of the

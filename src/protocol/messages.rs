@@ -267,6 +267,21 @@ impl Reply {
     pub fn ends_serving(&self) -> bool {
         matches!(self, Reply::Ok(Answer::Stopped))
     }
+    /// Whether the core keeps a connection open after this reply to `first`, the connection's first
+    /// request: only for a `Watch` answered `Ok`. Every other connection is closed after its one
+    /// reply.
+    ///
+    /// ```
+    /// use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireDocument};
+    /// let watch = Request::Watch { document: "main".to_string() };
+    /// let main = WireDocument { name: "main".to_string(), blocks: vec![] };
+    /// assert!(Reply::Ok(Answer::Document(main.clone())).keeps_the_connection_open(&watch));
+    /// let text = Request::DocumentText { document: "main".to_string() };
+    /// assert!(!Reply::Ok(Answer::Document(main)).keeps_the_connection_open(&text));
+    /// ```
+    pub fn keeps_the_connection_open(&self, first: &Request) -> bool {
+        matches!(first, Request::Watch { .. }) && matches!(self, Reply::Ok(_))
+    }
 }
 
 /// Why a request could not be sent, or the core could not serve.

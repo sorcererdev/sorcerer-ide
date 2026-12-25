@@ -217,6 +217,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   adapter (`socket_link`, over the port `CoreSockets` of `platform`; one JSON object per line) and
   an in-memory double. It holds no rule: each message maps to one command or query, of
   `workspace`, or of `agents` for `sessions`.
+- **A connection that stays open.** A connection carries one request and its reply, unless its
+  first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
+  in order, one reply each, with no limit on the time between them. The client's side is the
+  commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
+  it or the core stops; the platform's `Listener::stop` ends the core's wait on it, so `serve`
+  still returns. A line of 16 MiB with no line end closes that connection only.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
