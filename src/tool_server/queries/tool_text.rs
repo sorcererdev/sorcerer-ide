@@ -362,8 +362,14 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::TwoVersionsFit { start } => {
             format!("two versions of the file start with `{start}`; give the id with more digits.")
         }
+        Refusal::NothingBesideTheRoot => {
+            "nothing can be put beside a file's root, or deleted in its place. Give a node inside \
+             it; to change the whole file, replace the file's own node; to delete the file, use \
+             `delete_file`."
+                .to_string()
+        }
         Refusal::BreaksTheParse => {
-            "the new text would leave the file with a parse error. Nothing was changed.".to_string()
+            "the change would leave the file with a parse error. Nothing was changed.".to_string()
         }
         Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(
@@ -376,7 +382,6 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::NoSuchFile { .. }
         | Refusal::AlreadyThere { .. }
         | Refusal::SharesALine { .. }
-        | Refusal::NothingBesideTheRoot
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

@@ -34,12 +34,13 @@ pub enum Refusal {
     TwoVersionsFit { start: String },
     /// The version has no node at the position given.
     NoSuchNode,
-    /// Nothing can go on a line of its own beside the node, since it has other code on its first
-    /// or last line; `around` is its parent. The `u64` of `const START_OF_2026: u64 = …` is one.
+    /// Nothing can go on a line of its own beside the node, nor can its lines be deleted, since it
+    /// has other code on its first or last line; `around` is its parent. The `u64` of
+    /// `const START_OF_2026: u64 = …` is one.
     SharesALine { around: NodeId },
-    /// The node is the whole file, and nothing stands beside that.
+    /// The node is the whole file: nothing stands beside that, and it goes only with the file.
     NothingBesideTheRoot,
-    /// The new text would break the parse of a file that parsed cleanly.
+    /// The change would break the parse of a file that parsed cleanly.
     BreaksTheParse,
     /// The new text is empty.
     EmptyText,
@@ -104,12 +105,13 @@ impl Refusal {
                 short_id(around)
             ),
             Refusal::NothingBesideTheRoot => {
-                "nothing can be put beside a file's root. Give a node inside it; to change the \
-                 whole file, replace the file's own node."
+                "nothing can be put beside a file's root, or deleted in its place. Give a node \
+                 inside it; to change the whole file, replace the file's own node; to delete the \
+                 file, use `delete-file`."
                     .to_string()
             }
             Refusal::BreaksTheParse => {
-                "the new text would leave the file with a parse error.".to_string()
+                "the change would leave the file with a parse error.".to_string()
             }
             Refusal::EmptyText => "the new text is empty.".to_string(),
             Refusal::ChangedOnDisk { file } => {

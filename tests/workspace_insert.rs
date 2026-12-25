@@ -678,8 +678,9 @@ fn nothing_beside_the_root() {
             assert_eq!(refused, Refusal::NothingBesideTheRoot);
             assert_eq!(
                 refused.text(),
-                "nothing can be put beside a file's root. Give a node inside it; to change the \
-                 whole file, replace the file's own node."
+                "nothing can be put beside a file's root, or deleted in its place. Give a node \
+                 inside it; to change the whole file, replace the file's own node; to delete the \
+                 file, use `delete-file`."
             );
         }
     }

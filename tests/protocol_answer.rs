@@ -460,8 +460,9 @@ fn the_three_new_refusals() {
         (
             beside_the_root,
             "nothing_beside_the_root",
-            "nothing can be put beside a file's root. Give a node inside it; to change the \
-             whole file, replace the file's own node.",
+            "nothing can be put beside a file's root, or deleted in its place. Give a node inside \
+             it; to change the whole file, replace the file's own node; to delete the file, use \
+             `delete-file`.",
         ),
     ];
 

@@ -9,10 +9,12 @@ use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
+use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
 use super::node_now::NodeNow;
-use super::steps::{Step, Steps};
+use super::refusal::Refusal;
+use super::steps::{Checked, Step, Steps};
 
 /// A file as the workspace holds it: the text now, its tree, what the workspace last saw on the
 /// disk, and the steps since it was opened. A file that is not open is read into
@@ -72,6 +74,23 @@ impl OpenFile {
             steps,
         };
         ChangedFile { file, map }
+    }
+
+    /// Where the node `held` names is now, for a change that overwrites or removes it: the node
+    /// must be the one its author read, text and all (see `Steps::check`). A node whose text is
+    /// another is refused as `NodeChanged`, with the node as it is now, and one that is gone or
+    /// was followed by a guess with that reason.
+    ///
+    /// In §2, the third test, read as node 188 in version A, is node 234 of version B with the
+    /// same hash: `Ok(234)`. The file's own node, read as 0 in version A, has changed.
+    pub fn unchanged_node(&self, held: &HeldNode) -> Result<u32, Refusal> {
+        match self.steps.check(held, &self.tree) {
+            Checked::Same(position) => Ok(position),
+            Checked::Changed(position) => Err(Refusal::NodeChanged {
+                now: self.node_now(position),
+            }),
+            Checked::Refused(refusal) => Err(refusal),
+        }
     }
 
     /// The node at `position` as it is now: its id, text and lines. `now` in version A is

@@ -441,7 +441,7 @@ fn each_refusal_names_the_next_call() {
     );
     assert_eq!(
         breaks,
-        "the new text would leave the file with a parse error. Nothing was changed."
+        "the change would leave the file with a parse error. Nothing was changed."
     );
     assert_eq!(empty, "the new text is empty. Nothing was changed.");
 
@@ -779,8 +779,9 @@ fn the_new_refusals_in_words() {
     assert_eq!(there, "there is already a file at tests/clock.rs.");
     assert_eq!(
         beside_the_root,
-        "nothing can be put beside a file's root. Give a node inside it; to change the whole \
-         file, replace the file's own node."
+        "nothing can be put beside a file's root, or deleted in its place. Give a node inside it; \
+         to change the whole file, replace the file's own node; to delete the file, use \
+         `delete_file`."
     );
     assert_eq!(
         shared,

@@ -12,8 +12,7 @@ pub fn blank_lines_above(file: &OpenFile, unit: &Unit) -> Option<usize> {
     let around = file.tree.nodes()[unit.bottom as usize].parent?;
     let first_sibling = around + 1;
     let has_a_neighbour = file.lines(first_sibling).1 < unit.first_line;
-    let lines_up = (1..unit.first_line).rev();
-    has_a_neighbour.then(|| lines_up.take_while(|line| is_blank(file, *line)).count())
+    has_a_neighbour.then(|| blank_lines_directly_above(file, unit))
 }
 
 /// The blank lines directly below the unit, or `None` when no node beside it stands below. The
@@ -25,8 +24,23 @@ pub fn blank_lines_below(file: &OpenFile, unit: &Unit) -> Option<usize> {
     let nodes = file.tree.nodes();
     let node = &nodes[unit.bottom as usize];
     let has_a_neighbour = node.end < nodes[node.parent? as usize].end;
+    has_a_neighbour.then(|| blank_lines_directly_below(file, unit))
+}
+
+/// The blank lines directly above the unit, whatever is beyond them: 1 for the only method of an
+/// `impl` with a blank line under its brace, where [`blank_lines_above`] gives `None`.
+pub fn blank_lines_directly_above(file: &OpenFile, unit: &Unit) -> usize {
+    let lines_up = (1..unit.first_line).rev();
+    lines_up.take_while(|line| is_blank(file, *line)).count()
+}
+
+/// The blank lines directly below the unit, whatever is beyond them, or nothing: the empty line
+/// after the final line end of a file counts as one.
+pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
     let lines_down = unit.last_line + 1..;
-    has_a_neighbour.then(|| lines_down.take_while(|line| is_blank(file, *line)).count())
+    lines_down
+        .take_while(|line| file.text.start_of_line(*line).is_some() && is_blank(file, *line))
+        .count()
 }
 
 fn is_blank(file: &OpenFile, line: usize) -> bool {
