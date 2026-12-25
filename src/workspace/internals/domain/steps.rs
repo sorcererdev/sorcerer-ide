@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::kernel::carry::Map;
 use crate::kernel::hash::{Hash, Version};
-use crate::kernel::kept::{Coverage, Evidence};
+use crate::kernel::kept::Evidence;
 use crate::kernel::tree::Tree;
 
 use super::author::Author;
@@ -18,32 +18,55 @@ use super::refusal::{ReadAgain, Refusal};
 pub const KEPT_STEPS: usize = 256;
 
 /// One change to an open file: the kernel's map from the tree before it to the tree after, the
-/// version it gave, and who made it.
+/// tree it gave, and who made it.
 #[derive(Clone, Debug)]
 pub struct Step {
-    pub map: Arc<Map>,
-    pub to: Version,
-    pub by: Author,
+    map: Arc<Map>,
+    to: KnownTree,
+    by: Author,
 }
 
-/// The steps since a file was opened, oldest first, at most [`KEPT_STEPS`] of them. The versions
+impl Step {
+    /// The step `by` made to `tree`, which `map` leads to.
+    pub fn new(map: Arc<Map>, tree: &Tree, by: Author) -> Step {
+        Step {
+            map,
+            to: KnownTree::of(tree),
+            by,
+        }
+    }
+}
+
+/// What is kept of a tree the file had: its version, and the hash of each node, in pre-order.
+///
+/// The version is of the text alone, and two languages can give one text two trees, so only the
+/// hash says whether an id was read in this one. In `a.md` the text `a: 1` has a paragraph at
+/// position 3; in `a.yaml` it has a `block_mapping` there, with another hash.
+///
+/// A clone shares the hashes. They take 16 bytes for each node.
+#[derive(Clone, Debug)]
+struct KnownTree {
+    version: Version,
+    hashes: Arc<[Hash]>,
+}
+
+impl KnownTree {
+    fn of(tree: &Tree) -> KnownTree {
+        KnownTree {
+            version: tree.version(),
+            hashes: tree.nodes().iter().map(|node| node.hash).collect(),
+        }
+    }
+}
+
+/// The steps since a file was opened, oldest first, at most [`KEPT_STEPS`] of them. The trees
 /// they know are `start`, then each step's `to`: a file opened at version A and changed twice
-/// knows A, B and C.
+/// knows those of A, B and C. All are of one language: a rename to a name of another one starts
+/// again.
 #[derive(Clone, Debug)]
 pub struct Steps {
-    start: Version,
+    start: KnownTree,
     steps: VecDeque<Step>,
-    /// What was read of the file when a rename gave it other nodes, if one ever did.
-    read_anew: Option<Arc<ReadAnew>>,
-}
-
-/// A text read a second time, under a name of another language: its version, which is still the
-/// one it had under the old name, and the hash of each node it has under the new one. The hashes
-/// tell an id read under the new name from one read under the old.
-#[derive(Debug)]
-struct ReadAnew {
-    version: Version,
-    hashes: Vec<Hash>,
 }
 
 /// What the version check found of a held id, in the file now.
@@ -58,65 +81,33 @@ pub enum Checked {
 }
 
 impl Steps {
-    /// No steps yet: the file was opened at `version`.
-    pub fn starting_at(version: Version) -> Steps {
+    /// No steps yet: the file was opened with `tree`, or nothing leads to `tree` from before. An id
+    /// read in another tree cannot be followed.
+    pub fn starting_at(tree: &Tree) -> Steps {
         Steps {
-            start: version,
+            start: KnownTree::of(tree),
             steps: VecDeque::new(),
-            read_anew: None,
-        }
-    }
-
-    /// No steps yet: a rename to a name of another language gave the file's text the nodes of
-    /// `tree`. An id read under the old name has the same version, and is refused by its hash,
-    /// however many steps follow.
-    ///
-    /// In `a.md` the text `a: 1` has a paragraph at position 3. Renamed to `a.yaml`, it has a
-    /// `block_mapping` there, which the id of the paragraph must not name.
-    pub fn starting_again_as(tree: &Tree) -> Steps {
-        let read_anew = ReadAnew {
-            version: tree.version(),
-            hashes: tree.nodes().iter().map(|node| node.hash).collect(),
-        };
-        Steps {
-            read_anew: Some(Arc::new(read_anew)),
-            ..Steps::starting_at(tree.version())
-        }
-    }
-
-    /// These steps cut off at `version`, which no map leads to: ids from before it cannot be
-    /// followed. What a rename read anew is still known, as the text may come back.
-    pub fn cut_off_at(&self, version: Version) -> Steps {
-        Steps {
-            read_anew: self.read_anew.clone(),
-            ..Steps::starting_at(version)
         }
     }
 
     /// These steps and `step` after them. Past [`KEPT_STEPS`] the oldest is dropped, and the
-    /// version it gave becomes the first one known.
+    /// tree it gave becomes the first one known.
     pub fn then(&self, step: Step) -> Steps {
-        let mut steps = self.steps.clone();
-        steps.push_back(step);
-        let start = if steps.len() > KEPT_STEPS {
-            steps.pop_front().map_or(self.start, |oldest| oldest.to)
-        } else {
-            self.start
-        };
-        Steps {
-            start,
-            steps,
-            read_anew: self.read_anew.clone(),
+        let mut after = self.clone();
+        after.steps.push_back(step);
+        if after.steps.len() > KEPT_STEPS
+            && let Some(oldest) = after.steps.pop_front()
+        {
+            after.start = oldest.to;
         }
+        after
     }
 
     /// Where the node `held` names is in `now`, the tree after the last step, and whether it is
     /// the node the author read.
     ///
-    /// 1. Find the version the id was read in. A start no known version fits must be read again;
-    ///    a start two different versions fit is refused. A version known at several places (a
-    ///    node replaced, then put back) is taken at its latest. An id read under another name
-    ///    that gave the text other nodes must be read again too.
+    /// 1. Find the tree the id was read in (see `place_of`): the latest of its version. The node at
+    ///    the id's position there must have the id's hash, or the id must be read again.
     /// 2. Follow the position through each later step's map. A node with no partner is gone.
     /// 3. A node whose hash is not the one read has changed.
     /// 4. A node followed through any guess must be read again: changed outside when the disk
@@ -149,71 +140,57 @@ impl Steps {
 
     /// Steps 1 and 2 of the check: the node the id lands on in `now`, or why there is none.
     fn followed(&self, held: &HeldNode, now: &Tree) -> Result<Followed, Refusal> {
-        let place = self.place_of(held, now)?;
-        let followed = self.follow(place, held.position)?;
-        if followed.position as usize >= now.nodes().len() {
-            return Err(Refusal::NoSuchNode);
-        }
-        Ok(followed)
+        debug_assert_eq!(
+            self.known().last().map(|(_, tree)| tree.version),
+            Some(now.version()),
+            "the steps lead to the file now"
+        );
+        let place = self.place_of(held)?;
+        self.follow(place, held.position)
     }
 
-    /// Every known version, oldest first, each with the index of the first step after it.
-    fn versions(&self) -> impl Iterator<Item = (usize, Version)> + '_ {
-        let after_each_step = self.steps.iter().map(|step| step.to);
-        iter::once(self.start).chain(after_each_step).enumerate()
+    /// Every known tree, oldest first, each with the index of the first step after it.
+    fn known(&self) -> impl Iterator<Item = (usize, &KnownTree)> {
+        let after_each_step = self.steps.iter().map(|step| &step.to);
+        iter::once(&self.start).chain(after_each_step).enumerate()
     }
 
-    /// The index of the first step after the latest version `held.version` fits, unless the id was
-    /// read before a rename gave that version other nodes.
-    fn place_of(&self, held: &HeldNode, now: &Tree) -> Result<usize, Refusal> {
-        let fitting: Vec<(usize, Version)> = self
-            .versions()
-            .filter(|(_, version)| held.version.fits(&version.hash()))
+    /// The index of the first step after the tree `held` was read in: the latest one of its
+    /// version, which must have a node of its hash at its position.
+    ///
+    /// - No known version fits the start given: it must be read again. Two different ones fit: it
+    ///   is refused.
+    /// - A version may be known at several places, as when a node is replaced and then put back.
+    ///   Its trees are the same, since these steps are all of one language.
+    /// - The position is past the end of the tree: no such node.
+    /// - The node there has another hash: the id was read in another tree of the same text, under
+    ///   a name of another language, or was mistyped. It must be read again.
+    fn place_of(&self, held: &HeldNode) -> Result<usize, Refusal> {
+        let of_its_version: Vec<(usize, &KnownTree)> = self
+            .known()
+            .filter(|(_, tree)| held.version.fits(&tree.version.hash()))
             .collect();
-        let Some(&(latest, version)) = fitting.last() else {
+        let Some(&(place, latest)) = of_its_version.last() else {
             return Err(Refusal::ReadAgain(ReadAgain::VersionNotKept));
         };
-        if fitting.iter().any(|(_, other)| *other != version) {
+        if of_its_version
+            .iter()
+            .any(|(_, tree)| tree.version != latest.version)
+        {
             return Err(Refusal::TwoVersionsFit {
                 start: held.version.as_str().to_string(),
             });
         }
-        if self.was_read_under_another_name(held, version, now) {
-            return Err(Refusal::ReadAgain(ReadAgain::VersionNotKept));
+        match latest.hashes.get(held.position as usize) {
+            None => Err(Refusal::NoSuchNode),
+            Some(hash) if held.hash.fits(hash) => Ok(place),
+            Some(_) => Err(Refusal::ReadAgain(ReadAgain::VersionNotKept)),
         }
-        Ok(latest)
-    }
-
-    /// Whether `held`, read in `version`, was read before a rename that gave the file other nodes: it
-    /// names no node that version has under the file's name now. The nodes of the version now are
-    /// those of `now`, and those of the version the rename found were kept.
-    ///
-    /// A known limit: in any other version since the rename, an id cannot be told apart. When the
-    /// text comes back to a version read under the old name and is then edited again, the old id is
-    /// taken for one read under the new name.
-    fn was_read_under_another_name(&self, held: &HeldNode, version: Version, now: &Tree) -> bool {
-        let position = held.position as usize;
-        let Some(read_anew) = &self.read_anew else {
-            return false;
-        };
-        let hash = if version == now.version() {
-            now.nodes().get(position).map(|node| node.hash)
-        } else if version == read_anew.version {
-            read_anew.hashes.get(position).copied()
-        } else {
-            return false;
-        };
-        !hash.is_some_and(|hash| held.hash.fits(&hash))
     }
 
     /// Where `position` is after the steps from `place` on. Refused as gone when it pairs with
-    /// nothing at some step, and as no such node when it lies past the end of the tree it was
-    /// read in, which only a made-up id can do.
+    /// nothing at some step.
     fn follow(&self, place: usize, position: u32) -> Result<Followed, Refusal> {
-        let read_in_an_older_tree = self.steps.get(place).map(|step| nodes_before(&step.map));
-        if read_in_an_older_tree.is_some_and(|nodes| position as usize >= nodes) {
-            return Err(Refusal::NoSuchNode);
-        }
         let start = Followed {
             position,
             weakest: Evidence::Exact,
@@ -224,18 +201,6 @@ impl Steps {
             .try_fold(start, |followed, step| followed.through(step))
             .ok_or(Refusal::NodeGone)
     }
-}
-
-/// How many nodes the tree before a step had. A step's map is whole, so each old node is either
-/// in a pair or gone. Replaces and changes taken in from the disk both give whole maps, since
-/// their kept bytes describe the whole change.
-fn nodes_before(map: &Map) -> usize {
-    debug_assert_eq!(
-        map.coverage(),
-        Coverage::Whole,
-        "a step's map says of every old node whether it was carried"
-    );
-    map.pairs().len() + map.gone().len()
 }
 
 /// A position followed through the steps, with the weakest evidence on the way and whether a

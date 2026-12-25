@@ -78,7 +78,8 @@ pub enum ReadAgain {
     ChangedOutside,
     /// A replace changed the file, and the node was followed through it only by a guess.
     GuessedInsideAReplace,
-    /// The version the author read is not among those kept.
+    /// The version the author read is not among those kept, or its text is, but not with the node
+    /// the id names: the file was then read under a name of another language.
     VersionNotKept,
 }
 

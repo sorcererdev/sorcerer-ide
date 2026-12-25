@@ -30,16 +30,15 @@ pub struct RenameFileRequest {
 ///    only open here is `AlreadyThere`. A change of case of the file's own name goes on, though a
 ///    disk that ignores case finds the file itself there.
 /// 3. Work out the open files with the file under its new path, its unsaved edits still unsaved
-///    (see `under_the_new_name`). A file that is not open is not opened, unless the new name
-///    gives it other nodes: then the ids read before are refused, which only an open file can do.
+///    (see `under_the_new_name`). A file that is not open is not opened.
 /// 4. Rename the file on the disk, making the folders that are missing, unless it is not there
 ///    yet. The disk is touched last, so nothing can fail between the disk and the open files.
 ///    When the disk refuses, the file stays open as it was, under its old path.
 ///
 /// Renaming `tests/clock.rs`, saved at version D, to `tests/fixed_clock.rs` gives one
 /// `FileRenamed`. An id has no path in it, so `103@9b0ae4ec.5ba67b5e`, the second test, reads the
-/// same under the new path. What the looks at the disk took in is kept even when the rename is
-/// refused.
+/// same under the new path. After a rename to a name of another language the nodes must be listed
+/// again. What the looks at the disk took in is kept even when the rename is refused.
 pub fn rename_file(
     workspace: &Workspace,
     request: &RenameFileRequest,
@@ -118,42 +117,42 @@ fn rename_on_the_disk(
     }
 }
 
-/// The open files with `file` at its new path and not at its old one. One that is not open is left
-/// so when its nodes are the same under the new name.
+/// The open files with `file` at its new path and not at its old one. A file that is not open is
+/// left so.
 fn open_under_the_new_path(
     workspace: &Workspace,
     open: &OpenFiles,
     file: &OpenFile,
     request: &RenameFileRequest,
 ) -> OpenFiles {
-    let renamed = under_the_new_name(workspace, file, &request.to);
-    let has_the_same_nodes = renamed.tree.nodes() == file.tree.nodes();
-    if open.get(&request.file).is_none() && has_the_same_nodes {
+    if open.get(&request.file).is_none() {
         return open.clone();
     }
-    open.without(&request.file).with(&request.to, renamed)
+    open.without(&request.file)
+        .with(&request.to, under_the_new_name(workspace, file, request))
 }
 
-/// `file` as it is under the path `to`: the same text, last seen on the disk as before, with the
-/// tree the text gives under the new name.
+/// `file` as it is under its new path: the same text, last seen on the disk as before.
 ///
-/// When that tree has the same nodes, the steps are kept, so every id read under the old name is
-/// good under the new one. When it has others, as when `a.txt` becomes `a.rs`, the steps start
-/// again: a position in the old tree says nothing about the new one, so an id read under the old
-/// name is refused.
-fn under_the_new_name(workspace: &Workspace, file: &OpenFile, to: &FilePath) -> OpenFile {
-    let tree = tree_of(workspace, to, &file.text);
-    // A node's hash covers its kind, so equal nodes are of the same kinds too.
-    let steps = if tree.nodes() == file.tree.nodes() {
-        file.steps.clone()
-    } else {
-        Steps::starting_again_as(&tree)
-    };
+/// Under a name of the same language, as when `a.yml` becomes `a.yaml`, its nodes and steps are
+/// kept, so every id read under the old name is good under the new one. Under a name of another
+/// language, as when `a.md` becomes `a.yaml`, they are worked out again from the text, as if the
+/// file had just been opened: an id read under the old name is good only when the new tree gives
+/// that very id too (see `Steps`).
+fn under_the_new_name(
+    workspace: &Workspace,
+    file: &OpenFile,
+    request: &RenameFileRequest,
+) -> OpenFile {
+    if workspace.parser.same_language(&request.file, &request.to) {
+        return file.clone();
+    }
+    let tree = tree_of(workspace, &request.to, &file.text);
     OpenFile {
         text: file.text.clone(),
-        tree,
         disk: file.disk,
-        steps,
+        steps: Steps::starting_at(&tree),
+        tree,
     }
 }
 

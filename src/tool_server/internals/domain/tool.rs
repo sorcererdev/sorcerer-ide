@@ -132,8 +132,9 @@ impl Tool {
             Tool::RenameFile => {
                 "Give a file a new path. It is renamed on the disk at once, and missing folders \
                  are made. It is refused if something is already there. Unsaved changes stay \
-                 unsaved under the new name, and the ids you hold go on working, unless the new name is \
-                 of another language: then call `nodes` again."
+                 unsaved under the new name. The ids you hold go on working, unless the type of \
+                 the file changes, as from `a.md` to `a.yaml`: then list the nodes again with \
+                 `nodes`."
             }
             Tool::SaveFile => "Write one file's changes to the disk.",
             Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",

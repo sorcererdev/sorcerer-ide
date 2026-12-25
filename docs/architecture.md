@@ -293,11 +293,13 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   one that puts a file at the new name between a refused rename and its clean-up. A change of
   case (`readme.md` to `README.md`) is allowed, on a disk that ignores case too, for the file's own
   name only; folders that differ in case are another spelling and refused. An open file is kept
-  under the new name with its unsaved edits, and its steps are kept when the text, parsed under
-  the new name, gives the same nodes; otherwise (`notes.txt` to `notes.rs`, or `a.md` to `a.yaml`)
-  they start again, at the same text version, and keep the hash of every node of the new tree: an
-  id read before that does not fit its hash is refused. A rename that gives a file that was not
-  open other nodes opens it, so that there are steps to refuse with.
+  under the new name with its unsaved edits, and its steps are kept when that name is of the same
+  language, as the parser port says; otherwise (`notes.txt` to `notes.rs`, or `a.md` to `a.yaml`)
+  the nodes and the steps are worked out again from the text, as if the file had just been opened.
+  A file that is not open is not opened.
+- **How an id is told from one read under another name.** The version in an id is of the text alone,
+  and two languages can give one text two trees. So `Steps` keeps the hash of every node of each
+  version it knows, and an id counts only when its hash is the one at its position there.
 - **How a new file is written.** `save_file` of a new file makes the missing folders and writes
   the whole file beside its place under a temporary name. It then links it into place with a
   hard link, which fails when the path is taken, so a file that has appeared there is never

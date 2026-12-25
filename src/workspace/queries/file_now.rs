@@ -135,7 +135,7 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
     let tree = tree_of(workspace, path, &text);
     let file = OpenFile {
         disk: LastSeen::Version(text.version()),
-        steps: Steps::starting_at(text.version()),
+        steps: Steps::starting_at(&tree),
         text,
         tree,
     };

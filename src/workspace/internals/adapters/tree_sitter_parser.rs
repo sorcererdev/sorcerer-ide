@@ -37,6 +37,10 @@ impl Parser for TreeSitterParser {
     fn line_facts(&self, file: &FilePath) -> LineFacts {
         Language::of(file).map_or_else(LineFacts::default, Language::line_facts)
     }
+
+    fn same_language(&self, one: &FilePath, other: &FilePath) -> bool {
+        Language::of(one) == Language::of(other)
+    }
 }
 
 /// The nodes of a text in pre-order, or none when it does not parse cleanly: the nodes of a broken

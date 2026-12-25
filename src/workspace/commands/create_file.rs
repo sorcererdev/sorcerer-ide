@@ -69,7 +69,7 @@ fn new_file(workspace: &Workspace, request: &CreateFileRequest) -> Result<OpenFi
     }
     Ok(OpenFile {
         disk: LastSeen::NotThereYet,
-        steps: Steps::starting_at(text.version()),
+        steps: Steps::starting_at(&tree),
         text,
         tree,
     })

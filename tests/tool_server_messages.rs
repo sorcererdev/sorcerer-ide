@@ -408,7 +408,7 @@ Paths are given from the repository's root.";
         "Delete a node, with the comments and attributes above it and a comment after it on its line. Give the id you read; it is refused if the node changed since. The answer shows every line that went. The change is not on the disk until `save_file`.",
         "Make a new file with `text`, exactly as given. It is refused if a file is already there. The file is not on the disk until `save_file`, which makes any missing folders.",
         "Delete a file. It goes from the disk at once, with any unsaved changes. Give the id of the file's own node, which `nodes` lists as kind `file`; it is refused if the file changed since.",
-        "Give a file a new path. It is renamed on the disk at once, and missing folders are made. It is refused if something is already there. Unsaved changes stay unsaved under the new name, and the ids you hold go on working, unless the new name is of another language: then call `nodes` again.",
+        "Give a file a new path. It is renamed on the disk at once, and missing folders are made. It is refused if something is already there. Unsaved changes stay unsaved under the new name. The ids you hold go on working, unless the type of the file changes, as from `a.md` to `a.yaml`: then list the nodes again with `nodes`.",
         "Write one file's changes to the disk.",
         "The files with changes not yet on the disk, whoever made them.",
     ];

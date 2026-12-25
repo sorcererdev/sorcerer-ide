@@ -506,16 +506,16 @@ Takes a path, the new path, and the author.
 - The file is renamed on the disk at once, making the folders that are missing, and never over
   another file. An open file is kept under the new name with its unsaved edits still unsaved. A
   file that was never saved is only renamed in the core.
-- A file that is not open is not opened, unless the new name gives it other nodes. `a.md` to
-  `a.yaml` is such a rename: an id read under the old name would then name another node, and a
-  file nobody opened has no steps to refuse it with. So that file is opened for the rename.
-  A rename that keeps the nodes opens nothing.
-- The text is parsed again under the new name. When that gives the same nodes (the same kinds,
-  spans and hashes), the steps are kept and every id read under the old name is good under the
-  new one: an id has no path in it. So no parser has to say whether two names share a grammar.
-  When the nodes differ (`notes.txt` to `notes.rs`, where the text is Rust), the steps start
-  again, and an id read before is refused if it does not fit the tree under the new name (5.11). The cost is one parse for each rename of an open file. A file that is not UTF-8 cannot be
-  renamed, open or not: files that are not text are a non-goal.
+- A file that is not open is not opened.
+- When the new name is of the same language (`a.yml` to `a.yaml`, `a.rs` to `b.rs`, `a.txt` to
+  `LICENSE`), the nodes and the steps are kept, and every id read under the old name is good under
+  the new one: an id has no path in it. Whether two names are of one language is a fact of the
+  parser port.
+- When it is of another language (`a.md` to `a.yaml`), the core throws away the nodes, their ids
+  and the steps, and works them out again from the text, as if the file had just been opened under
+  the new name. It does so even when the nodes happen to be equal. The text is kept, with its
+  unsaved edits, so no work is lost; the nodes must be listed again (5.11). The cost is one parse.
+- A file that is not UTF-8 cannot be renamed, open or not: files that are not text are a non-goal.
 - The folders must be the same in a change of case: `src/Deep/a.rs` to `src/deep/a.rs` is another
   spelling and is refused, as every command refuses one.
 - A rename that changes only the case of the name (`readme.md` to `README.md`) is allowed, on
@@ -580,13 +580,14 @@ Markdown, `.json` JSON, `.yml` and `.yaml` YAML. Any other file has one node, th
   block are nodes; the words inside a paragraph are not.
 - The rule for a broken parse is unchanged: a file that does not parse cleanly has one node, and
   an edit may not turn a clean parse into a broken one.
-- **Ids across a rename between two real grammars** (built in part 3). `read_node` and
-  `insert_node` followed an id by its version and position only, so after `a.md` was renamed to
-  `a.yaml` an old id could name another node, a key where it had named a paragraph. Now a file
-  whose steps started again under a new name keeps the hash of each node of the tree it started
-  with, and an id of that version whose hash does not fit is refused as `ReadAgain`, by every
-  command. A rename to a name with the same nodes (`a.yml` to `a.yaml`) keeps every id. One case
-  stays open (known limits below).
+- **An id is judged in the version it was read in** (built in part 4, in place of part 3's check
+  at a rename). The version an id carries is of the text alone, so after `a.md` becomes `a.yaml`
+  an old id can have the version and the position of another node, a key where it named a
+  paragraph. So a file keeps the hash of every node of each version it knows, and an id whose hash
+  is not the one at its position in the version it was read in is refused as `ReadAgain`, by every
+  command. That holds for a rename made outside the core too, and for a mistyped id. The hashes
+  take 16 bytes for each node of each of the 256 steps kept: 26 MB for a file of 6,320 nodes. What
+  still fits is an id that comes out the same from scratch (known limits below).
 - `.mcp.json` in this repository is one line of 72 bytes. Its nodes share that line, so
   `insert_node` and `delete_node` refuse them and `replace_node` does the work. That is the
   rule of section 5.3 doing what it should.
@@ -625,7 +626,7 @@ with six decisions. The kernel did not change, and no expected value for a Rust 
    its heading would join it. The least gap goes on both sides of the new text, and by the kind of
    node named, not the one it stands for. The fences of a code block need a gap on their outer
    side only.
-5. **An id read before a rename that changed the nodes is refused** (the first bullet above).
+5. **An id read before a rename to another language is refused** (the bullet on ids above).
 6. **A Markdown comment leads nothing** (5.2).
 
 **A YAML file in step with its grammar.** The YAML grammar can abort the whole process, with every
@@ -662,17 +663,17 @@ document's first content.
 - Deleting a Markdown block can join the blocks around it (a paragraph above and below a deleted
   heading becomes one), and a block's markup line is a node: a closing fence deleted alone turns
   the rest of the file into code. The reply shows the line.
-- An id read under one grammar can be taken for a node of another by `read_node` and
-  `insert_node` (the other commands refuse it). It needs no discard: any return to a text known
-  before the rename does it, a discard, an undo by `replace_node`, a change taken in from the
-  disk, and one more edit. For instance, `a.md` holds `a: 1`, a blank line, `b: 2`, a blank line
-  and `c: 3`; read the paragraph `b: 2`; replace the file's node (an unsaved edit); rename the file
-  to `a.yaml`; replace the file's node by the first text again. The old id then reads `a: 1`, and
-  an insert after it lands below `a: 1`. It also happens with no core in the way: a file that is
-  not open, moved or copied to a name of another grammar by `git mv` or a shell, gives the old id
-  the same position in the other tree. An id has no path and no grammar in it. The fix is to let
-  the version an id carries cover the grammar too (5.11, first bullet); it waits for its own plan,
-  and is wanted before part 4.
+- An id read under one grammar taken for another node after a rename and a return to an earlier
+  text, or after a move outside the core: closed in part 4 (the bullet on ids above).
+- After a change of language, an id that comes out identical from scratch still works, as nothing
+  in it differs. Mostly it names the same node: the file's own node over the same text, when both
+  names give the file only that one. But a node with a twin, one of the same kind and text, can be
+  taken for the twin when the other language has another number of nodes before them. The text
+  `[x]` and three lines `# a` is clean in TOML and in YAML, and `5@1b3636f4.b936396c` is the
+  comment on line 3 in `a.toml` and the one on line 2 in `a.yaml`. With that old id, `read_node`
+  answers line 2, `insert_node` after it puts the text at line 3 and not below it, and
+  `delete_node` deletes line 2. Kind and text are always those of the node that was read; only the
+  place is wrong. It was seen with TOML and YAML only.
 - **Only the first line of a new text is indented for you.** Every later line stands as given, so
   it must carry the indent it is to have in the file. In Rust a wrong indent is looks; in YAML it
   is meaning, and the edit is accepted with a clean parse. After `      - name: b`, the text
@@ -868,8 +869,9 @@ Calls made while building part 2:
 16. **`delete_file` refuses the id of a node inside the file** (5.7).
 17. **A rename is a link, then a removal**, not an empty file renamed over (5.9). The plan's first
     way lost files to a program racing it; the report gives the numbers.
-18. **A rename keeps the steps when the text gives the same nodes under the new name** (5.8), even
-    if the two names have different grammars.
+18. **A rename keeps the steps when the new name is of the same language, and starts again when it
+    is of another one** (5.8), even if the nodes are equal. The maintainer's rule, from part 4; it
+    was "when the text gives the same nodes".
 19. **A change of case is for the file's own name only** (5.8).
 20. **A file that is not UTF-8 cannot be renamed** (5.8).
 21. **A deleted last line leaves the file with a line end** (5.3).
@@ -884,8 +886,8 @@ Calls made while building part 3:
 25. **Wrapper nodes are left out** (5.11, decision 3).
 26. **At least one blank line beside a Markdown block**, but for the lines of a list, a table and
     a code block (5.11, decision 4).
-27. **An id read before a rename that changed the nodes is refused**, by its hash (5.11, decision
-    5), and **such a rename opens a file that was not open** (5.8).
+27. **An id read before a rename to another language is refused**, by its hash (5.11, decision 5).
+    In part 3 such a rename opened a file that was not open; from part 4 it does not (5.8).
 28. **A Markdown comment leads nothing** (5.11, decision 6).
 29. **Containers keep their id through an edit at their edge** (5.3). Not in the plan: found when
     adding a dependency took away the id of `[dependencies]`. Rust keeps its way of editing.

@@ -177,14 +177,10 @@ fn map_across(old: &Tree, new: &Tree, kept: &Kept) -> Option<Arc<Map>> {
 }
 
 /// The steps with this change after them. A broken version ends the chain: without a map, ids
-/// from before it cannot be followed, so the steps are cut off at the new version.
+/// from before it cannot be followed, so the steps start again at the new tree.
 fn steps_after(steps: &Steps, map: Option<&Arc<Map>>, new: &Tree, by: Author) -> Steps {
     match map {
-        Some(map) => steps.then(Step {
-            map: Arc::clone(map),
-            to: new.version(),
-            by,
-        }),
-        None => steps.cut_off_at(new.version()),
+        Some(map) => steps.then(Step::new(Arc::clone(map), new, by)),
+        None => Steps::starting_at(new),
     }
 }
