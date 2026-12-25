@@ -262,6 +262,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::NodeInsideTheFile { .. } => "node_inside_the_file",
         Refusal::BreaksTheParse => "breaks_the_parse",
         Refusal::ChangesANodeBeside { .. } => "changes_a_node_beside",
+        Refusal::LandsElsewhere { .. } => "lands_elsewhere",
         Refusal::EmptyText => "empty_text",
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
         Refusal::Unsaved { .. } => "unsaved",

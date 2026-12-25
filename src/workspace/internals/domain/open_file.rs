@@ -39,6 +39,18 @@ pub struct ChangedFile {
 }
 
 impl OpenFile {
+    /// A file as it is when nothing is known of it from before: just made, just read from the disk,
+    /// or given a name of another language. `tree` is the tree of `text`, and only ids read in it are
+    /// good.
+    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen) -> OpenFile {
+        OpenFile {
+            steps: Steps::starting_at(&tree),
+            text,
+            tree,
+            disk,
+        }
+    }
+
     /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
     /// disk while edited, or made here and never saved. Version A opened and left alone has
     /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
@@ -151,6 +163,13 @@ impl OpenFile {
         (self.line_of(start), self.line_of(start + last_character))
     }
 
+    /// The column of `offset`, where a node or a text of this file starts, counted from 1 in
+    /// characters. In `é: 1` the `1` is at column 4, though three characters before it are four bytes.
+    pub fn column_of(&self, offset: usize) -> usize {
+        let line = self.line_range(self.line_of(offset));
+        self.slice(line.start..offset).chars().count() + 1
+    }
+
     fn line_of(&self, offset: usize) -> usize {
         self.text
             .line_column(offset)
@@ -177,14 +196,10 @@ fn map_across(old: &Tree, new: &Tree, kept: &Kept) -> Option<Arc<Map>> {
 }
 
 /// The steps with this change after them. A broken version ends the chain: without a map, ids
-/// from before it cannot be followed, so the steps are cut off at the new version.
+/// from before it cannot be followed, so the steps start again at the new tree.
 fn steps_after(steps: &Steps, map: Option<&Arc<Map>>, new: &Tree, by: Author) -> Steps {
     match map {
-        Some(map) => steps.then(Step {
-            map: Arc::clone(map),
-            to: new.version(),
-            by,
-        }),
-        None => steps.cut_off_at(new.version()),
+        Some(map) => steps.then(Step::new(Arc::clone(map), new, by)),
+        None => Steps::starting_at(new),
     }
 }

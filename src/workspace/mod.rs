@@ -15,4 +15,4 @@ pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};
 pub use internals::domain::node_line::NodeLine;
 pub use internals::domain::node_now::NodeNow;
-pub use internals::domain::refusal::{ReadAgain, Refusal};
+pub use internals::domain::refusal::{NewText, ReadAgain, Refusal};

@@ -515,3 +515,18 @@ fn a_refusal_for_a_node_beside_shows_its_words() {
     assert_eq!(shown.text, words);
     assert!(!shown.success);
 }
+
+#[test]
+fn a_refusal_for_text_that_lands_elsewhere_shows_its_words() {
+    let words = "part of the text would land outside the place you gave: in this file the \
+                 indent of a line says what it is part of. The first line starts at column 7; give \
+                 every later line the indent it is to have in the file. If a line belongs where it \
+                 would land, replace a node around the place instead. If the first line itself belongs elsewhere, \
+                 put the text beside a node that it is to stand with.";
+    let reply = Reply::Refused(refusal("lands_elsewhere", words));
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(shown.text, words);
+    assert!(!shown.success);
+}

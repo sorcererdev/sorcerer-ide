@@ -444,7 +444,8 @@ fn each_refusal_names_the_next_call() {
     );
     assert_eq!(
         breaks,
-        "the change would leave the file with a parse error. Nothing was changed."
+        "the change would leave the file with a parse error. Nothing was changed. If the text has \
+         several lines, check that every later line carries the indent it is to have in the file."
     );
     assert_eq!(empty, "the new text is empty. Nothing was changed.");
 
@@ -489,7 +490,16 @@ fn an_id_of_no_node_or_of_another_version_is_refused() {
         json!({"file": A_PATH, "node": "106@aaaaaaaa.76887934"}),
     );
 
+    let mistyped = room.refusal_of(
+        Tool::ReadNode,
+        json!({"file": A_PATH, "node": "106@5613ed51.00000000"}),
+    );
+
     assert_eq!(gone, "that version has no such node; call `nodes` again.");
+    assert_eq!(
+        mistyped,
+        "that id names no node of the file as it was then; call `nodes` again for a fresh id."
+    );
     assert_eq!(
         other_version,
         "that version of the file is no longer kept; call `nodes` again for a fresh id."
@@ -1032,7 +1042,8 @@ fn a_delete_that_breaks_the_parse_is_refused() {
 
     assert_eq!(
         refused,
-        "the change would leave the file with a parse error. Nothing was changed."
+        "the change would leave the file with a parse error. Nothing was changed. If the text has \
+         several lines, check that every later line carries the indent it is to have in the file."
     );
 }
 
@@ -1061,5 +1072,56 @@ fn a_yaml_edit_that_changes_a_node_beside_it_says_so_and_names_the_way_out() {
     assert!(
         refused.ends_with(", and change its value. Replace a node around both instead."),
         "{refused}"
+    );
+}
+
+#[test]
+fn yaml_that_would_land_elsewhere_says_where_its_lines_go() {
+    let room = room();
+    let before = "jobs:\n  build:\n    steps:\n      - name: b\n  test: 1\n";
+    room.disk.write("ci.yml", before);
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "ci.yml", "kind": "block_sequence_item"}),
+    );
+    let item = listed.lines().next().unwrap();
+    let item = item.split_whitespace().next().unwrap();
+    let insert = |text: &str| json!({"file": "ci.yml", "after": item, "text": text});
+
+    let refused = room.refusal_of(Tool::InsertNode, insert("- name: c\n  run: z"));
+
+    assert_eq!(
+        refused,
+        "part of the text would land outside the place you gave: in this file the indent of a line \
+         says what it is part of. The first line starts at column 7; give every later line the \
+         indent it is to have in the file. If a line belongs where it would land, replace a \
+         node around the place instead. If the first line itself belongs elsewhere, \
+         put the text beside a node that it is to stand with."
+    );
+    room.text_of(Tool::InsertNode, insert("- name: c\n        run: z"));
+}
+
+#[test]
+fn one_line_of_yaml_that_would_land_elsewhere_is_told_of_that_line() {
+    let room = room();
+    room.disk.write("ci.yml", "- name: b\n  env:\n");
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": "ci.yml", "kind": "block_mapping_pair", "lines": [2, 2]}),
+    );
+    let env = listed.lines().next().unwrap();
+    let env = env.split_whitespace().next().unwrap();
+
+    let refused = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": "ci.yml", "after": env, "text": "- name: c"}),
+    );
+
+    assert_eq!(
+        refused,
+        "the text would land outside the place you gave: in this file the indent of a line says \
+         what it is part of, and at column 3 this line would be part of another node, or take in \
+         the lines below it. Put it beside a node that it is to stand with, or replace a node \
+         around the place."
     );
 }

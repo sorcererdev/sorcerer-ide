@@ -3,14 +3,16 @@
 
 use crate::kernel::carry::Map;
 use crate::kernel::diff::diff_within;
-use crate::kernel::kept::{Applied, Kept};
+use crate::kernel::kept::Kept;
 use crate::workspace::internals::domain::author::{Author, Event};
+use crate::workspace::internals::domain::edited_place::{EditedPlace, PlannedEdit};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::domain::unit::node_stood_for;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
@@ -46,7 +48,8 @@ pub struct Replaced {
 /// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing
 ///    it when the node is gone, changed or followed by a guess, and refusing empty text.
 /// 3. Replace the node's bytes, diffing inside them only, and parse the new text, refusing it
-///    when it breaks a clean parse.
+///    when it breaks a clean parse, would change a value beside the node, or would land in another
+///    place (see `file_after`).
 /// 4. Keep the new file with one more step, and give back the node in the new version.
 ///
 /// In §5.4, `now` read at `106@5613ed51.76887934` in version A, after `at` was renamed (version
@@ -96,8 +99,8 @@ fn file_with_the_node_replaced(
     request: &ReplaceNodeRequest,
 ) -> Result<FileReplaced, Refusal> {
     let position = node_to_replace(&now.file, request)?;
-    let applied = text_with_the_node_replaced(&now.file, position, &request.text);
-    let after = file_after(workspace, &request.file, now, applied, request.author)?;
+    let edit = replacement_of_the_node(&now.file, position, &request.text);
+    let after = file_after(workspace, &request.file, now, edit, request.author)?;
     Ok(FileReplaced {
         node: node_after(after.map.as_deref(), position),
         file: after.file,
@@ -105,11 +108,22 @@ fn file_with_the_node_replaced(
     })
 }
 
-fn text_with_the_node_replaced(file: &OpenFile, position: u32, text: &str) -> Applied {
+/// The edit of the node's bytes. Its place is named by the node it stands for (see
+/// `node_stood_for`): the only pair of a mapping may become a list, and the mapping is then gone.
+fn replacement_of_the_node(file: &OpenFile, position: u32, text: &str) -> PlannedEdit {
     let range = file.tree.nodes()[position as usize].range.clone();
-    let change = diff_within(&file.text, range, text)
+    let change = diff_within(&file.text, range.clone(), text)
         .expect("a node's bytes lie inside its text, on character boundaries");
-    Kept::of_change(&file.text, &change).expect("a diff of the text applies to the text")
+    let applied =
+        Kept::of_change(&file.text, &change).expect("a diff of the text applies to the text");
+    PlannedEdit {
+        applied,
+        place: EditedPlace {
+            put_in: range.start..range.start + text.len(),
+            taken_out: range,
+            node: node_stood_for(file, position),
+        },
+    }
 }
 
 /// Where the node at `position` went. Without a map only the file node is followed, since the

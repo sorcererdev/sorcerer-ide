@@ -24,6 +24,8 @@ pub struct Deletion {
     pub text: String,
     /// The bytes to remove: those lines and the blank lines that go with them.
     range: Range<usize>,
+    /// The node of the unit.
+    node: u32,
 }
 
 impl Deletion {
@@ -36,6 +38,7 @@ impl Deletion {
             lines,
             text: without_final_line_end(file.slice(bytes_of_lines(file, lines))),
             range: bytes_of_lines(file, (unit.first_line - above, unit.last_line + below)),
+            node: unit.node,
         }
     }
 
@@ -44,6 +47,7 @@ impl Deletion {
         LineEdit {
             range: self.range.clone(),
             bytes: String::new(),
+            node: self.node,
         }
     }
 }

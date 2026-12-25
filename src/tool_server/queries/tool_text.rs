@@ -401,7 +401,10 @@ fn refusal_text(refusal: &Refusal) -> String {
              file, give its own node: call `nodes` with kind `file`."
         ),
         Refusal::BreaksTheParse => {
-            "the change would leave the file with a parse error. Nothing was changed.".to_string()
+            "the change would leave the file with a parse error. Nothing was changed. If the text has \
+             several lines, check that every later line carries the indent it is to have in the \
+             file."
+                .to_string()
         }
         Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(
@@ -415,6 +418,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::AlreadyThere { .. }
         | Refusal::SharesALine { .. }
         | Refusal::ChangesANodeBeside { .. }
+        | Refusal::LandsElsewhere { .. }
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
@@ -433,6 +437,9 @@ fn read_again_text(why: ReadAgain) -> String {
         }
         ReadAgain::VersionNotKept => {
             "that version of the file is no longer kept; call `nodes` again for a fresh id."
+        }
+        ReadAgain::NotANodeOfItsVersion => {
+            "that id names no node of the file as it was then; call `nodes` again for a fresh id."
         }
     }
     .to_string()

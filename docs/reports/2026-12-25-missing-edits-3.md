@@ -106,7 +106,7 @@ For the maintainer to confirm or overrule. Each is in the spec, section 9.
 
 1. **A rename may open a file.** Spec 5.8 said a file that is not open is not opened. When the new
    name gives other nodes it is now opened, since `nodes` does not open a file, and "list, rename,
-   use the old id" would have named another node. Cost: small.
+   use the old id" would have named another node. Cost: small. (No longer so from part 4: spec 5.8.)
 2. **A YAML file with `|+` and a blank line after it has one node**, as has one with a longer line
    of white space below a block scalar. Those lines are the value, and the rules of lines take
    every blank line between two nodes for spacing. Cost: such a file is replaced whole.
@@ -124,10 +124,8 @@ The spec's section 5.11 has the list. In short:
   with no pair, and a Rust `where` clause at its end); the reply says the node is gone.
 - Deleting a Markdown block can join the blocks around it, and a markup line such as a closing
   fence is a node that can be deleted alone.
-- After a rename to another grammar, any return to a text known before it (a discard, an undo by
-  `replace_node`, a change taken in from the disk) and one more edit, `read_node` and
-  `insert_node` can take an old id for a new one; so can a file that is not open and is moved by
-  `git mv` to a name of another grammar. The spec has the example and the fix.
+- After a rename to another grammar and a return to an earlier text, or a move outside the core,
+  `read_node` and `insert_node` could take an old id for a new one: closed in part 4 (spec 5.11).
 - An error that says the change "would leave the file with a parse error" is also given when a
   YAML text would nest too deep. The words are not quite right for it.
 - A YAML file that ends in a block scalar with no line end gets one when text is put after it.

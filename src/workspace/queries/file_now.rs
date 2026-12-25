@@ -12,7 +12,6 @@ use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::steps::Steps;
 use crate::workspace::internals::ports::files::Found;
 use crate::workspace::main::Workspace;
 
@@ -133,12 +132,8 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
         OnDisk::Nothing => return Err(Refusal::NoSuchFile { file: path.clone() }),
     };
     let tree = tree_of(workspace, path, &text);
-    let file = OpenFile {
-        disk: LastSeen::Version(text.version()),
-        steps: Steps::starting_at(text.version()),
-        text,
-        tree,
-    };
+    let disk = LastSeen::Version(text.version());
+    let file = OpenFile::starting_with(text, tree, disk);
     Ok(FileNow {
         file,
         taken_in: None,

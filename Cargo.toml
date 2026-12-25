@@ -2,6 +2,7 @@
 name = "sorcerer-ide"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.90"
 license = "Apache-2.0"
 description = "The core of the Sorcerer IDE: code edited as definitions, with agents working through a fixed API"
 authors = ["The Sorcerer IDE authors"]

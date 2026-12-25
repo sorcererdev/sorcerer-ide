@@ -37,7 +37,7 @@ pub struct LineFacts {
     /// Whether the indent of a line says what it is part of.
     pub indent: Indent,
     /// The kinds of node that may hold nothing yet, and take their first content from an edit
-    /// beside them: in YAML a `document` (a bare `---`) and a `block_sequence_item` (a bare `-`).
+    /// beside them, such as a `document` (a bare `---`) or a `block_sequence_item` (a bare `-`).
     /// Where the indent says what a line is part of, such a node is not a value.
     pub kinds_that_hold_nothing: &'static [&'static str],
 }
@@ -58,7 +58,7 @@ pub enum Indent {
     /// Nothing, or no more than looks.
     #[default]
     Free,
-    /// What the line is part of, as in YAML: `- new` indented more than `- b` above it is more of
+    /// What the line is part of: `- new` indented more than `- b` above it is more of
     /// the word `b`.
     SaysWhatALineIsPartOf,
 }
