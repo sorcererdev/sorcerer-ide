@@ -12,7 +12,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{Author, FilePath, NodeLine, Refusal};
-use support::{files_of_the_four_languages, held};
+use support::{files_of_the_four_languages, held, path_in_the_repository};
 
 const TWO_TABLES: &str = "[a] # head\nx = 1 # why\n\n# about b\n# more b\n[b]\ny = 2\n";
 
@@ -596,7 +596,8 @@ fn the_files_of_this_repository_have_nodes_that_end_at_their_text() {
     }
 
     for file in files {
-        let path = file.strip_prefix(root).unwrap().to_str().unwrap();
+        let path = path_in_the_repository(root, &file);
+        let path = path.as_str();
         let listed = listed_when_open(path, &fs::read_to_string(&file).unwrap());
 
         assert!(listed.len() > 1, "{path}");

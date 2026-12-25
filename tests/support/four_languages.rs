@@ -34,3 +34,15 @@ fn is_of_the_four_languages(file: &Path) -> bool {
     file.extension()
         .is_some_and(|ending| endings.iter().any(|known| ending == *known))
 }
+
+/// The path of `file`, which is under `root`, from the root and with `/` between its parts on every
+/// system, as a path in the core is written: `.github/workflows/ci.yml`.
+pub fn path_in_the_repository(root: &Path, file: &Path) -> String {
+    let parts: Vec<_> = file
+        .strip_prefix(root)
+        .unwrap()
+        .components()
+        .map(|part| part.as_os_str().to_str().unwrap())
+        .collect();
+    parts.join("/")
+}

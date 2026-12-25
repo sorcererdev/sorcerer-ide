@@ -17,7 +17,7 @@ pub use clock::{
     AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH,
 };
 pub use fixed_clock::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
-pub use four_languages::files_of_the_four_languages;
+pub use four_languages::{files_of_the_four_languages, path_in_the_repository};
 pub use money_test::{MONEY_TEST, NEGATIVE_TEST, NEW_TEST};
 pub use moved_clock::MovedClock;
 pub use serving::while_serving;
