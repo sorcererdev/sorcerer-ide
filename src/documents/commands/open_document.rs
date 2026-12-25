@@ -10,7 +10,9 @@ use crate::documents::queries::document_text::document_text;
 /// The `open_document` command: the document `name` with each block as it is now, made empty
 /// first when no document of that name was opened.
 ///
-/// Opening `main` the first time gives no blocks. Opening it again after `now` was added gives
+/// `main` is held from the start, so opening it gives it, with no blocks until one is added.
+/// Opening `notes` the first time makes it, with no blocks. Opening `main` again after `now` was
+/// added gives
 /// that one block, lines 35 to 37 of `fixed_clock.rs`.
 pub fn open_document(
     documents: &Documents,

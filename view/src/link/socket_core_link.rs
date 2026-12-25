@@ -25,19 +25,37 @@ impl SocketCoreLink {
     /// `Watch { document }` on it. The document is the first reply. With no core serving it gives
     /// `LinkError::NoCore`; on a system without Unix sockets, `LinkError::NotOnThisSystem`.
     pub fn watching(root: &Path, document: &str) -> Result<SocketCoreLink, LinkError> {
-        let watched = watch(&client_of_the_core_at(root), document)?;
+        Self::watching_over(root, UnixCoreSockets::for_root(root), document)
+    }
+
+    /// As [`SocketCoreLink::watching`], but the core's sockets are the ones in `folder` rather
+    /// than in the user's own folder for them. For tests, which keep their sockets in a
+    /// temporary folder of their own.
+    pub fn watching_in_folder(
+        folder: &Path,
+        root: &Path,
+        document: &str,
+    ) -> Result<SocketCoreLink, LinkError> {
+        Self::watching_over(root, UnixCoreSockets::in_folder(folder, root), document)
+    }
+
+    fn watching_over(
+        root: &Path,
+        sockets: UnixCoreSockets,
+        document: &str,
+    ) -> Result<SocketCoreLink, LinkError> {
+        let watched = watch(&client_of_the_core_at(root, sockets), document)?;
         Ok(SocketCoreLink { watched })
     }
 }
 
 /// The protocol's client side for the repository at `root`, built as the core's program builds
 /// it for `send`: only its link is used, so its workspace and agents stay empty.
-fn client_of_the_core_at(root: &Path) -> Protocol {
+fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
     let workspace = Arc::new(Workspace::real(root.to_path_buf()));
     let agents = Arc::new(Agents::real());
     let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
-    let sockets = Arc::new(UnixCoreSockets::for_root(root));
-    Protocol::real(workspace, agents, documents, sockets)
+    Protocol::real(workspace, agents, documents, Arc::new(sockets))
 }
 
 impl CoreLink for SocketCoreLink {

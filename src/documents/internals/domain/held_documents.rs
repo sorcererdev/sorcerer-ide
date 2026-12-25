@@ -19,6 +19,14 @@ pub struct HeldDocuments {
 }
 
 impl HeldDocuments {
+    /// The documents of a core that has just started: one empty document, `main`, the one there is
+    /// for now (spec 5.4). Any other name is `NoSuchDocument` until it is opened.
+    pub fn starting_with_main() -> Self {
+        let held = Self::default();
+        held.open(&DocumentName::main());
+        held
+    }
+
     /// Makes `name` an empty document when there is none of that name. A document that is
     /// there keeps its blocks.
     pub fn open(&self, name: &DocumentName) {

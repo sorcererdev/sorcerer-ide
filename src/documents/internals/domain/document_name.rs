@@ -33,6 +33,11 @@ impl DocumentName {
         }
     }
 
+    /// The name of the one document there is for now: `main`.
+    pub fn main() -> DocumentName {
+        DocumentName("main".to_string())
+    }
+
     /// The name as it was given: `main`.
     pub fn as_str(&self) -> &str {
         &self.0

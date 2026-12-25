@@ -190,9 +190,10 @@ fn a_path_typed_in_a_folder_is_read_from_that_folder() {
 fn a_socket_link_with_no_core_serving_says_there_is_no_core() {
     use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
 
-    let root = std::env::temp_dir().join("sorcerer-ide-view-tests-no-core-serves-here");
+    let dir = tempfile::TempDir::new().unwrap();
+    let sockets = dir.path().join("s");
 
-    let watching = SocketCoreLink::watching(&root, "main");
+    let watching = SocketCoreLink::watching_in_folder(&sockets, dir.path(), "main");
 
     assert_eq!(watching.err(), Some(LinkError::NoCore));
 }

@@ -1,11 +1,11 @@
 //! Builds the protocol feature: with its real adapters when the core runs, or with in-memory
 //! doubles for tests.
 //!
-//! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace
-//! and the agents that requests are answered from, and the link that carries requests and
-//! replies. The two ways of building it say which adapter fills the link: the program's
-//! `main.rs` calls [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is the only
-//! file of the feature that names an adapter.
+//! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace,
+//! the agents and the documents that requests are answered from, and the link that carries
+//! requests and replies. The two ways of building it say which adapter fills the link: the
+//! program's `main.rs` calls [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is
+//! the only file of the feature that names an adapter.
 
 use crate::agents::main::Agents;
 
@@ -55,8 +55,9 @@ impl Protocol {
         }
     }
 
-    /// The feature with an in-memory double for every adapter, for tests: nothing touches the
-    /// disk, the network or the real clock, so a test is fast, deterministic and isolated.
+    /// The feature with an in-memory double for every adapter, for tests: nothing touches the disk
+    /// or the network, and only a wait for a reply with a deadline reads the system's steady clock,
+    /// so a test is fast, deterministic and isolated.
     pub fn in_memory(
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,

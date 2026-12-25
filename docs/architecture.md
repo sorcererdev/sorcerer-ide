@@ -409,9 +409,11 @@ feature is for; this is what part 1 of the window built of it.
   document and is never used twice. The lock is always taken before `workspace`'s, never after.
   It has no port yet: the store that keeps blocks between runs of the core is part 4's.
 - **Commands and queries.** `open_document` (an empty document when there is none of that name;
-  the default name is `main`), `add_block` (a node, checked as `replace_node` checks one, at the
-  `top` or `bottom`) and the query `document_text`. A block that would overlap another is refused
-  and names it.
+  the default name is `main`, and the core holds an empty `main` from the start, so `document`
+  and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
+  as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
+  that would overlap another is refused and names it. Any other name is `no_such_document` until
+  `watch` opens it.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
   at another version than the one the lines were measured in, and a block of less than a file
   cannot follow a change yet. `unreadable`: its file is there but cannot be read, and the

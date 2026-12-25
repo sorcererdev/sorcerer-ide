@@ -21,21 +21,22 @@ pub struct Documents {
 }
 
 impl Documents {
-    /// The feature as the running core uses it, over the core's `workspace`, with no document
-    /// open yet.
+    /// The feature as the running core uses it, over the core's `workspace`, holding one empty
+    /// document, `main`, so that `document` and `add` work on a fresh core.
     pub fn real(workspace: Arc<Workspace>) -> Self {
         Self {
             workspace,
-            held: HeldDocuments::default(),
+            held: HeldDocuments::starting_with_main(),
         }
     }
 
-    /// The feature for tests, over a workspace built in memory, with no document open yet. In
-    /// this part it is the same as [`Documents::real`]: there is no port to fill with a double.
+    /// The feature for tests, over a workspace built in memory, holding the empty document
+    /// `main` too. In this part it is the same as [`Documents::real`]: there is no port to fill
+    /// with a double.
     pub fn in_memory(workspace: Arc<Workspace>) -> Self {
         Self {
             workspace,
-            held: HeldDocuments::default(),
+            held: HeldDocuments::starting_with_main(),
         }
     }
 }

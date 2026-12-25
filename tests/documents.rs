@@ -438,12 +438,24 @@ fn a_block_added_to_a_document_never_opened_is_refused() {
     let (documents, workspace, _) = documents_over_version_a();
     let now = held_at(&workspace, A_PATH, NOW);
 
-    let refused = add(&documents, "main", A_PATH, now, Place::Bottom);
+    let refused = add(&documents, "notes", A_PATH, now, Place::Bottom);
 
     assert_eq!(
         refused.unwrap_err(),
-        DocumentsRefusal::NoSuchDocument { name: name("main") }
+        DocumentsRefusal::NoSuchDocument {
+            name: name("notes")
+        }
     );
+}
+
+#[test]
+fn main_is_held_from_the_start_with_no_blocks() {
+    let (documents, _, _) = documents_over_version_a();
+
+    let read = document_text(&documents, &name("main")).unwrap();
+
+    assert_eq!(read.name, name("main"));
+    assert!(read.blocks.is_empty());
 }
 
 #[test]

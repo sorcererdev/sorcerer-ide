@@ -69,19 +69,19 @@ fn refusal_of(reply: &Reply) -> (&str, &str) {
 }
 
 #[test]
-fn watch_makes_the_document_with_no_blocks() {
+fn watch_makes_a_document_with_no_blocks() {
     let (protocol, _disk) = protocol_with_version_a();
 
-    let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
+    let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("notes")) else {
         panic!("expected the document");
     };
 
-    assert_eq!(document.name, "main");
+    assert_eq!(document.name, "notes");
     assert!(document.blocks.is_empty());
     let Reply::Ok(Answer::Document(again)) = answer(
         &protocol,
         Request::DocumentText {
-            document: "main".to_string(),
+            document: "notes".to_string(),
         },
     ) else {
         panic!("expected the document");
@@ -96,11 +96,29 @@ fn the_text_of_a_document_never_watched_is_refused() {
     let reply = answer(
         &protocol,
         Request::DocumentText {
-            document: "main".to_string(),
+            document: "notes".to_string(),
         },
     );
 
     assert_eq!(refusal_of(&reply).0, "no_such_document");
+}
+
+#[test]
+fn the_text_of_main_on_a_fresh_protocol_is_a_document_with_no_blocks() {
+    let (protocol, _disk) = protocol_with_version_a();
+
+    let reply = answer(
+        &protocol,
+        Request::DocumentText {
+            document: "main".to_string(),
+        },
+    );
+
+    let Reply::Ok(Answer::Document(document)) = reply else {
+        panic!("expected the document, got {reply:?}");
+    };
+    assert_eq!(document.name, "main");
+    assert!(document.blocks.is_empty());
 }
 
 #[test]
@@ -175,6 +193,22 @@ fn a_block_whose_file_is_gone_reads_lost() {
     let json = serde_json::to_string(&document.blocks[0]).unwrap();
     assert!(json.contains(r#""state":"lost""#), "{json}");
     assert!(!json.contains("reason"), "{json}");
+}
+
+#[test]
+fn a_block_whose_file_is_not_utf8_reads_unreadable_with_its_reason() {
+    let (protocol, disk) = protocol_with_version_a();
+    add(&protocol, "main", 0, WirePlace::Top);
+    disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+
+    let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
+        panic!("expected the document");
+    };
+
+    let json = serde_json::to_string(&document.blocks[0]).unwrap();
+    assert!(json.contains(r#""state":"unreadable""#), "{json}");
+    assert!(json.contains(r#""reason":""#), "{json}");
+    assert!(json.contains("UTF-8"), "{json}");
 }
 
 #[test]

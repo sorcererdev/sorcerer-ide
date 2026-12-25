@@ -55,7 +55,8 @@ pub enum Request {
     /// Open the document `document`, made empty when it does not exist, and answer with it.
     /// Read as JSON: `{"ask":"watch","document":"main"}`.
     Watch { document: String },
-    /// The document `document` as it is now; refused when it was never opened.
+    /// The document `document` as it is now; `main` is always there, any other name is refused
+    /// until it was opened.
     DocumentText { document: String },
     /// Add the whole lines of a node to a document as a block.
     AddBlock {
