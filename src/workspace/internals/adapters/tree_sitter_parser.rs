@@ -12,6 +12,7 @@ use crate::workspace::internals::ports::parser::{Parsed, Parser};
 use super::language::Language;
 use super::tidy_spans::{Span, tidied};
 use super::yaml_guard;
+use super::yaml_kept_lines::a_scalar_keeps_a_blank_line;
 
 /// The parser built on tree-sitter: the grammar of the language a path names, and no spans for a
 /// path that names none, such as `LICENSE`. It keeps named nodes only, the grammar's root among
@@ -39,11 +40,15 @@ impl Parser for TreeSitterParser {
 }
 
 /// The nodes of a text in pre-order, or none when it does not parse cleanly: the nodes of a broken
-/// parse are guesses.
+/// parse are guesses. A YAML text whose blank lines are not all spacing counts as broken, so that
+/// no edit beside one of its nodes changes a value unseen (see `yaml_kept_lines`).
 fn parse_as(language: Language, source: &str) -> Parsed {
-    match clean_tree_of(language, source) {
-        Some(tree) => Parsed {
-            spans: tidied(language, source, named_nodes_in_pre_order(tree.walk())),
+    let spans = clean_tree_of(language, source)
+        .map(|tree| named_nodes_in_pre_order(tree.walk()))
+        .filter(|spans| language != Language::Yaml || !a_scalar_keeps_a_blank_line(source, spans));
+    match spans {
+        Some(spans) => Parsed {
+            spans: tidied(language, source, spans),
             parse: Parse::Clean,
         },
         None => Parsed {

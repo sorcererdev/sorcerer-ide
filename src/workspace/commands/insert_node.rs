@@ -14,7 +14,7 @@ use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
 
 /// What the caller asks `insert_node` to do: put `text` in `file` at the place `beside` names, as
-/// `author` read it. White space at either end of `text` is dropped.
+/// `author` read it. White space at either end of `text` (a space, a tab, a line end) is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InsertNodeRequest {
     pub file: FilePath,
@@ -121,12 +121,15 @@ fn insertion_asked_for(
     let facts = workspace.parser.line_facts(&request.file);
     let position = node_led_by(file, node_stood_for(file, named), &facts);
     let unit = unit_of(file, position, &facts)?;
-    let text = request.text.trim();
+    let text = request.text.trim_ascii();
     if text.is_empty() {
         return Err(Refusal::EmptyText);
     }
+    // By the node named, not the one it stands for: an only item of a list is all of the list, and
+    // an item put beside it must join that list.
+    let least_gap = facts.least_gap_beside(file.tree.kind(named));
     Ok(match request.beside {
-        Beside::Before(_) => Insertion::before(file, &unit, text),
-        Beside::After(_) => Insertion::after(file, &unit, text),
+        Beside::Before(_) => Insertion::before(file, &unit, text, least_gap),
+        Beside::After(_) => Insertion::after(file, &unit, text, least_gap),
     })
 }

@@ -47,6 +47,8 @@ pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
         .count()
 }
 
+/// Whether nothing but the white space of ASCII is on `line`. A no-break space is text in YAML and
+/// Markdown, so a line of one is not blank, and a delete does not take it along.
 fn is_blank(file: &OpenFile, line: usize) -> bool {
-    file.slice(file.line_range(line)).trim().is_empty()
+    file.slice(file.line_range(line)).trim_ascii().is_empty()
 }

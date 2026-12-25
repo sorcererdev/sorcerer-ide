@@ -51,10 +51,24 @@ impl Language {
                 ..LINE_FACTS_OF_COMMENTS
             },
             Language::Yaml => LINE_FACTS_OF_COMMENTS,
-            Language::Markdown => LineFacts::default(),
+            Language::Markdown => LineFacts {
+                blank_line_beside_all_but: Some(&MARKDOWN_LINES_OF_A_BLOCK),
+                ..LineFacts::default()
+            },
         }
     }
 }
+
+/// The Markdown nodes that are lines of a list or a table, which a blank line would part. A cell
+/// has a line to itself only when it is all of its row.
+const MARKDOWN_LINES_OF_A_BLOCK: [&str; 6] = [
+    "list_item",
+    "pipe_table_header",
+    "pipe_table_delimiter_row",
+    "pipe_table_row",
+    "pipe_table_delimiter_cell",
+    "pipe_table_cell",
+];
 
 /// An inner attribute, `#![allow(dead_code)]`, is of the kind `inner_attribute_item`, so it leads
 /// nothing; an inner doc comment is of the same kind as any other comment, so only its start
@@ -65,6 +79,7 @@ const RUST_LINE_FACTS: LineFacts = LineFacts {
     trailing_kinds: &["line_comment", "block_comment"],
     doc_comment_starts: &["///", "/**", "//!", "/*!"],
     separator: Some(','),
+    blank_line_beside_all_but: None,
 };
 
 /// The facts of a language whose comments are all of one sort, as `# why` is in TOML and YAML.
@@ -74,4 +89,5 @@ const LINE_FACTS_OF_COMMENTS: LineFacts = LineFacts {
     trailing_kinds: &["comment"],
     doc_comment_starts: &[],
     separator: None,
+    blank_line_beside_all_but: None,
 };

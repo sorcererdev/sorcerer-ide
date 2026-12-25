@@ -30,7 +30,8 @@ pub struct RenameFileRequest {
 ///    only open here is `AlreadyThere`. A change of case of the file's own name goes on, though a
 ///    disk that ignores case finds the file itself there.
 /// 3. Work out the open files with the file under its new path, its unsaved edits still unsaved
-///    (see `under_the_new_name`). A file that is not open is not opened.
+///    (see `under_the_new_name`). A file that is not open is not opened, unless the new name
+///    gives it other nodes: then the ids read before are refused, which only an open file can do.
 /// 4. Rename the file on the disk, making the folders that are missing, unless it is not there
 ///    yet. The disk is touched last, so nothing can fail between the disk and the open files.
 ///    When the disk refuses, the file stays open as it was, under its old path.
@@ -117,21 +118,20 @@ fn rename_on_the_disk(
     }
 }
 
-/// The open files with `file` at its new path and not at its old one, or as they were when it is
-/// not open.
+/// The open files with `file` at its new path and not at its old one. One that is not open is left
+/// so when its nodes are the same under the new name.
 fn open_under_the_new_path(
     workspace: &Workspace,
     open: &OpenFiles,
     file: &OpenFile,
     request: &RenameFileRequest,
 ) -> OpenFiles {
-    if open.get(&request.file).is_none() {
+    let renamed = under_the_new_name(workspace, file, &request.to);
+    let has_the_same_nodes = renamed.tree.nodes() == file.tree.nodes();
+    if open.get(&request.file).is_none() && has_the_same_nodes {
         return open.clone();
     }
-    open.without(&request.file).with(
-        &request.to,
-        under_the_new_name(workspace, file, &request.to),
-    )
+    open.without(&request.file).with(&request.to, renamed)
 }
 
 /// `file` as it is under the path `to`: the same text, last seen on the disk as before, with the
@@ -139,14 +139,15 @@ fn open_under_the_new_path(
 ///
 /// When that tree has the same nodes, the steps are kept, so every id read under the old name is
 /// good under the new one. When it has others, as when `a.txt` becomes `a.rs`, the steps start
-/// again: a position in the old tree says nothing about the new one.
+/// again: a position in the old tree says nothing about the new one, so an id read under the old
+/// name is refused.
 fn under_the_new_name(workspace: &Workspace, file: &OpenFile, to: &FilePath) -> OpenFile {
     let tree = tree_of(workspace, to, &file.text);
     // A node's hash covers its kind, so equal nodes are of the same kinds too.
     let steps = if tree.nodes() == file.tree.nodes() {
         file.steps.clone()
     } else {
-        Steps::starting_at(file.text.version())
+        Steps::starting_again_as(&tree)
     };
     OpenFile {
         text: file.text.clone(),

@@ -19,7 +19,8 @@ pub struct Unit {
     pub last_line: usize,
     /// The last node of the unit: the comment after the node, or the node itself.
     pub bottom: u32,
-    /// The white space before the unit on its first line.
+    /// The white space before the node on its first line, or before the lead when they share it:
+    /// the indent of new text beside the unit. A comment of the lead may be indented otherwise.
     pub indent: String,
 }
 
@@ -66,13 +67,13 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
         around: file.tree.id(around),
     };
     let top = top_of_the_lead(file, position, facts);
-    let indent = indent_of(file, top).ok_or_else(shares_a_line)?;
+    let indent_of_the_lead = indent_of(file, top).ok_or_else(shares_a_line)?;
     let bottom = bottom_of(file, position, facts).ok_or_else(shares_a_line)?;
     Ok(Unit {
         first_line: file.lines(top).0,
         last_line: file.lines(bottom).1,
         bottom,
-        indent,
+        indent: indent_of(file, position).unwrap_or(indent_of_the_lead),
     })
 }
 
@@ -178,7 +179,7 @@ fn only_leading_nodes_before(file: &OpenFile, position: u32, facts: &LineFacts) 
 fn only_white_space_between(file: &OpenFile, before: u32, after: u32) -> bool {
     let nodes = file.tree.nodes();
     let between = nodes[before as usize].range.end..nodes[after as usize].range.start;
-    file.slice(between).trim().is_empty()
+    file.slice(between).trim_ascii().is_empty()
 }
 
 /// The white space before the node at `position` on its first line, or `None` when there is
@@ -187,7 +188,7 @@ fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
     let line = file.line_range(file.lines(position).0);
     let start = file.tree.nodes()[position as usize].range.start;
     let before = file.slice(line.start..start);
-    before.trim().is_empty().then_some(before)
+    before.trim_ascii().is_empty().then_some(before)
 }
 
 /// The last node of the unit of the node at `position`: itself when nothing but white space and at
@@ -227,6 +228,6 @@ fn ends_its_line(file: &OpenFile, position: u32, separator: Option<char>) -> boo
 }
 
 fn is_white_space_or_separator(text: &str, separator: Option<char>) -> bool {
-    let text = text.trim();
+    let text = text.trim_ascii();
     text.is_empty() || separator.is_some_and(|separator| text == separator.to_string())
 }

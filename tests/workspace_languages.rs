@@ -4,7 +4,7 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -12,7 +12,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{Author, FilePath, NodeLine, Refusal};
-use support::held;
+use support::{files_of_the_four_languages, held};
 
 const TWO_TABLES: &str = "[a] # head\nx = 1 # why\n\n# about b\n# more b\n[b]\ny = 2\n";
 
@@ -603,36 +603,4 @@ fn the_files_of_this_repository_have_nodes_that_end_at_their_text() {
         let ends_in_white_space = |node: &&Listed| node.text.ends_with(char::is_whitespace);
         assert_eq!(listed[2..].iter().find(ends_in_white_space), None, "{path}");
     }
-}
-
-/// Every `.md`, `.toml`, `.json`, `.yml` and `.yaml` file under `folder`, but for those in Git's
-/// folder and the build's, and what tools and agents write as they work: none is committed.
-fn files_of_the_four_languages(folder: &Path) -> Vec<PathBuf> {
-    let entries = fs::read_dir(folder).unwrap().map(|entry| entry.unwrap());
-    entries
-        .flat_map(|entry| match entry.file_type().unwrap() {
-            kind if kind.is_dir() && is_of_the_repository(&entry.path()) => {
-                files_of_the_four_languages(&entry.path())
-            }
-            kind if kind.is_file() && is_of_the_four_languages(&entry.path()) => vec![entry.path()],
-            _ => Vec::new(),
-        })
-        .collect()
-}
-
-fn is_of_the_repository(folder: &Path) -> bool {
-    let left_out = [
-        ".git",
-        "target",
-        ".sorcerer/state",
-        ".superpowers",
-        ".claude",
-    ];
-    !left_out.iter().any(|name| folder.ends_with(name))
-}
-
-fn is_of_the_four_languages(file: &Path) -> bool {
-    let endings = ["md", "toml", "json", "yml", "yaml"];
-    file.extension()
-        .is_some_and(|ending| endings.iter().any(|known| ending == *known))
 }

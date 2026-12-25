@@ -24,6 +24,10 @@ pub struct LineFacts {
     pub doc_comment_starts: &'static [&'static str],
     /// What may stand after a node on its last line, outside the node.
     pub separator: Option<char>,
+    /// Where a node needs a blank line beside it, the kinds of node that need none; `None` where no
+    /// node does, as in Rust. In Markdown a paragraph put directly below another joins it, so every
+    /// block but an item of a list and a row of a table needs one.
+    pub blank_line_beside_all_but: Option<&'static [&'static str]>,
 }
 
 impl LineFacts {
@@ -35,6 +39,13 @@ impl LineFacts {
     /// Whether nodes of `kind` may trail a node on its line. In Rust `line_comment` does.
     pub fn is_trailing_kind(&self, kind: &str) -> bool {
         self.trailing_kinds.contains(&kind)
+    }
+
+    /// The fewest blank lines that may stand between a node of `kind` and new text beside it: 1 for
+    /// a Markdown `paragraph`, and 0 for a `list_item` or anything in Rust.
+    pub fn least_gap_beside(&self, kind: &str) -> usize {
+        let needs_one = |needing_none: &[&str]| !needing_none.contains(&kind);
+        usize::from(self.blank_line_beside_all_but.is_some_and(needs_one))
     }
 
     /// Whether `text` is a doc comment, as `/// about b` is.
