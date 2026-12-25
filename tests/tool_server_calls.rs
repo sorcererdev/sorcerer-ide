@@ -1035,3 +1035,31 @@ fn a_delete_that_breaks_the_parse_is_refused() {
         "the change would leave the file with a parse error. Nothing was changed."
     );
 }
+
+#[test]
+fn a_yaml_edit_that_changes_a_node_beside_it_says_so_and_names_the_way_out() {
+    let room = room();
+    room.disk.write(
+        "a.yaml",
+        "a:\n  run: |\n    echo a\n# off\n    # X: 1\nb: 1\n",
+    );
+    let listed = room.text_of(Tool::Nodes, json!({"file": "a.yaml", "kind": "comment"}));
+    let off = listed
+        .lines()
+        .find(|line| line.ends_with("# off"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+
+    let refused = room.refusal_of(Tool::DeleteNode, json!({"file": "a.yaml", "node": off}));
+
+    assert!(
+        refused.starts_with("the change would make a line beside it part of another node, "),
+        "{refused}"
+    );
+    assert!(
+        refused.ends_with(", and change its value. Replace a node around both instead."),
+        "{refused}"
+    );
+}

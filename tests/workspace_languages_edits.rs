@@ -1351,3 +1351,13 @@ fn every_edit_of_the_small_texts_leaves_the_other_lines_and_nodes() {
         }
     }
 }
+
+/// Content put after a bare `---` is the first content of that document. It changes no value
+/// beside it, so it is not refused.
+#[test]
+fn content_put_after_a_bare_document_marker_is_not_a_value_beside() {
+    assert_eq!(
+        with_after(YAML, "# conf\n---\n", ("document", "---"), "a: 1"),
+        text("# conf\n---\na: 1\n")
+    );
+}

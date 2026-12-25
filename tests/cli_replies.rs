@@ -503,3 +503,15 @@ fn a_rename_after_a_change_taken_from_the_disk_names_both_paths() {
         "renamed tests/clock.rs to tests/fixed_clock.rs"
     );
 }
+
+#[test]
+fn a_refusal_for_a_node_beside_shows_its_words() {
+    let words = "the change would make a line beside it part of another node, \
+                 7@76b554dc.89d5d34a, and change its value. Replace a node around both instead.";
+    let reply = Reply::Refused(refusal("changes_a_node_beside", words));
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(shown.text, words);
+    assert!(!shown.success);
+}
