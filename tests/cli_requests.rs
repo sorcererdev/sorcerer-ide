@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, new_text_of_standard_input, request_of_arguments, request_with_input,
 };
-use sorcerer_ide::protocol::messages::{Request, WireBeside, WireNode};
+use sorcerer_ide::protocol::messages::{Request, WireBeside, WireNode, WirePlace};
 
 fn standing_at(here: &str) -> Standing {
     Standing {
@@ -400,4 +400,80 @@ fn a_missing_argument_of_delete_delete_file_or_rename_is_a_usage_error() {
     ] {
         assert!(invoke(arguments, "/r").is_err(), "{arguments:?}");
     }
+}
+
+fn file_node_of_version_a() -> WireNode {
+    WireNode {
+        position: 0,
+        version: "5613ed51".to_string(),
+        hash: "0123abcd".to_string(),
+    }
+}
+
+#[test]
+fn document_asks_for_main_by_default() {
+    assert_eq!(
+        invoke(&["document"], "/r"),
+        Ok(sends(Request::DocumentText {
+            document: "main".to_string()
+        }))
+    );
+}
+
+#[test]
+fn document_names_the_one_asked_for() {
+    assert_eq!(
+        invoke(&["document", "notes"], "/r"),
+        Ok(sends(Request::DocumentText {
+            document: "notes".to_string()
+        }))
+    );
+}
+
+#[test]
+fn add_puts_a_node_at_the_top_of_main() {
+    assert_eq!(
+        invoke(
+            &[
+                "add",
+                "src/platform/adapters/fixed_clock.rs",
+                "0@5613ed51.0123abcd"
+            ],
+            "/r"
+        ),
+        Ok(sends(Request::AddBlock {
+            document: "main".to_string(),
+            file: "src/platform/adapters/fixed_clock.rs".to_string(),
+            node: file_node_of_version_a(),
+            place: WirePlace::Top,
+        }))
+    );
+}
+
+#[test]
+fn add_carries_bottom_and_the_document() {
+    assert_eq!(
+        invoke(
+            &[
+                "add",
+                "a.rs",
+                "0@5613ed51.0123abcd",
+                "--bottom",
+                "--document",
+                "notes"
+            ],
+            "/r/src"
+        ),
+        Ok(sends(Request::AddBlock {
+            document: "notes".to_string(),
+            file: "src/a.rs".to_string(),
+            node: file_node_of_version_a(),
+            place: WirePlace::Bottom,
+        }))
+    );
+}
+
+#[test]
+fn add_without_a_node_is_a_usage_error() {
+    assert!(invoke(&["add", "a.rs"], "/r").is_err());
 }

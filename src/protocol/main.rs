@@ -8,6 +8,8 @@
 //! file of the feature that names an adapter.
 
 use crate::agents::main::Agents;
+
+use crate::documents::main::Documents;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
@@ -20,6 +22,8 @@ pub struct Protocol {
     pub(super) workspace: Arc<Workspace>,
     /// The sessions connected now, which `sessions` reports.
     pub(super) agents: Arc<Agents>,
+    /// The documents, built over the same workspace, which `watch`, `document` and `add` use.
+    pub(super) documents: Arc<Documents>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
 }
@@ -35,11 +39,13 @@ impl Protocol {
     pub fn real(
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
+        documents: Arc<Documents>,
         sockets: Arc<dyn CoreSockets>,
     ) -> Self {
         Self {
             workspace,
             agents,
+            documents,
             // Each port's real adapter.
             link: Arc::new(SocketLink::over(sockets)),
         }
@@ -47,10 +53,15 @@ impl Protocol {
 
     /// The feature with an in-memory double for every adapter, for tests: nothing touches the
     /// disk, the network or the real clock, so a test is fast, deterministic and isolated.
-    pub fn in_memory(workspace: Arc<Workspace>, agents: Arc<Agents>) -> Self {
+    pub fn in_memory(
+        workspace: Arc<Workspace>,
+        agents: Arc<Agents>,
+        documents: Arc<Documents>,
+    ) -> Self {
         Self {
             workspace,
             agents,
+            documents,
             // Each port's in-memory double.
             link: Arc::new(InMemoryLink::default()),
         }

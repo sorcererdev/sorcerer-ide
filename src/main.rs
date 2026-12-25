@@ -21,6 +21,7 @@ use sorcerer_ide::cli::queries::reply_text::{
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, request_of_arguments, request_with_input,
 };
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{listen::listen, send::send, serve::serve};
@@ -144,11 +145,13 @@ impl WaysIn {
     fn to_the_core_at(root: &Path) -> WaysIn {
         let workspace = Arc::new(Workspace::real(root.to_path_buf()));
         let agents = Arc::new(Agents::real());
+        let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
             protocol: Protocol::real(
                 Arc::clone(&workspace),
                 Arc::clone(&agents),
+                documents,
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
             ),
             tool_server: ToolServer::real(workspace, agents, sockets),

@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sorcerer_ide::agents::main::Agents;
+
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocket;
 use sorcerer_ide::protocol::commands::listen::listen;
@@ -56,9 +58,11 @@ fn protocol_on(dir: &TempDir) -> Protocol {
 fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let root = dir.path();
     let workspace = Arc::new(Workspace::real(root.to_path_buf()));
+    let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
     Protocol::real(
         workspace,
         Arc::new(Agents::real()),
+        documents,
         Arc::new(UnixCoreSockets::in_folder(folder, root)),
     )
 }

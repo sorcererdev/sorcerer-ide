@@ -1,8 +1,8 @@
 //! A reply, or a failure to get one, as the text the command line prints.
 
 use crate::protocol::messages::{
-    Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
+    WireNodeNow, WireRefusal, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -109,6 +109,8 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Saved { events } => saved_text(events),
         Answer::Discarded { events } => discarded_text(events),
         Answer::Sessions(sessions) => sessions_text(sessions),
+        Answer::Document(document) => document_reply_text(document),
+        Answer::BlockAdded { block } => block_added_text(block),
         Answer::Stopped => "stopped".to_string(),
     }
 }
@@ -288,6 +290,77 @@ fn unsaved_text(files: &[WireUnsaved]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The document's heading, then each block: its line, and below it its text when it is shown.
+///
+/// ```text
+/// document main, 1 block
+/// -- 1  src/platform/adapters/fixed_clock.rs  lines 1-38  file
+/// //! The fixed clock: ...
+/// ```
+fn document_reply_text(document: &WireDocument) -> String {
+    std::iter::once(document_heading_text(document))
+        .chain(document.blocks.iter().map(block_text))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `document main, no blocks`, `document main, 1 block` or `document main, 3 blocks`.
+fn document_heading_text(document: &WireDocument) -> String {
+    let count = match document.blocks.len() {
+        0 => "no blocks".to_string(),
+        1 => "1 block".to_string(),
+        many => format!("{many} blocks"),
+    };
+    format!("document {}, {count}", document.name)
+}
+
+/// The block's line, and for a shown block its text without its last line end, as the printing
+/// adds one.
+fn block_text(block: &WireBlock) -> String {
+    let line = block_line_text(block);
+    if block.state == "shown" {
+        let text = block.text.strip_suffix('\n').unwrap_or(&block.text);
+        format!("{line}\n{text}")
+    } else {
+        line
+    }
+}
+
+/// `-- 1  src/a.rs  lines 1-38  file`, then `  unsaved` when the file has unsaved edits, and
+/// `  behind`, `  lost` or `  unreadable: <reason>` when the block is not shown.
+fn block_line_text(block: &WireBlock) -> String {
+    let unsaved = if block.unsaved { "  unsaved" } else { "" };
+    format!(
+        "-- {}  {}  lines {}-{}  {}{unsaved}{}",
+        block.number,
+        block.file,
+        block.lines.0,
+        block.lines.1,
+        block.kind,
+        block_state_text(block)
+    )
+}
+
+fn block_state_text(block: &WireBlock) -> String {
+    match block.state.as_str() {
+        "behind" => "  behind".to_string(),
+        "lost" => "  lost".to_string(),
+        "unreadable" => format!(
+            "  unreadable: {}",
+            block.reason.as_deref().unwrap_or("it cannot be read")
+        ),
+        _ => String::new(),
+    }
+}
+
+/// `added block 1: src/platform/adapters/fixed_clock.rs lines 1-38`.
+fn block_added_text(block: &WireBlock) -> String {
+    format!(
+        "added block {}: {} lines {}-{}",
+        block.number, block.file, block.lines.0, block.lines.1
+    )
 }
 
 /// One line per session: its number, its client padded to the widest (`(not yet named)` when it
