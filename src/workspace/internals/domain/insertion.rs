@@ -33,9 +33,9 @@ pub struct Insertion {
 }
 
 impl Insertion {
-    /// `text` below `unit`. `text` has no white space at its
-    /// ends. When the unit's last line has no line end, being the last of the file, the text gets
-    /// one before it and none after, so the file still ends without one.
+    /// `text` below `unit`. `text` has no white space at its ends. When the unit's last line has
+    /// no line end, being the last of the file, the text gets one before it and none after, so the
+    /// file still ends without one.
     pub fn after(file: &OpenFile, unit: &Unit, text: &str) -> Insertion {
         let blank_lines = blank_lines_above(file, unit)
             .or_else(|| blank_lines_below(file, unit))
@@ -43,15 +43,15 @@ impl Insertion {
         let line_end = line_end_beside(file, unit);
         let gap = line_end.repeat(blank_lines);
         let block = format!("{}{text}", unit.indent);
-        let bytes = match line_end_of(file, unit.bottom) {
+        let bytes = match line_end_of(file, unit.last_line) {
             Some(_) => format!("{gap}{block}{line_end}"),
             None => format!("{line_end}{gap}{block}"),
         };
         Insertion {
-            at: file.line_range(unit.bottom).end,
+            at: file.line_range(unit.last_line).end,
             bytes,
             block,
-            first_line: unit.bottom + blank_lines + 1,
+            first_line: unit.last_line + blank_lines + 1,
         }
     }
 
@@ -112,7 +112,7 @@ fn lies_inside(inner: &Range<usize>, outer: &Range<usize>) -> bool {
 /// file's first line, else `\n`. So a file with `\r\n` gets `\r\n`, even after a last line that
 /// has no line end.
 fn line_end_beside(file: &OpenFile, unit: &Unit) -> &'static str {
-    line_end_of(file, unit.bottom)
+    line_end_of(file, unit.last_line)
         .or_else(|| line_end_of(file, 1))
         .unwrap_or("\n")
 }

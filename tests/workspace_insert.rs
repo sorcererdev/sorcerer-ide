@@ -443,8 +443,8 @@ fn a_comment_standing_alone_is_a_place_of_its_own() {
     }
 }
 
-/// The comment above `let b` leads it, and the one after it belongs to it, so the unit is three
-/// lines of two comments and the node.
+/// The comment above `let b` leads it, and the one after it belongs to it, so the unit is two
+/// lines.
 #[test]
 fn a_lead_stands_for_its_node_with_the_comment_after_it() {
     let before = "fn a() {\n    // About b.\n    let b = 2; // why\n}\n";
@@ -513,15 +513,64 @@ fn a_comment_that_runs_on_shares_the_line() {
 fn the_comment_after_a_node_is_not_a_place() {
     let (workspace, _disk) = workspace_with(SMALL, FIELD_WITH_COMMENT);
     let comment = position_of(&workspace, "// why");
+    let fields = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| line.kind == "field_declaration_list")
+        .unwrap();
 
     for side in [Side::Before, Side::After] {
         let refused = insert_at(&workspace, SMALL, side, comment, "c: u8,");
 
+        assert_eq!(refused, Err(Refusal::SharesALine { around: fields.id }));
+    }
+}
+
+/// A doc comment after a node applies to the next item, as an attribute does, so it does not
+/// trail: `c: u8,` put after `a` would take `b`'s doc over.
+#[test]
+fn a_doc_comment_after_a_node_shares_its_line() {
+    for comment in [
+        "/// about b",
+        "/** about b */",
+        "//! about b",
+        "/*! about b */",
+    ] {
+        let (workspace, _disk) = workspace_with(
+            SMALL,
+            &format!("struct S {{\n    a: u8, {comment}\n    b: u8,\n}}\n"),
+        );
+        let a = position_of(&workspace, "a: u8");
+
+        let refused = insert_at(&workspace, SMALL, Side::After, a, "c: u8,");
+
         assert!(
             matches!(refused, Err(Refusal::SharesALine { .. })),
-            "{refused:?}"
+            "{comment}: {refused:?}"
         );
     }
+}
+
+/// The node `a\n.b()` stands inside the statement that starts at the same byte, so its
+/// neighbours are the nodes beside the statement's own parent: the chain gets no blank line.
+#[test]
+fn a_node_inside_a_chain_has_no_neighbour_there() {
+    let before = "fn f() {\n    let a = 1;\n\n    a\n        .b()\n        .c();\n}\n";
+    let (workspace, _disk) = workspace_with(SMALL, before);
+    let inner = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| {
+            line.first_line == "a"
+                && line.kind == "call_expression"
+                && line.lines.1 == line.lines.0 + 1
+        })
+        .unwrap();
+
+    insert_at(&workspace, SMALL, Side::After, inner.id.position, ".x()").unwrap();
+
+    assert_eq!(
+        text_now(&workspace, SMALL),
+        "fn f() {\n    let a = 1;\n\n    a\n        .b()\n    .x()\n        .c();\n}\n"
+    );
 }
 
 #[test]

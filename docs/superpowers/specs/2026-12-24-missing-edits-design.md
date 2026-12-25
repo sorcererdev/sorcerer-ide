@@ -282,14 +282,17 @@ In version A of `tests/clock.rs`:
 - the first `use`, node 8 (line 4), has no lead: lines 1 and 2 are inner doc comments, and line
   3 is blank besides.
 
-A **trailing** comment is the one comment after a node on its last line (`a: u8, // why`); it belongs to
-the node's unit, as a lead does. It is one comment only, on one line, with at most the grammar's
-separator between it and the node, and only white space after it. An attribute there never
-counts, since it applies to the next item. The comment is not checked by id, as a lead is not.
-`let a = 1; /* b */ // c` and a block comment that runs on to the next line are not trailing, so
-those lines are still shared.
+A **trailing** comment is the one comment after a node on its last line (`a: u8, // why`); it
+belongs to the node's unit, as a lead does. It is one comment only, on one line, with at most the
+grammar's separator between it and the node, and only white space after it. An attribute there
+never counts, since it applies to the next item; nor does a doc comment (`///`, `/**`, `//!`,
+`/*!`), which Rust gives to the next item in the same way, so `a: u8, /// about b` still shares its
+line. Which starts are doc comments is a fact of the grammar, answered by the parser port. The
+comment is not checked by id, as a lead is not. `let a = 1; /* b */ // c` and a block comment that
+runs on to the next line are not trailing either, so those lines are still shared.
 
-A node with its lead and its trailing comment is called a **unit** below. The unit of node 188 is lines 37 to 42.
+A node with its lead and its trailing comment is called a **unit** below. The unit of node 188 is
+lines 37 to 42. Its **bottom** is its last node: the trailing comment, or the node itself.
 
 Nodes that share a line lead together. In
 
@@ -317,10 +320,9 @@ spans. The rule above is the domain's.
 
 `insert_node` and `delete_node` work on units that **stand on their own lines**: nothing but
 white space is on the unit's first line before it, and nothing but white space, at most one
-separator and at most one trailing comment (section 5.2) is on its last line after it. The unit's
-last line, its bottom, is the comment's line. The neighbour below a unit is counted from the
-bottom, so a node's own comment is not its neighbour. Every item, statement, TOML table and Markdown section
-is like that. A node that shares a line with other code (one argument of a call, the `u64` of
+separator and at most one trailing comment (section 5.2) is on its last line after it. The
+neighbour below a unit is a sibling of its bottom, so a node's own comment is not its neighbour.
+Every item, statement, TOML table and Markdown section is like that. A node that shares a line with other code (one argument of a call, the `u64` of
 line 13) is refused, with the id of the node around it: replacing that node is the way to make
 such a change.
 

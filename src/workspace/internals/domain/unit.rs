@@ -1,5 +1,5 @@
-//! Units: a node together with the attributes and comments above it that belong to it, and the
-//! whole lines the two stand on (§5.2 and §5.3).
+//! Units: a node together with the attributes and comments above it that belong to it and the
+//! comment after it on its line, and the whole lines they stand on (§5.2 and §5.3).
 
 use std::iter;
 
@@ -8,18 +8,17 @@ use super::open_file::OpenFile;
 use super::refusal::Refusal;
 
 /// The lines a node stands on together with its lead, the nodes directly above it that belong to
-/// it. In version A of `tests/clock.rs` the third test is node 188, on lines 38 to 42, and its
-/// lead is `#[test]` on line 37, so its unit is lines 37 to 42 with no indent.
+/// it, and the comment after it on its last line. In version A of `tests/clock.rs` the third test
+/// is node 188, on lines 38 to 42, and its lead is `#[test]` on line 37, so its unit is lines 37 to
+/// 42 with no indent. In `a: u8, // why` the unit is that one line, and `bottom` the comment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit {
     /// The line the lead starts on, or the node when it has none, counted from 1.
     pub first_line: usize,
-    /// The last line of the node.
+    /// The last line of the unit: that of `bottom`.
     pub last_line: usize,
-    /// The last line of the unit: the line of the comment after the node, or `last_line` when
-    /// there is none. For `a: u8, // why` it is the line of the comment, which is also the
-    /// node's.
-    pub bottom: usize,
+    /// The last node of the unit: the comment after the node, or the node itself.
+    pub bottom: u32,
     /// The white space before the unit on its first line.
     pub indent: String,
 }
@@ -33,8 +32,8 @@ pub struct Unit {
 ///   `NodeGone` in the line `NodeGone,` has its line to itself.
 /// - One comment may follow the node on its last line, after at most the separator, and then
 ///   belongs to the unit: `a: u8, // why` is one unit. A comment that runs on to the next line,
-///   a second comment, or an attribute (which applies to the next item) does not count, so
-///   `let x = 1; /* b */ // c` is refused.
+///   a second comment, a doc comment or an attribute (which apply to the next item) does not
+///   count, so `let x = 1; /* b */ // c` is refused.
 ///
 /// In version A of `tests/clock.rs`, node 59 is the constant on line 13 and its unit is lines 12
 /// and 13, with the doc comment above. Node 61, the `u64` of line 13, is refused, naming 59.
@@ -45,11 +44,10 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
     };
     let top = top_of_the_lead(file, position, facts);
     let indent = indent_of(file, top).ok_or_else(shares_a_line)?;
-    let last_line = file.lines(position).1;
     let bottom = bottom_of(file, position, facts).ok_or_else(shares_a_line)?;
     Ok(Unit {
         first_line: file.lines(top).0,
-        last_line,
+        last_line: file.lines(bottom).1,
         bottom,
         indent,
     })
@@ -164,15 +162,14 @@ fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
     before.trim().is_empty().then_some(before)
 }
 
-/// The last line of the unit of the node at `position`: its own last line when nothing but white
-/// space and at most one separator follows it there, else the line of the comment after it, or
-/// `None` when something else follows.
-fn bottom_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<usize> {
-    let last_line = file.lines(position).1;
+/// The last node of the unit of the node at `position`: itself when nothing but white space and at
+/// most one separator follows it on its last line, else the comment after it, or `None` when
+/// something else follows.
+fn bottom_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<u32> {
     if ends_its_line(file, position, facts.separator) {
-        return Some(last_line);
+        return Some(position);
     }
-    trailing_comment(file, position, facts).map(|comment| file.lines(comment).1)
+    trailing_comment(file, position, facts)
 }
 
 /// The comment after the node at `position` on its last line, if it belongs to the node: the next
@@ -187,6 +184,7 @@ fn trailing_comment(file: &OpenFile, position: u32, facts: &LineFacts) -> Option
     };
     sibling_below(file, position)
         .filter(|comment| facts.is_trailing_kind(file.tree.kind(*comment)))
+        .filter(|comment| !facts.is_doc_comment(&file.node_text(*comment)))
         .filter(is_on_that_line_only)
         .filter(|comment| is_white_space_or_separator(&between(comment), facts.separator))
         .filter(|comment| ends_its_line(file, *comment, None))
