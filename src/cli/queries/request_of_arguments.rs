@@ -169,8 +169,14 @@ enum Command {
         #[arg(long, group = "place")]
         after: Option<String>,
     },
+    /// Delete a node, with its doc comment and attributes.
+    Delete { file: String, node: String },
     /// Make a new file from the standard input; it is not on the disk until it is saved.
     Create { file: String },
+    /// Delete a file from the disk, at once; the node is the file's own.
+    DeleteFile { file: String, node: String },
+    /// Give a file a new path, on the disk at once.
+    Rename { file: String, to: String },
     /// Write a file, or every unsaved file, to the disk.
     Save { file: Option<String> },
     /// Drop a file's unsaved edits.
@@ -220,6 +226,18 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
             file: file(&typed),
             beside: beside_of_text(before.as_deref(), after.as_deref())?,
             text: String::new(),
+        })),
+        Command::Delete { file: typed, node } => Ok(sends(Request::DeleteNode {
+            file: file(&typed),
+            node: node_of_text(&node)?,
+        })),
+        Command::DeleteFile { file: typed, node } => Ok(sends(Request::DeleteFile {
+            file: file(&typed),
+            node: node_of_text(&node)?,
+        })),
+        Command::Rename { file: typed, to } => Ok(sends(Request::RenameFile {
+            file: file(&typed),
+            to: file(&to),
         })),
         Command::Create { file: typed } => Ok(needs_input(Request::CreateFile {
             file: file(&typed),

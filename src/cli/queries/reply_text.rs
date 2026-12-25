@@ -103,6 +103,9 @@ fn answer_text(answer: &Answer) -> String {
             lines, text, nodes, ..
         } => inserted_text(*lines, text, nodes),
         Answer::Created { file, events } => created_text(file, events),
+        Answer::Deleted { lines, text, .. } => deleted_text(*lines, text),
+        Answer::FileDeleted { events } => file_deleted_text(events),
+        Answer::Renamed { events } => renamed_text(events),
         Answer::Saved { events } => saved_text(events),
         Answer::Discarded { events } => discarded_text(events),
         Answer::Sessions(sessions) => sessions_text(sessions),
@@ -200,6 +203,43 @@ fn created_text(file: &WireNodeLine, events: &[WireEvent]) -> String {
         "created {path}, not saved. The file is {} ({lines})",
         short_id(&file.node)
     )
+}
+
+/// The lines taken out and their text: `deleted line 9, not saved:` for one line,
+/// `deleted lines 45-50, not saved:` for more, then the text.
+fn deleted_text(lines: (usize, usize), text: &str) -> String {
+    let (first, last) = lines;
+    let place = if first == last {
+        format!("line {first}")
+    } else {
+        format!("lines {first}-{last}")
+    };
+    format!("deleted {place}, not saved:\n{text}")
+}
+
+/// `deleted tests/system_clock.rs`. The path is the one of the `file_deleted` event: a change
+/// taken in from the disk may come before it.
+fn file_deleted_text(events: &[WireEvent]) -> String {
+    let path = events
+        .iter()
+        .find(|event| event.what == "file_deleted")
+        .map_or("the file", |event| event.file.as_str());
+    format!("deleted {path}")
+}
+
+/// `renamed tests/clock.rs to tests/fixed_clock.rs`. Both paths are the ones of the
+/// `file_renamed` event: a change taken in from the disk may come before it.
+fn renamed_text(events: &[WireEvent]) -> String {
+    let (from, to) = events
+        .iter()
+        .find(|event| event.what == "file_renamed")
+        .map_or(("the file", "its new path"), |event| {
+            (
+                event.file.as_str(),
+                event.to.as_deref().unwrap_or("its new path"),
+            )
+        });
+    format!("renamed {from} to {to}")
 }
 
 fn saved_text(events: &[WireEvent]) -> String {

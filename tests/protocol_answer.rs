@@ -11,8 +11,10 @@ use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBeside, WireNode, WireSession};
-use sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, Request, WireBeside, WireEvent, WireNode, WireSession,
+};
+use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_PATH, MovedClock, NOW_COMMENTED, SYSTEM_CLOCK,
     SYSTEM_CLOCK_PATH, VERSION_A,
@@ -532,5 +534,208 @@ fn a_bad_node_in_beside_is_refused_by_protocol() {
         let reply = answer(&protocol, insert_agree_test(beside));
 
         assert_eq!(refusal_reason(&reply), "bad_node");
+    }
+}
+
+const FIXED_CLOCK_PATH: &str = "tests/fixed_clock.rs";
+
+/// Like `protocol_with_the_clock_test`, with the disk kept so that a test can look at it.
+fn protocol_with_the_clock_test_and_its_disk() -> (Protocol, TestDisk) {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(CLOCK_PATH, CLOCK_A);
+    (
+        Protocol::in_memory(Arc::new(workspace), agents_at_1000().0),
+        disk,
+    )
+}
+
+/// The third test of `tests/clock.rs`.
+fn third_test(protocol: &Protocol) -> WireNode {
+    id_of(protocol, 188)
+}
+
+#[test]
+fn delete_node_reaches_delete_node() {
+    let protocol = protocol_with_the_clock_test();
+    let request = Request::DeleteNode {
+        file: CLOCK_PATH.to_string(),
+        node: third_test(&protocol),
+    };
+
+    let Reply::Ok(Answer::Deleted {
+        lines,
+        text,
+        events,
+    }) = answer(&protocol, request)
+    else {
+        panic!("expected a delete");
+    };
+
+    assert_eq!(lines, (37, 42));
+    assert!(
+        text.starts_with(
+            "#[test]\nfn the_system_clock_gives_a_time_after_this_code_was_written() {\n"
+        ),
+        "{text}"
+    );
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].what, "file_changed");
+    assert_eq!(events[0].file, CLOCK_PATH);
+    assert_eq!(events[0].author.as_deref(), Some("person"));
+    let Reply::Ok(Answer::Unsaved(files)) = answer(&protocol, Request::UnsavedFiles) else {
+        panic!("expected the unsaved files");
+    };
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].file, CLOCK_PATH);
+}
+
+#[test]
+fn delete_file_reaches_delete_file() {
+    let (protocol, disk) = protocol_with_the_clock_test_and_its_disk();
+    let request = Request::DeleteFile {
+        file: CLOCK_PATH.to_string(),
+        node: id_of(&protocol, 0),
+    };
+
+    let Reply::Ok(Answer::FileDeleted { events }) = answer(&protocol, request) else {
+        panic!("expected a delete of the file");
+    };
+
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].what, "file_deleted");
+    assert_eq!(events[0].file, CLOCK_PATH);
+    assert!(events[0].old.as_deref().unwrap().starts_with("f5742195"));
+    assert_eq!(events[0].author.as_deref(), Some("person"));
+    assert_eq!(disk.read(CLOCK_PATH), None);
+}
+
+#[test]
+fn rename_file_reaches_rename_file() {
+    let (protocol, disk) = protocol_with_the_clock_test_and_its_disk();
+    let request = Request::RenameFile {
+        file: CLOCK_PATH.to_string(),
+        to: FIXED_CLOCK_PATH.to_string(),
+    };
+
+    let Reply::Ok(Answer::Renamed { events }) = answer(&protocol, request) else {
+        panic!("expected a rename");
+    };
+
+    assert_eq!(
+        events,
+        [WireEvent {
+            what: "file_renamed".to_string(),
+            file: CLOCK_PATH.to_string(),
+            old: None,
+            new: None,
+            to: Some(FIXED_CLOCK_PATH.to_string()),
+            author: Some("person".to_string()),
+        }]
+    );
+    assert_eq!(disk.read(CLOCK_PATH), None);
+    assert_eq!(disk.read(FIXED_CLOCK_PATH).as_deref(), Some(CLOCK_A));
+}
+
+#[test]
+fn a_node_inside_the_file_is_refused_with_its_words() {
+    let protocol = protocol_with_the_clock_test();
+    let request = Request::DeleteFile {
+        file: CLOCK_PATH.to_string(),
+        node: third_test(&protocol),
+    };
+
+    let Reply::Refused(refusal) = answer(&protocol, request) else {
+        panic!("expected a refusal");
+    };
+
+    assert_eq!(refusal.reason, "node_inside_the_file");
+    assert_eq!(
+        refusal.text,
+        "the node is inside tests/clock.rs. To delete the node, use `delete`; to delete the \
+         file, give its own node, which `nodes tests/clock.rs --kind file` lists."
+    );
+}
+
+#[test]
+fn the_delete_and_rename_requests_and_a_rename_event_round_trip_as_json() {
+    let node = second_test();
+    let requests = [
+        (
+            Request::DeleteNode {
+                file: CLOCK_PATH.to_string(),
+                node: node.clone(),
+            },
+            "delete_node",
+        ),
+        (
+            Request::DeleteFile {
+                file: CLOCK_PATH.to_string(),
+                node,
+            },
+            "delete_file",
+        ),
+        (
+            Request::RenameFile {
+                file: CLOCK_PATH.to_string(),
+                to: FIXED_CLOCK_PATH.to_string(),
+            },
+            "rename_file",
+        ),
+    ];
+    for (request, ask) in requests {
+        let json = serde_json::to_string(&request).unwrap();
+        assert!(json.contains(&format!(r#""ask":"{ask}""#)), "{json}");
+        assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), request);
+    }
+
+    let renamed = Reply::Ok(Answer::Renamed {
+        events: vec![WireEvent {
+            what: "file_renamed".to_string(),
+            file: CLOCK_PATH.to_string(),
+            old: None,
+            new: None,
+            to: Some(FIXED_CLOCK_PATH.to_string()),
+            author: Some("person".to_string()),
+        }],
+    });
+    let json = serde_json::to_value(&renamed).unwrap();
+    assert_eq!(json["ok"]["renamed"]["events"][0]["to"], FIXED_CLOCK_PATH);
+    assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), renamed);
+
+    let deleted = Reply::Ok(Answer::Deleted {
+        lines: (37, 42),
+        text: "fn a() {}".to_string(),
+        events: vec![],
+    });
+    let json = serde_json::to_value(&deleted).unwrap();
+    assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), deleted);
+    let file_deleted = Reply::Ok(Answer::FileDeleted { events: vec![] });
+    let json = serde_json::to_value(&file_deleted).unwrap();
+    assert!(json["ok"]["file_deleted"].is_object(), "{json}");
+    assert_eq!(serde_json::from_value::<Reply>(json).unwrap(), file_deleted);
+}
+
+#[test]
+fn a_bad_node_in_a_delete_is_refused_by_protocol() {
+    let protocol = protocol_with_the_clock_test();
+
+    for node in [
+        clock_node(188, "f5", "88cb94e6"),
+        clock_node(188, "f5742195", "zz"),
+    ] {
+        for request in [
+            Request::DeleteNode {
+                file: CLOCK_PATH.to_string(),
+                node: node.clone(),
+            },
+            Request::DeleteFile {
+                file: CLOCK_PATH.to_string(),
+                node: node.clone(),
+            },
+        ] {
+            let reply = answer(&protocol, request);
+
+            assert_eq!(refusal_reason(&reply), "bad_node");
+        }
     }
 }

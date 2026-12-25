@@ -38,8 +38,14 @@ pub enum Request {
         beside: WireBeside,
         text: String,
     },
+    /// Delete one node, with its doc comment and attributes.
+    DeleteNode { file: String, node: WireNode },
     /// Make a new file holding `text`; it is not on the disk until it is saved.
     CreateFile { file: String, text: String },
+    /// Delete a file from the disk at once; `node` is the file's own.
+    DeleteFile { file: String, node: WireNode },
+    /// Give a file a new path, on the disk at once.
+    RenameFile { file: String, to: String },
     /// Write one file, or every unsaved file when none is named, to the disk.
     SaveFile { file: Option<String> },
     /// Drop a file's unsaved edits.
@@ -141,6 +147,21 @@ pub enum Answer {
     /// The new file's own node, and the events.
     Created {
         file: WireNodeLine,
+        events: Vec<WireEvent>,
+    },
+    /// The lines that were taken out (from 1, both included, as they stood before), their text,
+    /// and the events.
+    Deleted {
+        lines: (usize, usize),
+        text: String,
+        events: Vec<WireEvent>,
+    },
+    /// The file is gone from the disk: the events, whose `file_deleted` names it.
+    FileDeleted {
+        events: Vec<WireEvent>,
+    },
+    /// The file has its new path: the events, whose `file_renamed` names both paths.
+    Renamed {
         events: Vec<WireEvent>,
     },
     Saved {

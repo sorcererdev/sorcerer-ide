@@ -416,6 +416,60 @@ fn a_file_made_and_added_to_at_the_command_line() {
 }
 
 #[test]
+fn a_file_cut_down_renamed_and_deleted_at_the_command_line() {
+    let repository = Repository::with_clock_a();
+    let core = repository.serve();
+
+    let third = repository.run(&[
+        "nodes",
+        CLOCK_PATH,
+        "--lines",
+        "37-42",
+        "--kind",
+        "function_item",
+    ]);
+    let id = third.out.split_whitespace().next().unwrap().to_string();
+    let deleted = repository.run(&["delete", CLOCK_PATH, &id]);
+    assert!(
+        deleted
+            .out
+            .starts_with("deleted lines 37-42, not saved:\n#[test]\nfn the_system_clock_"),
+        "{}",
+        deleted.out
+    );
+    assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_A);
+
+    let saved = repository.run(&["save", CLOCK_PATH]);
+    assert_eq!(saved.out, format!("saved {CLOCK_PATH}\n"));
+    let cut_down = repository.read_file(CLOCK_PATH);
+    assert!(!cut_down.contains("the_system_clock_gives"), "{cut_down}");
+    assert!(cut_down.contains("a_clock_can_be_shared_between_threads"));
+
+    let renamed = repository.run(&["rename", CLOCK_PATH, "tests/fixed_clock.rs"]);
+    assert_eq!(
+        renamed.out,
+        format!("renamed {CLOCK_PATH} to tests/fixed_clock.rs\n")
+    );
+    assert!(!repository.folder.path().join(CLOCK_PATH).exists());
+    assert_eq!(repository.read_file("tests/fixed_clock.rs"), cut_down);
+
+    let whole = repository.run(&["nodes", "tests/fixed_clock.rs", "--kind", "file"]);
+    let id = whole.out.split_whitespace().next().unwrap().to_string();
+    let gone = repository.run(&["delete-file", "tests/fixed_clock.rs", &id]);
+    assert_eq!(gone.out, "deleted tests/fixed_clock.rs\n");
+    assert!(
+        !repository
+            .folder
+            .path()
+            .join("tests/fixed_clock.rs")
+            .exists()
+    );
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
+#[test]
 fn serving_is_printed_once_it_is_true() {
     let repository = Repository::with_version_a();
     let core = repository.serve();
