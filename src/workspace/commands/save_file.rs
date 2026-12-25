@@ -213,9 +213,10 @@ fn files_saved(events: &[Event]) -> Vec<FilePath> {
         .iter()
         .filter_map(|event| match event {
             Event::FileSaved { file, .. } => Some(file.clone()),
-            Event::FileChanged { .. } | Event::FileCreated { .. } | Event::FileDeleted { .. } => {
-                None
-            }
+            Event::FileChanged { .. }
+            | Event::FileCreated { .. }
+            | Event::FileDeleted { .. }
+            | Event::FileRenamed { .. } => None,
         })
         .collect()
 }

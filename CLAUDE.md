@@ -42,25 +42,33 @@ docs/architecture.md in step.
 
 ## Changing code through the core
 
-When the `sorcerer` tools are there (`mcp__sorcerer__nodes`, `read_node`, `replace_node`,
-`insert_node`, `create_file`, `save_file` and `unsaved_files`; `.mcp.json` starts them, and a core
-must be serving with `sorcerer-ide serve`), change Rust code with them: `nodes` to find a node,
-`read_node` to read it, `replace_node` to change it, `insert_node` to put new code beside a node
-(`after` or `before`, with the id you read), `create_file` to make a new file, `save_file` to
-write a file.
+When the `sorcerer` tools are there (ten of them, `mcp__sorcerer__nodes`, `read_node`,
+`replace_node`, `insert_node`, `delete_node`, `create_file`, `delete_file`, `rename_file`,
+`save_file` and `unsaved_files`; `.mcp.json` starts them, and a core must be serving with
+`sorcerer-ide serve`), change Rust code with them: `nodes` to find a node, `read_node` to read
+it, `replace_node` to change it, `insert_node` to put new code beside a node (`after` or `before`,
+with the id you read), `delete_node` to take a node out, `create_file` to make a new file,
+`delete_file` to remove one, `rename_file` to move one, `save_file` to write a file.
 
 - New functions and new files go through the core: `insert_node` and `create_file`. A new file is
   not on the disk until `save_file`, and a node put in is not either.
+- Rust code is deleted through the core: `delete_node` with the id you read. Its lead (the
+  attributes and comments above it) and a comment after it on its line go with it, and the reply
+  shows everything that was removed. Like any edit it is not on the disk until `save_file`.
+- Any file is deleted or renamed through the core: `delete_file` (with the id of the file's own
+  node, from `nodes` with kind `file`) and `rename_file`. Both are on the disk at once, with no
+  `save_file`: unsaved edits of that file stay open and unsaved under the new name, and a
+  deleted file's edits go with it. A rename never replaces a file.
+- The ordinary file tools are left for changing files that are not Rust.
 - After `replace_node` on a whole node, use the id its reply gives to put something beside it: the
   old id is refused.
-- Use the ordinary file tools for what the core cannot do yet: deleting and renaming files, and
-  changing files that are not Rust.
 - Call `save_file` before running `cargo`, and before using Edit on the same file. A change made
   with `replace_node` is not on the disk until it is saved.
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   Do not work round it.
-- The command line's `replace`, `insert`, `create`, `save`, `discard` and `stop` are the person's:
-  an agent uses the tools, and does not run them from a shell.
+- The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
+  `discard` and `stop` are the person's: an agent uses the tools, and does not run them from a
+  shell. In particular it never runs `delete`, `delete-file` or `rename` from a shell.
 
 ## Adding code
 

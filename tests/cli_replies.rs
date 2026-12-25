@@ -42,6 +42,7 @@ fn event(what: &str, file: &str) -> WireEvent {
         file: file.to_string(),
         old: None,
         new: Some("0".repeat(32)),
+        to: None,
         author: None,
     }
 }
@@ -404,5 +405,101 @@ fn a_file_of_one_line_is_one_line() {
     assert_eq!(
         reply_text(&created((1, 1))).text,
         "created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (1 line)"
+    );
+}
+
+fn event_to(what: &str, file: &str, to: Option<&str>) -> WireEvent {
+    WireEvent {
+        to: to.map(str::to_string),
+        ..event(what, file)
+    }
+}
+
+#[test]
+fn a_delete_says_which_lines_went_and_shows_them() {
+    let reply = Reply::Ok(Answer::Deleted {
+        lines: (45, 50),
+        text: "#[test]\nfn the_system_clock_gives_a_time_after_this_code_was_written() {\n}"
+            .to_string(),
+        events: vec![],
+    });
+
+    let shown = reply_text(&reply);
+
+    assert_eq!(
+        shown.text,
+        "deleted lines 45-50, not saved:\n\
+         #[test]\nfn the_system_clock_gives_a_time_after_this_code_was_written() {\n}"
+    );
+    assert!(shown.success);
+}
+
+#[test]
+fn a_delete_of_one_line_says_line() {
+    let reply = Reply::Ok(Answer::Deleted {
+        lines: (9, 9),
+        text: "use a;".to_string(),
+        events: vec![],
+    });
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "deleted line 9, not saved:\nuse a;"
+    );
+}
+
+#[test]
+fn a_file_delete_names_the_file_deleted() {
+    let reply = Reply::Ok(Answer::FileDeleted {
+        events: vec![event_to("file_deleted", "tests/system_clock.rs", None)],
+    });
+
+    assert_eq!(reply_text(&reply).text, "deleted tests/system_clock.rs");
+}
+
+#[test]
+fn a_file_delete_after_a_change_taken_from_the_disk_names_the_file_deleted() {
+    let reply = Reply::Ok(Answer::FileDeleted {
+        events: vec![
+            event_to("file_changed", "tests/other.rs", None),
+            event_to("file_deleted", "tests/system_clock.rs", None),
+        ],
+    });
+
+    assert_eq!(reply_text(&reply).text, "deleted tests/system_clock.rs");
+}
+
+#[test]
+fn a_rename_names_both_paths() {
+    let reply = Reply::Ok(Answer::Renamed {
+        events: vec![event_to(
+            "file_renamed",
+            "tests/clock.rs",
+            Some("tests/fixed_clock.rs"),
+        )],
+    });
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "renamed tests/clock.rs to tests/fixed_clock.rs"
+    );
+}
+
+#[test]
+fn a_rename_after_a_change_taken_from_the_disk_names_both_paths() {
+    let reply = Reply::Ok(Answer::Renamed {
+        events: vec![
+            event_to("file_changed", "tests/clock.rs", None),
+            event_to(
+                "file_renamed",
+                "tests/clock.rs",
+                Some("tests/fixed_clock.rs"),
+            ),
+        ],
+    });
+
+    assert_eq!(
+        reply_text(&reply).text,
+        "renamed tests/clock.rs to tests/fixed_clock.rs"
     );
 }

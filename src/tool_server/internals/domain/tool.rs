@@ -1,6 +1,6 @@
-//! The seven tools an agent can call.
+//! The ten tools an agent can call.
 
-/// One of the seven tools, each one command or query of the workspace.
+/// One of the ten tools, each one command or query of the workspace.
 ///
 /// `Tool::named("read_node")` is `Some(Tool::ReadNode)`, and `Tool::ReadNode.name()` is
 /// `"read_node"` again.
@@ -10,19 +10,25 @@ pub enum Tool {
     ReadNode,
     ReplaceNode,
     InsertNode,
+    DeleteNode,
     CreateFile,
+    DeleteFile,
+    RenameFile,
     SaveFile,
     UnsavedFiles,
 }
 
 impl Tool {
     /// Every tool, in the order an agent is told of them.
-    pub const ALL: [Tool; 7] = [
+    pub const ALL: [Tool; 10] = [
         Tool::Nodes,
         Tool::ReadNode,
         Tool::ReplaceNode,
         Tool::InsertNode,
+        Tool::DeleteNode,
         Tool::CreateFile,
+        Tool::DeleteFile,
+        Tool::RenameFile,
         Tool::SaveFile,
         Tool::UnsavedFiles,
     ];
@@ -34,7 +40,10 @@ impl Tool {
             Tool::ReadNode => "read_node",
             Tool::ReplaceNode => "replace_node",
             Tool::InsertNode => "insert_node",
+            Tool::DeleteNode => "delete_node",
             Tool::CreateFile => "create_file",
+            Tool::DeleteFile => "delete_file",
+            Tool::RenameFile => "rename_file",
             Tool::SaveFile => "save_file",
             Tool::UnsavedFiles => "unsaved_files",
         }
@@ -54,7 +63,9 @@ impl Tool {
             Tool::ReadNode => &["file", "node"],
             Tool::ReplaceNode => &["file", "node", "text"],
             Tool::InsertNode => &["file", "before", "after", "text"],
+            Tool::DeleteNode | Tool::DeleteFile => &["file", "node"],
             Tool::CreateFile => &["file", "text"],
+            Tool::RenameFile => &["file", "to"],
             Tool::SaveFile => &["file"],
             Tool::UnsavedFiles => &[],
         }
@@ -66,9 +77,10 @@ impl Tool {
     pub fn required_arguments(self) -> &'static [&'static str] {
         match self {
             Tool::Nodes | Tool::SaveFile => &["file"],
-            Tool::ReadNode => &["file", "node"],
+            Tool::ReadNode | Tool::DeleteNode | Tool::DeleteFile => &["file", "node"],
             Tool::ReplaceNode => &["file", "node", "text"],
             Tool::InsertNode | Tool::CreateFile => &["file", "text"],
+            Tool::RenameFile => &["file", "to"],
             Tool::UnsavedFiles => &[],
         }
     }
@@ -88,15 +100,32 @@ impl Tool {
             }
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
-                 `after` or `before`. A node's doc comment and attributes count as part of it. \
-                 The first line is indented for you; every other line stands as given. Blank \
-                 lines at the ends of the text are dropped, and the spacing around it is set for \
-                 you. The change is not on the disk until `save_file`."
+                 `after` or `before`. A node's doc comment, its attributes and a comment after it \
+                 on its line count as part of it. The first line is indented for you; every \
+                 other line stands as given. Blank lines at the ends of the text are dropped, \
+                 and the spacing around it is set for you. The change is not on the disk until \
+                 `save_file`."
+            }
+            Tool::DeleteNode => {
+                "Delete a node, with its doc comment, its attributes and a comment after it on \
+                 its line. Give the id you read; it is refused if the node changed since. The \
+                 answer shows every line that went. The change is not on the disk until \
+                 `save_file`."
             }
             Tool::CreateFile => {
                 "Make a new file with `text`, exactly as given. It is refused if a file is \
                  already there. The file is not on the disk until `save_file`, which makes any \
                  missing folders."
+            }
+            Tool::DeleteFile => {
+                "Delete a file. It goes from the disk at once, with any unsaved changes. Give \
+                 the id of the file's own node, which `nodes` lists as kind `file`; it is \
+                 refused if the file changed since."
+            }
+            Tool::RenameFile => {
+                "Give a file a new path. It is renamed on the disk at once, and missing folders \
+                 are made. It is refused if something is already there. Unsaved changes stay \
+                 unsaved under the new name, and the ids you hold go on working."
             }
             Tool::SaveFile => "Write one file's changes to the disk.",
             Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",
@@ -113,9 +142,15 @@ impl Tool {
                 "The new file's path from the repository's root, such as src/new.rs."
             }
             (_, "file") => "The file's path from the repository's root, such as src/main.rs.",
+            (_, "to") => "The file's new path from the repository's root, such as src/new_name.rs.",
+            (Tool::DeleteFile, "node") => {
+                "The whole id of the file's own node, as `nodes` gives it for kind `file`, such as \
+                 0@6c751d0e.4671137c."
+            }
             (_, "kind") => "Only nodes of this kind, such as function_item.",
             (_, "lines") => {
-                "Only nodes with a line in this range: the first and the last line, counted from 1, both included, such as [35, 37]."
+                "Only nodes with a line in this range: the first and the last line, counted from \
+                 1, both included, such as [35, 37]."
             }
             (_, "node") => {
                 "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934."

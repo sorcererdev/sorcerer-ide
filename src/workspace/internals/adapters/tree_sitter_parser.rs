@@ -45,6 +45,8 @@ impl Parser for TreeSitterParser {
 const RUST_LINE_FACTS: LineFacts = LineFacts {
     leading_kinds: &["attribute_item", "line_comment", "block_comment"],
     inner_comment_starts: &["//!", "/*!"],
+    trailing_kinds: &["line_comment", "block_comment"],
+    doc_comment_starts: &["///", "/**", "//!", "/*!"],
     separator: Some(','),
 };
 

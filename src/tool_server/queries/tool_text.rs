@@ -41,6 +41,20 @@ pub enum ToolOutcome {
         nodes: Vec<NodeLine>,
         events: Vec<Event>,
     },
+    /// The lines `delete_node` took out, their text and the events.
+    Deleted {
+        lines: (usize, usize),
+        text: String,
+        events: Vec<Event>,
+    },
+    /// The file `delete_file` deleted.
+    FileDeleted { file: FilePath, events: Vec<Event> },
+    /// The file `rename_file` moved from `file` to `to`.
+    Renamed {
+        file: FilePath,
+        to: FilePath,
+        events: Vec<Event>,
+    },
     /// The new file `create_file` made at `file`: its own node and the events.
     Created {
         file: FilePath,
@@ -119,7 +133,10 @@ pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
         ToolOutcome::Inserted {
             lines, text, nodes, ..
         } => inserted_text(*lines, text, nodes),
+        ToolOutcome::Deleted { lines, text, .. } => deleted_text(*lines, text),
         ToolOutcome::Created { file, node, .. } => created_text(file, node),
+        ToolOutcome::FileDeleted { file, .. } => format!("deleted {file}"),
+        ToolOutcome::Renamed { file, to, .. } => format!("renamed {file} to {to}"),
         ToolOutcome::Saved { file, events } => saved_text(file, events),
         ToolOutcome::Unsaved(files) => unsaved_text(files),
         ToolOutcome::NotAllowed(tool) => {
@@ -260,6 +277,17 @@ fn inserted_text(lines: (usize, usize), text: &str, nodes: &[NodeLine]) -> Strin
     format!("{listed}\nas it landed:\n{text}")
 }
 
+/// The lines taken out and their text: `deleted line 9, not saved:` for one line,
+/// `deleted lines 45-50, not saved:` for more, then the text.
+fn deleted_text(lines: (usize, usize), text: &str) -> String {
+    let place = if lines.0 == lines.1 {
+        format!("line {}", lines.0)
+    } else {
+        format!("lines {}-{}", lines.0, lines.1)
+    };
+    format!("deleted {place}, not saved:\n{text}")
+}
+
 /// `created src/new.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)`.
 fn created_text(file: &FilePath, node: &NodeLine) -> String {
     let (first, last) = node.lines;
@@ -362,12 +390,22 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::TwoVersionsFit { start } => {
             format!("two versions of the file start with `{start}`; give the id with more digits.")
         }
+        Refusal::NothingBesideTheRoot => {
+            "nothing can be put beside a file's root, or deleted in its place. Give a node inside \
+             it; to change the whole file, replace the file's own node; to delete the file, use \
+             `delete_file`."
+                .to_string()
+        }
+        Refusal::NodeInsideTheFile { file } => format!(
+            "that node is inside {file}. To delete the node, use `delete_node`; to delete the \
+             file, give its own node: call `nodes` with kind `file`."
+        ),
         Refusal::BreaksTheParse => {
-            "the new text would leave the file with a parse error. Nothing was changed.".to_string()
+            "the change would leave the file with a parse error. Nothing was changed.".to_string()
         }
         Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(
-            "{file} changed on disk since it was opened, so it was not saved. Only the person \
+            "{file} changed on disk since it was opened, so nothing was done. Only the person \
              can settle this, with `sorcerer-ide discard {file}`."
         ),
         Refusal::Closed => "the core is stopping. Nothing was done.".to_string(),
@@ -376,7 +414,6 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::NoSuchFile { .. }
         | Refusal::AlreadyThere { .. }
         | Refusal::SharesALine { .. }
-        | Refusal::NothingBesideTheRoot
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

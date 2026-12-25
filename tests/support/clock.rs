@@ -1,6 +1,6 @@
 //! The example files of the missing edits' design (§2): `tests/clock.rs` as it was when the
-//! example was worked out, the same with a test added, and the new file made beside it. They are
-//! copies, so the tests do not follow the live file.
+//! example was worked out, the same after each edit of the example, and the new file made beside
+//! it. They are copies, so the tests do not follow the live file.
 
 /// The path of the example file from the repository's root.
 pub const CLOCK_PATH: &str = "tests/clock.rs";
@@ -11,6 +11,14 @@ pub const CLOCK_A: &str = include_str!("../fixtures/clock_a.rs.txt");
 /// The 1,749 bytes of version B, whose version starts `6710f452`: version A with [`AGREE_TEST`]
 /// after its second test. Put together by hand, not by the code under test.
 pub const CLOCK_B: &str = include_str!("../fixtures/clock_b.rs.txt");
+
+/// The 1,542 bytes of version C, whose version starts `21a77f4e`: version B without its last test
+/// and the blank line above it. Put together by hand, as B is.
+pub const CLOCK_C: &str = include_str!("../fixtures/clock_c.rs.txt");
+
+/// The 1,477 bytes of version D, whose version starts `9b0ae4ec`: version C without line 9, the
+/// `use` of the system clock.
+pub const CLOCK_D: &str = include_str!("../fixtures/clock_d.rs.txt");
 
 /// The path of the new file of step 2.
 pub const SYSTEM_CLOCK_PATH: &str = "tests/system_clock.rs";

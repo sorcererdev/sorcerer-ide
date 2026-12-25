@@ -12,8 +12,11 @@ use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
 use crate::workspace::commands::create_file::{CreateFileRequest, create_file};
+use crate::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
+use crate::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use crate::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
@@ -99,6 +102,19 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 events: wire_events(inserted.events),
             })
         }
+        Request::DeleteNode { file, node } => {
+            let request = DeleteNodeRequest {
+                file: path(&file)?,
+                node: held_node(&node)?,
+                author: Author::Person,
+            };
+            let deleted = delete_node(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Deleted {
+                lines: deleted.lines,
+                text: deleted.text,
+                events: wire_events(deleted.events),
+            })
+        }
         Request::CreateFile { file, text } => {
             let request = CreateFileRequest {
                 file: path(&file)?,
@@ -109,6 +125,28 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             Ok(Answer::Created {
                 file: wire_node_line(created.file),
                 events: wire_events(created.events),
+            })
+        }
+        Request::DeleteFile { file, node } => {
+            let request = DeleteFileRequest {
+                file: path(&file)?,
+                node: held_node(&node)?,
+                author: Author::Person,
+            };
+            let events = delete_file(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::FileDeleted {
+                events: wire_events(events),
+            })
+        }
+        Request::RenameFile { file, to } => {
+            let request = RenameFileRequest {
+                file: path(&file)?,
+                to: path(&to)?,
+                author: Author::Person,
+            };
+            let events = rename_file(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Renamed {
+                events: wire_events(events),
             })
         }
         Request::SaveFile { file } => {
@@ -221,6 +259,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::NoSuchNode => "no_such_node",
         Refusal::SharesALine { .. } => "shares_a_line",
         Refusal::NothingBesideTheRoot => "nothing_beside_the_root",
+        Refusal::NodeInsideTheFile { .. } => "node_inside_the_file",
         Refusal::BreaksTheParse => "breaks_the_parse",
         Refusal::EmptyText => "empty_text",
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
@@ -287,6 +326,7 @@ fn wire_event(event: Event) -> WireEvent {
             file: file.as_str().to_string(),
             old: Some(old.to_string()),
             new: Some(new.to_string()),
+            to: None,
             author: Some(author.to_string()),
         },
         Event::FileSaved {
@@ -298,6 +338,7 @@ fn wire_event(event: Event) -> WireEvent {
             file: file.as_str().to_string(),
             old: None,
             new: Some(version.to_string()),
+            to: None,
             author: Some(author.to_string()),
         },
         Event::FileCreated {
@@ -309,6 +350,7 @@ fn wire_event(event: Event) -> WireEvent {
             file: file.as_str().to_string(),
             old: None,
             new: Some(version.to_string()),
+            to: None,
             author: Some(author.to_string()),
         },
         Event::FileDeleted {
@@ -320,6 +362,15 @@ fn wire_event(event: Event) -> WireEvent {
             file: file.as_str().to_string(),
             old: Some(version.to_string()),
             new: None,
+            to: None,
+            author: Some(author.to_string()),
+        },
+        Event::FileRenamed { from, to, author } => WireEvent {
+            what: "file_renamed".to_string(),
+            file: from.as_str().to_string(),
+            old: None,
+            new: None,
+            to: Some(to.as_str().to_string()),
             author: Some(author.to_string()),
         },
     }

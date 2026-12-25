@@ -11,7 +11,9 @@ use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{Workspace, repository_root};
@@ -618,4 +620,295 @@ fn a_new_file_the_disk_refuses_is_still_unsaved() {
         fs::read_to_string(folder.join("new.rs")).unwrap(),
         "fn n() {}\n"
     );
+}
+
+/// Deletes the file at `path`, giving the id of its own node as an author holds it.
+fn delete(workspace: &Workspace, path: &str, node: HeldNode) -> Result<Vec<Event>, Refusal> {
+    let request = DeleteFileRequest {
+        file: FilePath::new(path).unwrap(),
+        node,
+        author: Author::Person,
+    };
+    delete_file(workspace, &request)
+}
+
+/// The own node of the file at `path`, node 0, as an author holds it.
+fn file_node(workspace: &Workspace, path: &str) -> HeldNode {
+    let listing = NodesRequest {
+        file: FilePath::new(path).unwrap(),
+        kind: None,
+        lines: None,
+    };
+    let id = nodes(workspace, &listing).unwrap()[0].id;
+    HeldNode {
+        position: id.position,
+        version: HexStart::parse(&id.version.to_string()[..8]).unwrap(),
+        hash: HexStart::parse(&id.hash.to_string()[..8]).unwrap(),
+    }
+}
+
+#[test]
+fn a_deleted_file_leaves_its_folder() {
+    let dir = repository();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let node = file_node(&workspace, "src/a.rs");
+
+    let events = delete(&workspace, "src/a.rs", node).unwrap();
+
+    assert_eq!(events.len(), 1);
+    assert!(!dir.path().join("src/a.rs").exists());
+    assert!(dir.path().join("src").is_dir());
+}
+
+/// A disk that refuses the delete is not a file gone: the file stays on the disk, and open with
+/// its unsaved edit.
+#[test]
+fn a_file_in_a_folder_that_may_not_be_written_stays() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let function = first_function(&workspace, "src/a.rs");
+    replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
+    let node = file_node(&workspace, "src/a.rs");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let refused = delete(&workspace, "src/a.rs", node);
+
+    // Given back before anything can fail, so that the temporary folder can be removed.
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let Err(Refusal::Disk { file, .. }) = refused else {
+        panic!("not refused by the disk: {refused:?}");
+    };
+    assert_eq!(file.as_str(), "src/a.rs");
+    assert_eq!(names_in(&folder), ["a.rs"]);
+    assert_eq!(
+        fs::read_to_string(folder.join("a.rs")).unwrap(),
+        "fn a() {}\n"
+    );
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/a.rs", false)])
+    );
+}
+
+#[test]
+fn a_file_deleted_through_a_link_is_refused() {
+    let dir = repository();
+    std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let node = file_node(&workspace, "src/a.rs");
+
+    let refused = delete(&workspace, "linked/a.rs", node);
+
+    assert_eq!(refused, Err(another_spelling("linked/a.rs", "src/a.rs")));
+    assert!(dir.path().join("src/a.rs").exists());
+}
+
+/// Gives the file at `from` the path `to`.
+fn rename(workspace: &Workspace, from: &str, to: &str) -> Result<Vec<Event>, Refusal> {
+    let request = RenameFileRequest {
+        file: FilePath::new(from).unwrap(),
+        to: FilePath::new(to).unwrap(),
+        author: Author::Person,
+    };
+    rename_file(workspace, &request)
+}
+
+fn already_there(path: &str) -> Refusal {
+    Refusal::AlreadyThere {
+        file: FilePath::new(path).unwrap(),
+    }
+}
+
+/// Whether the temporary folder's disk takes `src/A.rs` for `src/a.rs`, in a fresh `repository`.
+fn ignores_case(dir: &TempDir) -> bool {
+    fs::metadata(dir.path().join("src/A.rs")).is_ok()
+}
+
+#[test]
+fn a_rename_makes_the_missing_folders() {
+    let dir = repository();
+    let old = dir.path().join("src/a.rs");
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    rename(&workspace, "src/a.rs", "src/deep/er/b.rs").unwrap();
+
+    let folder = dir.path().join("src/deep/er");
+    assert!(!old.exists());
+    assert_eq!(names_in(&folder), ["b.rs"]);
+    let new = folder.join("b.rs");
+    assert_eq!(fs::read_to_string(&new).unwrap(), "fn a() {}\n");
+    let mode = fs::metadata(&new).unwrap().permissions().mode() & 0o777;
+    assert_eq!(format!("{mode:o}"), "755");
+}
+
+#[test]
+fn a_rename_never_replaces_a_file() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    fs::write(folder.join("b.rs"), "fn b() {}\n").unwrap();
+    fs::create_dir(folder.join("deep")).unwrap();
+    std::os::unix::fs::symlink("missing.rs", folder.join("broken.rs")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "src/b.rs"),
+        Err(already_there("src/b.rs"))
+    );
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "src/deep"),
+        Err(Refusal::Disk {
+            file: FilePath::new("src/deep").unwrap(),
+            message: "it is a folder".to_string()
+        })
+    );
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "src/broken.rs"),
+        Err(already_there("src/broken.rs"))
+    );
+
+    assert_eq!(names_in(&folder), ["a.rs", "b.rs", "broken.rs", "deep"]);
+    let text_of = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+    assert_eq!(text_of("a.rs"), "fn a() {}\n");
+    assert_eq!(text_of("b.rs"), "fn b() {}\n");
+    assert!(folder.join("deep").is_dir());
+    assert_eq!(
+        fs::read_link(folder.join("broken.rs")).unwrap(),
+        Path::new("missing.rs")
+    );
+}
+
+#[test]
+fn a_rename_of_case_alone() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    let workspace = Workspace::real(dir.path().to_path_buf());
+    let function = first_function(&workspace, "src/a.rs");
+    replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
+
+    let events = rename(&workspace, "src/a.rs", "src/A.rs").unwrap();
+
+    assert_eq!(events.len(), 1);
+    assert_eq!(names_in(&folder), ["A.rs"]);
+    assert_eq!(
+        unsaved_files(&workspace),
+        Ok(vec![unsaved("src/A.rs", false)])
+    );
+    save(&workspace, Some("src/A.rs")).unwrap();
+    assert_eq!(names_in(&folder), ["A.rs"]);
+    assert_eq!(
+        fs::read_to_string(folder.join("A.rs")).unwrap(),
+        "fn b() {}\n"
+    );
+}
+
+/// The system says such a rename succeeded, and leaves the folder's name as it was.
+#[test]
+fn a_folder_s_case_is_not_changed() {
+    let dir = repository();
+    if !ignores_case(&dir) {
+        eprintln!("skipped: the temporary folder's disk is case-sensitive");
+        return;
+    }
+    fs::create_dir(dir.path().join("src/Deep")).unwrap();
+    fs::write(dir.path().join("src/Deep/a.rs"), "fn a() {}\n").unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        rename(&workspace, "src/Deep/a.rs", "src/deep/a.rs"),
+        Err(another_spelling("src/deep/a.rs", "src/Deep/a.rs"))
+    );
+    assert_eq!(names_in(&dir.path().join("src")), ["Deep", "a.rs"]);
+}
+
+#[test]
+fn a_link_to_the_file_is_taken() {
+    let dir = repository();
+    let folder = dir.path().join("src");
+    std::os::unix::fs::symlink("a.rs", folder.join("b.rs")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "src/b.rs"),
+        Err(another_spelling("src/b.rs", "src/a.rs"))
+    );
+    assert_eq!(names_in(&folder), ["a.rs", "b.rs"]);
+
+    if ignores_case(&dir) {
+        // `src/A.rs` is the file itself here, so no link can have that name.
+        return;
+    }
+    std::os::unix::fs::symlink("a.rs", folder.join("A.rs")).unwrap();
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "src/A.rs"),
+        Err(already_there("src/A.rs"))
+    );
+    assert_eq!(names_in(&folder), ["A.rs", "a.rs", "b.rs"]);
+}
+
+#[test]
+fn a_rename_through_a_link_is_refused() {
+    let dir = repository();
+    let outside = TempDir::new().unwrap();
+    std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    std::os::unix::fs::symlink(".git", dir.path().join("hooks")).unwrap();
+    let workspace = Workspace::real(dir.path().to_path_buf());
+
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "linked/b.rs"),
+        Err(another_spelling("linked/b.rs", "src/b.rs"))
+    );
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "out/b.rs"),
+        Err(Refusal::PathOutsideTheRoot {
+            path: "out/b.rs".to_string()
+        })
+    );
+    assert_eq!(
+        rename(&workspace, "src/a.rs", "hooks/b"),
+        Err(Refusal::PathIntoGit {
+            path: "hooks/b".to_string()
+        })
+    );
+    assert_eq!(names_in(&dir.path().join("src")), ["a.rs"]);
+}
+
+/// Either folder may be the one that refuses. When it is the old one, the new name is already held
+/// by a hard link to the file, which must go again.
+#[test]
+fn a_rename_the_disk_refuses_changes_nothing() {
+    for refusing in ["new", "src"] {
+        let dir = repository();
+        fs::create_dir(dir.path().join("new")).unwrap();
+        let workspace = Workspace::real(dir.path().to_path_buf());
+        let function = first_function(&workspace, "src/a.rs");
+        replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
+        let folder = dir.path().join(refusing);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+
+        let refused = rename(&workspace, "src/a.rs", "new/b.rs");
+
+        // Given back before anything can fail, so that the temporary folder can be removed.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        let Err(Refusal::Disk { file, .. }) = refused else {
+            panic!("not refused by the disk: {refused:?}");
+        };
+        assert_eq!(file.as_str(), "new/b.rs");
+        assert!(names_in(&dir.path().join("new")).is_empty());
+        assert_eq!(names_in(&dir.path().join("src")), ["a.rs"]);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("src/a.rs")).unwrap(),
+            "fn a() {}\n"
+        );
+        assert_eq!(
+            unsaved_files(&workspace),
+            Ok(vec![unsaved("src/a.rs", false)])
+        );
+        assert_eq!(
+            functions(&workspace, "src/a.rs").unwrap()[0].first_line,
+            "fn b() {}"
+        );
+    }
 }

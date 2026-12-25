@@ -270,6 +270,20 @@ impl Looked {
     }
 }
 
+/// Goes on only when a look at `path` found no file, so that one can be put there: `Ok` for a path
+/// that is free, `AlreadyThere` for a file on the disk (as text or not) or only open here. A look
+/// refused for another reason, such as a path through a link, is refused for that reason.
+pub(in crate::workspace) fn refuse_a_file_already_there(
+    looked: Result<FileNow, Refusal>,
+    path: &FilePath,
+) -> Result<(), Refusal> {
+    match looked {
+        Err(Refusal::NoSuchFile { .. }) => Ok(()),
+        Ok(_) | Err(Refusal::NotUtf8 { .. }) => Err(Refusal::AlreadyThere { file: path.clone() }),
+        Err(refusal) => Err(refusal),
+    }
+}
+
 /// Refuses `path` when the disk spells the file another way, so that one file on the disk is only
 /// ever one open file: on a disk that ignores case, `src/A.rs` is refused with `src/a.rs`, and a
 /// link `src/b.rs` to `a.rs` is refused with `src/a.rs` too. A link out of the root or into

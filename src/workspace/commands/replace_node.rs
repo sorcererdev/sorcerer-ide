@@ -11,7 +11,6 @@ use crate::workspace::internals::domain::node_now::NodeNow;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::steps::Checked;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
@@ -44,8 +43,8 @@ pub struct Replaced {
 /// 1. Take the file as it is now, after a look at the disk; the first command that touches a
 ///    file opens it. What the look took in (a change on the disk, a file gone) is kept even when
 ///    the replace is then refused.
-/// 2. Follow the held id to the node it names now (see `Steps::check`), refusing it when the
-///    node is gone, changed or followed by a guess, and refusing empty text.
+/// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing
+///    it when the node is gone, changed or followed by a guess, and refusing empty text.
 /// 3. Replace the node's bytes, diffing inside them only, and parse the new text, refusing it
 ///    when it breaks a clean parse.
 /// 4. Keep the new file with one more step, and give back the node in the new version.
@@ -75,14 +74,7 @@ pub fn replace_node(
 
 /// Where the node the request names is now, or why it cannot be replaced.
 fn node_to_replace(file: &OpenFile, request: &ReplaceNodeRequest) -> Result<u32, Refusal> {
-    let position = match file.steps.check(&request.node, &file.tree) {
-        Checked::Same(position) => position,
-        Checked::Changed(position) => {
-            let now = file.node_now(position);
-            return Err(Refusal::NodeChanged { now });
-        }
-        Checked::Refused(refusal) => return Err(refusal),
-    };
+    let position = file.unchanged_node(&request.node)?;
     if request.text.is_empty() {
         return Err(Refusal::EmptyText);
     }

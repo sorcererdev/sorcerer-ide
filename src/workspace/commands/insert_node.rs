@@ -8,7 +8,7 @@ use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::unit::{node_led_by, unit_of};
+use crate::workspace::internals::domain::unit::{node_led_by, node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
@@ -47,7 +47,9 @@ pub struct Inserted {
 ///    followed by a guess. A node whose text changed inside is still a place: an insert
 ///    overwrites nothing.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),
-///    refusing the file's root and a node that shares a line, and then an empty text. An
+///    refusing the file's root and a node that shares a line, and then an empty text. A node that
+///    is all of its parent stands for it (see `node_stood_for`), as an `if_expression` does for
+///    its `expression_statement`, so the text lands above that statement's attribute too. An
 ///    attribute or comment that leads the node below it stands for that node (see `node_led_by`).
 /// 4. Put the text on new lines above or below them, with the node's indent and spacing (see
 ///    `Insertion`), and parse, refusing a text that breaks a clean parse.
@@ -117,14 +119,14 @@ fn insertion_asked_for(
     let node = request.beside.node();
     let named = file.steps.followed_for_certain(node, &file.tree)?;
     let facts = workspace.parser.line_facts(&request.file);
-    let position = node_led_by(file, named, &facts);
+    let position = node_led_by(file, node_stood_for(file, named), &facts);
     let unit = unit_of(file, position, &facts)?;
     let text = request.text.trim();
     if text.is_empty() {
         return Err(Refusal::EmptyText);
     }
     Ok(match request.beside {
-        Beside::Before(_) => Insertion::before(file, position, &unit, text),
-        Beside::After(_) => Insertion::after(file, position, &unit, text),
+        Beside::Before(_) => Insertion::before(file, &unit, text),
+        Beside::After(_) => Insertion::after(file, &unit, text),
     })
 }

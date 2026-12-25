@@ -351,3 +351,53 @@ fn each_request_takes_its_input() {
         Request::UnsavedFiles
     );
 }
+
+#[test]
+fn delete_a_node() {
+    assert_eq!(
+        invoke(&["delete", "a.rs", "106@5613ed51.76887934"], "/r/src"),
+        Ok(sends(Request::DeleteNode {
+            file: "src/a.rs".to_string(),
+            node: node_106(),
+        }))
+    );
+}
+
+#[test]
+fn delete_a_file() {
+    assert_eq!(
+        invoke(&["delete-file", "a.rs", "0@5613ed51.76887934"], "/r/src"),
+        Ok(sends(Request::DeleteFile {
+            file: "src/a.rs".to_string(),
+            node: WireNode {
+                position: 0,
+                ..node_106()
+            },
+        }))
+    );
+}
+
+#[test]
+fn rename_a_file() {
+    assert_eq!(
+        invoke(&["rename", "a.rs", "../b.rs"], "/r/src"),
+        Ok(sends(Request::RenameFile {
+            file: "src/a.rs".to_string(),
+            to: "b.rs".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn a_missing_argument_of_delete_delete_file_or_rename_is_a_usage_error() {
+    for arguments in [
+        &["delete"][..],
+        &["delete", "a.rs"],
+        &["delete-file"],
+        &["delete-file", "a.rs"],
+        &["rename"],
+        &["rename", "a.rs"],
+    ] {
+        assert!(invoke(arguments, "/r").is_err(), "{arguments:?}");
+    }
+}

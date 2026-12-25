@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
+use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
 
 /// The files under the repository's root on the disk. `src/a.rs` is read from `root/src/a.rs`; a
 /// `FilePath` cannot leave the root, so nothing outside it is read.
@@ -86,6 +86,24 @@ impl Files for DiskFiles {
         let _ = std::fs::remove_file(&temporary);
         written.map_err(|error| error.to_string())
     }
+
+    /// Makes the missing folders, then gives the file its new name in a way that fails when the
+    /// name is taken, and takes the old one away (see `rename_to_a_free_place`).
+    fn rename(&self, from: &FilePath, to: &FilePath) -> Result<Renamed, String> {
+        let source = self.root.join(from.as_str());
+        let target = self.root.join(to.as_str());
+        match make_the_folders_of(&target) {
+            Ok(()) => {}
+            Err(error) if is_something_else_there(&error) => return Ok(Renamed::NotInAFolder),
+            Err(error) => return Err(error.to_string()),
+        }
+        rename_to_a_free_place(&source, &target).map_err(|error| error.to_string())
+    }
+
+    /// `remove_file` takes a link away itself, not what it leads to.
+    fn remove(&self, file: &FilePath) -> Result<(), String> {
+        remove_if_there(&self.root.join(file.as_str())).map_err(|error| error.to_string())
+    }
 }
 
 /// The spelling of `own`, the own path of what is there, with the parts `left` put back on the
@@ -159,21 +177,42 @@ fn is_something_else_there(error: &std::io::Error) -> bool {
 
 /// Gives the file at `temporary`, which holds `bytes`, the name `target` too, unless something
 /// has that name. A hard link does both in one step: `src/new.rs` is either the whole new file or
-/// what was there before, never half of one. A link that leads nowhere counts as something.
+/// what was there before, never half of one.
 ///
-/// Some disks have no hard links (a USB stick in FAT, some network disks). There the file is made
-/// in its place instead. The link's own error is dropped then, as any other failure of the link is
-/// taken to mean that. If the file cannot be made in its place either, that second error is the
-/// one told.
+/// When the disk refuses the link (see [`SecondName::Refused`], as a disk without hard links does)
+/// the file is made in its place instead. If it cannot be made there either, that second error is
+/// the one told.
 fn put_in_a_free_place(
     temporary: &Path,
     target: &Path,
     bytes: &[u8],
 ) -> std::io::Result<WrittenNew> {
-    match std::fs::hard_link(temporary, target) {
-        Ok(()) => Ok(WrittenNew::Written),
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(WrittenNew::PathTaken),
-        Err(_) => write_in_a_free_place(target, bytes),
+    match link_to_a_free_name(temporary, target) {
+        SecondName::Given => Ok(WrittenNew::Written),
+        SecondName::Taken => Ok(WrittenNew::PathTaken),
+        SecondName::Refused(_) => write_in_a_free_place(target, bytes),
+    }
+}
+
+/// How giving a file a second name ended.
+enum SecondName {
+    /// The file has both names.
+    Given,
+    /// Something has the new name, and was left as it was. A link that leads nowhere counts.
+    Taken,
+    /// The disk did not make the link, with its error. Some disks have no hard links (a USB stick
+    /// in FAT, some network disks), and any failure but a taken name is read as that: the caller
+    /// goes on without a link, and a disk that refuses for another reason refuses that too.
+    Refused(std::io::Error),
+}
+
+/// Gives the file at `named` the name `free` too, by a hard link, which fails when anything has
+/// that name: no other program can put a file there between a look and the link.
+fn link_to_a_free_name(named: &Path, free: &Path) -> SecondName {
+    match std::fs::hard_link(named, free) {
+        Ok(()) => SecondName::Given,
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => SecondName::Taken,
+        Err(error) => SecondName::Refused(error),
     }
 }
 
@@ -191,6 +230,98 @@ fn write_in_a_free_place(target: &Path, bytes: &[u8]) -> std::io::Result<Written
         let _ = std::fs::remove_file(target);
     }
     written.map(|()| WrittenNew::Written)
+}
+
+/// Gives the file at `source` the name `target`, unless something has that name. A rename alone
+/// would replace what is there, so the file gets its new name by a hard link, which never does, and
+/// then loses its old one. A crash between the two leaves the file whole under both names.
+///
+/// A file that another program puts in place of `source` between the link and the removal is
+/// removed as the old name: that moment is left open.
+///
+/// When the name is taken by the file itself, as `src/README.md` is by `src/readme.md` on a disk
+/// that ignores case, there is nothing to replace, and the rename is made alone. A disk without
+/// hard links, or any disk that refuses the link for a reason other than the name being taken,
+/// takes the weaker way of `rename_over_an_empty_file`; a `source` that is gone does not, as there
+/// is nothing to rename and the empty file would be left behind.
+fn rename_to_a_free_place(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    match link_to_a_free_name(source, target) {
+        SecondName::Given => remove_the_old_name(source, target),
+        SecondName::Taken => rename_in_another_case(source, target),
+        SecondName::Refused(error) if error.kind() == ErrorKind::NotFound => Err(error),
+        SecondName::Refused(_) => rename_over_an_empty_file(source, target),
+    }
+}
+
+/// Takes the name `source` from the file that is at `target` too. If it is gone already, another
+/// program took it, and the file is where it should be. If it cannot be removed, as when its
+/// folder may not be written, the new name is taken away again, so that nothing has changed. A
+/// file that another program puts at `target` between the look before that and the taking away
+/// is lost.
+fn remove_the_old_name(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    let removed = remove_if_there(source);
+    if removed.is_err() && holds_the_same(source, target) {
+        // Best effort: the removal's own error is the one to tell.
+        let _ = std::fs::remove_file(target);
+    }
+    removed.map(|()| Renamed::Renamed)
+}
+
+/// Whether the file at `source` is still there, with the bytes that are at `target`, so that
+/// taking `target` away loses nothing. When it cannot be told, the answer is no.
+fn holds_the_same(source: &Path, target: &Path) -> bool {
+    let is_a_file = std::fs::symlink_metadata(source).is_ok_and(|found| found.is_file());
+    let same_bytes = || Ok::<_, std::io::Error>(std::fs::read(source)? == std::fs::read(target)?);
+    is_a_file && same_bytes().unwrap_or(false)
+}
+
+/// The rename for a disk that refused the link (a disk without hard links is one): takes the name
+/// `target` with an empty file, which fails when anything has it, and renames `source` over that. A crash between the
+/// two leaves the empty file, and `source` whole.
+///
+/// It is weaker than a link: a file that another program puts at `target` between the two steps is
+/// replaced, or removed if it lands just as a failed rename is undone.
+fn rename_over_an_empty_file(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    match File::create_new(target) {
+        // Closed before the rename: Windows may refuse to replace a file that is open.
+        Ok(empty) => drop(empty),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            return rename_in_another_case(source, target);
+        }
+        Err(error) => return Err(error),
+    }
+    let renamed = std::fs::rename(source, target);
+    if renamed.is_err() && is_still_only_a_held_name(source, target) {
+        // Best effort: the rename's own error is the one to tell.
+        let _ = std::fs::remove_file(target);
+    }
+    renamed.map(|()| Renamed::Renamed)
+}
+
+/// Whether `target` is still the empty file that holds the name, with the file itself still at
+/// `source`. If `source` is gone, another program may have moved it to `target`; if `target` has
+/// bytes, it is somebody's file. When it cannot be told, the answer is no, as an empty file left
+/// behind is only litter.
+fn is_still_only_a_held_name(source: &Path, target: &Path) -> bool {
+    std::fs::symlink_metadata(source).is_ok()
+        && std::fs::symlink_metadata(target).is_ok_and(|found| found.is_file() && found.len() == 0)
+}
+
+/// Renames `source` to `target`, a name that is taken, when it is the file itself that has it.
+fn rename_in_another_case(source: &Path, target: &Path) -> std::io::Result<Renamed> {
+    if !is_the_file_itself(source, target)? {
+        return Ok(Renamed::PathTaken);
+    }
+    std::fs::rename(source, target).map(|()| Renamed::Renamed)
+}
+
+/// Whether `target`, where something is, is `source` under another spelling. A link that leads to
+/// `source` is a thing of its own, and so is a hard link, whose own path is another.
+fn is_the_file_itself(source: &Path, target: &Path) -> std::io::Result<bool> {
+    if std::fs::symlink_metadata(target)?.is_symlink() {
+        return Ok(false);
+    }
+    Ok(std::fs::canonicalize(source)? == std::fs::canonicalize(target)?)
 }
 
 /// Writes `bytes` to `file`, waits until the disk holds them, and closes it.

@@ -34,12 +34,15 @@ pub enum Refusal {
     TwoVersionsFit { start: String },
     /// The version has no node at the position given.
     NoSuchNode,
-    /// Nothing can go on a line of its own beside the node, since it has other code on its first
-    /// or last line; `around` is its parent. The `u64` of `const START_OF_2026: u64 = …` is one.
+    /// Nothing can go on a line of its own beside the node, nor can its lines be deleted, since it
+    /// has other code on its first or last line; `around` is its parent. The `u64` of
+    /// `const START_OF_2026: u64 = …` is one.
     SharesALine { around: NodeId },
-    /// The node is the whole file, and nothing stands beside that.
+    /// The node is the whole file: nothing stands beside that, and it goes only with the file.
     NothingBesideTheRoot,
-    /// The new text would break the parse of a file that parsed cleanly.
+    /// A file's delete was given the id of a node inside `file`, not of the file's own node.
+    NodeInsideTheFile { file: FilePath },
+    /// The change would break the parse of a file that parsed cleanly.
     BreaksTheParse,
     /// The new text is empty.
     EmptyText,
@@ -48,7 +51,7 @@ pub enum Refusal {
     ChangedOnDisk { file: FilePath },
     /// These files have unsaved edits.
     Unsaved { files: Vec<FilePath> },
-    /// The disk refused to read or write the file, with the system's message.
+    /// The disk refused to read, write, remove or rename the file, with the system's message.
     Disk { file: FilePath, message: String },
     /// The workspace was closed, as the core is stopping: nothing more is done or answered.
     Closed,
@@ -104,12 +107,17 @@ impl Refusal {
                 short_id(around)
             ),
             Refusal::NothingBesideTheRoot => {
-                "nothing can be put beside a file's root. Give a node inside it; to change the \
-                 whole file, replace the file's own node."
+                "nothing can be put beside a file's root, or deleted in its place. Give a node \
+                 inside it; to change the whole file, replace the file's own node; to delete the \
+                 file, use `delete-file`."
                     .to_string()
             }
+            Refusal::NodeInsideTheFile { file } => format!(
+                "the node is inside {file}. To delete the node, use `delete`; to delete the file, \
+                 give its own node, which `nodes {file} --kind file` lists."
+            ),
             Refusal::BreaksTheParse => {
-                "the new text would leave the file with a parse error.".to_string()
+                "the change would leave the file with a parse error.".to_string()
             }
             Refusal::EmptyText => "the new text is empty.".to_string(),
             Refusal::ChangedOnDisk { file } => {

@@ -443,25 +443,153 @@ fn a_comment_standing_alone_is_a_place_of_its_own() {
     }
 }
 
-/// The comment above `let b` leads it, so its unit is that of `let b`, which shares its line.
+/// The comment above `let b` leads it, and the one after it belongs to it, so the unit is two
+/// lines.
 #[test]
-fn a_lead_of_a_node_that_shares_its_line_is_refused() {
+fn a_lead_stands_for_its_node_with_the_comment_after_it() {
+    let before = "fn a() {\n    // About b.\n    let b = 2; // why\n}\n";
+
+    assert_eq!(
+        small_file_after(before, Side::Before, "// About b.", "let c = 3;"),
+        "fn a() {\n    let c = 3;\n    // About b.\n    let b = 2; // why\n}\n"
+    );
+    assert_eq!(
+        small_file_after(before, Side::After, "// About b.", "let c = 3;"),
+        "fn a() {\n    // About b.\n    let b = 2; // why\n    let c = 3;\n}\n"
+    );
+}
+
+const FIELD_WITH_COMMENT: &str = "struct S {\n    a: u8, // why\n    b: u8,\n}\n";
+const LET_WITH_COMMENT: &str = "fn a() {\n    let w = 0;\n\n    let x = 1; // why\n}\n";
+
+#[test]
+fn a_comment_after_a_node_goes_with_it() {
+    let table = [
+        (
+            FIELD_WITH_COMMENT,
+            Side::After,
+            "a: u8",
+            "c: u8,",
+            "struct S {\n    a: u8, // why\n    c: u8,\n    b: u8,\n}\n",
+        ),
+        (
+            LET_WITH_COMMENT,
+            Side::Before,
+            "let x = 1;",
+            "let v = 5;",
+            "fn a() {\n    let w = 0;\n\n    let v = 5;\n\n    let x = 1; // why\n}\n",
+        ),
+        (
+            LET_WITH_COMMENT,
+            Side::After,
+            "let x = 1;",
+            "let v = 5;",
+            "fn a() {\n    let w = 0;\n\n    let x = 1; // why\n\n    let v = 5;\n}\n",
+        ),
+    ];
+    for (before, side, node, text, after) in table {
+        assert_eq!(small_file_after(before, side, node, text), after);
+    }
+}
+
+/// A block comment that runs on to the next line is more than one line, so it is not taken.
+#[test]
+fn a_comment_that_runs_on_shares_the_line() {
     let (workspace, _disk) = workspace_with(
         SMALL,
-        "fn a() {\n    // About b.\n    let b = 2; // why\n}\n",
+        "struct S {\n    a: u8, /* one\n    two */\n    b: u8,\n}\n",
     );
-    let about_b = position_of(&workspace, "// About b.");
-    let block = all_nodes(&workspace, SMALL)
+    let a = position_of(&workspace, "a: u8");
+
+    let refused = insert_at(&workspace, SMALL, Side::After, a, "c: u8,");
+
+    assert!(
+        matches!(refused, Err(Refusal::SharesALine { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn the_comment_after_a_node_is_not_a_place() {
+    let (workspace, _disk) = workspace_with(SMALL, FIELD_WITH_COMMENT);
+    let comment = position_of(&workspace, "// why");
+    let fields = all_nodes(&workspace, SMALL)
         .into_iter()
-        .find(|line| line.kind == "block")
+        .find(|line| line.kind == "field_declaration_list")
         .unwrap();
 
     for side in [Side::Before, Side::After] {
-        assert_eq!(
-            insert_at(&workspace, SMALL, side, about_b, "let c = 3;"),
-            Err(Refusal::SharesALine { around: block.id })
+        let refused = insert_at(&workspace, SMALL, side, comment, "c: u8,");
+
+        assert_eq!(refused, Err(Refusal::SharesALine { around: fields.id }));
+    }
+}
+
+/// A doc comment after a node applies to the next item, as an attribute does, so it does not
+/// trail: `c: u8,` put after `a` would take `b`'s doc over.
+#[test]
+fn a_doc_comment_after_a_node_shares_its_line() {
+    for comment in [
+        "/// about b",
+        "/** about b */",
+        "//! about b",
+        "/*! about b */",
+    ] {
+        let (workspace, _disk) = workspace_with(
+            SMALL,
+            &format!("struct S {{\n    a: u8, {comment}\n    b: u8,\n}}\n"),
+        );
+        let a = position_of(&workspace, "a: u8");
+
+        let refused = insert_at(&workspace, SMALL, Side::After, a, "c: u8,");
+
+        assert!(
+            matches!(refused, Err(Refusal::SharesALine { .. })),
+            "{comment}: {refused:?}"
         );
     }
+}
+
+/// The node `a\n.b()` stands inside the statement that starts at the same byte, so its
+/// neighbours are the nodes beside the statement's own parent: the chain gets no blank line.
+#[test]
+fn a_node_inside_a_chain_has_no_neighbour_there() {
+    let before = "fn f() {\n    let a = 1;\n\n    a\n        .b()\n        .c();\n}\n";
+    let (workspace, _disk) = workspace_with(SMALL, before);
+    let inner = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| {
+            line.first_line == "a"
+                && line.kind == "call_expression"
+                && line.lines.1 == line.lines.0 + 1
+        })
+        .unwrap();
+
+    insert_at(&workspace, SMALL, Side::After, inner.id.position, ".x()").unwrap();
+
+    assert_eq!(
+        text_now(&workspace, SMALL),
+        "fn f() {\n    let a = 1;\n\n    a\n        .b()\n    .x()\n        .c();\n}\n"
+    );
+}
+
+/// The `if_expression` is all of its `expression_statement`, which the attribute leads. Put
+/// directly above the `if`, `h();` would take the attribute over.
+#[test]
+fn before_a_node_that_is_all_of_its_parent_is_before_its_parent() {
+    let before = "fn f() {\n    #[cfg(x)]\n    if a {\n    }\n    g();\n}\n";
+    let (workspace, _disk) = workspace_with(SMALL, before);
+    let the_if = all_nodes(&workspace, SMALL)
+        .into_iter()
+        .find(|line| line.kind == "if_expression")
+        .unwrap();
+
+    insert_at(&workspace, SMALL, Side::Before, the_if.id.position, "h();").unwrap();
+
+    assert_eq!(
+        text_now(&workspace, SMALL),
+        "fn f() {\n    h();\n    #[cfg(x)]\n    if a {\n    }\n    g();\n}\n"
+    );
 }
 
 #[test]
@@ -494,7 +622,7 @@ fn a_comment_after_code_leads_nothing() {
         "fn a() {\n    let x = 1; /* b */ // c\n    let z = 3;\n    let y = 2;\n}\n"
     );
 
-    let (workspace, _disk) = workspace_with(SMALL, before);
+    let (workspace, _disk) = workspace_with(SMALL, two_comments);
     let let_x = position_of(&workspace, "let x = 1;");
     let refused = insert_at(&workspace, SMALL, Side::After, let_x, "let z = 3;");
     assert!(
@@ -569,8 +697,9 @@ fn nothing_beside_the_root() {
             assert_eq!(refused, Refusal::NothingBesideTheRoot);
             assert_eq!(
                 refused.text(),
-                "nothing can be put beside a file's root. Give a node inside it; to change the \
-                 whole file, replace the file's own node."
+                "nothing can be put beside a file's root, or deleted in its place. Give a node \
+                 inside it; to change the whole file, replace the file's own node; to delete the \
+                 file, use `delete-file`."
             );
         }
     }

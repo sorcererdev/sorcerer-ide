@@ -250,7 +250,7 @@ fn save_refuses_a_path_taken_since() {
 #[test]
 fn save_never_writes_over_a_file_that_appears_meanwhile() {
     let (workspace, disk) = workspace_with_a_new_file();
-    disk.appears_at_next_write_new(NEW, OTHER_TEXT);
+    disk.appears_at_next_new_file(NEW, OTHER_TEXT);
 
     let refused = save(&workspace, Some(NEW));
 
@@ -263,7 +263,7 @@ fn a_file_that_appears_after_another_was_saved_is_a_save_in_part() {
     let (workspace, disk) = workspace_with_a_new_file();
     disk.write("src/a.rs", OTHER_TEXT);
     replace_whole(&workspace, "src/a.rs", "fn c() {}\n").unwrap();
-    disk.appears_at_next_write_new(NEW, OTHER_TEXT);
+    disk.appears_at_next_new_file(NEW, OTHER_TEXT);
 
     let refused = save(&workspace, None);
 
