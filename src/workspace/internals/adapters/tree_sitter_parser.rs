@@ -61,7 +61,7 @@ fn clean_tree_of(language: Language, source: &str) -> Option<Tree> {
         .set_language(&language.grammar())
         .expect("each grammar fits the tree-sitter version it is built with");
     if language == Language::Yaml {
-        return yaml_guard::clean_tree(&mut parser, source);
+        return yaml_guard::clean_tree(parser, source);
     }
     parser
         .parse(source, None)

@@ -2,6 +2,10 @@
 //! rules about lines hold for them as they do for Rust: no node says nothing of its own, a comment
 //! stands beside what it is written beside, and a node ends at its text.
 //!
+//! White space is that of ASCII: a space, a tab, `\r`, `\n` and a form feed. A no-break space is not
+//! white space in any of the four languages: in YAML and Markdown it is text. Only `\n` ends a line
+//! here, so in a file whose lines end with `\r` alone a comment stays where the grammar has it.
+//!
 //! The spans are the named nodes in pre-order, so a node is followed by the nodes inside it, and
 //! the first is the grammar's root. The root is never changed.
 
@@ -74,7 +78,7 @@ fn ended_at(end_of: impl Fn(&Range<usize>) -> usize, spans: Vec<Span>) -> Vec<Sp
 }
 
 fn end_of_text(text: &str, range: &Range<usize>) -> usize {
-    range.start + text[range.clone()].trim_end().len()
+    range.start + text[range.clone()].trim_ascii_end().len()
 }
 
 /// The `block_continuation` nodes of a Markdown text that are not white space alone: the start of
@@ -183,7 +187,7 @@ fn leaves(
         "block_mapping_pair" | "block_sequence_item" => indent <= start,
         _ => false,
     };
-    is_not_indented_for_it && text[comment.end..around.end].trim_start().is_empty()
+    is_not_indented_for_it && text[comment.end..around.end].trim_ascii().is_empty()
 }
 
 /// The spans of a YAML text, with the comments directly above a mapping or a sequence, at its own
@@ -249,13 +253,13 @@ fn run_directly_above(text: &str, spans: &[Span], below: usize) -> Range<usize> 
 fn is_a_comment_on_its_own_line(text: &str, (kind, range): &Span) -> bool {
     kind == "comment"
         && text[start_of_line(text, range.start)..range.start]
-            .trim()
+            .trim_ascii()
             .is_empty()
 }
 
 /// Whether `between`, the text from one node to the next, is one line end and white space.
 fn is_one_line_end(between: &str) -> bool {
-    between.trim().is_empty() && between.matches('\n').count() == 1
+    between.trim_ascii().is_empty() && between.matches('\n').count() == 1
 }
 
 /// How many bytes stand before `offset` on its line.

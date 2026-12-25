@@ -34,13 +34,14 @@ const MOST_OPEN_BLOCKS: usize = 140;
 const LAST_COLUMN: usize = i16::MAX as usize;
 
 /// The tree of a YAML text that parses cleanly, or `None` for one that does not or that is nested
-/// too deep to try. `parser` is set to the YAML grammar, and is not to be used again.
-pub fn clean_tree(parser: &mut Parser, source: &str) -> Option<Tree> {
+/// too deep to try. `parser` is set to the YAML grammar. It is taken whole, since what it notes about
+/// this text would be wrong for another.
+pub fn clean_tree(mut parser: Parser, source: &str) -> Option<Tree> {
     if is_too_deep(source) {
         return None;
     }
     let met_an_error = Arc::new(AtomicBool::new(false));
-    note_the_first_error(parser, Arc::clone(&met_an_error));
+    note_the_first_error(&mut parser, Arc::clone(&met_an_error));
     let mut stop_at_an_error = |_: &ParseState| {
         if met_an_error.load(Ordering::Relaxed) {
             ControlFlow::Break(())

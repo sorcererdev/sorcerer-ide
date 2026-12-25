@@ -356,6 +356,21 @@ fn a_broken_yaml_text_nested_too_deep_is_one_node() {
     }
 }
 
+/// The scanner counts columns and lines in 16 bits, so the guard has a limit for each. After 65,536
+/// spaces it would be at column 2 again, and read on as if nothing were wrong.
+#[test]
+fn a_yaml_text_too_wide_or_too_long_for_the_scanner_is_one_node() {
+    let two_items = |spaces| format!("- {}- x\n", " ".repeat(spaces));
+    let wide_enough = listed_when_open("a.yaml", &two_items(30_000));
+    assert_eq!(of_kind(&wide_enough, "block_sequence_item").len(), 2);
+    assert_eq!(kinds(&listed("a.yaml", &two_items(65_536))), ["file"]);
+
+    let nested_140_deep = |lines| "- ".repeat(140) + "x\n" + &"\n".repeat(lines);
+    let short_enough = listed_when_open("a.yaml", &nested_140_deep(30_000));
+    assert_eq!(of_kind(&short_enough, "block_sequence_item").len(), 140);
+    assert_eq!(kinds(&listed("a.yaml", &nested_140_deep(40_000))), ["file"]);
+}
+
 #[test]
 fn an_edit_that_would_nest_yaml_too_deep_is_refused() {
     let (workspace, disk) = Workspace::in_memory();
@@ -483,11 +498,28 @@ fn deep_nesting_that_no_grammar_stops_at_is_read() {
         disk.write(path, &text);
         let request = NodesRequest {
             file: FilePath::new(path).unwrap(),
-            kind: Some("file".to_string()),
+            kind: None,
             lines: None,
         };
-        assert_eq!(nodes(&workspace, &request).unwrap().len(), 1, "{path}");
+        // A text that did not parse would be one node. Markdown stops at a few hundred blocks inside
+        // one another, and takes the marks after them for words.
+        let read = nodes(&workspace, &request).unwrap().len();
+        assert!(read > 500, "{path}: {read} nodes");
     }
+}
+
+#[test]
+fn a_no_break_space_is_text() {
+    let yaml = listed("a.yaml", "a: x\u{a0}\n");
+    assert_eq!(yaml.last().unwrap().text, "x\u{a0}");
+
+    let markdown = listed("a.md", "para\u{a0} \t\n\nnext\n");
+    assert_eq!(markdown[3].text, "para\u{a0}");
+
+    // The item's value is a no-break space, so the comment above it is not the last thing in it.
+    let comment_inside = listed("a.yaml", "- \n\n# c\n  \u{a0}\n");
+    let item = position_of(&comment_inside, "block_sequence_item", "- ");
+    assert_eq!(comment_inside[item].lines, (1, 4));
 }
 
 #[test]
