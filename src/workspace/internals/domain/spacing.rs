@@ -1,5 +1,7 @@
 //! The blank lines beside a unit, which an insert copies and a delete tidies (§5.3).
 
+use super::held_node::Beside;
+use super::line_facts::LineFacts;
 use super::open_file::OpenFile;
 use super::unit::Unit;
 
@@ -47,6 +49,24 @@ pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
         .count()
 }
 
+/// The fewest blank lines to leave between new text and the node at `position`, which `beside`
+/// names. Text that lands inside a block, below the fence that opens it or above the one that closes
+/// it, needs none.
+pub fn least_gap(file: &OpenFile, position: u32, beside: &Beside, facts: &LineFacts) -> usize {
+    let kind = file.tree.kind(position);
+    let opens_its_block = file.tree.nodes()[position as usize].parent == position.checked_sub(1);
+    let lands_inside = match beside {
+        Beside::Before(_) => !opens_its_block,
+        Beside::After(_) => opens_its_block,
+    };
+    if facts.block_edge_kinds.contains(&kind) && lands_inside {
+        return 0;
+    }
+    facts.least_gap_beside(kind)
+}
+
+/// Whether nothing but the white space of ASCII is on `line`. A no-break space is text in YAML and
+/// Markdown, so a line of one is not blank, and a delete does not take it along.
 fn is_blank(file: &OpenFile, line: usize) -> bool {
-    file.slice(file.line_range(line)).trim().is_empty()
+    file.slice(file.line_range(line)).trim_ascii().is_empty()
 }

@@ -8,6 +8,7 @@ pub mod file_path;
 pub mod held_node;
 pub mod insertion;
 pub mod last_seen;
+pub mod line_edit;
 pub mod line_facts;
 pub mod node_line;
 pub mod node_now;
@@ -17,4 +18,5 @@ pub mod refusal;
 pub mod spacing;
 pub mod steps;
 pub mod unit;
+pub mod value_beside;
 // spellbook:end files-of-a-folder

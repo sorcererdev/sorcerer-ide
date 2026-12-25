@@ -96,19 +96,26 @@ impl Tool {
             Tool::ReplaceNode => {
                 "Replace the whole text of one node with `text`, exactly as given, with no line \
                  break added. Give the id you read; it is refused if the node changed since. The \
-                 change is not on the disk until `save_file`."
+                 change is not on the disk until `save_file`. Every line stands as you give it, so a \
+                 line after the first carries its own indent: in YAML a wrong indent puts it in \
+                 another place with no error."
             }
             Tool::InsertNode => {
                 "Put new code beside a node, on lines of its own: give the id of the node as \
-                 `after` or `before`. A node's doc comment, its attributes and a comment after it \
-                 on its line count as part of it. The first line is indented for you; every \
-                 other line stands as given. Blank lines at the ends of the text are dropped, \
+                 `after` or `before`. The comments and attributes above a node (a doc \
+                 comment, or the comment above a pair) and a comment after it on its line count \
+                 as part of it. Only the first line is indented for you; every \
+                 later line must carry the indent it is to have in the file, as `read_node` shows \
+                 the lines of the node beside it. In YAML a wrong indent puts a line in another \
+                 place with no error, so read the text as it landed in the reply. For \
+                 `- name: c` and `run: z` below `      - name: b`, give `- name: c` and \
+                 `        run: z`. Blank lines at the ends of the text are dropped, \
                  and the spacing around it is set for you. The change is not on the disk until \
                  `save_file`."
             }
             Tool::DeleteNode => {
-                "Delete a node, with its doc comment, its attributes and a comment after it on \
-                 its line. Give the id you read; it is refused if the node changed since. The \
+                "Delete a node, with the comments and attributes above it and a comment after it \
+                 on its line. Give the id you read; it is refused if the node changed since. The \
                  answer shows every line that went. The change is not on the disk until \
                  `save_file`."
             }
@@ -125,7 +132,8 @@ impl Tool {
             Tool::RenameFile => {
                 "Give a file a new path. It is renamed on the disk at once, and missing folders \
                  are made. It is refused if something is already there. Unsaved changes stay \
-                 unsaved under the new name, and the ids you hold go on working."
+                 unsaved under the new name, and the ids you hold go on working, unless the new name is \
+                 of another language: then call `nodes` again."
             }
             Tool::SaveFile => "Write one file's changes to the disk.",
             Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",
@@ -162,7 +170,9 @@ impl Tool {
                 "The whole id of the node to put the text below, as `nodes` gives it. Give this or `before`, not both."
             }
             (Tool::InsertNode, "text") => {
-                "The new code. Where the lines around it end with a comma, end it with one too."
+                "The new code. Where the lines around it end with a comma, end it with one too. \
+                 In JSON a new last member goes `before` the last one, with its comma, or replace \
+                 the object."
             }
             (Tool::CreateFile, "text") => "The file's whole text. It may be empty.",
             (_, "text") => "The node's whole new text.",

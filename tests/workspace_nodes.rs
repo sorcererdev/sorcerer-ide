@@ -124,11 +124,11 @@ fn first_line_of_a_node_with_accents() {
 }
 
 #[test]
-fn a_markdown_file_is_one_node() {
+fn a_text_file_is_one_node() {
     let (workspace, disk) = Workspace::in_memory();
-    disk.write("README.md", "# Title\n\ntext\n");
+    disk.write("notes.txt", "# Title\n\ntext\n");
 
-    let lines = all_nodes(&workspace, "README.md");
+    let lines = all_nodes(&workspace, "notes.txt");
 
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].kind, "file");

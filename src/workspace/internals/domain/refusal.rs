@@ -44,6 +44,10 @@ pub enum Refusal {
     NodeInsideTheFile { file: FilePath },
     /// The change would break the parse of a file that parsed cleanly.
     BreaksTheParse,
+    /// The file would still parse, but `node`, which the edit does not touch, would have another
+    /// text: in YAML the indent of a line says what it is part of. In `- a`, `- b` and `  # note`,
+    /// an item put before the comment would be indented as it is, and be more of the word `b`.
+    ChangesANodeBeside { node: NodeId },
     /// The new text is empty.
     EmptyText,
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
@@ -119,6 +123,11 @@ impl Refusal {
             Refusal::BreaksTheParse => {
                 "the change would leave the file with a parse error.".to_string()
             }
+            Refusal::ChangesANodeBeside { node } => format!(
+                "the change would make a line beside it part of another node, {}, and change its \
+                 value. Replace a node around both instead.",
+                short_id(node)
+            ),
             Refusal::EmptyText => "the new text is empty.".to_string(),
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")

@@ -24,9 +24,9 @@ or have the right to submit it under the project's licence (Apache-2.0).
 
 `.mcp.json` at the root tells a coding agent such as Claude Code to start `sorcerer-ide tools`
 when it opens this repository. That connects the agent to a core you run with
-`sorcerer-ide serve`, so it reads and changes Rust code, makes new files, deletes nodes and files
-and renames files through the core's ten tools and not by editing files. It needs `sorcerer-ide` on
-your path:
+`sorcerer-ide serve`, so it reads and changes Rust, TOML, Markdown, JSON and YAML files, makes new
+files, deletes nodes and files and renames files through the core's ten tools and not by editing
+files. It needs `sorcerer-ide` on your path:
 
 ```sh
 cargo install --path .
@@ -36,8 +36,9 @@ Claude Code lists the server as waiting for approval until a person has approved
 interactive session. Print mode (`claude -p`) starts it without asking. Running it starts
 `sorcerer-ide tools` from your path, which only talks to a core you started yourself. You can
 do without it: if you do not approve the server, or never install the program, the agent uses its
-ordinary file tools and nothing else changes. The core cannot yet change a file that is not Rust:
-the agent's own file tools do that. No test starts an agent.
+ordinary file tools and nothing else changes. A file of another kind (a `.txt`, a `LICENSE`) is one
+node for the core, and the agent's own file tools may still change any file. No test starts an
+agent.
 
 ## The checks
 

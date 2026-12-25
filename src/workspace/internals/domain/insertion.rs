@@ -3,16 +3,20 @@
 
 use std::ops::Range;
 
-use crate::kernel::edit::{Change, Edit};
-use crate::kernel::kept::{Applied, Kept};
-use crate::kernel::text::Text;
-
+use super::line_edit::LineEdit;
 use super::open_file::OpenFile;
-use super::spacing::{blank_lines_above, blank_lines_below};
+use super::spacing::{
+    blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
+};
 use super::unit::Unit;
 
 /// A text put on lines of its own beside a unit. It joins that unit: it takes its indent, and as
 /// many blank lines go between the two as the unit has on its other side.
+///
+/// Where a least gap is asked for, as beside a Markdown paragraph, the text has at least that many
+/// blank lines between it and the unit, and between it and what the unit has on that side.
+/// So after the heading of `# T\npara\n`, `new` has a blank line on each side; without the one below
+/// it, `new` and `para` would be one paragraph.
 ///
 /// In version A of `tests/clock.rs` the second test is lines 24 to 35, with one blank line above
 /// it. A test of 7 lines after it goes in at byte 1,266, the start of line 36, as one blank line
@@ -36,15 +40,18 @@ impl Insertion {
     /// `text` below `unit`. `text` has no white space at its ends. When the unit's last line has
     /// no line end, being the last of the file, the text gets one before it and none after, so the
     /// file still ends without one.
-    pub fn after(file: &OpenFile, unit: &Unit, text: &str) -> Insertion {
+    pub fn after(file: &OpenFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
         let blank_lines = blank_lines_above(file, unit)
             .or_else(|| blank_lines_below(file, unit))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(least_gap);
         let line_end = line_end_beside(file, unit);
         let gap = line_end.repeat(blank_lines);
+        let blank_lines_beyond = least_gap.saturating_sub(blank_lines_directly_below(file, unit));
+        let gap_beyond = line_end.repeat(blank_lines_beyond);
         let block = format!("{}{text}", unit.indent);
         let bytes = match line_end_of(file, unit.last_line) {
-            Some(_) => format!("{gap}{block}{line_end}"),
+            Some(_) => format!("{gap}{block}{line_end}{gap_beyond}"),
             None => format!("{line_end}{gap}{block}"),
         };
         Insertion {
@@ -58,18 +65,24 @@ impl Insertion {
     /// `text` above `unit`, the mirror of [`Insertion::after`]. Before the third `use` of
     /// `tests/clock.rs`, which has a `use` directly above it and a blank line below, the text
     /// goes in with one blank line between them.
-    pub fn before(file: &OpenFile, unit: &Unit, text: &str) -> Insertion {
+    pub fn before(file: &OpenFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
         let blank_lines = blank_lines_below(file, unit)
             .or_else(|| blank_lines_above(file, unit))
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(least_gap);
+        let blank_lines_beyond = match unit.first_line {
+            1 => 0,
+            _ => least_gap.saturating_sub(blank_lines_directly_above(file, unit)),
+        };
         let line_end = line_end_beside(file, unit);
         let gap = line_end.repeat(blank_lines);
+        let gap_beyond = line_end.repeat(blank_lines_beyond);
         let block = format!("{}{text}", unit.indent);
         Insertion {
             at: file.line_range(unit.first_line).start,
-            bytes: format!("{block}{line_end}{gap}"),
+            bytes: format!("{gap_beyond}{block}{line_end}{gap}"),
             block,
-            first_line: unit.first_line,
+            first_line: unit.first_line + blank_lines_beyond,
         }
     }
 
@@ -79,15 +92,12 @@ impl Insertion {
         (self.first_line, self.first_line + line_ends_inside)
     }
 
-    /// `text`, the file's, with the bytes put in: one exact edit, so every node beside it is
-    /// followed for certain.
-    pub fn applied_to(&self, text: &Text) -> Applied {
-        let edit = Edit::Exact {
+    /// The bytes and the place they go in at, as an edit.
+    pub fn edit(&self) -> LineEdit {
+        LineEdit {
             range: self.at..self.at,
-            text: self.bytes.clone(),
-        };
-        Kept::of_change(text, &Change { edits: vec![edit] })
-            .expect("a line of the text starts and ends on character boundaries inside it")
+            bytes: self.bytes.clone(),
+        }
     }
 
     /// The outermost of the new nodes of `file`, the file with the bytes in: those that lie

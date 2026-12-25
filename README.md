@@ -28,7 +28,9 @@ each ending with something you can run:
    Step 5 gives the core the edits it lacks, in four parts; parts 1 and 2 are built: the core
    can insert a node, delete a node, make a file, delete a file and rename a file, as well as
    replace a node (see the reports of [part 1](docs/reports/2026-12-24-missing-edits-1.md) and
-   [part 2](docs/reports/2026-12-24-missing-edits-2.md)). Files that are not Rust come next.
+   [part 2](docs/reports/2026-12-24-missing-edits-2.md)). Part 3 is built too: TOML,
+   Markdown, JSON and YAML files have nodes ([report](docs/reports/2026-12-25-missing-edits-3.md)).
+   Switching the agent's own file tools off comes next.
 5. Documents and the window, with Vim basics.
 6. History, then tasks dispatched to agents from the IDE.
 

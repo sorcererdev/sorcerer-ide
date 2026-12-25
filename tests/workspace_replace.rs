@@ -342,13 +342,13 @@ fn ids_older_than_256_steps_must_be_read_again() {
 }
 
 #[test]
-fn a_markdown_file_is_one_node_and_can_be_replaced() {
-    let workspace = workspace_with("README.md", "# Title\n\ntext\n");
-    let file_node = id_at(&workspace, "README.md", 0);
+fn a_text_file_is_one_node_and_can_be_replaced() {
+    let workspace = workspace_with("notes.txt", "# Title\n\ntext\n");
+    let file_node = id_at(&workspace, "notes.txt", 0);
 
-    let replaced = replace(&workspace, "README.md", held(file_node), "# New\n").unwrap();
+    let replaced = replace(&workspace, "notes.txt", held(file_node), "# New\n").unwrap();
 
-    let lines = all_nodes(&workspace, "README.md");
+    let lines = all_nodes(&workspace, "notes.txt");
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].id.version, Text::new("# New\n").version());
     assert_eq!(lines[0].first_line, "# New");

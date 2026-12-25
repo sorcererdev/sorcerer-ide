@@ -739,3 +739,54 @@ fn a_bad_node_in_a_delete_is_refused_by_protocol() {
         }
     }
 }
+
+/// A script in a YAML file, and a comment indented as the script is: taken out, the comment
+/// beside it would turn into a line of the script.
+const YAML_SCRIPT: &str = "a:\n  run: |\n    echo a\n# off\n    # X: 1\nb: 1\n";
+
+#[test]
+fn a_yaml_edit_that_changes_a_node_beside_it_is_refused_with_its_words() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write("a.yaml", YAML_SCRIPT);
+    let protocol = Protocol::in_memory(Arc::new(workspace), agents_at_1000().0);
+    let Reply::Ok(Answer::Nodes(listed)) = answer(
+        &protocol,
+        Request::Nodes {
+            file: "a.yaml".to_string(),
+            kind: Some("comment".to_string()),
+            lines: None,
+        },
+    ) else {
+        panic!("expected the nodes");
+    };
+    let off = listed
+        .iter()
+        .find(|line| line.first_line == "# off")
+        .unwrap();
+
+    let Reply::Refused(refusal) = answer(
+        &protocol,
+        Request::DeleteNode {
+            file: "a.yaml".to_string(),
+            node: off.node.clone(),
+        },
+    ) else {
+        panic!("expected a refusal");
+    };
+
+    assert_eq!(refusal.reason, "changes_a_node_beside");
+    assert!(
+        refusal
+            .text
+            .starts_with("the change would make a line beside it part of another node, "),
+        "{}",
+        refusal.text
+    );
+    assert!(
+        refusal
+            .text
+            .ends_with(", and change its value. Replace a node around both instead."),
+        "{}",
+        refusal.text
+    );
+}
