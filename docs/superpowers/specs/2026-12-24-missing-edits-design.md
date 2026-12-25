@@ -1,7 +1,9 @@
 # The missing edits: every change to a file goes through the core
 
-2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts; the plan
-of part 1 is `docs/superpowers/plans/2026-12-24-missing-edits-1.md`.
+2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Part 1 is built**
+(`create_file` and `insert_node`; see [the report](../../reports/2026-12-24-missing-edits-1.md));
+the plan of part 1 is `docs/superpowers/plans/2026-12-24-missing-edits-1.md`. Where the build
+decided something the first draft did not say, the section says it now.
 
 ## 1. Why
 
@@ -53,7 +55,14 @@ three tests. Each is two nodes side by side, an `attribute_item` (`#[test]`) and
     inserted at lines 37-43, not saved. The new nodes:
     185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]
     188@6710f452.27c6dc82  function_item   lines 38-43  fn two_fixed_clocks_set_to_one_time_agree() {
+    as it landed:
+    #[test]
+    fn two_fixed_clocks_set_to_one_time_agree() {
+    ...
 ```
+
+The reply shows the list and then the text as it landed (section 5.4), so the agent sees its own
+indent.
 
 The text is 274 bytes. The core put it below line 35 with one blank line on each side, as the
 tests around it have, so 276 bytes went in at byte 1,266. The file is version B (`6710f452`):
@@ -354,10 +363,20 @@ Takes a file, a node id as `before` or `after`, the text, and the author.
    only by a guess ("read again"). It is **not** refused when the node's text has changed: an
    insert overwrites nothing, and "after this function" means the same.
 3. Refuse the file's root (nothing stands beside it), a unit that shares a line, and text that
-   is empty once trimmed.
+   is empty once trimmed. The root is a node with no parent, or whose parent is node 0: in a
+   Rust file that is node 0 and also node 1, `source_file`, which covers the whole file as node 0
+   does.
 4. Make one exact edit (section 5.3), parse, and refuse a text that breaks a clean parse.
-5. Keep the new file with one more step. Give back the nodes that landed: the outermost new
-   nodes inside the inserted lines, each with its id, kind, lines and first line.
+5. Keep the new file with one more step. Give back the lines the text landed on, the nodes that
+   landed (the outermost new nodes inside the inserted lines, each with its id, kind, lines and
+   first line), and then the text as it landed. The list cannot show a wrong indent, since a node
+   starts after its indent; the text can. The cost is that the agent reads its own text once more.
+6. The edit goes in at the start of the line after the unit, not at the end of the unit's last
+   line. In the example that is byte 1,266. The text that results is the same, but the Rust
+   grammar counts the line end as part of a `///` or `//!` comment, so an insert before that
+   line end would sit inside the comment and the comment's id would be lost. (Tried beside every
+   node of 41 files of this repository: at the line end, 963 of 5,880 inserts lost an id; at the
+   start of the next line, none.)
 
 There is no `inside`. A container with nothing in it (`impl Clock for X {}`) is small by
 definition, so it is replaced whole with `replace_node`; a file with no nodes is replaced by
@@ -392,9 +411,13 @@ Takes a path, the text, and the author.
 - `save_file` writes it, making the folders that are missing. It is refused as "changed on
   disk" if something has appeared at the path meanwhile, and it never writes over that file:
   the write itself fails when the path is taken, so there is no gap between the look and the
-  write.
+  write. The whole file is written beside its place and then linked into place (`hard_link`,
+  which fails when the path is taken). On a disk without hard links the file is made in place
+  with `create_new`, which also never replaces a file, but a crash there can leave half of it.
 - The person's `discard` drops it: the file is closed, nothing is on the disk, and the reply is
-  a success. (Today a discard that finds nothing on the disk answers "no such file".)
+  a success. (Before this step a discard that found nothing on the disk answered "no such
+  file".) It gives the event `FileDeleted` (file, the version it held, author), so that a
+  history does not show a file created and never gone; `delete_file` gives the same event.
 
 The reply gives the file node's id, which `delete_file` takes.
 
@@ -447,6 +470,15 @@ last seen becomes one of three: a version; not there yet (the file was made here
 written); or gone (it was there and went missing under unsaved edits). `save_file` writes over
 the first only when the disk still holds that version, over the second only when the path is
 still empty, and never over the third.
+
+A new file whose path has come to mean another file (the same file under another spelling, a
+folder, or a part of its path turned into a file) counts as "changed on disk", not as another
+spelling, so that `status` and `stop` still answer. Its discard never looks at the disk, so it
+always works.
+
+A path with nothing at it is checked for its folders by every command, not only by
+`create_file`: `nodes linked/new.rs`, where `linked` is a link to `src`, answers "use
+`src/new.rs`" where it used to say "no such file". A missing file has a spelling too.
 
 ### 5.10 Events
 
@@ -506,6 +538,8 @@ sorcerer-ide delete-file <file> <node>
 sorcerer-ide rename <file> <to>
 ```
 
+`create` and `insert` take standard input exactly; only `replace` drops one final line end.
+
 Each is one new request and reply in `protocol`'s messages, mapped by hand as the others are,
 and one more arm in `cli`'s two queries. The author is `person` at the command line and
 `session n` through a tool.
@@ -515,8 +549,11 @@ The three new refusals, in the words a person or an agent reads:
 - `AlreadyThere`: "there is already a file at tests/system_clock.rs."
 - `SharesALine`: "the node shares its line with other code. Replace the node around it,
   59@f5742195.64daec3f, instead."
-- `NothingBesideTheRoot`: "nothing can be put beside a file's root, or deleted in its place.
-  Give a node inside it; to delete the file, use `delete_file`."
+- `NothingBesideTheRoot`: "nothing can be put beside a file's root. Give a node inside it; to
+  change the whole file, replace the file's own node." Part 2 gives it the words about deleting:
+  "…, or deleted in its place. Give a node inside it; to delete the file, use `delete_file`."
+
+An empty text for an insert is refused as "the new text is empty. Nothing was changed."
 
 ### 5.13 Switching Edit and Write off
 
@@ -633,4 +670,4 @@ The author's calls since then, each a change or an addition to what they saw:
 - How the text of each reply is laid out, within what section 2 shows.
 - How the domain code is split into files, under the repository's rules.
 - Whether the open issues that touch the same code (#2, #5, #9) are closed on the way. None is
-  in scope unless the work makes it free.
+  in scope unless the work makes it free. In part 1 none came free, and none was touched.

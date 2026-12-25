@@ -43,18 +43,24 @@ docs/architecture.md in step.
 ## Changing code through the core
 
 When the `sorcerer` tools are there (`mcp__sorcerer__nodes`, `read_node`, `replace_node`,
-`save_file` and `unsaved_files`; `.mcp.json` starts them, and a core must be serving with
-`sorcerer-ide serve`), change existing Rust code with them: `nodes` to find a node, `read_node` to
-read it, `replace_node` to change it, `save_file` to write the file.
+`insert_node`, `create_file`, `save_file` and `unsaved_files`; `.mcp.json` starts them, and a core
+must be serving with `sorcerer-ide serve`), change Rust code with them: `nodes` to find a node,
+`read_node` to read it, `replace_node` to change it, `insert_node` to put new code beside a node
+(`after` or `before`, with the id you read), `create_file` to make a new file, `save_file` to
+write a file.
 
-- Use the ordinary file tools for what the core cannot do yet: new files, new functions, and files
-  that are not Rust.
+- New functions and new files go through the core: `insert_node` and `create_file`. A new file is
+  not on the disk until `save_file`, and a node put in is not either.
+- After `replace_node` on a whole node, use the id its reply gives to put something beside it: the
+  old id is refused.
+- Use the ordinary file tools for what the core cannot do yet: deleting and renaming files, and
+  changing files that are not Rust.
 - Call `save_file` before running `cargo`, and before using Edit on the same file. A change made
   with `replace_node` is not on the disk until it is saved.
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   Do not work round it.
-- The command line's `replace`, `save`, `discard` and `stop` are the person's: an agent uses the
-  tools, and does not run them from a shell.
+- The command line's `replace`, `insert`, `create`, `save`, `discard` and `stop` are the person's:
+  an agent uses the tools, and does not run them from a shell.
 
 ## Adding code
 
