@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::Files;
+use crate::workspace::internals::ports::files::{Files, Found, WrittenNew};
 
 /// Files kept in a map in memory, by path, so a test that uses them is fast, deterministic and
 /// isolated: it touches no disk, network or clock, and shares nothing with another test. A test
@@ -14,6 +14,9 @@ pub struct InMemoryFiles {
     files: Mutex<BTreeMap<String, Vec<u8>>>,
     /// The paths whose reading panics, to play a fault in the core.
     panicking: Mutex<BTreeSet<String>>,
+    /// The files that appear just before `write_new` writes at their path, to play another
+    /// program that makes the same file at the same time.
+    appearing: Mutex<BTreeMap<String, Vec<u8>>>,
 }
 
 impl InMemoryFiles {
@@ -41,6 +44,32 @@ impl InMemoryFiles {
         panicking.insert(path.to_string());
     }
 
+    /// Puts `bytes` at `path` when `write_new` is next called for it, before it writes.
+    pub fn appears_at_next_write_new(&self, path: &str, bytes: &[u8]) {
+        self.appearing().insert(path.to_string(), bytes.to_vec());
+    }
+
+    fn appearing(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
+        self.appearing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The file `path` lies beneath, if any: `src/x` for `src/x/new.rs` when `src/x` is a file.
+    fn file_above(&self, path: &str) -> Option<String> {
+        let files = self.files();
+        path.match_indices('/')
+            .map(|(at, _)| &path[..at])
+            .find(|front| files.contains_key(*front))
+            .map(str::to_string)
+    }
+
+    /// Whether some file lies beneath `path`: the map holds no folders of its own.
+    fn is_a_folder(&self, path: &str) -> bool {
+        let beneath = format!("{path}/");
+        self.files().keys().any(|file| file.starts_with(&beneath))
+    }
+
     fn reading_panics(&self, path: &str) -> bool {
         let panicking = self
             .panicking
@@ -56,25 +85,45 @@ impl InMemoryFiles {
 }
 
 impl Files for InMemoryFiles {
-    /// The map has no links and keeps case, so a file's own spelling is the path it is kept at.
+    /// The map has no links and keeps case, so a file's own spelling is the path it is kept at,
+    /// and the path it would be kept at when there is no file yet. A path beneath a file is in no
+    /// folder, as on a real disk.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
-        Ok(match self.bytes(file.as_str()) {
-            Some(_) => Spelling::Under(file.as_str().to_string()),
-            None => Spelling::Nothing,
+        Ok(match self.file_above(file.as_str()) {
+            Some(part) => Spelling::NotInAFolder { part },
+            None => Spelling::Under(file.as_str().to_string()),
         })
     }
 
-    fn read(&self, file: &FilePath) -> Result<Option<Vec<u8>>, String> {
+    fn read(&self, file: &FilePath) -> Result<Found, String> {
         assert!(
             !self.reading_panics(file.as_str()),
             "a read of {} was set to panic",
             file.as_str()
         );
-        Ok(self.bytes(file.as_str()))
+        Ok(match self.bytes(file.as_str()) {
+            Some(bytes) => Found::File(bytes),
+            None if self.is_a_folder(file.as_str()) => Found::Folder,
+            None => Found::Nothing,
+        })
     }
 
     fn write(&self, file: &FilePath, bytes: &[u8]) -> Result<(), String> {
         self.write_bytes(file.as_str(), bytes);
         Ok(())
+    }
+
+    fn write_new(&self, file: &FilePath, bytes: &[u8]) -> Result<WrittenNew, String> {
+        if let Some(appeared) = self.appearing().remove(file.as_str()) {
+            self.write_bytes(file.as_str(), &appeared);
+        }
+        if self.file_above(file.as_str()).is_some() {
+            return Ok(WrittenNew::NotInAFolder);
+        }
+        if self.bytes(file.as_str()).is_some() || self.is_a_folder(file.as_str()) {
+            return Ok(WrittenNew::PathTaken);
+        }
+        self.write_bytes(file.as_str(), bytes);
+        Ok(WrittenNew::Written)
     }
 }

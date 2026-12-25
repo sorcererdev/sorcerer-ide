@@ -17,7 +17,10 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use support::{A_PATH, NOW_COMMENTED, VERSION_A};
+use support::{
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
+    SYSTEM_CLOCK_PATH, VERSION_A,
+};
 use tempfile::TempDir;
 
 /// The longest any one wait may take. No passing test comes near it.
@@ -40,6 +43,19 @@ impl Repository {
         std::fs::create_dir(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
         Repository { folder }
+    }
+
+    /// A repository whose `tests/clock.rs` is the example file of the missing edits' design.
+    fn with_clock_a() -> Repository {
+        let repository = Repository::with_version_a();
+        let file = repository.folder.path().join(CLOCK_PATH);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, CLOCK_A).unwrap();
+        repository
+    }
+
+    fn read_file(&self, path: &str) -> String {
+        std::fs::read_to_string(self.folder.path().join(path)).unwrap()
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
@@ -360,6 +376,46 @@ fn the_session_of_section_2() {
 }
 
 #[test]
+fn a_file_made_and_added_to_at_the_command_line() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let new_file = "fn a() {}\n";
+
+    let created = repository.run_with_input(&["create", "src/new.rs"], new_file);
+    assert!(
+        created
+            .out
+            .starts_with("created src/new.rs, not saved. The file is 0@")
+            && created.out.ends_with(" (1 line)\n"),
+        "{}",
+        created.out
+    );
+
+    let status = repository.run(&["status"]);
+    assert_eq!(status.out, "src/new.rs  unsaved\n");
+
+    let function = repository.run(&["nodes", "src/new.rs", "--kind", "function_item"]);
+    let id = function.out.split_whitespace().next().unwrap().to_string();
+    let inserted =
+        repository.run_with_input(&["insert", "src/new.rs", "--after", &id], "fn b() {}\n");
+    assert!(
+        inserted
+            .out
+            .starts_with("inserted at lines 2-2, not saved. The new nodes:\n"),
+        "{}",
+        inserted.out
+    );
+
+    let saved = repository.run(&["save", "src/new.rs"]);
+    assert_eq!(saved.out, "saved src/new.rs\n");
+    let on_disk = std::fs::read_to_string(repository.folder.path().join("src/new.rs")).unwrap();
+    assert_eq!(on_disk, "fn a() {}\nfn b() {}\n");
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
+#[test]
 fn serving_is_printed_once_it_is_true() {
     let repository = Repository::with_version_a();
     let core = repository.serve();
@@ -556,4 +612,50 @@ fn stop_is_refused_for_a_session_s_unsaved_edits() {
     closed_by_the_core(bridge);
     core.ended_well();
     assert_eq!(repository.on_disk(), VERSION_A);
+}
+
+/// Steps 1 and 2 of the example of §2 of the missing-edits design, sent through the tools by an
+/// agent: a test put after the second one, a new file, and two saves.
+#[test]
+fn an_agent_makes_a_file_and_adds_a_test() {
+    let repository = Repository::with_clock_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+
+    let inserted = bridge.call(
+        1,
+        "insert_node",
+        json!({"file": CLOCK_PATH, "after": "113@f5742195.5ba67b5e", "text": AGREE_TEST}),
+    );
+    assert!(
+        inserted.starts_with("inserted at lines 37-43, not saved. The new nodes:\n"),
+        "{inserted}"
+    );
+    let created = bridge.call(
+        2,
+        "create_file",
+        json!({"file": SYSTEM_CLOCK_PATH, "text": SYSTEM_CLOCK}),
+    );
+    assert_eq!(
+        created,
+        "created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)"
+    );
+    assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_A);
+
+    assert_eq!(
+        bridge.call(3, "save_file", json!({"file": CLOCK_PATH})),
+        format!("saved {CLOCK_PATH}")
+    );
+    assert_eq!(
+        bridge.call(4, "save_file", json!({"file": SYSTEM_CLOCK_PATH})),
+        format!("saved {SYSTEM_CLOCK_PATH}")
+    );
+    assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_B);
+    assert_eq!(repository.read_file(SYSTEM_CLOCK_PATH), SYSTEM_CLOCK);
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
 }

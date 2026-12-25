@@ -3,11 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::kernel::node_id::NodeId;
 use crate::tool_server::Tool;
-use crate::workspace::queries::nodes::NodeLine;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
-use crate::workspace::{Event, FilePath, NodeNow, ReadAgain, Refusal};
+use crate::workspace::{Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal, short_id};
 
 /// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
 /// stays well under the size Claude Code cuts a tool's answer at.
@@ -33,6 +31,20 @@ pub enum ToolOutcome {
     /// became one, and the events.
     Replaced {
         node: Option<NodeNow>,
+        events: Vec<Event>,
+    },
+    /// The change `insert_node` made: the lines the text stands on, the text as it landed, the
+    /// new nodes and the events.
+    Inserted {
+        lines: (usize, usize),
+        text: String,
+        nodes: Vec<NodeLine>,
+        events: Vec<Event>,
+    },
+    /// The new file `create_file` made at `file`: its own node and the events.
+    Created {
+        file: FilePath,
+        node: Box<NodeLine>,
         events: Vec<Event>,
     },
     /// What `save_file` did to `file`: no events when there was nothing to save.
@@ -67,6 +79,8 @@ pub enum ArgumentFault {
     NotTwoNumbers,
     /// `given` is not a node id such as `106@5613ed51.76887934`.
     NotANodeId { given: String },
+    /// `insert_node` was given both `before` and `after`, or neither.
+    NotOnePlace,
 }
 
 impl ToolOutcome {
@@ -102,6 +116,10 @@ pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
         ToolOutcome::Nodes { found, asked } => nodes_text(found, asked),
         ToolOutcome::Read(now) => node_now_text(now),
         ToolOutcome::Replaced { node, .. } => replaced_text(node.as_ref()),
+        ToolOutcome::Inserted {
+            lines, text, nodes, ..
+        } => inserted_text(*lines, text, nodes),
+        ToolOutcome::Created { file, node, .. } => created_text(file, node),
         ToolOutcome::Saved { file, events } => saved_text(file, events),
         ToolOutcome::Unsaved(files) => unsaved_text(files),
         ToolOutcome::NotAllowed(tool) => {
@@ -126,23 +144,26 @@ fn nodes_text(found: &[NodeLine], asked: &Narrowing) -> String {
     counted_text(found, asked)
 }
 
-/// One line per node: the position right-aligned to the widest, the id, the kind, the lines and
-/// the first line of the node, two spaces between the columns.
+/// One line per node: the id, right-aligned so that the `@`s stand under each other, the kind, the
+/// lines and the first line of the node, two spaces between the columns.
 fn listed_text(found: &[NodeLine]) -> String {
     let width = found
         .iter()
-        .map(|line| line.id.position.to_string().len())
+        .map(|line| short_id(&line.id).len())
         .max()
         .unwrap_or(0);
     let lines: Vec<String> = found.iter().map(|line| listed_line(line, width)).collect();
     lines.join("\n")
 }
 
-fn listed_line(line: &NodeLine, position_width: usize) -> String {
-    let (position, digits) = id_parts(&line.id);
+fn listed_line(line: &NodeLine, id_width: usize) -> String {
     format!(
-        "{position:>position_width$}@{digits}  {}  lines {}-{}  {}",
-        line.kind, line.lines.0, line.lines.1, line.first_line
+        "{:>id_width$}  {}  lines {}-{}  {}",
+        short_id(&line.id),
+        line.kind,
+        line.lines.0,
+        line.lines.1,
+        line.first_line
     )
 }
 
@@ -197,18 +218,6 @@ fn with_commas(number: usize) -> String {
 
 // --- one node ---
 
-/// `106@5613ed51.76887934`: the position, then the first 8 digits of the version and of the hash.
-fn short_id(id: &NodeId) -> String {
-    let (position, digits) = id_parts(id);
-    format!("{position}@{digits}")
-}
-
-fn id_parts(id: &NodeId) -> (u32, String) {
-    let version = id.version.to_string();
-    let hash = id.hash.to_string();
-    (id.position, format!("{}.{}", &version[..8], &hash[..8]))
-}
-
 /// The node's id and lines, then its text below.
 fn node_now_text(now: &NodeNow) -> String {
     format!(
@@ -227,6 +236,43 @@ fn replaced_text(node: Option<&NodeNow>) -> String {
                  leads nowhere: call `nodes` for fresh ids."
             .to_string(),
     }
+}
+
+// --- new code and new files ---
+
+/// The lines the text stands on, the new nodes when there are any, and the text as it landed:
+///
+/// ```text
+/// inserted at lines 37-43, not saved. The new nodes:
+/// 185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]
+/// 188@6710f452.27c6dc82  function_item  lines 38-43  fn two_fixed_clocks_set_to_one_time_agree() {
+/// as it landed:
+/// #[test]
+/// ...
+/// ```
+fn inserted_text(lines: (usize, usize), text: &str, nodes: &[NodeLine]) -> String {
+    let said = format!("inserted at lines {}-{}, not saved.", lines.0, lines.1);
+    let listed = if nodes.is_empty() {
+        said
+    } else {
+        format!("{said} The new nodes:\n{}", listed_text(nodes))
+    };
+    format!("{listed}\nas it landed:\n{text}")
+}
+
+/// `created src/new.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)`.
+fn created_text(file: &FilePath, node: &NodeLine) -> String {
+    let (first, last) = node.lines;
+    let count = last + 1 - first;
+    let lines = if count == 1 {
+        "1 line".to_string()
+    } else {
+        format!("{count} lines")
+    };
+    format!(
+        "created {file}, not saved. The file is {} ({lines})",
+        short_id(&node.id)
+    )
 }
 
 // --- saving ---
@@ -276,6 +322,9 @@ fn fault_text(fault: &ArgumentFault) -> String {
         ArgumentFault::NotANodeId { given } => format!(
             "`{given}` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
         ),
+        ArgumentFault::NotOnePlace => {
+            "`insert_node` needs one place: give either `before` or `after`.".to_string()
+        }
     }
 }
 
@@ -316,9 +365,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::BreaksTheParse => {
             "the new text would leave the file with a parse error. Nothing was changed.".to_string()
         }
-        Refusal::EmptyText => {
-            "the new text is empty. A node cannot be deleted with this tool.".to_string()
-        }
+        Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(
             "{file} changed on disk since it was opened, so it was not saved. Only the person \
              can settle this, with `sorcerer-ide discard {file}`."
@@ -327,6 +374,9 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::PathIntoGit { .. }
         | Refusal::AnotherSpelling { .. }
         | Refusal::NoSuchFile { .. }
+        | Refusal::AlreadyThere { .. }
+        | Refusal::SharesALine { .. }
+        | Refusal::NothingBesideTheRoot
         | Refusal::NotUtf8 { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }

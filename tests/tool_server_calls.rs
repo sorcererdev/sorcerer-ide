@@ -1,4 +1,4 @@
-//! `tool_server`: the five tools, each one call of the workspace, on the example of §2. A call is
+//! `tool_server`: the seven tools, each one call of the workspace, on the example of §2. A call is
 //! made as a session, and what it answers is the text an agent reads.
 
 mod support;
@@ -17,19 +17,26 @@ use sorcerer_ide::workspace::commands::close_workspace::{
 };
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, Event, SessionNumber};
-use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A, VERSION_D};
+use support::{
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, MovedClock, NOW_COMMENTED, SYSTEM_CLOCK,
+    SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
+};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
 /// `now` as version A has it.
 const NOW_IN_A: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
 const NOW_CHANGED_ID: &str = "106@82d8e9cc.89d5d34a";
-const ALL_FIVE: [&str; 5] = [
+const ALL_TOOLS: [&str; 7] = [
     "nodes",
     "read_node",
     "replace_node",
+    "insert_node",
+    "create_file",
     "save_file",
     "unsaved_files",
 ];
+/// The second test of the clock example, whose id is the place of step 1.
+const SECOND_TEST_ID: &str = "113@f5742195.5ba67b5e";
 
 /// A tool server on a workspace whose disk holds version A, and a session opened with all five
 /// tools.
@@ -42,7 +49,7 @@ struct Room {
 }
 
 fn room() -> Room {
-    room_granting(&ALL_FIVE)
+    room_granting(&ALL_TOOLS)
 }
 
 fn room_granting(tools: &[&str]) -> Room {
@@ -165,7 +172,7 @@ fn the_calls_of_section_2() {
 #[test]
 fn two_sessions_and_one_node() {
     let room = room();
-    let second = open_with(&room.agents, &ALL_FIVE);
+    let second = open_with(&room.agents, &ALL_TOOLS);
     assert_eq!(second.get(), 2);
 
     let first_change = replace_now(&room, second, NOW_ID);
@@ -436,10 +443,7 @@ fn each_refusal_names_the_next_call() {
         breaks,
         "the new text would leave the file with a parse error. Nothing was changed."
     );
-    assert_eq!(
-        empty,
-        "the new text is empty. A node cannot be deleted with this tool."
-    );
+    assert_eq!(empty, "the new text is empty. Nothing was changed.");
 
     // The disk moved under unsaved edits.
     room.text_of(
@@ -611,5 +615,196 @@ fn an_id_inside_a_replaced_node_must_be_read_again() {
         refused,
         "the node was followed through a replace only by a guess; call `nodes` again for a \
          fresh id."
+    );
+}
+
+// --- insert_node and create_file ---
+
+/// A room whose disk holds the clock example as well.
+fn room_with_the_clock() -> Room {
+    let room = room();
+    room.disk.write(CLOCK_PATH, CLOCK_A);
+    room
+}
+
+/// The id at the start of the first line `nodes` gives for the file: node 0, the file's own.
+fn root_id_of(room: &Room, path: &str) -> String {
+    let listed = room.text_of(Tool::Nodes, json!({"file": path, "kind": "file"}));
+    listed.split("  ").next().unwrap().trim().to_string()
+}
+
+#[test]
+fn steps_1_and_2_through_the_tools() {
+    let room = room_with_the_clock();
+    let author = Author::Session(SessionNumber::FIRST);
+
+    let inserted = room.call(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "after": SECOND_TEST_ID, "text": AGREE_TEST}),
+    );
+    let created = room.call(
+        Tool::CreateFile,
+        json!({"file": SYSTEM_CLOCK_PATH, "text": SYSTEM_CLOCK}),
+    );
+
+    assert!(!inserted.refused, "{}", inserted.text);
+    assert_eq!(
+        inserted.text,
+        format!(
+            "inserted at lines 37-43, not saved. The new nodes:\n\
+             185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]\n\
+             188@6710f452.27c6dc82  function_item  lines 38-43  \
+             fn two_fixed_clocks_set_to_one_time_agree() {{\n\
+             as it landed:\n{AGREE_TEST}"
+        )
+    );
+    assert!(matches!(
+        inserted.events.as_slice(),
+        [Event::FileChanged { author: who, .. }] if *who == author
+    ));
+    assert!(!created.refused, "{}", created.text);
+    assert_eq!(
+        created.text,
+        "created tests/system_clock.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)"
+    );
+    assert!(matches!(
+        created.events.as_slice(),
+        [Event::FileCreated { author: who, .. }] if *who == author
+    ));
+
+    room.text_of(Tool::SaveFile, json!({"file": CLOCK_PATH}));
+    room.text_of(Tool::SaveFile, json!({"file": SYSTEM_CLOCK_PATH}));
+    assert_eq!(room.disk.read(CLOCK_PATH).unwrap(), CLOCK_B);
+    assert_eq!(room.disk.read(SYSTEM_CLOCK_PATH).unwrap(), SYSTEM_CLOCK);
+}
+
+#[test]
+fn one_place_is_needed() {
+    let room = room_with_the_clock();
+    let one_place = "`insert_node` needs one place: give either `before` or `after`.";
+
+    let neither = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "text": "fn a() {}"}),
+    );
+    let both = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": SECOND_TEST_ID, "after": SECOND_TEST_ID, "text": "fn a() {}"}),
+    );
+
+    assert_eq!(neither, one_place);
+    assert_eq!(both, one_place);
+}
+
+#[test]
+fn null_beside_a_real_place_is_absent() {
+    let room = room_with_the_clock();
+
+    let after = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": null, "after": SECOND_TEST_ID, "text": "fn a() {}"}),
+    );
+    let before = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": SECOND_TEST_ID, "after": null, "text": "fn b() {}"}),
+    );
+    let neither = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": null, "after": null, "text": "fn c() {}"}),
+    );
+
+    assert!(after.starts_with("inserted at lines "), "{after}");
+    assert!(before.starts_with("inserted at lines "), "{before}");
+    assert_eq!(
+        neither,
+        "`insert_node` needs one place: give either `before` or `after`."
+    );
+}
+
+#[test]
+fn an_empty_text_beside_a_real_place_is_absent() {
+    let room = room_with_the_clock();
+
+    let after = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": "", "after": SECOND_TEST_ID, "text": "fn a() {}"}),
+    );
+    let before = room.text_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": SECOND_TEST_ID, "after": "", "text": "fn b() {}"}),
+    );
+    let neither = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": "", "after": "", "text": "fn c() {}"}),
+    );
+
+    assert!(after.starts_with("inserted at lines "), "{after}");
+    assert!(before.starts_with("inserted at lines "), "{before}");
+    assert_eq!(
+        neither,
+        "`insert_node` needs one place: give either `before` or `after`."
+    );
+}
+
+#[test]
+fn a_place_that_is_not_an_id() {
+    let room = room_with_the_clock();
+
+    let refused = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "after": "the second test", "text": "fn a() {}"}),
+    );
+
+    assert_eq!(
+        refused,
+        "`the second test` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
+    );
+}
+
+#[test]
+fn the_new_refusals_in_words() {
+    let room = room_with_the_clock();
+
+    let there = room.refusal_of(Tool::CreateFile, json!({"file": CLOCK_PATH, "text": ""}));
+    let root = root_id_of(&room, CLOCK_PATH);
+    let beside_the_root = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "before": root, "text": "fn a() {}"}),
+    );
+    let shared = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "after": "61@f5742195.491509c1", "text": "fn x() {}"}),
+    );
+
+    assert_eq!(there, "there is already a file at tests/clock.rs.");
+    assert_eq!(
+        beside_the_root,
+        "nothing can be put beside a file's root. Give a node inside it; to change the whole \
+         file, replace the file's own node."
+    );
+    assert_eq!(
+        shared,
+        "the node shares its line with other code. Replace the node around it, \
+         59@f5742195.64daec3f, instead."
+    );
+}
+
+#[test]
+fn an_empty_text_is_refused_for_an_insert_and_made_for_a_file() {
+    let room = room_with_the_clock();
+
+    let insert = room.refusal_of(
+        Tool::InsertNode,
+        json!({"file": CLOCK_PATH, "after": SECOND_TEST_ID, "text": ""}),
+    );
+    let create = room.text_of(
+        Tool::CreateFile,
+        json!({"file": "src/empty.rs", "text": ""}),
+    );
+
+    assert_eq!(insert, "the new text is empty. Nothing was changed.");
+    assert!(
+        create.starts_with("created src/empty.rs, not saved. The file is 0@"),
+        "{create}"
     );
 }

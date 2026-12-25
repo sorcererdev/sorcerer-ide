@@ -1,0 +1,167 @@
+//! Units: a node together with the attributes and comments above it that belong to it, and the
+//! whole lines the two stand on (§5.2 and §5.3).
+
+use std::iter;
+
+use super::line_facts::LineFacts;
+use super::open_file::OpenFile;
+use super::refusal::Refusal;
+
+/// The lines a node stands on together with its lead, the nodes directly above it that belong to
+/// it. In version A of `tests/clock.rs` the third test is node 188, on lines 38 to 42, and its
+/// lead is `#[test]` on line 37, so its unit is lines 37 to 42 with no indent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unit {
+    /// The line the lead starts on, or the node when it has none, counted from 1.
+    pub first_line: usize,
+    /// The last line of the node.
+    pub last_line: usize,
+    /// The white space before the unit on its first line.
+    pub indent: String,
+}
+
+/// The unit of the node at `position`, which must have its lines to itself.
+///
+/// - The file's root is refused as `NothingBesideTheRoot`: node 0, and the grammar's own root
+///   below it, `source_file` in Rust, which covers the whole file as node 0 does.
+/// - A unit with other code before it on its first line, or after it on its last, is refused as
+///   `SharesALine` with the node around it. One separator after it is allowed, so the variant
+///   `NodeGone` in the line `NodeGone,` has its line to itself.
+///
+/// In version A of `tests/clock.rs`, node 59 is the constant on line 13 and its unit is lines 12
+/// and 13, with the doc comment above. Node 61, the `u64` of line 13, is refused, naming 59.
+pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit, Refusal> {
+    let around = node_around(file, position)?;
+    let shares_a_line = || Refusal::SharesALine {
+        around: file.tree.id(around),
+    };
+    let top = top_of_the_lead(file, position, facts);
+    let indent = indent_of(file, top).ok_or_else(shares_a_line)?;
+    if !ends_its_line(file, position, facts.separator) {
+        return Err(shares_a_line());
+    }
+    Ok(Unit {
+        first_line: file.lines(top).0,
+        last_line: file.lines(position).1,
+        indent,
+    })
+}
+
+/// The node whose lead the node at `position` is part of, or `position` itself when it is part of
+/// none. In version A of `tests/clock.rs`, node 185 is the `#[test]` on line 37 and leads the
+/// third test, so the answer is 188; for node 188 it is 188. A comment with a blank line below
+/// it, or with nothing but comments below it in its block, leads nothing.
+///
+/// This is not part of `unit_of`, whose unit of an attribute is the attribute alone: an insert
+/// beside an attribute must not part it from its item, but an attribute can be taken on its own.
+pub fn node_led_by(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
+    let next_below = |above: &u32| {
+        sibling_below(file, *above).filter(|below| leads(file, *above, *below, facts))
+    };
+    iter::successors(Some(position), next_below)
+        .last()
+        .filter(|end| !facts.is_leading_kind(file.tree.kind(*end)))
+        .unwrap_or(position)
+}
+
+/// The parent of the node at `position`, or the refusal of a root, which has none but node 0.
+fn node_around(file: &OpenFile, position: u32) -> Result<u32, Refusal> {
+    match file.tree.nodes()[position as usize].parent {
+        Some(around) if around != 0 => Ok(around),
+        _ => Err(Refusal::NothingBesideTheRoot),
+    }
+}
+
+/// The topmost node of the lead of the node at `position`, or `position` itself when it has no
+/// lead. A node of a leading kind has none: a comment is not the lead of the comment below it.
+fn top_of_the_lead(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
+    if facts.is_leading_kind(file.tree.kind(position)) {
+        return position;
+    }
+    let next_of_the_lead = |below: &u32| {
+        sibling_above(file, *below).filter(|above| leads(file, *above, *below, facts))
+    };
+    iter::successors(Some(position), next_of_the_lead)
+        .last()
+        .unwrap_or(position)
+}
+
+/// The nearest earlier node with the same parent. The node just before this one in pre-order is
+/// that sibling, or lies inside it, or is the parent, when there is no earlier sibling.
+fn sibling_above(file: &OpenFile, position: u32) -> Option<u32> {
+    let nodes = file.tree.nodes();
+    let parent = nodes[position as usize].parent;
+    iter::successors(position.checked_sub(1), |node| nodes[*node as usize].parent)
+        .find(|node| nodes[*node as usize].parent == parent)
+}
+
+/// The nearest later node with the same parent: the node just after the last one inside this one,
+/// when the parent reaches that far.
+fn sibling_below(file: &OpenFile, position: u32) -> Option<u32> {
+    let nodes = file.tree.nodes();
+    let node = &nodes[position as usize];
+    let parent = &nodes[node.parent? as usize];
+    (node.end < parent.end).then_some(node.end)
+}
+
+/// Whether the node at `above` belongs to the one at `below`, the sibling after it: it is of a
+/// leading kind, it ends on the line just above or on the same line, as a blank line ends the
+/// lead, and nothing but leading nodes stands before it on its line.
+///
+/// Above `fn b() {}`, both nodes of the line `#[test] // slow` lead, and so does the `#[test]` of
+/// `#[test] fn b() {}`. Were one left out, text put before `b` would take its attribute over.
+///
+/// A known limit: a blank line ends the lead even under an attribute. With `#[test]`, a blank line
+/// and then `fn b() {}`, text put before `b` lands below the blank line, so `#[test]` applies to
+/// the new text and `b` is no longer a test.
+fn leads(file: &OpenFile, above: u32, below: u32, facts: &LineFacts) -> bool {
+    let lines_down = file.lines(below).0 - file.lines(above).1;
+    is_of_a_leading_kind(file, above, facts)
+        && lines_down <= 1
+        && only_leading_nodes_before(file, above, facts)
+}
+
+/// Whether the node at `position` is an attribute or comment that can lead: not one about what is
+/// around it, as `//! The clock port.` is.
+fn is_of_a_leading_kind(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
+    facts.is_leading_kind(file.tree.kind(position))
+        && !facts.is_inner_comment(&file.node_text(position))
+}
+
+/// Whether everything before the node at `position` on its first line, white space aside, is
+/// siblings that can lead. It is so for `// slow` in `#[test] // slow`, and for neither comment of
+/// `let a = 1; /* b */ // c`, which stand after code.
+fn only_leading_nodes_before(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
+    let leading_node_just_before = |node: &u32| {
+        sibling_above(file, *node)
+            .filter(|before| is_of_a_leading_kind(file, *before, facts))
+            .filter(|before| only_white_space_between(file, *before, *node))
+    };
+    iter::successors(Some(position), leading_node_just_before)
+        .any(|node| indent_of(file, node).is_some())
+}
+
+fn only_white_space_between(file: &OpenFile, before: u32, after: u32) -> bool {
+    let nodes = file.tree.nodes();
+    let between = nodes[before as usize].range.end..nodes[after as usize].range.start;
+    file.slice(between).trim().is_empty()
+}
+
+/// The white space before the node at `position` on its first line, or `None` when there is
+/// anything else before it.
+fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
+    let line = file.line_range(file.lines(position).0);
+    let start = file.tree.nodes()[position as usize].range.start;
+    let before = file.slice(line.start..start);
+    before.trim().is_empty().then_some(before)
+}
+
+/// Whether nothing follows the node at `position` on its last line but white space and at most
+/// one `separator`.
+fn ends_its_line(file: &OpenFile, position: u32, separator: Option<char>) -> bool {
+    let line = file.line_range(file.lines(position).1);
+    let end = file.tree.nodes()[position as usize].range.end;
+    let after = file.slice(end..line.end);
+    let after = after.trim();
+    after.is_empty() || separator.is_some_and(|separator| after == separator.to_string())
+}

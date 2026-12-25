@@ -123,7 +123,7 @@ fn closing_one_ends_that_session() {
 }
 
 #[test]
-fn a_session_may_call_all_five_tools() {
+fn a_session_may_call_all_seven_tools() {
     let room = room();
 
     let listed = while_serving(&room.server, |_| {
@@ -133,7 +133,7 @@ fn a_session_may_call_all_five_tools() {
     });
 
     let listed: Value = serde_json::from_str(&listed).unwrap();
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 7);
 }
 
 #[test]

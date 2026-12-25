@@ -25,6 +25,8 @@ each ending with something you can run:
 4. Agents and the tool server: an agent session edits this repository through the core (built;
    see [the report](docs/reports/2026-12-23-agent-way-in.md)). Try it: run `sorcerer-ide serve`
    in this repository, then start Claude Code in it. `.mcp.json` connects it to the core.
+   Step 5 gives the core the edits it lacks, in four parts; part 1, `insert_node` and
+   `create_file`, is built (see [the report](docs/reports/2026-12-24-missing-edits-1.md)).
 5. Documents and the window, with Vim basics.
 6. History, then tasks dispatched to agents from the IDE.
 

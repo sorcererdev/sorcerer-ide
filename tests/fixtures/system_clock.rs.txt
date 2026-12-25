@@ -1,0 +1,16 @@
+//! The system clock: the real time, read through the clock port.
+
+use std::time::{Duration, SystemTime};
+
+use sorcerer_ide::platform::adapters::system_clock::SystemClock;
+use sorcerer_ide::platform::ports::clock::Clock;
+
+/// 1 January 2026, 00:00 UTC, as seconds since the start of 1970.
+const START_OF_2026: u64 = 1_767_225_600;
+
+#[test]
+fn the_system_clock_gives_a_time_after_this_code_was_written() {
+    let clock: &dyn Clock = &SystemClock;
+
+    assert!(clock.now() > SystemTime::UNIX_EPOCH + Duration::from_secs(START_OF_2026));
+}

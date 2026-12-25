@@ -7,9 +7,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use clap::{Parser, Subcommand, error::ErrorKind};
+use clap::{ArgGroup, Parser, Subcommand, error::ErrorKind};
 
-use crate::protocol::messages::{Request, WireNode};
+use crate::protocol::messages::{Request, WireBeside, WireNode};
 use crate::workspace::ShortForm;
 
 /// Where the person stands: the repository's root and the folder they typed the command in, both
@@ -28,7 +28,7 @@ pub enum Invocation {
     /// Connect an agent to the running core, over standard input and output.
     Tools,
     /// Send one request. When `stdin_needed` is true the request's `text` is empty and the caller
-    /// fills it with [`new_text_of_standard_input`].
+    /// fills it with [`request_with_input`].
     Send {
         request: Request,
         stdin_needed: bool,
@@ -89,6 +89,41 @@ pub fn new_text_of_standard_input(input: &str) -> String {
     without_return.to_string()
 }
 
+/// The request with the text read from standard input put in it: through
+/// [`new_text_of_standard_input`] for a replace, which drops one final line end because a node's
+/// text has none, and exactly as read for an insert or a create, whose text is whole lines. Any
+/// other request is given back as it is.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::request_of_arguments::request_with_input;
+/// use sorcerer_ide::protocol::messages::Request;
+///
+/// let create = Request::CreateFile { file: "src/new.rs".to_string(), text: String::new() };
+/// assert_eq!(
+///     request_with_input(create, "fn a() {}\n"),
+///     Request::CreateFile { file: "src/new.rs".to_string(), text: "fn a() {}\n".to_string() }
+/// );
+/// ```
+pub fn request_with_input(request: Request, input: &str) -> Request {
+    match request {
+        Request::ReplaceNode { file, node, .. } => Request::ReplaceNode {
+            file,
+            node,
+            text: new_text_of_standard_input(input),
+        },
+        Request::InsertNode { file, beside, .. } => Request::InsertNode {
+            file,
+            beside,
+            text: input.to_string(),
+        },
+        Request::CreateFile { file, .. } => Request::CreateFile {
+            file,
+            text: input.to_string(),
+        },
+        other => other,
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "sorcerer-ide", version, about = "The Sorcerer IDE core")]
 struct Arguments {
@@ -123,6 +158,19 @@ enum Command {
     Read { file: String, node: String },
     /// Replace a node's text with the standard input.
     Replace { file: String, node: String },
+    /// Put the standard input beside a node, on lines of its own.
+    #[command(group(ArgGroup::new("place").required(true).multiple(false)))]
+    Insert {
+        file: String,
+        /// Put it directly above this node, written `position@version.hash`.
+        #[arg(long, group = "place")]
+        before: Option<String>,
+        /// Put it directly below this node, written `position@version.hash`.
+        #[arg(long, group = "place")]
+        after: Option<String>,
+    },
+    /// Make a new file from the standard input; it is not on the disk until it is saved.
+    Create { file: String },
     /// Write a file, or every unsaved file, to the disk.
     Save { file: Option<String> },
     /// Drop a file's unsaved edits.
@@ -159,19 +207,47 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
             file: file(&typed),
             node: node_of_text(&node)?,
         })),
-        Command::Replace { file: typed, node } => Ok(Invocation::Send {
-            request: Request::ReplaceNode {
-                file: file(&typed),
-                node: node_of_text(&node)?,
-                text: String::new(),
-            },
-            stdin_needed: true,
-        }),
+        Command::Replace { file: typed, node } => Ok(needs_input(Request::ReplaceNode {
+            file: file(&typed),
+            node: node_of_text(&node)?,
+            text: String::new(),
+        })),
+        Command::Insert {
+            file: typed,
+            before,
+            after,
+        } => Ok(needs_input(Request::InsertNode {
+            file: file(&typed),
+            beside: beside_of_text(before.as_deref(), after.as_deref())?,
+            text: String::new(),
+        })),
+        Command::Create { file: typed } => Ok(needs_input(Request::CreateFile {
+            file: file(&typed),
+            text: String::new(),
+        })),
         Command::Save { file: typed } => Ok(sends(Request::SaveFile {
             file: typed.as_deref().map(file),
         })),
         Command::Discard { file: typed } => Ok(sends(Request::DiscardEdits { file: file(&typed) })),
         Command::Sessions => Ok(sends(Request::Sessions)),
+    }
+}
+
+/// A request whose `text` the caller fills from standard input.
+fn needs_input(request: Request) -> Invocation {
+    Invocation::Send {
+        request,
+        stdin_needed: true,
+    }
+}
+
+/// The one of `--before` and `--after` that was given, as a place. The command line's group has
+/// seen to it that exactly one is.
+fn beside_of_text(before: Option<&str>, after: Option<&str>) -> Result<WireBeside, String> {
+    match (before, after) {
+        (Some(node), None) => Ok(WireBeside::Before(node_of_text(node)?)),
+        (None, Some(node)) => Ok(WireBeside::After(node_of_text(node)?)),
+        _ => Err("give one of --before and --after".to_string()),
     }
 }
 

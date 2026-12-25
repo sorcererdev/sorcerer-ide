@@ -45,7 +45,7 @@ fn schema_of(tool: Tool) -> Value {
     let properties: Map<String, Value> = tool
         .arguments()
         .iter()
-        .map(|name| (name.to_string(), property_of(name)))
+        .map(|name| (name.to_string(), property_of(tool, name)))
         .collect();
     json!({
         "type": "object",
@@ -56,8 +56,8 @@ fn schema_of(tool: Tool) -> Value {
 }
 
 /// `lines` is the first and last line; every other argument is text. Each has its description.
-fn property_of(argument: &str) -> Value {
-    let description = Tool::argument_description(argument);
+fn property_of(tool: Tool, argument: &str) -> Value {
+    let description = tool.argument_description(argument);
     match argument {
         "lines" => json!({
             "type": "array",

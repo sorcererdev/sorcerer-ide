@@ -99,6 +99,10 @@ fn answer_text(answer: &Answer) -> String {
         Answer::NodeText(now) => now.text.clone(),
         Answer::Unsaved(files) => unsaved_text(files),
         Answer::Replaced { node, .. } => replaced_text(node.as_ref()),
+        Answer::Inserted {
+            lines, text, nodes, ..
+        } => inserted_text(*lines, text, nodes),
+        Answer::Created { file, events } => created_text(file, events),
         Answer::Saved { events } => saved_text(events),
         Answer::Discarded { events } => discarded_text(events),
         Answer::Sessions(sessions) => sessions_text(sessions),
@@ -159,6 +163,45 @@ fn replaced_text(node: Option<&WireNodeNow>) -> String {
     }
 }
 
+/// The lines the text stands on, the new nodes when there are any, and the text as it landed.
+///
+/// ```text
+/// inserted at lines 37-43, not saved. The new nodes:
+/// 185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]
+/// 188@6710f452.27c6dc82  function_item  lines 38-43  fn two_fixed_clocks_set_to_one_time_agree() {
+/// as it landed:
+/// #[test]
+/// ...
+/// ```
+fn inserted_text(lines: (usize, usize), text: &str, nodes: &[WireNodeLine]) -> String {
+    let first = format!("inserted at lines {}-{}, not saved.", lines.0, lines.1);
+    let listed = if nodes.is_empty() {
+        first
+    } else {
+        format!("{first} The new nodes:\n{}", nodes_text(nodes))
+    };
+    format!("{listed}\nas it landed:\n{text}")
+}
+
+/// `created src/new.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)`. The path is the
+/// one of the `file_created` event.
+fn created_text(file: &WireNodeLine, events: &[WireEvent]) -> String {
+    let path = events
+        .iter()
+        .find(|event| event.what == "file_created")
+        .map_or("the file", |event| event.file.as_str());
+    let count = file.lines.1 + 1 - file.lines.0;
+    let lines = if count == 1 {
+        "1 line".to_string()
+    } else {
+        format!("{count} lines")
+    };
+    format!(
+        "created {path}, not saved. The file is {} ({lines})",
+        short_id(&file.node)
+    )
+}
+
 fn saved_text(events: &[WireEvent]) -> String {
     let saved: Vec<String> = events
         .iter()
@@ -178,9 +221,19 @@ fn discarded_text(events: &[WireEvent]) -> String {
     }
     events
         .iter()
-        .map(|event| format!("discarded the edits to {}", event.file))
+        .map(discarded_line)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// `discarded the edits to src/a.rs`, or for a new file, which the discard took away whole,
+/// `discarded src/new.rs, which was never saved`.
+fn discarded_line(event: &WireEvent) -> String {
+    if event.what == "file_deleted" {
+        format!("discarded {}, which was never saved", event.file)
+    } else {
+        format!("discarded the edits to {}", event.file)
+    }
 }
 
 fn unsaved_text(files: &[WireUnsaved]) -> String {

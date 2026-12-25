@@ -5,19 +5,21 @@ use crate::agents::queries::sessions::sessions;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireSession, WireUnsaved,
+    Answer, Reply, Request, WireBeside, WireEvent, WireNode, WireNodeLine, WireNodeNow,
+    WireRefusal, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
+use crate::workspace::commands::create_file::{CreateFileRequest, create_file};
 use crate::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
-use crate::workspace::{Author, Event, FilePath, HeldNode, NodeNow, Refusal};
+use crate::workspace::{Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
 /// for `Sessions` one call to `agents`, and its outcome or refusal is the reply. `protocol`
@@ -82,6 +84,33 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 events: wire_events(replaced.events),
             })
         }
+        Request::InsertNode { file, beside, text } => {
+            let request = InsertNodeRequest {
+                file: path(&file)?,
+                beside: held_beside(&beside)?,
+                text,
+                author: Author::Person,
+            };
+            let inserted = insert_node(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Inserted {
+                lines: inserted.lines,
+                text: inserted.text,
+                nodes: inserted.nodes.into_iter().map(wire_node_line).collect(),
+                events: wire_events(inserted.events),
+            })
+        }
+        Request::CreateFile { file, text } => {
+            let request = CreateFileRequest {
+                file: path(&file)?,
+                text,
+                author: Author::Person,
+            };
+            let created = create_file(workspace, &request).map_err(wire_refusal)?;
+            Ok(Answer::Created {
+                file: wire_node_line(created.file),
+                events: wire_events(created.events),
+            })
+        }
         Request::SaveFile { file } => {
             let file = file.map(|file| path(&file)).transpose()?;
             let request = SaveFileRequest {
@@ -133,6 +162,13 @@ fn held_node(node: &WireNode) -> Result<HeldNode, Refused> {
     })
 }
 
+fn held_beside(beside: &WireBeside) -> Result<Beside, Refused> {
+    Ok(match beside {
+        WireBeside::Before(node) => Beside::Before(held_node(node)?),
+        WireBeside::After(node) => Beside::After(held_node(node)?),
+    })
+}
+
 fn hex_start(digits: &str) -> Result<HexStart, Refused> {
     HexStart::parse(digits).map_err(|error| bad_node(digits, &error))
 }
@@ -176,12 +212,15 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::PathIntoGit { .. } => "path_into_git",
         Refusal::AnotherSpelling { .. } => "another_spelling",
         Refusal::NoSuchFile { .. } => "no_such_file",
+        Refusal::AlreadyThere { .. } => "already_there",
         Refusal::NotUtf8 { .. } => "not_utf8",
         Refusal::NodeGone => "node_gone",
         Refusal::NodeChanged { .. } => "node_changed",
         Refusal::ReadAgain(_) => "read_again",
         Refusal::TwoVersionsFit { .. } => "two_versions_fit",
         Refusal::NoSuchNode => "no_such_node",
+        Refusal::SharesALine { .. } => "shares_a_line",
+        Refusal::NothingBesideTheRoot => "nothing_beside_the_root",
         Refusal::BreaksTheParse => "breaks_the_parse",
         Refusal::EmptyText => "empty_text",
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
@@ -204,7 +243,7 @@ fn wire_node_now(now: NodeNow) -> WireNodeNow {
     }
 }
 
-fn wire_node_line(line: crate::workspace::queries::nodes::NodeLine) -> WireNodeLine {
+fn wire_node_line(line: NodeLine) -> WireNodeLine {
     WireNodeLine {
         node: WireNode {
             position: line.id.position,
@@ -247,7 +286,7 @@ fn wire_event(event: Event) -> WireEvent {
             what: "file_changed".to_string(),
             file: file.as_str().to_string(),
             old: Some(old.to_string()),
-            new: new.to_string(),
+            new: Some(new.to_string()),
             author: Some(author.to_string()),
         },
         Event::FileSaved {
@@ -258,7 +297,29 @@ fn wire_event(event: Event) -> WireEvent {
             what: "file_saved".to_string(),
             file: file.as_str().to_string(),
             old: None,
-            new: version.to_string(),
+            new: Some(version.to_string()),
+            author: Some(author.to_string()),
+        },
+        Event::FileCreated {
+            file,
+            version,
+            author,
+        } => WireEvent {
+            what: "file_created".to_string(),
+            file: file.as_str().to_string(),
+            old: None,
+            new: Some(version.to_string()),
+            author: Some(author.to_string()),
+        },
+        Event::FileDeleted {
+            file,
+            version,
+            author,
+        } => WireEvent {
+            what: "file_deleted".to_string(),
+            file: file.as_str().to_string(),
+            old: Some(version.to_string()),
+            new: None,
             author: Some(author.to_string()),
         },
     }

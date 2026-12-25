@@ -225,6 +225,35 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
   them.
 
+- **What the workspace last saw on the disk** is one of three states (`LastSeen`), where it was
+  once a version or "nothing". A **version**: the disk held that version, and a save writes over
+  it only while the disk still does. **Not there yet**: the file was made here with
+  `create_file` and never written, so a save is meant to put it there, and writes it only while
+  the path is still empty. **Gone**: the file was there and went missing under unsaved edits, and
+  a save never writes over that. A new file whose path has come to mean another file (a
+  different spelling, a folder, a part of the path turned into a file) counts as "changed on
+  disk", so `status` and `stop` still answer; its discard never looks at the disk.
+- **A unit and its lead.** A node's lead is the run of nodes just above it that belong to it: its
+  attributes and comments, where the grammar says which kinds lead (for Rust, `attribute_item`,
+  `line_comment` and `block_comment`, but not an inner doc comment). A blank line ends the lead. A
+  node with its lead is a unit. `insert_node` works on units that stand on their own lines: the
+  text goes on new lines below the unit of `after`, or above the unit of `before`, indented as
+  that unit is, with the blank lines that unit has on its other side. An attribute or comment that
+  leads the node below it stands for that node, so `after` a `#[test]` is below its function; this
+  is a rule of the insert (`node_led_by`), not of the unit (`unit_of`). A unit that shares a line
+  with other code is refused, with the id of the node around it. The edit is made at the start of
+  the next line, not at the end of the unit's last line, because the Rust grammar counts the line
+  end as part of a `///` comment, and a text put before it would sit inside the comment and lose
+  its id. The file's root, node 0 or the grammar's own root node, has nothing beside it. The reply
+  gives the lines the text landed on, the new nodes, and the text as it landed.
+- **How a new file is written.** `save_file` of a new file makes the missing folders and writes
+  the whole file beside its place under a temporary name. It then links it into place with a
+  hard link, which fails when the path is taken, so a file that has appeared there is never
+  written over and there is no gap between the look and the write. On a disk without hard links
+  the file is made in place with `create_new`, which also never replaces a file, but a crash
+  there can leave half of it. Discarding a new file that was never saved closes it and gives
+  `FileDeleted`.
+
 ## What `agents` and `tool_server` are, as built
 
 - **`agents`** holds the sessions connected now, behind a lock. A session is a number (1, 2, 3 …
@@ -240,8 +269,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   One connection is one session: it opens the session, answers each line in order with at most one
   line back, and closes the session when the connection ends. `answer_message` takes a session and
   one line and gives a reply or nothing, so tests need no socket. A tool call goes through
-  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The five
-  tools are `nodes`, `read_node`, `replace_node`, `save_file` and `unsaved_files`. It holds no
+  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The seven
+  tools are `nodes`, `read_node`, `replace_node`, `insert_node`, `create_file`, `save_file` and
+  `unsaved_files`. It holds no
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
@@ -335,6 +365,7 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   that in as an outside change. A session with unsaved edits in that file then cannot save it
   (`changed on disk since it was opened`) and cannot discard; the person settles it with
   `sorcerer-ide discard`. `CLAUDE.md` says how to stay clear of it. Switching off the plain file
-  tools waits for the edits the core cannot make yet.
+  tools waits for the edits the core cannot make yet (delete a node, delete or rename a file, and
+  files that are not Rust).
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.

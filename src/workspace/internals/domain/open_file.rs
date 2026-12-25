@@ -1,19 +1,21 @@
 //! One open file: its text, its tree, what the disk held, and the steps since it was opened.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::kernel::carry::{Map, carry};
-use crate::kernel::hash::Version;
 use crate::kernel::kept::{Applied, Kept};
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
+use super::last_seen::LastSeen;
+use super::node_line::NodeLine;
 use super::node_now::NodeNow;
 use super::steps::{Step, Steps};
 
-/// A file as the workspace holds it: the text now, its tree, the version the disk held when the
-/// workspace last looked, and the steps since it was opened. A file that is not open is read into
+/// A file as the workspace holds it: the text now, its tree, what the workspace last saw on the
+/// disk, and the steps since it was opened. A file that is not open is read into
 /// one of these too, for the time a query needs it, with no steps yet.
 #[derive(Clone, Debug)]
 pub struct OpenFile {
@@ -21,9 +23,9 @@ pub struct OpenFile {
     pub text: Text,
     /// The tree of `text`.
     pub tree: Tree,
-    /// The version of the file on the disk when the workspace last looked, or `None` when the
-    /// file was gone from the disk. Edits are unsaved when it is not `text`'s version.
-    pub disk: Option<Version>,
+    /// What was on the disk at the file's path when the workspace last looked. Edits are unsaved
+    /// when it is not `text`'s version.
+    pub disk: LastSeen,
     /// The maps from the version the file was opened at to `text`'s, one per change.
     pub steps: Steps,
 }
@@ -35,11 +37,18 @@ pub struct ChangedFile {
 }
 
 impl OpenFile {
-    /// Whether the text held is not the one on the disk: edited and not saved, or deleted from
-    /// the disk while edited. Version A opened and left alone has nothing unsaved; with `now`
-    /// commented it has, until it is saved or `now` is put back.
+    /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
+    /// disk while edited, or made here and never saved. Version A opened and left alone has
+    /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
     pub fn unsaved(&self) -> bool {
-        self.disk != Some(self.text.version())
+        self.disk != LastSeen::Version(self.text.version())
+    }
+
+    /// Whether the file was made here and has never been written to the disk, so that a save must
+    /// find nothing at its path. `src/new.rs` just created is not there yet; once saved it is
+    /// like any other file, even if it is then deleted from the disk.
+    pub fn not_there_yet(&self) -> bool {
+        self.disk == LastSeen::NotThereYet
     }
 
     /// The whole text held, as the bytes a save writes.
@@ -75,12 +84,41 @@ impl OpenFile {
         }
     }
 
+    /// The node at `position` as one line of a list. `now` in version A is position 106, a
+    /// `function_item` on lines 35 to 37, first line `fn now(&self) -> SystemTime {`. Panics if
+    /// there is no such node.
+    pub fn node_line(&self, position: u32) -> NodeLine {
+        NodeLine {
+            id: self.tree.id(position),
+            kind: self.tree.kind(position).to_string(),
+            lines: self.lines(position),
+            first_line: first_line_of(&self.node_text(position)),
+        }
+    }
+
     /// The text of the node at `position`, exactly as the file holds it.
     pub fn node_text(&self, position: u32) -> String {
         let range = self.tree.nodes()[position as usize].range.clone();
+        self.slice(range)
+    }
+
+    /// The bytes of `line`, counted from 1, with its line end. In version A, line 35 starts at
+    /// byte 986 with the indent of `now`. Panics if the text has no such line.
+    pub fn line_range(&self, line: usize) -> Range<usize> {
+        let start = self
+            .text
+            .start_of_line(line)
+            .expect("the line of a node of this file is a line of its text");
+        let end = self.text.start_of_line(line + 1);
+        start..end.unwrap_or(self.text.len())
+    }
+
+    /// The text of `range`, which a node or a line of this file gave. Panics if it is not inside
+    /// the text, on character boundaries.
+    pub fn slice(&self, range: Range<usize>) -> String {
         self.text
             .slice(range)
-            .expect("a node's bytes lie inside its text, on character boundaries")
+            .expect("the bytes of a node or a line lie inside the text, on character boundaries")
     }
 
     /// The lines of the first and last characters of the node at `position`, counted from 1. A
@@ -100,6 +138,13 @@ impl OpenFile {
             .expect("a node starts inside its text, on a character boundary")
             .line
     }
+}
+
+/// The node's text up to its first `\n`, without the `\r` before it in a file with `\r\n` line
+/// ends.
+fn first_line_of(node_text: &str) -> String {
+    let first = node_text.split('\n').next().unwrap_or_default();
+    first.strip_suffix('\r').unwrap_or(first).to_string()
 }
 
 /// The kernel's map from the old tree to the new, or `None` when either parse is broken: the

@@ -8,6 +8,7 @@ use tree_sitter::TreeCursor;
 use crate::kernel::text::Text;
 use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::line_facts::LineFacts;
 use crate::workspace::internals::ports::parser::{Parsed, Parser};
 
 /// The parser built on tree-sitter: the Rust grammar for a path ending `.rs`, and no spans for
@@ -20,7 +21,7 @@ pub struct TreeSitterParser;
 
 impl Parser for TreeSitterParser {
     fn parse(&self, file: &FilePath, text: &Text) -> Parsed {
-        if !file.as_str().ends_with(".rs") {
+        if !is_rust(file) {
             return Parsed {
                 spans: Vec::new(),
                 parse: Parse::Clean,
@@ -28,6 +29,27 @@ impl Parser for TreeSitterParser {
         }
         parse_rust(&text.to_string())
     }
+
+    fn line_facts(&self, file: &FilePath) -> LineFacts {
+        if is_rust(file) {
+            RUST_LINE_FACTS
+        } else {
+            LineFacts::default()
+        }
+    }
+}
+
+/// An inner attribute, `#![allow(dead_code)]`, is of the kind `inner_attribute_item`, so it leads
+/// nothing; an inner doc comment is of the same kind as any other comment, so only its start
+/// tells it apart.
+const RUST_LINE_FACTS: LineFacts = LineFacts {
+    leading_kinds: &["attribute_item", "line_comment", "block_comment"],
+    inner_comment_starts: &["//!", "/*!"],
+    separator: Some(','),
+};
+
+fn is_rust(file: &FilePath) -> bool {
+    file.as_str().ends_with(".rs")
 }
 
 /// The named nodes of a Rust text in pre-order, and whether it parsed without an error. A

@@ -50,7 +50,8 @@ impl fmt::Display for Author {
 
 /// What a command did, as it returns it. A replace of one node of version A that gives version B
 /// is `FileChanged { old: A, new: B, author: Person }`; writing B to the disk is
-/// `FileSaved { version: B, author }`.
+/// `FileSaved { version: B, author }`. A new file is `FileCreated`, then `FileSaved` when it is
+/// written, or `FileDeleted` when it is discarded instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     /// The text of an open file changed from version `old` to version `new`.
@@ -58,6 +59,19 @@ pub enum Event {
         file: FilePath,
         old: Version,
         new: Version,
+        author: Author,
+    },
+    /// A new file was made, open and not yet on the disk, with the text of `version`.
+    FileCreated {
+        file: FilePath,
+        version: Version,
+        author: Author,
+    },
+    /// A file was taken away; `version` is the text it held. Discarding a file that was never
+    /// saved gives this.
+    FileDeleted {
+        file: FilePath,
+        version: Version,
         author: Author,
     },
     /// The text of an open file, at `version`, was written to the disk, as `author` asked.

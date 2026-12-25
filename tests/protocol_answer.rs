@@ -11,9 +11,12 @@ use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WireSession};
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBeside, WireNode, WireSession};
 use sorcerer_ide::workspace::main::Workspace;
-use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A};
+use support::{
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_PATH, MovedClock, NOW_COMMENTED, SYSTEM_CLOCK,
+    SYSTEM_CLOCK_PATH, VERSION_A,
+};
 
 const NOW_TEXT: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
 
@@ -323,4 +326,210 @@ fn a_client_that_cleaning_leaves_empty_is_no_client() {
     };
 
     assert_eq!(sessions[0].client, None);
+}
+
+fn protocol_with_the_clock_test() -> Protocol {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(CLOCK_PATH, CLOCK_A);
+    Protocol::in_memory(Arc::new(workspace), agents_at_1000().0)
+}
+
+fn clock_node(position: u32, version: &str, hash: &str) -> WireNode {
+    WireNode {
+        position,
+        version: version.to_string(),
+        hash: hash.to_string(),
+    }
+}
+
+/// The second test of `tests/clock.rs`.
+fn second_test() -> WireNode {
+    clock_node(113, "f5742195", "5ba67b5e")
+}
+
+fn insert_agree_test(beside: WireBeside) -> Request {
+    Request::InsertNode {
+        file: CLOCK_PATH.to_string(),
+        beside,
+        text: AGREE_TEST.to_string(),
+    }
+}
+
+#[test]
+fn insert_node_reaches_insert_node() {
+    let protocol = protocol_with_the_clock_test();
+
+    let request = insert_agree_test(WireBeside::After(second_test()));
+    let Reply::Ok(Answer::Inserted {
+        lines,
+        text,
+        nodes,
+        events,
+    }) = answer(&protocol, request)
+    else {
+        panic!("expected an insert");
+    };
+
+    assert_eq!(lines, (37, 43));
+    assert_eq!(text, AGREE_TEST);
+    let kinds: Vec<(&str, (usize, usize))> = nodes
+        .iter()
+        .map(|line| (line.kind.as_str(), line.lines))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("attribute_item", (37, 37)), ("function_item", (38, 43))]
+    );
+    assert_eq!(nodes[0].node.version.len(), 32);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].what, "file_changed");
+    assert_eq!(events[0].author.as_deref(), Some("person"));
+
+    let save = Request::SaveFile {
+        file: Some(CLOCK_PATH.to_string()),
+    };
+    assert!(matches!(answer(&protocol, save), Reply::Ok(_)));
+    let Reply::Ok(Answer::Nodes(listed)) = answer(
+        &protocol,
+        Request::Nodes {
+            file: CLOCK_PATH.to_string(),
+            kind: None,
+            lines: Some((37, 37)),
+        },
+    ) else {
+        panic!("expected the nodes");
+    };
+    let line_37 = listed.iter().find(|line| line.lines == (37, 37)).unwrap();
+    assert_eq!(line_37.first_line, "#[test]");
+}
+
+#[test]
+fn create_file_reaches_create_file() {
+    let protocol = protocol_with_the_clock_test();
+
+    let request = Request::CreateFile {
+        file: SYSTEM_CLOCK_PATH.to_string(),
+        text: SYSTEM_CLOCK.to_string(),
+    };
+    let Reply::Ok(Answer::Created { file, events }) = answer(&protocol, request) else {
+        panic!("expected a create");
+    };
+
+    assert_eq!(file.node.position, 0);
+    assert_eq!(file.node.version.len(), 32);
+    assert!(file.node.version.starts_with("6c751d0e"));
+    assert!(file.node.hash.starts_with("4671137c"));
+    assert_eq!(file.lines, (1, 16));
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].what, "file_created");
+    assert_eq!(events[0].file, SYSTEM_CLOCK_PATH);
+    assert_eq!(events[0].author.as_deref(), Some("person"));
+
+    let save = Request::SaveFile {
+        file: Some(SYSTEM_CLOCK_PATH.to_string()),
+    };
+    let Reply::Ok(Answer::Saved { events }) = answer(&protocol, save) else {
+        panic!("expected a save");
+    };
+    assert_eq!(events[0].what, "file_saved");
+    assert_eq!(events[0].file, SYSTEM_CLOCK_PATH);
+}
+
+#[test]
+fn the_three_new_refusals() {
+    let protocol = protocol_with_the_clock_test();
+
+    let create_there = Request::CreateFile {
+        file: CLOCK_PATH.to_string(),
+        text: String::new(),
+    };
+    let shares_a_line = insert_agree_test(WireBeside::After(id_of(&protocol, 61)));
+    let beside_the_root = insert_agree_test(WireBeside::Before(id_of(&protocol, 0)));
+    let table = [
+        (
+            create_there,
+            "already_there",
+            "there is already a file at tests/clock.rs.",
+        ),
+        (
+            shares_a_line,
+            "shares_a_line",
+            "the node shares its line with other code. Replace the node around it, \
+             59@f5742195.64daec3f, instead.",
+        ),
+        (
+            beside_the_root,
+            "nothing_beside_the_root",
+            "nothing can be put beside a file's root. Give a node inside it; to change the \
+             whole file, replace the file's own node.",
+        ),
+    ];
+
+    for (request, reason, text) in table {
+        let Reply::Refused(refusal) = answer(&protocol, request) else {
+            panic!("expected a refusal for {reason}");
+        };
+        assert_eq!(
+            (refusal.reason.as_str(), refusal.text.as_str()),
+            (reason, text)
+        );
+    }
+}
+
+/// The id of a node of `tests/clock.rs`, asked of the workspace so the test copies no hash.
+fn id_of(protocol: &Protocol, position: u32) -> WireNode {
+    let Reply::Ok(Answer::Nodes(listed)) = answer(
+        protocol,
+        Request::Nodes {
+            file: CLOCK_PATH.to_string(),
+            kind: None,
+            lines: None,
+        },
+    ) else {
+        panic!("expected the nodes");
+    };
+    listed
+        .into_iter()
+        .find(|line| line.node.position == position)
+        .unwrap()
+        .node
+}
+
+#[test]
+fn the_new_requests_and_a_place_round_trip_as_json() {
+    let insert = insert_agree_test(WireBeside::After(second_test()));
+    let json = serde_json::to_string(&insert).unwrap();
+    assert!(json.contains(r#""ask":"insert_node""#), "{json}");
+    assert!(
+        json.contains(r#""beside":{"after":{"position":113,"#),
+        "{json}"
+    );
+    assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), insert);
+
+    let create = Request::CreateFile {
+        file: SYSTEM_CLOCK_PATH.to_string(),
+        text: SYSTEM_CLOCK.to_string(),
+    };
+    let json = serde_json::to_string(&create).unwrap();
+    assert!(json.contains(r#""ask":"create_file""#), "{json}");
+    assert_eq!(serde_json::from_str::<Request>(&json).unwrap(), create);
+
+    let before = WireBeside::Before(second_test());
+    let json = serde_json::to_string(&before).unwrap();
+    assert!(json.starts_with(r#"{"before":{"#), "{json}");
+    assert_eq!(serde_json::from_str::<WireBeside>(&json).unwrap(), before);
+}
+
+#[test]
+fn a_bad_node_in_beside_is_refused_by_protocol() {
+    let protocol = protocol_with_the_clock_test();
+
+    for beside in [
+        WireBeside::Before(clock_node(113, "f5", "5ba67b5e")),
+        WireBeside::After(clock_node(113, "f5742195", "zz")),
+    ] {
+        let reply = answer(&protocol, insert_agree_test(beside));
+
+        assert_eq!(refusal_reason(&reply), "bad_node");
+    }
 }

@@ -1,6 +1,7 @@
 //! Held nodes: the id of a node as an author read it, written short.
 
 use crate::kernel::hex_start::{HexStart, HexStartError};
+use crate::kernel::node_id::NodeId;
 
 /// The id of a node as an author holds it: its position, and the starts of its version and its
 /// hash as they were typed. `106@5613ed51.76887934` is position 106, in the version that starts
@@ -16,6 +17,31 @@ pub struct HeldNode {
     pub version: HexStart,
     /// The start of the node's hash.
     pub hash: HexStart,
+}
+
+/// A place beside a node, for new code: directly above it, or directly below. `After` the held
+/// node `113@f5742195.5ba67b5e` is below the second test of `tests/clock.rs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Beside {
+    Before(HeldNode),
+    After(HeldNode),
+}
+
+impl Beside {
+    /// The node the place is beside.
+    pub fn node(&self) -> &HeldNode {
+        match self {
+            Beside::Before(node) | Beside::After(node) => node,
+        }
+    }
+}
+
+/// A node's id in its short form, `106@5613ed51.76887934`: the position, then the first 8 digits
+/// of the version and of the hash. An author can type or send it back, as [`ShortForm`] reads it.
+pub fn short_id(id: &NodeId) -> String {
+    let version = id.version.to_string();
+    let hash = id.hash.to_string();
+    format!("{}@{}.{}", id.position, &version[..8], &hash[..8])
 }
 
 /// The short text form of a node id, taken apart but not yet judged: `106@5613ed51.76887934` is
