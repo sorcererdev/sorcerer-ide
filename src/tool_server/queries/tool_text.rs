@@ -33,6 +33,20 @@ pub enum ToolOutcome {
         node: Option<NodeNow>,
         events: Vec<Event>,
     },
+    /// The change `insert_node` made: the lines the text stands on, the text as it landed, the
+    /// new nodes and the events.
+    Inserted {
+        lines: (usize, usize),
+        text: String,
+        nodes: Vec<NodeLine>,
+        events: Vec<Event>,
+    },
+    /// The new file `create_file` made at `file`: its own node and the events.
+    Created {
+        file: FilePath,
+        node: Box<NodeLine>,
+        events: Vec<Event>,
+    },
     /// What `save_file` did to `file`: no events when there was nothing to save.
     Saved { file: FilePath, events: Vec<Event> },
     /// The files with unsaved edits.
@@ -65,6 +79,8 @@ pub enum ArgumentFault {
     NotTwoNumbers,
     /// `given` is not a node id such as `106@5613ed51.76887934`.
     NotANodeId { given: String },
+    /// `insert_node` was given both `before` and `after`, or neither.
+    NotOnePlace,
 }
 
 impl ToolOutcome {
@@ -100,6 +116,10 @@ pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
         ToolOutcome::Nodes { found, asked } => nodes_text(found, asked),
         ToolOutcome::Read(now) => node_now_text(now),
         ToolOutcome::Replaced { node, .. } => replaced_text(node.as_ref()),
+        ToolOutcome::Inserted {
+            lines, text, nodes, ..
+        } => inserted_text(*lines, text, nodes),
+        ToolOutcome::Created { file, node, .. } => created_text(file, node),
         ToolOutcome::Saved { file, events } => saved_text(file, events),
         ToolOutcome::Unsaved(files) => unsaved_text(files),
         ToolOutcome::NotAllowed(tool) => {
@@ -218,6 +238,43 @@ fn replaced_text(node: Option<&NodeNow>) -> String {
     }
 }
 
+// --- new code and new files ---
+
+/// The lines the text stands on, the new nodes when there are any, and the text as it landed:
+///
+/// ```text
+/// inserted at lines 37-43, not saved. The new nodes:
+/// 185@6710f452.0010e6bb  attribute_item  lines 37-37  #[test]
+/// 188@6710f452.27c6dc82  function_item  lines 38-43  fn two_fixed_clocks_set_to_one_time_agree() {
+/// as it landed:
+/// #[test]
+/// ...
+/// ```
+fn inserted_text(lines: (usize, usize), text: &str, nodes: &[NodeLine]) -> String {
+    let said = format!("inserted at lines {}-{}, not saved.", lines.0, lines.1);
+    let listed = if nodes.is_empty() {
+        said
+    } else {
+        format!("{said} The new nodes:\n{}", listed_text(nodes))
+    };
+    format!("{listed}\nas it landed:\n{text}")
+}
+
+/// `created src/new.rs, not saved. The file is 0@6c751d0e.4671137c (16 lines)`.
+fn created_text(file: &FilePath, node: &NodeLine) -> String {
+    let (first, last) = node.lines;
+    let count = last + 1 - first;
+    let lines = if count == 1 {
+        "1 line".to_string()
+    } else {
+        format!("{count} lines")
+    };
+    format!(
+        "created {file}, not saved. The file is {} ({lines})",
+        short_id(&node.id)
+    )
+}
+
 // --- saving ---
 
 fn saved_text(file: &FilePath, events: &[Event]) -> String {
@@ -265,6 +322,9 @@ fn fault_text(fault: &ArgumentFault) -> String {
         ArgumentFault::NotANodeId { given } => format!(
             "`{given}` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
         ),
+        ArgumentFault::NotOnePlace => {
+            "`insert_node` needs one place: give either `before` or `after`.".to_string()
+        }
     }
 }
 
@@ -305,9 +365,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         Refusal::BreaksTheParse => {
             "the new text would leave the file with a parse error. Nothing was changed.".to_string()
         }
-        Refusal::EmptyText => {
-            "the new text is empty. A node cannot be deleted with this tool.".to_string()
-        }
+        Refusal::EmptyText => "the new text is empty. Nothing was changed.".to_string(),
         Refusal::ChangedOnDisk { file } => format!(
             "{file} changed on disk since it was opened, so it was not saved. Only the person \
              can settle this, with `sorcerer-ide discard {file}`."

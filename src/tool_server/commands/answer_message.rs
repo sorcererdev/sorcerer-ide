@@ -19,8 +19,9 @@ const INSTRUCTIONS: &str = "\
 These tools read and change the code held by the Sorcerer IDE core for this repository.
 Find a node with `nodes`, narrowed by `kind` (such as function_item) or by `lines`. Read it with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
+New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
 When a call is refused, do what the refusal says.
-A change is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
+A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
 Paths are given from the repository's root.";
 
 const PARSE_ERROR: i64 = -32700;

@@ -18,10 +18,12 @@ use sorcerer_ide::workspace::main::Workspace;
 use support::{A_PATH, MovedClock, VERSION_A};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
-const ALL_FIVE: [&str; 5] = [
+const ALL_TOOLS: [&str; 7] = [
     "nodes",
     "read_node",
     "replace_node",
+    "insert_node",
+    "create_file",
     "save_file",
     "unsaved_files",
 ];
@@ -35,7 +37,7 @@ struct Room {
 }
 
 fn room() -> Room {
-    room_granting(&ALL_FIVE)
+    room_granting(&ALL_TOOLS)
 }
 
 fn room_granting(tools: &[&str]) -> Room {
@@ -116,7 +118,7 @@ fn the_session_of_section_2_as_lines() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ALL_FIVE);
+    assert_eq!(names, ALL_TOOLS);
 
     room.call(6, "nodes", json!({"file": A_PATH, "kind": "function_item"}));
     let read = room.reply(
@@ -389,13 +391,16 @@ fn the_instructions_and_descriptions_are_the_briefs() {
     let instructions = "These tools read and change the code held by the Sorcerer IDE core for this repository.
 Find a node with `nodes`, narrowed by `kind` (such as function_item) or by `lines`. Read it with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
+New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
 When a call is refused, do what the refusal says.
-A change is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
+A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
 Paths are given from the repository's root.";
     let descriptions = [
         "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it gives a count of each kind instead, so narrow by `kind` or `lines`.",
         "The text of one node as it is now, with its id and lines.",
         "Replace the whole text of one node with `text`, exactly as given, with no line break added. Give the id you read; it is refused if the node changed since. The change is not on the disk until `save_file`.",
+        "Put new code beside a node, on lines of its own: give the id of the node as `after` or `before`. A node's doc comment and attributes count as part of it. The first line is indented for you; every other line stands as given. The change is not on the disk until `save_file`.",
+        "Make a new file with `text`, exactly as given. It is refused if a file is already there. The file is not on the disk until `save_file`, which makes any missing folders.",
         "Write one file's changes to the disk.",
         "The files with changes not yet on the disk, whoever made them.",
     ];
@@ -410,4 +415,61 @@ Paths are given from the repository's root.";
         .map(|tool| tool["description"].as_str().unwrap())
         .collect();
     assert_eq!(shown, descriptions);
+}
+
+#[test]
+fn the_schemas_of_insert_node_and_create_file() {
+    let room = room();
+
+    let listed = room.reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(
+        tools[3]["inputSchema"],
+        json!({
+            "type": "object",
+            "properties": {
+                "file": {
+                    "type": "string",
+                    "description": "The file's path from the repository's root, such as src/main.rs.",
+                },
+                "before": {
+                    "type": "string",
+                    "description": "The whole id of the node to put the text above, as `nodes` gives it. Give this or `after`, not both.",
+                },
+                "after": {
+                    "type": "string",
+                    "description": "The whole id of the node to put the text below, as `nodes` gives it. Give this or `before`, not both.",
+                },
+                "text": {
+                    "type": "string",
+                    "description": "The new code. Where the lines around it end with a comma, end it with one too.",
+                },
+            },
+            "required": ["file", "text"],
+            "additionalProperties": false,
+        })
+    );
+    assert_eq!(
+        tools[4]["inputSchema"],
+        json!({
+            "type": "object",
+            "properties": {
+                "file": {
+                    "type": "string",
+                    "description": "The new file's path from the repository's root, such as src/new.rs.",
+                },
+                "text": {
+                    "type": "string",
+                    "description": "The file's whole text. It may be empty.",
+                },
+            },
+            "required": ["file", "text"],
+            "additionalProperties": false,
+        })
+    );
+    assert_eq!(
+        tools[2]["inputSchema"]["properties"]["text"]["description"],
+        "The node's whole new text."
+    );
 }

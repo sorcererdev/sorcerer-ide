@@ -18,7 +18,7 @@ use crate::workspace::SessionNumber;
 /// `listen_for_sessions` command gave, until `stop_serving`; returns `Ok(())` once every session
 /// is closed. Each connection is held in a thread of its own:
 ///
-/// 1. Open a session that may call the five tools.
+/// 1. Open a session that may call the seven tools.
 /// 2. Answer each line it sends, in the order they came, until it sends no more.
 /// 3. Close the session, and only then the connection.
 ///

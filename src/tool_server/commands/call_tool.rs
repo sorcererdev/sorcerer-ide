@@ -10,12 +10,16 @@ use crate::tool_server::main::ToolServer;
 use crate::tool_server::queries::tool_text::{
     ArgumentFault, Narrowing, ToolOutcome, ToolTextRequest, tool_text,
 };
+use crate::workspace::commands::create_file::{CreateFileRequest, create_file};
+use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
-use crate::workspace::{Author, Event, FilePath, HeldNode, Refusal, SessionNumber, ShortForm};
+use crate::workspace::{
+    Author, Beside, Event, FilePath, HeldNode, Refusal, SessionNumber, ShortForm,
+};
 
 /// What the caller asks `call_tool` to do: call `tool` with `arguments`, as session `session`.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,8 +37,9 @@ pub struct ToolAnswer {
     /// Whether the call was refused: not allowed, wrong arguments, or the workspace said no.
     /// The agent reads a refusal and goes on; it is not a failure of the server.
     pub refused: bool,
-    /// The workspace's events: one `FileChanged` after a replace, one `FileSaved` after a save
-    /// that wrote the file. Kept for the history; the agent is sent only the text.
+    /// The workspace's events: one `FileChanged` after a replace or an insert, one `FileCreated`
+    /// after a new file, one `FileSaved` after a save that wrote the file. Kept for the history;
+    /// the agent is sent only the text.
     pub events: Vec<Event>,
 }
 
@@ -81,6 +86,8 @@ fn session_may_call(tool_server: &ToolServer, request: &CallToolRequest) -> bool
 fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
     match outcome {
         ToolOutcome::Replaced { events, .. } => events.clone(),
+        ToolOutcome::Inserted { events, .. } => events.clone(),
+        ToolOutcome::Created { events, .. } => events.clone(),
         ToolOutcome::Saved { events, .. } => events.clone(),
         ToolOutcome::Nodes { .. }
         | ToolOutcome::Read(_)
@@ -98,6 +105,8 @@ enum Call {
     Nodes(NodesRequest),
     ReadNode(ReadNodeRequest),
     ReplaceNode(ReplaceNodeRequest),
+    InsertNode(InsertNodeRequest),
+    CreateFile(CreateFileRequest),
     SaveFile { file: FilePath, author: Author },
     UnsavedFiles,
 }
@@ -124,6 +133,17 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
         Tool::ReplaceNode => Call::ReplaceNode(ReplaceNodeRequest {
             file: given.file()?,
             node: given.node()?,
+            text: given.text("text")?,
+            author,
+        }),
+        Tool::InsertNode => Call::InsertNode(InsertNodeRequest {
+            file: given.file()?,
+            beside: given.beside()?,
+            text: given.text("text")?,
+            author,
+        }),
+        Tool::CreateFile => Call::CreateFile(CreateFileRequest {
+            file: given.file()?,
             text: given.text("text")?,
             author,
         }),
@@ -162,14 +182,22 @@ impl Given<'_> {
     }
 
     fn node(&self) -> Result<HeldNode, ToolOutcome> {
-        let given = self.text("node")?;
-        let not_an_id = || {
-            ToolOutcome::Faulty(ArgumentFault::NotANodeId {
-                given: given.clone(),
-            })
-        };
-        let form = ShortForm::parse(&given).ok_or_else(not_an_id)?;
-        form.held().map_err(|_| not_an_id())
+        held_node(self.text("node")?)
+    }
+
+    /// The place of an insert: `before` or `after`, one of them. `null` leaves an argument out as
+    /// an absent one does, since an agent fills in every argument of a schema. Both, or neither,
+    /// is not one place.
+    fn beside(&self) -> Result<Beside, ToolOutcome> {
+        let before = self.optional_text("before")?;
+        let after = self.optional_text("after")?;
+        match (before, after) {
+            (Some(id), None) => held_node(id).map(Beside::Before),
+            (None, Some(id)) => held_node(id).map(Beside::After),
+            (Some(_), Some(_)) | (None, None) => {
+                Err(ToolOutcome::Faulty(ArgumentFault::NotOnePlace))
+            }
+        }
     }
 
     /// The text of a required argument, taken as given: never trimmed.
@@ -210,6 +238,17 @@ impl Given<'_> {
             },
         }
     }
+}
+
+/// The node an id such as `106@5613ed51.76887934` names, or the fault that it is not an id.
+fn held_node(given: String) -> Result<HeldNode, ToolOutcome> {
+    let not_an_id = || {
+        ToolOutcome::Faulty(ArgumentFault::NotANodeId {
+            given: given.clone(),
+        })
+    };
+    let form = ShortForm::parse(&given).ok_or_else(not_an_id)?;
+    form.held().map_err(|_| not_an_id())
 }
 
 fn refused(refusal: Refusal) -> ToolOutcome {
@@ -259,6 +298,21 @@ impl Call {
                 replace_node(workspace, &request).map(|replaced| ToolOutcome::Replaced {
                     node: replaced.node,
                     events: replaced.events,
+                })
+            }
+            Call::InsertNode(request) => {
+                insert_node(workspace, &request).map(|inserted| ToolOutcome::Inserted {
+                    lines: inserted.lines,
+                    text: inserted.text,
+                    nodes: inserted.nodes,
+                    events: inserted.events,
+                })
+            }
+            Call::CreateFile(request) => {
+                create_file(workspace, &request).map(|created| ToolOutcome::Created {
+                    file: request.file,
+                    node: Box::new(created.file),
+                    events: created.events,
                 })
             }
             Call::SaveFile { file, author } => {
