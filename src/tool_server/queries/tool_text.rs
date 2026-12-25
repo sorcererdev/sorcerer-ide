@@ -434,6 +434,9 @@ fn read_again_text(why: ReadAgain) -> String {
         ReadAgain::VersionNotKept => {
             "that version of the file is no longer kept; call `nodes` again for a fresh id."
         }
+        ReadAgain::NotANodeOfItsVersion => {
+            "that id names no node of the file as it was then; call `nodes` again for a fresh id."
+        }
     }
     .to_string()
 }

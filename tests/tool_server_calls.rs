@@ -489,7 +489,16 @@ fn an_id_of_no_node_or_of_another_version_is_refused() {
         json!({"file": A_PATH, "node": "106@aaaaaaaa.76887934"}),
     );
 
+    let mistyped = room.refusal_of(
+        Tool::ReadNode,
+        json!({"file": A_PATH, "node": "106@5613ed51.00000000"}),
+    );
+
     assert_eq!(gone, "that version has no such node; call `nodes` again.");
+    assert_eq!(
+        mistyped,
+        "that id names no node of the file as it was then; call `nodes` again for a fresh id."
+    );
     assert_eq!(
         other_version,
         "that version of the file is no longer kept; call `nodes` again for a fresh id."

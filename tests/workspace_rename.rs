@@ -399,7 +399,7 @@ fn a_name_of_another_language_is_parsed_again() {
     // The hash of the file's own node covers the nodes now found in it, so it is another hash.
     assert_eq!(
         read(&workspace, "a.rs", after_the_edit),
-        Err(Refusal::ReadAgain(ReadAgain::VersionNotKept))
+        Err(Refusal::ReadAgain(ReadAgain::NotANodeOfItsVersion))
     );
     assert_eq!(text_now(&workspace, "a.rs"), A_TEXT);
 }
@@ -447,23 +447,31 @@ fn refusals(workspace: &Workspace, path: &str, node: &HeldNode) -> [Option<Refus
     ]
 }
 
-/// Every command refuses each of `nodes`: as an id to read again, or as no node at all when its
-/// position is past the end of the tree the name gives now. The text stays as it was.
+/// Every command refuses each of `nodes`: as an id that names no node of its version, or as no node
+/// at all when its position is past the end of the tree the name gives now. An id of another version
+/// than the one now may also be one of a version not kept. The text stays as it was.
 fn assert_all_refused(workspace: &Workspace, path: &str, nodes: &[HeldNode]) {
     let before = text_now(workspace, path);
     let nodes_now = all_nodes(workspace, path).unwrap().len();
     for node in nodes {
-        let refusal = if node.version == whole(workspace, path).version
-            && node.position as usize >= nodes_now
-        {
-            Refusal::NoSuchNode
-        } else {
-            Refusal::ReadAgain(ReadAgain::VersionNotKept)
+        let is_of_the_version_now = node.version == whole(workspace, path).version;
+        let not_a_node = Refusal::ReadAgain(ReadAgain::NotANodeOfItsVersion);
+        let expected = match (is_of_the_version_now, node.position as usize >= nodes_now) {
+            (true, true) => vec![Refusal::NoSuchNode],
+            (true, false) => vec![not_a_node],
+            (false, _) => vec![not_a_node, Refusal::ReadAgain(ReadAgain::VersionNotKept)],
         };
-        assert_eq!(
-            refusals(workspace, path, node),
-            [(); 4].map(|()| Some(refusal.clone())),
-            "{node:?}"
+        let refusals = refusals(workspace, path, node);
+        assert!(
+            refusals
+                .iter()
+                .flatten()
+                .any(|refusal| expected.contains(refusal)),
+            "{node:?}: {refusals:?}"
+        );
+        assert!(
+            refusals.iter().all(|refusal| *refusal == refusals[0]),
+            "{node:?}: {refusals:?}"
         );
     }
     assert_eq!(text_now(workspace, path), before);
@@ -732,6 +740,7 @@ enum Act {
     PutBack(Index),
     Rename(Index),
     MoveOutside(Index),
+    WriteOutside(Index),
     Save,
     Discard,
 }
@@ -755,6 +764,7 @@ fn any_act() -> impl Strategy<Value = Act> {
         3 => any::<Index>().prop_map(Act::PutBack),
         3 => any::<Index>().prop_map(Act::Rename),
         1 => any::<Index>().prop_map(Act::MoveOutside),
+        1 => any::<Index>().prop_map(Act::WriteOutside),
         1 => Just(Act::Save),
         2 => Just(Act::Discard),
     ]
@@ -872,7 +882,7 @@ impl History {
     fn act(&mut self, act: &Act) {
         let empty = self.now().texts[0].is_empty();
         match act {
-            Act::Discard | Act::MoveOutside(_) if empty => {}
+            Act::Discard | Act::MoveOutside(_) | Act::WriteOutside(_) if empty => {}
             Act::Edit(edit, node, piece) => {
                 let position = node.index(self.now().nodes.len());
                 self.change(Change::Edit(*edit, position, piece.get(&PIECES)));
@@ -881,6 +891,7 @@ impl History {
             Act::Discard => self.change(Change::Discard),
             Act::Rename(name) => self.rename(name.get(&NAMES)),
             Act::MoveOutside(name) => self.move_outside(name.get(&NAMES)),
+            Act::WriteOutside(text) => self.write_outside(text.get(&TEXTS)),
             Act::Save => {
                 save(&self.workspace);
             }
@@ -937,6 +948,21 @@ impl History {
         self.goes_on(vec![None; self.now().nodes.len()]);
     }
 
+    /// Another program writes the file while it is open with nothing unsaved, and the core takes the
+    /// change in.
+    fn write_outside(&mut self, text: &str) {
+        self.change(Change::Discard);
+        let now = self.now().texts[0].clone();
+        if now.is_empty() {
+            return;
+        }
+        let (alone, disk) = workspace_with(self.path, &now);
+        let next = places_after_a_write_outside(&alone, &disk, self.path, text);
+        places_after_a_write_outside(&self.workspace, &self.disk, self.path, text);
+        assert_eq!(text_now(&self.workspace, self.path), text);
+        self.goes_on(next);
+    }
+
     /// The last moment that had a node with this very id, and where that node is now.
     fn followed(&self, id: NodeId) -> Option<(&Moment, usize)> {
         let position = id.position as usize;
@@ -978,6 +1004,28 @@ impl History {
         }
         tally
     }
+}
+
+/// Opens the file at `path`, writes `text` over it on the disk, and has a command take that in: a
+/// query would not keep it. Where each node is then, when it can be followed for certain.
+fn places_after_a_write_outside(
+    workspace: &Workspace,
+    disk: &TestDisk,
+    path: &str,
+    text: &str,
+) -> Vec<Option<usize>> {
+    replace_whole(workspace, path, &text_now(workspace, path));
+    let before = all_held(workspace, path);
+    disk.write(path, text);
+    let refused = InsertNodeRequest {
+        file: file(path),
+        beside: Beside::After(before[0].clone()),
+        text: String::new(),
+        author: Author::Person,
+    };
+    assert!(insert_node(workspace, &refused).is_err());
+    let place = |node| Some(read(workspace, path, node).ok()?.id.position as usize);
+    before.into_iter().map(place).collect()
 }
 
 /// The same cases on every run, and no file of failing ones.
@@ -1071,6 +1119,35 @@ fn a_name_of_another_language_starts_again_even_with_equal_nodes() {
         started_again,
         Err(Refusal::ReadAgain(ReadAgain::VersionNotKept))
     );
+}
+
+#[test]
+fn a_refused_rename_to_another_language_leaves_the_edits_and_the_ids() {
+    let (workspace, disk) = workspace_with("a.md", "# Old\n");
+    disk.write("taken.yaml", "a: 1\n");
+    replace_whole(&workspace, "a.md", TWO_GRAMMARS);
+    let ids = all_held(&workspace, "a.md");
+
+    for to in ["taken.yaml", "taken.yaml/a.yaml"] {
+        rename(&workspace, "a.md", to).unwrap_err();
+    }
+
+    assert_eq!(text_now(&workspace, "a.md"), TWO_GRAMMARS);
+    assert_eq!(all_held(&workspace, "a.md"), ids);
+    assert_unsaved(&workspace, &[("a.md", false)]);
+    assert_eq!(disk.read("a.md").as_deref(), Some("# Old\n"));
+}
+
+#[test]
+fn unsaved_edits_are_saved_under_a_name_of_another_language() {
+    let (workspace, disk) = workspace_with("a.md", "# Old\n");
+    replace_whole(&workspace, "a.md", TWO_GRAMMARS);
+
+    rename(&workspace, "a.md", "a.yaml").unwrap();
+    assert_eq!(disk.read("a.yaml").as_deref(), Some("# Old\n"));
+    save(&workspace);
+
+    assert_eq!(disk.read("a.yaml").as_deref(), Some(TWO_GRAMMARS));
 }
 
 #[test]

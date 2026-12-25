@@ -181,10 +181,16 @@ impl Steps {
                 start: held.version.as_str().to_string(),
             });
         }
+        debug_assert!(
+            of_its_version
+                .iter()
+                .all(|(_, tree)| tree.hashes == latest.hashes),
+            "the steps are all of one language"
+        );
         match latest.hashes.get(held.position as usize) {
             None => Err(Refusal::NoSuchNode),
             Some(hash) if held.hash.fits(hash) => Ok(place),
-            Some(_) => Err(Refusal::ReadAgain(ReadAgain::VersionNotKept)),
+            Some(_) => Err(Refusal::ReadAgain(ReadAgain::NotANodeOfItsVersion)),
         }
     }
 

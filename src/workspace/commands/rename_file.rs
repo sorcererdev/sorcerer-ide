@@ -6,7 +6,6 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::steps::Steps;
 use crate::workspace::internals::ports::files::Renamed;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
@@ -148,12 +147,7 @@ fn under_the_new_name(
         return file.clone();
     }
     let tree = tree_of(workspace, &request.to, &file.text);
-    OpenFile {
-        text: file.text.clone(),
-        disk: file.disk,
-        steps: Steps::starting_at(&tree),
-        tree,
-    }
+    OpenFile::starting_with(file.text.clone(), tree, file.disk)
 }
 
 /// The disk's change the look took in, if any, then `FileRenamed`.

@@ -78,9 +78,11 @@ pub enum ReadAgain {
     ChangedOutside,
     /// A replace changed the file, and the node was followed through it only by a guess.
     GuessedInsideAReplace,
-    /// The version the author read is not among those kept, or its text is, but not with the node
-    /// the id names: the file was then read under a name of another language.
+    /// The version the author read is not among those kept.
     VersionNotKept,
+    /// The version is kept, but its node at the id's position has another hash: the file was read
+    /// under a name of another language, or the id was mistyped.
+    NotANodeOfItsVersion,
 }
 
 impl Refusal {
@@ -171,6 +173,7 @@ impl ReadAgain {
                 "the node was followed through a replace only by a guess"
             }
             ReadAgain::VersionNotKept => "that version of the file is no longer kept",
+            ReadAgain::NotANodeOfItsVersion => "the id names no node of the file as it was then",
         }
     }
 }

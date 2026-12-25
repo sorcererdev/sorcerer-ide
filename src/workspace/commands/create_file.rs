@@ -9,7 +9,6 @@ use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::steps::Steps;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{look_at_the_disk, refuse_a_file_already_there, tree_of};
 
@@ -67,12 +66,7 @@ fn new_file(workspace: &Workspace, request: &CreateFileRequest) -> Result<OpenFi
     if tree.parse() == Parse::Broken {
         return Err(Refusal::BreaksTheParse);
     }
-    Ok(OpenFile {
-        disk: LastSeen::NotThereYet,
-        steps: Steps::starting_at(&tree),
-        text,
-        tree,
-    })
+    Ok(OpenFile::starting_with(text, tree, LastSeen::NotThereYet))
 }
 
 fn created(file: &OpenFile, request: &CreateFileRequest) -> Created {

@@ -39,6 +39,18 @@ pub struct ChangedFile {
 }
 
 impl OpenFile {
+    /// A file as it is when nothing is known of it from before: just made, just read from the disk,
+    /// or given a name of another language. `tree` is the tree of `text`, and only ids read in it are
+    /// good.
+    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen) -> OpenFile {
+        OpenFile {
+            steps: Steps::starting_at(&tree),
+            text,
+            tree,
+            disk,
+        }
+    }
+
     /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
     /// disk while edited, or made here and never saved. Version A opened and left alone has
     /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
