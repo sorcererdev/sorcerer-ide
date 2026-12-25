@@ -12,13 +12,6 @@ use crate::input::Input;
 use crate::layout::DocumentLayout;
 use crate::scroll::Scroll;
 
-/// The view of one document: its copy of the blocks, the status row, and the exchange that opens
-/// it.
-///
-/// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
-/// document its link watches. With no block of that file in it, it asks for the file's own node,
-/// then adds that node at the top: three replies, one request in flight at a time. It is settled
-/// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
 /// and the exchange that opens it.
 ///

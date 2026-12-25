@@ -9,6 +9,7 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::layout::DocumentLayout;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
@@ -328,4 +329,14 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
     view.take(Input::FromCore(Reply::Ok(Answer::Document(short))));
 
     assert_eq!(texts(&view.frame()), ["# src/a.rs  lines 1-2", "x", "y"]);
+}
+
+#[test]
+fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
+    let blocks = vec![block("src/a.rs", "a\nb\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+
+    let rows = layout.rows(&blocks, 1, usize::MAX);
+
+    assert_eq!(rows.len(), 2);
 }

@@ -51,7 +51,7 @@ impl DocumentLayout {
         let mut first_row_of_block = 0;
         for (block, layout) in blocks.iter().zip(&self.blocks) {
             let end = first_row_of_block + layout.row_count();
-            let wanted = top.max(first_row_of_block)..(top + count).min(end);
+            let wanted = top.max(first_row_of_block)..top.saturating_add(count).min(end);
             for row in wanted {
                 rows.push(layout.row(block, row - first_row_of_block));
             }
