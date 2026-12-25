@@ -20,25 +20,39 @@ or have the right to submit it under the project's licence (Apache-2.0).
   `cargo install sorcerer-spellbook`, or with the installer from a Sorcerer release (CI uses
   the shell installer of a pinned release; see `.github/workflows/ci.yml`).
 
-## Agents and `.mcp.json`
+## Working with an agent
 
-`.mcp.json` at the root tells a coding agent such as Claude Code to start `sorcerer-ide tools`
-when it opens this repository. That connects the agent to a core you run with
-`sorcerer-ide serve`, so it reads and changes Rust, TOML, Markdown, JSON and YAML files, makes new
-files, deletes nodes and files and renames files through the core's ten tools and not by editing
-files. It needs `sorcerer-ide` on your path:
+In this repository Claude Code cannot write a file with its own Edit and Write: the committed
+`.claude/settings.json` denies them. It changes files through the core's ten tools, which
+`.mcp.json` starts as `sorcerer-ide tools`. They read and change Rust, TOML, Markdown, JSON and
+YAML files, make, delete and rename files, and save. A file of another kind (a `.txt`, a
+`LICENSE`) is one node, replaced whole. To work with an agent, in this order:
 
-```sh
-cargo install --path .
-```
+1. Install the program, so that `sorcerer-ide` is on your path: `cargo install --path .`
+2. Run the core in this folder, in its own terminal: `sorcerer-ide serve`.
+3. Start the agent in the repository's own folder (`claude` there, not in a parent folder or in
+   `src/`). A session started anywhere else does not read these settings, and its Edit and Write
+   are not denied.
+4. Approve the `sorcerer` server when Claude Code asks. Print mode (`claude -p`) starts it without
+   asking. It only talks to the core you started.
+5. When you are done, `sorcerer-ide stop`. Save or discard what is unsaved first
+   (`sorcerer-ide save`, or `sorcerer-ide discard`).
 
-Claude Code lists the server as waiting for approval until a person has approved it in an
-interactive session. Print mode (`claude -p`) starts it without asking. Running it starts
-`sorcerer-ide tools` from your path, which only talks to a core you started yourself. You can
-do without it: if you do not approve the server, or never install the program, the agent uses its
-ordinary file tools and nothing else changes. A file of another kind (a `.txt`, a `LICENSE`) is one
-node for the core, and the agent's own file tools may still change any file. No test starts an
-agent.
+With no core serving, the agent has no way to change a file, and says so. Install again
+(`cargo install --path .`) after you pull a change to the core, and run `sorcerer-ide stop` before
+you serve again: a core that is running keeps the old code.
+
+Leave Claude Code's sandbox off here. Its documents say that with the sandbox on, an Edit rule
+also binds shell commands, so `cargo fmt` and `spellbook sync` could not write either. (Not tried
+here.)
+
+The rule only stops Claude Code's own file tools. A shell can still write a file, and the agent is
+told in [CLAUDE.md](CLAUDE.md) to use it only for `cargo fmt` and the generators.
+
+To switch the rule off for a while, for instance when the core itself is broken, change
+`.claude/settings.json` in your own copy to `{}` and start the agent again. Put it back with
+`git checkout -- .claude/settings.json` and never commit the change. A rule in
+`.claude/settings.local.json` cannot do this: a deny rule wins over an allow in any settings file.
 
 ## The checks
 

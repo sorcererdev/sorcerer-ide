@@ -368,7 +368,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 - **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
   its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
   session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
-  should be known apart is left to the step that gives sessions different grants.
+  should be known apart is left to the step that gives sessions different grants. The deny rule
+  for Edit and Write (`.claude/settings.json`) binds a subagent too: tried with Claude Code
+  2.1.337, one told to use Edit was refused.
 
 ## The boundaries (planned, not built)
 

@@ -25,12 +25,14 @@ each ending with something you can run:
 4. Agents and the tool server: an agent session edits this repository through the core (built;
    see [the report](docs/reports/2026-12-23-agent-way-in.md)). Try it: run `sorcerer-ide serve`
    in this repository, then start Claude Code in it. `.mcp.json` connects it to the core.
-   Step 5 gives the core the edits it lacks, in four parts; parts 1 and 2 are built: the core
-   can insert a node, delete a node, make a file, delete a file and rename a file, as well as
-   replace a node (see the reports of [part 1](docs/reports/2026-12-24-missing-edits-1.md) and
-   [part 2](docs/reports/2026-12-24-missing-edits-2.md)). Part 3 is built too: TOML,
-   Markdown, JSON and YAML files have nodes ([report](docs/reports/2026-12-25-missing-edits-3.md)).
-   Switching the agent's own file tools off comes next.
+   Step 5 gave the core the edits it lacked, in four parts, and is done: the core can insert a
+   node, delete a node, make a file, delete a file and rename a file, as well as replace a node
+   (see the reports of [part 1](docs/reports/2026-12-24-missing-edits-1.md) and
+   [part 2](docs/reports/2026-12-24-missing-edits-2.md)); TOML, Markdown, JSON and YAML files have
+   nodes ([part 3](docs/reports/2026-12-25-missing-edits-3.md)); and in this repository Claude
+   Code's own Edit and Write are switched off, so every change to a file goes through the core
+   ([part 4](docs/reports/2026-12-25-missing-edits-4.md)). The hand runs are put off until the IDE
+   is in daily use.
 5. Documents and the window, with Vim basics.
 6. History, then tasks dispatched to agents from the IDE.
 

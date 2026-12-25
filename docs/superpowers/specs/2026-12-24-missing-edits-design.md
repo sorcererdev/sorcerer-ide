@@ -1,13 +1,15 @@
 # The missing edits: every change to a file goes through the core
 
-2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Parts 1, 2 and 3 are
-built**: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file` and
-`rename_file`, part 3 is the four grammars (see the reports of
-[part 1](../../reports/2026-12-24-missing-edits-1.md),
-[part 2](../../reports/2026-12-24-missing-edits-2.md) and
-[part 3](../../reports/2026-12-25-missing-edits-3.md)); their plans are
-`docs/superpowers/plans/2026-12-24-missing-edits-1.md`, `-2.md` and
-`2026-12-25-missing-edits-3.md`. Part 4 is not built. Where the build decided something the first
+2026-12-24. Status: **approved 2026-12-24; step 5 is done (2026-12-25).** Build step 5, in four parts, all
+built: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file` and
+`rename_file`, part 3 is the four grammars, part 4 is the two closed limits and the deny rule (see
+the reports of [part 1](../../reports/2026-12-24-missing-edits-1.md),
+[part 2](../../reports/2026-12-24-missing-edits-2.md),
+[part 3](../../reports/2026-12-25-missing-edits-3.md) and
+[part 4](../../reports/2026-12-25-missing-edits-4.md)); their plans are
+`docs/superpowers/plans/2026-12-24-missing-edits-1.md`, `-2.md`, `2026-12-25-missing-edits-3.md`
+and `2026-12-25-missing-edits-4.md`. The hand runs of all four parts are put off until the IDE is
+in daily use. Where the build decided something the first
 draft did not say, the section says it now.
 
 ## 1. Why
@@ -802,20 +804,32 @@ empty. Nothing was changed." The command line says "the new text is empty."
 
 The last part changes the repository, not the core.
 
-- A committed `.claude/settings.json` denies Claude Code's Edit and Write for paths inside the
-  repository. Paths outside it stay writable, so a session's own notes are untouched. The exact
-  form of the rule is confirmed against Claude Code's documentation and by trying it, as the
-  first task of this part.
+- A committed `.claude/settings.json` holds `{"permissions": {"deny": ["Edit(/**)"]}}`. Claude
+  Code applies an Edit rule to every tool that edits files (Edit, Write and the notebook edit),
+  and `/` is the folder the session was started in. Paths outside it stay writable, so a
+  session's own notes are untouched. Tried with Claude Code 2.1.337 (Haiku, print mode): a new
+  file, a tracked file, a file in `.github/` and one in `.claude/` are all refused, as is the
+  same in a subagent, and a file outside the clone is written. The refusal reads "Permission to
+  edit <path> has been denied." or "File is in a directory that is denied by your permission
+  settings."
+- **The rule works only for a session started at the repository's root.** Started in `src/` or
+  above the root, Claude Code does not read the project's settings at all, and no rule can help
+  there; so `CLAUDE.md` and `CONTRIBUTING.md` say to start at the root. A rule in
+  `.claude/settings.local.json` cannot switch it off (deny wins over allow); a person empties
+  `.claude/settings.json` in their copy for a while.
 - The section "Changing code through the core" of `CLAUDE.md` is rewritten: every change to a
   file is made with the tools; save before running `cargo`; the generators (`spellbook new`,
   `spellbook sync`) and `cargo fmt` are run from the shell and are the only things that write
-  files there; after one of them has run, list a file's nodes again before changing it.
+  files there; after one of them has run, list a file's nodes again before changing it. (With the
+  rule on, those three still write, and so does `git checkout -- <file>`, which the section forbids
+  in words.)
 - `CONTRIBUTING.md` says what a contributor working with an agent needs: the program installed
   (`cargo install --path .`) and a core serving (`sorcerer-ide serve`). With no core serving,
   the agent has no way to change a file, and says so.
 
 What this does not close, and is accepted for now: a shell can write a file; a Git worktree is a
-second folder and needs a core of its own; subagents share their parent's session.
+second folder and needs a core of its own; subagents share their parent's session (the rule binds
+them too).
 
 ## 6. Dependencies
 
@@ -873,7 +887,7 @@ by the maintainer.
    to a table in a Markdown file and a dependency to `Cargo.toml`, with the tools only. The hand
    runs of parts 1 to 3 are put off until the IDE is in daily use; the report of part 3 has a
    place for it.
-4. **Switching off.** Hand run: the example again in an interactive Claude Code, with Edit and
+4. **Switching off.** **Built.** Hand run (put off with the others): the example again in an interactive Claude Code, with Edit and
    Write denied, and one task of real work on this repository done the same way.
 
 ## 9. Calls made by the author, open to overrule
@@ -957,6 +971,10 @@ Calls made while building part 4:
 35. **An item put after a pair is refused**, though it would land in the list or the empty value that
     the pair ends with: a step meant for the list around the pair would go astray (5.11).
 36. **`ChangesANodeBeside` is checked on a replace too**, and is the answer when both apply (5.11).
+37. **The deny rule is `Edit(/**)`**, with no hook (5.13). The forms `Edit(//**/repo/**)` and
+    others did not help a session started below the root, which reads no settings.
+38. **With no core serving, the agent is told to say so and ask for `sorcerer-ide serve`**, and
+    not to write the file another way (`CLAUDE.md`).
 
 ## 10. Left to the builder
 
