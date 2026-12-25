@@ -236,16 +236,54 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 - **A unit and its lead.** A node's lead is the run of nodes just above it that belong to it: its
   attributes and comments, where the grammar says which kinds lead (for Rust, `attribute_item`,
   `line_comment` and `block_comment`, but not an inner doc comment). A blank line ends the lead. A
-  node with its lead is a unit. `insert_node` works on units that stand on their own lines: the
-  text goes on new lines below the unit of `after`, or above the unit of `before`, indented as
-  that unit is, with the blank lines that unit has on its other side. An attribute or comment that
-  leads the node below it stands for that node, so `after` a `#[test]` is below its function; this
-  is a rule of the insert (`node_led_by`), not of the unit (`unit_of`). A unit that shares a line
-  with other code is refused, with the id of the node around it. The edit is made at the start of
-  the next line, not at the end of the unit's last line, because the Rust grammar counts the line
-  end as part of a `///` comment, and a text put before it would sit inside the comment and lose
-  its id. The file's root, node 0 or the grammar's own root node, has nothing beside it. The reply
-  gives the lines the text landed on, the new nodes, and the text as it landed.
+  node with its lead is a unit. `insert_node` and `delete_node` work on units that stand on their
+  own lines. A unit that shares a line with other code is refused, with the id of the node around
+  it. The file's root, node 0 or the grammar's own root node, has nothing beside it.
+- **The comment after a node.** One comment on a node's last line (`a: u8, // why`), with at most
+  the grammar's separator before it, belongs to the node's unit: a delete takes it, and an insert
+  goes below its line. An attribute never counts there, since it applies to the next item, and nor
+  does a doc comment: in `a: u8, /// about b` the comment is about `b`, so the line is still
+  shared. The comment is not checked by id, as a lead is not; the reply of a delete shows it.
+- **A node that is all of its parent** (an `identifier` that is the whole `enum_variant`) stands
+  for that parent, again and again upwards, but never for the file's root. Its lead is the
+  parent's, so deleting a variant by the id of its name takes the doc comment above it, which
+  would otherwise be left to describe the next variant. It holds for insert and delete alike.
+- **How an insert lands.** The text goes on new lines below the unit of `after`, or above the
+  unit of `before`, indented as that unit is, with the blank lines that unit has on its other
+  side. An attribute or comment that leads the node below it stands for that node, so `after` a
+  `#[test]` is below its function; this is a rule of the insert (`node_led_by`), not of the unit
+  (`unit_of`). The edit is made at the start of the next line, not at the end of the unit's last
+  line, because the Rust grammar counts the line end as part of a `///` comment, and a text put
+  before it would sit inside the comment and lose its id. The reply gives the lines the text
+  landed on, the new nodes, and the text as it landed.
+- **How a delete picks its blank lines.** A delete removes the unit's whole lines, each with its
+  line end, and then tidies the gap. When blank lines stand above and below the gap, those above
+  go too; when the unit was the first of its siblings, the blank lines below it go; when it was
+  the last, the blank lines above it. So deleting `a` from `fn a() {}`, a blank line and
+  `fn b() {}` leaves `fn b() {}` alone, with nothing doubled and nothing at the start of a block. A deleted last line leaves
+  the file with a line end even if it had none, since the line above keeps its own. The delete is
+  refused when the result would not parse cleanly. The reply gives the lines removed and their
+  text.
+- **Deleting and renaming a file act on the disk at once.** There is no state "deleted, not yet"
+  or "renamed, not yet": the core holds unsaved text, never an unsaved name. `delete_file` takes
+  the id of the file's own node, checks it as `replace_node` does, and refuses the id of a node
+  inside the file (`NodeInsideTheFile`), so that mixing up `delete_node` and `delete_file` does
+  not cost the file. It removes the file and closes it, unsaved edits and all; it is refused only
+  when the disk moved under unsaved edits. A file that was never saved is only closed.
+- **How a rename never replaces a file.** The disk adapter gives the file its new name with a hard
+  link, which fails when anything is there, and then removes the old name. Between the two both
+  names exist, so a crash leaves the file twice and loses nothing. Where the system refuses the
+  link (a disk without hard links, such as exFAT, or a system that protects them), it makes the
+  new name as an empty file with `create_new`, which also fails when anything is there, and
+  renames over that; a crash between those two leaves an empty file at the new name and the old
+  file whole. The windows that remain are named in the port `Files` and in the adapter: another
+  program that replaces the old name between the link and the removal, and, in the second way,
+  one that puts a file at the new name between a refused rename and its clean-up. A change of
+  case (`readme.md` to `README.md`) is allowed, on a disk that ignores case too, for the file's own
+  name only; folders that differ in case are another spelling and refused. An open file is kept
+  under the new name with its unsaved edits, and its steps are kept when the text, parsed under
+  the new name, gives the same nodes; otherwise (`notes.txt` to `notes.rs`) they start again.
+
 - **How a new file is written.** `save_file` of a new file makes the missing folders and writes
   the whole file beside its place under a temporary name. It then links it into place with a
   hard link, which fails when the path is taken, so a file that has appeared there is never
@@ -269,9 +307,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   One connection is one session: it opens the session, answers each line in order with at most one
   line back, and closes the session when the connection ends. `answer_message` takes a session and
   one line and gives a reply or nothing, so tests need no socket. A tool call goes through
-  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The seven
-  tools are `nodes`, `read_node`, `replace_node`, `insert_node`, `create_file`, `save_file` and
-  `unsaved_files`. It holds no
+  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The ten
+  tools are `nodes`, `read_node`, `replace_node`, `insert_node`, `delete_node`, `create_file`,
+  `delete_file`, `rename_file`, `save_file` and `unsaved_files`. It holds no
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
@@ -365,7 +403,6 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   that in as an outside change. A session with unsaved edits in that file then cannot save it
   (`changed on disk since it was opened`) and cannot discard; the person settles it with
   `sorcerer-ide discard`. `CLAUDE.md` says how to stay clear of it. Switching off the plain file
-  tools waits for the edits the core cannot make yet (delete a node, delete or rename a file, and
-  files that are not Rust).
+  tools now waits only for files that are not Rust.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.

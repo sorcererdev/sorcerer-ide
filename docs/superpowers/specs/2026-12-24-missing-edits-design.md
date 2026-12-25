@@ -1,9 +1,11 @@
 # The missing edits: every change to a file goes through the core
 
-2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Part 1 is built**
-(`create_file` and `insert_node`; see [the report](../../reports/2026-12-24-missing-edits-1.md));
-the plan of part 1 is `docs/superpowers/plans/2026-12-24-missing-edits-1.md`. Where the build
-decided something the first draft did not say, the section says it now.
+2026-12-24. Status: **approved 2026-12-24.** Build step 5, in four parts. **Parts 1 and 2 are
+built**: part 1 is `create_file` and `insert_node`, part 2 is `delete_node`, `delete_file` and
+`rename_file` (see the reports of [part 1](../../reports/2026-12-24-missing-edits-1.md) and
+[part 2](../../reports/2026-12-24-missing-edits-2.md)); their plans are
+`docs/superpowers/plans/2026-12-24-missing-edits-1.md` and `-2.md`. Where the build decided
+something the first draft did not say, the section says it now.
 
 ## 1. Why
 
@@ -357,7 +359,9 @@ Both edits then work in whole lines:
 **Deleting** removes the unit's lines, each with its line end. Blank lines are not left doubled
 or stranded: when the lines above and below the gap are both blank, the blank lines above go
 too; when the unit was the first of its siblings, the blank lines below it go; when it was the
-last, the blank lines above it. In step 3 of the example the unit is lines 45 to 50 and the last
+last, the blank lines above it. A line end is part of each line removed, so a deleted last line of
+a file leaves the file with a line end even if it had none: the line above keeps its own, and the
+file ends with it. In step 3 of the example the unit is lines 45 to 50 and the last
 of its siblings, so blank line 44 goes too: 207 bytes. In step 4, line 9 has code on both sides:
 65 bytes, and nothing more.
 
@@ -460,6 +464,9 @@ Takes a path, the id of the file's own node (position 0), and the author.
 
 - The id is checked as `replace_node` checks one: the author deletes the file it read, at the
   version it read. After a change it has not seen, it is refused and shown the way on.
+- An id of a node inside the file is refused (`NodeInsideTheFile`), before the id is judged, and
+  nothing is touched. Without this, an agent that mixed up `delete_node` and `delete_file` would
+  lose the file. The words name the right tool.
 - Unsaved edits do not stop it. Whoever deletes has read the text as it is now, unsaved edits
   included, and a delete removes the text either way.
 - Refused as "changed on disk" when the disk moved under unsaved edits: that is still for the
@@ -479,10 +486,14 @@ Takes a path, the new path, and the author.
   another file. An open file is kept under the new name with its unsaved edits still unsaved. A
   file that was never saved is only renamed in the core.
 - A file that is not open is not opened.
-- When both names are read by the same grammar, the text and the tree are the same, so the
-  steps are kept and every id read under the old name is good under the new one. An id has no
-  path in it. When the grammar differs (`notes.txt` to `notes.md`), the file is parsed again
-  and its steps start again.
+- The text is parsed again under the new name. When that gives the same nodes (the same kinds,
+  spans and hashes), the steps are kept and every id read under the old name is good under the
+  new one: an id has no path in it. So no parser has to say whether two names share a grammar.
+  When the nodes differ (`notes.txt` to `notes.rs`, where the text is Rust), the steps start
+  again. The cost is one parse for each rename of an open file. A file that is not UTF-8 cannot be
+  renamed, open or not: files that are not text are a non-goal.
+- The folders must be the same in a change of case: `src/Deep/a.rs` to `src/deep/a.rs` is another
+  spelling and is refused, as every command refuses one.
 - A rename that changes only the case of the name (`readme.md` to `README.md`) is allowed, on
   a disk that ignores case too.
 
@@ -492,7 +503,20 @@ Folders left empty by a delete or a rename are left alone. Git does not see them
 
 The `files` port gains `remove`, `rename` and a way to write a file that must not be there yet,
 and writing makes missing folders. Neither `rename` nor the write of a new file may replace a
-file that is already at the path, even one that appeared a moment before. For a path with nothing at
+file that is already at the path, even one that appeared a moment before.
+
+A rename gives the file its new name with a hard link, which fails when anything is there, and
+then removes the old name, as the write of a new file does. Between the two both names exist, so a
+crash leaves the file under both and loses nothing. Where the system refuses the link for any
+reason but the source being gone (a disk without hard links, such as exFAT, or a system that
+protects them), the fallback makes the new name as an empty file with `create_new`, which also
+fails when anything is there, and renames over that; a crash between those two leaves an empty file
+at the new name and the old file whole. Some windows remain and are named in the `files` port and
+in the disk adapter: another program replacing the old name between the link and the removal (the
+same look-then-act gap as `delete_file`'s), and, in the fallback, a file put at the new name
+between a refused rename and its clean-up. A rename that changes only the case of the name asks
+the disk, which says something is there; it is allowed when that something is the file itself and
+not a link to it. For a path with nothing at
 it, `spelling` says where the file would lie, from the folders that do exist, so that a link in
 the middle of a new path is refused as it is for a file that is there.
 
@@ -532,6 +556,13 @@ Markdown, `.json` JSON, `.yml` and `.yaml` YAML. Any other file has one node, th
   block are nodes; the words inside a paragraph are not.
 - The rule for a broken parse is unchanged: a file that does not parse cleanly has one node, and
   an edit may not turn a clean parse into a broken one.
+- **For part 3: ids across a rename between two real grammars.** `read_node` does not check the
+  node's hash, only its position. Today a rename keeps the steps only when the new name gives the
+  same nodes, and a file that is not Rust has one node, so an old id cannot name another node.
+  Once two real grammars exist, a rename from one to the other (say `notes.txt` to `notes.md`)
+  that keeps its steps could let an id read before the rename read another node afterwards. Part 3
+  must either check the hash in `read_node` or start the steps again whenever the grammar
+  changes.
 - `.mcp.json` in this repository is one line of 72 bytes. Its nodes share that line, so
   `insert_node` and `delete_node` refuse them and `replace_node` does the work. That is the
   rule of section 5.3 doing what it should.
@@ -583,9 +614,16 @@ The three new refusals, in the words a person or an agent reads:
 - `AlreadyThere`: "there is already a file at tests/system_clock.rs."
 - `SharesALine`: "the node shares its line with other code. Replace the node around it,
   59@f5742195.64daec3f, instead."
-- `NothingBesideTheRoot`: "nothing can be put beside a file's root. Give a node inside it; to
-  change the whole file, replace the file's own node." Part 2 gives it the words about deleting:
-  "…, or deleted in its place. Give a node inside it; to delete the file, use `delete_file`."
+- `NothingBesideTheRoot`: "nothing can be put beside a file's root, or deleted in its place. Give a
+  node inside it; to change the whole file, replace the file's own node; to delete the file, use
+  `delete_file`." (`delete-file` at the command line.)
+- `NodeInsideTheFile`: "that node is inside tests/clock.rs. To delete the node, use `delete_node`;
+  to delete the file, give its own node: call `nodes` with kind `file`."
+
+Two words change in the older texts, since a delete has no new text and an edit that is refused
+does nothing: "the new text would leave the file with a parse error" becomes "the change would
+leave the file with a parse error", and to an agent "changed on disk since it was opened, so it
+was not saved" becomes "…, so nothing was done".
 
 An empty text, for an insert and a replace alike, is refused by the tools as "the new text is
 empty. Nothing was changed." The command line says "the new text is empty."
@@ -695,6 +733,22 @@ The author's calls since then, each a change or an addition to what they saw:
 11. **Three new events and three new refusals**, with the names given.
 12. **The names at the command line**: `insert`, `delete`, `create`, `delete-file`, `rename`.
 13. **Markdown's nodes are blocks only.**
+
+Calls made while building part 2:
+
+14. **A comment after a node on its line is the node's** (5.2), and a doc comment there is not: it
+    belongs to the next item, so `a: u8, /// about b` still shares its line.
+15. **A node that is all of its parent stands for it**, for insert and delete alike (5.2). This
+    changed part 1's insert for such nodes.
+16. **`delete_file` refuses the id of a node inside the file** (5.7).
+17. **A rename is a link, then a removal**, not an empty file renamed over (5.9). The plan's first
+    way lost files to a program racing it; the report gives the numbers.
+18. **A rename keeps the steps when the text gives the same nodes under the new name** (5.8), even
+    if the two names have different grammars.
+19. **A change of case is for the file's own name only** (5.8).
+20. **A file that is not UTF-8 cannot be renamed** (5.8).
+21. **A deleted last line leaves the file with a line end** (5.3).
+22. **The words of refusals** (5.12).
 
 ## 10. Left to the builder
 

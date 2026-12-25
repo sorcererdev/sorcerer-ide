@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{
-    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
     SYSTEM_CLOCK_PATH, VERSION_A,
 };
 use tempfile::TempDir;
@@ -322,6 +322,9 @@ fn comment_now() -> Value {
 fn version_a_commented() -> String {
     VERSION_A.replacen(&VERSION_A[990..1043], NOW_COMMENTED, 1)
 }
+
+/// Where the example's last step moves `tests/clock.rs` to.
+const FIXED_CLOCK_PATH: &str = "tests/fixed_clock.rs";
 
 const NOW: &str = "106@5613ed51.76887934";
 
@@ -668,10 +671,11 @@ fn stop_is_refused_for_a_session_s_unsaved_edits() {
     assert_eq!(repository.on_disk(), VERSION_A);
 }
 
-/// Steps 1 and 2 of the example of §2 of the missing-edits design, sent through the tools by an
-/// agent: a test put after the second one, a new file, and two saves.
+/// The whole example of §2 of the missing-edits design, sent through the tools by an agent: a
+/// test put after the second one, a new file, the third test and a `use` line taken out, two
+/// saves, and a rename. The ids are the ones the agent read in version A.
 #[test]
-fn an_agent_makes_a_file_and_adds_a_test() {
+fn an_agent_does_the_whole_example() {
     let repository = Repository::with_clock_a();
     let core = repository.serve();
     let mut bridge = repository.tools();
@@ -698,17 +702,46 @@ fn an_agent_makes_a_file_and_adds_a_test() {
     );
     assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_A);
 
+    let third_test_deleted = bridge.call(
+        3,
+        "delete_node",
+        json!({"file": CLOCK_PATH, "node": "188@f5742195.88cb94e6"}),
+    );
+    assert!(
+        third_test_deleted.starts_with("deleted lines 45-50, not saved:\n#[test]\nfn the_system_"),
+        "{third_test_deleted}"
+    );
     assert_eq!(
-        bridge.call(3, "save_file", json!({"file": CLOCK_PATH})),
+        bridge.call(
+            4,
+            "delete_node",
+            json!({"file": CLOCK_PATH, "node": "36@f5742195.92a6b6e9"}),
+        ),
+        "deleted line 9, not saved:\n\
+         use sorcerer_ide::platform::adapters::system_clock::SystemClock;"
+    );
+
+    assert_eq!(
+        bridge.call(5, "save_file", json!({"file": CLOCK_PATH})),
         format!("saved {CLOCK_PATH}")
     );
     assert_eq!(
-        bridge.call(4, "save_file", json!({"file": SYSTEM_CLOCK_PATH})),
+        bridge.call(6, "save_file", json!({"file": SYSTEM_CLOCK_PATH})),
         format!("saved {SYSTEM_CLOCK_PATH}")
     );
-    assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_B);
-    assert_eq!(repository.read_file(SYSTEM_CLOCK_PATH), SYSTEM_CLOCK);
+    assert_eq!(repository.read_file(CLOCK_PATH), CLOCK_D);
+    assert_eq!(
+        bridge.call(
+            7,
+            "rename_file",
+            json!({"file": CLOCK_PATH, "to": FIXED_CLOCK_PATH}),
+        ),
+        format!("renamed {CLOCK_PATH} to {FIXED_CLOCK_PATH}")
+    );
 
+    assert_eq!(repository.read_file(FIXED_CLOCK_PATH), CLOCK_D);
+    assert_eq!(repository.read_file(SYSTEM_CLOCK_PATH), SYSTEM_CLOCK);
+    assert!(!repository.folder.path().join(CLOCK_PATH).exists());
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     closed_by_the_core(bridge);
     core.ended_well();
