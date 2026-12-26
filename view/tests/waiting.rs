@@ -336,6 +336,23 @@ fn in_a_visual_mode_a_count_repeats_and_the_line_end_can_be_taken() {
     assert_eq!(after(1028, "V 2 k y").1, lines(34, 36));
 }
 
+/// `v $` covers the line end, whether it is one byte or two, and on the last line, which may have
+/// none, it covers the line.
+#[test]
+fn a_selection_to_the_line_end_takes_the_line_end() {
+    for (text, keys, taken) in [
+        ("one\ntwo\n", "v $ y", "one\n"),
+        ("one\r\ntwo\r\n", "v $ y", "one\r\n"),
+        ("one\ntwo", "j v $ y", "two"),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, text)]);
+
+        press(&mut view, keys);
+
+        assert_eq!(copied(&view), characters(taken), "{text:?} {keys}");
+    }
+}
+
 /// As in `nvim --clean`: at the start of the first line, or where the head is when it went up.
 #[test]
 fn after_a_copy_of_selected_lines_the_cursor_is_on_the_first() {

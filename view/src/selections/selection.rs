@@ -5,6 +5,7 @@ use crate::keys::mapping::{Covers, Rests};
 use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;
+use crate::selections::whole_lines::whole_lines_between;
 
 /// A stretch of text from an anchor, which stays, to a head, which moves and is where the cursor
 /// is drawn. The head may be before the anchor. An empty selection has both in one place: it is a
@@ -186,20 +187,17 @@ impl Selection {
     /// last line: from 1044 to 1045 it covers 1044 to 1045.
     pub(crate) fn covered(&self, covers: Covers, text: &DocumentText) -> Option<Covered> {
         let (first, last) = text.in_order(self.anchor, self.head);
-        let first_line = text.line_at(first)?;
-        let last_line = text.line_at(last)?;
         let (start, end) = match covers {
+            Covers::WholeLines => return whole_lines_between(first, last, text),
             Covers::Between => (first, last),
             Covers::WithItsEnds => (first, text.past_the_character_at(last)?),
-            Covers::WholeLines => (
-                first_line.at(first_line.start()),
-                last_line.at(last_line.past_the_line_end()),
-            ),
         };
+        text.line_at(first)?;
+        text.line_at(last)?;
         Some(Covered {
             start,
             end,
-            whole_lines: covers == Covers::WholeLines,
+            whole_lines: false,
         })
     }
 }

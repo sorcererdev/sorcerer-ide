@@ -6,6 +6,8 @@ use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
+use crate::selections::whole_lines::{whole_lines, whole_lines_between};
+
 use crate::selections::words::{
     before_character, next_word_end, next_word_start, next_word_start_or_line_end,
     previous_word_start, to_character,
@@ -189,11 +191,7 @@ pub fn covered_to(
                 line.at(line.forward(last.byte, 1).unwrap_or(last.byte)),
             )
         }
-        Reach::WholeLines => whole_lines(
-            text.number_of_line_at(first)?,
-            text.number_of_line_at(last)?,
-            text,
-        )?,
+        Reach::WholeLines => whole_lines_between(first, last, text)?,
         Reach::UpToOrWholeLines => up_to_or_whole_lines(first, last, text)?,
     };
     Some((reached, covered))
@@ -224,16 +222,6 @@ fn characters(start: Position, end: Position) -> Covered {
         end,
         whole_lines: false,
     }
-}
-
-/// Lines `first` to `last` of the document, counted from 0.
-fn whole_lines(first: usize, last: usize, text: &DocumentText) -> Option<Covered> {
-    let (first, last) = (text.line(first)?, text.line(last)?);
-    Some(Covered {
-        start: first.at(first.start()),
-        end: last.at(last.past_the_line_end()),
-        whole_lines: true,
-    })
 }
 
 /// The position on line `number` at the column `from` wants, or at the line's end when the line is
