@@ -34,10 +34,10 @@ impl Reached {
 type Step = fn(Spot, &DocumentText) -> Reached;
 
 /// The start of the word after `from`, `times` over. In `foo bar` once and `\n\nbaz`, from the `f`
-/// it is the `b`, and from the `r` it is the empty line. At the end of the document, the end of
-/// the last line, which a head that must rest on a character is pulled back from: in `foo bar`,
-/// from the `b` it is the line's end, where the head may rest there, and from the `r` it is
-/// nowhere. `None` when that is where `from` is.
+/// it is the `b`, and from the `r` it is the empty line. With no word left before the end of
+/// the document it is the end of the last line: in `foo bar`, the place after the `r`, both from
+/// the `b` and from the `r`. A head that must rest on a character is then pulled back from
+/// there. `None` when that is where `from` is.
 pub fn next_word_start(from: Position, times: usize, text: &DocumentText) -> Option<Position> {
     moved_by_words(from, times, text, start_of_the_next_word)
 }
@@ -71,26 +71,6 @@ pub fn next_word_start_or_line_end(
     (end != start).then(|| end.position())
 }
 
-/// As `next_word_end`, but from the last character of the document it is the document's end, where
-/// `next_word_end` goes nowhere.
-pub fn next_word_end_or_document_end(
-    from: Position,
-    times: usize,
-    text: &DocumentText,
-) -> Option<Position> {
-    moved_by_words_or_to_the_end(from, times, text, end_of_the_next_word)
-}
-
-/// As `next_word_start`, but from the last character of the document it is the document's end,
-/// where `next_word_start` goes nowhere.
-pub fn next_word_start_or_document_end(
-    from: Position,
-    times: usize,
-    text: &DocumentText,
-) -> Option<Position> {
-    moved_by_words_or_to_the_end(from, times, text, start_of_the_next_word)
-}
-
 /// The place of the `times`-th `wanted` after `from` on its line. In version A, from byte 1020 the
 /// first `t` is at 1033. `None` when the line has not so many.
 pub fn to_character(
@@ -122,26 +102,11 @@ pub fn before_character(
 }
 
 /// `from` moved `times` over by `step`. `None` when it does not move. The place may be a line's
-/// end: where the head may rest is for the mapping to say, as `Selection::rested` does. From the
-/// last character of the document the head does not step onto its end, which is no move, as in
-/// the reference editor. An empty last line is a place of its own, and the head does go there from
-/// the empty line above it.
+/// end: where the head may rest is for the mapping to say, as `Selection::rested` does. In the
+/// document `ab cd`, from the `d` the next word's start is byte 5, the line's end. A head that
+/// must rest on a character is then back on the `d`, but it has moved along its line all the
+/// same: a line's end that was wanted before is wanted no more.
 fn moved_by_words(
-    from: Position,
-    times: usize,
-    text: &DocumentText,
-    step: Step,
-) -> Option<Position> {
-    let start = Spot::of(from, text)?;
-    let end = stepped(start, times, text, step);
-    let steps_onto_the_documents_end =
-        end.next(text).is_none() && start.next(text) == Some(end) && !end.is_on_an_empty_line(text);
-    (end != start && !steps_onto_the_documents_end).then(|| end.position())
-}
-
-/// As `moved_by_words`, but the head also steps from the last character of the document onto its
-/// end.
-fn moved_by_words_or_to_the_end(
     from: Position,
     times: usize,
     text: &DocumentText,

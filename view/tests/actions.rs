@@ -3,18 +3,16 @@
 use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 20] = [
+const PLAIN_TARGETS: [Target; 18] = [
     Target::Left,
     Target::Right,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
     Target::NextWordStartOrLineEnd,
-    Target::NextWordStartOrDocumentEnd,
     Target::PreviousWordStart,
     Target::PreviousWordStartOrWholeLines,
     Target::NextWordEnd,
-    Target::NextWordEndOrDocumentEnd,
     Target::LineStart,
     Target::FirstNonBlank,
     Target::LineEnd,

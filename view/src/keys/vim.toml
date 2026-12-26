@@ -63,7 +63,6 @@ when = "waiting == operator and prompt == closed"
 keys."y" = "select line"
 keys."w" = "move next_word_start_or_line_end"
 keys."b" = "move previous_word_start_or_whole_lines"
-keys."e" = "move next_word_end_or_document_end"
 keys."i w" = "select inside_word_or_whole_lines"
 keys."a w" = "select around_word"
 keys."i (" = "select inside_before_line_end ("
@@ -101,8 +100,6 @@ selection = "whole_lines"
 when = "mode != normal and prompt == closed"
 keys."escape" = ["cancel", "set mode normal", "collapse head"]
 keys."y" = ["cancel", "set mode normal", "collapse head"]
-keys."w" = "move next_word_start_or_document_end"
-keys."e" = "move next_word_end_or_document_end"
 keys."i w" = ["select inside_word", "set mode visual"]
 keys."a w" = ["select around_word", "set mode visual"]
 keys."i (" = ["select inside (", "set mode visual"]

@@ -4,6 +4,7 @@ mod support;
 
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::actions::registry::sentence_of;
+use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::{KeyLine, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key_list::{KEY_LIST_ROWS, key_list};
@@ -202,6 +203,23 @@ fn with_no_text_the_list_still_opens() {
     assert_eq!(actions_for(&view, "click"), None);
 }
 
+/// A document with no text can still be left: `f1` says how, and `:q` closes the window.
+#[test]
+fn with_no_text_the_prompt_opens_and_closes_the_window() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![lost_block(1)]);
+
+    press(&mut view, "f1 :");
+    assert_eq!(view.frame().prompt.as_deref(), Some(""));
+    assert_eq!(
+        actions_for(&view, "enter"),
+        Some("prompt_accept".to_string())
+    );
+
+    press(&mut view, "q enter");
+    assert_eq!(view.next_effect(), Some(Effect::CloseWindow));
+    assert_eq!(view.frame().prompt, None);
+}
+
 #[test]
 fn later_layers_come_first_and_a_layer_keeps_its_order() {
     let lines = lines_of(
@@ -341,6 +359,19 @@ fn opening_the_list_scrolls_just_enough_to_keep_the_head_in_view() {
     press(&mut view, "f1");
     assert_eq!(row_of_the_cursor(&view), Some(7));
     assert_eq!(first_line(&view), 12);
+}
+
+/// Of 20 rows the text has 8 above the list, and of 15 it has 3.
+#[test]
+fn a_smaller_window_keeps_the_head_above_the_open_list() {
+    let mut view = opened(BUILT_IN);
+    press(&mut view, "G");
+    assert_eq!(row_of_the_cursor(&view), Some(7));
+
+    view.take(Input::Resize { rows: 15 });
+
+    assert_eq!(row_of_the_cursor(&view), Some(2));
+    assert_eq!(last_line(&view), 38);
 }
 
 /// Of the 39 rows the last 8 are above the list, and 20 are in the window once it is closed.

@@ -85,19 +85,28 @@ impl ShownDocument {
         })
     }
 
-    /// Makes the window `rows` rows tall.
-    pub(crate) fn resize_the_window(&mut self, rows: usize) {
-        self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+    /// Makes the window `rows` rows tall. When `kept` is among the rows shown, the window moves by
+    /// as little as will keep it there: with line 38 at the bottom of 20 rows, 5 rows show lines 34
+    /// to 38.
+    pub(crate) fn resize_the_window(&mut self, rows: usize, kept: Option<Position>) {
+        let scroll = self.scroll.resized(rows, self.layout.total_rows());
+        self.scroll_keeping(kept, scroll);
     }
 
     /// Leaves the last `taken` rows of the window to something else: 12 to the open list of keys.
     /// When `kept` is among the rows shown, the window moves by as little as will keep it there.
     pub(crate) fn give_up_rows(&mut self, taken: usize, kept: Option<Position>) {
+        let scroll = self.scroll.with_rows_taken(taken, self.layout.total_rows());
+        self.scroll_keeping(kept, scroll);
+    }
+
+    /// Makes `scroll` where the window stands. When `kept` is among the rows shown before, the
+    /// window moves by as little as will have it among those shown now.
+    fn scroll_keeping(&mut self, kept: Option<Position>, scroll: Scroll) {
         let row_kept = kept
             .and_then(|position| self.text().place_of(position))
             .map(|place| place.row)
             .filter(|row| self.scroll.shows(*row));
-        let scroll = self.scroll.with_rows_taken(taken, self.layout.total_rows());
         self.scroll = row_kept.map_or(scroll, |row| scroll.showing(row..=row));
     }
 

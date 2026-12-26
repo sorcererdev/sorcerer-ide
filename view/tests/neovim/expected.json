@@ -2,6 +2,8 @@
   "neovim": "0.12.5",
   "cases": {
     "$": {"line": 1, "column": 12, "mode": "n", "register": "", "kind": "v"},
+    "$ and e at the end of the document, and k": {"line": 1, "column": 4, "mode": "n", "register": "", "kind": "v"},
+    "$ and w at the end of the document, and k": {"line": 1, "column": 4, "mode": "n", "register": "", "kind": "v"},
     "$ at a line's last character": {"line": 1, "column": 12, "mode": "n", "register": "", "kind": "v"},
     "$ on a line that ends in a character that is not ASCII": {"line": 1, "column": 6, "mode": "n", "register": "", "kind": "v"},
     "$ on an empty line": {"line": 2, "column": 0, "mode": "n", "register": "", "kind": "v"},

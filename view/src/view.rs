@@ -58,6 +58,9 @@ pub struct View {
     /// The line being typed, while the prompt is open. Changed with `context`, by `set_prompt`.
     prompt: Option<Prompt>,
     key_list: KeyListState,
+    /// The lines of the list while it is open, as the last input left them. They are worked out once
+    /// for each input and not for each frame: on a very long document that takes long.
+    listed_keys: Option<Vec<KeyLine>>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pointed: Option<Pointed>,
 }
@@ -82,6 +85,7 @@ impl View {
             effects: VecDeque::new(),
             prompt: None,
             key_list: KeyListState::default(),
+            listed_keys: None,
             pointed: None,
         }
     }
@@ -104,9 +108,9 @@ impl View {
             Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
             Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
-            Input::Resize { rows } => self.document.resize_the_window(rows),
+            Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
         }
-        self.make_room_for_the_key_list();
+        self.list_the_keys_anew();
     }
 
     /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
@@ -116,7 +120,7 @@ impl View {
         self.notice = None;
         self.drop_the_keys_so_far();
         run_in_order(&[action], self);
-        self.make_room_for_the_key_list();
+        self.list_the_keys_anew();
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
@@ -188,7 +192,7 @@ impl View {
             rows: self.document.rows_in_the_window(&self.covered()),
             cursor: self.cursor(),
             status: self.status().to_string(),
-            keys: self.listed_keys(),
+            keys: self.listed_keys.clone(),
             prompt: self.prompt.as_ref().map(|prompt| prompt.line().to_string()),
         }
     }
@@ -284,20 +288,27 @@ impl View {
     }
 
     /// The lines of the list of keys while it is open.
-    fn listed_keys(&self) -> Option<Vec<KeyLine>> {
+    fn lines_of_the_key_list(&self) -> Option<Vec<KeyLine>> {
         match self.key_list {
             KeyListState::Closed => None,
             KeyListState::Open => Some(self.key_lines()),
         }
     }
 
+    /// Works out the list of keys as an input or an action has left things, and makes room for
+    /// it. Every frame until the next input shows this list.
+    fn list_the_keys_anew(&mut self) {
+        self.listed_keys = self.lines_of_the_key_list();
+        self.make_room_for_the_key_list();
+    }
+
     /// Gives the list of keys the rows it now needs, at most [`KEY_LIST_ROWS`], and the text the
     /// rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
     fn make_room_for_the_key_list(&mut self) {
-        let listed = self.listed_keys().map_or(0, |lines| lines.len());
-        let head = self.selections.first().map(Selection::head);
-        self.document.give_up_rows(listed.min(KEY_LIST_ROWS), head);
+        let listed = self.listed_keys.as_ref().map_or(0, Vec::len);
+        self.document
+            .give_up_rows(listed.min(KEY_LIST_ROWS), self.first_head());
     }
 
     /// The prompt, while it is open.
@@ -522,6 +533,11 @@ impl View {
         if let Some(selection) = self.selections.first() {
             self.document.show(selection.head());
         }
+    }
+
+    /// Where the first head is, which the window keeps in view when it has fewer rows for the text.
+    fn first_head(&self) -> Option<Position> {
+        self.selections.first().map(Selection::head)
     }
 
     /// The cursor of the first selection, when its row is among those shown.

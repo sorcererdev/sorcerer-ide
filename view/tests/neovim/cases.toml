@@ -586,6 +586,18 @@ keys = "2 $ k k"
 # --- g g and G -----------------------------------------------------------------------------------
 
 [[case]]
+name = "$ and w at the end of the document, and k"
+text = "ab cdefgh\nab cd\n"
+start = [2, 0]
+keys = "$ w k"
+
+[[case]]
+name = "$ and e at the end of the document, and k"
+text = "ab cdefgh\nab cd\n"
+start = [2, 0]
+keys = "$ e k"
+
+[[case]]
 name = "g alone waits"
 text = "one\ntwo\n"
 start = [2, 1]

@@ -258,6 +258,32 @@ fn a_move_scrolls_just_enough_to_show_the_head() {
 }
 
 #[test]
+fn a_smaller_window_scrolls_just_enough_to_keep_the_head_in_view() {
+    let mut view = view_of_a(ON_A_CHARACTER, 20);
+    run(&mut view, "move line");
+
+    view.take(Input::Resize { rows: 5 });
+    assert_eq!(first_and_last_line(&view.frame()), (34, 38));
+    assert_eq!(view.frame().cursor.unwrap().row, 4);
+
+    view.take(Input::Resize { rows: 20 });
+    assert_eq!(first_and_last_line(&view.frame()), (19, 38));
+    assert_eq!(view.frame().cursor.unwrap().row, 19);
+}
+
+#[test]
+fn a_smaller_window_leaves_a_head_that_the_wheel_scrolled_off() {
+    let mut view = view_of_a(ON_A_CHARACTER, 20);
+    view.take(Input::Wheel { rows: 10 });
+    assert_eq!(view.frame().cursor, None);
+
+    view.take(Input::Resize { rows: 5 });
+
+    assert_eq!(first_and_last_line(&view.frame()), (10, 14));
+    assert_eq!(view.frame().cursor, None);
+}
+
+#[test]
 fn a_window_of_one_row_shows_the_head_and_not_the_header() {
     let mut view = view_of_a(ON_A_CHARACTER, 1);
 

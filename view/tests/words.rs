@@ -179,11 +179,13 @@ fn at_the_end_of_the_document_the_word_motions_go_to_the_last_character() {
     assert_eq!(moved_from(&view, &Target::NextWordEnd, 0, 9), Some(5));
     assert_eq!(moved_from(&view, &Target::NextWordStart, 3, 1), Some(5));
     assert_eq!(moved_from(&view, &Target::NextWordEnd, 3, 1), Some(4));
-    assert_eq!(moved_from(&view, &Target::NextWordStart, 4, 1), None);
-    assert_eq!(moved_from(&view, &Target::NextWordEnd, 4, 1), None);
+    for target in [Target::NextWordStart, Target::NextWordEnd] {
+        assert_eq!(moved_from(&view, &target, 4, 1), Some(5), "{target:?}");
+        assert_eq!(moved_from(&view, &target, 5, 1), None, "{target:?}");
+    }
 }
 
-/// The line end after the last character is no place to go to, but an empty last line is.
+/// An empty last line is a place of its own, and the last one there is to go to.
 #[test]
 fn the_word_motions_reach_an_empty_last_line() {
     let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "one\n\n\n")]);
@@ -207,19 +209,6 @@ fn where_a_word_motion_at_the_end_of_the_document_rests_is_for_the_mapping_to_sa
         assert_eq!(head(&view), after_a_move, "{rests}");
         run(&mut view, "move next_word_start");
         assert_eq!(head(&view), after_another, "{rests}");
-    }
-}
-
-#[test]
-fn a_word_motion_or_the_end_of_the_document_goes_there_from_the_last_character() {
-    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab cd\n")]);
-    for (target, from_the_start) in [
-        (Target::NextWordStartOrDocumentEnd, 3),
-        (Target::NextWordEndOrDocumentEnd, 1),
-    ] {
-        assert_eq!(moved_from(&view, &target, 0, 1), Some(from_the_start));
-        assert_eq!(moved_from(&view, &target, 4, 1), Some(5), "{target:?}");
-        assert_eq!(moved_from(&view, &target, 5, 1), None, "{target:?}");
     }
 }
 

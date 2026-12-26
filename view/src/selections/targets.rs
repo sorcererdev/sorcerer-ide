@@ -7,9 +7,8 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 use crate::selections::words::{
-    before_character, next_word_end, next_word_end_or_document_end, next_word_start,
-    next_word_start_or_document_end, next_word_start_or_line_end, previous_word_start,
-    to_character,
+    before_character, next_word_end, next_word_start, next_word_start_or_line_end,
+    previous_word_start, to_character,
 };
 
 /// What a motion goes over, and how far.
@@ -76,12 +75,10 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(*half_window))?),
         Target::NextWordStart => next_word_start(head, times, text),
         Target::NextWordStartOrLineEnd => next_word_start_or_line_end(head, times, text),
-        Target::NextWordStartOrDocumentEnd => next_word_start_or_document_end(head, times, text),
         Target::PreviousWordStart | Target::PreviousWordStartOrWholeLines => {
             previous_word_start(head, times, text)
         }
         Target::NextWordEnd => next_word_end(head, times, text),
-        Target::NextWordEndOrDocumentEnd => next_word_end_or_document_end(head, times, text),
         Target::ToCharacter(wanted) => to_character((*wanted)?, head, times, text),
         Target::BeforeCharacter(wanted) => before_character((*wanted)?, head, times, text),
     }
@@ -150,7 +147,6 @@ pub enum Reach {
 pub fn reach_of(target: &Target) -> Reach {
     match target {
         Target::NextWordEnd
-        | Target::NextWordEndOrDocumentEnd
         | Target::ToCharacter(_)
         | Target::BeforeCharacter(_)
         | Target::LastCharacterOfTheCount
@@ -168,7 +164,6 @@ pub fn reach_of(target: &Target) -> Reach {
         Target::Left
         | Target::Right
         | Target::NextWordStart
-        | Target::NextWordStartOrDocumentEnd
         | Target::PreviousWordStart
         | Target::LineStart
         | Target::FirstNonBlank => Reach::UpTo,
@@ -275,11 +270,9 @@ fn column_wanted_after(
         | Target::LastCharacterOfTheCount
         | Target::NextWordStart
         | Target::NextWordStartOrLineEnd
-        | Target::NextWordStartOrDocumentEnd
         | Target::PreviousWordStart
         | Target::PreviousWordStartOrWholeLines
         | Target::NextWordEnd
-        | Target::NextWordEndOrDocumentEnd
         | Target::ToCharacter(_)
         | Target::BeforeCharacter(_) => None,
     }

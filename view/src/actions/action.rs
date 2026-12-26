@@ -15,15 +15,11 @@ pub enum Target {
     NextWordStart,
     /// The start of the next word, but no further than the end of the line the last word is on.
     NextWordStartOrLineEnd,
-    /// The start of the next word, or the end of the document from its last character.
-    NextWordStartOrDocumentEnd,
     PreviousWordStart,
     /// The start of the word before. An operator takes whole lines where it comes from the start
     /// of a line and only blanks are before that word.
     PreviousWordStartOrWholeLines,
     NextWordEnd,
-    /// The end of the next word, or the end of the document from its last character.
-    NextWordEndOrDocumentEnd,
     LineStart,
     FirstNonBlank,
     LineEnd,
@@ -156,20 +152,12 @@ const TARGETS: &[(&str, Target)] = &[
         "next_word_start_or_line_end",
         Target::NextWordStartOrLineEnd,
     ),
-    (
-        "next_word_start_or_document_end",
-        Target::NextWordStartOrDocumentEnd,
-    ),
     ("previous_word_start", Target::PreviousWordStart),
     (
         "previous_word_start_or_whole_lines",
         Target::PreviousWordStartOrWholeLines,
     ),
     ("next_word_end", Target::NextWordEnd),
-    (
-        "next_word_end_or_document_end",
-        Target::NextWordEndOrDocumentEnd,
-    ),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
     ("line_end", Target::LineEnd),
