@@ -147,7 +147,7 @@ fn the_frame_of_version_a_has_those_colours_in_the_runs_of_line_35() {
 
     let frame = view.frame();
 
-    let Row::Line { line, runs } = &frame.rows[35] else {
+    let Row::Line { line, runs, .. } = &frame.rows[35] else {
         panic!("not a line: {:?}", frame.rows[35]);
     };
     assert_eq!(*line, 35);
@@ -156,7 +156,7 @@ fn the_frame_of_version_a_has_those_colours_in_the_runs_of_line_35() {
     assert!(runs.contains(&run("SystemTime", Colour::Type)), "{runs:?}");
     let source: Vec<&str> = VERSION_A.lines().collect();
     for row in &frame.rows[1..] {
-        if let Row::Line { line, runs } = row {
+        if let Row::Line { line, runs, .. } = row {
             assert_eq!(joined(runs), source[line - 1]);
         }
     }

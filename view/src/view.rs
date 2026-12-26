@@ -5,19 +5,23 @@ use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBlock, WireNode, WireNodeLine, WirePlace,
 };
 
-use crate::actions::action::{Action, Target};
+use crate::actions::action::{Action, End, Target};
 use crate::actions::run::{can_run, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
 use crate::copy::DocumentCopy;
-use crate::frame::{Cursor, CursorShape, Frame};
+use crate::frame::{Cursor, Frame};
 use crate::input::Input;
-use crate::keys::lookup::{Found, KeysSoFar, Pressed, default_action, look_up, with_character};
-use crate::keys::mapping::Mapping;
-use crate::layout::{DocumentLayout, Place};
+use crate::keys::lookup::{
+    Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
+};
+use crate::keys::mapping::{Mapping, Moves};
+use crate::keys::settings_in_force::{InForce, settings_in_force};
+use crate::layout::DocumentLayout;
 use crate::scroll::Scroll;
-use crate::selections::position::Position;
-use crate::selections::selection::Selection;
+use crate::selections::selection::{Covered, Selection};
+use crate::selections::targets::{gone_to, rows_the_window_moves};
+use crate::selections::text::DocumentText;
 
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
 /// the selections, the exchange that opens it, and the mapping its keys are looked up in.
@@ -122,6 +126,17 @@ impl View {
         &self.selections
     }
 
+    /// What each selection covers under the settings in force. With `selection = "with_its_ends"`, a
+    /// selection from 1028 to 1031 of version A of `fixed_clock.rs` covers 1028 to 1032.
+    pub fn covered(&self) -> Vec<Covered> {
+        let covers = self.settings_in_force().selection;
+        let text = self.text();
+        self.selections
+            .iter()
+            .filter_map(|selection| selection.covered(covers, &text))
+            .collect()
+    }
+
     /// The value the context `name` has now, or `None` when there is no such context: `prompt` is
     /// `closed` in a view that has just opened.
     pub fn context(&self, name: &str) -> Option<&str> {
@@ -141,9 +156,12 @@ impl View {
     /// gives none.
     pub fn frame(&self) -> Frame {
         Frame {
-            rows: self
-                .layout
-                .rows(self.copy.blocks(), self.scroll.top(), self.scroll.height()),
+            rows: self.layout.rows(
+                self.copy.blocks(),
+                self.scroll.top(),
+                self.scroll.height(),
+                &self.covered(),
+            ),
             cursor: self.cursor(),
             status: self.status().to_string(),
         }
@@ -161,9 +179,11 @@ impl View {
         );
         self.scroll = self.scroll.within(self.layout.total_rows());
         // Until the exchange is done a block may still go in above, and the cursor starts there.
-        if !(was_settled && self.every_selection_is_in_the_text()) {
-            self.selections = self.selections_at_the_start();
+        if !was_settled {
+            self.selections = vec![];
         }
+        self.keep_the_selections_in_the_text();
+        self.rest_the_heads();
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, &self.copy);
         self.status = match reply {
@@ -172,23 +192,21 @@ impl View {
         };
     }
 
-    /// Whether there is a selection, and each has both its ends in the text as it is now.
-    fn every_selection_is_in_the_text(&self) -> bool {
-        !self.selections.is_empty()
-            && self
-                .selections
-                .iter()
-                .flat_map(|selection| [selection.anchor(), selection.head()])
-                .all(|position| self.place_of(position).is_some())
-    }
-
-    /// One empty selection at the start of the first block that has text, or none without text.
-    fn selections_at_the_start(&self) -> Vec<Selection> {
-        self.layout
-            .first_position(self.copy.blocks())
-            .map(Selection::empty_at)
-            .into_iter()
-            .collect()
+    /// Keeps every selection the text still has a place for. When none is left there is one, empty,
+    /// at the start of the first block that has text, or none without text.
+    fn keep_the_selections_in_the_text(&mut self) {
+        let text = self.text();
+        let kept: Vec<Selection> = self
+            .selections
+            .iter()
+            .filter_map(|selection| selection.kept_in(&text))
+            .collect();
+        self.selections = if kept.is_empty() {
+            let start = text.first_position();
+            start.map(Selection::empty_at).into_iter().collect()
+        } else {
+            kept
+        };
     }
 
     /// Adds `pressed` to the keys so far, and runs what they are bound to. When a longer sequence
@@ -227,9 +245,12 @@ impl View {
         &self.context
     }
 
-    /// Sets the mapping's context `name` to `value`.
+    /// Sets the mapping's context `name` to `value`. `can_run` has asked whether it can be set;
+    /// where it cannot, the context stays as it was.
     pub(crate) fn set_context(&mut self, name: &str, value: &str) {
-        self.context = self.context.with(name, value);
+        if let Some(context) = self.context.with(name, value) {
+            self.context = context;
+        }
     }
 
     /// Forgets a sequence that has begun, so the next key starts a new one.
@@ -243,48 +264,83 @@ impl View {
         self.notice = Some(text);
     }
 
-    /// Moves the cursor of every selection to `target`, which leaves each selection empty.
-    pub(crate) fn move_selections(&mut self, target: Target) {
-        self.selections = self
+    /// Moves the head of every selection to `target`; the anchor follows it, unless the settings in
+    /// force say that a move keeps it.
+    pub(crate) fn move_selections(&mut self, target: &Target) {
+        self.send_the_heads_to(target, self.settings_in_force().moves);
+    }
+
+    /// Moves the head of every selection to `target` and keeps the anchor.
+    pub(crate) fn extend_selections(&mut self, target: &Target) {
+        self.send_the_heads_to(target, Moves::KeepsTheAnchor);
+    }
+
+    /// Moves every head to `target`, and the window with it for a half-window target.
+    fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
+        let half_window = self.scroll.half_height();
+        self.change_each_selection(|selection, text, settings| {
+            let settings = InForce { moves, ..*settings };
+            gone_to(target, selection, text, half_window, &settings)
+        });
+        self.scroll = self.scroll.scrolled(
+            rows_the_window_moves(target, half_window),
+            self.layout.total_rows(),
+        );
+    }
+
+    /// Makes every selection empty, at its start, its end or its head.
+    pub(crate) fn collapse_selections(&mut self, end: End) {
+        self.change_each_selection(|selection, text, _| selection.collapsed_to(end, text));
+    }
+
+    /// Pulls every head back to where the settings in force let it rest.
+    pub(crate) fn rest_the_heads(&mut self) {
+        self.change_each_selection(|selection, text, settings| selection.rested(settings, text));
+    }
+
+    /// Moves the window by as little as will show the first head. On a block's first line the
+    /// header above it is shown too, when there is room.
+    pub(crate) fn show_the_head(&mut self) {
+        let rows = self
             .selections
-            .iter()
-            .map(|selection| self.moved(*selection, target))
-            .collect();
-    }
-
-    /// `selection` with its cursor a line away, or as it was when there is no line that way.
-    fn moved(&self, selection: Selection, target: Target) -> Selection {
-        self.a_line_away(selection.head(), target)
-            .map_or(selection, Selection::empty_at)
-    }
-
-    /// The position at the same column on the next line down or up, over any header between.
-    fn a_line_away(&self, from: Position, target: Target) -> Option<Position> {
-        let Place { row, column } = self.place_of(from)?;
-        let on_row = |row| {
-            self.layout
-                .position_at(self.copy.blocks(), Place { row, column })
-        };
-        match target {
-            Target::Down => (row + 1..self.layout.total_rows()).find_map(on_row),
-            Target::Up => (0..row).rev().find_map(on_row),
-            _ => None,
+            .first()
+            .and_then(|selection| self.text().rows_showing(selection.head()));
+        if let Some(rows) = rows {
+            self.scroll = self.scroll.showing(rows);
         }
     }
 
     /// The cursor of the first selection, when its row is among those shown.
     fn cursor(&self) -> Option<Cursor> {
-        let place = self.place_of(self.selections.first()?.head())?;
+        let place = self.text().place_of(self.selections.first()?.head())?;
         let row = place.row.checked_sub(self.scroll.top())?;
         (row < self.scroll.height()).then_some(Cursor {
             row,
             column: place.column,
-            shape: CursorShape::Block,
+            shape: self.settings_in_force().cursor,
         })
     }
 
-    fn place_of(&self, position: Position) -> Option<Place> {
-        self.layout.place_of(self.copy.blocks(), position)
+    /// The document's text as lines, for the selections to move in.
+    fn text(&self) -> DocumentText<'_> {
+        self.layout.text(self.copy.blocks())
+    }
+
+    fn settings_in_force(&self) -> InForce {
+        settings_in_force(&active_layers(&self.mapping, &self.context))
+    }
+
+    /// Puts what `changed` gives for each selection in its place.
+    fn change_each_selection(
+        &mut self,
+        changed: impl Fn(&Selection, &DocumentText, &InForce) -> Selection,
+    ) {
+        let (text, settings) = (self.text(), self.settings_in_force());
+        self.selections = self
+            .selections
+            .iter()
+            .map(|selection| changed(selection, &text, &settings))
+            .collect();
     }
 }
 

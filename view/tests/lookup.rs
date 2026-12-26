@@ -322,6 +322,79 @@ fn any_character_ends_a_sequence_and_is_given_to_the_action() {
 }
 
 #[test]
+fn a_named_key_that_cannot_run_leaves_the_sequence_to_any_character() {
+    let mapping = mapping_of(
+        r#"
+        [[layer]]
+        keys."f <character>" = "move to_character"
+        keys."f a" = "quit"
+        "#,
+    );
+    let to_character = [Action::of_text("move to_character").unwrap()];
+
+    assert_eq!(
+        found_when(&mapping, &[typed('f'), typed('a')], &|action| {
+            *action != Action::Quit
+        }),
+        Found::Run(&to_character, Some('a'))
+    );
+}
+
+#[test]
+fn a_named_key_bound_to_false_is_not_left_to_any_character() {
+    let mapping = mapping_of(
+        r#"
+        [[layer]]
+        keys."f <character>" = "move to_character"
+        keys."f a" = false
+        "#,
+    );
+
+    assert_eq!(found(&mapping, &[typed('f'), typed('a')]), Found::Nothing);
+    assert!(matches!(
+        found(&mapping, &[typed('f'), typed('b')]),
+        Found::Run(_, Some('b'))
+    ));
+}
+
+/// In one layer a longer binding is looked for before `false`, so `g` still begins `g g`.
+#[test]
+fn false_beside_a_longer_binding_of_its_layer_waits_for_it() {
+    let mapping = mapping_of(
+        r#"
+        [[layer]]
+        keys."g" = "quit"
+        [[layer]]
+        keys."g" = false
+        keys."g g" = "cancel"
+        "#,
+    );
+
+    assert_eq!(found(&mapping, &[typed('g')]), Found::WaitForMore);
+    assert_eq!(
+        found(&mapping, &[typed('g'), typed('g')]),
+        Found::Run(&[Action::Cancel], None)
+    );
+}
+
+/// A sequence bound to `false` is a binding too: its first key waits, though a lower layer binds
+/// that key alone, and the whole of it does nothing.
+#[test]
+fn a_longer_sequence_bound_to_false_is_waited_for() {
+    let mapping = mapping_of(
+        r#"
+        [[layer]]
+        keys."g" = "quit"
+        [[layer]]
+        keys."g g" = false
+        "#,
+    );
+
+    assert_eq!(found(&mapping, &[typed('g')]), Found::WaitForMore);
+    assert_eq!(found(&mapping, &[typed('g'), typed('g')]), Found::Nothing);
+}
+
+#[test]
 fn the_pointer_is_looked_up_as_a_key_is() {
     let mapping = mapping_of("[[layer]]\nclick = \"place_cursor\"\n");
 
@@ -347,8 +420,17 @@ fn named_mapping_text(text: &str) -> String {
 
 /// What `sequence` finds in every layer of `mapping`, when every action can run.
 fn found<'m>(mapping: &'m Mapping, sequence: &[Pressed]) -> Found<'m> {
+    found_when(mapping, sequence, &|_| true)
+}
+
+/// What `sequence` finds in every layer of `mapping`, when `can_run` says which actions can run.
+fn found_when<'m>(
+    mapping: &'m Mapping,
+    sequence: &[Pressed],
+    can_run: &dyn Fn(&Action) -> bool,
+) -> Found<'m> {
     let layers: Vec<&Layer> = mapping.layers().iter().rev().collect();
-    look_up(&layers, sequence, &|_| true)
+    look_up(&layers, sequence, can_run)
 }
 
 fn head(view: &View) -> usize {

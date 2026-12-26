@@ -1,5 +1,7 @@
 //! The frame: the rows a window of the view shows, as plain values for the window to paint.
 
+use std::ops::Range;
+
 use crate::colour::colours::Colour;
 
 /// A stretch of one line with one colour. Its text has tabs already turned into spaces.
@@ -15,8 +17,15 @@ pub enum Row {
     /// The row above a block: `src/platform/adapters/fixed_clock.rs  lines 1-38`, with `  unsaved`
     /// and then `  behind`, `  lost` or `  unreadable: <reason>` added when they hold.
     Header { text: String },
-    /// One line of a block; `line` is its number in the file, from 1.
-    Line { line: usize, runs: Vec<Run> },
+    /// One line of a block.
+    Line {
+        /// Its number in the file, from 1.
+        line: usize,
+        runs: Vec<Run>,
+        /// The columns that are selected, counted as the row is drawn. A selected line end is one
+        /// column past the last character: the whole of a line of 17 characters is `0..18`.
+        selected: Vec<Range<usize>>,
+    },
 }
 
 /// What the window shows: the rows of the document that fit it, the cursor, and the status row's
@@ -44,8 +53,9 @@ pub struct Cursor {
 }
 
 /// How the cursor is drawn: a bar before a character, or a block over it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorShape {
+    #[default]
     Bar,
     Block,
 }

@@ -48,20 +48,17 @@ impl Context {
             .any(|held| held.declared.name == name && held.can_be(value))
     }
 
-    /// This context with the mapping's context `name` at `value`. Where it cannot be set, nothing
-    /// is changed.
-    pub fn with(&self, name: &str, value: &str) -> Context {
-        if !self.can_be_set(name, value) {
-            return self.clone();
-        }
-        Context {
+    /// This context with the mapping's context `name` at `value`, or `None` where it cannot be set:
+    /// [`Context::can_be_set`] says when.
+    pub fn with(&self, name: &str, value: &str) -> Option<Context> {
+        self.can_be_set(name, value).then(|| Context {
             mappings: self
                 .mappings
                 .iter()
                 .map(|held| held.set_when_named(name, value))
                 .collect(),
             editors: self.editors.clone(),
-        }
+        })
     }
 }
 

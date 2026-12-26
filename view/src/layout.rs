@@ -7,10 +7,8 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::frame::{Row, Run};
-use crate::selections::position::Position;
-
-/// How many columns a tab stop is apart.
-const TAB_WIDTH: usize = 4;
+use crate::selections::selection::Covered;
+use crate::selections::text::{DocumentText, LineStarts, column_after};
 
 /// The layout of every block of the copy, in the copy's order.
 #[derive(Default)]
@@ -46,89 +44,51 @@ impl DocumentLayout {
     }
 
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
-    /// made from.
-    pub fn rows(&self, blocks: &[WireBlock], top: usize, count: usize) -> Vec<Row> {
+    /// made from, and `covered` is what the selections cover, for each row to say which of its
+    /// columns are selected.
+    pub fn rows(
+        &self,
+        blocks: &[WireBlock],
+        top: usize,
+        count: usize,
+        covered: &[Covered],
+    ) -> Vec<Row> {
+        let text = self.text(blocks);
         let mut rows = Vec::new();
         let mut first_row_of_block = 0;
-        for (block, layout) in blocks.iter().zip(&self.blocks) {
+        for (index, (block, layout)) in blocks.iter().zip(&self.blocks).enumerate() {
             let end = first_row_of_block + layout.row_count();
             let wanted = top.max(first_row_of_block)..top.saturating_add(count).min(end);
-            for row in wanted {
-                rows.push(layout.row(block, row - first_row_of_block));
+            if !wanted.is_empty() {
+                let selected: Vec<Range<usize>> = covered
+                    .iter()
+                    .map(|covered| text.bytes_between(covered.start, covered.end, index))
+                    .collect();
+                rows.extend(
+                    wanted.map(|row| layout.row(block, row - first_row_of_block, &selected)),
+                );
             }
             first_row_of_block = end;
         }
         rows
     }
 
-    /// The start of the first block that has text; `None` when no block has any.
-    pub fn first_position(&self, blocks: &[WireBlock]) -> Option<Position> {
-        self.placed(blocks)
-            .find(|(_, _, layout)| !layout.line_starts.is_empty())
-            .map(|(_, block, _)| Position {
-                block: block.number,
-                byte: 0,
-            })
+    /// The text of `blocks`, the copy this layout was made from, for a motion to move in.
+    pub fn text<'a>(&'a self, blocks: &'a [WireBlock]) -> DocumentText<'a> {
+        DocumentText::of(
+            blocks
+                .iter()
+                .zip(&self.blocks)
+                .map(|(block, layout)| (block.number, block.text.as_str(), &layout.line_starts)),
+        )
     }
-
-    /// Where `position` is drawn. In version A of `fixed_clock.rs`, alone in the document, byte
-    /// 1033 is at row 36, column 13. `None` when no row shows it.
-    pub fn place_of(&self, blocks: &[WireBlock], position: Position) -> Option<Place> {
-        let (first_row, block, layout) = self
-            .placed(blocks)
-            .find(|(_, block, _)| block.number == position.block)?;
-        let within_the_block = layout.place_of(block, position.byte)?;
-        Some(Place {
-            row: first_row + within_the_block.row,
-            ..within_the_block
-        })
-    }
-
-    /// The position drawn at `place`, or the end of its line when the line is shorter. `None` on a
-    /// header row and past the last row.
-    pub fn position_at(&self, blocks: &[WireBlock], place: Place) -> Option<Position> {
-        let (first_row, block, layout) = self.placed(blocks).find(|(first_row, _, layout)| {
-            (*first_row..first_row + layout.row_count()).contains(&place.row)
-        })?;
-        let within_the_block = Place {
-            row: place.row - first_row,
-            ..place
-        };
-        let byte = layout.byte_at(block, within_the_block)?;
-        Some(Position {
-            block: block.number,
-            byte,
-        })
-    }
-
-    /// Each block with its layout and the row its header is on.
-    fn placed<'a>(
-        &'a self,
-        blocks: &'a [WireBlock],
-    ) -> impl Iterator<Item = (usize, &'a WireBlock, &'a BlockLayout)> {
-        blocks
-            .iter()
-            .zip(&self.blocks)
-            .scan(0, |next_row, (block, layout)| {
-                let first_row = *next_row;
-                *next_row += layout.row_count();
-                Some((first_row, block, layout))
-            })
-    }
-}
-
-/// A place in the drawn document: a row, counted from 0 at the first block's header, and a column,
-/// counted as the row is drawn (a tab runs to the next stop of 4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Place {
-    pub row: usize,
-    pub column: usize,
 }
 
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
     header: String,
-    line_starts: Vec<usize>,
+    /// A block that is not shown has no lines.
+    line_starts: LineStarts,
     spans: Vec<Span>,
 }
 
@@ -138,9 +98,9 @@ impl BlockLayout {
         BlockLayout {
             header: header_text(block),
             line_starts: if shown {
-                line_starts(&block.text)
+                LineStarts::of(&block.text)
             } else {
-                vec![]
+                LineStarts::default()
             },
             spans: if shown {
                 colours.colour(&block.file, &block.text)
@@ -151,62 +111,28 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        1 + self.line_starts.len()
+        1 + self.line_starts.count()
     }
 
-    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1.
-    fn row(&self, block: &WireBlock, row: usize) -> Row {
-        let Some(index) = row.checked_sub(1) else {
-            return Row::Header {
+    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `selected` is the
+    /// stretches of the block's bytes that are selected.
+    fn row(&self, block: &WireBlock, row: usize, selected: &[Range<usize>]) -> Row {
+        let line = row
+            .checked_sub(1)
+            .and_then(|index| self.line_starts.line(block.number, &block.text, index));
+        match line {
+            None => Row::Header {
                 text: self.header.clone(),
-            };
-        };
-        let range = self.line_range(&block.text, index);
-        Row::Line {
-            line: block.lines.0 + index,
-            runs: runs_of(&block.text, range, &self.spans),
+            },
+            Some(line) => Row::Line {
+                line: block.lines.0 + row - 1,
+                runs: runs_of(&block.text, line.bytes(), &self.spans),
+                selected: selected
+                    .iter()
+                    .filter_map(|bytes| line.columns_in(bytes))
+                    .collect(),
+            },
         }
-    }
-
-    /// The bytes of line `index` (from 0) without its line end, `\n` or `\r\n`.
-    fn line_range(&self, text: &str, index: usize) -> Range<usize> {
-        let start = self.line_starts[index];
-        let end = self
-            .line_starts
-            .get(index + 1)
-            .copied()
-            .unwrap_or(text.len());
-        let line = text[start..end].trim_end_matches('\n');
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        start..start + line.len()
-    }
-
-    /// Where `byte` of the block's text is drawn, its row counted from the block's header. `None`
-    /// when no line shows it, or it is inside a character.
-    fn place_of(&self, block: &WireBlock, byte: usize) -> Option<Place> {
-        let before = block.text.get(..byte)?;
-        let lines_begun = self.line_starts.partition_point(|start| *start <= byte);
-        let line_start = self.line_starts[lines_begun.checked_sub(1)?];
-        Some(Place {
-            row: lines_begun,
-            column: before[line_start..].chars().fold(0, column_after),
-        })
-    }
-
-    /// The byte of the character drawn at `place`, or of the line's end when the line is shorter.
-    /// `None` on the header.
-    fn byte_at(&self, block: &WireBlock, place: Place) -> Option<usize> {
-        let index = place.row.checked_sub(1)?;
-        let range = self.line_range(&block.text, index);
-        let within_the_line = block.text[range.clone()]
-            .char_indices()
-            .scan(0, |column, (at, character)| {
-                *column = column_after(*column, character);
-                Some((at, *column))
-            })
-            .find(|(_, end)| *end > place.column)
-            .map_or(range.len(), |(at, _)| at);
-        Some(range.start + within_the_line)
     }
 }
 
@@ -227,15 +153,6 @@ fn header_text(block: &WireBlock) -> String {
         "{}  lines {}-{}{unsaved}{state}",
         block.file, block.lines.0, block.lines.1
     )
-}
-
-/// Where each line of `text` starts. A last line end has no empty line after it, and an empty
-/// text has no line: `a\nb\n` gives 0 and 2.
-fn line_starts(text: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-        .filter(|start| *start < text.len())
-        .collect()
 }
 
 /// The runs of the line at `range`, cut where the colour changes, with tabs as spaces.
@@ -290,13 +207,4 @@ fn spaced_tabs(piece: &str, column: &mut usize) -> String {
         *column = next;
     }
     drawn
-}
-
-/// The column after `character` drawn at `column`: the next one, or for a tab the next stop of 4.
-/// A tab at column 1 or at column 3 ends at column 4.
-fn column_after(column: usize, character: char) -> usize {
-    match character {
-        '\t' => column + TAB_WIDTH - column % TAB_WIDTH,
-        _ => column + 1,
-    }
 }

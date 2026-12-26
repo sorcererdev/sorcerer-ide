@@ -10,9 +10,10 @@ use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
-use sorcerer_ide_view::layout::{DocumentLayout, Place};
+use sorcerer_ide_view::layout::DocumentLayout;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::position::Position;
+use sorcerer_ide_view::selections::text::Place;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
 
@@ -116,7 +117,7 @@ fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
 
     let frame = view.frame();
 
-    let Row::Line { line, runs } = &frame.rows[36] else {
+    let Row::Line { line, runs, .. } = &frame.rows[36] else {
         panic!("not a line: {:?}", frame.rows[36]);
     };
     assert_eq!(*line, 36);
@@ -125,7 +126,7 @@ fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
     assert_eq!(runs[0].colour, Colour::Plain);
     let source: Vec<&str> = support::VERSION_A.lines().collect();
     for row in &frame.rows[1..] {
-        if let Row::Line { line, runs } = row {
+        if let Row::Line { line, runs, .. } = row {
             let joined: String = runs.iter().map(|run| run.text.as_str()).collect();
             assert_eq!(joined, source[line - 1]);
         }
@@ -225,7 +226,8 @@ fn a_blank_line_in_the_middle_is_a_row_with_no_runs() {
         frame.rows[2],
         Row::Line {
             line: 2,
-            runs: vec![]
+            runs: vec![],
+            selected: vec![],
         }
     );
 }
@@ -342,7 +344,7 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
 
-    let rows = layout.rows(&blocks, 1, usize::MAX);
+    let rows = layout.rows(&blocks, 1, usize::MAX, &[]);
 
     assert_eq!(rows.len(), 2);
 }
@@ -351,12 +353,13 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
 fn a_position_and_its_drawn_place_give_each_other_back() {
     let blocks = vec![block("src/a.rs", "\tab\n        x\né\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
 
     for (byte, row, column) in [(0, 1, 0), (1, 1, 4), (3, 1, 6), (8, 2, 4), (14, 3, 0)] {
         let position = Position { block: 1, byte };
         let place = Place { row, column };
-        assert_eq!(layout.place_of(&blocks, position), Some(place));
-        assert_eq!(layout.position_at(&blocks, place), Some(position));
+        assert_eq!(text.place_of(position), Some(place));
+        assert_eq!(text.position_at(place), Some(position));
     }
 }
 
@@ -364,9 +367,9 @@ fn a_position_and_its_drawn_place_give_each_other_back() {
 fn a_place_inside_a_tab_or_past_a_line_end_gives_the_tab_or_the_line_end() {
     let blocks = vec![block("src/a.rs", "\tab\r\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
     let byte_at = |row, column| {
-        layout
-            .position_at(&blocks, Place { row, column })
+        text.position_at(Place { row, column })
             .map(|position| position.byte)
     };
 
@@ -380,8 +383,23 @@ fn a_place_inside_a_tab_or_past_a_line_end_gives_the_tab_or_the_line_end() {
 fn a_position_no_row_shows_has_no_place() {
     let blocks = vec![block("src/a.rs", "é\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
 
     for (block, byte) in [(1, 1), (1, 9), (2, 0)] {
-        assert_eq!(layout.place_of(&blocks, Position { block, byte }), None);
+        assert_eq!(text.place_of(Position { block, byte }), None);
+    }
+}
+
+/// Version A ends with the line end of line 38, `}`: byte 1045 is that line end, and 1046 the end
+/// of the text.
+#[test]
+fn the_end_of_the_text_is_drawn_at_the_end_of_its_last_line() {
+    let blocks = vec![block(A_PATH, support::VERSION_A)];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
+
+    for byte in [1045, 1046] {
+        let place = Place { row: 38, column: 1 };
+        assert_eq!(text.place_of(Position { block: 1, byte }), Some(place));
     }
 }

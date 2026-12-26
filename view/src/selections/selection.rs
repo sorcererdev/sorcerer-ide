@@ -1,6 +1,10 @@
-//! A selection: where it began, and where its cursor is.
+//! A selection: where it began, where its cursor is, and what it covers.
 
+use crate::actions::action::End;
+use crate::keys::mapping::{Covers, Rests};
+use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
+use crate::selections::text::DocumentText;
 
 /// A stretch of text from an anchor, which stays, to a head, which moves and is where the cursor
 /// is drawn. The head may be before the anchor. An empty selection has both in one place: it is a
@@ -9,6 +13,29 @@ use crate::selections::position::Position;
 pub struct Selection {
     anchor: Position,
     head: Position,
+    /// `None` when it is the column the head is at.
+    wanted: Option<WantedColumn>,
+}
+
+/// The column a head goes to on each line it comes to, or to the line's end where that is nearer.
+/// So a cursor at column 16 comes back to it after a line of five characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WantedColumn {
+    /// A column counted as the line is drawn.
+    Drawn(usize),
+    /// The end of the line, however long it is.
+    LineEnd,
+}
+
+/// The text a selection covers: from `start` up to `end`, `start` being the nearer to the
+/// document's top. `whole_lines` says that it was made of lines and not of characters.
+///
+/// Line 36 of version A of `fixed_clock.rs` as a whole line is 1020 to 1038.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Covered {
+    pub start: Position,
+    pub end: Position,
+    pub whole_lines: bool,
 }
 
 impl Selection {
@@ -17,6 +44,7 @@ impl Selection {
         Selection {
             anchor: position,
             head: position,
+            wanted: None,
         }
     }
 
@@ -33,5 +61,100 @@ impl Selection {
     /// Whether the anchor and the head are in one place.
     pub fn is_empty(&self) -> bool {
         self.anchor == self.head
+    }
+
+    /// The column the head goes to when it changes lines.
+    pub(crate) fn column_wanted(&self, text: &DocumentText) -> Option<WantedColumn> {
+        self.wanted.or_else(|| {
+            text.place_of(self.head)
+                .map(|place| WantedColumn::Drawn(place.column))
+        })
+    }
+
+    /// The same anchor with the head at `head`, which wants the column `wanted`, or the one it is
+    /// at for `None`.
+    pub(crate) fn with_head(self, head: Position, wanted: Option<WantedColumn>) -> Selection {
+        Selection {
+            head,
+            wanted,
+            ..self
+        }
+    }
+
+    /// The anchor brought to the head, which goes on wanting its column.
+    pub(crate) fn with_its_anchor_at_the_head(self) -> Selection {
+        Selection {
+            anchor: self.head,
+            ..self
+        }
+    }
+
+    /// The empty selection at one end of this one. It wants the column it is at.
+    pub(crate) fn collapsed_to(&self, end: End, text: &DocumentText) -> Selection {
+        let (first, last) = text.in_order(self.anchor, self.head);
+        Selection::empty_at(match end {
+            End::Start => first,
+            End::End => last,
+            End::Head => self.head,
+        })
+    }
+
+    /// The selection with its head where `settings` let it rest: with `on_a_character`, pulled back
+    /// from a line's end onto the last character. A selection that covers what is between its ends
+    /// and is not empty is left alone, for its last character is before its head.
+    ///
+    /// On line 36 of version A an empty selection at 1037 goes to 1036, and one from 1033 to 1037
+    /// that covers `time` stays.
+    pub(crate) fn rested(self, settings: &InForce, text: &DocumentText) -> Selection {
+        let is_free = settings.rests == Rests::Anywhere
+            || (settings.selection == Covers::Between && !self.is_empty());
+        let Some(line) = text.line_at(self.head).filter(|_| !is_free) else {
+            return self;
+        };
+        let rested = Selection {
+            head: line.at(line.on_a_character(self.head.byte)),
+            ..self
+        };
+        if self.is_empty() {
+            rested.with_its_anchor_at_the_head()
+        } else {
+            rested
+        }
+    }
+
+    /// The selection in `text`, which has changed: each end where it was, or at the nearest place
+    /// before it that there is. An anchor whose block is gone goes to the head. `None` when the
+    /// head's block is gone or has no text.
+    pub(crate) fn kept_in(&self, text: &DocumentText) -> Option<Selection> {
+        let head = text.nearest(self.head)?;
+        Some(Selection {
+            anchor: text.nearest(self.anchor).unwrap_or(head),
+            head,
+            wanted: self.wanted.filter(|_| head == self.head),
+        })
+    }
+
+    /// What the selection covers. From 1028 to 1031 on line 36 of version A, that is 1028 to 1031
+    /// `between` its ends, 1028 to 1032 `with_its_ends`, and 1020 to 1038 as `whole_lines`.
+    pub(crate) fn covered(&self, covers: Covers, text: &DocumentText) -> Option<Covered> {
+        let (first, last) = text.in_order(self.anchor, self.head);
+        let first_line = text.line_at(first)?;
+        let last_line = text.line_at(last)?;
+        let (start, end) = match covers {
+            Covers::Between => (first, last),
+            Covers::WithItsEnds => (
+                first,
+                last_line.at(last_line.past_the_character_at(last.byte)),
+            ),
+            Covers::WholeLines => (
+                first_line.at(first_line.start()),
+                last_line.at(last_line.past_the_line_end()),
+            ),
+        };
+        Some(Covered {
+            start,
+            end,
+            whole_lines: covers == Covers::WholeLines,
+        })
     }
 }

@@ -1,5 +1,7 @@
 //! Where the window stands in the rows: its top row and its height.
 
+use std::ops::RangeInclusive;
+
 /// The top row of the window and the number of rows it shows.
 ///
 /// The top never goes below row 0, nor past the row that puts the last row at the bottom of the
@@ -42,6 +44,26 @@ impl Scroll {
         }
         Scroll {
             top: self.top.min(total.saturating_sub(self.height)),
+            ..self
+        }
+    }
+
+    /// Half the rows shown, rounded down, and at least 1: a window of 20 gives 10, and one of no
+    /// rows 1.
+    pub fn half_height(&self) -> usize {
+        (self.height / 2).max(1)
+    }
+
+    /// The window moved by as little as will show `rows`, which are among the rows there are. Where
+    /// they do not all fit, the last of them are shown. At the top with a window of 20 rows,
+    /// `showing(38..=38)` stands at 19. A window of no rows is left as it is.
+    pub fn showing(self, rows: RangeInclusive<usize>) -> Scroll {
+        if self.height == 0 {
+            return self;
+        }
+        let lowest_top = (rows.end() + 1).saturating_sub(self.height);
+        Scroll {
+            top: self.top.min(*rows.start()).max(lowest_top),
             ..self
         }
     }

@@ -1,6 +1,29 @@
 name = "vim"
 context.mode = ["normal", "visual", "visual_line"]
 
+# Every mode: the two visual ones change only what they set below.
 [[layer]]
+when = "prompt == closed"
+cursor = "block"
+rests = "on_a_character"
+keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
+keys."l" = "move right"
+keys."0" = "move line_start"
+keys."^" = "move first_non_blank"
+keys."$" = "move line_end"
+keys."g g" = "move first_line"
+keys."G" = "move line"
+keys."ctrl-d" = "move half_window_down"
+keys."ctrl-u" = "move half_window_up"
+
+[[layer]]
+when = "mode == visual and prompt == closed"
+selection = "with_its_ends"
+move = "keeps_the_anchor"
+
+[[layer]]
+when = "mode == visual_line and prompt == closed"
+selection = "whole_lines"
+move = "keeps_the_anchor"
