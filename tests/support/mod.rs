@@ -13,6 +13,7 @@ pub mod money_test;
 pub mod moved_clock;
 pub mod serving;
 pub mod typescript;
+pub mod watched_core;
 
 pub use blocks::{after_edits, one_above_the_other, places_of};
 pub use brackets::brackets;

@@ -25,12 +25,17 @@ use sorcerer_ide::platform::ports::core_sockets::CoreSocket;
 use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::next_reply::next_reply;
+use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{Answer, LinkError, Reply, Request, WireNode};
 use sorcerer_ide::workspace::main::Workspace;
+use support::watched_core::{
+    WatchedCore, all_until_closed, assert_each_reply_came_before_its_push, changes_of_1_kib, next,
+    next_ones, read_while_typing_200_edits, summary, typed_at,
+};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
 
@@ -431,6 +436,130 @@ fn a_line_of_16_mib_on_a_watching_connection_closes_only_that_connection() {
     assert_eq!(refusal.reason, "bad_message");
     assert_eq!(at_the_end, 0);
     assert!(is_unsaved_list(&after), "{after:?}");
+}
+
+/// A core over the repository in `dir` whose events the test passes on.
+fn watched_core_on(dir: &TempDir) -> WatchedCore {
+    let root = dir.path();
+    let (workspace, announced) = Workspace::real(root.to_path_buf());
+    let sockets = Arc::new(UnixCoreSockets::in_folder(&sockets(dir), root));
+    WatchedCore::over(workspace, announced, |workspace, documents| {
+        Protocol::real(workspace, Arc::new(Agents::real()), documents, sockets)
+    })
+}
+
+#[test]
+fn a_push_crosses_the_socket() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+
+    let (reply, own, others) = core.while_serving(|| {
+        let [typing, reading] = [core.watching("main"), core.watching("main")];
+        let block = core.add_version_a("main");
+        ask(&typing, &typed_at(&block, 1037, "(")).unwrap();
+        let reply = next(&typing);
+        core.pass_on();
+        (reply, next(&typing), next(&reading))
+    });
+
+    assert_eq!(summary(&reply), "typed 1");
+    assert_eq!(summary(&own), "pushed 1");
+    assert_eq!(own, others);
+}
+
+#[test]
+fn a_reply_comes_before_the_push_its_edit_caused_over_the_socket() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+
+    let read = core.while_serving(|| read_while_typing_200_edits(&core));
+
+    assert_each_reply_came_before_its_push(&read);
+}
+
+/// Neither the pushes, nor the other watcher, nor the stop at the end waits for the slow one.
+#[test]
+fn a_slow_reader_does_not_block_a_push() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+    let started = Instant::now();
+
+    let (read, _slow) = core.while_serving(|| {
+        let [slow, reading] = [core.watching("main"), core.watching("main")];
+        for event in changes_of_1_kib(2_000) {
+            push(&core.protocol, vec![event]);
+        }
+        (next_ones(&reading, 2_000), slow)
+    });
+
+    let in_order = (1..=2_000).map(|number| format!("pushed {number}"));
+    assert!(read.iter().map(summary).eq(in_order));
+    // One write to the slow one waits 30 seconds for it.
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_watcher_that_never_reads_is_closed_and_the_others_are_not() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+
+    let (read, answered) = core.while_serving(|| {
+        let idle = core.watching("main");
+        // 10,000 may wait, and the system holds some hundreds beside them.
+        push(&core.protocol, changes_of_1_kib(12_000));
+        let read = all_until_closed(&idle);
+        (read, send(&core.protocol, &document_text("main")))
+    });
+
+    assert!(read.len() < 2_000, "{} pushes were read", read.len());
+    let in_order = (1..=read.len()).map(|number| format!("pushed {number}"));
+    assert!(read.iter().map(summary).eq(in_order));
+    assert!(matches!(answered, Ok(Reply::Ok(Answer::Document(_)))));
+}
+
+#[test]
+fn what_a_client_asked_before_it_ended_its_input_is_answered() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+
+    let lines = core.while_serving(|| {
+        let mut client = UnixStream::connect(socket_of(&dir)).unwrap();
+        let watch = "{\"ask\":\"watch\",\"document\":\"main\"}\n";
+        let text = "{\"ask\":\"document_text\",\"document\":\"main\"}\n";
+        client
+            .write_all([watch, text, text].concat().as_bytes())
+            .unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        BufReader::new(client)
+            .lines()
+            .collect::<Result<Vec<_>, _>>()
+    });
+
+    assert_eq!(lines.unwrap().len(), 3);
+}
+
+#[test]
+fn a_stop_asked_by_a_watcher_is_answered() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let (stopped, after, served) = std::thread::scope(|scope| {
+        let listening = listen(&protocol).unwrap();
+        let serving = scope.spawn(|| serve(&protocol, listening));
+        let watched = watch(&protocol, "main").unwrap();
+        let _document = next_reply(&watched, soon());
+        ask(&watched, &Request::Stop { discard: true }).unwrap();
+        let stopped = next_reply(&watched, soon());
+        let after = next_reply(&watched, soon());
+        (stopped, after, serving.join().unwrap())
+    });
+
+    assert_eq!(stopped, Ok(Some(Reply::Ok(Answer::Stopped))));
+    assert_eq!(after, Err(LinkError::NoCore));
+    assert_eq!(served, Ok(()));
 }
 
 #[test]

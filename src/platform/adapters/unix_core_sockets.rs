@@ -138,6 +138,10 @@ mod on_unix {
     /// How long to wait before trying again what failed for want of a free file handle.
     const TRY_AGAIN_AFTER: Duration = Duration::from_millis(10);
 
+    /// How long the replies being written when the listener stops may take. A client that reads takes
+    /// its reply in far less, and one that does not would hold up the end of the core.
+    const LAST_WRITES: Duration = Duration::from_secs(2);
+
     /// How many probe files this process has made, so each has a name of its own.
     static PROBES: AtomicU64 = AtomicU64::new(0);
 
@@ -495,6 +499,7 @@ mod on_unix {
                     }
                 };
                 self.connections.stop();
+                self.connections.end_after_the_last_writes();
                 ended
             })
         }
@@ -598,7 +603,8 @@ mod on_unix {
     /// ended by `stop` or not served at all.
     struct Connections {
         open: Mutex<Open>,
-        /// Told when a connection arrives, when `accept` fails and when the listener is stopping.
+        /// Told when a connection arrives or has been served, when `accept` fails and when the listener is
+        /// stopping.
         changed: Condvar,
     }
 
@@ -614,6 +620,16 @@ mod on_unix {
         handles: HashMap<u64, UnixStream>,
     }
 
+    impl Open {
+        /// Ends the `side` of every connection being served.
+        fn end(&self, side: Shutdown) {
+            for handle in self.handles.values() {
+                // Already closed by the client is as good as ended.
+                let _ = handle.shutdown(side);
+            }
+        }
+    }
+
     /// One connection's place among those `stop` ends. Dropping it closes the second handle, also
     /// when the serving panicked: the client would otherwise wait on it until `stop`.
     struct Kept<'a> {
@@ -624,6 +640,7 @@ mod on_unix {
     impl Drop for Kept<'_> {
         fn drop(&mut self) {
             self.connections.locked().handles.remove(&self.number);
+            self.connections.changed.notify_all();
         }
     }
 
@@ -715,7 +732,7 @@ mod on_unix {
 
         /// Marks the listener as stopping, which ends `take_connections`, and ends the reading
         /// side of every open connection: a thread waiting to read gets the end at once and
-        /// finishes. A thread already answering still writes its reply. A connection that arrived
+        /// finishes. A thread already answering can still write its reply. A connection that arrived
         /// and is not served yet is dropped. A listener nobody accepts on yet is closed, so a
         /// connect to it is refused rather than left waiting.
         fn stop(&self) {
@@ -723,11 +740,19 @@ mod on_unix {
             open.stopping = true;
             open.waiting = None;
             open.arrived.clear();
-            for (_, handle) in open.handles.drain() {
-                // Already closed by the client is as good as ended.
-                let _ = handle.shutdown(Shutdown::Read);
-            }
+            open.end(Shutdown::Read);
             self.changed.notify_all();
+        }
+
+        /// Waits until every connection has been served, for `LAST_WRITES` at most, and then ends those
+        /// the writing side of those left. A thread still writing to a client that does not read
+        /// is let go by that, and finishes. It is called after `stop`, which ended the reading.
+        fn end_after_the_last_writes(&self) {
+            let (open, _) = self
+                .changed
+                .wait_timeout_while(self.locked(), LAST_WRITES, |open| !open.handles.is_empty())
+                .unwrap_or_else(PoisonError::into_inner);
+            open.end(Shutdown::Write);
         }
     }
 
@@ -752,6 +777,13 @@ mod on_unix {
 
         fn end_writing(&self) {
             // Already closed by the other end is as good as ended.
+            let _ = self.stream.shutdown(Shutdown::Write);
+        }
+
+        fn close(&self) {
+            // One side at a time: macOS refuses to end both when one has ended already, and leaves
+            // the other open. Already closed by the other end is as good as ended.
+            let _ = self.stream.shutdown(Shutdown::Read);
             let _ = self.stream.shutdown(Shutdown::Write);
         }
     }

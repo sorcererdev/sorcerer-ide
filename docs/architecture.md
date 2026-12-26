@@ -250,6 +250,15 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
   it or the core stops; the platform's `Listener::stop` ends the core's wait on it, so `serve`
   still returns. A line of 16 MiB with no line end closes that connection only.
+- **Pushes between replies.** `push` tells what became of a document to every connection that
+  watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
+  socket a second thread, the only one that writes to it, so `push` waits for no client. While a
+  request is being answered the pushes for that connection wait, and go in line behind the reply: a
+  window reads the reply to its edit before the push of it. A connection is among the watchers
+  before its `Watch` is answered, so every change made after the document was read is told; one
+  that the document has already may be told again, and the window skips it by its number. A queue
+  of more than 10,000 lines closes its connection, and so does a client that takes nothing for 30
+  seconds while a line waits. `next_message` gives replies and pushes, `next_reply` drops the pushes.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
@@ -396,8 +405,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   a line ends; a reply being written is still written. A tool call that arrives in between is
   refused as `closed`. The bridges then end, and Claude Code shows the server as gone. `stop` is
   not refused because a session is connected, only for unsaved edits. A client that does not read
-  its replies can hold `stop` up for 30 seconds for each write the core makes to it; one that
-  reads a little every 29 seconds can hold it for longer.
+  its replies holds each of the two sockets up for 2 seconds at most: then the listener closes
+  every connection that is left.
 - **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
   its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
   session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
@@ -438,7 +447,6 @@ feature is for; this is what part 1 of the window built of it.
   afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
   line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
   each has the text typed in it.
-
 - **What the reply to typing has.** For every block of each file typed in, every change after the
   last one that was named, also those followed or told before, so the reply alone brings a window
   to now. `follow_changes` still tells each change once when it is announced, and a window skips a
@@ -459,8 +467,6 @@ feature is for; this is what part 1 of the window built of it.
   that another author renames in between loses no key and no undo.
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
   for each the version saved or why it was refused.
-- **Not on the wire yet.** Nothing in the running core calls `follow_changes`, `type_in_blocks`,
-  `undo`, `redo` or `save_document`.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
   at another version than the one the lines were measured in: a change waits to be followed, or
   the file went from the disk, which closes it, and came back with another text. `unreadable`: its
@@ -480,9 +486,10 @@ feature is for; this is what part 1 of the window built of it.
   `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
   block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
   which changes the core's state and so is the person's.
-- **No push yet.** Replies are written inline, on the connection that asked. The design's queue
-  of lines per connection, so that a push follows the reply that caused it (section 5.5), is part
-  3's, with the port `Announcements`.
+- **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
+  requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
+  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`. Nothing in the
+  running core calls it yet: the thread in `src/main.rs` is part 3's.
 
 ## The view and the window
 
@@ -616,11 +623,11 @@ sockets). They arrive one at a time, each made with the `feature` generator.
 These are not settled. A proposal that answers one is welcome (open an issue).
 
 - **The name `workspace`.** It owns the live code; `code` may say that better.
-- **Where events are passed on.** Commands are put in order by the lock in `workspace`. Events
-  a command returns reach only the reply for now. The design settles the channel (section 5.5 of
-  [the window design](superpowers/specs/2026-12-25-window-design.md): a port `Announcements`, a
-  queue, one thread in `src/main.rs`, a push on each connection that watches), and it is built in
-  part 3; until then this stays open.
+- **Where events are passed on.** Commands are put in order by the lock in `workspace`, which
+  announces their events in that order through its port `Announcements`. `follow_changes` turns them
+  into what became of each document, and `push` tells that to each connection that watches (section
+  5.5 of [the window design](superpowers/specs/2026-12-25-window-design.md)). The thread in
+  `src/main.rs` that joins the three is not built yet; until then this stays open.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
 - **Edits made with Claude Code's own tools.** Its Edit writes to the disk, and the core takes
@@ -630,3 +637,4 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   tools now waits for the last part of the missing edits.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.
+

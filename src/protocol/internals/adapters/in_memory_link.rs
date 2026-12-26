@@ -2,25 +2,26 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use crate::protocol::internals::adapters::message_queue::{Ended, MessageQueue};
 use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
-use crate::protocol::messages::{LinkError, Reply, Request};
+use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 
 /// The number of one connection between a client and the core, different for each connection
 /// made on one link.
 type ConnectionNumber = u64;
 
-/// What a client puts on the line.
+/// What the core takes off the line, one after another.
 #[derive(Debug)]
 enum Call {
     /// The first request on a new connection, and where the connection's replies go.
     Open {
         connection: ConnectionNumber,
         request: Request,
-        replies: Sender<Reply>,
+        replies: CoresEnd,
     },
     /// A later request on a connection, which the core answers while it keeps the connection
     /// open.
@@ -30,6 +31,8 @@ enum Call {
     },
     /// The client has closed its connection.
     Close { connection: ConnectionNumber },
+    /// Something to tell the connections that watch its document.
+    Push(Push),
 }
 
 /// A link that keeps everything in memory, so a test that uses it is fast, deterministic and
@@ -40,9 +43,10 @@ enum Call {
 /// `watch` give `NoCore`. With `listen` called and no `serve` started, `send` waits for as long as
 /// the listener lives, so a test that sends starts `serve` in another thread.
 ///
-/// The core answers one call at a time, in the order they arrive, so a watcher's replies come in
-/// the order it asked. Waiting for a reply until a moment reads the system's steady clock, as any
-/// wait with a deadline must; a moment already past, or no deadline, never waits on it.
+/// The core takes one call at a time, in the order they arrive, so a watcher's replies come in
+/// the order it asked. A push is a call too: it is told between two requests, and so after the reply to
+/// the request that caused it. Waiting for a message until a moment reads the system's steady clock,
+/// as any wait with a deadline must; a moment already past, or no deadline, never waits on it.
 #[derive(Debug, Default)]
 pub struct InMemoryLink {
     line: Arc<Mutex<Line>>,
@@ -77,13 +81,13 @@ impl Link for InMemoryLink {
         }))
     }
 
+    /// The first message on a new connection is the reply: nothing is told before it.
     fn send(&self, request: &Request) -> Result<Reply, LinkError> {
         let connection = self.connect(request)?;
-        let replies = connection
-            .replies
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        replies.recv().map_err(|_| LinkError::NoAnswer)
+        match connection.messages.next(None) {
+            Ok(Some(Message::Reply(reply))) => Ok(reply),
+            _ => Err(LinkError::NoAnswer),
+        }
     }
 
     fn watch(&self, document: &str) -> Result<Box<dyn Watching>, LinkError> {
@@ -92,6 +96,13 @@ impl Link for InMemoryLink {
         };
         Ok(Box::new(self.connect(&watch)?))
     }
+
+    fn push(&self, push: &Push) {
+        if let Some(calls) = self.calls() {
+            // A core that has stopped has nobody left to tell.
+            let _ = calls.send(Call::Push(push.clone()));
+        }
+    }
 }
 
 impl InMemoryLink {
@@ -99,17 +110,17 @@ impl InMemoryLink {
     fn connect(&self, first: &Request) -> Result<InMemoryConnection, LinkError> {
         let calls = self.calls().ok_or(LinkError::NoCore)?;
         let number = self.connections_made.fetch_add(1, Ordering::Relaxed);
-        let (replies_to, replies) = channel();
+        let messages = Arc::new(MessageQueue::default());
         let open = Call::Open {
             connection: number,
             request: first.clone(),
-            replies: replies_to,
+            replies: CoresEnd(Arc::clone(&messages)),
         };
         calls.send(open).map_err(|_| LinkError::NoCore)?;
         Ok(InMemoryConnection {
             number,
             calls,
-            replies: Mutex::new(replies),
+            messages,
         })
     }
 
@@ -122,13 +133,13 @@ impl InMemoryLink {
     }
 }
 
-/// The client's end of one connection: the line to the core, and the connection's own channel
-/// for replies. Dropping it closes the connection.
+/// The client's end of one connection: the line to the core, and the connection's own queue of
+/// messages. Dropping it closes the connection.
 #[derive(Debug)]
 struct InMemoryConnection {
     number: ConnectionNumber,
     calls: Sender<Call>,
-    replies: Mutex<Receiver<Reply>>,
+    messages: Arc<MessageQueue>,
 }
 
 impl Watching for InMemoryConnection {
@@ -140,18 +151,10 @@ impl Watching for InMemoryConnection {
         self.calls.send(ask).map_err(|_| LinkError::NoCore)
     }
 
-    /// The next reply on the channel. Its sender is the core's, so the channel ends when the core
-    /// closes the connection: that is `NoCore`.
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError> {
-        let replies = self.replies.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(until) = until else {
-            return replies.recv().map(Some).map_err(|_| LinkError::NoCore);
-        };
-        match replies.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(reply) => Ok(Some(reply)),
-            Err(RecvTimeoutError::Timeout) => Ok(None),
-            Err(RecvTimeoutError::Disconnected) => Err(LinkError::NoCore),
-        }
+    /// The next message in the queue. The queue ends when the core closes the connection: that is
+    /// `NoCore`.
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        self.messages.next(until).map_err(|Ended| LinkError::NoCore)
     }
 }
 
@@ -164,6 +167,17 @@ impl Drop for InMemoryConnection {
     }
 }
 
+/// The core's end of one connection. Dropping it closes the connection: the client can still read
+/// what was sent, and then gets the end. So a call that nobody takes leaves no client waiting.
+#[derive(Debug)]
+struct CoresEnd(Arc<MessageQueue>);
+
+impl Drop for CoresEnd {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
+}
+
 /// The core's end of the line. Dropping it closes the line, so that a core can listen again.
 #[derive(Debug)]
 struct InMemoryListener {
@@ -171,21 +185,19 @@ struct InMemoryListener {
     arriving: Mutex<Receiver<Call>>,
 }
 
+/// Whether the core goes on after a call.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Serving {
+    GoesOn,
+    Ends,
+}
+
 impl RequestListener for InMemoryListener {
     fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError> {
         let arriving = self.arriving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut watchers = Watchers::default();
         while let Ok(call) = arriving.recv() {
-            let Some(asked) = watchers.request_in(call) else {
-                continue;
-            };
-            let reply = answer(asked.request.clone());
-            let ends_serving = reply.ends_serving();
-            if ends_serving {
-                self.set_the_line(Line::Ending);
-            }
-            watchers.send(asked, reply);
-            if ends_serving {
+            if self.take(call, &mut watchers, answer) == Serving::Ends {
                 // Calls still waiting get no answer, rather than waiting for ever. Dropping the
                 // watchers on return closes every connection kept open.
                 while arriving.try_recv().is_ok() {}
@@ -197,6 +209,56 @@ impl RequestListener for InMemoryListener {
 }
 
 impl InMemoryListener {
+    /// Does what `call` asks. A request on a connection that the core has closed is dropped.
+    fn take(
+        &self,
+        call: Call,
+        watchers: &mut Watchers,
+        answer: &(dyn Fn(Request) -> Reply + Sync),
+    ) -> Serving {
+        match call {
+            Call::Open {
+                connection,
+                request,
+                replies,
+            } => {
+                let reply = answer(request.clone());
+                let watched = document_watched(&request, &reply);
+                let serving = self.send(&replies, reply);
+                watchers.keep(connection, watched, replies);
+                serving
+            }
+            Call::Ask {
+                connection,
+                request,
+            } => match watchers.0.get(&connection) {
+                Some(watcher) => self.send(&watcher.replies, answer(request)),
+                None => Serving::GoesOn,
+            },
+            Call::Close { connection } => {
+                watchers.0.remove(&connection);
+                Serving::GoesOn
+            }
+            Call::Push(push) => {
+                watchers.tell(&push);
+                Serving::GoesOn
+            }
+        }
+    }
+
+    /// Sends `reply`. One that ends serving closes the line first, so that a client which has read it
+    /// finds no core.
+    fn send(&self, replies: &CoresEnd, reply: Reply) -> Serving {
+        let serving = if reply.ends_serving() {
+            self.set_the_line(Line::Ending);
+            Serving::Ends
+        } else {
+            Serving::GoesOn
+        };
+        replies.0.reply(reply);
+        serving
+    }
+
     fn set_the_line(&self, line: Line) {
         *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line;
     }
@@ -208,66 +270,42 @@ impl Drop for InMemoryListener {
     }
 }
 
-/// A request for the core to answer, and where its reply goes.
-struct Asked {
-    connection: ConnectionNumber,
-    request: Request,
-    replies: Sender<Reply>,
-    place: Place,
+/// The document that a connection watches after `reply` to its first request: only a `Watch` answered
+/// `Ok` watches one.
+fn document_watched(first: &Request, reply: &Reply) -> Option<String> {
+    match first {
+        Request::Watch { document } if reply.keeps_the_connection_open(first) => {
+            Some(document.clone())
+        }
+        _ => None,
+    }
 }
 
-/// Where a request is on its connection.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Place {
-    First,
-    Later,
-}
-
-/// The connections the core keeps open, after a `Watch` answered `Ok`, each with where its
-/// replies go. Every other connection is closed after its one reply.
+/// The connections the core keeps open, each with the document it watches. Every other connection is
+/// closed after its one reply.
 #[derive(Default)]
-struct Watchers(HashMap<ConnectionNumber, Sender<Reply>>);
+struct Watchers(HashMap<ConnectionNumber, Watcher>);
+
+struct Watcher {
+    document: String,
+    replies: CoresEnd,
+}
 
 impl Watchers {
-    /// The request in `call`, or `None` for a call with nothing to answer: a close, or a request
-    /// on a connection the core has closed.
-    fn request_in(&mut self, call: Call) -> Option<Asked> {
-        match call {
-            Call::Open {
-                connection,
-                request,
-                replies,
-            } => Some(Asked {
-                connection,
-                request,
-                replies,
-                place: Place::First,
-            }),
-            Call::Ask {
-                connection,
-                request,
-            } => self.0.get(&connection).map(|replies| Asked {
-                connection,
-                request,
-                replies: replies.clone(),
-                place: Place::Later,
-            }),
-            Call::Close { connection } => {
-                self.0.remove(&connection);
-                None
-            }
+    /// Keeps `connection` open when it has watched a document; otherwise its end is dropped here.
+    fn keep(&mut self, connection: ConnectionNumber, watched: Option<String>, replies: CoresEnd) {
+        if let Some(document) = watched {
+            self.0.insert(connection, Watcher { document, replies });
         }
     }
 
-    /// Sends `reply` where `asked` came from. A `Watch` answered `Ok` keeps its connection open; a
-    /// connection whose client has gone is closed.
-    fn send(&mut self, asked: Asked, reply: Reply) {
-        let keeps_open =
-            asked.place == Place::First && reply.keeps_the_connection_open(&asked.request);
-        if asked.replies.send(reply).is_err() {
-            self.0.remove(&asked.connection);
-        } else if keeps_open {
-            self.0.insert(asked.connection, asked.replies);
-        }
+    /// Tells `push` to each connection that watches its document. One whose queue that makes too long
+    /// is closed.
+    fn tell(&mut self, push: &Push) {
+        self.0
+            .values()
+            .filter(|watcher| watcher.document == push.document())
+            .for_each(|watcher| watcher.replies.0.push(push.clone()));
+        self.0.retain(|_, watcher| !watcher.replies.0.is_closed());
     }
 }

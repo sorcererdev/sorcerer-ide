@@ -354,6 +354,71 @@ fn end_writing_leaves_reading_open() {
     assert_eq!(answer.unwrap(), b"you said hello");
 }
 
+/// More than any system keeps for a client that does not read.
+const TOO_MUCH_TO_HOLD: usize = 8 * 1024 * 1024;
+
+#[test]
+fn a_client_that_does_not_read_its_reply_does_not_hold_up_a_stop() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener = sockets.listen(CoreSocket::Requests).unwrap();
+    let (writing, started) = channel();
+    let (ended, wrote) = channel();
+
+    let served = std::thread::scope(|scope| {
+        let serving = scope.spawn(|| {
+            listener.take_connections(&|connection| {
+                let _ = writing.send(());
+                let _ = ended.send(connection.write_all(&vec![b'x'; TOO_MUCH_TO_HOLD]));
+            })
+        });
+        let idle = sockets.connect(CoreSocket::Requests);
+        let writing = started.recv_timeout(Duration::from_secs(10));
+        let stopping = Instant::now();
+        listener.stop();
+        let served = serving.join().unwrap();
+        (idle.is_ok(), writing, served, stopping.elapsed())
+    });
+
+    let (connected, writing, served, took) = served;
+    assert!(connected);
+    assert_eq!(writing, Ok(()));
+    assert_eq!(served, Ok(()));
+    assert!(wrote.recv().unwrap().is_err());
+    // A write alone would wait 30 seconds for the client.
+    assert!(took < Duration::from_secs(15), "{took:?}");
+}
+
+#[test]
+fn close_ends_a_read_and_a_write_that_wait() {
+    let dir = TempDir::new().unwrap();
+    let sockets = sockets_of(&dir);
+    let listener = sockets.listen(CoreSocket::Requests).unwrap();
+    let (gave, given) = channel();
+
+    let (read, served) = std::thread::scope(|scope| {
+        let serving = scope.spawn(|| {
+            listener.take_connections(&|connection| {
+                std::thread::scope(|both| {
+                    let reading = both.spawn(|| connection.read(&mut [0; 64], None));
+                    connection.close();
+                    let written = connection.write_all(b"too late");
+                    let _ = gave.send((reading.join().unwrap().ok(), written.is_err()));
+                });
+            })
+        });
+        let read = sockets
+            .connect(CoreSocket::Requests)
+            .map(|client| read_to_the_end(&*client, soon()).ok());
+        listener.stop();
+        (read, serving.join().unwrap())
+    });
+
+    assert_eq!(served, Ok(()));
+    assert_eq!(given.recv().unwrap(), (Some(0), true));
+    assert_eq!(read, Ok(Some(Vec::new())));
+}
+
 /// Writes `question`, ends the writing, and reads what comes back.
 fn ask(sockets: &UnixCoreSockets, question: &[u8]) -> io::Result<Vec<u8>> {
     let connection: Arc<dyn Connection> = sockets

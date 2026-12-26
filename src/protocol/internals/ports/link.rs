@@ -1,9 +1,9 @@
 //! The link port of the protocol feature: carries a request from a client to the running core and
-//! the reply back.
+//! the reply back, and what the core tells a client that watches a document.
 
 use std::time::Instant;
 
-use crate::protocol::messages::{LinkError, Reply, Request};
+use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 
 /// The link port: carries a request from a client to the running core and the reply back.
 ///
@@ -14,6 +14,15 @@ use crate::protocol::messages::{LinkError, Reply, Request};
 /// connection whose first request is `Watch`, answered `Ok`, stays open. The core answers its
 /// later requests in order, one reply each, with no limit on the time between them, until the
 /// client closes it or the core stops. A refused `Watch` is closed after its reply, as any other.
+///
+/// Between the replies on such a connection come the pushes about its document. Each connection has
+/// a queue of its own, so one that is slow holds up nobody:
+///
+/// - A push made while a request of the connection is being answered goes after the reply. So the
+///   reply to an edit is read before the push that the edit caused, and pushes keep their order.
+/// - The first line is the reply to `Watch`. Every push made after the document in it was read
+///   follows, so a client misses none; it may be told of one that the document has already.
+/// - When more than 10,000 lines wait for a client, its connection is closed.
 pub trait Link: Send + Sync {
     /// Starts to listen for requests: from then on a client's request reaches this core, and waits
     /// until [`RequestListener::serve`] takes it. With a core listening already it gives
@@ -27,6 +36,11 @@ pub trait Link: Send + Sync {
     /// Opens a connection that stays open, and sends `Watch { document }` on it. The reply is the
     /// first [`Watching::next`]. With no core serving it gives `NoCore`.
     fn watch(&self, document: &str) -> Result<Box<dyn Watching>, LinkError>;
+
+    /// Tells `push` to every connection open on this core that watches its document. It is the
+    /// core's end that calls it, on the link it listens on. It returns once the push is on its way to
+    /// each queue, and never waits for a client.
+    fn push(&self, push: &Push);
 }
 
 /// The client's end of a connection that `watch` opened. Dropping it closes the connection.
@@ -34,9 +48,10 @@ pub trait Watching: Send + Sync {
     /// Sends `request` on the connection, without waiting for its reply.
     fn ask(&self, request: &Request) -> Result<(), LinkError>;
 
-    /// The next reply, in the order the requests were sent. `Ok(None)` when none came by `until`;
-    /// `None` for `until` waits for ever. `Err(NoCore)` once the core has closed the connection.
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError>;
+    /// The next line from the core: a reply, in the order the requests were sent, or a push between
+    /// two of them. `Ok(None)` when none came by `until`; `None` for `until` waits for ever.
+    /// `Err(NoCore)` once the core has closed the connection.
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError>;
 }
 
 /// The core's end of the link while it listens. Dropping it ends the listening.
@@ -44,5 +59,7 @@ pub trait RequestListener: Send + Sync {
     /// Takes requests and sends back what `answer` gives, until it has answered one whose reply
     /// ends serving. Returns `Ok(())` then, once every connection it took has ended, a watching
     /// one included. Requests may be answered at the same time, each on a thread of its own.
+    ///
+    /// A client that does not read delays the return by 2 seconds at most.
     fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError>;
 }

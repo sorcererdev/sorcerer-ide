@@ -42,6 +42,7 @@ fn block(file: &str, text: &str) -> WireBlock {
         lines: (1, lines),
         text: text.to_string(),
         version: "0".repeat(32),
+        last_change: 0,
         unsaved: false,
     }
 }

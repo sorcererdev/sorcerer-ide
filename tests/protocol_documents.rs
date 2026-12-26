@@ -11,9 +11,11 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WirePlace};
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireNode, WirePlace,
+};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use support::{A_PATH, VERSION_A};
+use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 
 fn protocol_with_version_a() -> (Protocol, TestDisk) {
     let (workspace, disk) = Workspace::in_memory();
@@ -216,4 +218,276 @@ fn the_watch_request_is_one_line_of_json() {
     let json = serde_json::to_string(&watch("main")).unwrap();
 
     assert_eq!(json, r#"{"ask":"watch","document":"main"}"#);
+}
+
+/// The versions of the design's example: A, and B, which has `(` typed at byte 1,037 of A.
+const A: &str = "5613ed51abcf9b64049bfbf8309a7715";
+const B: &str = "769010e9";
+
+/// Version A as block 1 of `main`, and that block.
+fn block_of_version_a(protocol: &Protocol) -> WireBlock {
+    match add(protocol, "main", 0, WirePlace::Top) {
+        Reply::Ok(Answer::BlockAdded { block }) => block,
+        other => panic!("expected the block, got {other:?}"),
+    }
+}
+
+/// `text` in place of the bytes `range` of `block`, as `block` was read.
+fn edit_of(block: &WireBlock, range: (usize, usize), text: &str) -> WireBlockEdit {
+    WireBlockEdit {
+        block: block.number,
+        version: block.version.clone(),
+        last_change: block.last_change,
+        range,
+        text: text.to_string(),
+    }
+}
+
+fn type_in(protocol: &Protocol, edits: Vec<WireBlockEdit>, group: Option<u64>) -> Reply {
+    let request = Request::TypeInBlocks {
+        document: "main".to_string(),
+        edits,
+        group,
+    };
+    answer(protocol, request)
+}
+
+fn undo(protocol: &Protocol) -> Reply {
+    answer(
+        protocol,
+        Request::Undo {
+            document: "main".to_string(),
+        },
+    )
+}
+
+fn redo(protocol: &Protocol) -> Reply {
+    answer(
+        protocol,
+        Request::Redo {
+            document: "main".to_string(),
+        },
+    )
+}
+
+fn save_main(protocol: &Protocol) -> Reply {
+    answer(
+        protocol,
+        Request::SaveDocument {
+            document: "main".to_string(),
+        },
+    )
+}
+
+#[test]
+fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
+    let (protocol, _disk) = protocol_with_version_a();
+    block_of_version_a(&protocol);
+    let asked = concat!(
+        r#"{"ask":"type_in_blocks","document":"main","edits":["#,
+        r#"{"block":1,"version":"5613ed51abcf9b64049bfbf8309a7715","last_change":0,"#,
+        r#""range":[1037,1037],"text":"("}],"group":null}"#
+    );
+    let request: Request = serde_json::from_str(asked).unwrap();
+    assert_eq!(serde_json::to_string(&request).unwrap(), asked);
+
+    let reply = serde_json::to_string(&answer(&protocol, request)).unwrap();
+
+    assert_eq!(
+        reply,
+        concat!(
+            r#"{"ok":{"typed":{"group":1,"made":[{"block":1,"number":1}],"changes":["#,
+            r#"{"block":1,"number":1,"old":"5613ed51abcf9b64049bfbf8309a7715","#,
+            r#""new":"769010e94c15837a9c9d0ae938fa51fc","author":"person","#,
+            r#""edits":[{"range":[1037,1037],"text":"("}],"lines":[1,38]}]}}}"#
+        )
+    );
+}
+
+#[test]
+fn a_group_left_out_is_a_new_one() {
+    let left_out = r#"{"ask":"type_in_blocks","document":"main","edits":[]}"#;
+
+    let request: Request = serde_json::from_str(left_out).unwrap();
+
+    assert!(matches!(request, Request::TypeInBlocks { group: None, .. }));
+}
+
+#[test]
+fn undo_and_redo_name_the_group_and_its_changes() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
+    // The next key of the same group is measured in the text the first one left.
+    let next_key = WireBlockEdit {
+        version: B.to_string(),
+        last_change: 1,
+        ..edit_of(&block, (1038, 1038), ")")
+    };
+    let Reply::Ok(Answer::Typed { group, .. }) = type_in(&protocol, vec![next_key], Some(1)) else {
+        panic!("expected the second key");
+    };
+
+    let undone = undo(&protocol);
+    let redone = redo(&protocol);
+
+    assert_eq!(group, 1);
+    let Reply::Ok(Answer::Undone { group, changes }) = undone else {
+        panic!("expected an undo, got {undone:?}");
+    };
+    assert_eq!((group, numbers(&changes)), (1, vec![3, 4]));
+    assert_eq!(changes[1].new, A);
+    let Reply::Ok(Answer::Redone { group, changes }) = redone else {
+        panic!("expected a redo, got {redone:?}");
+    };
+    assert_eq!((group, numbers(&changes)), (1, vec![5, 6]));
+    assert!(changes[1].new.starts_with("f7dc094e"));
+}
+
+fn numbers(changes: &[WireBlockChange]) -> Vec<u64> {
+    changes.iter().map(|change| change.number).collect()
+}
+
+#[test]
+fn a_blocks_last_change_is_0_until_its_file_is_changed() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
+
+    let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
+        panic!("expected the document");
+    };
+
+    assert_eq!(block.last_change, 0);
+    assert_eq!(document.blocks[0].last_change, 1);
+    assert!(document.blocks[0].version.starts_with(B));
+}
+
+#[test]
+fn a_save_says_what_became_of_each_file() {
+    let (protocol, disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    assert_eq!(
+        save_main(&protocol),
+        Reply::Ok(Answer::DocumentSaved { files: vec![] })
+    );
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
+
+    let Reply::Ok(Answer::DocumentSaved { files: saved }) = save_main(&protocol) else {
+        panic!("expected a save");
+    };
+    type_in(&protocol, vec![edit_of(&block, (0, 0), "x")], None);
+    disk.write(A_PATH, "changed elsewhere\n");
+    let Reply::Ok(Answer::DocumentSaved { files: refused }) = save_main(&protocol) else {
+        panic!("expected a reply with a file refused");
+    };
+
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].file, A_PATH);
+    assert!(saved[0].version.as_ref().unwrap().starts_with(B));
+    assert_eq!(saved[0].refusal, None);
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].version, None);
+    let refusal = refused[0].refusal.as_ref().unwrap();
+    assert_eq!(refusal.reason, "changed_on_disk");
+}
+
+#[test]
+fn each_refusal_of_typing_has_its_reason() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    let key = |range| edit_of(&block, range, "x");
+    let of_block_9 = WireBlockEdit {
+        block: 9,
+        ..key((0, 0))
+    };
+    let of_no_version = WireBlockEdit {
+        version: "zzzzzzzz".to_string(),
+        ..key((0, 0))
+    };
+    let of_another_time = WireBlockEdit {
+        last_change: 7,
+        ..key((0, 0))
+    };
+    let refused = [
+        (vec![of_block_9], None, "no_such_block"),
+        (vec![of_no_version], None, "bad_node"),
+        (vec![of_another_time], None, "text_changed"),
+        (vec![key((0, 2000))], None, "no_such_range"),
+        (vec![key((5, 4))], None, "no_such_range"),
+        (vec![key((0, 4)), key((2, 6))], None, "edits_overlap"),
+        (vec![key((0, 0))], Some(3), "group_closed"),
+    ];
+
+    for (edits, group, reason) in refused {
+        let reply = type_in(&protocol, edits, group);
+        assert_eq!(refusal_of(&reply).0, reason);
+    }
+}
+
+#[test]
+fn an_edit_past_the_end_of_a_part_of_a_file_is_outside_the_block() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let Reply::Ok(Answer::BlockAdded { block }) = add(&protocol, "main", 106, WirePlace::Top)
+    else {
+        panic!("expected the block of `now`");
+    };
+    let past_its_end = (0, block.text.len() + 1);
+
+    let reply = type_in(&protocol, vec![edit_of(&block, past_its_end, "x")], None);
+
+    assert_eq!(refusal_of(&reply).0, "outside_the_block");
+}
+
+#[test]
+fn each_refusal_of_undo_and_redo_has_its_reason() {
+    let (protocol, disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    assert_eq!(refusal_of(&undo(&protocol)).0, "nothing_to_undo");
+    assert_eq!(refusal_of(&redo(&protocol)).0, "nothing_to_redo");
+
+    // `x` typed in `now`, and then all of `now` replaced: the replace is in the way of the undo.
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "x")], None);
+    let replace = Request::ReplaceNode {
+        file: A_PATH.to_string(),
+        node: node_at(&protocol, 106),
+        text: NOW_COMMENTED.to_string(),
+    };
+    assert!(matches!(answer(&protocol, replace), Reply::Ok(_)));
+    assert_eq!(refusal_of(&undo(&protocol)).0, "changed_since");
+
+    disk.delete(A_PATH);
+    let discard = Request::DiscardEdits {
+        file: A_PATH.to_string(),
+    };
+    answer(&protocol, discard);
+    let reply = type_in(&protocol, vec![edit_of(&block, (0, 0), "x")], None);
+    assert_eq!(refusal_of(&reply).0, "block_not_shown");
+}
+
+#[test]
+fn typing_undo_redo_and_save_need_a_document() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let document = || "notes".to_string();
+    let requests = [
+        Request::TypeInBlocks {
+            document: document(),
+            edits: vec![],
+            group: None,
+        },
+        Request::Undo {
+            document: document(),
+        },
+        Request::Redo {
+            document: document(),
+        },
+        Request::SaveDocument {
+            document: document(),
+        },
+    ];
+
+    for request in requests {
+        let reply = answer(&protocol, request);
+        assert_eq!(refusal_of(&reply).0, "no_such_document");
+    }
 }

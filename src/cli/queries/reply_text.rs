@@ -2,7 +2,7 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
-    WireNodeNow, WireRefusal, WireSession, WireUnsaved,
+    WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -111,6 +111,10 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Sessions(sessions) => sessions_text(sessions),
         Answer::Document(document) => document_reply_text(document),
         Answer::BlockAdded { block } => block_added_text(block),
+        Answer::Typed { group, .. } => format!("typed, in group {group}"),
+        Answer::Undone { group, .. } => format!("undone: group {group}"),
+        Answer::Redone { group, .. } => format!("redone: group {group}"),
+        Answer::DocumentSaved { files } => document_saved_text(files),
         Answer::Stopped => "stopped".to_string(),
     }
 }
@@ -361,6 +365,21 @@ fn block_added_text(block: &WireBlock) -> String {
         "added block {}: {} lines {}-{}",
         block.number, block.file, block.lines.0, block.lines.1
     )
+}
+
+/// One line a file: `saved src/a.rs`, or `src/a.rs: ` and why it was not saved.
+fn document_saved_text(files: &[WireSavedFile]) -> String {
+    if files.is_empty() {
+        return "nothing to save".to_string();
+    }
+    files
+        .iter()
+        .map(|saved| match &saved.refusal {
+            Some(refusal) => format!("{}: {}", saved.file, refusal_text(refusal)),
+            None => format!("saved {}", saved.file),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One line per session: its number, its client padded to the widest (`(not yet named)` when it
