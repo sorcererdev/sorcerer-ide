@@ -9,7 +9,9 @@
 //! The program ends with 0 when all went well, 1 when the core refused the request or could not
 //! be reached, and 2 when the command line or the folder is wrong.
 
-use std::io::Read;
+use std::collections::BTreeSet;
+use std::io::{Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -21,10 +23,11 @@ use sorcerer_ide::cli::queries::reply_text::{
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, request_of_arguments, request_with_input,
 };
+use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
-use sorcerer_ide::protocol::commands::{listen::listen, send::send, serve::serve};
+use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, serve::serve};
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
 use sorcerer_ide::tool_server::commands::{
@@ -33,7 +36,9 @@ use sorcerer_ide::tool_server::commands::{
 };
 use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
-use sorcerer_ide::workspace::main::{Workspace, repository_root};
+use sorcerer_ide::workspace::commands::settle::settle;
+use sorcerer_ide::workspace::main::{Announced, Workspace, repository_root};
+use sorcerer_ide::workspace::{Event, FilePath};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -87,7 +92,8 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
     }
 }
 
-/// Serves requests and agents until a client stops the core; a failure is given in words.
+/// Serves requests and agents, and passes on what changes to the windows, until a client stops the
+/// core; a failure is given in words.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
@@ -96,11 +102,15 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
-        scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
+        // Both guards stand before the threads start: a thread that cannot be started is a panic, and
+        // the scope would then wait for ever for the one before it.
         let _agents_stop_too = StopsAgentsWhenDropped {
             tool_server: &ways_in.tool_server,
             sessions: &sessions,
         };
+        let _events_end_too = EndsEventsWhenDropped(&ways_in.announced);
+        scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
+        scope.spawn(|| pass_events_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
 }
@@ -131,20 +141,78 @@ fn agents_cut_off_text(error: &ToolsLinkError) -> String {
     format!("agents can no longer connect: {}", bridge_error_text(error))
 }
 
+/// Ends what the workspace announces when it is dropped, as [`StopsAgentsWhenDropped`] ends the
+/// agents' sessions: nothing else wakes the thread that passes events on.
+struct EndsEventsWhenDropped<'a>(&'a Announced);
+
+impl Drop for EndsEventsWhenDropped<'_> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+/// Passes on what the workspace announces, some events at a time, until the announcements are ended.
+///
+/// A panic ends the passing on of those events only, as it ends only one request: it is reported,
+/// and the core goes on with the next. The changes among them may never reach a window, so the
+/// report says what to do. Ending the core instead would lose the edits that are not saved.
+fn pass_events_on(ways_in: &WaysIn) {
+    while let Some(events) = ways_in.announced.wait() {
+        // Unwinding is safe for the reasons `serve` gives: documents too are swapped in whole.
+        let passed_on = catch_unwind(AssertUnwindSafe(|| pass_on(ways_in, &events)));
+        if passed_on.is_err() {
+            report(changes_not_passed_on_text());
+        }
+    }
+}
+
+/// Passes on `events`. With `(` typed in a window, each block of that file follows the edit, every
+/// window that watches is told of it, and then the file is settled if it parses.
+fn pass_on(ways_in: &WaysIn, events: &[Event]) {
+    let told = follow_changes(&ways_in.documents, events);
+    push(&ways_in.protocol, told);
+    settle_the_files_changed(&ways_in.workspace, events);
+}
+
+/// Settles each file that `events` say was changed, once each. What `settle` answers is no fault,
+/// whatever it is: a text that does not parse waits for the next edit, one that has moved on is
+/// announced again, and a workspace that refuses is closed.
+fn settle_the_files_changed(workspace: &Workspace, events: &[Event]) {
+    let changed: BTreeSet<&FilePath> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::FileChanged { file, .. } => Some(file),
+            _ => None,
+        })
+        .collect();
+    for file in changed {
+        let _ = settle(workspace, file);
+    }
+}
+
+fn changes_not_passed_on_text() -> &'static str {
+    "the core failed while it passed a change on, and an open window may not show it. No edit is \
+     lost: close the window and open it again."
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
 struct WaysIn {
     protocol: Protocol,
     tool_server: ToolServer,
+    // What the core passes on, from the workspace to the documents and out through `protocol`.
+    workspace: Arc<Workspace>,
+    documents: Arc<Documents>,
+    announced: Announced,
 }
 
 impl WaysIn {
     /// The ways into the core for the repository at `root`, for the core itself or for a client of
-    /// it. A client uses only the link of one of them; its workspace and agents stay empty.
+    /// it. A client uses only the link of one of them: its workspace, agents and documents stay empty,
+    /// and nothing is announced.
     fn to_the_core_at(root: &Path) -> WaysIn {
-        // Nobody listens to what the workspace announces yet, so that end is dropped at once.
-        let (workspace, _) = Workspace::real(root.to_path_buf());
+        let (workspace, announced) = Workspace::real(root.to_path_buf());
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
         let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
@@ -153,10 +221,13 @@ impl WaysIn {
             protocol: Protocol::real(
                 Arc::clone(&workspace),
                 Arc::clone(&agents),
-                documents,
+                Arc::clone(&documents),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
             ),
-            tool_server: ToolServer::real(workspace, agents, sockets),
+            tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),
+            workspace,
+            documents,
+            announced,
         }
     }
 }
@@ -228,6 +299,8 @@ fn print_reply(shown: &ReplyText) -> ExitCode {
     }
 }
 
+/// Says `text` on standard error. When that is closed nobody can be told, which is no reason for the
+/// core to stop what it does: `eprintln!` would panic.
 fn report(text: &str) {
-    eprintln!("{text}");
+    let _ = writeln!(std::io::stderr(), "{text}");
 }

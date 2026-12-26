@@ -13,10 +13,23 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
+use sorcerer_ide::protocol::commands::ask::ask;
+use sorcerer_ide::protocol::commands::next_message::next_message;
+use sorcerer_ide::protocol::commands::watch::watch;
+use sorcerer_ide::protocol::main::{Protocol, Watched};
+use sorcerer_ide::protocol::messages::{
+    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WirePlace,
+};
+use sorcerer_ide::workspace::main::Workspace;
+use support::watched_core::{next, summary, typed_at};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
     SYSTEM_CLOCK_PATH, VERSION_A,
@@ -91,6 +104,22 @@ impl Repository {
     /// The bridge an agent starts, with its input open.
     fn tools(&self) -> Running {
         Running::start(&mut self.command(&["tools"]))
+    }
+
+    /// A connection that watches `main`, as a window opens it, with the reply to its `Watch` read. The
+    /// test makes it itself: no command of the program keeps a connection open.
+    fn watching_main(&self) -> Watched {
+        let root = std::fs::canonicalize(self.folder.path()).unwrap();
+        let sockets = self.folder.path().join("x/sorcerer-ide");
+        let sockets = UnixCoreSockets::in_folder(&sockets, &root);
+        let (workspace, _) = Workspace::real(root);
+        let workspace = Arc::new(workspace);
+        let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+        let agents = Arc::new(Agents::real());
+        let client = Protocol::real(workspace, agents, documents, Arc::new(sockets));
+        let watched = watch(&client, "main").unwrap();
+        next(&watched);
+        watched
     }
 
     /// Asks for the sessions until the answer is `expected`: a session is opened and closed a
@@ -816,4 +845,155 @@ fn an_agent_changes_a_table_and_a_manifest() {
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     closed_by_the_core(bridge);
     core.ended_well();
+}
+
+/// What the core answers to `request` on the connection. The pushes that come before the reply are
+/// dropped.
+fn answer_to(watched: &Watched, request: &Request) -> Answer {
+    ask(watched, request).unwrap();
+    loop {
+        match next(watched) {
+            Message::Push(_) => {}
+            Message::Reply(Reply::Ok(answer)) => return answer,
+            Message::Reply(Reply::Refused(refusal)) => panic!("refused: {refusal:?}"),
+        }
+    }
+}
+
+/// Reads the connection until the message whose summary is `expected`, such as `pushed 2`.
+fn read_until(watched: &Watched, expected: &str) {
+    while summary(&next(watched)) != expected {}
+}
+
+/// Version A as a block of `main`, added on the connection.
+fn version_a_added(watched: &Watched) -> WireBlock {
+    let whole_file = Request::Nodes {
+        file: A_PATH.to_string(),
+        kind: Some("file".to_string()),
+        lines: None,
+    };
+    let Answer::Nodes(files) = answer_to(watched, &whole_file) else {
+        panic!("expected the nodes");
+    };
+    let add = Request::AddBlock {
+        document: "main".to_string(),
+        file: A_PATH.to_string(),
+        node: files[0].node.clone(),
+        place: WirePlace::Top,
+    };
+    match answer_to(watched, &add) {
+        Answer::BlockAdded { block } => block,
+        other => panic!("expected the block, got {other:?}"),
+    }
+}
+
+/// Types `(` and then `)` after `self.time`, which makes version C of version A, and reads until the
+/// push of the second.
+fn type_the_brackets(watched: &Watched, block: WireBlock) {
+    let Answer::Typed { changes, .. } = answer_to(watched, &typed_at(&block, 1037, "(")) else {
+        panic!("expected the edit to be made");
+    };
+    let block_in_b = WireBlock {
+        version: changes[0].new.clone(),
+        last_change: changes[0].number,
+        ..block
+    };
+    answer_to(watched, &typed_at(&block_in_b, 1038, ")"));
+    read_until(watched, "pushed 2");
+}
+
+/// `text` with each of `edits` made in it, one after another.
+fn with_edits(text: &str, edits: &[WireEdit]) -> String {
+    edits.iter().fold(text.to_string(), |mut text, edit| {
+        text.replace_range(edit.range.0..edit.range.1, &edit.text);
+        text
+    })
+}
+
+#[test]
+fn an_agents_replace_appears_on_a_watching_connection() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let block = version_a_added(&watched);
+
+    let replaced = repository.run_with_input(&["replace", A_PATH, NOW], NOW_COMMENTED);
+
+    assert!(replaced.status.success(), "{replaced:?}");
+    let Message::Push(Push::BlockChanged { change, .. }) = next(&watched) else {
+        panic!("expected the push of a change");
+    };
+    assert_eq!((change.block, change.number), (block.number, 1));
+    assert_eq!(
+        with_edits(&block.text, &change.edits),
+        version_a_commented()
+    );
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+#[test]
+fn a_file_is_settled_after_it_is_typed_in() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let block = version_a_added(&watched);
+
+    type_the_brackets(&watched, block);
+
+    let main = Request::DocumentText {
+        document: "main".to_string(),
+    };
+    let Answer::Document(document) = answer_to(&watched, &main) else {
+        panic!("expected the document");
+    };
+    assert!(document.blocks[0].version.starts_with("f7dc094e"));
+    assert_eq!(document.blocks[0].text.len(), 1_048);
+    let nodes = repository.run(&["nodes", A_PATH]);
+    assert_eq!(nodes.out.lines().count(), 118, "{nodes:?}");
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+/// The core pushes a save only after it has settled the file of the push before. So once the save is
+/// told, version C is one that ids are followed from; had nobody settled the file, C would have been
+/// passed over, and its id refused.
+#[test]
+fn an_id_read_after_typing_is_followed_over_the_next_edit() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let block = version_a_added(&watched);
+    type_the_brackets(&watched, block.clone());
+    let save = Request::SaveDocument {
+        document: "main".to_string(),
+    };
+    answer_to(&watched, &save);
+    read_until(&watched, "saved");
+
+    let Answer::Typed { .. } = answer_to(&watched, &typed_at(&block, 0, "\n")) else {
+        panic!("expected the edit to be made");
+    };
+
+    let read = repository.run(&["read", A_PATH, "106@f7dc094e.a425fcd3"]);
+    assert_eq!(
+        read.out, "fn now(&self) -> SystemTime {\n        self.time()\n    }\n",
+        "{read:?}"
+    );
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+#[test]
+fn stop_ends_the_core_with_a_watcher_connected() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    version_a_added(&watched);
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+
+    core.ended_well();
+    let soon = Instant::now() + LONGEST_WAIT;
+    assert_eq!(next_message(&watched, Some(soon)), Err(LinkError::NoCore));
 }

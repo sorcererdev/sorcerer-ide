@@ -489,8 +489,14 @@ feature is for; this is what part 1 of the window built of it.
   which changes the core's state and so is the person's.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
-  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`. Nothing in the
-  running core calls it yet: the thread in `src/main.rs` is part 3's.
+  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`.
+- **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
+  above it. It takes the events that `workspace` announced, some at a time, gives them to
+  `follow_changes`, hands what that tells to `push`, and then calls `settle` for each file among
+  them that changed. A parse therefore delays the pushes of later changes, never the reply to a key.
+  A panic ends the passing on of those events only: the core says on standard error that an open
+  window may not show a change, and goes on with the next. A guard ends the announcements once the
+  core serves no more requests, which ends the thread.
 
 ## The view and the window
 
@@ -564,8 +570,9 @@ names them.
   every input to the view, then carries out the effects it gives (the clipboard through GPUI,
   closing the window) and follows the system's light or dark setting (`theme.rs`). It decides
   nothing about what a key means. The window does not read from the core after the opening: a
-  change made after it is shown when the window is started again. Part 3 adds the thread that takes
-  in pushes.
+  change made after it is shown when the window is started again. The core pushes to it all the same,
+  and closes its connection once enough waits unread, which the window neither notices nor needs.
+  Part 3 adds the thread that takes in pushes.
 - **Keys are the mapping's.** No key, click, drag or wheel is handled in the view's or the window's
   code: each is looked up in the layers of the mapping. The editor has one default of its own (a
   typed character that no mapping binds is `insert_text`; any other unbound key is `cancel`). The
@@ -624,11 +631,6 @@ sockets). They arrive one at a time, each made with the `feature` generator.
 These are not settled. A proposal that answers one is welcome (open an issue).
 
 - **The name `workspace`.** It owns the live code; `code` may say that better.
-- **Where events are passed on.** Commands are put in order by the lock in `workspace`, which
-  announces their events in that order through its port `Announcements`. `follow_changes` turns them
-  into what became of each document, and `push` tells that to each connection that watches (section
-  5.5 of [the window design](superpowers/specs/2026-12-25-window-design.md)). The thread in
-  `src/main.rs` that joins the three is not built yet; until then this stays open.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
 - **Edits made with Claude Code's own tools.** Its Edit writes to the disk, and the core takes
