@@ -4,6 +4,7 @@ pub mod copy;
 pub mod frame;
 pub mod input;
 pub mod layout;
+pub mod opening;
 pub mod scroll;
 pub mod view;
 // spellbook:end view-top-level-files

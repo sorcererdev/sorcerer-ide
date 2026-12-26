@@ -26,10 +26,15 @@ impl Scroll {
     }
 
     /// The window moved by `rows`, down when positive, with `total` rows in all. At 5 with 39
-    /// rows and a window of 20, `scrolled(100, 39)` stands at 19.
+    /// rows and a window of 20, `scrolled(100, 39)` stands at 19. A window of no rows stops at the
+    /// last row, 38.
     pub fn scrolled(self, rows: i32, total: usize) -> Scroll {
         let moved = self.top.saturating_add_signed(rows as isize);
-        Scroll { top: moved, ..self }.within(total)
+        Scroll {
+            top: moved.min(total.saturating_sub(1)),
+            ..self
+        }
+        .within(total)
     }
 
     /// The window now `height` rows tall, with `total` rows in all.

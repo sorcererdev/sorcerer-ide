@@ -108,7 +108,8 @@ impl Line<'_> {
     }
 
     /// `count` characters before `byte`, or the line's start when it is nearer. `None` at the
-    /// line's start.
+    /// line's start. `byte` must be at a character boundary of the block's text: inside a
+    /// character, this panics.
     pub fn back(&self, byte: usize, count: usize) -> Option<usize> {
         self.text[..self.within(byte)]
             .char_indices()
@@ -119,7 +120,8 @@ impl Line<'_> {
     }
 
     /// `count` characters after `byte`, or the line's end when it is nearer. `None` at the line's
-    /// end.
+    /// end. `byte` must be at a character boundary of the block's text: inside a character, this
+    /// panics.
     pub fn forward(&self, byte: usize, count: usize) -> Option<usize> {
         let within = self.within(byte);
         self.text[within..]
@@ -145,7 +147,8 @@ impl Line<'_> {
     }
 
     /// The column `byte` is drawn at. The line end has one column and all of it is there: in
-    /// `a\r\n` bytes 1, 2 and 3 are all at column 1.
+    /// `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
+    /// block's text: inside a character, this panics.
     pub fn column_of(&self, byte: usize) -> usize {
         self.text[..self.within(byte)].chars().fold(0, column_after)
     }

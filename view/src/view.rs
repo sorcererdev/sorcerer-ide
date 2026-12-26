@@ -1,9 +1,7 @@
 //! The view: a value that takes input and says what to send to the core. It has no thread and does
 //! no I/O; the link carries what it asks.
 
-use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireNode, WireNodeLine, WirePlace,
-};
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
 
 use crate::actions::action::{Action, End, Target};
 use crate::actions::run::{can_run, run_in_order};
@@ -18,6 +16,7 @@ use crate::keys::lookup::{
 use crate::keys::mapping::{Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
+use crate::opening::{Awaited, Opening};
 use crate::scroll::Scroll;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{gone_to, rows_the_window_moves};
@@ -351,84 +350,5 @@ fn copy_after(copy: DocumentCopy, reply: &Reply) -> DocumentCopy {
         Reply::Ok(Answer::Document(document)) => DocumentCopy::of(document.clone()),
         Reply::Ok(Answer::BlockAdded { block }) => copy.with_block_first(block.clone()),
         _ => copy,
-    }
-}
-
-/// Where the opening exchange stands.
-enum Opening {
-    /// `request` is to be sent; once it is, `then` is awaited.
-    ToSend { request: Request, then: Awaited },
-    /// A reply is awaited.
-    Awaiting(Awaited),
-    /// Nothing is to be sent or awaited.
-    Done,
-}
-
-/// The reply the opening exchange awaits.
-enum Awaited {
-    /// The document, whose `Watch` the link sent; `show` is the file to add, if any.
-    Document { show: Option<String> },
-    /// The own node of `file`, to add it.
-    OwnNode { file: String },
-    /// The block made of that node.
-    Block,
-}
-
-impl Opening {
-    /// Where the exchange stands once `reply` is taken and `copy` is as it left it. A refusal ends
-    /// it; a reply it does not await, such as a document the core sent of itself, leaves it where
-    /// it was.
-    fn after(self, reply: &Reply, copy: &DocumentCopy) -> Opening {
-        match (self, reply) {
-            (_, Reply::Refused(_)) => Opening::Done,
-            (
-                Opening::Awaiting(Awaited::Document { show: Some(file) }),
-                Reply::Ok(Answer::Document(_)),
-            ) if !copy.shows(&file) => Opening::ToSend {
-                request: own_node_of(&file),
-                then: Awaited::OwnNode { file },
-            },
-            (Opening::Awaiting(Awaited::Document { .. }), Reply::Ok(Answer::Document(_))) => {
-                Opening::Done
-            }
-            (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
-                match the_file_node(lines) {
-                    Some(node) => Opening::ToSend {
-                        request: block_at_the_top(copy.name(), file, node),
-                        then: Awaited::Block,
-                    },
-                    None => Opening::Done,
-                }
-            }
-            (Opening::Awaiting(Awaited::Block), Reply::Ok(Answer::BlockAdded { .. })) => {
-                Opening::Done
-            }
-            (unchanged, _) => unchanged,
-        }
-    }
-}
-
-/// The request for the own node of `file`: the node of kind `file`, which spans the whole file.
-fn own_node_of(file: &str) -> Request {
-    Request::Nodes {
-        file: file.to_string(),
-        kind: Some("file".to_string()),
-        lines: None,
-    }
-}
-
-fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
-    lines
-        .iter()
-        .find(|line| line.kind == "file")
-        .map(|line| line.node.clone())
-}
-
-fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
-    Request::AddBlock {
-        document: document.to_string(),
-        file,
-        node,
-        place: WirePlace::Top,
     }
 }

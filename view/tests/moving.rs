@@ -478,6 +478,86 @@ fn a_window_of_no_rows() {
     assert_eq!(view.frame().cursor, None);
 }
 
+/// A window of no rows that is scrolled a long way stops at the last row, so scrolling back up
+/// from there shows the rows near the end.
+#[test]
+fn a_window_of_no_rows_does_not_scroll_without_limit() {
+    let mut view = view_of_a(ON_A_CHARACTER, 0);
+
+    view.take(Input::Scroll { rows: 1_000_000 });
+    view.take(Input::Scroll { rows: -5 });
+    view.take(Input::Resize { rows: 1 });
+
+    // 39 rows: the last is row 38, and 5 above it is row 33, which shows line 33.
+    assert_eq!(first_and_last_line(&view.frame()), (33, 33));
+}
+
+#[test]
+fn a_head_whose_block_is_lost_while_another_has_text_goes_to_the_first_text() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "a\nb\n"), block(2, "c\n")]);
+    run(&mut view, "move down");
+    run(&mut view, "move down");
+    assert_eq!(head_position(&view), Position { block: 2, byte: 0 });
+
+    view.take(document(vec![block(1, "a\nb\n"), lost_block(2)]));
+
+    assert_eq!(head_position(&view), Position { block: 1, byte: 0 });
+    assert!(view.selections()[0].is_empty());
+}
+
+#[test]
+fn an_anchor_whose_block_is_lost_while_another_has_text_goes_to_the_head() {
+    let mut view = view_of_blocks(ANYWHERE, vec![block(1, "a\nb\n"), block(2, "c\n")]);
+    run(&mut view, "extend down");
+    run(&mut view, "extend down");
+    assert_eq!(
+        view.selections()[0].anchor(),
+        Position { block: 1, byte: 0 }
+    );
+
+    view.take(document(vec![lost_block(1), block(2, "c\n")]));
+
+    let head = Position { block: 2, byte: 0 };
+    assert_eq!(head_position(&view), head);
+    assert_eq!(view.selections()[0].anchor(), head);
+}
+
+#[test]
+fn a_selection_that_is_not_empty_keeps_its_anchor_when_the_copy_is_cut_short() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, VERSION_A)]);
+    put_the_head_at(&mut view, 1028);
+    for _ in 0..3 {
+        run(&mut view, "extend right");
+    }
+    assert_eq!(anchor_and_head(&view), (1028, 1031));
+
+    // Cut after `se`, inside line 36: the head, past the new end, goes to it.
+    view.take(document(vec![block(1, &VERSION_A[..1030])]));
+
+    assert_eq!(anchor_and_head(&view), (1028, 1030));
+}
+
+#[test]
+fn a_half_window_over_a_lost_block_goes_to_the_line_below_or_above_its_header() {
+    let blocks = vec![block(1, "a\nb\n"), lost_block(2), block(3, "c\nd\n")];
+    let mut view = view_of_blocks(ON_A_CHARACTER, blocks);
+    view.take(Input::Resize { rows: 4 });
+
+    // Two rows down from `a`, on row 1, is the lost block's header on row 3.
+    run(&mut view, "move half_window_down");
+    assert_eq!(head_position(&view), Position { block: 3, byte: 0 });
+    run(&mut view, "move half_window_up");
+    assert_eq!(head_position(&view), Position { block: 1, byte: 2 });
+}
+
+#[test]
+fn a_line_that_ends_in_a_carriage_return_is_selected_with_its_line_end() {
+    let mut view = view_of_blocks(ANYWHERE, vec![block(1, "ab\r\ncd\r\n")]);
+    run(&mut view, "extend down");
+
+    assert_eq!(selected_columns(&view), [(1, vec![(0, 3)]), (2, vec![])]);
+}
+
 #[test]
 fn an_action_that_wants_a_character_and_has_none_cannot_run() {
     let mut view = view_of_a(ON_A_CHARACTER, 20);
