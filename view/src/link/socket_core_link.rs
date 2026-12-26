@@ -7,9 +7,9 @@ use std::time::Instant;
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
-use sorcerer_ide::protocol::commands::{ask::ask, next_reply::next_reply, watch::watch};
+use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message, watch::watch};
 use sorcerer_ide::protocol::main::{Protocol, Watched};
-use sorcerer_ide::protocol::messages::{LinkError, Reply, Request};
+use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
 use sorcerer_ide::workspace::main::Workspace;
 
 use crate::link::core_link::CoreLink;
@@ -64,7 +64,7 @@ impl CoreLink for SocketCoreLink {
         ask(&self.watched, request)
     }
 
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError> {
-        next_reply(&self.watched, until)
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        next_message(&self.watched, until)
     }
 }

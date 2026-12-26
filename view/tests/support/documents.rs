@@ -1,6 +1,6 @@
 //! Documents of a few blocks given as text, and putting the cursor at a byte of one.
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
@@ -22,10 +22,10 @@ pub fn view_of_blocks_with_mapping(toml: &str, blocks: Vec<WireBlock>) -> View {
 
 /// The core's reply that gives the document `main` with `blocks`.
 pub fn document(blocks: Vec<WireBlock>) -> Input {
-    Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
         blocks,
-    })))
+    }))))
 }
 
 /// A block shown whole: `text` is the file's, from its line 1.

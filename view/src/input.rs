@@ -1,14 +1,14 @@
 //! What the view takes, as plain data.
 
-use sorcerer_ide::protocol::messages::Reply;
+use sorcerer_ide::protocol::messages::Message;
 
 use crate::keys::key::KeyPress;
 
-/// One thing for the view to take: a reply from the core, or something the window saw.
+/// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
-    /// A reply from the core, in the order the requests were sent.
-    FromCore(Reply),
+    /// A reply, in the order the requests were sent, or a push between two of them.
+    FromCore(Message),
     /// A key was pressed, or is held down and repeats.
     Key(KeyPress),
     /// The button was pressed with the pointer there.

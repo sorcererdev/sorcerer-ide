@@ -550,7 +550,7 @@ names them.
 
 - **The view's one rule: no I/O outside `view/src/link/`.** Everything else in the view takes its
   input as a value and gives a frame as a value: there is no toolkit type in it and no clock
-  read; the only thread it starts is the in-process core's, inside the link. `spellbook check`
+  read; the only threads it starts are the in-process core's, inside the link. `spellbook check`
   finds the I/O (`view-does-no-io`) and any name of the toolkit
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a key, a click, a drag, the
@@ -586,12 +586,14 @@ names them.
     multiply), `register.rs` (the unnamed register and `+`), `context.rs` (the mapping's contexts
     and the editor's own: `waiting`, `count`, `prompt`), `prompt.rs`, `pointed.rs` (where the
     pointer or the wheel was, while its actions run) and `effect.rs`;
-  - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait;
-    `SocketCoreLink` speaks to the core's socket, `InProcessCoreLink` to a core built `in_memory()`
-    in the same process (`InProcessCore` owns its serving thread), and `find_core` and `settle`
-    find the repository's socket and make the opening exchange. `own_mapping.rs` finds a person's
-    mapping file (`keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME`, else
-    `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping from text is pure.
+  - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
+    and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
+    `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
+    two threads: one serves, and one follows, pushes and settles as `src/main.rs` does), and
+    `find_core` and `settle` find the repository's socket and make the opening exchange.
+    `own_mapping.rs` finds a person's mapping file (`keys.toml` in the folder `sorcerer-ide` of
+    `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
+    from text is pure.
 
   The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
   the core's document first. A refusal is shown with its text in the status row, and the window

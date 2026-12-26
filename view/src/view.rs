@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Reply, Request, WireBlock};
+use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireBlock};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
@@ -94,7 +94,9 @@ impl View {
     /// opening exchange on; a refusal ends the exchange, and its text is the status.
     pub fn take(&mut self, input: Input) {
         match input {
-            Input::FromCore(reply) => self.take_reply(&reply),
+            Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
+            // The copy does not follow what the core tells of itself yet.
+            Input::FromCore(Message::Push(_)) => {}
             Input::Key(press) => self.take_pressed(Pressed::of(&press)),
             Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
             Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),

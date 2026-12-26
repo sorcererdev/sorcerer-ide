@@ -9,11 +9,13 @@
 # - `name`: its own, and no other case's.
 # - `text`, the document, or `file`, the name of a file in `tests/fixtures/`.
 # - `start`: the cursor's line, from 1, and its byte in that line, from 0. `[1, 0]` when left out.
-# - `keys`: as the mapping spells them, with a space between two.
+# - `keys`: as the mapping spells them, with a space between two. A case that begins typing ends with
+#   `escape`: the script leaves typing by itself at the end, and the view does not.
 # - `rows`: the rows of text in the window, for `ctrl-d` and `ctrl-u`.
 # - `differs`: why the view is meant to give something else. The test fails if it does not.
 # - `gives`: with `differs`, what the view gives: the cursor's line and byte, the mode, the
-#   register's text and its kind, as in `2:4 n "one" v`. The test fails if it gives something else.
+#   register's text and its kind, and the document's text without its last line end, as in
+#   `2:4 n "one" v "one\ntwo one"`. The test fails if it gives something else.
 #
 # The script reads only this much of TOML: `[[case]]`, and on one line each a string in double or
 # single quotes, a whole number, or a list of whole numbers.
@@ -228,7 +230,7 @@ name = "j from a tab"
 text = "\tab\nabcdefghij\n"
 keys = "j"
 differs = "the view keeps the tab's first drawn column, and Neovim its last"
-gives = '2:0 n "" v'
+gives = '2:0 n "" v "\tab\nabcdefghij"'
 
 [[case]]
 name = "j from wide characters"
@@ -236,7 +238,7 @@ text = "日本語\nabcdef\n"
 start = [1, 6]
 keys = "j"
 differs = "the view counts each character as one column, and Neovim a wide one as two"
-gives = '2:2 n "" v'
+gives = '2:2 n "" v "日本語\nabcdef"'
 
 [[case]]
 name = "k"
@@ -349,7 +351,7 @@ name = "w over a word of two scripts"
 text = "日本カタ ok\n"
 keys = "w"
 differs = "the view counts every letter alike, and Neovim ends a word where the script changes"
-gives = '1:13 n "" v'
+gives = '1:13 n "" v "日本カタ ok"'
 
 [[case]]
 name = "w from an empty line to an empty last line"
@@ -1293,7 +1295,7 @@ text = "print(\"a) b\", c)\n"
 start = [1, 14]
 keys = "y i ("
 differs = "the view leaves out the bracket in the string and finds the pair, and Neovim finds none"
-gives = '1:6 n "\"a) b\", c" v'
+gives = '1:6 n "\"a) b\", c" v "print(\"a) b\", c)"'
 
 [[case]]
 name = "y i ["
@@ -1726,7 +1728,7 @@ name = "v i w after a motion"
 text = "one two three four\n"
 keys = "v w i w y"
 differs = "`select` makes a selection the object, and Neovim makes a selection longer by it"
-gives = '1:4 n "two" v'
+gives = '1:4 n "two" v "one two three four"'
 
 [[case]]
 name = "v i ( y"

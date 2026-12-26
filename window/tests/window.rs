@@ -14,7 +14,7 @@ use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
-use sorcerer_ide_view::link::in_process_core::InProcessCore;
+use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::sorcerer_ide::agents::main::Agents;
@@ -740,14 +740,24 @@ impl TestCore {
 
     /// The same with `text` in place of version A.
     fn holding(text: &str) -> TestCore {
-        let (workspace, disk) = Workspace::in_memory();
+        let (workspace, disk, announced) = Workspace::in_memory_announcing();
         disk.write(A_PATH, text);
         let workspace = Arc::new(workspace);
         let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
         let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-        let protocol = Arc::new(Protocol::in_memory(workspace, agents, documents));
-        let core = InProcessCore::serving(Arc::clone(&protocol)).unwrap();
+        let protocol = Arc::new(Protocol::in_memory(
+            Arc::clone(&workspace),
+            agents,
+            Arc::clone(&documents),
+        ));
+        let core = InProcessCore::serving(InProcessParts {
+            protocol: Arc::clone(&protocol),
+            workspace,
+            documents,
+            announced,
+        })
+        .unwrap();
         TestCore { core, protocol }
     }
 

@@ -2,9 +2,9 @@
 
 use std::time::Instant;
 
-use sorcerer_ide::protocol::commands::{ask::ask, next_reply::next_reply, watch::watch};
+use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message, watch::watch};
 use sorcerer_ide::protocol::main::Watched;
-use sorcerer_ide::protocol::messages::{LinkError, Reply, Request};
+use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
 
 use crate::link::core_link::CoreLink;
 use crate::link::in_process_core::InProcessCore;
@@ -29,7 +29,7 @@ impl CoreLink for InProcessCoreLink {
         ask(&self.watched, request)
     }
 
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError> {
-        next_reply(&self.watched, until)
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        next_message(&self.watched, until)
     }
 }

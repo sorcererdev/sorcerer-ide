@@ -141,8 +141,8 @@ cargo test -p sorcerer-ide-view --test neovim
 ```
 
 Do not write `expected.json` by hand, and read what changed in it before you commit. The test
-needs no Neovim: it plays each case in the view and compares the cursor, the mode and the
-register. Where the view is meant to differ, the case has a `differs` with the reason and a
+needs no Neovim: it plays each case in the view and compares the cursor, the mode, the register
+and the text. Where the view is meant to differ, the case has a `differs` with the reason and a
 `gives` with what the view gives; the test fails if either stops being true. The header of
 `cases.toml` says the rest.
 

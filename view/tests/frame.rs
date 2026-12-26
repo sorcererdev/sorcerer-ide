@@ -5,7 +5,7 @@ mod support;
 
 use std::time::Duration;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
@@ -53,7 +53,8 @@ fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
         name: "main".to_string(),
         blocks,
     };
-    view.take(Input::FromCore(Reply::Ok(Answer::Document(document))));
+    let reply = Reply::Ok(Answer::Document(document));
+    view.take(Input::FromCore(Message::Reply(reply)));
     view.take(Input::Resize { rows });
     view
 }
@@ -335,7 +336,8 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
         name: "main".to_string(),
         blocks: vec![block("src/a.rs", "x\ny\n")],
     };
-    view.take(Input::FromCore(Reply::Ok(Answer::Document(short))));
+    let reply = Reply::Ok(Answer::Document(short));
+    view.take(Input::FromCore(Message::Reply(reply)));
 
     assert_eq!(texts(&view.frame()), ["# src/a.rs  lines 1-2", "x", "y"]);
 }

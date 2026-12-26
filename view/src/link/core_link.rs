@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use sorcerer_ide::protocol::messages::{LinkError, Reply, Request};
+use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
 
 /// A connection to the core that watches one document. Making it sends `Watch` for that
 /// document, so the core's reply to it, the document, is the first [`CoreLink::next`].
@@ -15,8 +15,11 @@ pub trait CoreLink: Send + Sync {
     /// Sends `request` to the core, without waiting for its reply.
     fn ask(&self, request: &Request) -> Result<(), LinkError>;
 
-    /// The next reply, in the order the requests were sent. It waits until `until` at most, or for
-    /// ever when that is `None`. `Ok(None)` means no reply came by then; `Err(LinkError::NoCore)`
-    /// means the core has closed the connection.
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError>;
+    /// The next message, in the order the core sent them: a reply, in the order the requests were
+    /// sent, or a push, which tells of a change to the document. With `(` typed on this link, the
+    /// reply to it comes first and the push of the same change after it.
+    ///
+    /// It waits until `until` at most, or for ever when that is `None`. `Ok(None)` means no message
+    /// came by then; `Err(LinkError::NoCore)` means the core has closed the connection.
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError>;
 }
