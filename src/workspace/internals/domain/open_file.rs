@@ -174,6 +174,32 @@ impl OpenFile {
         }
     }
 
+    /// This file with `tree`, the tree of its text, and its typed edits settled: one step more, from
+    /// the tree before them straight to `tree`, over their joined kept bytes, by the author who typed
+    /// last. The text and its changes stay as they are. A file with nothing to settle is as it was.
+    ///
+    /// `None` when this file's tree is clean and `tree` is not: nothing leads across a broken text,
+    /// so the edits wait. A file that did not parse before them has no ids to lose, and its steps
+    /// start again at `tree`.
+    ///
+    /// With `(` and `)` typed into version A, the step is from A to C, and version B between them
+    /// is not known to the steps.
+    pub fn settled_at(&self, tree: Tree) -> Option<OpenFile> {
+        let Some(typed) = &self.unsettled else {
+            return Some(self.clone());
+        };
+        if self.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
+            return None;
+        }
+        let map = map_across(&self.tree, &tree, &typed.kept);
+        Some(OpenFile {
+            steps: steps_after(&self.steps, map.as_ref(), &tree, typed.by),
+            tree,
+            unsettled: None,
+            ..self.clone()
+        })
+    }
+
     /// The latest version of the file that `start` fits, among the version now and those before
     /// each change it keeps. `None` when it knows no such version.
     ///

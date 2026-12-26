@@ -195,6 +195,12 @@ impl ParsesCounted {
     pub fn so_far(&self) -> usize {
         self.0.parses()
     }
+    /// Has `happening` run once, during the next parse and on its thread, before the parse answers:
+    /// another author types while a text is parsed. If the parse is made with a lock held that
+    /// `happening` needs, the test hangs.
+    pub fn during_the_next(&self, happening: impl FnOnce() + Send + 'static) {
+        self.0.during_the_next(Box::new(happening));
+    }
 }
 
 /// The root of the repository `folder` is in: the nearest of it and the folders above it that

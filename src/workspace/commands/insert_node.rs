@@ -13,7 +13,8 @@ use crate::workspace::internals::domain::spacing::least_gap;
 use crate::workspace::internals::domain::unit::{node_led_by, node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::FileNow;
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `insert_node` to do: put `text` in `file` at the place `beside` names, as
 /// `author` read it. White space at either end of `text` (a space, a tab, a line end) is dropped.
@@ -44,7 +45,8 @@ pub struct Inserted {
 /// The `insert_node` command: puts new code beside a node, on lines of its own.
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
-///    when the insert is then refused.
+///    when the insert is then refused. So are the nodes of the text as typed (see
+///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
 /// 2. Follow the held id to the node it names now, refusing it when the node is gone or was
 ///    followed by a guess. A node whose text changed inside is still a place: an insert
 ///    overwrites nothing.
@@ -79,7 +81,7 @@ pub fn insert_node(
     request: &InsertNodeRequest,
 ) -> Result<Inserted, Refusal> {
     workspace.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+        let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let inserted = looked
             .now

@@ -214,6 +214,9 @@ fn bytes_that_are_not_text(open: &OpenFiles, path: &FilePath, held: &OpenFile) -
 /// `held` changed to the disk's text, as one step by `by`: the disk, or the author who drops the
 /// unsaved edits for what the disk holds. The diff runs over the whole file, since nobody
 /// saw which bytes went where. The disk's version is the one last seen now.
+///
+/// Typed edits are settled first, so the step is `by`'s alone. When their text does not parse, the
+/// steps start again at the disk's text.
 pub(in crate::workspace) fn file_taking_in(
     workspace: &Workspace,
     path: &FilePath,
@@ -221,6 +224,8 @@ pub(in crate::workspace) fn file_taking_in(
     disk_text: &Text,
     by: Author,
 ) -> ChangedFile {
+    // Edits that cannot be settled are left as they are, and end the chain of steps.
+    let held = settled(workspace, path, held).unwrap_or_else(|_| held.clone());
     let change = diff(&held.text, disk_text);
     let applied =
         Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
@@ -332,6 +337,29 @@ pub(in crate::workspace) fn text_on_the_disk(
             Err(_) => OnDisk::NotText,
         },
     })
+}
+
+/// `held`, the file at `path`, with the tree of its text, for whatever needs its nodes.
+/// Every query and every command but `settle` itself, which parses with no lock held, settles
+/// typed edits here (see `OpenFile::settled_at`), or learns here why it cannot: a text
+/// that parsed before them and does not now is refused as `NotParsing`, with who typed last. One that
+/// did not parse before them stays one node. With nothing to settle, nothing is parsed.
+///
+/// With `(` typed into version A it is refused. With `)` typed too it is version C, one step after
+/// A, with 118 nodes.
+pub(in crate::workspace) fn settled(
+    workspace: &Workspace,
+    path: &FilePath,
+    held: &OpenFile,
+) -> Result<OpenFile, Refusal> {
+    let Some(typed) = &held.unsettled else {
+        return Ok(held.clone());
+    };
+    held.settled_at(tree_of(workspace, path, &held.text))
+        .ok_or_else(|| Refusal::NotParsing {
+            file: path.clone(),
+            author: typed.by,
+        })
 }
 
 /// The tree of `text`, the text of the file at `path`, as the workspace names its nodes. A text

@@ -10,12 +10,15 @@ use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_sess
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBeside, WireEvent, WireNode, WireSession,
 };
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::{Author, FilePath, TextEdit};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_PATH, MovedClock, NOW_COMMENTED, SYSTEM_CLOCK,
     SYSTEM_CLOCK_PATH, VERSION_A,
@@ -834,5 +837,34 @@ fn a_yaml_edit_that_changes_a_node_beside_it_is_refused_with_its_words() {
             .ends_with(", and change its value. Replace a node around both instead."),
         "{}",
         refusal.text
+    );
+}
+
+#[test]
+fn a_file_that_does_not_parse_as_typed_is_refused_with_who_typed_last() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    let bracket = TextEdit {
+        file: FilePath::new(A_PATH).unwrap(),
+        version: HexStart::parse("5613ed51").unwrap(),
+        range: 1037..1037,
+        text: "(".to_string(),
+    };
+    let request = EditTextRequest {
+        edits: vec![bracket],
+        author: Author::Person,
+    };
+    edit_text(&workspace, &request).unwrap();
+    let (agents, _clock) = agents_at_1000();
+    let protocol = protocol_over(workspace, agents);
+
+    let Reply::Refused(refusal) = answer(&protocol, replace_now()) else {
+        panic!("expected a refusal");
+    };
+
+    assert_eq!(refusal.reason, "not_parsing");
+    assert_eq!(
+        refusal.text,
+        "src/platform/adapters/fixed_clock.rs does not parse as it stands; person changed it last."
     );
 }

@@ -2,6 +2,7 @@
 
 use crate::kernel::node_id::NodeId;
 
+use super::author::Author;
 use super::file_path::FilePath;
 use super::held_node::short_id;
 use super::node_now::NodeNow;
@@ -66,6 +67,10 @@ pub enum Refusal {
     NoSuchRange { file: FilePath },
     /// Two typed edits of one file reach into each other, such as deletes of `5..10` and `9..12`.
     EditsOverlap { file: FilePath },
+    /// The file parsed before, typed edits broke it, and what was asked needs its nodes. `author`
+    /// typed last. With `(` typed after `self.time` in version A, nobody can name a node until the
+    /// `)` is there too.
+    NotParsing { file: FilePath, author: Author },
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
     /// path of a new one.
     ChangedOnDisk { file: FilePath },
@@ -160,7 +165,10 @@ impl Refusal {
                 format!("the text of {file} changed where this edit was made: read it again.")
             }
             Refusal::NoSuchRange { file } => format!("{file} has no such range of bytes."),
-            Refusal::EditsOverlap { file } => format!("two edits of {file} share a byte."),
+            Refusal::EditsOverlap { file } => format!("two edits of {file} overlap."),
+            Refusal::NotParsing { file, author } => {
+                format!("{file} does not parse as it stands; {author} changed it last.")
+            }
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")
             }

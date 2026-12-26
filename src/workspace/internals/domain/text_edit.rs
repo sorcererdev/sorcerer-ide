@@ -46,7 +46,7 @@ pub struct Landed {
 ///    and so is a point strictly inside what another takes out.
 ///
 /// `(` measured at 1,037 in version A, after another author renamed the parameter of `at` from
-/// `time` to `instant`, lands 9 bytes further on, still after `self.time`.
+/// `time` to `instant`, lands 12 bytes further on, still after `self.time`.
 pub fn land(file: &OpenFile, path: &FilePath, edits: &[&TextEdit]) -> Result<Landed, Refusal> {
     let text_changed = || Refusal::TextChanged { file: path.clone() };
     let measured_in = version_named_by_all(file, edits).ok_or_else(text_changed)?;

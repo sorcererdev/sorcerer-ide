@@ -12,4 +12,5 @@ pub mod insert_node;
 pub mod rename_file;
 pub mod replace_node;
 pub mod save_file;
+pub mod settle;
 // spellbook:end files-of-a-folder

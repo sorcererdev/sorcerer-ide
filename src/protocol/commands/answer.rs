@@ -380,6 +380,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::TextChanged { .. } => "text_changed",
         Refusal::NoSuchRange { .. } => "no_such_range",
         Refusal::EditsOverlap { .. } => "edits_overlap",
+        Refusal::NotParsing { .. } => "not_parsing",
         Refusal::Closed => "closed",
         Refusal::SavedInPart { .. } => "saved_in_part",
     }

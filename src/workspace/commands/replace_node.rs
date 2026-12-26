@@ -16,7 +16,8 @@ use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::node_stood_for;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::FileNow;
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `replace_node` to do: put `text` in place of the node of `file` that
 /// `node` names, as `author` read it.
@@ -45,7 +46,8 @@ pub struct Replaced {
 ///
 /// 1. Take the file as it is now, after a look at the disk; the first command that touches a
 ///    file opens it. What the look took in (a change on the disk, a file gone) is kept even when
-///    the replace is then refused.
+///    the replace is then refused. So are the nodes of the text as typed (see `look_and_settle`): a
+///    text that typed edits broke is refused as `NotParsing`.
 /// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing
 ///    it when the node is gone, changed or followed by a guess, and refusing empty text.
 /// 3. Replace the node's bytes, diffing inside them only, and parse the new text, refusing it
@@ -65,7 +67,7 @@ pub fn replace_node(
     request: &ReplaceNodeRequest,
 ) -> Result<Replaced, Refusal> {
     workspace.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+        let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let replaced = looked
             .now

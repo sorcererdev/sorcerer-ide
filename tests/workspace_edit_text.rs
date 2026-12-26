@@ -546,6 +546,6 @@ fn the_refusals_say_what_happened() {
     );
     assert_eq!(
         edits_overlap(NOTES).text(),
-        "two edits of notes.txt share a byte."
+        "two edits of notes.txt overlap."
     );
 }

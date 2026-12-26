@@ -9,14 +9,16 @@ use serde_json::{Value, json};
 use sorcerer_ide::agents::Grant;
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
 use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::{Author, Event, SessionNumber};
+use sorcerer_ide::workspace::{Author, Event, FilePath, SessionNumber, TextEdit};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_D, CLOCK_PATH, MovedClock, NOW_COMMENTED,
     SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
@@ -474,6 +476,28 @@ fn each_refusal_names_the_next_call() {
     assert_eq!(
         room.refusal_of(Tool::UnsavedFiles, json!({})),
         "the core is stopping. Nothing was done."
+    );
+}
+
+/// A person has typed `(` after `self.time`, and not yet the `)`.
+#[test]
+fn a_file_that_does_not_parse_as_typed_is_to_be_tried_again() {
+    let room = room();
+    let bracket = TextEdit {
+        file: FilePath::new(A_PATH).unwrap(),
+        version: HexStart::parse("5613ed51").unwrap(),
+        range: 1037..1037,
+        text: "(".to_string(),
+    };
+    let request = EditTextRequest {
+        edits: vec![bracket],
+        author: Author::Person,
+    };
+    edit_text(&room.workspace, &request).unwrap();
+
+    assert_eq!(
+        room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID})),
+        format!("{A_PATH} does not parse as it stands; person changed it last. Try again shortly.")
     );
 }
 

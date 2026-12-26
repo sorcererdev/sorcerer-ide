@@ -6,7 +6,7 @@ use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::file_now;
+use crate::workspace::queries::file_settled::file_settled;
 
 /// What the caller asks `read_node` for: the node of `file` that `node` names, as read earlier.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,14 +24,14 @@ pub struct ReadNodeRequest {
 /// same text. An id that leads to nothing or from a version not kept is refused, and so is one
 /// followed through a guess, whether the node's hash changed or not: after the same rename
 /// arrives from the disk (version D), the A id is refused, and the way on is to list the file's
-/// nodes again (see `Refusal`).
+/// nodes again (see `Refusal`). While typed edits leave the text broken, every id is refused as
+/// `NotParsing`.
 ///
 /// A query changes nothing and never calls a command: a file that is not open is read from the
 /// disk and stays closed.
 pub fn read_node(workspace: &Workspace, request: &ReadNodeRequest) -> Result<NodeNow, Refusal> {
     let open = workspace.open.now()?;
-    let now = file_now(workspace, &open, &request.file)?;
-    let file = now.file;
+    let file = file_settled(workspace, &open, &request.file)?;
     let position = file.steps.followed_for_certain(&request.node, &file.tree)?;
     Ok(file.node_now(position))
 }

@@ -7,7 +7,8 @@ use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::{DiskNow, FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::{DiskNow, FileNow};
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `delete_file` to do: take `file` away, with `node`, the id of the file's
 /// own node (position 0), as `author` read it.
@@ -21,7 +22,8 @@ pub struct DeleteFileRequest {
 /// The `delete_file` command: takes a file away, from the disk and from the open files.
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
-///    when the delete is then refused.
+///    when the delete is then refused. So are the nodes of the text as typed (see
+///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
 /// 2. Refuse a disk that moved under unsaved edits (`ChangedOnDisk`): that is for the person.
 /// 3. Refuse a node other than the file's own (`NodeInsideTheFile`) before the id is judged, so
 ///    an agent that mixes up `delete_node` and `delete_file` never loses the file.
@@ -44,7 +46,7 @@ pub fn delete_file(
     request: &DeleteFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
     workspace.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+        let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
