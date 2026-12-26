@@ -9,7 +9,7 @@ use crate::keys::key::Key;
 
 /// A context the mapping declares, with its values. The first value is where it starts.
 ///
-/// `mode` with the values `normal` and `visual` starts as `normal`.
+/// `pane` with the values `left` and `right` starts as `left`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeclaredContext {
     pub name: String,

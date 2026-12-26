@@ -159,9 +159,12 @@ struct Reader<'t> {
 
 impl Reader<'_> {
     fn name_of(&self, table: &DeTable) -> Result<String, MappingFault> {
-        match entry(table, "name") {
-            Some((_, value)) => self.text_of(value).map(str::to_string),
-            None => Err(self.fault_on_line(1, "the mapping has no `name`")),
+        let Some((_, value)) = entry(table, "name") else {
+            return Err(self.fault_on_line(1, "the mapping has no `name`"));
+        };
+        match self.text_of(value)? {
+            "" => Err(self.fault_at(value.span(), "the `name` is empty".to_string())),
+            name => Ok(name.to_string()),
         }
     }
 
@@ -200,6 +203,9 @@ impl Reader<'_> {
         parents: &[DeclaredContext],
     ) -> Result<DeclaredContext, MappingFault> {
         let name = word_of(key);
+        if !can_be_tested(name) {
+            return Err(self.fault_at(key.span(), not_testable_text("a context name", name)));
+        }
         if editor_contexts().iter().any(|editor| editor.name == name) {
             return Err(self.fault_at(
                 key.span(),
@@ -232,7 +238,7 @@ impl Reader<'_> {
         };
         let values = array
             .iter()
-            .map(|each| self.text_of(each).map(str::to_string))
+            .map(|each| self.value_of_context(each))
             .collect::<Result<Vec<_>, _>>()?;
         if values.is_empty() {
             return Err(self.fault_at(value.span(), format!("`{name}` has no values")));
@@ -248,6 +254,14 @@ impl Reader<'_> {
             )),
             None => Ok(values),
         }
+    }
+
+    fn value_of_context(&self, value: &TomlValue) -> Result<String, MappingFault> {
+        let word = self.text_of(value)?;
+        if !can_be_tested(word) {
+            return Err(self.fault_at(value.span(), not_testable_text("a value", word)));
+        }
+        Ok(word.to_string())
     }
 
     fn names_of(
@@ -364,7 +378,26 @@ impl Reader<'_> {
             }
         }
         found.sort_by_key(|(start, _)| *start);
+        self.refuse_repeated_sequences(&found)?;
         Ok(found.into_iter().map(|(_, binding)| binding).collect())
+    }
+
+    /// Two spellings of one sequence (`"g g"` and `"g  g"`) in a layer: the later one could never
+    /// be told from the first, so it is a fault that names the line of the first.
+    fn refuse_repeated_sequences(&self, found: &[(usize, Binding)]) -> Result<(), MappingFault> {
+        for (at, (start, binding)) in found.iter().enumerate() {
+            let first = found[..at]
+                .iter()
+                .find(|(_, earlier)| earlier.sequence == binding.sequence);
+            if let Some((first_start, _)) = first {
+                let text = format!(
+                    "these keys are already bound on line {}",
+                    self.line_at(*first_start)
+                );
+                return Err(self.fault_at(*start..*start, text));
+            }
+        }
+        Ok(())
     }
 
     fn keyed_bindings_of(
@@ -522,9 +555,13 @@ impl Reader<'_> {
     }
 
     fn fault_at(&self, span: Range<usize>, text: String) -> MappingFault {
-        let before = &self.text.as_bytes()[..span.start.min(self.text.len())];
-        let line = 1 + before.iter().filter(|byte| **byte == b'\n').count();
-        self.fault_on_line(line, &text)
+        self.fault_on_line(self.line_at(span.start), &text)
+    }
+
+    /// The line, counted from 1, that the byte `start` of the text is on.
+    fn line_at(&self, start: usize) -> usize {
+        let before = &self.text.as_bytes()[..start.min(self.text.len())];
+        1 + before.iter().filter(|byte| **byte == b'\n').count()
     }
 
     fn fault_on_line(&self, line: usize, text: &str) -> MappingFault {
@@ -545,4 +582,14 @@ fn entry<'a, 't>(
 
 fn word_of<'a>(key: &'a TomlKey) -> &'a str {
     key.get_ref()
+}
+
+/// Whether a context's name or value can be written in a condition: one word, and not `and`,
+/// which joins tests.
+fn can_be_tested(word: &str) -> bool {
+    !word.is_empty() && !word.contains(char::is_whitespace) && word != "and"
+}
+
+fn not_testable_text(what: &str, word: &str) -> String {
+    format!("{what} is one word, and not `and`, so that a condition can test it, but got `{word}`")
 }

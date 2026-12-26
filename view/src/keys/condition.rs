@@ -7,7 +7,7 @@ pub enum Comparison {
     NotEqual,
 }
 
-/// One test: `mode == visual` or `mode != normal`.
+/// One test: `pane == left` or `pane != right`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Test {
     pub context: String,
@@ -15,7 +15,7 @@ pub struct Test {
     pub value: String,
 }
 
-/// Tests that must all hold. `mode == visual and prompt == closed` has two. No test at all (a
+/// Tests that must all hold. `pane == left and prompt == closed` has two. No test at all (a
 /// layer with no `when`) always holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Condition {
@@ -23,7 +23,7 @@ pub struct Condition {
 }
 
 impl Condition {
-    /// Reads `mode == visual and prompt == closed`. The error is a sentence for the person who
+    /// Reads `pane == left and prompt == closed`. The error is a sentence for the person who
     /// wrote it.
     pub fn of_text(text: &str) -> Result<Condition, String> {
         let words: Vec<&str> = text.split_whitespace().collect();
@@ -43,9 +43,9 @@ impl Condition {
     }
 
     /// Whether every test holds. `value_of` gives the value a context has now, or `None` for a
-    /// context it does not know: `mode == visual` fails for it and `mode != normal` holds.
+    /// context it does not know: `pane == left` fails for it and `pane != right` holds.
     ///
-    /// With `mode` at `visual` and `prompt` at `open`, `mode == visual and prompt == closed`
+    /// With `pane` at `left` and `prompt` at `open`, `pane == left and prompt == closed`
     /// does not hold.
     pub fn holds<'v>(&self, value_of: &dyn Fn(&str) -> Option<&'v str>) -> bool {
         self.tests.iter().all(|test| {

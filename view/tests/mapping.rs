@@ -169,7 +169,7 @@ fn a_child_may_not_declare_a_context_its_parent_has() {
 
 #[test]
 fn each_fault_names_its_line() {
-    assert_fault("name = \"x\"\nthis is not toml\n", 2, "");
+    assert_fault("name = \"x\"\nthis is not toml\n", 2, "expected");
     assert_fault(
         "name = \"x\"\n[[layer]]\nkeys.\"a\" = \"moov left\"\n",
         3,
@@ -239,6 +239,85 @@ fn more_faults_with_their_lines() {
         3,
         "character",
     );
+}
+
+#[test]
+fn a_fault_of_the_wrong_type_names_its_line() {
+    assert_fault("name = 1\n", 1, "text");
+    assert_fault("name = \"x\"\nlayer = { a = 1 }\n", 2, "layer");
+    assert_fault("name = \"x\"\n[[layer]]\nkeys = \"x\"\n", 3, "table");
+    assert_fault("name = \"x\"\n[[layer]]\nclick = true\n", 3, "binding");
+    assert_fault("name = \"x\"\n[[layer]]\nkeys.\"a\" = []\n", 3, "binding");
+    assert_fault("name = \"x\"\ncontext.mode = \"a\"\n", 2, "list");
+    assert_fault("name = \"x\"\nbogus = 1\n", 2, "bogus");
+}
+
+#[test]
+fn a_name_or_value_that_could_never_be_tested_is_refused() {
+    assert_fault("name = \"\"\n", 1, "name");
+    assert_fault("name = \"x\"\ncontext.pane = []\n", 2, "no values");
+    assert_fault("name = \"x\"\ncontext.pane = [\"a\", \"a\"]\n", 2, "twice");
+    assert_fault("name = \"x\"\ncontext.pane = [\"\"]\n", 2, "one word");
+    assert_fault("name = \"x\"\ncontext.pane = [\"a b\"]\n", 2, "one word");
+    assert_fault("name = \"x\"\ncontext.pane = [\"and\"]\n", 2, "and");
+    assert_fault(
+        "name = \"x\"\ncontext.\"my pane\" = [\"a\"]\n",
+        2,
+        "one word",
+    );
+    assert_fault("name = \"x\"\ncontext.and = [\"a\"]\n", 2, "and");
+}
+
+#[test]
+fn two_spellings_of_one_sequence_are_a_fault_naming_the_first() {
+    let fault =
+        fault_of("name = \"x\"\n[[layer]]\nkeys.\"g g\" = \"quit\"\nkeys.\"g  g\" = \"quit\"\n");
+
+    assert_eq!(fault.line, 4);
+    assert!(fault.text.contains("line 3"), "{fault:?}");
+}
+
+#[test]
+fn a_short_name_with_an_unknown_action_is_a_fault() {
+    assert_fault("name = \"x\"\nnames.q = \"moov\"\n", 2, "moov");
+}
+
+fn parent_text() -> &'static str {
+    "name = \"base\"\ncontext.pane = [\"left\", \"right\"]\nnames.q = \"quit\"\n[[layer]]\nkeys.\"a\" = \"quit\"\n"
+}
+
+#[test]
+fn a_grandchild_has_the_layers_of_both_its_parents_first() {
+    let base = read(parent_text());
+    let middle = read_mapping(
+        "name = \"middle\"\nparent = \"base\"\n[[layer]]\nkeys.\"b\" = \"quit\"\n",
+        &|_| Some(base.clone()),
+    )
+    .unwrap();
+    let last = read_mapping(
+        "name = \"last\"\nparent = \"middle\"\n[[layer]]\nkeys.\"c\" = \"quit\"\n",
+        &|_| Some(middle.clone()),
+    )
+    .unwrap();
+
+    assert_eq!(last.name(), "last");
+    assert_eq!(last.layers().len(), 3);
+    assert_eq!(&last.layers()[..2], middle.layers());
+    assert_eq!(last.contexts(), base.contexts());
+    assert_eq!(last.short_name("q"), Some("quit"));
+}
+
+#[test]
+fn a_child_short_name_replaces_the_parents() {
+    let base = read(parent_text());
+    let child = read_mapping(
+        "name = \"c\"\nparent = \"base\"\nnames.q = \"cancel\"\n",
+        &|_| Some(base.clone()),
+    )
+    .unwrap();
+
+    assert_eq!(child.short_name("q"), Some("cancel"));
+    assert_eq!(base.short_name("q"), Some("quit"));
 }
 
 #[test]

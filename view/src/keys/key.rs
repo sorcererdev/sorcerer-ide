@@ -133,9 +133,10 @@ impl Key {
     ///
     /// A capital letter with Control, Option or Command held can never match, because the press
     /// is reported with Shift and the small letter: `ctrl-D` is refused, and `ctrl-shift-d` is
-    /// how it is spelt. A key that types nothing and has a one-character name is spelt like the
-    /// typed character, so it cannot be bound by its name.
-    ///    /// The error is a sentence for the person who wrote it. `escpe` is refused as a name that is
+    /// how it is spelt. A press that types nothing is matched by its name, so a one-character
+    /// name is the character itself: a bare `d` is the typed character, never a key by name.
+    ///
+    /// The error is a sentence for the person who wrote it. `escpe` is refused as a name that is
     /// not known, and `shift-g` because that press is `G`.
     pub fn of_spelling(spelling: &str) -> Result<Key, String> {
         let (modifiers, name) = modifiers_and_name(spelling, NO_MODIFIERS)?;
