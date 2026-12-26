@@ -30,6 +30,9 @@ impl Reached {
     }
 }
 
+/// One step of a motion by words.
+type Step = fn(Spot, &DocumentText) -> Reached;
+
 /// The start of the word after `from`, `times` over. In `foo bar` once and `\n\nbaz`, from the `f`
 /// it is the `b`, and from the `r` it is the empty line. At the end of the document, the end of
 /// the last line, which a head that must rest on a character is pulled back from: in `foo bar`,
@@ -51,6 +54,33 @@ pub fn next_word_end(from: Position, times: usize, text: &DocumentText) -> Optio
 /// the `r` it is the `b`, and from there the `f`. `None` at the start of the document.
 pub fn previous_word_start(from: Position, times: usize, text: &DocumentText) -> Option<Position> {
     moved_by_words(from, times, text, start_of_the_previous_word)
+}
+
+/// As `next_word_start`, but the last of the `times` words does not go past the end of its line: in
+/// `foo bar` and `\nbaz` below it, from the `b` it is the line's end, and twice from there it is
+/// the empty line's. From a line's end it is the start of the line below. `None` at the end of the
+/// document.
+pub fn next_word_start_or_line_end(
+    from: Position,
+    times: usize,
+    text: &DocumentText,
+) -> Option<Position> {
+    let start = Spot::of(from, text)?;
+    let last_word = stepped(start, times.saturating_sub(1), text, start_of_the_next_word);
+    let end = start_of_the_next_word_or_line_end(last_word, text).unwrap_or(last_word);
+    (end != start).then(|| end.position())
+}
+
+/// As `next_word_end`, but from the last character of the document it is the document's end, where
+/// `next_word_end` goes nowhere.
+pub fn next_word_end_or_document_end(
+    from: Position,
+    times: usize,
+    text: &DocumentText,
+) -> Option<Position> {
+    let start = Spot::of(from, text)?;
+    let end = stepped(start, times, text, end_of_the_next_word);
+    (end != start).then(|| end.position())
 }
 
 /// The place of the `times`-th `wanted` after `from` on its line. In version A, from byte 1020 the
@@ -91,16 +121,36 @@ fn moved_by_words(
     from: Position,
     times: usize,
     text: &DocumentText,
-    step: fn(Spot, &DocumentText) -> Reached,
+    step: Step,
 ) -> Option<Position> {
     let start = Spot::of(from, text)?;
+    let end = stepped(start, times, text, step);
+    let steps_onto_the_documents_end = end.next(text).is_none() && start.next(text) == Some(end);
+    (end != start && !steps_onto_the_documents_end).then(|| end.position())
+}
+
+/// Where `times` steps from `start` end, or where they run out of text.
+fn stepped(start: Spot, times: usize, text: &DocumentText, step: Step) -> Spot {
     let flow = (0..times).try_fold(start, |at, _| match step(at, text) {
         Reached::Found(next) => ControlFlow::Continue(next),
         Reached::Edge(edge) => ControlFlow::Break(edge),
     });
     let (ControlFlow::Continue(end) | ControlFlow::Break(end)) = flow;
-    let steps_onto_the_documents_end = end.next(text).is_none() && start.next(text) == Some(end);
-    (end != start && !steps_onto_the_documents_end).then(|| end.position())
+    end
+}
+
+/// The start of the next word when that is on the line of `from`, and otherwise the line's end;
+/// from a line's end, which is all an empty line has, the start of the line below.
+fn start_of_the_next_word_or_line_end(from: Spot, text: &DocumentText) -> Option<Spot> {
+    if from.character(text).is_none() {
+        return from.next(text);
+    }
+    let next = stepped(from, 1, text, start_of_the_next_word);
+    if next.line_number() == from.line_number() {
+        return Some(next);
+    }
+    let line = text.line(from.line_number())?;
+    Spot::of(line.at(line.end()), text)
 }
 
 fn start_of_the_next_word(from: Spot, text: &DocumentText) -> Reached {

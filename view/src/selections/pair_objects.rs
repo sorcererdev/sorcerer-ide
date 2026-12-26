@@ -278,16 +278,18 @@ fn place(spot: Spot) -> (usize, usize) {
 
 /// What is inside a pair of brackets: from the place after the opening one, or the next line's
 /// start when it ends its line, to the closing one, or the start of its line when only blanks are
-/// before it. `None` when the text cannot be read.
+/// before it. With both it is whole lines, as a block of code is. `None` if it cannot be read.
 fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Covered> {
     let after_open = open.next(text)?;
-    let start = if after_open.character(text).is_none() {
+    let opening_ends_its_line = after_open.character(text).is_none();
+    let start = if opening_ends_its_line {
         after_open.next(text)?
     } else {
         after_open
     };
     let closing_line = text.line(close.line_number())?;
-    let end = if closing_line.first_non_blank() >= close.position().byte {
+    let closing_begins_its_line = closing_line.first_non_blank() >= close.position().byte;
+    let end = if closing_begins_its_line {
         closing_line.at(closing_line.start())
     } else {
         close.position()
@@ -295,7 +297,7 @@ fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Cover
     Some(Covered {
         start: start.position(),
         end,
-        whole_lines: false,
+        whole_lines: opening_ends_its_line && closing_begins_its_line,
     })
 }
 

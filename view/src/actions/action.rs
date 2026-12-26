@@ -13,8 +13,15 @@ pub enum Target {
     Up,
     Down,
     NextWordStart,
+    /// The start of the next word, but no further than the end of the line the last word is on.
+    NextWordStartOrLineEnd,
     PreviousWordStart,
+    /// The start of the word before. An operator takes whole lines where it comes from the start
+    /// of a line and only blanks are before that word.
+    PreviousWordStartOrWholeLines,
     NextWordEnd,
+    /// The end of the next word, or the end of the document from its last character.
+    NextWordEndOrDocumentEnd,
     LineStart,
     FirstNonBlank,
     LineEnd,
@@ -53,6 +60,9 @@ pub enum End {
     Start,
     End,
     Head,
+    /// The first line of the selection: the head when it is on a line above the anchor, and
+    /// otherwise the start of the anchor's line.
+    FirstLine,
 }
 
 /// What an operator does. Only `copy` exists in this part.
@@ -127,8 +137,20 @@ const TARGETS: &[(&str, Target)] = &[
     ("up", Target::Up),
     ("down", Target::Down),
     ("next_word_start", Target::NextWordStart),
+    (
+        "next_word_start_or_line_end",
+        Target::NextWordStartOrLineEnd,
+    ),
     ("previous_word_start", Target::PreviousWordStart),
+    (
+        "previous_word_start_or_whole_lines",
+        Target::PreviousWordStartOrWholeLines,
+    ),
     ("next_word_end", Target::NextWordEnd),
+    (
+        "next_word_end_or_document_end",
+        Target::NextWordEndOrDocumentEnd,
+    ),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
     ("line_end", Target::LineEnd),
@@ -160,6 +182,7 @@ const ENDS: &[(&str, End)] = &[
     ("start", End::Start),
     ("end", End::End),
     ("head", End::Head),
+    ("first_line", End::FirstLine),
 ];
 
 const OPERATORS: &[(&str, OperatorName)] = &[("copy", OperatorName::Copy)];

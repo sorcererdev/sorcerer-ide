@@ -22,13 +22,76 @@ keys."g g" = "move first_line"
 keys."G" = "move line"
 keys."ctrl-d" = "move half_window_down"
 keys."ctrl-u" = "move half_window_up"
+keys."y" = "operator copy"
+keys."\" <character>" = "register"
+keys."v" = "set mode visual"
+keys."V" = "set mode visual_line"
+keys."escape" = "cancel"
+keys."1" = "count_digit 1"
+keys."2" = "count_digit 2"
+keys."3" = "count_digit 3"
+keys."4" = "count_digit 4"
+keys."5" = "count_digit 5"
+keys."6" = "count_digit 6"
+keys."7" = "count_digit 7"
+keys."8" = "count_digit 8"
+keys."9" = "count_digit 9"
 
+# A 0 goes on with a number that has begun. It cannot begin one, and then the layer above has it.
+[[layer]]
+when = "prompt == closed"
+keys."0" = "count_digit 0"
+
+# What an operator takes, where that is not what the motion alone goes over.
+[[layer]]
+when = "waiting == operator"
+keys."y" = "select line"
+keys."w" = "move next_word_start_or_line_end"
+keys."b" = "move previous_word_start_or_whole_lines"
+keys."e" = "move next_word_end_or_document_end"
+keys."i w" = "select inside_word"
+keys."a w" = "select around_word"
+keys."i (" = "select inside ("
+keys."a (" = "select around ("
+keys."i [" = "select inside ["
+keys."a [" = "select around ["
+keys."i {" = "select inside {"
+keys."a {" = "select around {"
+keys."i \"" = "select inside \""
+keys."a \"" = "select around \""
+keys."ctrl-d" = "cancel"
+keys."ctrl-u" = "cancel"
+
+# In both visual modes, where the cursor may stand on a line's end. Leaving one also drops a count
+# or a register that waits.
+[[layer]]
+when = "mode != normal and prompt == closed"
+move = "keeps_the_anchor"
+rests = "anywhere"
+keys."escape" = ["cancel", "collapse head", "set mode normal"]
+keys."i w" = "select inside_word"
+keys."a w" = "select around_word"
+keys."i (" = "select inside ("
+keys."a (" = "select around ("
+keys."i [" = "select inside ["
+keys."a [" = "select around ["
+keys."i {" = "select inside {"
+keys."a {" = "select around {"
+keys."i \"" = "select inside \""
+keys."a \"" = "select around \""
+click = ["place_cursor", "set mode normal"]
+
+# With the cursor on a line's end, the selection takes the line end.
 [[layer]]
 when = "mode == visual and prompt == closed"
 selection = "with_its_ends"
-move = "keeps_the_anchor"
+keys."y" = ["copy", "collapse start", "set mode normal"]
+keys."v" = ["cancel", "collapse head", "set mode normal"]
+keys."V" = ["cancel", "set mode visual_line"]
 
 [[layer]]
 when = "mode == visual_line and prompt == closed"
 selection = "whole_lines"
-move = "keeps_the_anchor"
+keys."y" = ["copy", "collapse first_line", "set mode normal"]
+keys."v" = ["cancel", "set mode visual"]
+keys."V" = ["cancel", "collapse head", "set mode normal"]

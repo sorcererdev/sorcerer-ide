@@ -6,18 +6,18 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::WireBlock;
 use sorcerer_ide_view::actions::action::{Action, Object, Target};
-use sorcerer_ide_view::colour::colours::NoColours;
-use sorcerer_ide_view::input::Input;
-use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::selections::objects::range_of;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::Selection;
 use sorcerer_ide_view::selections::targets::position_of;
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
-use support::{VERSION_A, press, view_with_mapping};
+use support::{
+    anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
+    view_of_blocks_with_mapping, view_with_mapping, whole_file,
+};
 
 const ON_A_CHARACTER: &str = r#"rests = "on_a_character""#;
 const WHOLE_LINES: &str = "selection = \"whole_lines\"\nrests = \"on_a_character\"";
@@ -806,7 +806,7 @@ fn the_quotes_that_the_reference_editor_selects() {
 fn a_line_object_takes_as_many_lines_as_there_are() {
     let text = "ab\ncd\nef\n";
     let line_starts = LineStarts::of(text);
-    let document = DocumentText::of([(1, text, &line_starts)].into_iter());
+    let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
     let covered = |byte, times| {
         range_of(&Object::Line, Position { block: 1, byte }, times, &document)
             .map(|covered| (covered.start.byte, covered.end.byte, covered.whole_lines))
@@ -831,7 +831,7 @@ fn an_object_does_not_reach_into_another_block() {
 fn check_the_table(table: &[Row]) {
     for (text, object, byte, times, expected) in table {
         let line_starts = LineStarts::of(text);
-        let document = DocumentText::of([(1, *text, &line_starts)].into_iter());
+        let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
         let at = Position {
             block: 1,
             byte: *byte,
@@ -848,7 +848,7 @@ fn check_the_table(table: &[Row]) {
 /// The bytes `object` covers in `text` for a head at `byte` of its one block, once.
 fn range_in(text: &str, object: &str, byte: usize) -> Option<(usize, usize)> {
     let line_starts = LineStarts::of(text);
-    let document = DocumentText::of([(1, text, &line_starts)].into_iter());
+    let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
     let at = Position { block: 1, byte };
     range_of(&object_of(object), at, 1, &document)
         .map(|covered| (covered.start.byte, covered.end.byte))
@@ -867,62 +867,11 @@ fn view_of_a(settings: &str) -> View {
 }
 
 fn view_of_blocks(settings: &str, blocks: Vec<WireBlock>) -> View {
-    let mapping = read_mapping(&mapping_text(settings), &|_| None).unwrap();
-    let mut view = View::opening(None, Box::new(NoColours), mapping);
-    view.take(Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
-        name: "main".to_string(),
-        blocks,
-    }))));
-    view.take(Input::Resize { rows: 20 });
-    view
+    view_of_blocks_with_mapping(&mapping_text(settings), blocks)
 }
 
 fn mapping_text(settings: &str) -> String {
     format!("name = \"test\"\n[[layer]]\n{settings}\n")
-}
-
-fn block(number: u64, text: &str) -> WireBlock {
-    WireBlock {
-        number,
-        file: "src/a.rs".to_string(),
-        kind: "file".to_string(),
-        first_line: String::new(),
-        state: "shown".to_string(),
-        reason: None,
-        lines: (1, text.lines().count()),
-        text: text.to_string(),
-        version: "0".repeat(32),
-        unsaved: false,
-    }
-}
-
-fn lost_block(number: u64) -> WireBlock {
-    WireBlock {
-        state: "lost".to_string(),
-        ..block(number, "one\n")
-    }
-}
-
-/// Puts an empty selection at `byte` of version A, by moves from its first line.
-fn put_the_head_at(view: &mut View, byte: usize) {
-    let before = &VERSION_A[..byte];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    let downs = before.matches('\n').count();
-    let rights = VERSION_A[line_start..byte].chars().count();
-    for action in ["collapse head", "move first_line", "move line_start"] {
-        run(view, action);
-    }
-    for _ in 0..downs {
-        run(view, "move down");
-    }
-    for _ in 0..rights {
-        run(view, "move right");
-    }
-    assert_eq!(anchor_and_head(view), (byte, byte));
-}
-
-fn run(view: &mut View, action: &str) {
-    view.run(Action::of_text(action).unwrap());
 }
 
 /// The byte `target` goes to from `byte` of the first block of `view`, `times` over.
@@ -936,25 +885,17 @@ fn moved_from(view: &View, target: &Target, byte: usize, times: usize) -> Option
         blocks
             .iter()
             .zip(&starts)
-            .map(|(block, starts)| (block.number, block.text.as_str(), starts)),
+            .map(|(block, starts)| whole_file(block.number, &block.text, starts)),
     );
     let from = Selection::empty_at(Position {
         block: blocks[0].number,
         byte,
     });
-    position_of(target, &from, times, &document, 10).map(|reached| reached.byte)
+    position_of(target, &from, Some(times), &document, 10).map(|reached| reached.byte)
 }
 
 fn head_position(view: &View) -> Position {
     view.selections()[0].head()
-}
-
-fn head(view: &View) -> usize {
-    head_position(view).byte
-}
-
-fn anchor_and_head(view: &View) -> (usize, usize) {
-    (view.selections()[0].anchor().byte, head(view))
 }
 
 /// What the first selection covers, as its first and last byte.

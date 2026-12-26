@@ -7,9 +7,8 @@ mod support;
 
 use std::ops::Range;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
-use sorcerer_ide_view::actions::action::{Action, Target};
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide::protocol::messages::WireBlock;
+use sorcerer_ide_view::actions::action::Target;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::lookup::active_layers;
@@ -21,7 +20,10 @@ use sorcerer_ide_view::selections::selection::{Covered, Selection};
 use sorcerer_ide_view::selections::targets::position_of;
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
-use support::{VERSION_A, press, view_with_mapping};
+use support::{
+    VERSION_A, anchor_and_head, block, document, head, lost_block, press, put_the_head_at, run,
+    view_of_blocks_with_mapping, view_with_mapping, whole_file,
+};
 
 const ON_A_CHARACTER: &str = r#"rests = "on_a_character""#;
 const ANYWHERE: &str = r#"rests = "anywhere""#;
@@ -111,10 +113,10 @@ fn up_and_down_stop_at_the_first_and_the_last_line() {
 fn more_times_than_are_left_goes_to_the_last_of_them() {
     let source = "abc\nabc\nabc\n";
     let line_starts = LineStarts::of(source);
-    let text = DocumentText::of([(1, source, &line_starts)].into_iter());
+    let text = DocumentText::of([whole_file(1, source, &line_starts)].into_iter());
     let byte_from = |byte, target| {
         let from = Selection::empty_at(Position { block: 1, byte });
-        position_of(&target, &from, 5, &text, 10).map(|reached| reached.byte)
+        position_of(&target, &from, Some(5), &text, 10).map(|reached| reached.byte)
     };
 
     assert_eq!(byte_from(1, Target::Down), Some(9));
@@ -666,66 +668,11 @@ fn view_of_a(settings: &str, rows: usize) -> View {
 
 /// A view of `blocks` with 20 rows of text, whose one layer gives `settings`.
 fn view_of_blocks(settings: &str, blocks: Vec<WireBlock>) -> View {
-    let mapping = read_mapping(&mapping_text(settings), &|_| None).unwrap();
-    let mut view = View::opening(None, Box::new(NoColours), mapping);
-    view.take(document(blocks));
-    view.take(Input::Resize { rows: 20 });
-    view
+    view_of_blocks_with_mapping(&mapping_text(settings), blocks)
 }
 
 fn mapping_text(settings: &str) -> String {
     format!("name = \"test\"\n[[layer]]\n{settings}\n")
-}
-
-fn document(blocks: Vec<WireBlock>) -> Input {
-    Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
-        name: "main".to_string(),
-        blocks,
-    })))
-}
-
-fn block(number: u64, text: &str) -> WireBlock {
-    WireBlock {
-        number,
-        file: "src/a.rs".to_string(),
-        kind: "file".to_string(),
-        first_line: String::new(),
-        state: "shown".to_string(),
-        reason: None,
-        lines: (1, text.lines().count()),
-        text: text.to_string(),
-        version: "0".repeat(32),
-        unsaved: false,
-    }
-}
-
-fn lost_block(number: u64) -> WireBlock {
-    WireBlock {
-        state: "lost".to_string(),
-        ..block(number, "one\n")
-    }
-}
-
-/// Puts an empty selection at `byte` of version A, by moves from its first line.
-fn put_the_head_at(view: &mut View, byte: usize) {
-    let before = &VERSION_A[..byte];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    let downs = before.matches('\n').count();
-    let rights = VERSION_A[line_start..byte].chars().count();
-    for action in ["collapse head", "move first_line", "move line_start"] {
-        run(view, action);
-    }
-    for _ in 0..downs {
-        run(view, "move down");
-    }
-    for _ in 0..rights {
-        run(view, "move right");
-    }
-    assert_eq!(anchor_and_head(view), (byte, byte));
-}
-
-fn run(view: &mut View, action: &str) {
-    view.run(Action::of_text(action).unwrap());
 }
 
 /// What is selected on each line shown: the line's number, and each range of columns as its start
@@ -749,14 +696,6 @@ fn selected_columns(view: &View) -> Vec<(usize, Vec<(usize, usize)>)> {
 
 fn head_position(view: &View) -> Position {
     view.selections()[0].head()
-}
-
-fn head(view: &View) -> usize {
-    head_position(view).byte
-}
-
-fn anchor_and_head(view: &View) -> (usize, usize) {
-    (view.selections()[0].anchor().byte, head(view))
 }
 
 /// The number of the head's line, from 1, in a document of one block.

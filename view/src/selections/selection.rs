@@ -38,6 +38,13 @@ pub struct Covered {
     pub whole_lines: bool,
 }
 
+impl Covered {
+    /// Whether it covers no text, as the inside of `()` does.
+    pub fn is_empty(&self) -> bool {
+        self.start == self.end
+    }
+}
+
 impl Selection {
     /// The empty selection at `position`.
     pub fn empty_at(position: Position) -> Selection {
@@ -125,7 +132,17 @@ impl Selection {
             End::Start => first,
             End::End => last,
             End::Head => self.head,
+            End::FirstLine => self.on_its_first_line(text),
         })
+    }
+
+    /// The head when it is on a line above the anchor, and otherwise the start of the anchor's line:
+    /// from 1028 to 1042 in version A it is 1020, and from 1042 up to 1028 it is 1028.
+    fn on_its_first_line(&self, text: &DocumentText) -> Position {
+        let head_is_above = text.number_of_line_at(self.head) < text.number_of_line_at(self.anchor);
+        text.line_at(self.anchor)
+            .filter(|_| !head_is_above)
+            .map_or(self.head, |line| line.at(line.start()))
     }
 
     /// The selection with its head where `settings` let it rest: with `on_a_character`, pulled back

@@ -3,14 +3,17 @@
 use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 14] = [
+const PLAIN_TARGETS: [Target; 17] = [
     Target::Left,
     Target::Right,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
+    Target::NextWordStartOrLineEnd,
     Target::PreviousWordStart,
+    Target::PreviousWordStartOrWholeLines,
     Target::NextWordEnd,
+    Target::NextWordEndOrDocumentEnd,
     Target::LineStart,
     Target::FirstNonBlank,
     Target::LineEnd,
@@ -46,6 +49,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Collapse(End::Start),
         Action::Collapse(End::End),
         Action::Collapse(End::Head),
+        Action::Collapse(End::FirstLine),
         Action::Operator(OperatorName::Copy),
         Action::Copy,
         Action::Register(None),

@@ -12,6 +12,8 @@ use std::ops::RangeInclusive;
 pub struct Scroll {
     top: usize,
     height: usize,
+    /// The rows of a half window, when a count has set them.
+    half: Option<usize>,
 }
 
 impl Scroll {
@@ -39,7 +41,12 @@ impl Scroll {
 
     /// The window now `height` rows tall, with `total` rows in all.
     pub fn resized(self, height: usize, total: usize) -> Scroll {
-        Scroll { height, ..self }.within(total)
+        Scroll {
+            height,
+            half: self.half.filter(|_| height == self.height),
+            ..self
+        }
+        .within(total)
     }
 
     /// The window pulled back to where `total` rows allow. A window of no rows is left as it is.
@@ -54,9 +61,18 @@ impl Scroll {
     }
 
     /// Half the rows shown, rounded down, and at least 1: a window of 20 gives 10, and one of no
-    /// rows 1.
+    /// rows 1. Once `with_half_height` has set it, the rows it was given.
     pub fn half_height(&self) -> usize {
-        (self.height / 2).max(1)
+        self.half.unwrap_or(self.height / 2).max(1)
+    }
+
+    /// The window with a half window of `rows` rows from now on, until it has another height. It is
+    /// at most the whole window: 99 in a window of 20 is 20.
+    pub fn with_half_height(self, rows: usize) -> Scroll {
+        Scroll {
+            half: Some(rows.min(self.height)),
+            ..self
+        }
     }
 
     /// The window moved by as little as will show `rows`, which are among the rows there are. Where

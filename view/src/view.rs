@@ -1,13 +1,17 @@
 //! The view: a value that takes input and says what to send to the core. It has no thread and does
 //! no I/O; the link carries what it asks.
 
+use std::collections::VecDeque;
+
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
 
-use crate::actions::action::{Action, End, Object, Target};
+use crate::actions::action::{Action, End, Object, OperatorName, Target};
+use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
 use crate::actions::run::{can_run, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
 use crate::copy::DocumentCopy;
+use crate::effect::Effect;
 use crate::frame::{Cursor, Frame};
 use crate::input::Input;
 use crate::keys::lookup::{
@@ -17,11 +21,13 @@ use crate::keys::mapping::{Covers, Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
+use crate::register::Register;
 use crate::scroll::Scroll;
 use crate::selections::objects::range_of;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{gone_to, rows_the_window_moves};
 use crate::selections::text::DocumentText;
+use crate::waiting::Waiting;
 
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
 /// the selections, the exchange that opens it, and the mapping its keys are looked up in.
@@ -41,9 +47,15 @@ pub struct View {
     notice: Option<String>,
     colours: Box<dyn Colours>,
     mapping: Mapping,
+    /// Changed with `waiting`, by `wait_for`.
     context: Context,
     /// The sequence that has begun and waits for more keys, if any.
     keys_so_far: Option<KeysSoFar>,
+    waiting: Waiting,
+    /// What was last copied.
+    register: Option<Register>,
+    /// What the window has not yet been told to do, the oldest first.
+    effects: VecDeque<Effect>,
 }
 
 impl View {
@@ -63,6 +75,9 @@ impl View {
             context: Context::at_the_start(&mapping),
             mapping,
             keys_so_far: None,
+            waiting: Waiting::default(),
+            register: None,
+            effects: VecDeque::new(),
         }
     }
 
@@ -141,6 +156,16 @@ impl View {
     /// `closed` in a view that has just opened.
     pub fn context(&self, name: &str) -> Option<&str> {
         self.context.value(name)
+    }
+
+    /// The register: what was last copied, or `None` before the first copy.
+    pub fn register(&self) -> Option<&Register> {
+        self.register.as_ref()
+    }
+
+    /// The next thing for the window to do, the oldest first. Taking it means it is done.
+    pub fn next_effect(&mut self) -> Option<Effect> {
+        self.effects.pop_front()
     }
 
     /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`
@@ -236,7 +261,7 @@ impl View {
         if can_run(&default, self) {
             vec![default]
         } else {
-            vec![]
+            vec![Action::Cancel]
         }
     }
 
@@ -279,8 +304,9 @@ impl View {
     /// cover it. A selection with no such object, or with one that covers nothing, as the inside
     /// of `()`, stays as it is.
     pub(crate) fn select_objects(&mut self, object: &Object) {
+        let count = self.use_the_count();
         self.change_each_selection(|selection, text, settings| {
-            selection_over(object, selection, settings.selection, text).unwrap_or(*selection)
+            selection_over(object, selection, count, settings.selection, text).unwrap_or(*selection)
         });
     }
 
@@ -288,17 +314,20 @@ impl View {
     /// empty.
     pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
         let (text, covers) = (self.text(), self.settings_in_force().selection);
+        let count = self.waiting.count();
         self.selections
             .iter()
-            .any(|selection| selection_over(object, selection, covers, &text).is_some())
+            .any(|selection| selection_over(object, selection, count, covers, &text).is_some())
     }
 
     /// Moves every head to `target`, and the window with it for a half-window target.
     fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
+        let count = self.use_the_count();
+        self.scroll = self.scroll_for(target, count);
         let half_window = self.scroll.half_height();
         self.change_each_selection(|selection, text, settings| {
             let settings = InForce { moves, ..*settings };
-            gone_to(target, selection, text, half_window, &settings)
+            gone_to(target, selection, count, text, half_window, &settings)
         });
         self.scroll = self.scroll.scrolled(
             rows_the_window_moves(target, half_window),
@@ -306,7 +335,102 @@ impl View {
         );
     }
 
-    /// Makes every selection empty, at its start, its end or its head.
+    /// The window as `target` finds it: a count before a half window sets how many rows that is.
+    fn scroll_for(&self, target: &Target, count: Option<usize>) -> Scroll {
+        match (target, count) {
+            (Target::HalfWindowDown | Target::HalfWindowUp, Some(rows)) => {
+                self.scroll.with_half_height(rows)
+            }
+            _ => self.scroll,
+        }
+    }
+
+    /// The count that waits, which waits no more.
+    fn use_the_count(&mut self) -> Option<usize> {
+        let count = self.waiting.count();
+        self.wait_for(self.waiting.without_the_count());
+        count
+    }
+
+    /// What waits for a later action.
+    pub(crate) fn waiting(&self) -> &Waiting {
+        &self.waiting
+    }
+
+    /// Makes `waiting` what waits, and has the contexts say so.
+    pub(crate) fn wait_for(&mut self, waiting: Waiting) {
+        self.context = self.context.with_what_waits(&waiting);
+        self.waiting = waiting;
+    }
+
+    /// Forgets the count, the register and the operator that wait.
+    pub(crate) fn drop_what_waits(&mut self) {
+        self.wait_for(Waiting::default());
+    }
+
+    /// Has `operator` act on the selections, which stay as they are. When all are empty it waits
+    /// for a motion instead.
+    pub(crate) fn operate(&mut self, operator: OperatorName) {
+        if self.selections.iter().all(Selection::is_empty) {
+            self.wait_for(self.waiting.with_operator(operator));
+        } else {
+            self.act(operator, &self.covered());
+        }
+    }
+
+    /// Has the waiting `operator` act on what lies between each head and `target`.
+    pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) {
+        let count = self.waiting.count();
+        let half_window = self.scroll_for(target, count).half_height();
+        self.act_on_what_is_taken(operator, |selection, text| {
+            Taken::up_to(target, selection, count, text, half_window)
+        });
+    }
+
+    /// Has the waiting `operator` act on the `object` at each head.
+    pub(crate) fn operate_over(&mut self, operator: OperatorName, object: &Object) {
+        let count = self.waiting.count();
+        self.act_on_what_is_taken(operator, |selection, text| {
+            Taken::over(object, selection, count, text)
+        });
+    }
+
+    /// Has `operator` act on what `taken` gives for each selection, which is then empty where that
+    /// leaves the cursor. One that gives nothing stays.
+    fn act_on_what_is_taken(
+        &mut self,
+        operator: OperatorName,
+        taken: impl Fn(&Selection, &DocumentText) -> Option<Taken>,
+    ) {
+        let text = self.text();
+        let taken = TakenFromAll::by(&self.selections, |selection| taken(selection, &text));
+        self.act(operator, &taken.covered);
+        self.selections = taken.selections;
+    }
+
+    fn act(&mut self, operator: OperatorName, covered: &[Covered]) {
+        match operator {
+            OperatorName::Copy => self.copy_text(covered),
+        }
+    }
+
+    /// Puts what the selections cover in the register.
+    pub(crate) fn copy_the_selections(&mut self) {
+        self.copy_text(&self.covered());
+    }
+
+    /// Puts the text of `covered` in the register, and on the clipboard when the register that
+    /// waits is that one. Nothing waits then. Where there is no text the register stays as it was.
+    fn copy_text(&mut self, covered: &[Covered]) {
+        if let Some(copied) = copied(covered, &self.text()) {
+            self.effects
+                .extend(effect_of_copying(self.waiting.register(), &copied));
+            self.register = Some(copied);
+        }
+        self.drop_what_waits();
+    }
+
+    /// Makes every selection empty, at the end of it that `end` names.
     pub(crate) fn collapse_selections(&mut self, end: End) {
         self.change_each_selection(|selection, text, _| selection.collapsed_to(end, text));
     }
@@ -367,10 +491,11 @@ impl View {
 fn selection_over(
     object: &Object,
     selection: &Selection,
+    count: Option<usize>,
     covers: Covers,
     text: &DocumentText,
 ) -> Option<Selection> {
-    let covered = range_of(object, selection.head(), 1, text)?;
+    let covered = range_of(object, selection.head(), count.unwrap_or(1), text)?;
     Selection::covering(covered, covers, text)
 }
 

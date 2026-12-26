@@ -26,12 +26,17 @@ pub fn range_of(
     }
 }
 
-/// The line `at` is on and the `times - 1` below it, or as many as there are.
+/// The line `at` is on and the `times - 1` below it, or as many as there are. `None` for more than
+/// one from the last line, as `down` goes nowhere from there.
 fn lines(at: Position, times: usize, text: &DocumentText) -> Option<Covered> {
     let first = text.number_of_line_at(at)?;
+    let last_of_all = text.line_count().checked_sub(1)?;
+    if times > 1 && first == last_of_all {
+        return None;
+    }
     let last = first
         .saturating_add(times.saturating_sub(1))
-        .min(text.line_count().saturating_sub(1));
+        .min(last_of_all);
     let (first_line, last_line) = (text.line(first)?, text.line(last)?);
     Some(Covered {
         start: first_line.at(first_line.start()),

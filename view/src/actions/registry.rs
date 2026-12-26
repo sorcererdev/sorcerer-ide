@@ -40,7 +40,7 @@ static REGISTRY: &[Entry] = &[
     entry(
         "collapse",
         "<end>",
-        "Makes each selection empty, at its start, its end or its head.",
+        "Makes each selection empty, at its start, its end, its head or its first line.",
     ),
     entry(
         "operator",

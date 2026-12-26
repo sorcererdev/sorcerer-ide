@@ -213,11 +213,23 @@ pub struct DocumentText<'a> {
     blocks: Vec<BlockInDocument<'a>>,
 }
 
+/// One block to make the text of. Lines 10 to 12 of a file, as block 2, have `number` 2 and
+/// `first_line_in_file` 10.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockText<'a> {
+    pub number: u64,
+    pub text: &'a str,
+    /// Those of `text`, or none for a block that shows no text.
+    pub line_starts: &'a LineStarts,
+    pub first_line_in_file: usize,
+}
+
 /// One block, and what stands above it in the document.
 struct BlockInDocument<'a> {
     number: u64,
     text: &'a str,
     line_starts: &'a LineStarts,
+    first_line_in_file: usize,
     /// The row of its header.
     first_row: usize,
     /// How many lines the blocks above it have.
@@ -225,20 +237,20 @@ struct BlockInDocument<'a> {
 }
 
 impl<'a> DocumentText<'a> {
-    /// The text of blocks given as their number, their text and its line starts, top first. A
-    /// block that shows no text is given with no line starts.
-    pub fn of(blocks: impl Iterator<Item = (u64, &'a str, &'a LineStarts)>) -> DocumentText<'a> {
+    /// The text of `blocks`, top first. A block that shows no text is given with no line starts.
+    pub fn of(blocks: impl Iterator<Item = BlockText<'a>>) -> DocumentText<'a> {
         let blocks = blocks
-            .scan((0, 0), |above, (number, text, line_starts)| {
+            .scan((0, 0), |above, block| {
                 let (first_row, first_line) = *above;
                 *above = (
-                    first_row + 1 + line_starts.count(),
-                    first_line + line_starts.count(),
+                    first_row + 1 + block.line_starts.count(),
+                    first_line + block.line_starts.count(),
                 );
                 Some(BlockInDocument {
-                    number,
-                    text,
-                    line_starts,
+                    number: block.number,
+                    text: block.text,
+                    line_starts: block.line_starts,
+                    first_line_in_file: block.first_line_in_file,
                     first_row,
                     first_line,
                 })
@@ -334,6 +346,31 @@ impl<'a> DocumentText<'a> {
             _ => 0,
         };
         in_the_block(start)..in_the_block(end)
+    }
+
+    /// The text from `start` to `end`: a piece for each block that has some of it, top first, and
+    /// none that is empty. From byte 1033 to byte 1037 of version A it is `time`.
+    pub(crate) fn texts_between(&self, start: Position, end: Position) -> Vec<&'a str> {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| block.line_starts.count() > 0)
+            .map(|(index, block)| {
+                let bytes = self.bytes_between(start, end, index);
+                &block.text[bytes.start.min(block.text.len())..bytes.end.min(block.text.len())]
+            })
+            .filter(|text| !text.is_empty())
+            .collect()
+    }
+
+    /// The number in the document of line `wanted`, from 1, of the file that the block of `at`
+    /// shows, or of the nearest line the block has. In a block of lines 10 to 12 with two lines
+    /// above it in the document, line 11 is 3, and line 40 is 4. `None` when the block has no line.
+    pub(crate) fn line_of_the_file(&self, at: Position, wanted: usize) -> Option<usize> {
+        let block = self.block_of(at)?;
+        let last = block.line_starts.count().checked_sub(1)?;
+        let index = wanted.saturating_sub(block.first_line_in_file).min(last);
+        Some(block.first_line + index)
     }
 
     /// Where `position` is drawn. In version A of `fixed_clock.rs`, alone in the document, byte

@@ -8,7 +8,7 @@ use sorcerer_ide::protocol::messages::WireBlock;
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::frame::{Row, Run};
 use crate::selections::selection::Covered;
-use crate::selections::text::{DocumentText, LineStarts, column_after};
+use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
 
 /// The layout of every block of the copy, in the copy's order.
 #[derive(Default)]
@@ -79,7 +79,12 @@ impl DocumentLayout {
             blocks
                 .iter()
                 .zip(&self.blocks)
-                .map(|(block, layout)| (block.number, block.text.as_str(), &layout.line_starts)),
+                .map(|(block, layout)| BlockText {
+                    number: block.number,
+                    text: &block.text,
+                    line_starts: &layout.line_starts,
+                    first_line_in_file: block.lines.0,
+                }),
         )
     }
 }
