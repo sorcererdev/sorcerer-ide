@@ -15,6 +15,14 @@ pub(crate) enum Class {
 impl Class {
     /// The class of `character`: a space or a tab is `Blank`, `e`, `7` and `_` are `Letter`, and
     /// `.` is `Punctuation`.
+    ///
+    /// Any character that Unicode counts as white space is `Blank`, a no-break space and an
+    /// ideographic space too: the reference editor does the same for its words (`ab` and `cd`
+    /// with a no-break space between them are two words). Only the line's first non-blank and the
+    /// blanks that go with a quote are limited to the space and the tab, as it does there.
+    ///
+    /// The class is of one `char`, so a combining mark, which is not a letter, splits a word: `e`
+    /// and U+0301 (a decomposed `é`) are two runs.
     pub(crate) fn of(character: char) -> Class {
         if character.is_whitespace() {
             Class::Blank
@@ -112,18 +120,6 @@ impl Spot {
                     at: above.at(above.end()),
                 })
             }
-        }
-    }
-
-    /// The spot, pulled back from the end of a line that has characters onto the last of them.
-    /// The end of line 36 of version A, byte 1037, becomes 1036.
-    pub(crate) fn on_a_character(self, text: &DocumentText) -> Spot {
-        match text.line(self.line) {
-            Some(line) => Spot {
-                at: line.at(line.on_a_character(self.at.byte)),
-                ..self
-            },
-            None => self,
         }
     }
 }

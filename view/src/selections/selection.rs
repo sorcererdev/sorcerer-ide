@@ -50,13 +50,19 @@ impl Selection {
 
     /// The selection that covers exactly `covered` under the setting `covers`: its anchor at the
     /// start and its head at the end, or, where a selection covers its last character too, on the
-    /// last character of the range. An empty range is an empty selection.
+    /// last character of the range. `None` for an empty range, which no selection covers: an empty
+    /// selection `between` its ends covers nothing, but one that covers its ends covers the
+    /// character at its head, and one that covers whole lines covers a line.
     ///
     /// For 1033 to 1037 of version A, `time`, it is a head at 1037 `between` its ends and at 1036
-    /// `with_its_ends`.
-    pub(crate) fn covering(covered: Covered, covers: Covers, text: &DocumentText) -> Selection {
+    /// `with_its_ends`. For 1033 to 1033 it is `None` under every setting.
+    pub(crate) fn covering(
+        covered: Covered,
+        covers: Covers,
+        text: &DocumentText,
+    ) -> Option<Selection> {
         if covered.start == covered.end {
-            return Selection::empty_at(covered.start);
+            return None;
         }
         let head = match covers {
             Covers::Between => covered.end,
@@ -64,11 +70,11 @@ impl Selection {
                 text.character_before(covered.end).unwrap_or(covered.end)
             }
         };
-        Selection {
+        Some(Selection {
             anchor: covered.start,
             head,
             wanted: None,
-        }
+        })
     }
 
     /// Where the selection began.

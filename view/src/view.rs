@@ -13,7 +13,7 @@ use crate::input::Input;
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
-use crate::keys::mapping::{Mapping, Moves};
+use crate::keys::mapping::{Covers, Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
@@ -276,21 +276,21 @@ impl View {
     }
 
     /// Makes every selection the `object` at its head, as the settings in force let a selection
-    /// cover it. A selection with no such object stays as it is.
+    /// cover it. A selection with no such object, or with one that covers nothing, as the inside
+    /// of `()`, stays as it is.
     pub(crate) fn select_objects(&mut self, object: &Object) {
         self.change_each_selection(|selection, text, settings| {
-            range_of(object, selection.head(), 1, text).map_or(*selection, |covered| {
-                Selection::covering(covered, settings.selection, text)
-            })
+            selection_over(object, selection, settings.selection, text).unwrap_or(*selection)
         });
     }
 
-    /// Whether some selection has `object` at its head.
+    /// Whether some selection has an `object` at its head that it can cover: one that is not
+    /// empty.
     pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
-        let text = self.text();
+        let (text, covers) = (self.text(), self.settings_in_force().selection);
         self.selections
             .iter()
-            .any(|selection| range_of(object, selection.head(), 1, &text).is_some())
+            .any(|selection| selection_over(object, selection, covers, &text).is_some())
     }
 
     /// Moves every head to `target`, and the window with it for a half-window target.
@@ -360,6 +360,18 @@ impl View {
             .map(|selection| changed(selection, &text, &settings))
             .collect();
     }
+}
+
+/// The selection that covers the `object` at the head of `selection` under `covers`. `None` when
+/// there is no such object or it is empty.
+fn selection_over(
+    object: &Object,
+    selection: &Selection,
+    covers: Covers,
+    text: &DocumentText,
+) -> Option<Selection> {
+    let covered = range_of(object, selection.head(), 1, text)?;
+    Selection::covering(covered, covers, text)
 }
 
 /// The copy as `reply` leaves it: a document replaces it, a block added goes first, and every

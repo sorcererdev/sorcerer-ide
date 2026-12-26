@@ -175,10 +175,41 @@ fn at_the_end_of_the_document_the_word_motions_go_to_the_last_character() {
     }
 
     let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab cd\n")]);
-    assert_eq!(moved_from(&view, &Target::NextWordStart, 0, 9), Some(4));
-    assert_eq!(moved_from(&view, &Target::NextWordEnd, 0, 9), Some(4));
+    assert_eq!(moved_from(&view, &Target::NextWordStart, 0, 9), Some(5));
+    assert_eq!(moved_from(&view, &Target::NextWordEnd, 0, 9), Some(5));
+    assert_eq!(moved_from(&view, &Target::NextWordStart, 3, 1), Some(5));
+    assert_eq!(moved_from(&view, &Target::NextWordEnd, 3, 1), Some(4));
     assert_eq!(moved_from(&view, &Target::NextWordStart, 4, 1), None);
     assert_eq!(moved_from(&view, &Target::NextWordEnd, 4, 1), None);
+}
+
+/// The mapping says where the head may rest, not the word motions: `w` at the end of `ab cd` goes
+/// to the line's end where the head may rest anywhere (as in the reference editor's visual mode,
+/// where it goes to column 6 of 5), and to the last character where it must rest on one.
+#[test]
+fn where_a_word_motion_at_the_end_of_the_document_rests_is_for_the_mapping_to_say() {
+    for (rests, after_a_move, after_another) in [("on_a_character", 4, 4), ("anywhere", 5, 5)] {
+        let mut view = view_of_blocks(&format!("rests = \"{rests}\""), vec![block(1, "ab cd\n")]);
+        run(&mut view, "move next_word_start");
+        assert_eq!(head(&view), 3, "{rests}");
+        run(&mut view, "move next_word_start");
+        assert_eq!(head(&view), after_a_move, "{rests}");
+        run(&mut view, "move next_word_start");
+        assert_eq!(head(&view), after_another, "{rests}");
+    }
+}
+
+#[test]
+fn extending_by_a_word_to_the_end_of_the_document_covers_the_last_character() {
+    for rests in ["on_a_character", "anywhere"] {
+        let settings = format!("selection = \"between\"\nrests = \"{rests}\"");
+        let mut view = view_of_blocks(&settings, vec![block(1, "ab cd\n")]);
+        run(&mut view, "move next_word_start");
+
+        run(&mut view, "extend next_word_start");
+
+        assert_eq!(covered(&view), (3, 5), "{rests}");
+    }
 }
 
 #[test]
@@ -405,6 +436,111 @@ fn an_object_covers_exactly_its_range_under_each_setting() {
 }
 
 #[test]
+fn an_object_over_several_lines_covers_its_range_under_each_setting() {
+    // The inside of `(` here is 3 to 12: the two lines `  a,` and `  b`, each with its line end.
+    // A selection that covers its ends has the line end of `  b` as its last character, and a
+    // line end is not covered by `covered`, so it ends at 11.
+    for (settings, expected) in [
+        (ON_A_CHARACTER, (3, 12, false)),
+        (
+            "selection = \"with_its_ends\"\nrests = \"on_a_character\"",
+            (3, 11, false),
+        ),
+        (WHOLE_LINES, (3, 12, true)),
+    ] {
+        let mut view = view_of_blocks(settings, vec![block(1, "f(\n  a,\n  b\n)\n")]);
+        run(&mut view, "move right");
+
+        run(&mut view, "select inside (");
+
+        let covered = view.covered()[0];
+        let range = (covered.start.byte, covered.end.byte, covered.whole_lines);
+        assert_eq!(range, expected, "{settings}");
+    }
+}
+
+/// The inside of `()` covers nothing, and a selection that covers its ends covers the character
+/// at its head, so `select` cannot run and leaves the selection, whatever the setting. `range_of`
+/// still gives the empty range, for an operator that waits for it.
+#[test]
+fn an_object_that_covers_nothing_cannot_be_selected_under_any_setting() {
+    let settings = [
+        "selection = \"between\"\nrests = \"anywhere\"",
+        "selection = \"with_its_ends\"\nrests = \"anywhere\"",
+        "selection = \"whole_lines\"\nrests = \"anywhere\"",
+    ];
+    let objects = [
+        ("f() x\n", "inside (", 1),
+        ("a \"\" x\n", "inside \"", 2),
+        ("[] x\n", "inside [", 0),
+        ("{} x\n", "inside {", 0),
+    ];
+    for settings in settings {
+        for (text, object, rights) in objects {
+            let mut view = view_of_blocks(settings, vec![block(1, text)]);
+            for _ in 0..rights {
+                run(&mut view, "move right");
+            }
+            let before = view.selections().to_vec();
+
+            run(&mut view, &format!("select {object}"));
+
+            assert_eq!(
+                view.status(),
+                format!("select {object} cannot run now"),
+                "{text:?} {settings}"
+            );
+            assert_eq!(view.selections(), before, "{text:?} {settings}");
+        }
+    }
+    let table: &[Row] = &[
+        ("f() x\n", "inside (", 1, 1, Some((2, 2))),
+        ("a \"\" x\n", "inside \"", 2, 1, Some((3, 3))),
+    ];
+    check_the_table(table);
+}
+
+#[test]
+fn a_selection_with_an_empty_object_does_not_stop_the_others() {
+    let mut view = view_of_blocks(
+        "selection = \"with_its_ends\"\nrests = \"anywhere\"",
+        vec![block(1, "f(a) g()\n")],
+    );
+    run(&mut view, "move right");
+
+    run(&mut view, "select inside (");
+
+    assert_eq!(covered(&view), (2, 3));
+}
+
+/// A line of 20,000 strings, JSON on one line: each lookup reads the line once, and does not run
+/// out of stack however many strings come before the head.
+#[test]
+fn a_line_of_twenty_thousand_strings_is_read_without_trouble() {
+    let line = format!("{}\n", "\"ab\":1,".repeat(20_000));
+    let last_quote = line.len() - 5;
+    assert_eq!(
+        range_in(&line, "inside \"", last_quote),
+        Some((last_quote - 2, last_quote))
+    );
+    assert_eq!(
+        range_in(&line, "around \"", last_quote),
+        Some((last_quote - 3, last_quote + 1))
+    );
+    assert_eq!(range_in(&line, "inside \"", 0), Some((1, 3)));
+    assert_eq!(range_in(&line, "inside (", last_quote), None);
+
+    let calls = format!("{}\n", "f(a)".repeat(20_000));
+    let last = calls.len() - 3;
+    assert_eq!(range_in(&calls, "inside (", last), Some((last, last + 1)));
+    assert_eq!(range_in(&calls, "around (", 0), Some((1, 4)));
+    assert_eq!(range_in(&calls, "inside [", 0), None);
+
+    let backslashes = format!("({}\"x)\n", "\\".repeat(20_000));
+    assert_eq!(range_in(&backslashes, "inside (", 1), Some((1, 20_003)));
+}
+
+#[test]
 fn an_object_that_is_not_there_leaves_the_selection() {
     let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "one\n")]);
 
@@ -548,7 +684,55 @@ fn the_brackets_that_the_reference_editor_selects() {
         ("x ((a)(b))\n", "around (", 0, 2, Some((3, 6))),
         ("x (a\\)b) y\n", "around (", 0, 1, Some((2, 8))),
         ("x (a\\\\)b) y\n", "around (", 3, 1, Some((2, 7))),
-        ("x \"(\" (a) y\n", "around (", 0, 1, None),
+        ("s.find(')') + 1\n", "inside (", 0, 1, Some((7, 10))),
+        ("s.find(')') + 1\n", "inside (", 6, 1, Some((7, 10))),
+        ("s.find(')') + 1\n", "inside (", 8, 1, Some((7, 10))),
+        ("s.find(')') + 1\n", "around (", 6, 1, Some((6, 11))),
+        (
+            "let a = f(\"1) foo\", b);\n",
+            "inside (",
+            0,
+            1,
+            Some((10, 21)),
+        ),
+        (
+            "let a = f(\"1) foo\", b);\n",
+            "inside (",
+            9,
+            1,
+            Some((10, 21)),
+        ),
+        (
+            "let a = f(\"1) foo\", b);\n",
+            "inside (",
+            11,
+            1,
+            Some((10, 21)),
+        ),
+        (
+            "let a = f(\"1) foo\", b);\n",
+            "inside (",
+            12,
+            1,
+            Some((10, 21)),
+        ),
+        (
+            "let a = f(\"1) foo\", b);\n",
+            "around (",
+            9,
+            1,
+            Some((9, 22)),
+        ),
+        ("x = { a: \"}\", b }\n", "around {", 4, 1, Some((4, 17))),
+        ("x = { a: \"}\", b }\n", "around {", 6, 1, Some((4, 17))),
+        ("x = { a: \"}\", b }\n", "around {", 10, 1, Some((4, 17))),
+        ("p(\"(\", x);\n", "around (", 1, 1, Some((1, 9))),
+        ("p(\"(\", x);\n", "around (", 8, 1, Some((1, 9))),
+        ("(\"(\")\n", "around (", 0, 1, Some((0, 5))),
+        ("(\"(\")\n", "around (", 1, 1, Some((0, 5))),
+        ("(\")\")\n", "around (", 0, 1, Some((0, 5))),
+        ("(\")\")\n", "around (", 2, 1, Some((0, 5))),
+        ("f(\") x\n)\n", "around (", 1, 1, Some((1, 4))),
         ("x \"(\" (a) y\n", "around (", 7, 1, Some((6, 9))),
         ("x (a (b) c)\n", "around (", 0, 2, Some((5, 8))),
         ("f(a, [b], {c}, \"d e\")\n", "inside [", 6, 1, Some((6, 7))),
@@ -659,6 +843,15 @@ fn check_the_table(table: &[Row]) {
             "{text:?} {object} at {byte} {times} times"
         );
     }
+}
+
+/// The bytes `object` covers in `text` for a head at `byte` of its one block, once.
+fn range_in(text: &str, object: &str, byte: usize) -> Option<(usize, usize)> {
+    let line_starts = LineStarts::of(text);
+    let document = DocumentText::of([(1, text, &line_starts)].into_iter());
+    let at = Position { block: 1, byte };
+    range_of(&object_of(object), at, 1, &document)
+        .map(|covered| (covered.start.byte, covered.end.byte))
 }
 
 /// The object an action text names: `inside (`.

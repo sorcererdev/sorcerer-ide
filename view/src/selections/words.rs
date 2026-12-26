@@ -31,15 +31,18 @@ impl Reached {
 }
 
 /// The start of the word after `from`, `times` over. In `foo bar` once and `\n\nbaz`, from the `f`
-/// it is the `b`, and from the `r` it is the empty line. At the end of the document, the last
-/// character. `None` when that is where `from` is.
+/// it is the `b`, and from the `r` it is the empty line. At the end of the document, the end of
+/// the last line, which a head that must rest on a character is pulled back from: in `foo bar`,
+/// from the `b` it is the line's end, where the head may rest there, and from the `r` it is
+/// nowhere. `None` when that is where `from` is.
 pub fn next_word_start(from: Position, times: usize, text: &DocumentText) -> Option<Position> {
     moved_by_words(from, times, text, start_of_the_next_word)
 }
 
 /// The last character of the word `from` is in, or else of the word after it, `times` over. In
 /// `foo bar`, from the `f` it is the second `o`, and from there the `r`. Empty lines are passed
-/// over. At the end of the document, the last character. `None` when that is where `from` is.
+/// over. At the end of the document, the end of the last line, as for `next_word_start`. `None`
+/// when that is where `from` is.
 pub fn next_word_end(from: Position, times: usize, text: &DocumentText) -> Option<Position> {
     moved_by_words(from, times, text, end_of_the_next_word)
 }
@@ -80,7 +83,10 @@ pub fn before_character(
     text.character_before(found)
 }
 
-/// `from` moved `times` over by `step`, and put on a character. `None` when it does not move.
+/// `from` moved `times` over by `step`. `None` when it does not move. The place may be a line's
+/// end: where the head may rest is for the mapping to say, as `Selection::rested` does. From the
+/// last character of the document the head does not step onto its end, which is no move, as in
+/// the reference editor.
 fn moved_by_words(
     from: Position,
     times: usize,
@@ -93,8 +99,8 @@ fn moved_by_words(
         Reached::Edge(edge) => ControlFlow::Break(edge),
     });
     let (ControlFlow::Continue(end) | ControlFlow::Break(end)) = flow;
-    let reached = end.on_a_character(text).position();
-    (reached != from).then_some(reached)
+    let steps_onto_the_documents_end = end.next(text).is_none() && start.next(text) == Some(end);
+    (end != start && !steps_onto_the_documents_end).then(|| end.position())
 }
 
 fn start_of_the_next_word(from: Spot, text: &DocumentText) -> Reached {
