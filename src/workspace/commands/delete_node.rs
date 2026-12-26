@@ -5,12 +5,14 @@ use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::deletion::Deletion;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::FileNow;
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `delete_node` to do: remove the node of `file` that `node` names, as
 /// `author` read it.
@@ -39,8 +41,9 @@ pub struct Deleted {
 /// The `delete_node` command: removes a node, with its lead and the lines they stand on.
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
-///    when the delete is then refused.
-/// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing it
+///    when the delete is then refused. So are the nodes of the text as typed (see
+///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
+/// 2. Follow the held id to the node it names now (see `SettledFile::unchanged_node`), refusing it
 ///    when the node is gone, changed or followed by a guess.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),
 ///    refusing the file's root and a node that shares a line. A node that is all of its parent
@@ -61,14 +64,18 @@ pub struct Deleted {
 /// `#[test]` on line 37, leaves the function below it. An insert takes that id for the whole test
 /// (see `insert_node`), a delete does not.
 pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result<Deleted, Refusal> {
-    workspace.open.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+    workspace.change(|open| {
+        let looked = look_and_settle(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
             .and_then(|now| file_with_the_node_deleted(workspace, now, request));
         Ok(match deleted {
-            Ok((file, deleted)) => (looked.open.with(&request.file, file), Ok(deleted)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok((file, deleted)) => {
+                let open = looked.open.with(&request.file, file);
+                Outcome::done(open, deleted.events.clone(), deleted)
+            }
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }
@@ -76,9 +83,9 @@ pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result
 /// The file now without the lines of the node the request names, and the reply.
 fn file_with_the_node_deleted(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &DeleteNodeRequest,
-) -> Result<(OpenFile, Deleted), Refusal> {
+) -> Result<(SettledFile, Deleted), Refusal> {
     let deletion = deletion_asked_for(workspace, &now.file, request)?;
     let facts = workspace.parser.line_facts(&request.file);
     let edit = deletion.edit().planned_in(&now.file, &facts);
@@ -95,7 +102,7 @@ fn file_with_the_node_deleted(
 /// before the place.
 fn deletion_asked_for(
     workspace: &Workspace,
-    file: &OpenFile,
+    file: &SettledFile,
     request: &DeleteNodeRequest,
 ) -> Result<Deletion, Refusal> {
     let named = file.unchanged_node(&request.node)?;

@@ -36,3 +36,7 @@ tree-sitter-typescript = "0.23"
 [[bench]]
 name = "kernel"
 harness = false
+
+[[bench]]
+name = "type_in_blocks"
+harness = false

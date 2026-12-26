@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::line_edit::LineEdit;
-use super::open_file::OpenFile;
+use super::open_file::{OpenFile, SettledFile};
 use super::spacing::{
     blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
 };
@@ -31,7 +31,7 @@ pub struct Deletion {
 impl Deletion {
     /// `unit` with the blank lines beside it that go too. When the unit has the last line of a
     /// file with no final line end, the line above keeps its own, so the file then ends with one.
-    pub fn of(file: &OpenFile, unit: &Unit) -> Deletion {
+    pub fn of(file: &SettledFile, unit: &Unit) -> Deletion {
         let (above, below) = blank_lines_that_go(file, unit);
         let lines = (unit.first_line, unit.last_line);
         Deletion {
@@ -61,7 +61,7 @@ impl Deletion {
 ///   block starts or ends with a blank line.
 /// - An only child takes both: `impl D {}` with one method and a blank line on each side of it is
 ///   left with no line inside.
-fn blank_lines_that_go(file: &OpenFile, unit: &Unit) -> (usize, usize) {
+fn blank_lines_that_go(file: &SettledFile, unit: &Unit) -> (usize, usize) {
     match (blank_lines_above(file, unit), blank_lines_below(file, unit)) {
         (Some(_), Some(0)) => (0, 0),
         (Some(above), _) => (above, 0),

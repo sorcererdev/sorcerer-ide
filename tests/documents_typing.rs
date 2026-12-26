@@ -1,0 +1,2074 @@
+//! `type_in_blocks`, `undo`, `redo` and `save_document` (§5.4 of the window design): what a window
+//! calls for every key, every undo and every save.
+
+mod support;
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use proptest::sample::{Index, select};
+use proptest::test_runner::{Config, RngSeed};
+use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::open_document::open_document;
+use sorcerer_ide::documents::commands::redo::redo;
+use sorcerer_ide::documents::commands::save_document::{SavedFile, save_document};
+use sorcerer_ide::documents::commands::type_in_blocks::{
+    TypeInBlocksRequest, Typed, type_in_blocks,
+};
+use sorcerer_ide::documents::commands::undo::{Undone, undo};
+use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::documents::queries::document_text::document_text;
+use sorcerer_ide::documents::{
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent,
+    DocumentName, DocumentsRefusal, GroupNumber, InGroup, Place,
+};
+use sorcerer_ide::kernel::hash::Version;
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::workspace::commands::close_workspace::{
+    CloseWorkspaceRequest, Unsaved, close_workspace,
+};
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::{
+    Author, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber, TextEdit,
+    TimeOfTheVersion,
+};
+use support::{
+    A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
+};
+
+/// Nodes of version A, by their position.
+const WHOLE_FILE: u32 = 0;
+const AT: u32 = 88;
+const NOW: u32 = 106;
+
+/// The bytes of `now`'s lines in version A.
+const LINES_OF_NOW: Range<usize> = 986..1044;
+
+/// The versions of the design's example.
+const A: &str = "5613ed51";
+const B: &str = "769010e9";
+const C: &str = "f7dc094e";
+
+/// A second file, of a kind with no grammar, and its text.
+const NOTES: &str = "notes.txt";
+const NOTES_TEXT: &str = "one\ntwo\n";
+
+const PERSON: Author = Author::Person;
+const AGENT: Author = Author::Session(SessionNumber::FIRST);
+
+/// The documents over a workspace, the disk behind it, and what it announces.
+struct Core {
+    documents: Documents,
+    workspace: Arc<Workspace>,
+    disk: TestDisk,
+    announced: Announced,
+}
+
+impl Core {
+    fn over(path: &str, text: &str) -> Core {
+        let (workspace, disk, announced) = Workspace::in_memory_announcing();
+        disk.write(path, text);
+        let workspace = Arc::new(workspace);
+        Core {
+            documents: Documents::in_memory(Arc::clone(&workspace)),
+            workspace,
+            disk,
+            announced,
+        }
+    }
+
+    /// Version A, and `notes.txt` beside it.
+    fn over_version_a() -> Core {
+        let core = Core::over(A_PATH, VERSION_A);
+        core.disk.write(NOTES, NOTES_TEXT);
+        core
+    }
+
+    /// Adds the node at `position` of the file to `main`, at the bottom.
+    fn add(&self, path: &str, position: u32) -> BlockNow {
+        self.add_to("main", path, position)
+    }
+
+    fn add_to(&self, document: &str, path: &str, position: u32) -> BlockNow {
+        open_document(&self.documents, &name(document)).unwrap();
+        let request = AddBlockRequest {
+            document: name(document),
+            file: file(path),
+            node: self.held_at(path, position),
+            place: Place::Bottom,
+        };
+        add_block(&self.documents, &request).unwrap()
+    }
+
+    /// Adds the first function of the file whose first line is `first_line` to `main`.
+    fn add_function(&self, path: &str, first_line: &str) -> BlockNow {
+        let request = NodesRequest {
+            file: file(path),
+            kind: Some("function_item".to_string()),
+            lines: None,
+        };
+        let functions = nodes(&self.workspace, &request).unwrap();
+        let found = functions.iter().find(|node| node.first_line == first_line);
+        self.add(path, found.unwrap().id.position)
+    }
+
+    /// The blocks of `main` as they are now.
+    fn blocks(&self) -> Vec<BlockNow> {
+        document_text(&self.documents, &name("main"))
+            .unwrap()
+            .blocks
+    }
+
+    /// The texts of the blocks of `main`, top first.
+    fn block_texts(&self) -> Vec<String> {
+        self.blocks().into_iter().map(|block| block.text).collect()
+    }
+
+    fn type_in(
+        &self,
+        edits: Vec<BlockTextEdit>,
+        group: InGroup,
+    ) -> Result<Typed, DocumentsRefusal> {
+        let request = TypeInBlocksRequest {
+            document: name("main"),
+            edits,
+            group,
+            author: PERSON,
+        };
+        type_in_blocks(&self.documents, &request)
+    }
+
+    /// Types one edit in a group of its own.
+    fn type_one(&self, edit: BlockTextEdit) -> Typed {
+        self.type_in(vec![edit], InGroup::New).unwrap()
+    }
+
+    fn undo(&self) -> Result<Undone, DocumentsRefusal> {
+        undo(&self.documents, &name("main"), PERSON)
+    }
+
+    fn redo(&self) -> Result<Undone, DocumentsRefusal> {
+        redo(&self.documents, &name("main"), PERSON)
+    }
+
+    fn save(&self) -> Vec<SavedFile> {
+        save_document(&self.documents, &name("main"), PERSON).unwrap()
+    }
+
+    /// Follows all that was announced since the last time.
+    fn follow(&self) -> Vec<DocumentEvent> {
+        follow_changes(&self.documents, &self.announced.take())
+    }
+
+    /// Follows what was announced, and gives the changes told of the blocks of `main`.
+    fn follow_in_main(&self) -> Vec<BlockChange> {
+        let told = self.follow().into_iter().filter_map(|event| match event {
+            DocumentEvent::BlockChanged { document, change } if document == name("main") => {
+                Some(change)
+            }
+            _ => None,
+        });
+        told.collect()
+    }
+
+    fn held_at(&self, path: &str, position: u32) -> HeldNode {
+        let request = NodesRequest {
+            file: file(path),
+            kind: None,
+            lines: None,
+        };
+        held(nodes(&self.workspace, &request).unwrap()[position as usize].id)
+    }
+
+    /// An agent renames the parameter of `at`.
+    fn agent_renames_at(&self) {
+        let request = ReplaceNodeRequest {
+            file: file(A_PATH),
+            node: self.held_at(A_PATH, AT),
+            text: AT_RENAMED.to_string(),
+            author: AGENT,
+        };
+        replace_node(&self.workspace, &request).unwrap();
+    }
+
+    /// The agent puts texts in place of ranges of the file as it is now, in one change.
+    fn agent_types(&self, path: &str, edits: &[(Range<usize>, &str)]) {
+        let version = version_named(self.now(path).version);
+        let edits = edits.iter().map(|(range, text)| TextEdit {
+            file: file(path),
+            version: version.clone(),
+            range: range.clone(),
+            time: TimeOfTheVersion::Latest,
+            text: text.to_string(),
+        });
+        let request = EditTextRequest {
+            edits: edits.collect(),
+            author: AGENT,
+        };
+        edit_text(&self.workspace, &request).unwrap();
+    }
+
+    /// The file saved, gone from the disk, looked at by a command, which closes it and drops its
+    /// changes, and there again with the same text.
+    fn goes_and_comes_back(&self, path: &str) {
+        self.save();
+        let text = self.text(path);
+        let node = self.held_at(path, WHOLE_FILE);
+        self.disk.delete(path);
+        let request = ReplaceNodeRequest {
+            file: file(path),
+            node,
+            text: "x".to_string(),
+            author: AGENT,
+        };
+        replace_node(&self.workspace, &request).unwrap_err();
+        self.disk.write(path, &text);
+    }
+
+    fn now(&self, path: &str) -> FileText {
+        file_text(&self.workspace, &file(path)).unwrap()
+    }
+
+    /// The whole text of a file as the workspace holds it.
+    fn text(&self, path: &str) -> String {
+        self.now(path).text
+    }
+}
+
+fn name(name: &str) -> DocumentName {
+    DocumentName::new(name).unwrap()
+}
+
+fn file(path: &str) -> FilePath {
+    FilePath::new(path).unwrap()
+}
+
+fn version_named(version: Version) -> HexStart {
+    HexStart::parse(&version.to_string()).unwrap()
+}
+
+/// The edit that puts `text` in place of `range` of `block`, measured in the version that starts
+/// with `version`, from before the file's first change.
+fn edit(block: BlockNumber, version: &str, range: Range<usize>, text: &str) -> BlockTextEdit {
+    BlockTextEdit {
+        block,
+        version: HexStart::parse(version).unwrap(),
+        range,
+        last_change: LastChange::NoneYet,
+        text: text.to_string(),
+    }
+}
+
+/// The edit measured in the text that `block` was given with.
+fn edit_of(block: &BlockNow, range: Range<usize>, text: &str) -> BlockTextEdit {
+    BlockTextEdit {
+        last_change: block.last_change,
+        ..edit(block.number, &block.version.to_string(), range, text)
+    }
+}
+
+/// `edit`, measured in a text that holds the file's first `count` changes.
+fn after_change(count: u64, edit: BlockTextEdit) -> BlockTextEdit {
+    BlockTextEdit {
+        last_change: LastChange::of_number_or_zero(count),
+        ..edit
+    }
+}
+
+fn text_changed(path: &str) -> DocumentsRefusal {
+    DocumentsRefusal::Workspace(Refusal::TextChanged { file: file(path) })
+}
+
+fn not_kept(path: &str) -> DocumentsRefusal {
+    DocumentsRefusal::Workspace(Refusal::EditNotKept { file: file(path) })
+}
+
+/// The edits told of `block`, one after another.
+fn edits_of(changes: &[BlockChange], block: BlockNumber) -> Vec<BlockEdit> {
+    let of_the_block = changes.iter().filter(|change| change.block == block);
+    of_the_block
+        .flat_map(|change| change.edits.clone())
+        .collect()
+}
+
+// Groups
+
+#[test]
+fn two_keys_are_one_group() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE).number;
+
+    let first = core.type_one(edit(block, A, 1037..1037, "("));
+    let second = core.type_in(
+        vec![after_change(1, edit(block, B, 1038..1038, ")"))],
+        InGroup::Numbered(first.group),
+    );
+    let after_both = core.blocks().remove(0);
+    let undone = core.undo().unwrap();
+    let after_the_undo = core.blocks().remove(0);
+    let redone = core.redo().unwrap();
+
+    assert_eq!(first.group, GroupNumber(1));
+    assert_eq!(second.unwrap().group, GroupNumber(1));
+    assert!(after_both.version.to_string().starts_with(C));
+    assert_eq!(
+        (undone.group, undone.changes.len()),
+        (GroupNumber(1), 2),
+        "{undone:?}"
+    );
+    assert_eq!(after_the_undo.text, VERSION_A);
+    assert!(!after_the_undo.unsaved);
+    assert_eq!(
+        after_edits(&after_both.text, &edits_of(&undone.changes, block)),
+        VERSION_A
+    );
+    assert_eq!(redone.group, GroupNumber(1));
+    // The block is as it was, by two changes more for the undo and two for the redo.
+    let after_the_redo = core.blocks().remove(0);
+    assert_eq!(after_both.last_change.number_or_zero(), 2);
+    assert_eq!(after_the_redo.last_change.number_or_zero(), 6);
+    let but_for_the_number = BlockNow {
+        last_change: after_both.last_change,
+        ..after_the_redo
+    };
+    assert_eq!(but_for_the_number, after_both);
+}
+
+#[test]
+fn undo_with_nothing_typed() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE).number;
+
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+
+    // A new edit forgets what was undone.
+    core.type_one(edit(block, A, 1037..1037, "("));
+    core.undo().unwrap();
+    core.type_one(edit(block, A, 0..0, "\n"));
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
+/// Nothing typed takes nobody's place, and is nothing to undo.
+#[test]
+fn a_request_with_no_edits_leaves_the_groups_alone() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE).number;
+    let first = core.type_one(edit(block, A, 1037..1037, "("));
+    let second = core.type_one(after_change(1, edit(block, B, 1038..1038, ")")));
+    core.undo().unwrap();
+
+    let nothing = core.type_in(Vec::new(), InGroup::New).unwrap();
+    let nothing_more = core.type_in(Vec::new(), InGroup::Numbered(first.group));
+
+    assert_eq!((nothing.made, nothing.changes), (Vec::new(), Vec::new()));
+    assert_eq!(nothing_more.unwrap().group, first.group);
+    assert_eq!(core.redo().unwrap().group, second.group);
+    assert_eq!(core.undo().unwrap().group, second.group);
+    assert_eq!(core.undo().unwrap().group, first.group);
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+#[test]
+fn an_older_group_is_closed() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE);
+    let one = core.type_one(edit_of(&block, 0..0, "1")).group;
+    let two = core.type_one(edit_of(&block, 0..0, "2")).group;
+
+    let in_the_older = core.type_in(vec![edit_of(&block, 0..0, "x")], InGroup::Numbered(one));
+    let never_made = core.type_in(
+        vec![edit_of(&block, 0..0, "x")],
+        InGroup::Numbered(GroupNumber(9)),
+    );
+    core.undo().unwrap();
+    let undone = core.type_in(vec![edit_of(&block, 0..0, "x")], InGroup::Numbered(two));
+
+    let closed = |group| Err(DocumentsRefusal::GroupClosed { group });
+    assert_eq!(in_the_older, closed(one));
+    assert_eq!(never_made, closed(GroupNumber(9)));
+    assert_eq!(undone, closed(two));
+    assert_eq!(core.text(A_PATH), format!("1{VERSION_A}"));
+}
+
+/// The numbers of groups go on, also after a group was undone and forgotten.
+#[test]
+fn a_group_number_is_never_used_twice() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&block, 0..0, "1"));
+    core.undo().unwrap();
+
+    let next = core.type_one(edit_of(&block, 0..0, "2"));
+
+    assert_eq!(next.group, GroupNumber(2));
+}
+
+#[test]
+fn a_document_keeps_its_newest_1024_groups() {
+    let core = Core::over(NOTES, "");
+    let block = core.add(NOTES, WHOLE_FILE);
+    for _ in 0..1025 {
+        core.type_one(edit_of(&block, 0..0, "x"));
+    }
+
+    let undone = std::iter::from_fn(|| core.undo().ok()).count();
+
+    assert_eq!(undone, 1024);
+    assert_eq!(core.text(NOTES), "x");
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+#[test]
+fn two_windows_share_the_groups() {
+    let core = Core::over_version_a();
+    let in_one_window = core.add(A_PATH, WHOLE_FILE);
+    let in_the_other = core.blocks().remove(0);
+
+    core.type_one(edit_of(&in_one_window, 0..0, "// one\n"));
+    core.type_one(edit_of(&in_the_other, 1046..1046, "// two\n"));
+    let first = core.undo().unwrap();
+    let after_the_first = core.text(A_PATH);
+    let second = core.undo().unwrap();
+
+    assert_eq!(
+        (first.group, second.group),
+        (GroupNumber(2), GroupNumber(1))
+    );
+    assert_eq!(after_the_first, format!("// one\n{VERSION_A}"));
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+// Where an edit lands
+
+#[test]
+fn an_edit_in_a_block_of_now_is_measured_from_the_blocks_start() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+
+    let typed = core.type_one(edit(now.number, A, 51..51, "("));
+
+    let mut expected = VERSION_A.to_string();
+    expected.insert(1037, '(');
+    assert_eq!(core.text(A_PATH), expected);
+    assert_eq!(typed.changes.len(), 1);
+    assert_eq!(typed.changes[0].edits[0].range, 51..51);
+}
+
+#[test]
+fn text_typed_at_a_blocks_last_byte_belongs_to_it() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+
+    core.type_one(edit(now.number, A, 58..58, "x"));
+
+    assert_eq!(core.block_texts(), [format!("{}x", now.text)]);
+}
+
+#[test]
+fn text_typed_at_a_blocks_first_byte_belongs_to_it() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+
+    core.type_one(edit(now.number, A, 0..0, "x"));
+
+    assert_eq!(core.block_texts(), [format!("x{}", now.text)]);
+    assert_eq!(core.blocks()[0].lines, (35, 37));
+}
+
+/// `b` ends at the byte `c` starts at. A text put there is in the block it was typed in, whichever
+/// block was added first and whichever edit was sent first.
+#[test]
+fn text_typed_where_two_blocks_touch_is_in_the_block_it_was_typed_in() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, true);
+    let end_of_b = b.text.len();
+
+    core.type_in(
+        vec![
+            edit_of(&c, 0..0, "// c\n"),
+            edit_of(&b, end_of_b..end_of_b, "// b\n"),
+        ],
+        InGroup::New,
+    )
+    .unwrap();
+
+    let expected = [format!("{}// b\n", b.text), format!("// c\n{}", c.text)];
+    let texts = || as_they_are(&core, &[b.clone(), c.clone()]).map(|block| block.text);
+    assert_eq!(texts(), expected);
+    let whole = SMALL_TEXT.replace("fn c() {}\n", "// b\n// c\nfn c() {}\n");
+    assert_eq!(core.text(SMALL_PATH), whole);
+
+    core.undo().unwrap();
+    assert_eq!(texts(), [b.text.clone(), c.text.clone()]);
+    core.redo().unwrap();
+    assert_eq!(texts(), expected);
+}
+
+/// Types `// key` at `at` of `c`, which the window read before the agent put its line where `put`
+/// says, and gives `c` before and after. Undo and redo of the key are tried as well.
+fn typed_in_c_beside_an_agent(at: usize, put: usize, followed: bool) -> [String; 2] {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    core.agent_types(SMALL_PATH, &[(put..put, "// agent\n")]);
+    if followed {
+        core.follow();
+    }
+
+    let typed = core.type_one(edit_of(&c, at..at, "// key\n"));
+
+    let with_the_key = core.block_texts().remove(0);
+    let whole = core.text(SMALL_PATH);
+    let copy = after_edits(&c.text, &edits_of(&typed.changes, c.number));
+    assert_eq!(copy, with_the_key);
+    core.undo().unwrap();
+    assert_eq!(core.block_texts().concat(), c.text);
+    core.redo().unwrap();
+    assert_eq!(core.block_texts().concat(), with_the_key);
+    assert_eq!(core.text(SMALL_PATH), whole);
+    [with_the_key, whole]
+}
+
+/// The agent's line is outside the block, and the key is in it, whichever came first.
+#[test]
+fn a_key_at_a_blocks_last_byte_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let [c, whole] = typed_in_c_beside_an_agent(10, 38, followed);
+
+        assert_eq!(c, "fn c() {}\n// key\n", "followed: {followed}");
+        assert!(whole.contains("fn c() {}\n// key\n// agent\nfn d() {}\n"));
+    }
+}
+
+#[test]
+fn a_key_at_a_blocks_first_byte_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let [c, whole] = typed_in_c_beside_an_agent(0, 28, followed);
+
+        assert_eq!(c, "// key\nfn c() {}\n", "followed: {followed}");
+        assert!(whole.contains("}\n// agent\n// key\nfn c() {}\n"));
+    }
+}
+
+#[test]
+fn a_key_in_an_empty_block_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let c = core.add_function(SMALL_PATH, "fn c() {}");
+        core.type_one(edit_of(&c, 0..10, ""));
+        let empty = core.blocks().remove(0);
+        core.agent_types(SMALL_PATH, &[(28..28, "// agent\n")]);
+        if followed {
+            core.follow();
+        }
+
+        core.type_one(edit_of(&empty, 0..0, "// key\n"));
+
+        assert_eq!(core.block_texts(), ["// key\n"], "followed: {followed}");
+        core.undo().unwrap();
+        assert_eq!(core.block_texts(), [""]);
+        core.redo().unwrap();
+        assert_eq!(core.block_texts(), ["// key\n"]);
+    }
+}
+
+/// The agent's line is between the two blocks, and each keeps the key typed at the byte they shared.
+#[test]
+fn keys_where_two_blocks_touched_stay_in_their_blocks_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let [b, c] = two_touching_blocks(&core, true);
+        core.agent_types(SMALL_PATH, &[(28..28, "// agent\n")]);
+        if followed {
+            core.follow();
+        }
+
+        let end_of_b = b.text.len()..b.text.len();
+        let keys = vec![edit_of(&c, 0..0, "// c\n"), edit_of(&b, end_of_b, "// b\n")];
+        core.type_in(keys, InGroup::New).unwrap();
+
+        let texts = || as_they_are(&core, &[b.clone(), c.clone()]).map(|block| block.text);
+        let expected = [format!("{}// b\n", b.text), format!("// c\n{}", c.text)];
+        assert_eq!(texts(), expected, "followed: {followed}");
+        let whole = core.text(SMALL_PATH);
+        assert!(whole.contains("// b\n// agent\n// c\nfn c() {}\n"));
+        core.undo().unwrap();
+        assert_eq!(texts(), [b.text.clone(), c.text.clone()]);
+        core.redo().unwrap();
+        assert_eq!(texts(), expected);
+    }
+}
+
+/// The place of the key was inside the block when the window read it. The agent took out all that
+/// came after it, and then put a line where the block ends now.
+#[test]
+fn a_key_whose_place_became_the_blocks_end_stays_in_the_block() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    core.agent_types(SMALL_PATH, &[(32..38, "")]);
+    core.agent_types(SMALL_PATH, &[(32..32, "agent")]);
+
+    core.type_one(edit_of(&c, 6..6, "key"));
+
+    assert_eq!(core.block_texts(), ["fn ckey"]);
+    assert!(core.text(SMALL_PATH).contains("fn ckeyagentfn d() {}\n"));
+}
+
+/// The agent wrote to the disk, and nobody knows of it until the key makes the core look.
+#[test]
+fn a_key_at_a_blocks_last_byte_stays_in_it_when_the_disk_has_text_there() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    let changed = SMALL_TEXT.replace("fn d()", "// agent\nfn d()");
+    core.disk.write(SMALL_PATH, &changed);
+
+    let typed = core.type_one(edit_of(&c, 10..10, "// key\n"));
+
+    assert_eq!(core.block_texts(), ["fn c() {}\n// key\n"]);
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [Author::Disk, PERSON]);
+}
+
+/// Two keys measured in one version come out in the order they were typed in.
+#[test]
+fn a_later_key_at_a_blocks_last_byte_lands_after_the_one_before() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+
+    core.type_one(edit_of(&c, 10..10, "one"));
+    core.type_one(edit_of(&c, 10..10, "two"));
+
+    assert_eq!(core.block_texts(), ["fn c() {}\nonetwo"]);
+}
+
+/// An agent types where the block ends all the while, so that some of its texts come between the look
+/// at the block and the key. The texts are the same in whatever order the two come.
+#[test]
+fn keys_stay_in_their_block_while_an_agent_types_where_it_ends() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    let agents_text = || {
+        let edit = TextEdit {
+            file: file(SMALL_PATH),
+            version: version_named(c.version),
+            range: 38..38,
+            time: TimeOfTheVersion::Latest,
+            text: "a".to_string(),
+        };
+        let request = EditTextRequest {
+            edits: vec![edit],
+            author: AGENT,
+        };
+        edit_text(&core.workspace, &request).unwrap();
+    };
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| (0..100).for_each(|_| agents_text()));
+        (0..100).for_each(|_| {
+            core.type_one(edit_of(&c, 10..10, "k"));
+        });
+    });
+
+    core.follow();
+    assert_eq!(
+        core.block_texts(),
+        [format!("{}{}", c.text, "k".repeat(100))]
+    );
+    let after_the_block = format!("k{}fn d() {{}}\n", "a".repeat(100));
+    assert!(core.text(SMALL_PATH).ends_with(&after_the_block));
+}
+
+#[test]
+fn edits_in_blocks_of_one_file_name_one_version() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, false);
+    core.type_one(edit_of(&b, 0..0, "x"));
+    let c_now = core.blocks().remove(1);
+
+    let edits = vec![edit_of(&b, 0..0, "y"), edit_of(&c_now, 0..0, "z")];
+    let refused = core.type_in(edits, InGroup::New);
+
+    assert_ne!(c.version, c_now.version);
+    assert_eq!(refused, Err(text_changed(SMALL_PATH)));
+    assert_eq!(core.block_texts(), [format!("x{}", b.text), c.text]);
+}
+
+/// The reply starts at the version the key names, also with changes that the block had followed and
+/// the window was told of, for every block of the file.
+#[test]
+fn the_reply_alone_brings_a_window_from_the_version_it_named_to_now() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, false);
+    core.agent_types(SMALL_PATH, &[(13..14, "bee")]);
+    core.agent_types(SMALL_PATH, &[(0..0, "// agent\n")]);
+    assert_eq!(core.follow_in_main().len(), 4);
+
+    let typed = core.type_one(edit_of(&c, 0..0, "// key\n"));
+
+    assert_eq!(typed.changes.len(), 6);
+    for (before, now) in [&b, &c].into_iter().zip(core.blocks()) {
+        let of_the_block = typed.changes.iter();
+        let of_the_block: Vec<&BlockChange> = of_the_block
+            .filter(|change| change.block == before.number)
+            .collect();
+        let numbers: Vec<u64> = of_the_block
+            .iter()
+            .map(|change| change.number.get())
+            .collect();
+        assert_eq!(numbers, [1, 2, 3]);
+        assert_eq!(of_the_block[0].old, before.version);
+        let edits = edits_of(&typed.changes, before.number);
+        assert_eq!(after_edits(&before.text, &edits), now.text);
+    }
+}
+
+#[test]
+fn the_reply_alone_brings_a_window_with_a_whole_file_to_now() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE);
+    core.agent_renames_at();
+    core.follow();
+
+    let typed = core.type_one(edit_of(&block, 1037..1037, "("));
+
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [AGENT, PERSON]);
+    let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+    assert_eq!(copy, core.text(A_PATH));
+}
+
+#[test]
+fn an_agents_edit_between_the_read_and_the_key_is_in_the_reply() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE);
+    core.agent_renames_at();
+
+    let typed = core.type_one(edit(block.number, A, 1037..1037, "("));
+
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [AGENT, PERSON]);
+    assert_eq!(typed.made, [(block.number, typed.changes[1].number)]);
+    let after = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+    assert_eq!(after, core.text(A_PATH));
+    assert!(after.contains("self.time("));
+}
+
+/// The same in a block of less than the file, which has not followed the change yet: the
+/// window holds the text from before.
+#[test]
+fn a_block_that_waits_for_an_agents_change_can_be_typed_in() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.agent_renames_at();
+
+    let typed = core.type_one(edit(now.number, A, 51..51, "("));
+
+    assert_eq!(typed.changes.len(), 2);
+    assert_eq!(core.blocks()[0].state, BlockState::Shown);
+    assert_eq!(
+        core.block_texts(),
+        [now.text.replace("self.time", "self.time(")]
+    );
+}
+
+/// The window read the document after the agent's change and before it was followed. The key names
+/// that text, and the reply has the key alone: the change before it was in what the window read.
+#[test]
+fn a_key_in_a_block_read_before_the_change_is_followed_lands_where_it_was_seen() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.agent_types(A_PATH, &[(0..0, "// agent\n"), (990..990, "pub ")]);
+    let read = core.blocks().remove(0);
+    assert_eq!(read.text, now.text.replace("fn now", "pub fn now"));
+
+    let typed = core.type_one(edit_of(&read, 55..55, "("));
+
+    assert_eq!(numbers(&typed.changes), [2]);
+    let expected = read.text.replace("self.time", "self.time(");
+    assert_eq!(core.block_texts(), [expected.as_str()]);
+    assert_eq!(after_edits(&read.text, &typed.changes[0].edits), expected);
+    assert_eq!(numbers(&core.follow_in_main()), [1, 2]);
+}
+
+/// The disk changed too, and no command has looked.
+#[test]
+fn a_change_of_the_disk_that_the_key_takes_in_is_in_the_reply() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.disk.write(A_PATH, &VERSION_D);
+
+    let typed = core.type_one(edit(now.number, A, 51..51, "("));
+
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [Author::Disk, PERSON]);
+    assert_eq!(
+        core.block_texts(),
+        [now.text.replace("self.time", "self.time(")]
+    );
+}
+
+/// The text goes away from a version and back to it, so that the block's bytes are elsewhere in a
+/// text that is the same. The edit goes where the block is, not where it was. The reply starts
+/// after the last change that the edit names, and all are told as ever.
+#[test]
+fn a_block_that_moved_though_the_version_is_the_same_is_typed_in_where_it_is() {
+    let core = Core::over("src/same.rs", "fn a() {}\nfn a() {}\nfn a() {}\n");
+    let first = core.add_function("src/same.rs", "fn a() {}");
+    assert_eq!(first.lines, (1, 1));
+    core.agent_types("src/same.rs", &[(0..0, "fn a() {}\n")]);
+    core.agent_types("src/same.rs", &[(30..40, "")]);
+
+    let typed = core.type_one(edit_of(&first, 0..0, "// "));
+
+    let numbers = |changes: &[BlockChange]| -> Vec<u64> {
+        changes.iter().map(|change| change.number.get()).collect()
+    };
+    assert_eq!(numbers(&typed.changes), [1, 2, 3]);
+    assert_eq!(numbers(&core.follow_in_main()), [1, 2, 3]);
+    assert_eq!(core.block_texts(), ["// fn a() {}\n"]);
+    assert_eq!(
+        core.text("src/same.rs"),
+        "fn a() {}\n// fn a() {}\nfn a() {}\n"
+    );
+}
+
+/// A file of equal lines, where a version comes back with other bytes in a block.
+const SAME: &str = "src/same.rs";
+
+/// The node at `position` of three equal functions, read when the file has had change 1. Then the
+/// agent makes the first function two, in change 2, and takes the last one out, in change 3. So the
+/// file has the text again that the person read, and what was its first function is now two.
+fn read_before_its_version_came_back(position: u32) -> (Core, BlockNow) {
+    let core = Core::over(SAME, "fn a() {}\nfn a() {}\n");
+    core.agent_types(SAME, &[(0..0, "fn a() {}\n")]);
+    let block = core.add(SAME, position);
+    core.agent_types(SAME, &[(3..3, "a() {}\nfn ")]);
+    core.agent_types(SAME, &[(30..40, "")]);
+    assert_eq!(core.now(SAME).version, block.version);
+    (core, block)
+}
+
+/// The position of the first of the functions of `SAME`.
+fn first_function(core: &Core) -> u32 {
+    let request = NodesRequest {
+        file: file(SAME),
+        kind: Some("function_item".to_string()),
+        lines: None,
+    };
+    nodes(&core.workspace, &request).unwrap()[0].id.position
+}
+
+/// The numbers of the changes, in order.
+fn numbers(changes: &[BlockChange]) -> Vec<u64> {
+    changes.iter().map(|change| change.number.get()).collect()
+}
+
+/// The person types below the one line they saw in the block. The block has two lines now, and the
+/// text belongs below the second, where the end they saw has gone.
+#[test]
+fn a_key_that_names_its_change_lands_where_the_person_saw_it() {
+    let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
+    let below_both = "fn a() {}\nfn a() {}\n// k\n";
+    let below_the_first = "fn a() {}\n// k\nfn a() {}\n";
+
+    let (core, block) = read_before_its_version_came_back(function);
+    let typed = core.type_one(edit_of(&block, 10..10, "// k\n"));
+    assert_eq!(core.block_texts(), [below_both]);
+    assert_eq!(core.text(SAME), format!("{below_both}fn a() {{}}\n"));
+    assert_eq!(numbers(&typed.changes), [2, 3, 4]);
+    let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+    assert_eq!(copy, below_both);
+
+    // Read again, the block has the same version and another change, and the same bytes are elsewhere.
+    let (core, block) = read_before_its_version_came_back(function);
+    core.follow();
+    let again = core.blocks().remove(0);
+    assert_eq!(again.version, block.version);
+    let typed = core.type_one(edit_of(&again, 10..10, "// k\n"));
+    assert_eq!(core.block_texts(), [below_the_first]);
+    assert_eq!(numbers(&typed.changes), [4]);
+}
+
+#[test]
+fn a_key_in_a_whole_file_that_names_its_change_is_measured_there_too() {
+    let (core, whole) = read_before_its_version_came_back(WHOLE_FILE);
+
+    let typed = core.type_one(edit_of(&whole, 10..10, "// k\n"));
+
+    let expected = "fn a() {}\nfn a() {}\n// k\nfn a() {}\n";
+    assert_eq!(core.block_texts(), [expected]);
+    assert_eq!(numbers(&typed.changes), [2, 3, 4]);
+    let copy = after_edits(&whole.text, &edits_of(&typed.changes, whole.number));
+    assert_eq!(copy, expected);
+}
+
+/// The node at `position` of `text`, read before the file's first change. Then the agent makes
+/// `edits`, one change each, after which the file has its first text again.
+fn read_before_the_first_change(
+    text: &str,
+    position: u32,
+    edits: &[(Range<usize>, &str)],
+) -> (Core, BlockNow) {
+    let core = Core::over(SAME, text);
+    let block = core.add(SAME, position);
+    for edit in edits {
+        core.agent_types(SAME, std::slice::from_ref(edit));
+    }
+    assert_eq!(core.now(SAME).version, block.version);
+    (core, block)
+}
+
+/// The person read `fn a() {}` when the file had never been changed. The agent makes it a `b`, puts an
+/// `a` above it and takes the next `b` out, so the text is as it was and the block is another line.
+/// What the person saw is gone, and the key must not land in the `b`.
+#[test]
+fn a_key_from_before_the_first_change_never_lands_in_another_text() {
+    let text = "fn a() {}\nfn b() {}\nfn a() {}\nfn b() {}\n";
+    let edits = [(3..4, "b"), (0..0, "fn a() {}\n"), (20..30, "")];
+    let function = first_function(&Core::over(SAME, text));
+    let (core, block) = read_before_the_first_change(text, function, &edits);
+    assert_eq!(block.text, "fn a() {}\n");
+
+    let refused = core.type_in(vec![edit_of(&block, 3..4, "key")], InGroup::New);
+
+    assert_eq!(refused, Err(text_changed(SAME)));
+    assert_eq!(core.text(SAME), text);
+}
+
+/// A key that no change is in the way of is followed from there like any other, and its reply has
+/// every change since.
+#[test]
+fn a_key_from_before_the_first_change_is_followed_from_there() {
+    let text = "fn a() {}\nfn a() {}\n";
+    let edits = [(3..3, "a() {}\nfn "), (20..30, "")];
+    let function = first_function(&Core::over(SAME, text));
+    let both_then_key = "fn a() {}\nfn a() {}\n// k\n";
+    for position in [function, WHOLE_FILE] {
+        let (core, block) = read_before_the_first_change(text, position, &edits);
+
+        let typed = core.type_one(edit_of(&block, 10..10, "// k\n"));
+
+        assert_eq!(numbers(&typed.changes), [1, 2, 3], "node {position}");
+        let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+        assert_eq!([copy], *core.block_texts());
+        assert_eq!(core.text(SAME), both_then_key);
+    }
+}
+
+/// The block was read after change 1. No text had its version together with any of these numbers.
+#[test]
+fn a_number_and_a_version_that_were_never_together_are_refused() {
+    let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
+    for position in [function, WHOLE_FILE] {
+        // The texts before change 1 and after change 2 were others, there is no change 99, and none has the
+
+        // highest number there is.
+        for never in [2, 0, 99, u64::MAX] {
+            let (core, block) = read_before_its_version_came_back(position);
+            let not_a_time = after_change(never, edit_of(&block, 0..0, "x"));
+
+            let refused = core.type_in(vec![not_a_time], InGroup::New);
+
+            assert_eq!(refused, Err(text_changed(SAME)), "change {never}");
+        }
+    }
+}
+
+#[test]
+fn edits_in_one_file_that_name_two_times_of_one_version_are_refused() {
+    let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
+    for position in [function, WHOLE_FILE] {
+        let (core, block) = read_before_its_version_came_back(position);
+        let of_two_times = vec![
+            edit_of(&block, 10..10, "x"),
+            after_change(3, edit_of(&block, 0..0, "y")),
+        ];
+
+        let refused = core.type_in(of_two_times, InGroup::New);
+
+        assert_eq!(refused, Err(text_changed(SAME)));
+    }
+}
+
+/// The number goes with the text. A block that waits for changes is given as it is after them, and
+/// so is its number: whoever reads it has had changes 2 and 3.
+#[test]
+fn a_block_says_which_change_its_text_holds() {
+    let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
+    let last_change = |core: &Core| core.blocks().remove(0).last_change.number_or_zero();
+
+    let untouched = Core::over_version_a();
+    let block = untouched.add(A_PATH, NOW);
+    assert_eq!(block.last_change, LastChange::NoneYet);
+    assert_eq!(last_change(&untouched), 0);
+
+    for position in [function, WHOLE_FILE] {
+        let (core, block) = read_before_its_version_came_back(position);
+        assert_eq!(block.last_change.number_or_zero(), 1);
+        let while_they_wait = core.blocks().remove(0);
+        assert_eq!(while_they_wait.last_change.number_or_zero(), 3);
+        core.follow();
+        assert_eq!(core.blocks(), [while_they_wait]);
+    }
+}
+
+/// The block of the first function has two changes to follow, after which the text is the same and
+/// the block is the second function. Until then nobody can say that it is not.
+#[test]
+fn a_block_is_not_added_over_one_that_moved_though_the_version_is_the_same() {
+    let core = Core::over(SAME, "fn a() {}\nfn a() {}\nfn a() {}\n");
+    let first = core.add_function(SAME, "fn a() {}");
+    core.agent_types(SAME, &[(0..0, "fn a() {}\n")]);
+    core.agent_types(SAME, &[(30..40, "")]);
+    let second_line = NodesRequest {
+        file: file(SAME),
+        kind: Some("function_item".to_string()),
+        lines: Some((2, 2)),
+    };
+    let request = AddBlockRequest {
+        document: name("main"),
+        file: file(SAME),
+        node: held(nodes(&core.workspace, &second_line).unwrap()[0].id),
+        place: Place::Bottom,
+    };
+
+    let before = add_block(&core.documents, &request);
+    core.follow();
+    let after = add_block(&core.documents, &request);
+
+    let block = first.number;
+    assert_eq!(before, Err(DocumentsRefusal::BlockBehind { block }));
+    assert!(matches!(
+        after,
+        Err(DocumentsRefusal::BlockOverlaps { block: in_the_way, .. }) if in_the_way == block
+    ));
+    assert_eq!(core.blocks()[0].lines, (2, 2));
+}
+
+#[test]
+fn a_selection_across_two_blocks_is_one_edit_for_each() {
+    let core = Core::over_version_a();
+    let at = core.add(A_PATH, AT);
+    let now = core.add(A_PATH, NOW);
+    let last_line = at.text.rfind("    }").unwrap();
+    let both = |end: usize| {
+        vec![
+            edit_of(&at, last_line..at.text.len(), ""),
+            edit_of(&now, 0..end, ""),
+        ]
+    };
+
+    let refused = core.type_in(both(59), InGroup::New);
+    let after_the_refusal = core.text(A_PATH);
+    let typed = core.type_in(both(4), InGroup::New).unwrap();
+
+    assert_eq!(
+        refused,
+        Err(DocumentsRefusal::OutsideTheBlock { block: now.number })
+    );
+    assert_eq!(after_the_refusal, VERSION_A);
+    let texts = [at.text[..last_line].to_string(), now.text[4..].to_string()];
+    assert_eq!(core.block_texts(), texts);
+    let first = typed.changes[0].number;
+    assert_eq!(typed.made, [(at.number, first), (now.number, first)]);
+    core.undo().unwrap();
+    assert_eq!(core.text(A_PATH), VERSION_A);
+    assert_eq!(core.block_texts(), [at.text, now.text]);
+}
+
+#[test]
+fn a_range_outside_the_block_is_refused_wherever_it_starts() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+
+    for range in [59..59, 58..59, 0..usize::MAX, usize::MAX..usize::MAX] {
+        let refused = core.type_in(vec![edit_of(&now, range.clone(), "x")], InGroup::New);
+        let block = now.number;
+        assert_eq!(
+            refused,
+            Err(DocumentsRefusal::OutsideTheBlock { block }),
+            "{range:?}"
+        );
+    }
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+/// 256 keys after the text was read, a key of that text is still followed. One key more, and the
+/// block no longer knows where its bytes were.
+#[test]
+fn an_edit_is_measured_in_one_of_the_last_256_versions_of_a_block() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    for _ in 0..256 {
+        let block = core.blocks().remove(0);
+        core.type_one(edit_of(&block, 0..0, "x"));
+    }
+
+    let of_the_oldest = core.type_in(vec![edit(now.number, A, 51..51, "(")], InGroup::New);
+    let of_the_one_before = core.type_in(vec![edit(now.number, A, 51..51, ")")], InGroup::New);
+
+    // The reply goes all the way back to that version.
+    let changes = of_the_oldest.unwrap().changes;
+    assert_eq!(changes.len(), 257);
+    assert_eq!(of_the_one_before, Err(text_changed(A_PATH)));
+    let expected = format!("{}{}", "x".repeat(256), now.text).replace("self.time", "self.time(");
+    assert_eq!(
+        after_edits(&now.text, &edits_of(&changes, now.number)),
+        expected
+    );
+    assert_eq!(core.block_texts(), [expected]);
+}
+
+#[test]
+fn a_version_the_file_never_had_is_refused_in_any_block() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    let notes = core.add(NOTES, WHOLE_FILE);
+
+    let of_a_part = core.type_in(vec![edit(now.number, "00000000", 0..0, "x")], InGroup::New);
+    let of_a_whole = core.type_in(
+        vec![edit(notes.number, "00000000", 0..0, "x")],
+        InGroup::New,
+    );
+
+    assert_eq!(of_a_part, Err(text_changed(A_PATH)));
+    assert_eq!(of_a_whole, Err(text_changed(NOTES)));
+}
+
+#[test]
+fn a_block_that_is_not_there_cannot_be_typed_in() {
+    let core = Core::over_version_a();
+    let block = BlockNumber(7);
+
+    let refused = core.type_in(vec![edit(block, A, 0..0, "x")], InGroup::New);
+
+    assert_eq!(refused, Err(DocumentsRefusal::NoSuchBlock { block }));
+}
+
+#[test]
+fn a_lost_block_cannot_be_typed_in() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    let notes = core.add(NOTES, WHOLE_FILE);
+    core.disk.delete(A_PATH);
+    core.disk.write_bytes(NOTES, &[0xff]);
+
+    let in_the_lost = core.type_in(vec![edit_of(&now, 0..0, "x")], InGroup::New);
+    let in_the_unreadable = core.type_in(vec![edit_of(&notes, 0..0, "x")], InGroup::New);
+
+    let not_shown = |block| Err(DocumentsRefusal::BlockNotShown { block });
+    assert_eq!(in_the_lost, not_shown(now.number));
+    assert_eq!(in_the_unreadable, not_shown(notes.number));
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+/// The file went from the disk, which closed it, and came back with another text: nobody can say
+/// where the block's lines are.
+#[test]
+fn a_block_left_behind_for_good_cannot_be_typed_in() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.goes_and_comes_back(A_PATH);
+    core.disk.write(A_PATH, &VERSION_D);
+
+    let refused = core.type_in(vec![edit_of(&now, 0..0, "x")], InGroup::New);
+
+    let block = now.number;
+    assert_eq!(refused, Err(DocumentsRefusal::BlockNotShown { block }));
+    assert_eq!(core.text(A_PATH), *VERSION_D);
+}
+
+// Undo and redo
+
+#[test]
+fn a_block_emptied_is_refilled_by_undo() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+
+    core.type_one(edit_of(&c, 0..10, ""));
+    let empty = core.blocks().remove(0);
+    core.undo().unwrap();
+
+    assert_eq!((empty.state, empty.text.as_str()), (BlockState::Shown, ""));
+    assert_eq!(empty.first_line, "fn c() {}");
+    assert_eq!(core.block_texts(), [c.text]);
+    assert_eq!(core.text(SMALL_PATH), SMALL_TEXT);
+}
+
+/// Emptied, the two blocks are at one byte, and the undo brings the text of both back in one piece.
+#[test]
+fn two_touching_blocks_emptied_in_one_request_are_each_refilled() {
+    for the_lower_first in [false, true] {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let blocks = two_touching_blocks(&core, the_lower_first);
+        let texts = || as_they_are(&core, &blocks).map(|block| block.text);
+        let full = blocks.clone().map(|block| block.text);
+        let emptied = blocks
+            .iter()
+            .map(|block| edit_of(block, 0..block.text.len(), ""));
+
+        core.type_in(emptied.collect(), InGroup::New).unwrap();
+        assert_eq!(texts(), ["", ""]);
+        core.undo().unwrap();
+        assert_eq!(texts(), full);
+        assert_eq!(core.text(SMALL_PATH), SMALL_TEXT);
+        core.redo().unwrap();
+        assert_eq!(texts(), ["", ""]);
+        core.undo().unwrap();
+        assert_eq!(texts(), full);
+        core.redo().unwrap();
+
+        // Both are still empty at one byte, and each takes what is typed in it.
+        let [b, c] = as_they_are(&core, &blocks);
+        core.type_in(
+            vec![edit_of(&c, 0..0, "// c\n"), edit_of(&b, 0..0, "// b\n")],
+            InGroup::New,
+        )
+        .unwrap();
+        assert_eq!(texts(), ["// b\n", "// c\n"]);
+        assert_eq!(core.text(SMALL_PATH), "fn a() {}\n// b\n// c\nfn d() {}\n");
+    }
+}
+
+/// Each block is emptied by a request of its own, in one group.
+#[test]
+fn two_touching_blocks_emptied_one_after_the_other_are_each_refilled() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, false);
+    let empty = |block: &BlockNow| vec![edit_of(block, 0..block.text.len(), "")];
+    let group = core.type_in(empty(&b), InGroup::New).unwrap().group;
+    core.type_in(empty(&c), InGroup::Numbered(group)).unwrap();
+
+    core.undo().unwrap();
+
+    assert_eq!(core.block_texts(), [b.text, c.text]);
+    core.redo().unwrap();
+    assert_eq!(core.block_texts(), ["", ""]);
+}
+
+#[test]
+fn an_undo_leaves_what_an_agent_did_elsewhere() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.type_one(edit_of(&now, 51..51, "("));
+    core.agent_types(A_PATH, &[(0..0, "// agent\n")]);
+
+    let undone = core.undo().unwrap();
+
+    assert_eq!(core.text(A_PATH), format!("// agent\n{VERSION_A}"));
+    assert_eq!(core.block_texts(), [now.text]);
+    let authors: Vec<Author> = undone.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [AGENT, PERSON]);
+}
+
+#[test]
+fn an_undo_across_two_files_that_one_refuses_changes_neither() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    let notes = core.add(NOTES, WHOLE_FILE);
+    core.type_in(
+        vec![
+            edit_of(&whole, 1037..1037, "("),
+            edit_of(&notes, 0..0, "ab"),
+        ],
+        InGroup::New,
+    )
+    .unwrap();
+    core.agent_types(NOTES, &[(1..1, "x")]);
+    let before = [core.text(A_PATH), core.text(NOTES)];
+
+    let first = core.undo();
+    let second = core.undo();
+
+    let in_the_way = DocumentsRefusal::Workspace(Refusal::ChangedSince {
+        file: file(NOTES),
+        author: AGENT,
+    });
+    assert_eq!(first, Err(in_the_way.clone()));
+    assert_eq!(second, Err(in_the_way));
+    assert_eq!([core.text(A_PATH), core.text(NOTES)], before);
+
+    // The agent's text out of the way, the group is taken back, in both files.
+    core.agent_types(NOTES, &[(1..2, "")]);
+    core.undo().unwrap();
+    assert_eq!(core.text(A_PATH), VERSION_A);
+    assert_eq!(core.text(NOTES), NOTES_TEXT);
+}
+
+/// An agent renames one of the two files all the while the person types in both, so that now and then the
+/// file goes just after the key is in it. What is refused typed nothing, and what typed something is
+/// not refused; the same for an undo and a redo.
+#[test]
+fn what_is_refused_changed_nothing_also_when_a_file_goes_meanwhile() {
+    let core = Core::over("a.txt", "a\n");
+    core.disk.write("b.txt", "b\n");
+    core.add("a.txt", WHOLE_FILE);
+    core.add("b.txt", WHOLE_FILE);
+    let in_both = || -> Vec<BlockTextEdit> {
+        let blocks = core.blocks();
+        blocks
+            .iter()
+            .map(|block| edit_of(block, 0..0, "x"))
+            .collect()
+    };
+    let changed_unless_refused = |make: &dyn Fn() -> Result<(), DocumentsRefusal>| {
+        let before = core.text("a.txt");
+        let outcome = make();
+        assert_eq!(outcome.is_ok(), core.text("a.txt") != before, "{outcome:?}");
+    };
+
+    std::thread::scope(|scope| {
+        let agent = scope.spawn(|| {
+            for _ in 0..3_000 {
+                rename(&core, "b.txt", "c.txt");
+                rename(&core, "c.txt", "b.txt");
+            }
+        });
+        while !agent.is_finished() {
+            changed_unless_refused(&|| core.type_in(in_both(), InGroup::New).map(drop));
+            changed_unless_refused(&|| core.undo().map(drop));
+            changed_unless_refused(&|| core.redo().map(drop));
+        }
+    });
+}
+
+/// The edits of a file that was closed are kept no longer, so the group can never be undone.
+#[test]
+fn an_edit_too_old_to_take_back_is_refused_once_and_its_group_forgotten() {
+    let core = Core::over_version_a();
+    let notes = core.add(NOTES, WHOLE_FILE);
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&notes, 0..0, "zero\n"));
+    core.type_one(edit_of(&whole, 0..0, "// one\n"));
+    core.goes_and_comes_back(A_PATH);
+
+    let refused = core.undo();
+    let next = core.undo().unwrap();
+
+    assert_eq!(refused, Err(not_kept(A_PATH)));
+    assert_eq!(core.text(A_PATH), format!("// one\n{VERSION_A}"));
+    assert_eq!(next.group, GroupNumber(1));
+    assert_eq!(core.text(NOTES), NOTES_TEXT);
+    // It is not among those undone either.
+    core.redo().unwrap();
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
+#[test]
+fn a_redo_too_old_is_refused_once_and_its_group_forgotten() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 1037..1037, "("));
+    core.undo().unwrap();
+    core.goes_and_comes_back(A_PATH);
+
+    assert_eq!(core.redo(), Err(not_kept(A_PATH)));
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+/// A file that is gone, with nothing unsaved, is closed, so its edits are kept no longer either.
+#[test]
+fn a_group_whose_file_is_gone_does_not_stay_in_the_way() {
+    let core = Core::over_version_a();
+    let notes = core.add(NOTES, WHOLE_FILE);
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&notes, 0..0, "zero\n"));
+    core.type_one(edit_of(&whole, 1037..1037, "("));
+    core.save();
+    core.disk.delete(A_PATH);
+
+    let refused = core.undo();
+    let next = core.undo().unwrap();
+
+    let gone = Refusal::NoSuchFile { file: file(A_PATH) };
+    assert_eq!(refused, Err(DocumentsRefusal::Workspace(gone)));
+    assert_eq!(next.group, GroupNumber(1));
+}
+
+/// All that is typed from `i` to Escape is one group, however long it is.
+#[test]
+fn a_long_stretch_of_typing_is_undone_and_redone_as_one_group() {
+    const KEYS: usize = 1_000;
+    let core = Core::over(NOTES, "ab");
+    let notes = core.add(NOTES, WHOLE_FILE);
+    let mut version = notes.version;
+    let mut group = InGroup::New;
+    for at in 1..=KEYS {
+        let key = edit(notes.number, &version.to_string(), at..at, "x");
+        let key = after_change(at as u64 - 1, key);
+        let typed = core.type_in(vec![key], group).unwrap();
+        version = typed.changes[0].new;
+        group = InGroup::Numbered(typed.group);
+    }
+
+    let undone = core.undo().unwrap();
+    assert_eq!(undone.changes.len(), KEYS);
+    assert_eq!(core.text(NOTES), "ab");
+    core.redo().unwrap();
+    assert_eq!(core.text(NOTES).len(), 2 + KEYS);
+    assert_eq!(core.follow().len(), 3 * KEYS);
+}
+
+/// Types in the notes and then in version A, lets `happens` do its work, and tells what the first
+/// undo after it takes back.
+fn undone_first_after(happens: impl FnOnce(&Core)) -> GroupNumber {
+    let core = Core::over_version_a();
+    let notes = core.add(NOTES, WHOLE_FILE);
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&notes, 0..0, "zero\n"));
+    core.type_one(edit_of(&whole, 0..0, "// one\n"));
+    happens(&core);
+    core.follow();
+    core.undo().unwrap().group
+}
+
+fn delete_version_a(core: &Core) {
+    let request = DeleteFileRequest {
+        file: file(A_PATH),
+        node: core.held_at(A_PATH, WHOLE_FILE),
+        author: AGENT,
+    };
+    delete_file(&core.workspace, &request).unwrap();
+}
+
+fn rename(core: &Core, from: &str, to: &str) {
+    let request = RenameFileRequest {
+        file: file(from),
+        to: file(to),
+        author: AGENT,
+    };
+    rename_file(&core.workspace, &request).unwrap();
+}
+
+#[test]
+fn the_groups_of_a_file_deleted_made_or_renamed_are_forgotten() {
+    assert_eq!(undone_first_after(|_| ()), GroupNumber(2));
+    assert_eq!(undone_first_after(delete_version_a), GroupNumber(1));
+    let away = |core: &Core| rename(core, A_PATH, "src/other.rs");
+    assert_eq!(undone_first_after(away), GroupNumber(1));
+}
+
+/// Another file at the path is not the one that was typed in.
+#[test]
+fn the_groups_undone_in_a_file_made_again_are_forgotten() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 0..0, "// one\n"));
+    core.undo().unwrap();
+    delete_version_a(&core);
+    let request = CreateFileRequest {
+        file: file(A_PATH),
+        text: "// new\n".to_string(),
+        author: AGENT,
+    };
+    create_file(&core.workspace, &request).unwrap();
+    core.follow();
+
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(core.text(A_PATH), "// new\n");
+}
+
+// Saving
+
+#[test]
+fn save_document_saves_each_unsaved_file() {
+    let core = Core::over_version_a();
+    core.disk.write("saved.txt", "saved\n");
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    let notes = core.add(NOTES, WHOLE_FILE);
+    core.add("saved.txt", WHOLE_FILE);
+    core.type_in(
+        vec![edit_of(&whole, 1037..1037, "("), edit_of(&notes, 0..0, "x")],
+        InGroup::New,
+    )
+    .unwrap();
+    // The path of the notes becomes a folder's.
+    core.disk.delete(NOTES);
+    core.disk.write("notes.txt/a.txt", "a");
+
+    let saved = core.save();
+
+    let [first, second] = &saved[..] else {
+        panic!("not two files: {saved:?}");
+    };
+    assert_eq!(first.file, file(A_PATH));
+    let version = first.outcome.clone().unwrap();
+    assert!(version.to_string().starts_with(B));
+    assert_eq!(second.file, file(NOTES));
+    assert!(second.outcome.is_err());
+    assert_eq!(core.disk.read(A_PATH), Some(core.text(A_PATH)));
+}
+
+#[test]
+fn nothing_is_saved_or_typed_once_the_workspace_is_closed() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.add(NOTES, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 1037..1037, "("));
+    let unsaved = Unsaved::Discard;
+    close_workspace(&core.workspace, &CloseWorkspaceRequest { unsaved }).unwrap();
+
+    let saved = save_document(&core.documents, &name("main"), PERSON);
+    let typed = core.type_in(vec![edit_of(&whole, 0..0, "x")], InGroup::New);
+
+    let closed = DocumentsRefusal::Workspace(Refusal::Closed);
+    assert_eq!(saved, Err(closed.clone()));
+    assert_eq!(typed, Err(closed.clone()));
+    assert_eq!(core.undo(), Err(closed));
+    assert_eq!(core.disk.read(A_PATH).as_deref(), Some(VERSION_A));
+}
+
+#[test]
+fn a_file_with_several_blocks_is_saved_once_and_told_when_it_is_announced() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.add(A_PATH, AT);
+    core.type_one(edit_of(&now, 0..0, "\n"));
+    core.follow();
+
+    let saved = core.save();
+    let told = core.follow();
+    let nothing_left = core.save();
+
+    assert_eq!(saved.len(), 1);
+    let expected = DocumentEvent::FileSaved {
+        document: name("main"),
+        file: file(A_PATH),
+        version: saved[0].outcome.clone().unwrap(),
+        author: PERSON,
+    };
+    assert_eq!(told, [expected]);
+    assert_eq!(nothing_left, []);
+}
+
+// What is told
+
+#[test]
+fn follow_changes_tells_once_what_type_in_blocks_followed() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.add(A_PATH, AT);
+    let typed = core.type_one(edit_of(&now, 58..58, "x"));
+    let undone = core.undo().unwrap();
+    let redone = core.redo().unwrap();
+    let after = core.blocks();
+    let events = core.announced.take();
+
+    let first = follow_changes(&core.documents, &events);
+    let second = follow_changes(&core.documents, &events);
+
+    let replied = [typed.changes, undone.changes, redone.changes].concat();
+    let told = replied
+        .into_iter()
+        .map(|change| DocumentEvent::BlockChanged {
+            document: name("main"),
+            change,
+        });
+    assert_eq!(first, told.collect::<Vec<_>>());
+    assert_eq!(second, []);
+    assert_eq!(core.blocks(), after);
+}
+
+/// The window read the whole file after the agent's change and before that was followed. What it
+/// typed is measured after the change, and other windows hear of both all the same.
+#[test]
+fn a_change_the_window_had_read_already_is_told_before_what_it_typed() {
+    let core = Core::over_version_a();
+    let before = core.add(A_PATH, WHOLE_FILE);
+    core.agent_types(A_PATH, &[(0..0, "// agent\n")]);
+    let read = core.blocks().remove(0);
+    core.type_one(edit_of(&read, 0..0, "// key\n"));
+
+    let told = core.follow_in_main();
+    let again = core.follow_in_main();
+
+    let authors: Vec<Author> = told.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [AGENT, PERSON]);
+    assert_eq!(told[0].old, before.version);
+    assert_eq!(told[0].new, read.version);
+    assert_eq!(
+        after_edits(&before.text, &edits_of(&told, before.number)),
+        core.text(A_PATH)
+    );
+    assert_eq!(again, []);
+}
+
+/// Text at the edge of the same lines in another document was typed outside of its block.
+#[test]
+fn another_document_with_the_same_block_is_told_too() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.add_to("beside", A_PATH, NOW);
+
+    core.type_one(edit_of(&now, 58..58, "x"));
+    let told = core.follow();
+
+    let beside = document_text(&core.documents, &name("beside")).unwrap();
+    assert_eq!(told.len(), 2);
+    assert_eq!(beside.blocks[0].text, VERSION_A[LINES_OF_NOW]);
+    assert_eq!(core.block_texts(), [format!("{}x", now.text)]);
+}
+
+#[test]
+fn each_refusal_has_its_text() {
+    let block = BlockNumber(2);
+    let group = GroupNumber(3);
+    let texts = [
+        DocumentsRefusal::NoSuchBlock { block },
+        DocumentsRefusal::BlockNotShown { block },
+        DocumentsRefusal::OutsideTheBlock { block },
+        DocumentsRefusal::GroupClosed { group },
+        DocumentsRefusal::NothingToUndo,
+        DocumentsRefusal::NothingToRedo,
+    ]
+    .map(|refusal| refusal.text());
+
+    assert_eq!(
+        texts,
+        [
+            "the document has no block 2.",
+            "block 2 is not shown, so nothing can be typed in it.",
+            "the edit reaches past the end of block 2.",
+            "group 3 is closed: only the newest group can be added to.",
+            "nothing to undo.",
+            "nothing to redo.",
+        ]
+    );
+}
+
+// The properties
+
+/// The file of the properties: `b` is the block of its middle lines, and `c` touches it.
+const SMALL_PATH: &str = "src/small.rs";
+const SMALL_TEXT: &str = "fn a() {}\nfn b() {\n    1;\n}\nfn c() {}\nfn d() {}\n";
+
+/// What the properties type: nothing (a delete), plain text, line ends, and a long character.
+const PIECES: [&str; 6] = ["", "x", "\n", "one\ntwo", "é", "\n\n"];
+
+/// Where in a text an edit is. The edges come up often, as two blocks touch there.
+#[derive(Clone, Debug)]
+enum Spot {
+    Start,
+    End,
+    All,
+    Between(Index, Index),
+}
+
+impl Spot {
+    /// The spot as a range of `text`, on character boundaries.
+    fn in_text(&self, text: &str) -> Range<usize> {
+        let boundaries: Vec<usize> = (0..=text.len())
+            .filter(|at| text.is_char_boundary(*at))
+            .collect();
+        match self {
+            Spot::Start => 0..0,
+            Spot::End => text.len()..text.len(),
+            Spot::All => 0..text.len(),
+            Spot::Between(one, other) => {
+                let (one, other) = (*one.get(&boundaries), *other.get(&boundaries));
+                one.min(other)..one.max(other)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Edge {
+    Start,
+    End,
+}
+
+fn spot() -> impl Strategy<Value = Spot> {
+    prop_oneof![
+        1 => Just(Spot::Start),
+        1 => Just(Spot::End),
+        1 => Just(Spot::All),
+        3 => (any::<Index>(), any::<Index>()).prop_map(|(one, other)| Spot::Between(one, other)),
+    ]
+}
+
+/// An edit in one of the two blocks: 0 is `b`, and 1 is `c`.
+type InABlock = (usize, Spot, &'static str);
+
+fn in_a_block() -> impl Strategy<Value = InABlock> {
+    (0..2_usize, spot(), select(&PIECES[..]))
+}
+
+/// One step of the first property. A window is 0 or 1.
+#[derive(Clone, Debug)]
+enum Step {
+    Type {
+        window: usize,
+        edits: Vec<InABlock>,
+        in_a_new_group: bool,
+    },
+    Undo(usize),
+    Redo(usize),
+    /// An agent puts texts in place of ranges of the whole file.
+    Agent(Vec<(Spot, &'static str)>),
+    /// An agent puts a text exactly where a block starts or ends.
+    AgentAtAnEdge {
+        block: usize,
+        edge: Edge,
+        text: &'static str,
+    },
+    /// What was announced is followed, and told to the watcher. For a window it waits.
+    Follow,
+    /// The window takes in all that waits for it. Until then it types in an older version.
+    Read(usize),
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    let typing = (
+        0..2_usize,
+        prop::collection::vec(in_a_block(), 1..4),
+        any::<bool>(),
+    );
+    let agent = prop::collection::vec((spot(), select(&PIECES[..])), 1..3);
+    let at_an_edge = (
+        0..2_usize,
+        select(&[Edge::Start, Edge::End][..]),
+        select(&PIECES[1..]),
+    );
+    prop_oneof![
+        6 => typing.prop_map(|(window, edits, in_a_new_group)| Step::Type {
+            window,
+            edits,
+            in_a_new_group,
+        }),
+        2 => (0..2_usize).prop_map(Step::Undo),
+        2 => (0..2_usize).prop_map(Step::Redo),
+        1 => agent.prop_map(Step::Agent),
+        3 => at_an_edge.prop_map(|(block, edge, text)| Step::AgentAtAnEdge { block, edge, text }),
+        4 => Just(Step::Follow),
+        3 => (0..2_usize).prop_map(Step::Read),
+    ]
+}
+
+/// A watcher's own copy of the two blocks, which only what it is told brings up to date.
+#[derive(Clone)]
+struct Copy {
+    blocks: [CopiedBlock; 2],
+    /// The group that the window's last typing is in.
+    group: InGroup,
+    /// What was told and is not taken in yet.
+    waiting: Vec<BlockChange>,
+}
+
+#[derive(Clone)]
+struct CopiedBlock {
+    number: BlockNumber,
+    text: String,
+    version: Version,
+    lines: (usize, usize),
+    /// The last change that is in the copy, which the window names in what it types.
+    last_change: LastChange,
+}
+
+impl Copy {
+    fn of(blocks: &[BlockNow]) -> Copy {
+        let [b, c] = blocks else { panic!("two blocks") };
+        Copy {
+            blocks: [b, c].map(|block| CopiedBlock {
+                number: block.number,
+                text: block.text.clone(),
+                version: block.version,
+                lines: block.lines,
+                last_change: block.last_change,
+            }),
+            group: InGroup::New,
+            waiting: Vec::new(),
+        }
+    }
+
+    /// Takes in all that waits.
+    fn read(&mut self) {
+        let waiting = std::mem::take(&mut self.waiting);
+        self.take(&waiting);
+    }
+
+    /// Applies each change that is the next one of its block's copy.
+    fn take(&mut self, changes: &[BlockChange]) {
+        for change in changes {
+            let mut blocks = self.blocks.iter_mut();
+            let copied = blocks.find(|block| block.number == change.block).unwrap();
+            if change.number == copied.last_change.next() {
+                assert_eq!(change.old, copied.version);
+                copied.text = after_edits(&copied.text, &change.edits);
+                copied.version = change.new;
+                copied.lines = change.lines;
+                copied.last_change = LastChange::Numbered(change.number);
+            }
+        }
+    }
+
+    /// The edits as ranges of the copy's texts. Those that reach into one before are left out.
+    fn edits(&self, edits: &[InABlock]) -> Vec<BlockTextEdit> {
+        let measured = edits.iter().map(|(block, spot, text)| {
+            let copied = &self.blocks[*block];
+            let range = spot.in_text(&copied.text);
+            BlockTextEdit {
+                last_change: copied.last_change,
+                ..edit(copied.number, &copied.version.to_string(), range, text)
+            }
+        });
+        measured.fold(Vec::new(), |mut apart, edit| {
+            let in_the_way = apart
+                .iter()
+                .filter(|before: &&BlockTextEdit| before.block == edit.block)
+                .any(|before| reach_into_each_other(&before.range, &edit.range));
+            if !in_the_way {
+                apart.push(edit);
+            }
+            apart
+        })
+    }
+
+    /// The texts of the blocks once `edits`, all measured in the copy, are made.
+    fn with(&self, edits: &[BlockTextEdit]) -> [String; 2] {
+        self.blocks.clone().map(|copied| {
+            let mut of_the_block: Vec<&BlockTextEdit> = edits
+                .iter()
+                .filter(|edit| edit.block == copied.number)
+                .collect();
+            of_the_block.sort_by_key(|edit| (edit.range.start, edit.range.end));
+            let made = of_the_block.iter().rev();
+            made.fold(copied.text, |mut text, edit| {
+                text.replace_range(edit.range.clone(), &edit.text);
+                text
+            })
+        })
+    }
+
+    fn is_like(&self, blocks: &[BlockNow]) -> bool {
+        self.blocks.iter().zip(blocks).all(|(copied, block)| {
+            block.state == BlockState::Shown
+                && copied.text == block.text
+                && copied.version == block.version
+                && copied.lines == block.lines
+        })
+    }
+}
+
+/// Whether two ranges share a byte, or a point of one is strictly inside the other.
+fn reach_into_each_other(one: &Range<usize>, other: &Range<usize>) -> bool {
+    one.start < other.end && other.start < one.end
+}
+
+/// The blocks `b` and `c` of the small file in `main`. `c` is added first when `the_lower_first`,
+/// and is still the second of the two given.
+fn two_touching_blocks(core: &Core, the_lower_first: bool) -> [BlockNow; 2] {
+    let add = |first_line| core.add_function(SMALL_PATH, first_line);
+    if the_lower_first {
+        let c = add("fn c() {}");
+        [add("fn b() {"), c]
+    } else {
+        ["fn b() {", "fn c() {}"].map(add)
+    }
+}
+
+/// The blocks as they are now, in the order of `blocks`.
+fn as_they_are(core: &Core, blocks: &[BlockNow; 2]) -> [BlockNow; 2] {
+    let now = core.blocks();
+    blocks.clone().map(|wanted| {
+        let found = now.iter().find(|block| block.number == wanted.number);
+        found.unwrap().clone()
+    })
+}
+
+/// The agent's edits, those left out that reach into one before.
+fn agent_edits(core: &Core, edits: &[(Spot, &'static str)]) {
+    let text = core.text(SMALL_PATH);
+    let measured = edits.iter().map(|(spot, put)| (spot.in_text(&text), *put));
+    let apart = measured.fold(Vec::new(), |mut apart: Vec<(Range<usize>, &str)>, edit| {
+        if !apart
+            .iter()
+            .any(|before| reach_into_each_other(&before.0, &edit.0))
+        {
+            apart.push(edit);
+        }
+        apart
+    });
+    core.agent_types(SMALL_PATH, &apart);
+}
+
+/// The agent puts `text` exactly where `block` starts or ends, also when the block has changes to
+/// follow.
+fn agent_types_at_an_edge(core: &Core, block: &BlockNow, edge: Edge, text: &str) {
+    assert_eq!(block.state, BlockState::Shown);
+    let whole = core.text(SMALL_PATH);
+    let place = places_of(&whole, block).remove(0);
+    let at = match edge {
+        Edge::Start => place.start,
+        Edge::End => place.end,
+    };
+    core.agent_types(SMALL_PATH, &[(at..at, text)]);
+}
+
+/// The person types in `window`. When its copy had every change, the texts are exactly what it
+/// asked for: a text at the byte the blocks share is in the block it was typed in.
+fn type_in_a_window(core: &Core, window: &mut Copy, edits: &[InABlock], new: bool) {
+    let edits = window.edits(edits);
+    let expected = window.with(&edits);
+    let group = if new { InGroup::New } else { window.group };
+    // Refused when a change since is in the way, or the group is closed.
+    let Ok(typed) = core.type_in(edits.clone(), group) else {
+        return;
+    };
+    let last_change = window.blocks[0].last_change;
+    window.group = InGroup::Numbered(typed.group);
+    for copied in &window.blocks {
+        assert_eq!(
+            texts_put_in(&typed, copied.number),
+            texts_of(&edits, copied.number)
+        );
+    }
+    window.take(&typed.changes);
+    // The reply starts right after the change that was named, also when the version came back since.
+    assert_eq!(typed.changes[0].number, last_change.next());
+    assert!(window.is_like(&blocks_in_order(core, window)));
+    if typed.changes.len() == 2 {
+        assert_eq!(window.blocks.clone().map(|block| block.text), expected);
+    }
+}
+
+/// The texts that the request's own change put in the block, from the top.
+fn texts_put_in(typed: &Typed, block: BlockNumber) -> Vec<String> {
+    let Some((_, own)) = typed.made.iter().find(|(made_in, _)| *made_in == block) else {
+        return Vec::new();
+    };
+    let changes = typed.changes.iter();
+    let own = changes.filter(|change| change.block == block && change.number == *own);
+    own.flat_map(|change| change.edits.iter().map(|edit| edit.text.clone()))
+        .collect()
+}
+
+/// The texts that `edits` put in the block, from the top.
+fn texts_of(edits: &[BlockTextEdit], block: BlockNumber) -> Vec<String> {
+    let of_the_block = edits.iter().filter(|edit| edit.block == block);
+    let mut of_the_block: Vec<&BlockTextEdit> = of_the_block.collect();
+    of_the_block.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    of_the_block.iter().map(|edit| edit.text.clone()).collect()
+}
+
+/// The blocks as they are now, in the order of the window's.
+fn blocks_in_order(core: &Core, window: &Copy) -> Vec<BlockNow> {
+    let now = core.blocks();
+    let in_order = window.blocks.iter().map(|copied| {
+        let mut now = now.iter();
+        now.find(|block| block.number == copied.number)
+            .unwrap()
+            .clone()
+    });
+    in_order.collect()
+}
+
+proptest! {
+    #![proptest_config(Config {
+        rng_seed: RngSeed::Fixed(20_261_226),
+        failure_persistence: None,
+        ..Config::default()
+    })]
+
+    /// Two windows type, undo and redo in two blocks that touch, often in a version that is no
+    /// longer the latest, and an agent types in the file, often where a block starts or ends.
+    ///
+    /// What is typed is in the block it was typed in, and the reply alone brings the window to now.
+    /// A copy that is brought up to date by the changes told, and by nothing else, is the document.
+    #[test]
+    fn the_changes_told_make_a_copy_the_document(
+        steps in prop::collection::vec(step(), 1..24),
+        the_lower_first in any::<bool>(),
+    ) {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let blocks = two_touching_blocks(&core, the_lower_first);
+        let mut watcher = Copy::of(&blocks);
+        let mut windows = [watcher.clone(), watcher.clone()];
+        let last = [Step::Follow, Step::Read(0), Step::Read(1)];
+        for step in steps.iter().chain(&last) {
+            match step {
+                Step::Type { window, edits, in_a_new_group } => {
+                    type_in_a_window(&core, &mut windows[*window], edits, *in_a_new_group);
+                }
+                Step::Undo(window) => {
+                    if let Ok(undone) = core.undo() {
+                        windows[*window].take(&undone.changes);
+                    }
+                }
+                Step::Redo(window) => {
+                    if let Ok(redone) = core.redo() {
+                        windows[*window].take(&redone.changes);
+                    }
+                }
+                Step::Agent(edits) => agent_edits(&core, edits),
+                Step::AgentAtAnEdge { block, edge, text } => {
+                    let block = &as_they_are(&core, &blocks)[*block];
+                    agent_types_at_an_edge(&core, block, *edge, text);
+                }
+                Step::Follow => {
+                    let told = core.follow_in_main();
+                    watcher.take(&told);
+                    prop_assert!(watcher.is_like(&as_they_are(&core, &blocks)));
+                    for window in &mut windows {
+                        window.waiting.extend(told.clone());
+                    }
+                }
+                Step::Read(window) => windows[*window].read(),
+            }
+            let [b, c] = &as_they_are(&core, &blocks);
+            if b.state == BlockState::Shown && c.state == BlockState::Shown {
+                prop_assert!(one_above_the_other(&core.text(SMALL_PATH), b, c));
+            }
+        }
+        let now = as_they_are(&core, &blocks);
+        prop_assert!(windows.iter().all(|window| window.is_like(&now)));
+    }
+
+    /// With nobody else at work, undo and redo lead back through the very texts there were, in each
+    /// block, however often.
+    #[test]
+    fn undo_and_redo_go_back_and_forth_through_the_texts_of_each_block(
+        requests in prop::collection::vec(
+            (prop::collection::vec(in_a_block(), 1..4), any::<bool>()),
+            1..8,
+        ),
+        the_lower_first in any::<bool>(),
+    ) {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let blocks = two_touching_blocks(&core, the_lower_first);
+        let mut window = Copy::of(&blocks);
+        let texts = |core: &Core| as_they_are(core, &blocks).map(|block| block.text);
+        // The texts before the first group, and after each.
+        let mut after_each = vec![texts(&core)];
+        for (edits, in_a_new_group) in &requests {
+            if !in_a_new_group && after_each.len() > 1 {
+                after_each.pop();
+            }
+            type_in_a_window(&core, &mut window, edits, *in_a_new_group);
+            after_each.push(texts(&core));
+        }
+
+        for _ in 0..2 {
+            for expected in after_each.iter().rev().skip(1) {
+                core.undo().unwrap();
+                prop_assert_eq!(&texts(&core), expected);
+            }
+            prop_assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+            for expected in after_each.iter().skip(1) {
+                core.redo().unwrap();
+                prop_assert_eq!(&texts(&core), expected);
+            }
+        }
+    }
+}

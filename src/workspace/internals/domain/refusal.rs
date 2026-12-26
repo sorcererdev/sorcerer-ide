@@ -2,6 +2,7 @@
 
 use crate::kernel::node_id::NodeId;
 
+use super::author::Author;
 use super::file_path::FilePath;
 use super::held_node::short_id;
 use super::node_now::NodeNow;
@@ -57,6 +58,26 @@ pub enum Refusal {
     LandsElsewhere { column: usize, text: NewText },
     /// The new text is empty.
     EmptyText,
+    /// A typed edit cannot be placed in the file as it is now: a change since removed one of its
+    /// bytes or put text inside its range, or the version it was measured in is no longer kept.
+    /// Edits of one file that name two versions are refused so too.
+    TextChanged { file: FilePath },
+    /// The version a typed edit was measured in has no such range of whole characters. `é: €` has
+    /// neither `0..1`, which splits the `é`, nor `0..99`.
+    NoSuchRange { file: FilePath },
+    /// Two typed edits of one file reach into each other, such as deletes of `5..10` and `9..12`.
+    EditsOverlap { file: FilePath },
+    /// A typed edit cannot be taken back, as `author` changed the file where the edit was made:
+    /// took out a byte that it put in, or put text between them or where it took bytes out. An edit
+    /// that was taken back already is refused so too, with who did that.
+    ChangedSince { file: FilePath, author: Author },
+    /// The file keeps no typed edit with that number: 10,000 or more changes came after it, the file
+    /// was closed since, or the change was not typed.
+    EditNotKept { file: FilePath },
+    /// The file parsed before, typed edits broke it, and what was asked needs its nodes. `author`
+    /// typed last. With `(` typed after `self.time` in version A, nobody can name a node until the
+    /// `)` is there too.
+    NotParsing { file: FilePath, author: Author },
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
     /// path of a new one.
     ChangedOnDisk { file: FilePath },
@@ -147,6 +168,21 @@ impl Refusal {
             ),
             Refusal::LandsElsewhere { column, text } => text.lands_elsewhere_text(*column),
             Refusal::EmptyText => "the new text is empty.".to_string(),
+            Refusal::TextChanged { file } => {
+                format!("the text of {file} changed where this edit was made: read it again.")
+            }
+            Refusal::NoSuchRange { file } => format!("{file} has no such range of bytes."),
+            Refusal::EditsOverlap { file } => format!("two edits of {file} overlap."),
+            Refusal::ChangedSince { file, author } => format!(
+                "{file} was changed by {author} where this edit was made, so it cannot be taken \
+                 back."
+            ),
+            Refusal::EditNotKept { file } => {
+                format!("that edit of {file} can no longer be taken back.")
+            }
+            Refusal::NotParsing { file, author } => {
+                format!("{file} does not parse as it stands; {author} changed it last.")
+            }
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")
             }

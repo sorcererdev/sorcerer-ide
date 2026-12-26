@@ -3,5 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/protocol/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod in_memory_link;
+pub mod message_queue;
 pub mod socket_link;
+pub mod watchers;
 // spellbook:end files-of-a-folder

@@ -7,8 +7,13 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use sorcerer_ide::documents::{DocumentEvent, DocumentName};
+use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::messages::{LinkError, Reply, Request, WirePlace};
+use sorcerer_ide::workspace::{Author, FilePath};
 use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -175,6 +180,37 @@ fn settling_on_a_core_that_has_stopped_says_there_is_no_core() {
     let mut view = opening(Some(A_PATH));
 
     assert_eq!(settle(&mut view, &link, WAIT), Err(LinkError::NoCore));
+}
+
+/// The window reads its link while it opens and never after. So what the core pushes piles up, and the
+/// core closes the connection. The view has all it shows, and asks nothing more.
+#[test]
+fn a_view_that_reads_no_pushes_goes_on_when_the_core_closes_its_connection() {
+    let core = TestCore::with_version_a();
+    let link = core.watching_main();
+    let saved = DocumentEvent::FileSaved {
+        document: DocumentName::new("main").unwrap(),
+        file: FilePath::new(A_PATH).unwrap(),
+        version: Text::new(VERSION_A).version(),
+        author: Author::Person,
+    };
+    push(&core.protocol, vec![saved.clone(); 3]);
+    let mut view = settled(Some(A_PATH), &link);
+    view.take(Input::Resize { rows: 20 });
+
+    push(&core.protocol, vec![saved; 10_001]);
+    // The core takes one thing at a time: once another view has opened, every push is made.
+    let another = settled(None, &core.watching_main());
+    let read_later = link.next(Some(Instant::now() + WAIT));
+    view.take(Input::Wheel { rows: 3 });
+
+    assert_eq!(read_later, Err(LinkError::NoCore));
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[0].text, VERSION_A);
+    let frame = view.frame();
+    assert!(matches!(frame.rows[0], Row::Line { line: 3, .. }));
+    assert_eq!(frame.status, "main  1 block");
+    assert_eq!(another.blocks(), view.blocks());
 }
 
 #[test]

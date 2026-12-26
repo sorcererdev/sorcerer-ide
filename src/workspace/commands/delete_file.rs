@@ -4,9 +4,12 @@
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
+use crate::workspace::internals::domain::open_file::SettledFile;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::{DiskNow, FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::{DiskNow, FileNow};
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `delete_file` to do: take `file` away, with `node`, the id of the file's
 /// own node (position 0), as `author` read it.
@@ -20,11 +23,12 @@ pub struct DeleteFileRequest {
 /// The `delete_file` command: takes a file away, from the disk and from the open files.
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
-///    when the delete is then refused.
+///    when the delete is then refused. So are the nodes of the text as typed (see
+///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
 /// 2. Refuse a disk that moved under unsaved edits (`ChangedOnDisk`): that is for the person.
 /// 3. Refuse a node other than the file's own (`NodeInsideTheFile`) before the id is judged, so
 ///    an agent that mixes up `delete_node` and `delete_file` never loses the file.
-/// 4. Refuse an id from before the latest change (see `OpenFile::unchanged_node`). Unsaved edits
+/// 4. Refuse an id from before the latest change (see `SettledFile::unchanged_node`). Unsaved edits
 ///    do not stop the delete: whoever deletes has read the text as it is now.
 /// 5. Remove the file from the disk, unless it is not there yet, and close it. The disk is not
 ///    touched before every refusal above is ruled out. A disk that refuses is `Disk`, and the
@@ -42,14 +46,15 @@ pub fn delete_file(
     workspace: &Workspace,
     request: &DeleteFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
-    workspace.open.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+    workspace.change(|open| {
+        let looked = look_and_settle(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
             .and_then(|now| take_away(workspace, now, request));
         Ok(match deleted {
-            Ok(events) => (looked.open.without(&request.file), Ok(events)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok(events) => Outcome::told(looked.open.without(&request.file), events),
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }
@@ -58,7 +63,7 @@ pub fn delete_file(
 /// gives the events: the disk's change the look took in, if any, then `FileDeleted`.
 fn take_away(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &DeleteFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
     refuse_a_request_that_is_not_for_this_file(&now, request)?;
@@ -73,7 +78,7 @@ fn take_away(
     }
     let deleted = Event::FileDeleted {
         file: request.file.clone(),
-        version: now.file.text.version(),
+        version: now.file.text().version(),
         author: request.author,
     };
     Ok(now.taken_in.into_iter().chain([deleted]).collect())
@@ -82,7 +87,7 @@ fn take_away(
 /// Goes on only when the disk is as last seen, the node is the file's own, and its id is of the
 /// text now, judged in that order.
 fn refuse_a_request_that_is_not_for_this_file(
-    now: &FileNow,
+    now: &FileNow<SettledFile>,
     request: &DeleteFileRequest,
 ) -> Result<(), Refusal> {
     if now.disk != DiskNow::AsLastSeen {

@@ -3,9 +3,10 @@
 This is how the Sorcerer IDE is put together, for someone opening the code for the first time. It
 says what is agreed, what is built, and what is still open. The workspace has three crates: the
 core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
-`documents` (its first three commands and queries), `protocol` and `tool_server`, the `cli`
-queries and the program that joins them; the view and the window show a file, in colour, and
-scroll it. The rest is planned, and the sections on boundaries say so where it matters.
+`documents` (blocks that follow their text, typing in them, undo, redo and saving), `protocol`
+and `tool_server`, the `cli` queries and the program that joins them; the view and the window
+show a file, in colour, and scroll it. The rest is planned, and the sections on boundaries say so
+where it matters.
 
 ## The idea in one paragraph
 
@@ -39,6 +40,7 @@ src/                 the core (the root crate, `sorcerer-ide`)
       ports/         traits for what the feature needs from outside
       adapters/      the implementations of those traits, real and in memory
 tests/               service-level tests
+benches/             the time budgets of the kernel and of a key
 view/                `sorcerer-ide-view`: what to show, as plain values (no toolkit)
   src/link/          the one place the view does I/O: the core's socket, the clock
   tests/             the view's tests, with no window
@@ -86,9 +88,10 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 - **`domain/`** uses the kernel and the standard library, and the vocabulary a lower feature
   re-exports, and nothing else. (`agents`' domain names `workspace`'s `SessionNumber`, the number
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
-  `workspace`'s `FilePath`, `FileText`, `WholeLines` and `Refusal`, since a block is a stretch of
-  one of its files. `spellbook check` does not see this exception.) Its functions take values and
-  return values, so it is tested without doubles.
+  `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `FileText`, `LastChange`,
+  `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a block is a stretch of one of
+  its files and follows its changes. `spellbook check` does not see this exception.) Its functions
+  take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
   Every port is `Send + Sync`, since the core shares it across threads.
@@ -104,8 +107,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 
 ## Commands and queries
 
-A **command** is the only code that changes state. It returns its outcome: later, the events it
-caused, which are passed on to windows and to the features that asked for them.
+A **command** is the only code that changes state. It returns its outcome, with the events it
+caused. The commands of `workspace` also announce theirs, and the program passes those on to
+`documents` and to the windows (see "Passing events on").
 
 A **query** changes nothing and never calls a command, so it can run while a command is running.
 A command may call a query of its own feature.
@@ -139,8 +143,10 @@ new one. It has no commands or queries, only types and functions. Its design is 
 - **Pure.** The same input always gives the same output. No files, no clock, no randomness, no
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
-  checks (`benches/kernel.rs`). CI runs it and reports the numbers without failing on them,
-  because shared runners are too noisy to judge. The measurements are in `docs/measurements/`.
+  checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
+  the reply (`benches/type_in_blocks.rs`). CI runs both and reports the numbers without failing on
+  them, because shared runners are too noisy to judge. The measurements are in
+  `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
 
 ## Between features
@@ -163,9 +169,9 @@ new one. It has no commands or queries, only types and functions. Its design is 
                        kernel                 plain types, no I/O
 
   Built: kernel, workspace, agents, documents, protocol, tool_server. Both ways in rest on
-  workspace and agents; neither calls the other. protocol also rests on documents, to answer
-  `watch`, `document` and `add`. agents rests on workspace for one type only (the session's
-  number), and documents rests on workspace for the files its blocks are taken from.
+  workspace and agents; neither calls the other. protocol also rests on documents, for every
+  request about a document and for the pushes. agents rests on workspace for one type only (the
+  session's number), and documents rests on workspace for the files its blocks are taken from.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
@@ -179,10 +185,12 @@ the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
 - What travels up is an event that a command returned. For example, saving a file is a command of
-  `workspace`; it returns "file saved", and that event reaches `history`, which asked for it.
-  `workspace` does not know `history` exists.
-- Every change to code is one call to the command of `workspace` that applies an edit. That is
-  the single place for the author, the version check and the node ids.
+  `workspace`; it returns "file saved", and that event reaches `documents`, whose windows show it.
+  `workspace` does not know `documents` exists: the program's thread carries the event.
+- Every change to code is one call to a command of `workspace`, and each of those changes the open
+  files in one function, `Workspace::change`. That is the single place for the order of changes and
+  for announcing them; each change has its author and its number, and is checked against the version
+  it was made for. Only `close_workspace` does not go through it: it ends the workspace.
 
 ## Testing
 
@@ -195,9 +203,9 @@ drive it through its commands and queries, as a window or an agent would. They a
 - **parallel by default**: `cargo test` runs them all at once.
 
 No test touches the network or calls a model. The kernel, being pure, is also tested with plain
-values, and has benchmarks with budgets (`cargo bench`). The view's tests are in `view/tests/`:
-they drive the view against a core built `in_memory()` in the same process, and need no window.
-The window's are in `window/tests/`, on GPUI's own test support, and run on macOS only.
+values, and has benchmarks with budgets, as typing has (`cargo bench`). The view's tests are in
+`view/tests/`: they drive the view against a core built `in_memory()` in the same process, and need
+no window. The window's are in `window/tests/`, on GPUI's own test support, and run on macOS only.
 
 ## How the rules are kept
 
@@ -222,9 +230,36 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files` and `Parser`. Two queries serve `documents`:
-  `file_text` (a file's whole text, its version, and whether it is unsaved) and `whole_lines` (the
-  whole lines a node stands on, with its lead and the comment after it).
+  nothing outside does. Its ports are `Files`, `Parser` and `Announcements`.
+- **One way to change the open files.** Every command that changes them runs in `Workspace::change`
+  and gives an `Outcome`: the open files after it, its events, and its reply. A refused command may
+  have files and events too: what a look at the disk took in is kept and told. The events are
+  announced while the command lock is held, so they are told of in the order the changes were made.
+  The port `Announcements` is a queue in memory, in the program and in tests, and calls nobody;
+  whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept. The one
+  exception is `close_workspace`: it drops the open files for good, under the same lock, and announces
+  nothing.
+- **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
+  edits and its author. The numbers of a path never begin again while the core runs, also when the
+  file is closed and opened, or another file is renamed to that path. So a number never names
+  another author's change.
+- **Typing does not wait for a parse.** `edit_text` leaves the file with the tree of an older text,
+  and `settle` parses the new one: it takes the text under the command lock, parses with no lock
+  held, and records the nodes under the lock again if the text is still the same. All the edits typed
+  since the last tree are one step for the ids. A text that does not parse is not recorded, and the
+  edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
+  of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
+  While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
+- **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
+  version, the number of the last change it holds, and whether it is unsaved. The command
+  `open_lines` gives the whole lines a node stands on, with its lead and the comment after it, in a
+  file that then stays open; the query `whole_lines` measures the same lines and opens nothing. The
+  command `edit_text` makes typed edits in one or more files, all or none, and says which edit made
+  is which edit sent. The command `take_back` takes such edits back, each once, where their bytes
+  are now, and tells a caller that follows the files (`take_back_telling_since`) what it had not
+  seen. The query `changes_after` gives the changes to an open file after one of them, oldest
+  first, and `text_and_changes` gives them together with the text of the same moment. A file keeps its
+  last 10,000 changes for as long as it is open.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -235,20 +270,32 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   the clients can name them while `internals/` stays private. Its one port, `Link`, has a socket
   adapter (`socket_link`, over the port `CoreSockets` of `platform`; one JSON object per line) and
   an in-memory double. It holds no rule: each message maps to one command or query, of
-  `workspace`, or of `agents` for `sessions`.
+  `workspace`, of `documents`, or of `agents` for `sessions`.
 - **A connection that stays open.** A connection carries one request and its reply, unless its
   first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
   in order, one reply each, with no limit on the time between them. The client's side is the
   commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
   it or the core stops; the platform's `Listener::stop` ends the core's wait on it, so `serve`
   still returns. A line of 16 MiB with no line end closes that connection only.
+- **Pushes between replies.** `push` tells what became of a document to every connection that
+  watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
+  socket a second thread, the only one that writes to it, so `push` waits for no client. While a
+  request is being answered the pushes for that connection wait, and go in line behind the reply: a
+  window reads the reply to its edit before the push of it. A connection is among the watchers
+  before its `Watch` is answered, so every change made after the document was read is told; one
+  that the document has already may be told again, and the window skips it by its number. A client
+  that takes nothing for 30 seconds while a line waits has its connection closed, and so has one with
+  more than 10,000 lines waiting, or more than 64 MiB beside the longest of them (so one very long
+  document still arrives, whatever waits around it). When the core stops, a client that does not
+  read has 2 seconds at most. `next_message` gives replies and pushes, `next_reply` drops the pushes.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
   refused after it; it is never done and then lost.
 - **Where commands are put in order** is settled: one lock inside `workspace`. The second way in
   (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
-  them.
+  them. `documents` has a lock of its own, and there the order of the two is fixed: first
+  `documents`', then `workspace`'s.
 
 - **What the workspace last saw on the disk** is one of three states (`LastSeen`), where it was
   once a version or "nothing". A **version**: the disk held that version, and a save writes over
@@ -388,8 +435,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   a line ends; a reply being written is still written. A tool call that arrives in between is
   refused as `closed`. The bridges then end, and Claude Code shows the server as gone. `stop` is
   not refused because a session is connected, only for unsaved edits. A client that does not read
-  its replies can hold `stop` up for 30 seconds for each write the core makes to it; one that
-  reads a little every 29 seconds can hold it for longer.
+  its replies holds each of the two sockets up for 2 seconds at most: then the listener closes
+  every connection that is left.
 - **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
   its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
   session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
@@ -400,7 +447,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 ## What `documents` is, as built
 
 [The window design](superpowers/specs/2026-12-25-window-design.md) (section 5.4) says what the
-feature is for; this is what part 1 of the window built of it.
+feature is for, and [the design of part 3](superpowers/specs/2026-12-26-window-3-edits-design.md)
+says how it edits. This is what parts 1 and 3 of the window built of it.
 
 - **`documents`** holds named documents behind a lock of its own. A document is an ordered list
   of **blocks**; a block is the whole lines of one node of one file (with its lead), the version
@@ -413,29 +461,78 @@ feature is for; this is what part 1 of the window built of it.
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
   that would overlap another is refused and names it. Any other name is `no_such_document` until
-  `watch` opens it.
+  `watch` opens it. `add_block` opens the block's file and it stays open, so that a change of the
+  disk to it can be told of too.
+- **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
+  moves each block of a changed file through the change, edit by edit: an edit above moves the
+  block, one inside it is one of the block's own edits, and one that someone else makes exactly at
+  its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
+  changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
+  number of the last change it followed and the last it told of, so no change moves it twice or is
+  told twice, and its bytes in the last 256 versions.
+- **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
+  the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
+  blocks of one file are of one moment, and each block's text, lines, version and last change go
+  together. Each change is still told once when it is announced, and a window that read the text after
+  it skips it by its number.
+- **Typing in blocks.** `type_in_blocks` makes edits measured from the start of a block, in a
+  version the caller names, all or none. It takes the blocks through the changes that wait
+  (`changes_after`), works out where each edit is in its block's text now, and sends them all at
+  once. Had a file changed again meanwhile, the workspace refuses them
+  (`edit_text_unless_changed`) and they are worked out again. So what is typed in a block is in it
+  afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
+  line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
+  each has the text typed in it.
+- **What the reply to typing has.** For every block of each file typed in, every change after the
+  last one that was named, also those followed or told before, so the reply alone brings a window
+  to now. `follow_changes` still tells each change once when it is announced, and a window skips a
+  number it has had. A file may have one version more than once, when a text is typed and taken out
+  again, and the block may be elsewhere each time. So each block that `document_text` gives has the
+  last change its text holds, and an edit always names it beside its version: it is measured at
+  that time, and the reply starts there. "No change yet" is a value of its own (`LastChange`),
+  as most files that a window opens were never changed.
+- **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
+  window typed them. A key names the newest group or starts a new one, and a new edit forgets what
+  was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
+  `redo` takes back what undid it; each text returns to the block it was in. An undo that another
+  author's change is in the way of is refused, and the group stays. A group is forgotten when its
+  edits are kept no longer, and when a file it is in is made, deleted or renamed.
+- **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
+  (`change_with_files`): the first changes the files or is refused, and the second is a plain
+  function of what the first gave, which cannot ask the workspace and has no refusal. So a file
+  that another author renames in between loses no key and no undo.
+- **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
+  for each the version saved or why it was refused.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
-  at another version than the one the lines were measured in, and a block of less than a file
-  cannot follow a change yet. `unreadable`: its file is there but cannot be read, and the
-  workspace's refusal is kept as the reason (bytes that are not UTF-8, say). `lost`: its file is
-  gone, or a folder stands at its path. Only a `shown` block has text; the others keep their
-  place, label and lines. `add_block` is refused as `block_behind` in a document that has a
-  `behind` or an `unreadable` block, since an overlap cannot then be ruled out.
-- **Departure from the design (decision 1 of the plan; the maintainer may overrule).** A block
+  at another version than the one the lines were measured in, and the block cannot go through the
+  change: it is on the disk and no command has taken it in yet, or nobody saw it, as when the file went
+  from the disk, which closes it, and came back with another text. `unreadable`: its
+  file is there but cannot be read, and the workspace's refusal is kept as the reason (bytes that
+  are not UTF-8, say). `lost`: its file is gone, or a folder stands at its path. Only a `shown`
+  block has text; the others keep their place, label and lines. `add_block` is refused as
+  `block_behind` in a document that has an `unreadable` block of the same file, or one that is `behind`
+  or has a change to follow, since an overlap cannot then be ruled out.
+- **Departure from the design (decision 1 of part 1's plan; the maintainer may overrule).** A block
   opened from a file's own node is the whole file for good: it is measured again at each read, so
   text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says
-  an edit exactly at a block's edge by someone else is outside the block. Part 1 has no kept
-  bytes to apply that rule with, so the exception stands; part 3 applies 5.4 unless it is
-  overruled.
+  an edit exactly at a block's edge by someone else is outside the block. That rule holds for
+  every other block.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text` and `add_block` have
   requests of their own. A block's state is the word `shown`, `behind`, `unreadable` (with a
   `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
   block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
   which changes the core's state and so is the person's.
-- **No push yet.** Replies are written inline, on the connection that asked. The design's queue
-  of lines per connection, so that a push follows the reply that caused it (section 5.5), is part
-  3's, with the port `Announcements`.
+- **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
+  requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
+  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`.
+- **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
+  above it. It takes the events that `workspace` announced, some at a time. It gives each to
+  `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
+  `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
+  of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
+  file: the core says on standard error what it means for an open window, and goes on with the next.
+  A guard ends the announcements once the core serves no more requests, which ends the thread.
 
 ## The view and the window
 
@@ -509,8 +606,9 @@ names them.
   every input to the view, then carries out the effects it gives (the clipboard through GPUI,
   closing the window) and follows the system's light or dark setting (`theme.rs`). It decides
   nothing about what a key means. The window does not read from the core after the opening: a
-  change made after it is shown when the window is started again. Part 3 adds the thread that takes
-  in pushes.
+  change made after it is shown when the window is started again. The core pushes to it all the same,
+  and closes its connection once enough waits unread, which the window neither notices nor needs.
+  Part 3 adds the thread that takes in pushes.
 - **Keys are the mapping's.** No key, click, drag or wheel is handled in the view's or the window's
   code: each is looked up in the layers of the mapping. The editor has one default of its own (a
   typed character that no mapping binds is `insert_text`; any other unbound key is `cancel`). The
@@ -540,8 +638,9 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block` and `document_text`. Still to come: typed
-  edits, undo, saving, following a change, and the store that keeps blocks between runs.
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `type_in_blocks`,
+  `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that keeps blocks
+  between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
@@ -569,11 +668,6 @@ sockets). They arrive one at a time, each made with the `feature` generator.
 These are not settled. A proposal that answers one is welcome (open an issue).
 
 - **The name `workspace`.** It owns the live code; `code` may say that better.
-- **Where events are passed on.** Commands are put in order by the lock in `workspace`. Events
-  a command returns reach only the reply for now. The design settles the channel (section 5.5 of
-  [the window design](superpowers/specs/2026-12-25-window-design.md): a port `Announcements`, a
-  queue, one thread in `src/main.rs`, a push on each connection that watches), and it is built in
-  part 3; until then this stays open.
 - **Search and the code index.** Whether they are a port of `workspace` or a feature of their
   own.
 - **Edits made with Claude Code's own tools.** Its Edit writes to the disk, and the core takes

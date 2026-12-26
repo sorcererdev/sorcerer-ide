@@ -6,13 +6,15 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::Beside;
 use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::spacing::least_gap;
 use crate::workspace::internals::domain::unit::{node_led_by, node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
-use crate::workspace::queries::file_now::{FileNow, look_at_the_disk};
+use crate::workspace::queries::file_now::FileNow;
+use crate::workspace::queries::file_settled::look_and_settle;
 
 /// What the caller asks `insert_node` to do: put `text` in `file` at the place `beside` names, as
 /// `author` read it. White space at either end of `text` (a space, a tab, a line end) is dropped.
@@ -43,7 +45,8 @@ pub struct Inserted {
 /// The `insert_node` command: puts new code beside a node, on lines of its own.
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
-///    when the insert is then refused.
+///    when the insert is then refused. So are the nodes of the text as typed (see
+///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
 /// 2. Follow the held id to the node it names now, refusing it when the node is gone or was
 ///    followed by a guess. A node whose text changed inside is still a place: an insert
 ///    overwrites nothing.
@@ -77,14 +80,18 @@ pub fn insert_node(
     workspace: &Workspace,
     request: &InsertNodeRequest,
 ) -> Result<Inserted, Refusal> {
-    workspace.open.change(|open| {
-        let looked = look_at_the_disk(workspace, open, &request.file);
+    workspace.change(|open| {
+        let looked = look_and_settle(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let inserted = looked
             .now
             .and_then(|now| file_with_the_text_inserted(workspace, now, request));
         Ok(match inserted {
-            Ok((file, inserted)) => (looked.open.with(&request.file, file), Ok(inserted)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok((file, inserted)) => {
+                let open = looked.open.with(&request.file, file);
+                Outcome::done(open, inserted.events.clone(), inserted)
+            }
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }
@@ -92,9 +99,9 @@ pub fn insert_node(
 /// The file now with the request's text in its place, and the reply.
 fn file_with_the_text_inserted(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &InsertNodeRequest,
-) -> Result<(OpenFile, Inserted), Refusal> {
+) -> Result<(SettledFile, Inserted), Refusal> {
     let insertion = insertion_asked_for(workspace, &now.file, request)?;
     let facts = workspace.parser.line_facts(&request.file);
     let edit = insertion.edit().planned_in(&now.file, &facts);
@@ -116,11 +123,11 @@ fn file_with_the_text_inserted(
 /// the text.
 fn insertion_asked_for(
     workspace: &Workspace,
-    file: &OpenFile,
+    file: &SettledFile,
     request: &InsertNodeRequest,
 ) -> Result<Insertion, Refusal> {
     let node = request.beside.node();
-    let named = file.steps.followed_for_certain(node, &file.tree)?;
+    let named = file.followed_for_certain(node)?;
     let facts = workspace.parser.line_facts(&request.file);
     let position = node_led_by(file, node_stood_for(file, named), &facts);
     let unit = unit_of(file, position, &facts)?;

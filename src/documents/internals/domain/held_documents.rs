@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::workspace::{ChangeMade, FilePath};
+
 use super::document::Document;
+use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::refusal::DocumentsRefusal;
 
@@ -16,6 +19,13 @@ use super::refusal::DocumentsRefusal;
 #[derive(Debug, Default)]
 pub struct HeldDocuments {
     held: Mutex<BTreeMap<DocumentName, Document>>,
+}
+
+/// Why a change to files was refused, and the document to keep. It is most often the document there
+/// was, but a group that can never be undone is forgotten as the undo is refused.
+pub struct Refused {
+    pub document: Box<Document>,
+    pub refusal: DocumentsRefusal,
 }
 
 impl HeldDocuments {
@@ -53,10 +63,74 @@ impl HeldDocuments {
         change: impl FnOnce(&Document) -> Result<(Document, T), DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let document = held.get(name).ok_or_else(|| no_such_document(name))?;
+        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
         let (changed, outcome) = change(document)?;
-        held.insert(name.clone(), changed);
+        *document = changed;
         Ok(outcome)
+    }
+
+    /// Has `make` change files for the document `name`, which it does whole or refuses to do, and then
+    /// puts the document that `follow` makes of that in its place, the lock held all the while.
+    ///
+    /// Once `make` gave `Ok` the files are changed, and then nothing may be refused, or the reply would
+    /// not be true and the change would be in no group. So `follow` works from what `make` gave and from
+    /// nothing else. It is a plain function and no closure, so it cannot reach the workspace, where the
+    /// file may be gone by now, and its type has no refusal.
+    pub fn change_with_files<Made, T>(
+        &self,
+        name: &DocumentName,
+        make: impl FnOnce(&Document) -> Result<Made, Refused>,
+        follow: fn(Made) -> (Document, T),
+    ) -> Result<T, DocumentsRefusal> {
+        let mut held = self.locked();
+        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
+        match make(document) {
+            Ok(made) => {
+                let (changed, outcome) = follow(made);
+                *document = changed;
+                Ok(outcome)
+            }
+            Err(refused) => {
+                *document = *refused.document;
+                Err(refused.refusal)
+            }
+        }
+    }
+
+    /// Forgets, in every document, the groups with an edit in `file`, made or undone.
+    pub fn forget_edits_in(&self, file: &FilePath) {
+        for document in self.locked().values_mut() {
+            let kept = document.clone();
+            *document = kept.with_groups(|groups| groups.without_edits_in(file));
+        }
+    }
+
+    /// Takes the blocks of `file`, in every document, through `change`, which was announced, the
+    /// lock held meanwhile. Gives what is to be told, by document in name order.
+    pub fn follow(&self, file: &FilePath, change: &ChangeMade) -> Vec<DocumentEvent> {
+        let mut held = self.locked();
+        let documents = held
+            .iter_mut()
+            .filter(|(_, document)| document.has_a_block_of(file));
+        documents
+            .flat_map(|(name, document)| {
+                let (followed, told) = document.follow(file, change);
+                *document = followed;
+                told.into_iter().map(|change| DocumentEvent::BlockChanged {
+                    document: name.clone(),
+                    change,
+                })
+            })
+            .collect()
+    }
+
+    /// The documents that have a block of `file`, in name order.
+    pub fn with_a_block_of(&self, file: &FilePath) -> Vec<DocumentName> {
+        self.locked()
+            .iter()
+            .filter(|(_, document)| document.has_a_block_of(file))
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// A poisoned lock is taken over: a panic while holding it leaves the documents whole, as

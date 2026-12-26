@@ -4,12 +4,16 @@
 use std::ops::Range;
 
 use crate::kernel::carry::Map;
+use crate::kernel::edit::Change;
 use crate::kernel::kept::Applied;
 
-use super::open_file::OpenFile;
+use super::open_file::SettledFile;
 
 /// An edit of one place, not yet made: the text it gives, and where it is.
 pub struct PlannedEdit {
+    /// The edits themselves, as the event of the change will give them.
+    pub change: Change,
+    /// The text `change` makes of the file's, and the bytes that come through it.
     pub applied: Applied,
     pub place: EditedPlace,
 }
@@ -30,8 +34,8 @@ pub struct EditedPlace {
 /// An edit made between two clean parses, as the checks see it. `map` says where each node of
 /// `before` went in `after`.
 pub struct EditMade<'a> {
-    pub before: &'a OpenFile,
-    pub after: &'a OpenFile,
+    pub before: &'a SettledFile,
+    pub after: &'a SettledFile,
     pub map: &'a Map,
     pub place: &'a EditedPlace,
 }
@@ -41,7 +45,7 @@ impl EditMade<'_> {
     /// neither in it nor around it. A node with no bytes, as the file's own node is in an empty
     /// file, stands beside nothing: it may be the one replaced.
     pub fn is_beside(&self, position: u32) -> bool {
-        let node = &self.before.tree.nodes()[position as usize].range;
+        let node = &self.before.tree().nodes()[position as usize].range;
         let taken_out = &self.place.taken_out;
         !node.is_empty() && (node.end <= taken_out.start || taken_out.end <= node.start)
     }
@@ -49,7 +53,7 @@ impl EditMade<'_> {
     /// Whether some of the node of the file before is outside what was taken out: it stands beside
     /// the edit or around it.
     pub fn is_beside_or_around(&self, position: u32) -> bool {
-        let node = &self.before.tree.nodes()[position as usize].range;
+        let node = &self.before.tree().nodes()[position as usize].range;
         let taken_out = &self.place.taken_out;
         node.start < taken_out.start || taken_out.end < node.end
     }

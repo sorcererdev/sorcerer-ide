@@ -1,20 +1,28 @@
 //! The socket link adapter: the link port of the protocol feature over the core's sockets, as the
 //! running core uses it. A connection carries one request and its reply, each one JSON object on
 //! one line, unless its first request is a `Watch` answered `Ok`: then it stays open, and carries
-//! one reply for each later request, in order. The core answers each connection in its own thread.
+//! one reply for each later request, in order, and the pushes about its document between them.
+//!
+//! The core answers each connection in its own thread. One that watches has a second thread, the only
+//! one that writes to it, which takes lines from the connection's queue. So nobody else waits for a
+//! client that is slow to read: not a push, not another client, and not its own next request.
 
 use std::io::{self, BufRead, BufReader, ErrorKind, Read};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::Builder;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::platform::ports::core_sockets::{
     Connection, CoreSocket, CoreSockets, CoreSocketsError, Listener,
 };
+use crate::protocol::internals::adapters::message_queue::MessageQueue;
+use crate::protocol::internals::adapters::watchers::Watchers;
 use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
-use crate::protocol::messages::{LinkError, Reply, Request, WireRefusal};
+use crate::protocol::messages::{LinkError, Message, Push, Reply, Request, WireRefusal};
 
 /// How long each end waits for the other's whole line: a client for its reply, the core for the
 /// first request on a connection it has taken.
@@ -28,12 +36,17 @@ const LONGEST_REQUEST: u64 = 16 * 1024 * 1024;
 /// feature logic: it carries lines, and `answer` decides what each request gets.
 pub struct SocketLink {
     sockets: Arc<dyn CoreSockets>,
+    /// Shared with the listener, which puts the connections it serves among them.
+    watchers: Arc<Watchers>,
 }
 
 impl SocketLink {
     /// The link over `sockets`. Nothing is opened until `listen`, `send` or `watch` is called.
     pub fn over(sockets: Arc<dyn CoreSockets>) -> SocketLink {
-        SocketLink { sockets }
+        SocketLink {
+            sockets,
+            watchers: Arc::new(Watchers::default()),
+        }
     }
 }
 
@@ -43,7 +56,10 @@ impl Link for SocketLink {
             .sockets
             .listen(CoreSocket::Requests)
             .map_err(link_error)?;
-        Ok(Box::new(SocketRequestListener { listener }))
+        Ok(Box::new(SocketRequestListener {
+            listener,
+            watchers: Arc::clone(&self.watchers),
+        }))
     }
 
     /// Sends `request` to the core and waits for its reply, at most 30 seconds in all.
@@ -74,6 +90,11 @@ impl Link for SocketLink {
         write_request(&*connection, &watch)?;
         Ok(Box::new(SocketWatching::over(connection)))
     }
+
+    /// Puts `push` in the queues, and writes nothing itself.
+    fn push(&self, push: &Push) {
+        self.watchers.tell(push);
+    }
 }
 
 fn link_error(error: CoreSocketsError) -> LinkError {
@@ -102,7 +123,7 @@ fn read_reply(connection: &dyn Connection) -> Result<Reply, LinkError> {
     let mut reader = BufReader::new(Deadline::after(connection, LINE_WAIT));
     match reader.read_until(b'\n', &mut line) {
         Ok(0) => Err(LinkError::Broken(closed_without_a_reply_text())),
-        Ok(_) => parse_reply(&line),
+        Ok(_) => parse_line(&line),
         Err(error) if error.kind() == ErrorKind::TimedOut => Err(LinkError::NoAnswer),
         Err(error) if error.kind() == ErrorKind::ConnectionReset => {
             Err(LinkError::Broken(closed_without_a_reply_text()))
@@ -111,20 +132,21 @@ fn read_reply(connection: &dyn Connection) -> Result<Reply, LinkError> {
     }
 }
 
-fn parse_reply(line: &[u8]) -> Result<Reply, LinkError> {
+/// What the core wrote on one line: a `Reply`, or on a watching connection a `Message`.
+fn parse_line<T: DeserializeOwned>(line: &[u8]) -> Result<T, LinkError> {
     serde_json::from_slice(line).map_err(|error| LinkError::Broken(bad_reply_text(&error)))
 }
 
 /// The client's end of a connection that `watch` opened. Dropping it closes the connection, and
-/// the core's thread for it ends.
+/// the core's threads for it end.
 struct SocketWatching {
     connection: Arc<dyn Connection>,
-    replies: Mutex<Replies>,
+    messages: Mutex<Messages>,
 }
 
-/// The replies arriving on a watching connection. Bytes read past a line end wait in the reader
-/// for the next reply, and a line that has only partly arrived by a deadline waits in `line`.
-struct Replies {
+/// The messages arriving on a watching connection. Bytes read past a line end wait in the reader
+/// for the next message, and a line that has only partly arrived by a deadline waits in `line`.
+struct Messages {
     reader: BufReader<Deadline<Arc<dyn Connection>>>,
     line: Vec<u8>,
 }
@@ -137,7 +159,7 @@ impl SocketWatching {
         });
         SocketWatching {
             connection,
-            replies: Mutex::new(Replies {
+            messages: Mutex::new(Messages {
                 reader,
                 line: Vec::new(),
             }),
@@ -151,14 +173,15 @@ impl Watching for SocketWatching {
         write_request(&*self.connection, request)
     }
 
-    /// The next whole reply line. The end of the connection, or a reset, is `NoCore`: the core
-    /// has stopped or refused the watch. A line that ends there unfinished is dropped.
-    fn next(&self, until: Option<Instant>) -> Result<Option<Reply>, LinkError> {
-        let mut replies = self.replies.lock().unwrap_or_else(PoisonError::into_inner);
-        let Replies { reader, line } = &mut *replies;
+    /// The next whole line. The end of the connection, or a reset, is `NoCore`: the core has stopped,
+    /// refused the watch, or given up on a client that did not read. A line that ends there
+    /// unfinished is dropped.
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        let mut messages = self.messages.lock().unwrap_or_else(PoisonError::into_inner);
+        let Messages { reader, line } = &mut *messages;
         reader.get_mut().until = until;
         match reader.read_until(b'\n', line) {
-            Ok(_) if line.ends_with(b"\n") => parse_reply(&std::mem::take(line)).map(Some),
+            Ok(_) if line.ends_with(b"\n") => parse_line(&std::mem::take(line)).map(Some),
             Ok(_) => Err(LinkError::NoCore),
             Err(error) if error.kind() == ErrorKind::TimedOut => Ok(None),
             Err(error) if error.kind() == ErrorKind::ConnectionReset => Err(LinkError::NoCore),
@@ -167,9 +190,10 @@ impl Watching for SocketWatching {
     }
 }
 
-/// The core's socket for requests, bound.
+/// The core's socket for requests, bound, and the connections on it that watch a document.
 struct SocketRequestListener {
     listener: Box<dyn Listener>,
+    watchers: Arc<Watchers>,
 }
 
 impl RequestListener for SocketRequestListener {
@@ -181,161 +205,192 @@ impl RequestListener for SocketRequestListener {
 }
 
 impl SocketRequestListener {
-    /// Answers each request on `connection` in turn, until nothing more comes or the reply to
-    /// one closes it. Most connections carry one request; a watching one goes on until the client
-    /// closes it or the core stops, whose `stop` ends the wait for its next line.
+    /// Answers what comes on `connection`: one request, or when the first is a `Watch`, each request
+    /// until the client closes the connection or the core stops, whose `stop` ends the wait for the
+    /// next line.
     fn answer_connection(
         &self,
         connection: &dyn Connection,
         answer: &(dyn Fn(Request) -> Reply + Sync),
     ) {
         let mut requests = Requests::on(connection);
-        while let Some(answered) = requests.answer_next(answer) {
-            if self.reply_on(connection, &answered) == After::Close {
+        match requests.next() {
+            Some(Asked::Request(Request::Watch { document })) => {
+                self.serve_a_watcher(connection, document, requests, answer);
+            }
+            Some(asked) => self.answer_once(connection, asked, answer),
+            None => {}
+        }
+    }
+
+    /// Writes the reply to `asked` on `connection`, and stops the core after a reply that ends
+    /// serving.
+    fn answer_once(
+        &self,
+        connection: &dyn Connection,
+        asked: Asked,
+        answer: &(dyn Fn(Request) -> Reply + Sync),
+    ) {
+        let reply = reply_to(asked, answer);
+        // The client may have given up waiting; there is nobody to tell then.
+        let _ = write_line(connection, &reply);
+        if reply.ends_serving() {
+            self.listener.stop();
+        }
+    }
+
+    /// Serves a connection whose first request is a `Watch` of `document`, with a thread beside this
+    /// one that writes.
+    ///
+    /// The connection is among the watchers before its `Watch` is answered. So a change that comes
+    /// after the document in the reply was read is told, however soon it comes.
+    fn serve_a_watcher(
+        &self,
+        connection: &dyn Connection,
+        document: String,
+        requests: Requests<'_>,
+        answer: &(dyn Fn(Request) -> Reply + Sync),
+    ) {
+        std::thread::scope(|scope| {
+            // Dropped as the requests end, or on a panic, which ends the writing thread too.
+            let watcher = self.watchers.add(&document);
+            let queue = Arc::clone(&watcher.queue);
+            let writing = Builder::new().spawn_scoped(scope, move || {
+                write_what_waits(connection, &queue);
+            });
+            // With no thread to be had, the connection is closed unanswered.
+            if writing.is_ok() {
+                self.answer_a_watcher(&watcher.queue, document, requests, answer);
+            }
+        });
+    }
+
+    /// Answers the `Watch` of `document`, and when it is not refused each of `requests` after it, all
+    /// into `queue`.
+    fn answer_a_watcher(
+        &self,
+        queue: &MessageQueue,
+        document: String,
+        mut requests: Requests<'_>,
+        answer: &(dyn Fn(Request) -> Reply + Sync),
+    ) {
+        let watch = Request::Watch { document };
+        let reply = answer(watch.clone());
+        if !reply.keeps_the_connection_open(&watch) {
+            return queue.last_reply(reply);
+        }
+        queue.reply(reply);
+        while let Some(asked) = requests.next() {
+            if self.answer_into(queue, asked, answer) == After::Close {
                 return;
             }
         }
     }
 
-    /// Writes the reply on `connection`, and stops the core after a reply that ends serving. Then,
-    /// or when the client has gone, the connection is closed.
-    fn reply_on(&self, connection: &dyn Connection, answered: &Answered) -> After {
-        // The client may have given up waiting; there is nobody to tell then.
-        let written = write_line(connection, &answered.reply);
-        if answered.reply.ends_serving() {
-            self.listener.stop();
+    /// Puts the reply to `asked` in `queue`, with the pushes that come meanwhile behind it, and stops the
+    /// core after a reply that ends serving.
+    fn answer_into(
+        &self,
+        queue: &MessageQueue,
+        asked: Asked,
+        answer: &(dyn Fn(Request) -> Reply + Sync),
+    ) -> After {
+        queue.hold_pushes();
+        if queue.is_closed() {
+            // Nobody could be told what the request did, so it is not done.
             return After::Close;
         }
-        match written {
-            Ok(()) => answered.after,
-            Err(_) => After::Close,
+        let the_rest_is_lost = matches!(asked, Asked::TooLong);
+        let reply = reply_to(asked, answer);
+        let ends_serving = reply.ends_serving();
+        if !the_rest_is_lost && !ends_serving {
+            queue.reply(reply);
+            return After::KeepOpen;
         }
+        queue.last_reply(reply);
+        if ends_serving {
+            self.listener.stop();
+        }
+        After::Close
     }
 }
 
-/// A reply to send, and what becomes of the connection after it.
-struct Answered {
-    reply: Reply,
-    after: After,
+/// Writes each message of `queue` on `connection`, until the queue ends or the client takes no more, and
+/// then closes the connection. That ends the wait for the client's next request, too.
+///
+/// A write waits 30 seconds at most, so a client that has taken nothing for so long while a line
+/// waits for it is given up.
+fn write_what_waits(connection: &dyn Connection, queue: &MessageQueue) {
+    while let Ok(Some(message)) = queue.next(None) {
+        if write_line(connection, &message).is_err() {
+            break;
+        }
+    }
+    queue.close();
+    connection.close();
 }
 
-/// What becomes of a connection after a reply.
+/// What becomes of a watching connection after a reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum After {
-    /// It is read on: it is a watching connection.
+    /// It is read on.
     KeepOpen,
-    /// It is closed.
+    /// It is closed, once the reply is written.
     Close,
 }
 
-/// Where a line is on its connection.
-#[derive(Clone, Copy)]
-enum Place {
-    /// The first line, which must arrive within 30 seconds.
-    First,
-    /// A later line on a watching connection, which may take any time.
-    Later,
-}
-
 /// The requests a client sends on one connection, read one line at a time. Bytes read past a line
-/// end wait in the reader for the next line.
+/// end wait in the reader for the next line. The first line must arrive within 30 seconds; a later
+/// one, on a watching connection, may take any time.
 struct Requests<'a> {
     reader: BufReader<Deadline<&'a dyn Connection>>,
-    place: Place,
+}
+
+/// What a client sent on one line.
+enum Asked {
+    Request(Request),
+    /// A whole line that is not a request, and what is wrong with it.
+    NoRequest(String),
+    /// 16 MiB with no line end: what follows cannot be told apart from the rest of that line.
+    TooLong,
 }
 
 impl<'a> Requests<'a> {
     fn on(connection: &'a dyn Connection) -> Requests<'a> {
         Requests {
             reader: BufReader::new(Deadline::after(connection, LINE_WAIT)),
-            place: Place::First,
         }
     }
 
-    /// The reply to the next line, or `None` when nothing more comes: the client closed the
-    /// connection, the core stopped, or the first line took over 30 seconds. After the first line,
-    /// the wait for each line has no limit.
-    fn answer_next(&mut self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Option<Answered> {
-        let answered = answer_line(self.next_line(), answer, self.place);
-        self.place = Place::Later;
-        self.reader.get_mut().until = None;
-        answered
-    }
-
-    fn next_line(&mut self) -> Line {
+    /// What the next line asks, or `None` when nothing more comes: the client closed the connection,
+    /// the core stopped, or the first line took over 30 seconds.
+    fn next(&mut self) -> Option<Asked> {
         let mut line = Vec::new();
         // The limit reads through the one reader, so bytes past this line stay in it.
         let mut limited = (&mut self.reader).take(LONGEST_REQUEST);
-        match limited.read_until(b'\n', &mut line) {
-            Ok(0) | Err(_) => Line::Nothing,
-            Ok(read) if read as u64 == LONGEST_REQUEST && !line.ends_with(b"\n") => Line::TooLong,
-            Ok(_) => Line::Whole(line),
+        let read = limited.read_until(b'\n', &mut line);
+        self.reader.get_mut().until = None;
+        match read {
+            Ok(0) | Err(_) => None,
+            Ok(read) if read as u64 == LONGEST_REQUEST && !line.ends_with(b"\n") => {
+                Some(Asked::TooLong)
+            }
+            Ok(_) => Some(
+                serde_json::from_slice(&line)
+                    .map_or_else(|error| Asked::NoRequest(error.to_string()), Asked::Request),
+            ),
         }
     }
 }
 
-/// What a client sent on a connection, up to a line end.
-enum Line {
-    Whole(Vec<u8>),
-    TooLong,
-    Nothing,
-}
-
-/// The reply to `line`, or `None` when there is nobody to reply to.
-///
-/// A line that is not a request gets the refusal `bad_message`; on a watching connection the
-/// connection goes on, since the next line starts after its line end. A line of 16 MiB with no line
-/// end gets `bad_message` too, and closes the connection, a watching one included: what follows
-/// cannot be told apart from the rest of that line. The core goes on serving the others.
-fn answer_line(
-    line: Line,
-    answer: &(dyn Fn(Request) -> Reply + Sync),
-    place: Place,
-) -> Option<Answered> {
-    match line {
-        Line::Whole(line) => Some(match serde_json::from_slice::<Request>(&line) {
-            Ok(request) => answer_request(request, answer, place),
-            Err(error) => Answered {
-                reply: bad_message(&error.to_string()),
-                after: after_a_line_that_is_no_request(place),
-            },
-        }),
-        Line::TooLong => Some(Answered {
-            reply: bad_message(&too_long_request_text()),
-            after: After::Close,
-        }),
-        Line::Nothing => None,
-    }
-}
-
-/// The reply to `request`. A first request keeps the connection open only when it is a `Watch`
-/// answered `Ok`; a later one, on a watching connection, always does.
-fn answer_request(
-    request: Request,
-    answer: &(dyn Fn(Request) -> Reply + Sync),
-    place: Place,
-) -> Answered {
-    match place {
-        Place::First => {
-            let reply = answer(request.clone());
-            let after = if reply.keeps_the_connection_open(&request) {
-                After::KeepOpen
-            } else {
-                After::Close
-            };
-            Answered { reply, after }
-        }
-        Place::Later => Answered {
-            reply: answer(request),
-            after: After::KeepOpen,
-        },
-    }
-}
-
-fn after_a_line_that_is_no_request(place: Place) -> After {
-    match place {
-        Place::First => After::Close,
-        Place::Later => After::KeepOpen,
+/// The reply to `asked`. A line that is not a request, or is too long, gets the refusal
+/// `bad_message`. After the first of those a watching connection goes on, since the next line starts
+/// after its line end; the second closes it. The core goes on serving the others.
+fn reply_to(asked: Asked, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Reply {
+    match asked {
+        Asked::Request(request) => answer(request),
+        Asked::NoRequest(problem) => bad_message(&problem),
+        Asked::TooLong => bad_message(&too_long_request_text()),
     }
 }
 

@@ -4,7 +4,7 @@
 use std::iter;
 
 use super::line_facts::{Indent, LineFacts};
-use super::open_file::OpenFile;
+use super::open_file::SettledFile;
 use super::refusal::Refusal;
 
 /// The lines a node stands on together with its lead, the nodes directly above it that belong to
@@ -37,8 +37,8 @@ pub struct Unit {
 ///
 /// No node stands for a root: in the file `fn a() {}` with no line end the function is all of
 /// `source_file`, and is still itself.
-pub fn node_stood_for(file: &OpenFile, position: u32) -> u32 {
-    let nodes = file.tree.nodes();
+pub fn node_stood_for(file: &SettledFile, position: u32) -> u32 {
+    let nodes = file.tree().nodes();
     let parent_of_the_same_bytes = |node: &u32| {
         nodes[*node as usize]
             .parent
@@ -64,10 +64,10 @@ pub fn node_stood_for(file: &OpenFile, position: u32) -> u32 {
 ///
 /// In version A of `tests/clock.rs`, node 59 is the constant on line 13 and its unit is lines 12
 /// and 13, with the doc comment above. Node 61, the `u64` of line 13, is refused, naming 59.
-pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit, Refusal> {
+pub fn unit_of(file: &SettledFile, position: u32, facts: &LineFacts) -> Result<Unit, Refusal> {
     let around = node_around(file, position)?;
     let shares_a_line = || Refusal::SharesALine {
-        around: file.tree.id(around),
+        around: file.tree().id(around),
     };
     let top = top_of_the_lead(file, position, facts);
     let indent_of_the_lead = indent_of(file, top).ok_or_else(shares_a_line)?;
@@ -93,33 +93,36 @@ pub fn unit_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Result<Unit
 ///
 /// This is not part of `unit_of`, whose unit of an attribute is the attribute alone: an insert
 /// beside an attribute must not part it from its item, but an attribute can be taken on its own.
-pub fn node_led_by(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
+pub fn node_led_by(file: &SettledFile, position: u32, facts: &LineFacts) -> u32 {
     let next_below = |above: &u32| {
         sibling_below(file, *above).filter(|below| leads(file, *above, *below, facts))
     };
     iter::successors(Some(position), next_below)
         .last()
-        .filter(|end| !facts.is_leading_kind(file.tree.kind(*end)))
+        .filter(|end| !facts.is_leading_kind(file.tree().kind(*end)))
         .unwrap_or(position)
 }
 
 /// The parent of the node at `position`, or the refusal of a root.
-fn node_around(file: &OpenFile, position: u32) -> Result<u32, Refusal> {
-    file.tree.nodes()[position as usize]
+fn node_around(file: &SettledFile, position: u32) -> Result<u32, Refusal> {
+    file.tree().nodes()[position as usize]
         .parent
         .filter(|_| !is_a_root(file, position))
         .ok_or(Refusal::NothingBesideTheRoot)
 }
 
 /// Whether the node at `position` is node 0 or the grammar's own root, whose parent is node 0.
-pub fn is_a_root(file: &OpenFile, position: u32) -> bool {
-    matches!(file.tree.nodes()[position as usize].parent, None | Some(0))
+pub fn is_a_root(file: &SettledFile, position: u32) -> bool {
+    matches!(
+        file.tree().nodes()[position as usize].parent,
+        None | Some(0)
+    )
 }
 
 /// The topmost node of the lead of the node at `position`, or `position` itself when it has no
 /// lead. A node of a leading kind has none: a comment is not the lead of the comment below it.
-fn top_of_the_lead(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
-    if facts.is_leading_kind(file.tree.kind(position)) {
+fn top_of_the_lead(file: &SettledFile, position: u32, facts: &LineFacts) -> u32 {
+    if facts.is_leading_kind(file.tree().kind(position)) {
         return position;
     }
     let next_of_the_lead = |below: &u32| {
@@ -132,8 +135,8 @@ fn top_of_the_lead(file: &OpenFile, position: u32, facts: &LineFacts) -> u32 {
 
 /// The nearest earlier node with the same parent. The node just before this one in pre-order is
 /// that sibling, or lies inside it, or is the parent, when there is no earlier sibling.
-fn sibling_above(file: &OpenFile, position: u32) -> Option<u32> {
-    let nodes = file.tree.nodes();
+fn sibling_above(file: &SettledFile, position: u32) -> Option<u32> {
+    let nodes = file.tree().nodes();
     let parent = nodes[position as usize].parent;
     iter::successors(position.checked_sub(1), |node| nodes[*node as usize].parent)
         .find(|node| nodes[*node as usize].parent == parent)
@@ -141,8 +144,8 @@ fn sibling_above(file: &OpenFile, position: u32) -> Option<u32> {
 
 /// The nearest later node with the same parent: the node just after the last one inside this one,
 /// when the parent reaches that far.
-fn sibling_below(file: &OpenFile, position: u32) -> Option<u32> {
-    let nodes = file.tree.nodes();
+fn sibling_below(file: &SettledFile, position: u32) -> Option<u32> {
+    let nodes = file.tree().nodes();
     let node = &nodes[position as usize];
     let parent = &nodes[node.parent? as usize];
     (node.end < parent.end).then_some(node.end)
@@ -158,7 +161,7 @@ fn sibling_below(file: &OpenFile, position: u32) -> Option<u32> {
 /// A known limit: a blank line ends the lead even under an attribute. With `#[test]`, a blank line
 /// and then `fn b() {}`, text put before `b` lands below the blank line, so `#[test]` applies to
 /// the new text and `b` is no longer a test.
-fn leads(file: &OpenFile, above: u32, below: u32, facts: &LineFacts) -> bool {
+fn leads(file: &SettledFile, above: u32, below: u32, facts: &LineFacts) -> bool {
     let lines_down = file.lines(below).0 - file.lines(above).1;
     is_of_a_leading_kind(file, above, facts)
         && lines_down <= 1
@@ -167,15 +170,15 @@ fn leads(file: &OpenFile, above: u32, below: u32, facts: &LineFacts) -> bool {
 
 /// Whether the node at `position` is an attribute or comment that can lead: not one about what is
 /// around it, as `//! The clock port.` is.
-fn is_of_a_leading_kind(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
-    facts.is_leading_kind(file.tree.kind(position))
+fn is_of_a_leading_kind(file: &SettledFile, position: u32, facts: &LineFacts) -> bool {
+    facts.is_leading_kind(file.tree().kind(position))
         && !facts.is_inner_comment(&file.node_text(position))
 }
 
 /// Whether everything before the node at `position` on its first line, white space aside, is
 /// siblings that can lead. It is so for `// slow` in `#[test] // slow`, and for neither comment of
 /// `let a = 1; /* b */ // c`, which stand after code.
-fn only_leading_nodes_before(file: &OpenFile, position: u32, facts: &LineFacts) -> bool {
+fn only_leading_nodes_before(file: &SettledFile, position: u32, facts: &LineFacts) -> bool {
     let leading_node_just_before = |node: &u32| {
         sibling_above(file, *node)
             .filter(|before| is_of_a_leading_kind(file, *before, facts))
@@ -185,17 +188,17 @@ fn only_leading_nodes_before(file: &OpenFile, position: u32, facts: &LineFacts) 
         .any(|node| indent_of(file, node).is_some())
 }
 
-fn only_white_space_between(file: &OpenFile, before: u32, after: u32) -> bool {
-    let nodes = file.tree.nodes();
+fn only_white_space_between(file: &SettledFile, before: u32, after: u32) -> bool {
+    let nodes = file.tree().nodes();
     let between = nodes[before as usize].range.end..nodes[after as usize].range.start;
     file.slice(between).trim_ascii().is_empty()
 }
 
 /// The white space before the node at `position` on its first line, or `None` when there is
 /// anything else before it.
-fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
+fn indent_of(file: &SettledFile, position: u32) -> Option<String> {
     let line = file.line_range(file.lines(position).0);
-    let start = file.tree.nodes()[position as usize].range.start;
+    let start = file.tree().nodes()[position as usize].range.start;
     let before = file.slice(line.start..start);
     before.trim_ascii().is_empty().then_some(before)
 }
@@ -203,7 +206,7 @@ fn indent_of(file: &OpenFile, position: u32) -> Option<String> {
 /// The last node of the unit of the node at `position`: itself when nothing but white space and at
 /// most one separator follows it on its last line, else the comment after it, or `None` when
 /// something else follows.
-fn bottom_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<u32> {
+fn bottom_of(file: &SettledFile, position: u32, facts: &LineFacts) -> Option<u32> {
     if ends_its_line(file, position, facts.separator) {
         return Some(position);
     }
@@ -213,15 +216,15 @@ fn bottom_of(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<u32> {
 /// The comment after the node at `position` on its last line, if it belongs to the node: the next
 /// sibling is of a trailing kind and stands on that one line only, with at most a separator
 /// between the two and only white space after it. Beside `a: u8, // why` it is `// why`.
-fn trailing_comment(file: &OpenFile, position: u32, facts: &LineFacts) -> Option<u32> {
+fn trailing_comment(file: &SettledFile, position: u32, facts: &LineFacts) -> Option<u32> {
     let last_line = file.lines(position).1;
     let is_on_that_line_only = |comment: &u32| file.lines(*comment) == (last_line, last_line);
-    let nodes = file.tree.nodes();
+    let nodes = file.tree().nodes();
     let between = |comment: &u32| {
         file.slice(nodes[position as usize].range.end..nodes[*comment as usize].range.start)
     };
     sibling_below(file, position)
-        .filter(|comment| facts.is_trailing_kind(file.tree.kind(*comment)))
+        .filter(|comment| facts.is_trailing_kind(file.tree().kind(*comment)))
         .filter(|comment| !facts.is_doc_comment(&file.node_text(*comment)))
         .filter(is_on_that_line_only)
         .filter(|comment| is_white_space_or_separator(&between(comment), facts.separator))
@@ -230,9 +233,9 @@ fn trailing_comment(file: &OpenFile, position: u32, facts: &LineFacts) -> Option
 
 /// Whether nothing follows the node at `position` on its last line but white space and at most
 /// one `separator`.
-fn ends_its_line(file: &OpenFile, position: u32, separator: Option<char>) -> bool {
+fn ends_its_line(file: &SettledFile, position: u32, separator: Option<char>) -> bool {
     let line = file.line_range(file.lines(position).1);
-    let end = file.tree.nodes()[position as usize].range.end;
+    let end = file.tree().nodes()[position as usize].range.end;
     is_white_space_or_separator(&file.slice(end..line.end), separator)
 }
 

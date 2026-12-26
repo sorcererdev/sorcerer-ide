@@ -7,7 +7,7 @@
 //!
 //! The benchmark is not the kernel: it may read the clock and the environment.
 
-#[path = "kernel/harness.rs"]
+#[path = "support/harness.rs"]
 mod harness;
 #[path = "kernel/rows.rs"]
 mod rows;

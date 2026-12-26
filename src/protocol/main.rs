@@ -34,7 +34,8 @@ pub struct Protocol {
 pub struct Listening(pub(super) Box<dyn RequestListener>);
 
 /// A connection to the core that stays open: what the `watch` command gives, and what `ask` and
-/// `next_reply` take. Dropping it closes the connection, and the core goes on serving the others.
+/// `next_message` take, and `next_reply`. Dropping it closes the connection, and the core goes on
+/// serving the others.
 pub struct Watched(pub(super) Box<dyn Watching>);
 
 impl Protocol {

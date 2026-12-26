@@ -2,8 +2,11 @@
 
 use std::fmt;
 
+use crate::kernel::edit::Edit;
 use crate::kernel::hash::Version;
+use crate::kernel::text::Text;
 
+use super::changes::ChangeNumber;
 use super::file_path::FilePath;
 
 /// The number of a coding agent's session: the first to connect is 1, the next 2, and so on.
@@ -49,7 +52,7 @@ impl fmt::Display for Author {
 }
 
 /// What a command did, as it returns it. A replace of one node of version A that gives version B
-/// is `FileChanged { old: A, new: B, author: Person }`; writing B to the disk is
+/// is `FileChanged { old: A, new: B, author: Person, .. }`; writing B to the disk is
 /// `FileSaved { version: B, author }`. A new file is `FileCreated`, then `FileSaved` when it is
 /// written, or `FileDeleted` when it is discarded instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +63,12 @@ pub enum Event {
         old: Version,
         new: Version,
         author: Author,
+        /// Which change to the file's path this is, counted since the core started.
+        number: ChangeNumber,
+        /// The edits that lead from the text of `old` to `text`, in order.
+        edits: Vec<Edit>,
+        /// The text after the change, of version `new`.
+        text: Text,
     },
     /// A new file was made, open and not yet on the disk, with the text of `version`.
     FileCreated {

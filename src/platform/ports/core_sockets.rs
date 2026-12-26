@@ -13,7 +13,8 @@ use std::time::Instant;
 /// of their name, 16 hex digits that stand for the repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CoreSocket {
-    /// For a window or the command line, one request on each connection. Its file ends in `.sock`.
+    /// For a window or the command line: one request on each connection, or a window's that stays
+    /// open. Its file ends in `.sock`.
     Requests,
     /// For an agent's session, which keeps its connection for as long as it runs. Its file ends in
     /// `.mcp`, for the protocol spoken there.
@@ -79,7 +80,9 @@ pub trait Listener: Send + Sync {
     ) -> Result<(), CoreSocketsError>;
 
     /// Takes no more connections, and ends the reading side of every open one: a thread waiting
-    /// in [`Connection::read`] gets `Ok(0)`. A reply being written is still written. It may be
+    /// in [`Connection::read`] gets `Ok(0)`. A reply being written is still written, for 2 seconds at
+    /// most: then every connection left is closed, so a client that does not read holds up nobody.
+    /// A `serve_one` that takes longer than that after the stop can write no more. It may be
     /// called from any thread, also before `take_connections`, and more than once. It needs neither
     /// the socket's file nor a free file handle, and does not wait for `take_connections` to
     /// return. A client that connects after it is refused, or reads the end at once.
@@ -104,4 +107,9 @@ pub trait Connection: Send + Sync {
     /// Says that nothing more will be written: the other end reads the end of the input. This end
     /// can still read.
     fn end_writing(&self);
+
+    /// Closes the connection in both directions at once, from any thread: a `read` that waits gets
+    /// the end, and a `write_all` that waits fails, here and at the other end. What was written
+    /// before it can still be read there.
+    fn close(&self);
 }

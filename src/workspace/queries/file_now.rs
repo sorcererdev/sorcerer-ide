@@ -7,18 +7,19 @@ use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
+use crate::workspace::internals::domain::changes::{Changes, LastChange};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::Found;
 use crate::workspace::main::Workspace;
 
-/// A file as it is now.
-pub(in crate::workspace) struct FileNow {
-    /// Its text, tree, disk version and steps.
-    pub file: OpenFile,
+/// A file as it is now: as held, or a [`SettledFile`] for whatever names a node.
+pub(in crate::workspace) struct FileNow<F = OpenFile> {
+    /// The file.
+    pub file: F,
     /// The change from the disk that the look took in, when the disk had moved under a file with
     /// nothing unsaved: a `FileChanged` by `Author::Disk`. A command gives it first among its
     /// events.
@@ -52,9 +53,9 @@ pub(in crate::workspace) enum OnDisk {
 
 /// What a look at a file found, and the open files with what it took in. A command keeps
 /// `open`, even when it then refuses; a query takes only `now` and keeps nothing.
-pub(in crate::workspace) struct Looked {
+pub(in crate::workspace) struct Looked<F = OpenFile> {
     /// The file as it is now, or why it cannot be had.
-    pub now: Result<FileNow, Refusal>,
+    pub now: Result<FileNow<F>, Refusal>,
     /// The open files with the disk's change in the file, or the file closed because it is gone.
     pub open: OpenFiles,
 }
@@ -118,13 +119,19 @@ pub(in crate::workspace) fn look_at_the_disk(
     match open.get(path) {
         Some(held) => held_file_now(workspace, open, path, held),
         None => Looked {
-            now: file_from_the_disk(workspace, path),
+            now: file_from_the_disk(workspace, path, open.last_change(path)),
             open: open.clone(),
         },
     }
 }
 
-fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow, Refusal> {
+/// The file at `path`, which is not open, as the disk holds it. `last` is the last
+/// change to its path, from when it was open before.
+fn file_from_the_disk(
+    workspace: &Workspace,
+    path: &FilePath,
+    last: LastChange,
+) -> Result<FileNow, Refusal> {
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,
         OnDisk::NotText => return Err(Refusal::NotUtf8 { file: path.clone() }),
@@ -133,7 +140,7 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
     };
     let tree = tree_of(workspace, path, &text);
     let disk = LastSeen::Version(text.version());
-    let file = OpenFile::starting_with(text, tree, disk);
+    let file = SettledFile::starting_with(text, tree, disk, Changes::going_on_from(last)).into();
     Ok(FileNow {
         file,
         taken_in: None,
@@ -156,12 +163,12 @@ fn held_file_now(
         OnDisk::Text(text) if LastSeen::Version(text.version()) == held.disk => {
             Looked::as_held(open, held)
         }
-        OnDisk::Text(text) if text.version() == held.text.version() => {
+        OnDisk::Text(text) if text.version() == held.text().version() => {
             disk_holds_what_is_held(open, path, held)
         }
         OnDisk::Text(text) if !held.unsaved() => {
-            let file = file_taking_in(workspace, path, held, text);
-            Looked::taken_in(open, path, held, file)
+            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
+            Looked::taken_in(open, path, changed)
         }
         OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::NotText => bytes_that_are_not_text(open, path, held),
@@ -169,10 +176,7 @@ fn held_file_now(
         OnDisk::Folder => Looked::refused(open.clone(), Refusal::a_folder(path)),
         OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
-            let file = OpenFile {
-                disk: LastSeen::Gone,
-                ..held.clone()
-            };
+            let file = held.last_seen_as(LastSeen::Gone);
             Looked::kept(open.with(path, file.clone()), file, DiskNow::Gone)
         }
         OnDisk::Nothing => Looked::refused(
@@ -186,10 +190,7 @@ fn held_file_now(
 /// saved the same bytes. The disk's version is then the held one, so the file is no longer
 /// unsaved and nothing is refused.
 fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
-    let file = OpenFile {
-        disk: LastSeen::Version(held.text.version()),
-        ..held.clone()
-    };
+    let file = held.last_seen_as(LastSeen::Version(held.text().version()));
     Looked::kept(open.with(path, file.clone()), file, DiskNow::AsLastSeen)
 }
 
@@ -204,22 +205,39 @@ fn bytes_that_are_not_text(open: &OpenFiles, path: &FilePath, held: &OpenFile) -
     }
 }
 
-/// `held` changed to the disk's text, as one step by the disk. The diff runs over the whole
-/// file, since nobody saw which bytes went where. The disk's version is the one last seen now.
-fn file_taking_in(
+/// `held` changed to the disk's text, as one step by `by`: the disk, or the author who drops the
+/// unsaved edits for what the disk holds. The diff runs over the whole file, since nobody
+/// saw which bytes went where. The disk's version is the one last seen now.
+///
+/// Typed edits are settled first, so the step is `by`'s alone. When their text does not parse, the
+/// steps start again at the disk's text.
+pub(in crate::workspace) fn file_taking_in(
     workspace: &Workspace,
     path: &FilePath,
     held: &OpenFile,
-    disk_text: Text,
-) -> OpenFile {
-    let change = diff(&held.text, &disk_text);
+    disk_text: &Text,
+    by: Author,
+) -> ChangedFile {
+    // Edits that cannot be settled are left as they are, and end the chain of steps.
+    let held = settled(workspace, path, held.clone()).map_or_else(|_| held.clone(), OpenFile::from);
+    let change = diff(held.text(), disk_text);
     let applied =
-        Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
+        Kept::of_change(held.text(), &change).expect("a diff of the text applies to the text");
     let tree = tree_of(workspace, path, &applied.text);
-    let changed = held.changed(applied, tree, Author::Disk).file;
-    OpenFile {
-        disk: LastSeen::Version(changed.text.version()),
+    let changed = held.changed(change, applied, tree, by);
+    let disk = LastSeen::Version(changed.file.text().version());
+    ChangedFile {
+        file: changed.file.last_seen_as(disk),
         ..changed
+    }
+}
+
+impl<F> Looked<F> {
+    /// The event of the change from the disk that the look took in, or none. A command that is then
+    /// refused announces it all the same, since it keeps the change.
+    pub fn events_taken_in(&self) -> Vec<Event> {
+        let taken_in = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
+        taken_in.into_iter().collect()
     }
 }
 
@@ -241,17 +259,11 @@ impl Looked {
         Looked { now: Ok(now), open }
     }
 
-    fn taken_in(open: &OpenFiles, path: &FilePath, held: &OpenFile, file: OpenFile) -> Looked {
-        let taken_in = Event::FileChanged {
-            file: path.clone(),
-            old: held.text.version(),
-            new: file.text.version(),
-            author: Author::Disk,
-        };
-        let open = open.with(path, file.clone());
+    fn taken_in(open: &OpenFiles, path: &FilePath, changed: ChangedFile) -> Looked {
+        let open = open.with(path, changed.file.clone());
         let now = FileNow {
-            file,
-            taken_in: Some(taken_in),
+            file: changed.file.into(),
+            taken_in: Some(changed.change.made.event(path)),
             disk: DiskNow::AsLastSeen,
         };
         Looked { now: Ok(now), open }
@@ -321,6 +333,29 @@ pub(in crate::workspace) fn text_on_the_disk(
             Err(_) => OnDisk::NotText,
         },
     })
+}
+
+/// `held`, the file at `path`, with the tree of its text, for whatever needs its nodes.
+/// Every query and every command but `settle` itself, which parses with no lock held, settles
+/// typed edits here (see `OpenFile::settled_at`), or learns here why it cannot: a text
+/// that parsed before them and does not now is refused as `NotParsing`, with who typed last. One that
+/// did not parse before them stays one node. With nothing to settle, nothing is parsed.
+///
+/// With `(` typed into version A it is refused. With `)` typed too it is version C, one step after
+/// A, with 118 nodes.
+pub(in crate::workspace) fn settled(
+    workspace: &Workspace,
+    path: &FilePath,
+    held: OpenFile,
+) -> Result<SettledFile, Refusal> {
+    if held.is_settled() {
+        return Ok(SettledFile::of(held));
+    }
+    held.settled_at(tree_of(workspace, path, held.text()))
+        .map_err(|author| Refusal::NotParsing {
+            file: path.clone(),
+            author,
+        })
 }
 
 /// The tree of `text`, the text of the file at `path`, as the workspace names its nodes. A text

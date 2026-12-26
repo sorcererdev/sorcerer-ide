@@ -4,6 +4,7 @@ use crate::workspace::Refusal;
 
 use super::block::BlockNumber;
 use super::document_name::DocumentName;
+use super::groups::GroupNumber;
 
 /// Why a request to the documents feature was refused. Nothing is changed by a refused request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +26,21 @@ pub enum DocumentsRefusal {
     /// lines were measured in, so where they are now is not known and an overlap cannot be ruled
     /// out.
     BlockBehind { block: BlockNumber },
+    /// The document has no block of this number.
+    NoSuchBlock { block: BlockNumber },
+    /// `block` has no text to type in: its file is gone or cannot be read, or went from the disk and
+    /// came back with another text, so that where the block's lines are is not known.
+    BlockNotShown { block: BlockNumber },
+    /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
+    /// does in the 58 bytes of `now`.
+    OutsideTheBlock { block: BlockNumber },
+    /// Typed edits were to go into `group`, which is not the newest group made: another was made
+    /// since, or it was undone.
+    GroupClosed { group: GroupNumber },
+    /// No group of typed edits is left to undo.
+    NothingToUndo,
+    /// No group was undone since the last edit was typed, or all were redone.
+    NothingToRedo,
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
@@ -49,6 +65,20 @@ impl DocumentsRefusal {
             DocumentsRefusal::BlockBehind { block } => format!(
                 "block {block} of that file is behind its file, so an overlap cannot be ruled out."
             ),
+            DocumentsRefusal::NoSuchBlock { block } => {
+                format!("the document has no block {block}.")
+            }
+            DocumentsRefusal::BlockNotShown { block } => {
+                format!("block {block} is not shown, so nothing can be typed in it.")
+            }
+            DocumentsRefusal::OutsideTheBlock { block } => {
+                format!("the edit reaches past the end of block {block}.")
+            }
+            DocumentsRefusal::GroupClosed { group } => {
+                format!("group {group} is closed: only the newest group can be added to.")
+            }
+            DocumentsRefusal::NothingToUndo => "nothing to undo.".to_string(),
+            DocumentsRefusal::NothingToRedo => "nothing to redo.".to_string(),
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

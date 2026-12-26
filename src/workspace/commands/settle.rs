@@ -1,0 +1,85 @@
+//! The `settle` command of the workspace feature: makes the nodes of a file those of its text
+//! again, after typed edits, which are not parsed.
+
+use crate::kernel::text::Text;
+use crate::kernel::tree::{Parse, Tree};
+use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::outcome::Outcome;
+use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_now::tree_of;
+
+/// What became of a file's typed edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// The file has the nodes of its text, and ids read before the edits are followed over them.
+    Recorded,
+    /// No typed edit waited: the file is not open, or its nodes are those of its text already.
+    NothingToSettle,
+    /// The text that was parsed is broken. Nothing was recorded.
+    NotParsing,
+    /// The text was changed while it was parsed. Nothing was recorded.
+    TextMovedOn,
+}
+
+/// The `settle` command: makes the nodes of a file those of its text again, after typed edits, which
+/// are not parsed.
+///
+/// 1. Take the text as held, if typed edits wait in it. The disk is not looked at.
+/// 2. Parse it with no lock held, so that typing goes on meanwhile.
+/// 3. If the file still has that text, record one step from the version before the edits to this
+///    one, by the author who typed last (see `OpenFile::settled_at`).
+///
+/// With `(` and `)` typed after `self.time` in version A, the step is from A to C, and B, which does
+/// not parse, is never recorded. An id of `now` read in A is then refused as `NodeChanged`, and one
+/// of `at` is let through. After `(` alone the answer is `NotParsing`, and the edit goes on waiting.
+///
+/// Settling changes no text, so it has no number and nothing is announced. It is refused only when
+/// the workspace is closed.
+pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal> {
+    let Some(text) = text_not_settled(workspace, file)? else {
+        return Ok(Settled::NothingToSettle);
+    };
+    let tree = tree_of(workspace, file, &text);
+    match tree.parse() {
+        Parse::Broken => Ok(Settled::NotParsing),
+        Parse::Clean => record(workspace, file, tree),
+    }
+}
+
+/// The text of the file when typed edits wait in it, or `None`.
+///
+/// It is read under the command lock. A change is announced a moment before the open files have it,
+/// so a caller that settles because it was told of an edit could else find the text before that edit.
+fn text_not_settled(workspace: &Workspace, file: &FilePath) -> Result<Option<Text>, Refusal> {
+    workspace.change(|open| {
+        let waiting = open.get(file).filter(|held| !held.is_settled());
+        let text = waiting.map(|held| held.text().clone());
+        Ok(Outcome::done(open.clone(), Vec::new(), text))
+    })
+}
+
+/// Settles the file at `tree`, unless it no longer has the text that `tree`, a clean one, is of.
+fn record(workspace: &Workspace, file: &FilePath, tree: Tree) -> Result<Settled, Refusal> {
+    workspace.change(|open| {
+        let (open, settled) = settled_in(open, file, tree);
+        Ok(Outcome::done(open, Vec::new(), settled))
+    })
+}
+
+fn settled_in(open: &OpenFiles, file: &FilePath, tree: Tree) -> (OpenFiles, Settled) {
+    let of_the_text = open
+        .get(file)
+        .filter(|held| held.text().version() == tree.version());
+    let Some(held) = of_the_text else {
+        return (open.clone(), Settled::TextMovedOn);
+    };
+    if held.is_settled() {
+        return (open.clone(), Settled::NothingToSettle);
+    }
+    let settled = held
+        .settled_at(tree)
+        .expect("only a broken tree is not settled at");
+    (open.with(file, settled), Settled::Recorded)
+}

@@ -2,9 +2,11 @@
 //! once, never in place of another file.
 
 use crate::workspace::internals::domain::author::{Author, Event};
+use crate::workspace::internals::domain::changes::Changes;
 use crate::workspace::internals::domain::file_path::FilePath;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::{OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::Renamed;
 use crate::workspace::main::Workspace;
@@ -42,22 +44,24 @@ pub fn rename_file(
     workspace: &Workspace,
     request: &RenameFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         let old = look_at_the_disk(workspace, open, &request.file);
+        let old_taken_in = old.events_taken_in();
         let now = match old
             .now
             .and_then(|now| refuse_a_disk_that_moved(now, request))
         {
             Ok(now) => now,
-            Err(refusal) => return Ok((old.open, Err(refusal))),
+            Err(refusal) => return Ok(Outcome::refused(old.open, old_taken_in, refusal)),
         };
         let new = look_at_the_disk(workspace, &old.open, &request.to);
+        let both_taken_in = [old_taken_in, new.events_taken_in()].concat();
         let renamed = refuse_a_path_not_free(new.now, request)
             .map(|()| open_under_the_new_path(workspace, &new.open, &now.file, request))
             .and_then(|open| rename_on_the_disk(workspace, &now.file, request).map(|()| open));
         Ok(match renamed {
-            Ok(open) => (open, Ok(events(now, request))),
-            Err(refusal) => (new.open, Err(refusal)),
+            Ok(open) => Outcome::told(open, events(now, request)),
+            Err(refusal) => Outcome::refused(new.open, both_taken_in, refusal),
         })
     })
 }
@@ -117,18 +121,22 @@ fn rename_on_the_disk(
 }
 
 /// The open files with `file` at its new path and not at its old one. A file that is not open is
-/// left so.
+/// left so. Either way the next change at the new path has the number after the higher of the two
+/// paths' last ones, so no number names two changes there.
 fn open_under_the_new_path(
     workspace: &Workspace,
     open: &OpenFiles,
     file: &OpenFile,
     request: &RenameFileRequest,
 ) -> OpenFiles {
+    let changes = file
+        .changes
+        .under_a_path_that_had(open.last_change(&request.to));
     if open.get(&request.file).is_none() {
-        return open.clone();
+        return open.remembering(&request.to, changes.last_change());
     }
-    open.without(&request.file)
-        .with(&request.to, under_the_new_name(workspace, file, request))
+    let renamed = under_the_new_name(workspace, file, changes, request);
+    open.without(&request.file).with(&request.to, renamed)
 }
 
 /// `file` as it is under its new path: the same text, last seen on the disk as before.
@@ -137,17 +145,19 @@ fn open_under_the_new_path(
 /// kept, so every id read under the old name is good under the new one. Under a name of another
 /// language, as when `a.md` becomes `a.yaml`, they are worked out again from the text, as if the
 /// file had just been opened: an id read under the old name is good only when the new tree gives
-/// that very id too (see `Steps`).
+/// that very id too (see `Steps`). The changes are of the text and not of its nodes, so
+/// `changes` are given to it whichever the name.
 fn under_the_new_name(
     workspace: &Workspace,
     file: &OpenFile,
+    changes: Changes,
     request: &RenameFileRequest,
 ) -> OpenFile {
     if workspace.parser.same_language(&request.file, &request.to) {
-        return file.clone();
+        return file.with_changes(changes);
     }
-    let tree = tree_of(workspace, &request.to, &file.text);
-    OpenFile::starting_with(file.text.clone(), tree, file.disk)
+    let tree = tree_of(workspace, &request.to, file.text());
+    SettledFile::starting_with(file.text().clone(), tree, file.disk, changes).into()
 }
 
 /// The disk's change the look took in, if any, then `FileRenamed`.

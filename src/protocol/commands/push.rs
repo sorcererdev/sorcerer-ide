@@ -1,0 +1,41 @@
+//! The `push` command of the protocol feature: tells what became of the documents to the connections
+//! that watch them.
+
+use crate::documents::DocumentEvent;
+use crate::protocol::commands::answer::wire_block_change;
+use crate::protocol::main::Protocol;
+use crate::protocol::messages::Push;
+
+/// The `push` command: tells each of `events`, in order, to every connection that watches its
+/// document. `events` are what `follow_changes` gave.
+///
+/// It puts them in each connection's queue and returns: it never waits for a client to read. With two
+/// windows watching `main` and `(` typed in one of them, both are told `block_changed`, and the one
+/// that typed reads the reply to its request first. With nobody watching, or no core listening,
+/// nothing happens.
+pub fn push(protocol: &Protocol, events: Vec<DocumentEvent>) {
+    for event in events {
+        protocol.link.push(&push_of(event));
+    }
+}
+
+/// The event as it is told: its kind, and the document it is about.
+fn push_of(event: DocumentEvent) -> Push {
+    match event {
+        DocumentEvent::BlockChanged { document, change } => Push::BlockChanged {
+            document: document.to_string(),
+            change: wire_block_change(change),
+        },
+        DocumentEvent::FileSaved {
+            document,
+            file,
+            version,
+            author,
+        } => Push::FileSaved {
+            document: document.to_string(),
+            file: file.as_str().to_string(),
+            version: version.to_string(),
+            author: author.to_string(),
+        },
+    }
+}

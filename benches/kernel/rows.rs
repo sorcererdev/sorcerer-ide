@@ -1,5 +1,6 @@
-//! The seven rows of the table: what each function is timed on, and its budget.
+//! The eight rows of the table: what each function is timed on, and its budget.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use sorcerer_ide::kernel::carry::carry;
@@ -9,7 +10,7 @@ use sorcerer_ide::kernel::kept::Kept;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::kernel::tree::{Parse, Tree};
 
-use crate::harness::{Result, measure};
+use crate::harness::{self, Result};
 use crate::rust_spans::{Spans, spans_of};
 
 // Budgets for the 99th percentile: three times the worst p99 of three runs on the reference
@@ -18,13 +19,21 @@ use crate::rust_spans::{Spans, spans_of};
 const APPLY_ONE_EDIT: Duration = Duration::from_micros(5);
 const KEPT_BYTES_OF_ONE_TYPED_EDIT: Duration = Duration::from_micros(370);
 const MOVE_A_POSITION: Duration = Duration::from_micros(5);
+const FOLLOW_A_RANGE: Duration = Duration::from_micros(5);
 const BUILD_A_TREE: Duration = Duration::from_micros(9_800);
 const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
 const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_100);
 const KEPT_BYTES_OF_A_LARGE_DIFF: Duration = Duration::from_millis(3);
+/// Runs of each function that are timed, after the warm-up.
+const TIMED_RUNS: usize = 300;
 
-/// Cursors moved in one timed run of the `move a position` row.
+/// Cursors moved in one timed run of the row `move a position`, and ranges followed in one of the
+/// row `follow a range`. They are timed so many at a time because one call is shorter
+/// than the clock's tick.
 const CURSORS: usize = 1000;
+
+/// The length of each range of the row `follow a range`.
+const RANGE_BYTES: usize = 50;
 
 /// Everything the rows share, made once and outside every timing.
 pub struct Sample {
@@ -112,6 +121,7 @@ pub fn measure_all(sample: &Sample) -> Vec<Result> {
         apply_one_edit(sample),
         kept_bytes_of_one_typed_edit(sample),
         move_a_position(sample),
+        follow_a_range(sample),
         build_a_tree(sample),
         carry_after_a_typed_edit(sample),
         diff_then_carry(sample),
@@ -159,6 +169,25 @@ fn move_a_position(sample: &Sample) -> Result {
             .sum::<usize>()
     };
     measure("move a position", MOVE_A_POSITION, || (), moved_all).per_call(CURSORS as u32)
+}
+
+/// Times `Kept::follow_range` over 1,000 ranges of 50 bytes spread through the file, in one batch
+/// per run, and reports one call.
+fn follow_a_range(sample: &Sample) -> Result {
+    let kept = Kept::of_change(&sample.text, &sample.keystroke())
+        .expect("the keystroke applies")
+        .kept;
+    let ranges: Vec<Range<usize>> = (0..CURSORS)
+        .map(|n| (sample.text.len() - RANGE_BYTES) * n / CURSORS)
+        .map(|start| start..start + RANGE_BYTES)
+        .collect();
+    let followed_all = |()| {
+        ranges
+            .iter()
+            .map(|range| kept.follow_range(range.clone()).range.start)
+            .sum::<usize>()
+    };
+    measure("follow a range", FOLLOW_A_RANGE, || (), followed_all).per_call(CURSORS as u32)
 }
 
 /// Times `Tree::build` on the whole file, the spans having been collected before.
@@ -215,4 +244,27 @@ fn kept_bytes_of_a_large_diff(sample: &Sample) -> Result {
         || (),
         |()| Kept::of_change(&sample.text, &change),
     )
+}
+
+/// `harness::measure` with the runs of this table.
+fn measure<Input, Output>(
+    name: &str,
+    budget: Duration,
+    prepare: impl FnMut() -> Input,
+    run: impl FnMut(Input) -> Output,
+) -> Result {
+    harness::measure(name, budget, TIMED_RUNS, prepare, run)
+}
+
+impl Result {
+    /// The same result for one call, when each timed run made `calls` of them. The clock ticks
+    /// in tens of nanoseconds, so a call shorter than that is timed in a batch.
+    fn per_call(self, calls: u32) -> Result {
+        Result {
+            median: self.median / f64::from(calls),
+            p99: self.p99 / f64::from(calls),
+            worst: self.worst / f64::from(calls),
+            ..self
+        }
+    }
 }

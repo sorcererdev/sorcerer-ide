@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use super::line_edit::LineEdit;
-use super::open_file::OpenFile;
+use super::open_file::{OpenFile, SettledFile};
 use super::spacing::{
     blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
 };
@@ -42,7 +42,7 @@ impl Insertion {
     /// `text` below `unit`. `text` has no white space at its ends. When the unit's last line has
     /// no line end, being the last of the file, the text gets one before it and none after, so the
     /// file still ends without one.
-    pub fn after(file: &OpenFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
+    pub fn after(file: &SettledFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
         let blank_lines = blank_lines_above(file, unit)
             .or_else(|| blank_lines_below(file, unit))
             .unwrap_or(0)
@@ -68,7 +68,7 @@ impl Insertion {
     /// `text` above `unit`, the mirror of [`Insertion::after`]. Before the third `use` of
     /// `tests/clock.rs`, which has a `use` directly above it and a blank line below, the text
     /// goes in with one blank line between them.
-    pub fn before(file: &OpenFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
+    pub fn before(file: &SettledFile, unit: &Unit, text: &str, least_gap: usize) -> Insertion {
         let blank_lines = blank_lines_below(file, unit)
             .or_else(|| blank_lines_above(file, unit))
             .unwrap_or(0)
@@ -108,9 +108,9 @@ impl Insertion {
     /// The outermost of the new nodes of `file`, the file with the bytes in: those that lie
     /// inside the bytes and whose parent does not. A test put in gives two, its `#[test]` and
     /// its function.
-    pub fn new_nodes(&self, file: &OpenFile) -> Vec<u32> {
+    pub fn new_nodes(&self, file: &SettledFile) -> Vec<u32> {
         let put_in = self.at..self.at + self.bytes.len();
-        let nodes = file.tree.nodes();
+        let nodes = file.tree().nodes();
         let is_new = |position: u32| lies_inside(&nodes[position as usize].range, &put_in);
         (0..nodes.len() as u32)
             .filter(|position| is_new(*position))

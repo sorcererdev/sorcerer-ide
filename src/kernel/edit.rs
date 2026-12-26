@@ -57,6 +57,10 @@ pub enum EditError {
     /// range. `at` is where the edit's range starts. A guessed delete of 0 to 5 whose diffed range
     /// is 10 to 10 is refused with `at: 0`.
     GuessedEditOutsideItsDiffedRange { at: usize },
+    /// The text given as the one some kept bytes are from, of version `from`, is another text, of
+    /// version `given`. In `one two`, with `!` put in at 3, the kept bytes are from `one two`:
+    /// `six two` is refused.
+    NotTheOldText { from: Version, given: Version },
 }
 
 impl From<TextError> for EditError {
@@ -68,7 +72,7 @@ impl From<TextError> for EditError {
 impl Edit {
     /// The range the edit replaces, in the text before it. A moved edit replaces the empty range
     /// at `at`: a paste at 150 replaces 150..150.
-    pub(super) fn replaced(&self) -> Range<usize> {
+    pub fn replaced(&self) -> Range<usize> {
         match self {
             Edit::Exact { range, .. } | Edit::Guessed { range, .. } => range.clone(),
             Edit::Moved { at, .. } => *at..*at,
@@ -76,7 +80,7 @@ impl Edit {
     }
 
     /// The text the edit puts in place of the range it replaces.
-    pub(super) fn inserted(&self) -> &str {
+    pub fn inserted(&self) -> &str {
         match self {
             Edit::Exact { text, .. } | Edit::Guessed { text, .. } | Edit::Moved { text, .. } => {
                 text

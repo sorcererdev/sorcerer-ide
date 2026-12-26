@@ -76,7 +76,7 @@ CI runs these on Linux, macOS and Windows:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
-cargo bench -p sorcerer-ide   # the kernel's time budgets (CI only reports them)
+cargo bench -p sorcerer-ide   # the time budgets of the kernel and of a key (CI only reports them)
 ```
 
 and these on Linux:

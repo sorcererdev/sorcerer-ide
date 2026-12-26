@@ -52,7 +52,8 @@ impl SocketCoreLink {
 /// The protocol's client side for the repository at `root`, built as the core's program builds
 /// it for `send`: only its link is used, so its workspace and agents stay empty.
 fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
-    let workspace = Arc::new(Workspace::real(root.to_path_buf()));
+    let (workspace, _) = Workspace::real(root.to_path_buf());
+    let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::real());
     let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
     Protocol::real(workspace, agents, documents, Arc::new(sockets))

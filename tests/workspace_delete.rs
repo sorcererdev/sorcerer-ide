@@ -11,7 +11,9 @@ use std::sync::LazyLock;
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::test_runner::{Config, RngSeed, TestRunner};
+use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::node_id::NodeId;
+use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, Deleted, delete_node};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, Inserted, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
@@ -21,10 +23,11 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
+    Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
 };
 use support::{
-    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, VERSION_A, held,
+    A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, VERSION_A, file_changed,
+    held,
 };
 
 /// The path of the small files the tests write out whole.
@@ -198,14 +201,18 @@ fn the_system_clock_gives_a_time_after_this_code_was_written() {
     assert!(clock.now() > SystemTime::UNIX_EPOCH + Duration::from_secs(START_OF_2026));
 }"
     );
+    assert_eq!(version_b, Text::new(CLOCK_B).version());
+    assert_eq!(version_c, Text::new(CLOCK_C).version());
+    let to_the_end = Edit::Exact {
+        range: CLOCK_C.len()..CLOCK_B.len(),
+        text: String::new(),
+    };
+    let change = Change {
+        edits: vec![to_the_end],
+    };
     assert_eq!(
         deleted.events,
-        [Event::FileChanged {
-            file: file(CLOCK_PATH),
-            old: version_b,
-            new: version_c,
-            author: Author::Person,
-        }]
+        [file_changed(CLOCK_PATH, CLOCK_B, change, 2, Author::Person)]
     );
     assert!(version_b.to_string().starts_with("6710f452"));
     assert!(version_c.to_string().starts_with("21a77f4e"));

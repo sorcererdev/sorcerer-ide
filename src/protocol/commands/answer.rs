@@ -4,13 +4,21 @@ use crate::agents::SessionNow;
 use crate::agents::queries::sessions::sessions;
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::open_document::open_document;
+use crate::documents::commands::redo::redo;
+use crate::documents::commands::save_document::{SavedFile, save_document};
+use crate::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
+use crate::documents::commands::undo::undo;
 use crate::documents::queries::document_text::document_text;
-use crate::documents::{BlockNow, BlockState, DocumentName, DocumentNow, DocumentsRefusal, Place};
+use crate::documents::{
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
+    DocumentNow, DocumentsRefusal, GroupNumber, InGroup, Place,
+};
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireBeside, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
-    WireNodeNow, WirePlace, WireRefusal, WireSession, WireUnsaved,
+    Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDocument,
+    WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow, WirePlace, WireRefusal,
+    WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -26,7 +34,9 @@ use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
-use crate::workspace::{Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, Refusal};
+use crate::workspace::{
+    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, NodeLine, NodeNow, Refusal,
+};
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
 /// for `Sessions` one call to `agents`, and its outcome or refusal is the reply. `protocol`
@@ -188,6 +198,14 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             node,
             place,
         } => add_a_block(protocol, &document, &file, &node, place),
+        Request::TypeInBlocks {
+            document,
+            edits,
+            group,
+        } => type_in(protocol, &document, &edits, group),
+        Request::Undo { document } => undo_in(protocol, &document),
+        Request::Redo { document } => redo_in(protocol, &document),
+        Request::SaveDocument { document } => save_a_document(protocol, &document),
         Request::Stop { discard } => {
             let unsaved = if discard {
                 Unsaved::Discard
@@ -237,6 +255,91 @@ fn add_a_block(
     })
 }
 
+/// `TypeInBlocks`: the edits made as the person's, all or none, and the changes that brings.
+fn type_in(
+    protocol: &Protocol,
+    document: &str,
+    edits: &[WireBlockEdit],
+    group: Option<u64>,
+) -> Result<Answer, Refused> {
+    let request = TypeInBlocksRequest {
+        document: document_name(document)?,
+        edits: edits
+            .iter()
+            .map(block_text_edit)
+            .collect::<Result<_, _>>()?,
+        group: group.map_or(InGroup::New, |number| {
+            InGroup::Numbered(GroupNumber(number))
+        }),
+        author: Author::Person,
+    };
+    let typed = type_in_blocks(&protocol.documents, &request).map_err(documents_refusal)?;
+    Ok(Answer::Typed {
+        group: typed.group.0,
+        made: typed.made.into_iter().map(wire_made).collect(),
+        changes: wire_block_changes(typed.changes),
+    })
+}
+
+fn block_text_edit(edit: &WireBlockEdit) -> Result<BlockTextEdit, Refused> {
+    Ok(BlockTextEdit {
+        block: BlockNumber(edit.block),
+        version: hex_start(&edit.version)?,
+        last_change: LastChange::of_number_or_zero(edit.last_change),
+        range: edit.range.0..edit.range.1,
+        text: edit.text.clone(),
+    })
+}
+
+fn wire_made((block, number): (BlockNumber, ChangeNumber)) -> WireMade {
+    WireMade {
+        block: block.0,
+        number: number.get(),
+    }
+}
+
+/// `Undo`: the document's newest group taken back.
+fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let undone = undo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
+    Ok(Answer::Undone {
+        group: undone.group.0,
+        changes: wire_block_changes(undone.changes),
+    })
+}
+
+/// `Redo`: the group undone last made again.
+fn redo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let redone = redo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
+    Ok(Answer::Redone {
+        group: redone.group.0,
+        changes: wire_block_changes(redone.changes),
+    })
+}
+
+/// `SaveDocument`: each of its files with unsaved edits saved, or refused on its own.
+fn save_a_document(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let files =
+        save_document(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
+    Ok(Answer::DocumentSaved {
+        files: files.into_iter().map(wire_saved_file).collect(),
+    })
+}
+
+fn wire_saved_file(saved: SavedFile) -> WireSavedFile {
+    let (version, refusal) = match saved.outcome {
+        Ok(version) => (Some(version.to_string()), None),
+        Err(refusal) => (None, Some(*wire_refusal(refusal))),
+    };
+    WireSavedFile {
+        file: saved.file.as_str().to_string(),
+        version,
+        refusal,
+    }
+}
+
 fn document_name(name: &str) -> Result<DocumentName, Refused> {
     DocumentName::new(name).map_err(documents_refusal)
 }
@@ -261,6 +364,12 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NoSuchDocument { .. } => "no_such_document",
         DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
         DocumentsRefusal::BlockBehind { .. } => "block_behind",
+        DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
+        DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
+        DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
+        DocumentsRefusal::GroupClosed { .. } => "group_closed",
+        DocumentsRefusal::NothingToUndo => "nothing_to_undo",
+        DocumentsRefusal::NothingToRedo => "nothing_to_redo",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
 }
@@ -269,6 +378,31 @@ fn wire_document(now: DocumentNow) -> WireDocument {
     WireDocument {
         name: now.name.to_string(),
         blocks: now.blocks.into_iter().map(wire_block).collect(),
+    }
+}
+
+/// A block's change as a reply and a push both carry it: with every digit of its versions, and its
+/// author in words.
+pub(super) fn wire_block_change(change: BlockChange) -> WireBlockChange {
+    WireBlockChange {
+        block: change.block.0,
+        number: change.number.get(),
+        old: change.old.to_string(),
+        new: change.new.to_string(),
+        author: change.author.to_string(),
+        edits: change.edits.into_iter().map(wire_edit).collect(),
+        lines: change.lines,
+    }
+}
+
+fn wire_block_changes(changes: Vec<BlockChange>) -> Vec<WireBlockChange> {
+    changes.into_iter().map(wire_block_change).collect()
+}
+
+fn wire_edit(edit: BlockEdit) -> WireEdit {
+    WireEdit {
+        range: (edit.range.start, edit.range.end),
+        text: edit.text,
     }
 }
 
@@ -284,6 +418,7 @@ fn wire_block(block: BlockNow) -> WireBlock {
         lines: block.lines,
         text: block.text,
         version: block.version.to_string(),
+        last_change: block.last_change.number_or_zero(),
         unsaved: block.unsaved,
     }
 }
@@ -377,6 +512,12 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
         Refusal::Unsaved { .. } => "unsaved",
         Refusal::Disk { .. } => "disk",
+        Refusal::TextChanged { .. } => "text_changed",
+        Refusal::NoSuchRange { .. } => "no_such_range",
+        Refusal::EditsOverlap { .. } => "edits_overlap",
+        Refusal::ChangedSince { .. } => "changed_since",
+        Refusal::EditNotKept { .. } => "edit_not_kept",
+        Refusal::NotParsing { .. } => "not_parsing",
         Refusal::Closed => "closed",
         Refusal::SavedInPart { .. } => "saved_in_part",
     }
@@ -433,6 +574,7 @@ fn wire_event(event: Event) -> WireEvent {
             old,
             new,
             author,
+            ..
         } => WireEvent {
             what: "file_changed".to_string(),
             file: file.as_str().to_string(),

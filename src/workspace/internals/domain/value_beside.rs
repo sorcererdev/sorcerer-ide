@@ -17,7 +17,7 @@ pub fn refuse_a_changed_value(edit: &EditMade, facts: &LineFacts) -> Result<(), 
     if facts.indent == Indent::Free {
         return Ok(());
     }
-    let (before, after) = (&edit.before.tree, &edit.after.tree);
+    let (before, after) = (edit.before.tree(), edit.after.tree());
     let nodes = before.nodes();
     let is_a_value_outside = |position: &u32| {
         let node = &nodes[*position as usize];

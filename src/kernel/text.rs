@@ -161,3 +161,5 @@ impl PartialEq for Text {
         self.rope == other.rope
     }
 }
+
+impl Eq for Text {}

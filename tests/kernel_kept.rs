@@ -334,6 +334,22 @@ fn reversing_a_move_gives_the_old_text_back() {
 }
 
 #[test]
+fn a_change_back_to_another_text_is_refused() {
+    let old = Text::new("one two");
+    let another = Text::new("six two, and more");
+    let kept = apply(&old, vec![exact(0..1, "")]).kept;
+
+    assert_eq!(
+        kept.change_back(&another),
+        Err(EditError::NotTheOldText {
+            from: old.version(),
+            given: another.version(),
+        })
+    );
+    assert!(kept.change_back(&old).is_ok());
+}
+
+#[test]
 fn an_undo_after_another_edit_names_the_old_version() {
     let a = Text::new(MONEY_TEST);
     let b = apply(&a, vec![exact(70..150, "")]).text;
@@ -646,4 +662,40 @@ fn edits_in_either_order_give_the_same_kept_bytes() {
 
     assert_eq!(forwards.text, backwards.text);
     assert_eq!(forwards.kept, backwards.kept);
+}
+
+/// The range followed through the change, as (start, end, touched).
+fn followed(kept: &Kept, old: Range<usize>) -> (usize, usize, bool) {
+    let followed = kept.follow_range(old);
+    (followed.range.start, followed.range.end, followed.touched)
+}
+
+#[test]
+fn a_range_follows_an_insert() {
+    let a = Text::new(MONEY_TEST);
+    let inserted = apply(&a, vec![exact(150..150, NEW_TEST)]).kept;
+
+    assert_eq!(followed(&inserted, 152..227), (233, 308, false));
+    assert_eq!(followed(&inserted, 150..150), (231, 231, false));
+    assert_eq!(followed(&inserted, 100..150), (100, 150, false));
+    assert_eq!(followed(&inserted, 150..233), (231, 314, false));
+    assert_eq!(followed(&inserted, 100..200), (100, 281, true));
+}
+
+#[test]
+fn a_range_follows_a_delete() {
+    let a = Text::new(MONEY_TEST);
+    let deleted = apply(&a, vec![exact(70..150, "")]).kept;
+
+    assert_eq!(followed(&deleted, 100..120), (70, 70, true));
+    assert_eq!(followed(&deleted, 60..160), (60, 80, true));
+    assert_eq!(followed(&deleted, 100..100), (70, 70, false));
+}
+
+#[test]
+fn a_range_cut_and_pasted_elsewhere_is_removed_and_touched() {
+    let a = Text::new(MONEY_TEST);
+    let cut_and_pasted = apply(&a, vec![exact(70..150, ""), moved_from_a(153, 70..150)]).kept;
+
+    assert_eq!(followed(&cut_and_pasted, 70..150), (70, 70, true));
 }

@@ -411,6 +411,7 @@ fn refusal_text(refusal: &Refusal) -> String {
             "{file} changed on disk since it was opened, so nothing was done. Only the person \
              can settle this, with `sorcerer-ide discard {file}`."
         ),
+        Refusal::NotParsing { .. } => format!("{} Try again shortly.", refusal.text()),
         Refusal::Closed => "the core is stopping. Nothing was done.".to_string(),
         Refusal::PathIntoGit { .. }
         | Refusal::AnotherSpelling { .. }
@@ -420,6 +421,11 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::ChangesANodeBeside { .. }
         | Refusal::LandsElsewhere { .. }
         | Refusal::NotUtf8 { .. }
+        | Refusal::TextChanged { .. }
+        | Refusal::NoSuchRange { .. }
+        | Refusal::EditsOverlap { .. }
+        | Refusal::ChangedSince { .. }
+        | Refusal::EditNotKept { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
         | Refusal::SavedInPart { .. } => refusal.text(),

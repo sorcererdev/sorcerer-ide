@@ -1,4 +1,5 @@
-//! The messages of the protocol: plain data, one request and one reply. They hold no rule; the
+//! The messages of the protocol: plain data, a request, its reply, and the pushes that a watching
+//! connection gets between replies. They hold no rule; the
 //! encoding is the link adapter's business. They derive `serde` so that an adapter can write them
 //! as JSON, with `snake_case` names and, for a request, its kind in the `ask` field.
 //!
@@ -65,6 +66,19 @@ pub enum Request {
         node: WireNode,
         place: WirePlace,
     },
+    /// Make edits in the blocks of a document, all of them or none, as part of one undo. `group` is
+    /// the number a reply gave for the undo they belong to; `null`, or left out, starts a new one.
+    TypeInBlocks {
+        document: String,
+        edits: Vec<WireBlockEdit>,
+        group: Option<u64>,
+    },
+    /// Take the newest group of typed edits of a document back.
+    Undo { document: String },
+    /// Make the edits that the last undo took back again.
+    Redo { document: String },
+    /// Write each file of a document that has unsaved edits to the disk.
+    SaveDocument { document: String },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -155,6 +169,9 @@ pub struct WireBlock {
     pub text: String,
     /// All 32 digits of the version.
     pub version: String,
+    /// The number of the last change to the file that `text` holds, and 0 when the file was never
+    /// changed. An edit of this text names it, as the file may have one version more than once.
+    pub last_change: u64,
     pub unsaved: bool,
 }
 
@@ -163,6 +180,61 @@ pub struct WireBlock {
 pub struct WireDocument {
     pub name: String,
     pub blocks: Vec<WireBlock>,
+}
+
+/// One edit in a block: `text` in place of the bytes `range` of the block's text, as the block was
+/// read at `version`, holding the change `last_change` and none later (0 for no change yet).
+///
+/// `(` typed after `time` in version A of `fixed_clock.rs`, the whole file being block 1, is
+/// `{"block":1,"version":"5613ed51","last_change":0,"range":[1037,1037],"text":"("}`. The version
+/// may have 8 to 32 digits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBlockEdit {
+    pub block: u64,
+    pub version: String,
+    pub last_change: u64,
+    /// The first byte and the one after the last, counted from the block's first byte.
+    pub range: (usize, usize),
+    pub text: String,
+}
+
+/// A part of a change that is inside a block: `text` came in place of the bytes `range` of the
+/// block's text. The edits of one change are applied in order, each to what the one before left.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireEdit {
+    pub range: (usize, usize),
+    pub text: String,
+}
+
+/// One change to a block's file, as the block saw it. `number` counts the changes of that file, and
+/// a client that has had a number already skips it. `old` and `new` are the file's versions, all 32
+/// digits of each, and `lines` are the block's lines after the change. `edits` is empty when the
+/// change was all outside the block.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBlockChange {
+    pub block: u64,
+    pub number: u64,
+    pub old: String,
+    pub new: String,
+    pub author: String,
+    pub edits: Vec<WireEdit>,
+    pub lines: (usize, usize),
+}
+
+/// The number of the change that typing in `block` made to its file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireMade {
+    pub block: u64,
+    pub number: u64,
+}
+
+/// What became of one file of a document that was saved: the `version` written, or the `refusal`
+/// that says why it was not. One of the two is always there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSavedFile {
+    pub file: String,
+    pub version: Option<String>,
+    pub refusal: Option<WireRefusal>,
 }
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
@@ -234,6 +306,30 @@ pub enum Answer {
     BlockAdded {
         block: WireBlock,
     },
+    /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
+    /// number of the change in each block's file. `changes` has every change after the ones that the
+    /// request named, this one included, for every block of each file typed in: file by file, and oldest
+    /// first.
+    Typed {
+        group: u64,
+        made: Vec<WireMade>,
+        changes: Vec<WireBlockChange>,
+    },
+    /// The group `group` was taken back, by these changes. Changes of others that no block had
+    /// followed yet are among them.
+    Undone {
+        group: u64,
+        changes: Vec<WireBlockChange>,
+    },
+    /// The group `group` was made again, by these changes, as for `Undone`.
+    Redone {
+        group: u64,
+        changes: Vec<WireBlockChange>,
+    },
+    /// Each file of the document that had unsaved edits, and what became of it.
+    DocumentSaved {
+        files: Vec<WireSavedFile>,
+    },
     Stopped,
 }
 
@@ -283,6 +379,45 @@ impl Reply {
     pub fn keeps_the_connection_open(&self, first: &Request) -> bool {
         matches!(first, Request::Watch { .. }) && matches!(self, Reply::Ok(_))
     }
+}
+
+/// What the core tells a connection that watches a document, without being asked. It is one JSON
+/// object on one line, as a reply is, and has its kind in the `push` field: a file saved is
+/// `{"push":"file_saved","document":"main","file":"src/a.rs","version":"769010e9...","author":"person"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "push", rename_all = "snake_case")]
+pub enum Push {
+    /// The file of one of the document's blocks changed, whoever changed it, also when this very
+    /// connection asked for it and has the reply. A file with two blocks gives two of these.
+    BlockChanged {
+        document: String,
+        change: WireBlockChange,
+    },
+    /// A file that the document has a block of was written to the disk, at `version`.
+    FileSaved {
+        document: String,
+        file: String,
+        version: String,
+        author: String,
+    },
+}
+
+impl Push {
+    /// The document it is about: only the connections that watch that one are told.
+    pub fn document(&self) -> &str {
+        match self {
+            Push::BlockChanged { document, .. } | Push::FileSaved { document, .. } => document,
+        }
+    }
+}
+
+/// One line from the core on a connection that stays open: a push, or the reply to a request. In JSON
+/// they are told apart by the `push` field, which no reply has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Message {
+    Push(Push),
+    Reply(Reply),
 }
 
 /// Why a request could not be sent, or the core could not serve.

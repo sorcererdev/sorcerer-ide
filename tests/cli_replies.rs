@@ -7,8 +7,8 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
-    WireNodeNow, WireRefusal, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireMade, WireNode, WireNodeLine,
+    WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -546,6 +546,7 @@ fn block(number: u64, state: &str) -> WireBlock {
             String::new()
         },
         version: "5613ed51aaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        last_change: 0,
         unsaved: false,
     }
 }
@@ -627,4 +628,65 @@ fn an_added_block_says_its_number_and_lines() {
     }));
 
     assert_eq!(shown.text, format!("added block 1: {A_PATH} lines 1-38"));
+}
+
+#[test]
+fn typing_undo_and_redo_name_their_group() {
+    let changes = Vec::new;
+    let typed = Reply::Ok(Answer::Typed {
+        group: 1,
+        made: vec![WireMade {
+            block: 1,
+            number: 1,
+        }],
+        changes: changes(),
+    });
+    let undone = Reply::Ok(Answer::Undone {
+        group: 1,
+        changes: changes(),
+    });
+    let redone = Reply::Ok(Answer::Redone {
+        group: 1,
+        changes: changes(),
+    });
+
+    let texts = [typed, undone, redone].map(|reply| reply_text(&reply).text);
+
+    assert_eq!(
+        texts,
+        ["typed, in group 1", "undone: group 1", "redone: group 1"]
+    );
+}
+
+#[test]
+fn a_document_saved_has_a_line_for_each_file() {
+    let changed_on_disk = refusal("changed_on_disk", "the file changed on disk.");
+    let saved = Reply::Ok(Answer::DocumentSaved {
+        files: vec![
+            WireSavedFile {
+                file: A_PATH.to_string(),
+                version: Some(VERSION_C.to_string()),
+                refusal: None,
+            },
+            WireSavedFile {
+                file: "notes.txt".to_string(),
+                version: None,
+                refusal: Some(changed_on_disk),
+            },
+        ],
+    });
+
+    let shown = reply_text(&saved);
+
+    assert_eq!(
+        shown.text,
+        format!("saved {A_PATH}\nnotes.txt: the file changed on disk.")
+    );
+}
+
+#[test]
+fn a_document_saved_with_nothing_unsaved_says_so() {
+    let shown = reply_text(&Reply::Ok(Answer::DocumentSaved { files: vec![] }));
+
+    assert_eq!(shown.text, "nothing to save");
 }

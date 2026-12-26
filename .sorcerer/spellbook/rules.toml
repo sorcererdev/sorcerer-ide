@@ -22,7 +22,8 @@
 #   handle or a database row is not found.
 # - What a domain may name of another feature. A domain uses the kernel and std only, and the
 #   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
-#   `documents`' names its `FilePath`, `FileText`, `WholeLines` and `Refusal`).
+#   `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `FileText`,
+#   `LastChange`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
 #   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
@@ -31,6 +32,12 @@
 #   the files that read and write them), and `clap` in `cli`. A list of
 #   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
+# - How changes are made and told of (scry's `changes-in-one-place-and-in-order`): that a command
+#   changes the open files only in `Workspace::change` (all but `close_workspace`, which ends the
+#   workspace and announces nothing), that `edit_text` and `take_back` never parse
+#   the text they wrote, that `documents`' lock is taken before `workspace`'s,
+#   and that the thread of `src/main.rs` follows, pushes and settles in that order. They are about
+#   which function calls which, and in what order, which a match on one piece of syntax cannot see.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).

@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/workspace/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod author;
+pub mod changes;
 pub mod deletion;
 pub mod edited_place;
 pub mod file_path;
@@ -17,10 +18,16 @@ pub mod node_line;
 pub mod node_now;
 pub mod open_file;
 pub mod open_files;
+pub mod outcome;
 pub mod refusal;
 pub mod spacing;
 pub mod steps;
+pub mod taking_back;
+pub mod text_edit;
 pub mod unit;
 pub mod value_beside;
+pub mod ways;
+pub mod where_now;
+pub mod whereabouts;
 pub mod whole_lines;
 // spellbook:end files-of-a-folder

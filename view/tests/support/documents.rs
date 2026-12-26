@@ -40,6 +40,7 @@ pub fn block(number: u64, text: &str) -> WireBlock {
         lines: (1, text.lines().count()),
         text: text.to_string(),
         version: "0".repeat(32),
+        last_change: 0,
         unsaved: false,
     }
 }

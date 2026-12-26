@@ -2,11 +2,15 @@
 //! command, so it can run while a command is running.
 
 // spellbook:region files-of-a-folder (from src/workspace/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod changes_after;
 pub mod file_after;
 pub mod file_now;
+pub mod file_settled;
 pub mod file_text;
+pub mod files_asked;
 pub mod nodes;
 pub mod read_node;
+pub mod text_and_changes;
 pub mod unsaved_files;
 pub mod whole_lines;
 // spellbook:end files-of-a-folder

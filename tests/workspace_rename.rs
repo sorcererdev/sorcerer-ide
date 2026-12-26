@@ -9,6 +9,7 @@ use std::cell::Cell;
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::test_runner::{Config, RngSeed, TestRunner};
+use sorcerer_ide::kernel::diff::{diff, diff_within};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::kernel::text::Text;
@@ -26,7 +27,9 @@ use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files
 use sorcerer_ide::workspace::{
     Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
 };
-use support::{AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, held};
+use support::{
+    AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, file_changed, held,
+};
 
 const A: &str = "src/a.rs";
 const B: &str = "src/b.rs";
@@ -256,12 +259,13 @@ fn a_file_not_open_is_not_opened() {
     let events = replace(&workspace, B, held(node), EDITED);
     assert_eq!(
         events,
-        [Event::FileChanged {
-            file: file(B),
-            old: Text::new(OTHER_TEXT).version(),
-            new: Text::new(EDITED).version(),
-            author: Author::Person,
-        }]
+        [file_changed(
+            B,
+            OTHER_TEXT,
+            diff_within(&Text::new(OTHER_TEXT), 0..OTHER_TEXT.len(), EDITED).unwrap(),
+            1,
+            Author::Person
+        )]
     );
 }
 
@@ -276,12 +280,13 @@ fn a_disk_change_comes_first_in_the_events() {
     assert_eq!(
         events,
         Ok(vec![
-            Event::FileChanged {
-                file: file(A),
-                old: Text::new(EDITED).version(),
-                new: Text::new(OTHER_TEXT).version(),
-                author: Author::Disk,
-            },
+            file_changed(
+                A,
+                EDITED,
+                diff(&Text::new(EDITED), &Text::new(OTHER_TEXT)),
+                2,
+                Author::Disk
+            ),
             renamed(A, B),
         ])
     );

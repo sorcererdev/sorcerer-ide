@@ -1,7 +1,9 @@
-//! A file's text as the window asks for it: the bytes, their version, and whether they are saved.
+//! A file's text as the window asks for it: the bytes, their version, the last change they hold, and
+//! whether they are saved.
 
 use crate::kernel::hash::Version;
 
+use super::changes::LastChange;
 use super::open_file::OpenFile;
 
 /// The whole text of a file as the workspace holds it now. Version A of
@@ -14,6 +16,9 @@ pub struct FileText {
     pub text: String,
     /// The version of `text`: the one a node's id and `WholeLines` are measured in.
     pub version: Version,
+    /// The last change that `text` holds, or none yet when the file was never changed. A
+    /// change of the disk that this look found has the number it gets once a command takes it in.
+    pub last_change: LastChange,
     /// Whether the text is not what the disk held when the workspace last looked.
     pub unsaved: bool,
 }
@@ -23,7 +28,8 @@ impl FileText {
     pub fn of(file: &OpenFile) -> FileText {
         FileText {
             text: file.whole_text(),
-            version: file.text.version(),
+            version: file.text().version(),
+            last_change: file.changes.last_change(),
             unsaved: file.unsaved(),
         }
     }
