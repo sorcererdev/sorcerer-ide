@@ -5,19 +5,22 @@ use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBlock, WireNode, WireNodeLine, WirePlace,
 };
 
+use crate::actions::action::{Action, Target};
+use crate::actions::run::{can_run, run_in_order};
 use crate::colour::colours::Colours;
+use crate::context::Context;
 use crate::copy::DocumentCopy;
 use crate::frame::{Cursor, CursorShape, Frame};
 use crate::input::Input;
-use crate::keys::built_in::{LineMove, bound_to};
-use crate::keys::key::KeyPress;
+use crate::keys::lookup::{Found, KeysSoFar, Pressed, default_action, look_up, with_character};
+use crate::keys::mapping::Mapping;
 use crate::layout::{DocumentLayout, Place};
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
-/// the selections, and the exchange that opens it.
+/// the selections, the exchange that opens it, and the mapping its keys are looked up in.
 ///
 /// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
@@ -30,13 +33,20 @@ pub struct View {
     selections: Vec<Selection>,
     opening: Opening,
     status: String,
+    /// Shown in place of the status until the next key.
+    notice: Option<String>,
     colours: Box<dyn Colours>,
+    mapping: Mapping,
+    context: Context,
+    /// The sequence that has begun and waits for more keys, if any.
+    keys_so_far: Option<KeysSoFar>,
 }
 
 impl View {
     /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
-    /// is a file to add at the top when the document has no block of it.
-    pub fn opening(show: Option<String>, colours: Box<dyn Colours>) -> View {
+    /// is a file to add at the top when the document has no block of it. `mapping` says what each
+    /// key does.
+    pub fn opening(show: Option<String>, colours: Box<dyn Colours>, mapping: Mapping) -> View {
         View {
             copy: DocumentCopy::default(),
             layout: DocumentLayout::default(),
@@ -44,7 +54,11 @@ impl View {
             selections: vec![],
             opening: Opening::Awaiting(Awaited::Document { show }),
             status: String::new(),
+            notice: None,
             colours,
+            context: Context::at_the_start(&mapping),
+            mapping,
+            keys_so_far: None,
         }
     }
 
@@ -53,7 +67,7 @@ impl View {
     pub fn take(&mut self, input: Input) {
         match input {
             Input::FromCore(reply) => self.take_reply(&reply),
-            Input::Key(press) => self.take_key(&press),
+            Input::Key(press) => self.take_pressed(Pressed::of(&press)),
             Input::Scroll { rows } => {
                 self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
             }
@@ -61,6 +75,13 @@ impl View {
                 self.scroll = self.scroll.resized(rows, self.layout.total_rows());
             }
         }
+    }
+
+    /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
+    /// it cannot run nothing changes, and the status row says so.
+    pub fn run(&mut self, action: Action) {
+        self.notice = None;
+        run_in_order(&[action], self);
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
@@ -89,15 +110,30 @@ impl View {
     }
 
     /// The status row: the core's text for the last refusal, or else the document's name and its
-    /// number of blocks, such as `main  2 blocks`. Empty until the document has come.
+    /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
+    /// that could not run is named in its place until the next key.
     pub fn status(&self) -> &str {
-        &self.status
+        self.notice.as_deref().unwrap_or(&self.status)
     }
 
     /// The selections: one, empty, at the first byte of the first block that has text once the
     /// document has come. None before that, and none in a document with no text.
     pub fn selections(&self) -> &[Selection] {
         &self.selections
+    }
+
+    /// The value the context `name` has now, or `None` when there is no such context: `prompt` is
+    /// `closed` in a view that has just opened.
+    pub fn context(&self, name: &str) -> Option<&str> {
+        self.context.value(name)
+    }
+
+    /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`
+    /// once `g` is pressed and `g g` is bound. Empty when none has begun.
+    pub fn keys_so_far(&self) -> String {
+        self.keys_so_far
+            .as_ref()
+            .map_or(String::new(), KeysSoFar::text)
     }
 
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
@@ -109,7 +145,7 @@ impl View {
                 .layout
                 .rows(self.copy.blocks(), self.scroll.top(), self.scroll.height()),
             cursor: self.cursor(),
-            status: self.status.clone(),
+            status: self.status().to_string(),
         }
     }
 
@@ -155,33 +191,84 @@ impl View {
             .collect()
     }
 
-    /// Runs what the key pressed is bound to. A key that is not bound does nothing.
-    fn take_key(&mut self, press: &KeyPress) {
-        if let Some(line_move) = bound_to(&press.key()) {
-            self.selections = self
-                .selections
-                .iter()
-                .map(|selection| self.moved(*selection, line_move))
-                .collect();
+    /// Adds `pressed` to the keys so far, and runs what they are bound to. When a longer sequence
+    /// starts like them, they are kept and the next key decides. Otherwise they are dropped.
+    fn take_pressed(&mut self, pressed: Pressed) {
+        self.notice = None;
+        let keys = KeysSoFar::after(self.keys_so_far.take(), pressed, &self.context);
+        match self.actions_for(&keys) {
+            Some(actions) => run_in_order(&actions, self),
+            None => self.keys_so_far = Some(keys),
         }
     }
 
+    /// The actions `keys` ask for, each with the character it wants, or `None` when the next key
+    /// decides. Keys that are not bound ask for the default action if it can run, or for nothing.
+    fn actions_for(&self, keys: &KeysSoFar) -> Option<Vec<Action>> {
+        let layers = keys.layers(&self.mapping);
+        match look_up(&layers, keys.sequence(), &|action| can_run(action, self)) {
+            Found::Run(actions, character) => Some(with_character(actions, character)),
+            Found::WaitForMore => None,
+            Found::Nothing => Some(self.actions_for_unbound(keys)),
+        }
+    }
+
+    fn actions_for_unbound(&self, keys: &KeysSoFar) -> Vec<Action> {
+        let default = default_action(keys.sequence());
+        if can_run(&default, self) {
+            vec![default]
+        } else {
+            vec![]
+        }
+    }
+
+    /// The value of every context, for an action to ask what can be set.
+    pub(crate) fn whole_context(&self) -> &Context {
+        &self.context
+    }
+
+    /// Sets the mapping's context `name` to `value`.
+    pub(crate) fn set_context(&mut self, name: &str, value: &str) {
+        self.context = self.context.with(name, value);
+    }
+
+    /// Forgets a sequence that has begun, so the next key starts a new one.
+    pub(crate) fn drop_the_keys_so_far(&mut self) {
+        self.keys_so_far = None;
+    }
+
+    /// Shows `text` in the status row until the next key is pressed or the next action is run by
+    /// name.
+    pub(crate) fn give_notice(&mut self, text: String) {
+        self.notice = Some(text);
+    }
+
+    /// Moves the cursor of every selection to `target`, which leaves each selection empty.
+    pub(crate) fn move_selections(&mut self, target: Target) {
+        self.selections = self
+            .selections
+            .iter()
+            .map(|selection| self.moved(*selection, target))
+            .collect();
+    }
+
     /// `selection` with its cursor a line away, or as it was when there is no line that way.
-    fn moved(&self, selection: Selection, line_move: LineMove) -> Selection {
-        self.a_line_away(selection.head(), line_move)
+    fn moved(&self, selection: Selection, target: Target) -> Selection {
+        self.a_line_away(selection.head(), target)
             .map_or(selection, Selection::empty_at)
     }
 
     /// The position at the same column on the next line down or up, over any header between.
-    fn a_line_away(&self, from: Position, line_move: LineMove) -> Option<Position> {
+    fn a_line_away(&self, from: Position, target: Target) -> Option<Position> {
         let Place { row, column } = self.place_of(from)?;
         let on_row = |row| {
             self.layout
                 .position_at(self.copy.blocks(), Place { row, column })
         };
-        match line_move {
-            LineMove::Down => (row + 1..self.layout.total_rows()).find_map(on_row),
-            LineMove::Up => (0..row).rev().find_map(on_row),
+        match target {
+            Target::Down => (row + 1..self.layout.total_rows()).find_map(on_row),
+            Target::Up => (0..row).rev().find_map(on_row),
+            _ => None,
         }
     }
 

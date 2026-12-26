@@ -1,0 +1,98 @@
+//! The context: the named values the conditions of a mapping's layers test.
+
+use crate::keys::built_in::editor_contexts;
+use crate::keys::mapping::{DeclaredContext, Mapping};
+
+/// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
+/// `count` and `prompt`). Each starts at its first value.
+///
+/// With a mapping that declares `pane` as `left` or `right`, `value("pane")` is `Some("left")`
+/// and `value("prompt")` is `Some("closed")` to begin with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Context {
+    mappings: Vec<Held>,
+    editors: Vec<Held>,
+}
+
+/// A context and the value it has now, which is one of those declared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Held {
+    declared: DeclaredContext,
+    value: String,
+}
+
+impl Context {
+    /// The context a view with `mapping` starts in.
+    pub fn at_the_start(mapping: &Mapping) -> Context {
+        Context {
+            mappings: held_at_the_start(mapping.contexts()),
+            editors: held_at_the_start(&editor_contexts()),
+        }
+    }
+
+    /// The value the context `name` has now, or `None` when there is no such context.
+    pub fn value(&self, name: &str) -> Option<&str> {
+        self.mappings
+            .iter()
+            .chain(&self.editors)
+            .find(|held| held.declared.name == name)
+            .map(|held| held.value.as_str())
+    }
+
+    /// Whether the action `set <name> <value>` can run: the mapping declared the context with that
+    /// value. The editor's own contexts are not for a mapping to set, so `prompt` with `open` is
+    /// `false`.
+    pub fn can_be_set(&self, name: &str, value: &str) -> bool {
+        self.mappings
+            .iter()
+            .any(|held| held.declared.name == name && held.can_be(value))
+    }
+
+    /// This context with the mapping's context `name` at `value`. Where it cannot be set, nothing
+    /// is changed.
+    pub fn with(&self, name: &str, value: &str) -> Context {
+        if !self.can_be_set(name, value) {
+            return self.clone();
+        }
+        Context {
+            mappings: self
+                .mappings
+                .iter()
+                .map(|held| held.set_when_named(name, value))
+                .collect(),
+            editors: self.editors.clone(),
+        }
+    }
+}
+
+impl Held {
+    fn can_be(&self, value: &str) -> bool {
+        self.declared.values.iter().any(|each| each == value)
+    }
+
+    fn set_when_named(&self, name: &str, value: &str) -> Held {
+        let value = if self.declared.name == name {
+            value
+        } else {
+            &self.value
+        };
+        Held {
+            declared: self.declared.clone(),
+            value: value.to_string(),
+        }
+    }
+}
+
+/// Each context at its first value. One with no value at all, which no mapping read from a file
+/// has, is left out.
+fn held_at_the_start(contexts: &[DeclaredContext]) -> Vec<Held> {
+    contexts
+        .iter()
+        .filter_map(|declared| {
+            Some(Held {
+                declared: declared.clone(),
+                value: declared.values.first()?.clone(),
+            })
+        })
+        .collect()
+}

@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use sorcerer_ide_view::colour::GrammarColours;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
@@ -72,7 +73,7 @@ fn settled_view(
     show: Option<String>,
 ) -> Result<(View, SocketCoreLink), LinkError> {
     let link = SocketCoreLink::watching(&standing.root, DOCUMENT)?;
-    let mut view = View::opening(show, Box::new(GrammarColours::new()));
+    let mut view = View::opening(show, Box::new(GrammarColours::new()), default_mapping());
     settle(&mut view, &link, REPLY_WAIT)?;
     Ok((view, link))
 }

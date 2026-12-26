@@ -2,6 +2,7 @@
 // spellbook:region view-files-of-a-folder (from view/src/actions/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod action;
 pub mod registry;
+pub mod run;
 // spellbook:end view-files-of-a-folder
 // spellbook:region view-folders-of-a-folder (from view/src/actions/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 // spellbook:end view-folders-of-a-folder

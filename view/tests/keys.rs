@@ -8,6 +8,7 @@ use std::time::Duration;
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::frame::{Cursor, CursorShape};
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::position::Position;
@@ -214,7 +215,11 @@ fn view_of_version_a(rows: usize) -> View {
 
 /// A view of `core`'s document, settled with `show` added at the top, with `rows` rows of text.
 fn settled_view(core: &TestCore, show: Option<&str>, rows: usize) -> View {
-    let mut view = View::opening(show.map(str::to_string), Box::new(NoColours));
+    let mut view = View::opening(
+        show.map(str::to_string),
+        Box::new(NoColours),
+        default_mapping(),
+    );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();
     view.take(Input::Resize { rows });
     view

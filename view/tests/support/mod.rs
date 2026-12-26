@@ -7,5 +7,5 @@ pub mod keys;
 pub mod recording_link;
 
 pub use core::{A_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
-pub use keys::press;
+pub use keys::{press, view_with_mapping};
 pub use recording_link::RecordingLink;

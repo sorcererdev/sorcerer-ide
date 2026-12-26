@@ -9,6 +9,7 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::layout::{DocumentLayout, Place};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::position::Position;
@@ -19,7 +20,11 @@ const WAIT: Duration = Duration::from_secs(10);
 
 fn view_of_version_a() -> View {
     let core = TestCore::with_version_a();
-    let mut view = View::opening(Some(A_PATH.to_string()), Box::new(NoColours));
+    let mut view = View::opening(
+        Some(A_PATH.to_string()),
+        Box::new(NoColours),
+        default_mapping(),
+    );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();
     view
 }
@@ -41,7 +46,7 @@ fn block(file: &str, text: &str) -> WireBlock {
 }
 
 fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
-    let mut view = View::opening(None, Box::new(NoColours));
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     let document = WireDocument {
         name: "main".to_string(),
         blocks,
@@ -177,7 +182,7 @@ fn an_empty_document_gives_no_rows() {
 
 #[test]
 fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
-    let mut view = View::opening(None, Box::new(NoColours));
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     view.take(Input::Resize { rows: 20 });
 
     let frame = view.frame();

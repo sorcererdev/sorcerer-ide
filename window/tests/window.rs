@@ -12,6 +12,7 @@ use gpui::{
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Row};
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::link::in_process_core::InProcessCore;
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
@@ -313,7 +314,11 @@ impl TestCore {
     /// colours it.
     fn settled_view(&self, show: &str) -> View {
         let link = InProcessCoreLink::watching(&self.core, "main").unwrap();
-        let mut view = View::opening(Some(show.to_string()), Box::new(GrammarColours::new()));
+        let mut view = View::opening(
+            Some(show.to_string()),
+            Box::new(GrammarColours::new()),
+            default_mapping(),
+        );
         settle(&mut view, &link, WAIT).unwrap();
         view
     }

@@ -14,6 +14,7 @@ use sorcerer_ide_view::colour::colours::{Colour, Colours, Span};
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
 use sorcerer_ide_view::frame::{Row, Run};
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, TestCore, VERSION_A};
@@ -91,7 +92,7 @@ fn document(blocks: Vec<WireBlock>) -> Input {
 
 /// The runs of line `line` in a view of one block of `text` coloured from the grammars.
 fn runs_of_line(file: &str, text: &str, line: usize) -> Vec<Run> {
-    let mut view = View::opening(None, Box::new(GrammarColours::new()));
+    let mut view = View::opening(None, Box::new(GrammarColours::new()), default_mapping());
     view.take(document(vec![block(file, text)]));
     view.take(Input::Resize { rows: 100 });
     match &view.frame().rows[line] {
@@ -136,7 +137,11 @@ fn line_35_of_version_a_has_its_keyword_function_and_type_and_line_1_is_a_commen
 #[test]
 fn the_frame_of_version_a_has_those_colours_in_the_runs_of_line_35() {
     let core = TestCore::with_version_a();
-    let mut view = View::opening(Some(A_PATH.to_string()), Box::new(GrammarColours::new()));
+    let mut view = View::opening(
+        Some(A_PATH.to_string()),
+        Box::new(GrammarColours::new()),
+        default_mapping(),
+    );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();
     view.take(Input::Resize { rows: 39 });
 
@@ -334,7 +339,7 @@ fn the_colour_of_a_block_is_worked_out_once_for_a_version() {
     let colours = CountingColours {
         asked: Arc::clone(&asked),
     };
-    let mut view = View::opening(None, Box::new(colours));
+    let mut view = View::opening(None, Box::new(colours), default_mapping());
     view.take(document(vec![block(A_PATH, VERSION_A)]));
     view.take(Input::Resize { rows: 20 });
 

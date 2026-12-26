@@ -3,6 +3,7 @@
 pub mod built_in;
 pub mod condition;
 pub mod key;
+pub mod lookup;
 pub mod mapping;
 pub mod read_mapping;
 // spellbook:end view-files-of-a-folder

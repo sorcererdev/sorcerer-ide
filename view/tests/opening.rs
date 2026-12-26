@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use sorcerer_ide::protocol::messages::{LinkError, Reply, Request, WirePlace};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, path_from_the_root};
 use sorcerer_ide_view::link::settle::settle;
@@ -21,7 +22,11 @@ use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
 const WAIT: Duration = Duration::from_secs(10);
 
 fn opening(show: Option<&str>) -> View {
-    View::opening(show.map(str::to_string), Box::new(NoColours))
+    View::opening(
+        show.map(str::to_string),
+        Box::new(NoColours),
+        default_mapping(),
+    )
 }
 
 /// A view that has settled on `link`, showing `show`.
