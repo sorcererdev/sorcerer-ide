@@ -11,8 +11,21 @@ pub enum Input {
     FromCore(Reply),
     /// A key was pressed, or is held down and repeats.
     Key(KeyPress),
-    /// The wheel moved the text by `rows`: down when positive, up when negative.
-    Scroll { rows: i32 },
+    /// The button was pressed with the pointer there.
+    Click(Pointer),
+    /// The pointer moved there with the button held.
+    Drag(Pointer),
+    /// The wheel turned by `rows`: down when positive, up when negative.
+    Wheel { rows: i32 },
     /// The window now shows `rows` rows of text.
     Resize { rows: usize },
+}
+
+/// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
+/// With version A of `fixed_clock.rs` shown from its header, line 36 is row 36 and its `self`
+/// starts at column 8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointer {
+    pub row: usize,
+    pub column: usize,
 }

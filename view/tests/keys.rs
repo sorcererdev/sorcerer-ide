@@ -88,7 +88,7 @@ fn a_key_that_is_not_bound_moves_nothing() {
 fn a_cursor_off_the_rows_shown_is_not_in_the_frame() {
     let mut view = view_of_version_a(20);
 
-    view.take(Input::Scroll { rows: 5 });
+    view.take(Input::Wheel { rows: 5 });
 
     assert_eq!(view.frame().cursor, None);
     assert_eq!(view.selections()[0].head().byte, 0);

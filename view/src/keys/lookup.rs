@@ -12,7 +12,13 @@ use crate::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
 /// The `space` key is matched by its name and types a space, so both are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pressed {
-    Key { key: Key, typed: Option<char> },
+    Key {
+        key: Key,
+        typed: Option<char>,
+    },
+    /// Some key that types a character no binding names. No input is this: the list of keys looks
+    /// up a sequence that ends in `<character>` with it.
+    AnyCharacter,
     Click,
     Drag,
     Wheel,
@@ -26,18 +32,35 @@ impl Pressed {
         }
     }
 
+    /// The press that `step` of a binding asks for, for the list of keys to look it up.
+    pub(crate) fn of_step(step: &Step) -> Pressed {
+        match step {
+            Step::Key(key) => Pressed::Key {
+                key: key.clone(),
+                typed: match key {
+                    Key::Typed(typed) => Some(*typed),
+                    Key::Named { .. } => None,
+                },
+            },
+            Step::AnyCharacter => Pressed::AnyCharacter,
+            Step::Click => Pressed::Click,
+            Step::Drag => Pressed::Drag,
+            Step::Wheel => Pressed::Wheel,
+        }
+    }
+
     /// The character it typed: a space for `space`, and `None` for `escape` or a click.
     fn typed(&self) -> Option<char> {
         match self {
             Pressed::Key { typed, .. } => *typed,
-            Pressed::Click | Pressed::Drag | Pressed::Wheel => None,
+            Pressed::AnyCharacter | Pressed::Click | Pressed::Drag | Pressed::Wheel => None,
         }
     }
 
     fn matches(&self, step: &Step) -> bool {
         match (step, self) {
             (Step::Key(bound), Pressed::Key { key, .. }) => bound == key,
-            (Step::AnyCharacter, _) => self.typed().is_some(),
+            (Step::AnyCharacter, _) => self.typed().is_some() || *self == Pressed::AnyCharacter,
             (Step::Click, Pressed::Click)
             | (Step::Drag, Pressed::Drag)
             | (Step::Wheel, Pressed::Wheel) => true,
@@ -51,6 +74,7 @@ impl fmt::Display for Pressed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Pressed::Key { key, .. } => write!(formatter, "{key}"),
+            Pressed::AnyCharacter => formatter.write_str("<character>"),
             Pressed::Click => formatter.write_str("click"),
             Pressed::Drag => formatter.write_str("drag"),
             Pressed::Wheel => formatter.write_str("wheel"),
@@ -94,8 +118,7 @@ impl KeysSoFar {
 
     /// The keys as a mapping spells them, with a space between two: `g`, or `ctrl-w j`.
     pub fn text(&self) -> String {
-        let spellings: Vec<String> = self.sequence.iter().map(Pressed::to_string).collect();
-        spellings.join(" ")
+        spelling_of(&self.sequence)
     }
 }
 
@@ -108,6 +131,12 @@ pub fn active_layers<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Lay
         .rev()
         .filter(|layer| layer.when.holds(&|name| context.value(name)))
         .collect()
+}
+
+/// `sequence` as a mapping spells it, with a space between two keys: `g g`, `f <character>`.
+pub fn spelling_of(sequence: &[Pressed]) -> String {
+    let spellings: Vec<String> = sequence.iter().map(Pressed::to_string).collect();
+    spellings.join(" ")
 }
 
 /// What a sequence of keys has found.
@@ -199,7 +228,7 @@ fn bindings_of_the_whole<'a>(layer: &'a Layer, sequence: &[Pressed]) -> Vec<&'a 
         .bindings
         .iter()
         .filter(|binding| {
-            binding.sequence.len() == sequence.len() && starts_with(binding, sequence)
+            binding.sequence.len() == sequence.len() && begins_with(binding, sequence)
         })
         .partition(|binding| ends_in_any_character(binding));
     [every_key_named, any_character].concat()
@@ -209,12 +238,12 @@ fn starts_a_longer_one(layer: &Layer, sequence: &[Pressed]) -> bool {
     layer
         .bindings
         .iter()
-        .any(|binding| binding.sequence.len() > sequence.len() && starts_with(binding, sequence))
+        .any(|binding| binding.sequence.len() > sequence.len() && begins_with(binding, sequence))
 }
 
 /// Whether each thing pressed matches the binding's step in its place. The binding is no shorter
 /// than `sequence`.
-fn starts_with(binding: &Binding, sequence: &[Pressed]) -> bool {
+pub(crate) fn begins_with(binding: &Binding, sequence: &[Pressed]) -> bool {
     binding
         .sequence
         .iter()

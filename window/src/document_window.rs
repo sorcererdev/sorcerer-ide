@@ -126,7 +126,7 @@ impl DocumentWindow {
         let (wheel, rows) = self.wheel.turned(-delta.pixel_delta(LINE_HEIGHT).y);
         self.wheel = wheel;
         if rows != 0 {
-            self.view.take(Input::Scroll { rows });
+            self.view.take(Input::Wheel { rows });
             cx.notify();
         }
     }

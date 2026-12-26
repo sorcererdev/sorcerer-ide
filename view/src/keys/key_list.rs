@@ -1,0 +1,96 @@
+//! The list of keys: each binding that could be reached now, with what it does.
+
+use crate::actions::action::Action;
+use crate::actions::registry::sentence_of;
+use crate::frame::KeyLine;
+use crate::keys::lookup::{Found, Pressed, begins_with, look_up, spelling_of};
+use crate::keys::mapping::{Binding, Bound, Layer};
+
+/// Whether the list is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyListState {
+    #[default]
+    Closed,
+    Open,
+}
+
+impl KeyListState {
+    pub fn toggled(self) -> KeyListState {
+        match self {
+            KeyListState::Closed => KeyListState::Open,
+            KeyListState::Open => KeyListState::Closed,
+        }
+    }
+}
+
+/// A line for each binding of `active` that could be reached, `active` being the active layers, the
+/// later first. The lines are in that order, and within a layer in the order of the file.
+///
+/// A binding is reached when pressing its keys one after another would run it, as [`look_up`]
+/// says. With `g g` in a lower layer it is not there when a later one binds `g g` or `g` to
+/// `false`, or to an action that can run. `can_run` says whether an action could run when its keys
+/// are pressed; the character it wants is still to come then.
+pub fn key_list(active: &[&Layer], can_run: &dyn Fn(&Action) -> bool) -> Vec<KeyLine> {
+    keys_after(&[], active, can_run)
+}
+
+/// The same once the keys `begun` have been pressed: only the bindings that go on from them, each
+/// with its whole sequence. After `g` there is a line for `g g`, and none for `w`.
+pub fn keys_after(
+    begun: &[Pressed],
+    active: &[&Layer],
+    can_run: &dyn Fn(&Action) -> bool,
+) -> Vec<KeyLine> {
+    active
+        .iter()
+        .flat_map(|layer| &layer.bindings)
+        .filter_map(|binding| line_of(binding, begun, active, can_run))
+        .collect()
+}
+
+/// The line for `binding`, or `None` when it does not go on from `begun` or is not reached.
+fn line_of(
+    binding: &Binding,
+    begun: &[Pressed],
+    active: &[&Layer],
+    can_run: &dyn Fn(&Action) -> bool,
+) -> Option<KeyLine> {
+    let Bound::Actions(actions) = &binding.bound else {
+        return None;
+    };
+    let sequence = sequence_from(begun, binding)?;
+    let is_waited_for = (begun.len() + 1..sequence.len())
+        .all(|length| look_up(active, &sequence[..length], can_run) == Found::WaitForMore);
+    let is_run = match look_up(active, &sequence, can_run) {
+        // The very list of this binding: another layer may bind the same keys to equal actions.
+        Found::Run(found, _) => std::ptr::eq(found, actions.as_slice()),
+        Found::WaitForMore | Found::Nothing => false,
+    };
+    (is_waited_for && is_run).then(|| KeyLine {
+        keys: spelling_of(&sequence),
+        actions: actions_text(actions),
+        sentence: sentences_of(actions),
+    })
+}
+
+/// `begun`, and then what is still to be pressed of `binding`. `None` when it does not start with
+/// `begun` or has nothing after it.
+fn sequence_from(begun: &[Pressed], binding: &Binding) -> Option<Vec<Pressed>> {
+    let goes_on = binding.sequence.len() > begun.len() && begins_with(binding, begun);
+    goes_on.then(|| {
+        let still_to_come = binding.sequence[begun.len()..].iter().map(Pressed::of_step);
+        begun.iter().cloned().chain(still_to_come).collect()
+    })
+}
+
+/// `copy, collapse start, set mode x` for a list of three.
+fn actions_text(actions: &[Action]) -> String {
+    let texts: Vec<String> = actions.iter().map(Action::text).collect();
+    texts.join(", ")
+}
+
+/// The registry's sentence for each action, in order.
+fn sentences_of(actions: &[Action]) -> String {
+    let sentences: Vec<&str> = actions.iter().map(sentence_of).collect();
+    sentences.join(" ")
+}

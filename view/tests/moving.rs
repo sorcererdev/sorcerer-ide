@@ -251,7 +251,7 @@ fn a_move_scrolls_just_enough_to_show_the_head() {
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
 
     put_the_head_at(&mut view, 13);
-    view.take(Input::Scroll { rows: 10 });
+    view.take(Input::Wheel { rows: 10 });
     assert_eq!(view.frame().cursor, None);
     run(&mut view, "move down");
     assert_eq!(view.frame().cursor.unwrap().row, 0);
@@ -494,8 +494,8 @@ fn a_window_of_no_rows() {
 fn a_window_of_no_rows_does_not_scroll_without_limit() {
     let mut view = view_of_a(ON_A_CHARACTER, 0);
 
-    view.take(Input::Scroll { rows: 1_000_000 });
-    view.take(Input::Scroll { rows: -5 });
+    view.take(Input::Wheel { rows: 1_000_000 });
+    view.take(Input::Wheel { rows: -5 });
     view.take(Input::Resize { rows: 1 });
 
     // 39 rows: the last is row 38, and 5 above it is row 33, which shows line 33.
@@ -680,7 +680,7 @@ fn view_of_blocks(settings: &str, blocks: Vec<WireBlock>) -> View {
 }
 
 fn mapping_text(settings: &str) -> String {
-    format!("name = \"test\"\n[[layer]]\n{settings}\n")
+    format!("name = \"test\"\n[[layer]]\n{settings}\nwheel = \"scroll_with_wheel\"\n")
 }
 
 /// What is selected on each line shown: the line's number, and each range of columns as its start

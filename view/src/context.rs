@@ -2,6 +2,7 @@
 
 use crate::keys::built_in::editor_contexts;
 use crate::keys::mapping::{DeclaredContext, Mapping};
+use crate::prompt::Prompt;
 use crate::waiting::Waiting;
 
 /// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
@@ -65,16 +66,23 @@ impl Context {
     /// This context with the editor's own contexts at the values that say what waits: `count` is
     /// `begun` once a digit has been typed.
     pub fn with_what_waits(&self, waiting: &Waiting) -> Context {
-        let editors =
-            waiting
-                .contexts()
-                .iter()
-                .fold(self.editors.clone(), |editors, (name, value)| {
-                    editors
-                        .iter()
-                        .map(|held| held.set_when_named(name, value))
-                        .collect()
-                });
+        self.with_the_editors(&waiting.contexts())
+    }
+
+    /// This context with `prompt` at `open` when there is a prompt, and else at `closed`.
+    pub fn with_the_prompt(&self, prompt: Option<&Prompt>) -> Context {
+        self.with_the_editors(&[("prompt", prompt.map_or("closed", |_| "open"))])
+    }
+
+    fn with_the_editors(&self, values: &[(&str, &str)]) -> Context {
+        let editors = values
+            .iter()
+            .fold(self.editors.clone(), |editors, (name, value)| {
+                editors
+                    .iter()
+                    .map(|held| held.set_when_named(name, value))
+                    .collect()
+            });
         Context {
             mappings: self.mappings.clone(),
             editors,

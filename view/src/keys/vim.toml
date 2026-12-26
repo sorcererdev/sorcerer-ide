@@ -1,11 +1,18 @@
 name = "vim"
 context.mode = ["normal", "visual", "visual_line"]
+names.q = "quit"
 
-# Every mode: the two visual ones change only what they set below.
+# Always, also while a line is typed in the prompt: how the cursor looks and rests, and the wheel.
 [[layer]]
-when = "prompt == closed"
 cursor = "block"
 rests = "on_a_character"
+wheel = "scroll_with_wheel"
+
+# Every mode. The list of keys shows its first lines only, so what a person needs first is first.
+[[layer]]
+when = "prompt == closed"
+keys."f1" = "show_keys"
+keys.":" = "ask_action"
 keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
@@ -13,6 +20,10 @@ keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."b" = "move previous_word_start"
 keys."e" = "move next_word_end"
+keys."v" = "set mode visual"
+keys."y" = "operator copy"
+keys."escape" = "cancel"
+keys."V" = "set mode visual_line"
 keys."f <character>" = "move to_character"
 keys."t <character>" = "move before_character"
 keys."0" = "move line_start"
@@ -22,11 +33,9 @@ keys."g g" = "move first_line"
 keys."G" = "move line"
 keys."ctrl-d" = "move half_window_down"
 keys."ctrl-u" = "move half_window_up"
-keys."y" = "operator copy"
 keys."\" <character>" = "register"
-keys."v" = "set mode visual"
-keys."V" = "set mode visual_line"
-keys."escape" = "cancel"
+click = "place_cursor"
+drag = ["drag_selection", "set mode visual"]
 keys."1" = "count_digit 1"
 keys."2" = "count_digit 2"
 keys."3" = "count_digit 3"
@@ -44,7 +53,7 @@ keys."0" = "count_digit 0"
 
 # What an operator takes, where that is not what the motion alone goes over.
 [[layer]]
-when = "waiting == operator"
+when = "waiting == operator and prompt == closed"
 keys."y" = "select line"
 keys."w" = "move next_word_start_or_line_end"
 keys."b" = "move previous_word_start_or_whole_lines"
@@ -62,12 +71,24 @@ keys."a \"" = "select around \""
 keys."ctrl-d" = "cancel"
 keys."ctrl-u" = "cancel"
 
-# In both visual modes, where the cursor may stand on a line's end. Leaving one also drops a count
-# or a register that waits.
+# What the visual modes set. It holds while a line is typed too, so that a selection stays as it
+# looks. The cursor may stand on a line's end, and the selection then takes the line end.
 [[layer]]
-when = "mode != normal and prompt == closed"
+when = "mode != normal"
 move = "keeps_the_anchor"
 rests = "anywhere"
+
+[[layer]]
+when = "mode == visual"
+selection = "with_its_ends"
+
+[[layer]]
+when = "mode == visual_line"
+selection = "whole_lines"
+
+# The keys of both visual modes. Leaving one also drops a count or a register that waits.
+[[layer]]
+when = "mode != normal and prompt == closed"
 keys."escape" = ["cancel", "collapse head", "set mode normal"]
 keys."i w" = "select inside_word"
 keys."a w" = "select around_word"
@@ -81,17 +102,21 @@ keys."i \"" = "select inside \""
 keys."a \"" = "select around \""
 click = ["place_cursor", "set mode normal"]
 
-# With the cursor on a line's end, the selection takes the line end.
 [[layer]]
 when = "mode == visual and prompt == closed"
-selection = "with_its_ends"
 keys."y" = ["copy", "collapse start", "set mode normal"]
 keys."v" = ["cancel", "collapse head", "set mode normal"]
 keys."V" = ["cancel", "set mode visual_line"]
 
 [[layer]]
 when = "mode == visual_line and prompt == closed"
-selection = "whole_lines"
 keys."y" = ["copy", "collapse first_line", "set mode normal"]
 keys."v" = ["cancel", "set mode visual"]
 keys."V" = ["cancel", "collapse head", "set mode normal"]
+
+# The prompt. A character that is typed goes into its line, without a binding.
+[[layer]]
+when = "prompt == open"
+keys."enter" = "prompt_accept"
+keys."escape" = "prompt_cancel"
+keys."backspace" = "prompt_delete_back"

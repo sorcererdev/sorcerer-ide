@@ -392,6 +392,14 @@ impl<'a> DocumentText<'a> {
         Some(line.at(line.byte_at(place.column)))
     }
 
+    /// The position drawn at `place`, or the nearest to it: on a header row that of the first line
+    /// below, past the last row that of the last line, and past a line's end that end. In version A
+    /// row 0, column 3 is byte 3. `None` when there is no line at all.
+    pub fn nearest_to_place(&self, place: Place) -> Option<Position> {
+        let line = self.line(self.line_on_or_below(place.row)?)?;
+        Some(line.at(line.byte_at(place.column)))
+    }
+
     /// The row that line `number` is drawn on: line 0 is on row 1, below its block's header.
     pub fn row_of(&self, number: usize) -> Option<usize> {
         let block = self.block_of_line(number)?;

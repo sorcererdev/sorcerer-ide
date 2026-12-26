@@ -102,11 +102,11 @@ fn the_wheel_moves_the_top_and_stops_at_both_ends() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
 
-    view.take(Input::Scroll { rows: 5 });
+    view.take(Input::Wheel { rows: 5 });
     assert_eq!(line_numbers(&view.frame()), (5..=24).collect::<Vec<_>>());
-    view.take(Input::Scroll { rows: 100 });
+    view.take(Input::Wheel { rows: 100 });
     assert_eq!(line_numbers(&view.frame()), (19..=38).collect::<Vec<_>>());
-    view.take(Input::Scroll { rows: -1000 });
+    view.take(Input::Wheel { rows: -1000 });
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
 }
 
@@ -139,7 +139,7 @@ fn a_window_taller_than_the_document_shows_it_all_and_nothing_moves_it() {
     view.take(Input::Resize { rows: 60 });
     let before = view.frame();
 
-    view.take(Input::Scroll { rows: 7 });
+    view.take(Input::Wheel { rows: 7 });
 
     assert_eq!(before.rows.len(), 39);
     assert_eq!(view.frame(), before);
@@ -149,7 +149,7 @@ fn a_window_taller_than_the_document_shows_it_all_and_nothing_moves_it() {
 fn a_window_of_no_rows_gives_no_rows_and_keeps_its_top() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
-    view.take(Input::Scroll { rows: 5 });
+    view.take(Input::Wheel { rows: 5 });
     let before = view.frame();
 
     view.take(Input::Resize { rows: 0 });
@@ -163,7 +163,7 @@ fn a_window_of_no_rows_gives_no_rows_and_keeps_its_top() {
 fn growing_the_window_at_the_end_keeps_the_last_row_at_the_bottom() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
-    view.take(Input::Scroll { rows: 100 });
+    view.take(Input::Wheel { rows: 100 });
 
     view.take(Input::Resize { rows: 30 });
 
@@ -281,7 +281,7 @@ fn a_window_can_start_in_the_second_block() {
         3,
     );
 
-    view.take(Input::Scroll { rows: 2 });
+    view.take(Input::Wheel { rows: 2 });
 
     assert_eq!(texts(&view.frame()), ["b", "# src/b.rs  lines 1-2", "c"]);
 }
@@ -318,7 +318,7 @@ fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
     let mut view = view_of(vec![block("src/big.rs", &text)], 20);
 
     assert_eq!(view.frame().rows.len(), 20);
-    view.take(Input::Scroll { rows: 1_000_000 });
+    view.take(Input::Wheel { rows: 1_000_000 });
     let frame = view.frame();
 
     assert_eq!(frame.rows.len(), 20);
@@ -328,7 +328,7 @@ fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
 #[test]
 fn a_new_document_with_fewer_rows_pulls_the_top_back() {
     let mut view = view_of(vec![block("src/a.rs", &"x\n".repeat(50))], 10);
-    view.take(Input::Scroll { rows: 1000 });
+    view.take(Input::Wheel { rows: 1000 });
 
     let short = WireDocument {
         name: "main".to_string(),

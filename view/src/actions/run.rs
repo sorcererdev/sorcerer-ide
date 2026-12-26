@@ -4,39 +4,54 @@
 //! operator. The work itself is elsewhere: an arm only calls it.
 
 use crate::actions::action::{Action, Object, Target};
+use crate::effect::Effect;
+use crate::prompt::Prompt;
 use crate::register::RegisterName;
 use crate::view::View;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// in a document with no text, `select inside (` needs a pair around a cursor or after it, `copy`
-/// needs a selection that covers something, `count_digit 0` a number to go on with, and
-/// `set pane left` a mapping that declared `pane` with `left`. An action that wants a character
-/// and has none cannot run.
+/// needs a selection that covers something, `count_digit 0` a number to go on with,
+/// `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane` with `left`.
+/// An action that wants a character and has none cannot run, nor can `place_cursor` when it is not
+/// the pointer that asks.
 pub fn can_run(action: &Action, view: &View) -> bool {
-    if action.wants_a_character() {
-        return false;
+    has_what_its_press_gives(action, view) && could_run(action, view)
+}
+
+/// Whether what the action reads of the press that runs it is there: a character typed, the place
+/// of the pointer, or the rows the wheel turned.
+fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
+    match action {
+        Action::PlaceCursor | Action::DragSelection => view.position_at_the_pointer().is_some(),
+        Action::ScrollWithWheel => view.rows_turned().is_some(),
+        _ => !action.wants_a_character(),
     }
+}
+
+/// Whether `action` could run if its keys were pressed now, whatever they then give it. The list of
+/// keys asks this: `move to_character` could run where there is a cursor, and so could
+/// `place_cursor`.
+pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     let has_a_cursor = !view.selections().is_empty();
     match action {
-        Action::Move(_) | Action::Extend(_) | Action::Collapse(_) | Action::Operator(_) => {
-            has_a_cursor
-        }
+        Action::Move(_)
+        | Action::Extend(_)
+        | Action::Collapse(_)
+        | Action::Operator(_)
+        | Action::PlaceCursor
+        | Action::DragSelection => has_a_cursor,
         Action::Select(object) => has_a_cursor && view.has_an_object_to_select(object),
         Action::Copy => view.covered().iter().any(|covered| !covered.is_empty()),
-        Action::Register(name) => name.and_then(RegisterName::of).is_some(),
+        Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
-        Action::Cancel => true,
-        Action::ShowKeys
-        | Action::AskAction
-        | Action::InsertText(_)
+        Action::Cancel | Action::ShowKeys | Action::ScrollWithWheel | Action::Quit => true,
+        Action::AskAction => view.prompt().is_none(),
+        Action::InsertText(_)
         | Action::PromptAccept
         | Action::PromptCancel
-        | Action::PromptDeleteBack
-        | Action::PlaceCursor
-        | Action::DragSelection
-        | Action::ScrollWithWheel
-        | Action::Quit => false,
+        | Action::PromptDeleteBack => view.prompt().is_some(),
     }
 }
 
@@ -45,8 +60,8 @@ pub fn can_run(action: &Action, view: &View) -> bool {
 /// one line and says `prompt_accept cannot run now`. Nothing is left waiting then. The list also
 /// stops at an action that only makes a waiting operator give up.
 ///
-/// After each action the heads rest where the settings now in force let them, and the first is
-/// shown.
+/// After each action the heads rest where the settings now in force let them. The window follows
+/// the first head after an action that is about it, and otherwise stays where it is.
 pub(crate) fn run_in_order(actions: &[Action], view: &mut View) {
     for action in actions {
         if !can_run(action, view) {
@@ -67,7 +82,37 @@ pub(crate) fn run_in_order(actions: &[Action], view: &mut View) {
             },
         }
         view.rest_the_heads();
-        view.show_the_head();
+        if is_about_the_heads(action) {
+            view.show_the_head();
+        }
+    }
+}
+
+/// Whether the window follows the head after `action`: it does after one that moves a head or uses
+/// the selections. After the others the cursor may stay off the rows shown, where the wheel left
+/// it.
+fn is_about_the_heads(action: &Action) -> bool {
+    match action {
+        Action::Move(_)
+        | Action::Extend(_)
+        | Action::Select(_)
+        | Action::Collapse(_)
+        | Action::Operator(_)
+        | Action::Copy
+        | Action::PlaceCursor
+        | Action::DragSelection => true,
+        Action::Register(_)
+        | Action::CountDigit(_)
+        | Action::Set { .. }
+        | Action::Cancel
+        | Action::ShowKeys
+        | Action::AskAction
+        | Action::InsertText(_)
+        | Action::PromptAccept
+        | Action::PromptCancel
+        | Action::PromptDeleteBack
+        | Action::ScrollWithWheel
+        | Action::Quit => false,
     }
 }
 
@@ -131,19 +176,52 @@ fn run(action: &Action, view: &mut View) {
             view.drop_the_keys_so_far();
             view.drop_what_waits();
         }
-        Action::ShowKeys
-        | Action::AskAction
-        | Action::InsertText(_)
-        | Action::PromptAccept
-        | Action::PromptCancel
-        | Action::PromptDeleteBack
-        | Action::PlaceCursor
-        | Action::DragSelection
-        | Action::ScrollWithWheel
-        | Action::Quit => unreachable!("`can_run` refuses `{}`, not built yet", action.text()),
+        Action::ShowKeys => view.toggle_the_key_list(),
+        Action::AskAction => view.set_prompt(Some(Prompt::default())),
+        Action::InsertText(text) => {
+            change_the_prompt(view, |prompt| {
+                Some(prompt.with(text.as_deref().unwrap_or_default()))
+            });
+        }
+        Action::PromptAccept => run_the_line(view),
+        Action::PromptCancel => change_the_prompt(view, |_| None),
+        Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
+        Action::PlaceCursor => view.place_the_cursor(),
+        Action::DragSelection => view.drag_the_selections(),
+        Action::ScrollWithWheel => view.scroll_with_the_wheel(),
+        Action::Quit => view.ask_the_window(Effect::CloseWindow),
+    }
+}
+
+/// Puts what `changed` gives in the place of the prompt. When that is `None` the prompt closes with
+/// nothing run, and a count or a register typed before it is given up.
+fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Prompt>) {
+    let prompt = view.prompt().cloned().and_then(changed);
+    if prompt.is_none() {
+        view.drop_what_waits();
+    }
+    view.set_prompt(prompt);
+}
+
+/// Closes the prompt, and then runs the action its line asks for, as [`View::run`] does. A line
+/// that is no action is said by the status row, and an empty one by nothing.
+fn run_the_line(view: &mut View) {
+    let asked = view.action_in_the_prompt();
+    view.set_prompt(None);
+    match asked {
+        Ok(Some(action)) => view.run(action),
+        Ok(None) => view.drop_what_waits(),
+        Err(text) => {
+            view.drop_what_waits();
+            view.give_notice(text);
+        }
     }
 }
 
 fn cannot_run_text(action: &Action) -> String {
-    format!("{} cannot run now", action.text())
+    if action.wants_a_character() {
+        format!("{} wants a character, which was not given", action.text())
+    } else {
+        format!("{} cannot run now", action.text())
+    }
 }

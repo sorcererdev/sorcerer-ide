@@ -7,13 +7,14 @@ use sorcerer_ide::protocol::messages::{Reply, Request, WireBlock};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
-use crate::actions::run::{can_run, run_in_order};
+use crate::actions::run::{can_run, could_run, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
 use crate::copy::DocumentCopy;
 use crate::effect::Effect;
-use crate::frame::{Cursor, Frame};
+use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
+use crate::keys::key_list::{KeyListState, key_list, keys_after};
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
@@ -21,12 +22,15 @@ use crate::keys::mapping::{Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
+use crate::pointed::Pointed;
+use crate::prompt::Prompt;
 use crate::register::Register;
 use crate::scroll::Scroll;
+use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::targets::{Ground, rows_the_window_moves};
-use crate::selections::text::DocumentText;
+use crate::selections::text::{DocumentText, Place};
 use crate::waiting::Waiting;
 
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
@@ -56,6 +60,11 @@ pub struct View {
     register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
     effects: VecDeque<Effect>,
+    /// The line being typed, while the prompt is open. Changed with `context`, by `set_prompt`.
+    prompt: Option<Prompt>,
+    key_list: KeyListState,
+    /// What the pointer or the wheel did, while the actions bound to it run.
+    pointed: Option<Pointed>,
 }
 
 impl View {
@@ -78,6 +87,18 @@ impl View {
             waiting: Waiting::default(),
             register: None,
             effects: VecDeque::new(),
+            prompt: None,
+            key_list: KeyListState::default(),
+            pointed: None,
+        }
+    }
+
+    /// The view with `text` shown in the status row until the first key is pressed, whatever
+    /// replies come: `keys.toml, line 3: no action named moov`.
+    pub fn with_notice(self, text: String) -> View {
+        View {
+            notice: Some(text),
+            ..self
         }
     }
 
@@ -87,9 +108,9 @@ impl View {
         match input {
             Input::FromCore(reply) => self.take_reply(&reply),
             Input::Key(press) => self.take_pressed(Pressed::of(&press)),
-            Input::Scroll { rows } => {
-                self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
-            }
+            Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
+            Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
+            Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => {
                 self.scroll = self.scroll.resized(rows, self.layout.total_rows());
             }
@@ -187,6 +208,11 @@ impl View {
             ),
             cursor: self.cursor(),
             status: self.status().to_string(),
+            keys: match self.key_list {
+                KeyListState::Closed => None,
+                KeyListState::Open => Some(self.key_lines()),
+            },
+            prompt: self.prompt.as_ref().map(|prompt| prompt.line().to_string()),
         }
     }
 
@@ -244,6 +270,101 @@ impl View {
         } else {
             vec![Action::Cancel]
         }
+    }
+
+    /// Runs what a click, a drag or the wheel is bound to, which is a sequence of its own. A click
+    /// or a drag that is bound also drops the keys so far. One that is not bound does nothing.
+    fn take_pointed(&mut self, pointed: Pointed) {
+        self.pointed = Some(pointed);
+        if let Some(actions) = self.actions_for_the_pointer(pointed) {
+            if pointed.pointer().is_some() {
+                self.drop_the_keys_so_far();
+            }
+            run_in_order(&actions, self);
+        }
+        self.pointed = None;
+    }
+
+    fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
+        let layers = active_layers(&self.mapping, &self.context);
+        match look_up(&layers, &[pointed.pressed()], &|action| {
+            can_run(action, self)
+        }) {
+            Found::Run(actions, _) => Some(actions.to_vec()),
+            Found::WaitForMore | Found::Nothing => None,
+        }
+    }
+
+    /// The list of keys as things are: every key that could be pressed, or after a sequence has
+    /// begun those that go on with it.
+    fn key_lines(&self) -> Vec<KeyLine> {
+        let could_run = |action: &Action| could_run(action, self);
+        match &self.keys_so_far {
+            None => key_list(&active_layers(&self.mapping, &self.context), &could_run),
+            Some(keys) => keys_after(keys.sequence(), &keys.layers(&self.mapping), &could_run),
+        }
+    }
+
+    pub(crate) fn toggle_the_key_list(&mut self) {
+        self.key_list = self.key_list.toggled();
+    }
+
+    /// The prompt, while it is open.
+    pub(crate) fn prompt(&self) -> Option<&Prompt> {
+        self.prompt.as_ref()
+    }
+
+    /// Opens the prompt, changes its line, or closes it, and has the context say so.
+    pub(crate) fn set_prompt(&mut self, prompt: Option<Prompt>) {
+        self.context = self.context.with_the_prompt(prompt.as_ref());
+        self.prompt = prompt;
+    }
+
+    /// The action the prompt's line asks for, as [`Prompt::action`] says.
+    pub(crate) fn action_in_the_prompt(&self) -> Result<Option<Action>, String> {
+        self.prompt
+            .as_ref()
+            .map_or(Ok(None), |prompt| prompt.action(&self.mapping))
+    }
+
+    /// Leaves `effect` for the window, after those it has not taken yet.
+    pub(crate) fn ask_the_window(&mut self, effect: Effect) {
+        self.effects.push_back(effect);
+    }
+
+    /// The place in the text nearest to the pointer, while an action bound to a click or a drag
+    /// runs. `None` otherwise, and in a document with no text.
+    pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
+        let pointer = self.pointed?.pointer()?;
+        self.text().nearest_to_place(Place {
+            row: self.scroll.top().saturating_add(pointer.row),
+            column: pointer.column,
+        })
+    }
+
+    /// The rows the wheel turned, while an action bound to it runs.
+    pub(crate) fn rows_turned(&self) -> Option<i32> {
+        self.pointed?.rows_turned()
+    }
+
+    /// Leaves one selection, empty, at the pointer.
+    pub(crate) fn place_the_cursor(&mut self) {
+        if let Some(position) = self.position_at_the_pointer() {
+            self.selections = SelectionSet::empty_at(position);
+        }
+    }
+
+    /// Moves every head to the pointer and keeps the anchors.
+    pub(crate) fn drag_the_selections(&mut self) {
+        if let Some(position) = self.position_at_the_pointer() {
+            self.selections = self.selections.extended_to(position);
+        }
+    }
+
+    /// Moves the window by the rows the wheel turned, and no head.
+    pub(crate) fn scroll_with_the_wheel(&mut self) {
+        let rows = self.rows_turned().unwrap_or(0);
+        self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
     }
 
     /// The value of every context, for an action to ask what can be set.

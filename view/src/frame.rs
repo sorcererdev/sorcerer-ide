@@ -39,6 +39,22 @@ pub struct Frame {
     /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
     pub cursor: Option<Cursor>,
     pub status: String,
+    /// The whole list of keys while it is open, for the window to show as much of as it has room
+    /// for.
+    pub keys: Option<Vec<KeyLine>>,
+    /// The line typed so far while the prompt is open, without the `:` before it.
+    pub prompt: Option<String>,
+}
+
+/// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyLine {
+    /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
+    pub keys: String,
+    /// The text of the action, or of each with `, ` between two.
+    pub actions: String,
+    /// What the registry says of the action, or of each in turn.
+    pub sentence: String,
 }
 
 /// The cursor in a frame: its row, counted from 0 at the top of the frame, its column as the row is

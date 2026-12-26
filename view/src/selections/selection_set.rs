@@ -4,6 +4,7 @@ use crate::actions::action::{End, Object, Target};
 use crate::keys::mapping::Covers;
 use crate::keys::settings_in_force::InForce;
 use crate::selections::objects::range_of;
+use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{Ground, gone_to};
 use crate::selections::text::DocumentText;
@@ -23,6 +24,11 @@ impl FromIterator<Selection> for SelectionSet {
 }
 
 impl SelectionSet {
+    /// The one empty selection at `position`.
+    pub(crate) fn empty_at(position: Position) -> SelectionSet {
+        SelectionSet(vec![Selection::empty_at(position)])
+    }
+
     pub fn as_slice(&self) -> &[Selection] {
         &self.0
     }
@@ -69,6 +75,11 @@ impl SelectionSet {
         settings: &InForce,
     ) -> SelectionSet {
         self.each(|selection| gone_to(target, selection, ground, settings))
+    }
+
+    /// Each with its anchor where it was and its head at `position`.
+    pub(crate) fn extended_to(&self, position: Position) -> SelectionSet {
+        self.each(|selection| selection.with_head(position, None))
     }
 
     /// Each made to cover the `object` at its head, `count` being the count typed before it. One
