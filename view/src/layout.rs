@@ -7,6 +7,7 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::frame::{Row, Run};
+use crate::selections::position::Position;
 
 /// How many columns a tab stop is apart.
 const TAB_WIDTH: usize = 4;
@@ -59,6 +60,69 @@ impl DocumentLayout {
         }
         rows
     }
+
+    /// The start of the first block that has text; `None` when no block has any.
+    pub fn first_position(&self, blocks: &[WireBlock]) -> Option<Position> {
+        self.placed(blocks)
+            .find(|(_, _, layout)| !layout.line_starts.is_empty())
+            .map(|(_, block, _)| Position {
+                block: block.number,
+                byte: 0,
+            })
+    }
+
+    /// Where `position` is drawn. In version A of `fixed_clock.rs`, alone in the document, byte
+    /// 1033 is at row 36, column 13. `None` when no row shows it.
+    pub fn place_of(&self, blocks: &[WireBlock], position: Position) -> Option<Place> {
+        let (first_row, block, layout) = self
+            .placed(blocks)
+            .find(|(_, block, _)| block.number == position.block)?;
+        let within_the_block = layout.place_of(block, position.byte)?;
+        Some(Place {
+            row: first_row + within_the_block.row,
+            ..within_the_block
+        })
+    }
+
+    /// The position drawn at `place`, or the end of its line when the line is shorter. `None` on a
+    /// header row and past the last row.
+    pub fn position_at(&self, blocks: &[WireBlock], place: Place) -> Option<Position> {
+        let (first_row, block, layout) = self.placed(blocks).find(|(first_row, _, layout)| {
+            (*first_row..first_row + layout.row_count()).contains(&place.row)
+        })?;
+        let within_the_block = Place {
+            row: place.row - first_row,
+            ..place
+        };
+        let byte = layout.byte_at(block, within_the_block)?;
+        Some(Position {
+            block: block.number,
+            byte,
+        })
+    }
+
+    /// Each block with its layout and the row its header is on.
+    fn placed<'a>(
+        &'a self,
+        blocks: &'a [WireBlock],
+    ) -> impl Iterator<Item = (usize, &'a WireBlock, &'a BlockLayout)> {
+        blocks
+            .iter()
+            .zip(&self.blocks)
+            .scan(0, |next_row, (block, layout)| {
+                let first_row = *next_row;
+                *next_row += layout.row_count();
+                Some((first_row, block, layout))
+            })
+    }
+}
+
+/// A place in the drawn document: a row, counted from 0 at the first block's header, and a column,
+/// counted as the row is drawn (a tab runs to the next stop of 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub row: usize,
+    pub column: usize,
 }
 
 /// The header text, where each line starts, and the colour of one block.
@@ -115,6 +179,34 @@ impl BlockLayout {
         let line = text[start..end].trim_end_matches('\n');
         let line = line.strip_suffix('\r').unwrap_or(line);
         start..start + line.len()
+    }
+
+    /// Where `byte` of the block's text is drawn, its row counted from the block's header. `None`
+    /// when no line shows it, or it is inside a character.
+    fn place_of(&self, block: &WireBlock, byte: usize) -> Option<Place> {
+        let before = block.text.get(..byte)?;
+        let lines_begun = self.line_starts.partition_point(|start| *start <= byte);
+        let line_start = self.line_starts[lines_begun.checked_sub(1)?];
+        Some(Place {
+            row: lines_begun,
+            column: before[line_start..].chars().fold(0, column_after),
+        })
+    }
+
+    /// The byte of the character drawn at `place`, or of the line's end when the line is shorter.
+    /// `None` on the header.
+    fn byte_at(&self, block: &WireBlock, place: Place) -> Option<usize> {
+        let index = place.row.checked_sub(1)?;
+        let range = self.line_range(&block.text, index);
+        let within_the_line = block.text[range.clone()]
+            .char_indices()
+            .scan(0, |column, (at, character)| {
+                *column = column_after(*column, character);
+                Some((at, *column))
+            })
+            .find(|(_, end)| *end > place.column)
+            .map_or(range.len(), |(at, _)| at);
+        Some(range.start + within_the_line)
     }
 }
 
@@ -189,14 +281,22 @@ fn pieces_of(range: Range<usize>, spans: &[Span]) -> Vec<(Range<usize>, Colour)>
 fn spaced_tabs(piece: &str, column: &mut usize) -> String {
     let mut drawn = String::new();
     for character in piece.chars() {
+        let next = column_after(*column, character);
         if character == '\t' {
-            let spaces = TAB_WIDTH - *column % TAB_WIDTH;
-            drawn.extend(std::iter::repeat_n(' ', spaces));
-            *column += spaces;
+            drawn.extend(std::iter::repeat_n(' ', next - *column));
         } else {
             drawn.push(character);
-            *column += 1;
         }
+        *column = next;
     }
     drawn
+}
+
+/// The column after `character` drawn at `column`: the next one, or for a tab the next stop of 4.
+/// A tab at column 1 or at column 3 ends at column 4.
+fn column_after(column: usize, character: char) -> usize {
+    match character {
+        '\t' => column + TAB_WIDTH - column % TAB_WIDTH,
+        _ => column + 1,
+    }
 }

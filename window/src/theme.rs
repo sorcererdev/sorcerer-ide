@@ -38,6 +38,12 @@ impl Theme {
         self.pick(0x57606a, 0x8b949e)
     }
 
+    /// The colour of the cursor. The text it covers is painted over it in its own colour, so it is
+    /// close to the background.
+    pub fn cursor(self) -> Hsla {
+        self.pick(0xb6d4fe, 0x2b5a94)
+    }
+
     /// The colour a stretch of code of `colour` is painted in.
     pub fn colour(self, colour: Colour) -> Hsla {
         match colour {

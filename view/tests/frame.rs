@@ -9,8 +9,9 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
-use sorcerer_ide_view::layout::DocumentLayout;
+use sorcerer_ide_view::layout::{DocumentLayout, Place};
 use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
 
@@ -339,4 +340,43 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let rows = layout.rows(&blocks, 1, usize::MAX);
 
     assert_eq!(rows.len(), 2);
+}
+
+#[test]
+fn a_position_and_its_drawn_place_give_each_other_back() {
+    let blocks = vec![block("src/a.rs", "\tab\n        x\né\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+
+    for (byte, row, column) in [(0, 1, 0), (1, 1, 4), (3, 1, 6), (8, 2, 4), (14, 3, 0)] {
+        let position = Position { block: 1, byte };
+        let place = Place { row, column };
+        assert_eq!(layout.place_of(&blocks, position), Some(place));
+        assert_eq!(layout.position_at(&blocks, place), Some(position));
+    }
+}
+
+#[test]
+fn a_place_inside_a_tab_or_past_a_line_end_gives_the_tab_or_the_line_end() {
+    let blocks = vec![block("src/a.rs", "\tab\r\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let byte_at = |row, column| {
+        layout
+            .position_at(&blocks, Place { row, column })
+            .map(|position| position.byte)
+    };
+
+    assert_eq!(byte_at(1, 2), Some(0));
+    assert_eq!(byte_at(1, 40), Some(3));
+    assert_eq!(byte_at(0, 0), None);
+    assert_eq!(byte_at(2, 0), None);
+}
+
+#[test]
+fn a_position_no_row_shows_has_no_place() {
+    let blocks = vec![block("src/a.rs", "é\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+
+    for (block, byte) in [(1, 1), (1, 9), (2, 0)] {
+        assert_eq!(layout.place_of(&blocks, Position { block, byte }), None);
+    }
 }

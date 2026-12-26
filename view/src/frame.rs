@@ -19,12 +19,33 @@ pub enum Row {
     Line { line: usize, runs: Vec<Run> },
 }
 
-/// What the window shows: the rows of the document that fit it, and the status row's text.
+/// What the window shows: the rows of the document that fit it, the cursor, and the status row's
+/// text.
 ///
 /// With version A of `fixed_clock.rs` shown in a window of 20 rows, the frame holds the header and
 /// lines 1 to 19, and its status reads `main  1 block`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub rows: Vec<Row>,
+    /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
+    pub cursor: Option<Cursor>,
     pub status: String,
+}
+
+/// The cursor in a frame: its row, counted from 0 at the top of the frame, its column as the row is
+/// drawn (a tab runs to the next stop of 4), and its shape.
+///
+/// On the first line of version A of `fixed_clock.rs`, below the header, it is at row 1, column 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cursor {
+    pub row: usize,
+    pub column: usize,
+    pub shape: CursorShape,
+}
+
+/// How the cursor is drawn: a bar before a character, or a block over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorShape {
+    Bar,
+    Block,
 }

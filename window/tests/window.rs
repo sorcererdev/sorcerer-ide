@@ -6,12 +6,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    Entity, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance,
-    point, px, size,
+    Entity, KeyDownEvent, Keystroke, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, WindowAppearance, point, px, size,
 };
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::colour::colours::Colour;
-use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::frame::{CursorShape, Row};
+use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::link::in_process_core::InProcessCore;
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::settle::settle;
@@ -140,6 +141,65 @@ fn a_refusal_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     assert_eq!(text_of_the_last_row(&painted), refusal);
 }
 
+#[gpui::test]
+fn a_key_reaches_the_view_and_the_cursor_is_painted_a_row_down(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_over(core.settled_view(A_PATH), cx);
+    assert_eq!(last_painted(&window, cx).cursor.as_ref().unwrap().row, 1);
+
+    cx.simulate_keystrokes("j");
+
+    let cursor = last_painted(&window, cx).cursor.unwrap();
+    assert_eq!(cursor.row, 2);
+    assert_eq!(cursor.shape, CursorShape::Block);
+    assert_eq!(cursor.x, px(0.));
+    assert!(cursor.width > px(0.), "an empty line has a cursor to see");
+}
+
+#[gpui::test]
+fn a_shifted_key_reaches_the_view_as_the_character_it_types(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_over(core.settled_view(A_PATH), cx);
+    assert_eq!(last_key(&window, cx), None);
+
+    cx.simulate_keystrokes("shift-g->G");
+
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    assert_eq!(
+        last_key(&window, cx),
+        Some(KeyPress {
+            name: "g".to_string(),
+            modifiers: shift,
+            typed: Some('G'),
+        })
+    );
+}
+
+#[gpui::test]
+fn a_key_types_no_control_character_and_nothing_with_control_or_command(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_over(core.settled_view(A_PATH), cx);
+
+    for (keystroke, spelling, typed) in [
+        ("enter->\n", "enter", None),
+        ("tab->\t", "tab", None),
+        ("escape", "escape", None),
+        ("space-> ", "space", Some(' ')),
+        ("ctrl-space-> ", "ctrl-space", None),
+        ("cmd-d->d", "cmd-d", None),
+        ("alt-f->ƒ", "alt-f", Some('ƒ')),
+    ] {
+        press_as_reported(cx, keystroke);
+
+        let press = last_key(&window, cx).unwrap();
+        assert_eq!(press.key().to_string(), spelling);
+        assert_eq!(press.typed, typed, "{spelling}");
+    }
+}
+
 /// A window made over `view`, for a repository folder named `sorcerer-ide`, drawn once.
 fn window_over(
     view: View,
@@ -159,6 +219,10 @@ fn last_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> 
 
 fn rows_asked(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> usize {
     window.read_with(cx, |window, _| window.rows_asked())
+}
+
+fn last_key(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<KeyPress> {
+    window.read_with(cx, |window, _| window.last_key().cloned())
 }
 
 /// The number of the first line in the last painted frame, if it has one.
@@ -185,6 +249,16 @@ fn scroll(cx: &mut VisualTestContext, delta: ScrollDelta) {
 /// A precise scroll of `distance` down the text: the system reports it as a negative `y`.
 fn pixels_down(distance: Pixels) -> ScrollDelta {
     ScrollDelta::Pixels(point(px(0.), -distance))
+}
+
+/// Presses a key as the system reports it, written as GPUI's tests write one: `shift-g->G` is the
+/// `g` key with Shift, typing `G`. Nothing is filled in for a key written without what it types.
+fn press_as_reported(cx: &mut VisualTestContext, keystroke: &'static str) {
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse(keystroke).unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    });
 }
 
 /// The colour the first `Keyword` run of the frame was painted in.

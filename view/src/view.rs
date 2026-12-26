@@ -7,13 +7,17 @@ use sorcerer_ide::protocol::messages::{
 
 use crate::colour::colours::Colours;
 use crate::copy::DocumentCopy;
-use crate::frame::Frame;
+use crate::frame::{Cursor, CursorShape, Frame};
 use crate::input::Input;
-use crate::layout::DocumentLayout;
+use crate::keys::built_in::{LineMove, bound_to};
+use crate::keys::key::KeyPress;
+use crate::layout::{DocumentLayout, Place};
 use crate::scroll::Scroll;
+use crate::selections::position::Position;
+use crate::selections::selection::Selection;
 
 /// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
-/// and the exchange that opens it.
+/// the selections, and the exchange that opens it.
 ///
 /// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
@@ -23,6 +27,7 @@ pub struct View {
     copy: DocumentCopy,
     layout: DocumentLayout,
     scroll: Scroll,
+    selections: Vec<Selection>,
     opening: Opening,
     status: String,
     colours: Box<dyn Colours>,
@@ -36,6 +41,7 @@ impl View {
             copy: DocumentCopy::default(),
             layout: DocumentLayout::default(),
             scroll: Scroll::default(),
+            selections: vec![],
             opening: Opening::Awaiting(Awaited::Document { show }),
             status: String::new(),
             colours,
@@ -47,6 +53,7 @@ impl View {
     pub fn take(&mut self, input: Input) {
         match input {
             Input::FromCore(reply) => self.take_reply(&reply),
+            Input::Key(press) => self.take_key(&press),
             Input::Scroll { rows } => {
                 self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
             }
@@ -87,19 +94,27 @@ impl View {
         &self.status
     }
 
-    /// What the window shows now: the rows from its top, as many as it has, and the status. A
-    /// window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows gives
-    /// none.
+    /// The selections: one, empty, at the first byte of the first block that has text once the
+    /// document has come. None before that, and none in a document with no text.
+    pub fn selections(&self) -> &[Selection] {
+        &self.selections
+    }
+
+    /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
+    /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
+    /// gives none.
     pub fn frame(&self) -> Frame {
         Frame {
             rows: self
                 .layout
                 .rows(self.copy.blocks(), self.scroll.top(), self.scroll.height()),
+            cursor: self.cursor(),
             status: self.status.clone(),
         }
     }
 
     fn take_reply(&mut self, reply: &Reply) {
+        let was_settled = self.settled();
         let previous = std::mem::take(&mut self.copy);
         self.copy = copy_after(previous.clone(), reply);
         self.layout = DocumentLayout::after(
@@ -109,12 +124,80 @@ impl View {
             self.colours.as_ref(),
         );
         self.scroll = self.scroll.within(self.layout.total_rows());
+        // Until the exchange is done a block may still go in above, and the cursor starts there.
+        if !(was_settled && self.every_selection_is_in_the_text()) {
+            self.selections = self.selections_at_the_start();
+        }
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, &self.copy);
         self.status = match reply {
             Reply::Refused(refusal) => refusal.text.clone(),
             Reply::Ok(_) => self.copy.summary_text(),
         };
+    }
+
+    /// Whether there is a selection, and each has both its ends in the text as it is now.
+    fn every_selection_is_in_the_text(&self) -> bool {
+        !self.selections.is_empty()
+            && self
+                .selections
+                .iter()
+                .flat_map(|selection| [selection.anchor(), selection.head()])
+                .all(|position| self.place_of(position).is_some())
+    }
+
+    /// One empty selection at the start of the first block that has text, or none without text.
+    fn selections_at_the_start(&self) -> Vec<Selection> {
+        self.layout
+            .first_position(self.copy.blocks())
+            .map(Selection::empty_at)
+            .into_iter()
+            .collect()
+    }
+
+    /// Runs what the key pressed is bound to. A key that is not bound does nothing.
+    fn take_key(&mut self, press: &KeyPress) {
+        if let Some(line_move) = bound_to(&press.key()) {
+            self.selections = self
+                .selections
+                .iter()
+                .map(|selection| self.moved(*selection, line_move))
+                .collect();
+        }
+    }
+
+    /// `selection` with its cursor a line away, or as it was when there is no line that way.
+    fn moved(&self, selection: Selection, line_move: LineMove) -> Selection {
+        self.a_line_away(selection.head(), line_move)
+            .map_or(selection, Selection::empty_at)
+    }
+
+    /// The position at the same column on the next line down or up, over any header between.
+    fn a_line_away(&self, from: Position, line_move: LineMove) -> Option<Position> {
+        let Place { row, column } = self.place_of(from)?;
+        let on_row = |row| {
+            self.layout
+                .position_at(self.copy.blocks(), Place { row, column })
+        };
+        match line_move {
+            LineMove::Down => (row + 1..self.layout.total_rows()).find_map(on_row),
+            LineMove::Up => (0..row).rev().find_map(on_row),
+        }
+    }
+
+    /// The cursor of the first selection, when its row is among those shown.
+    fn cursor(&self) -> Option<Cursor> {
+        let place = self.place_of(self.selections.first()?.head())?;
+        let row = place.row.checked_sub(self.scroll.top())?;
+        (row < self.scroll.height()).then_some(Cursor {
+            row,
+            column: place.column,
+            shape: CursorShape::Block,
+        })
+    }
+
+    fn place_of(&self, position: Position) -> Option<Place> {
+        self.layout.place_of(self.copy.blocks(), position)
     }
 }
 
