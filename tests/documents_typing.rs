@@ -34,12 +34,13 @@ use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_f
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
-    Author, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber, TextEdit,
-    TimeOfTheVersion,
+    Author, ChangeNumber, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber,
+    TextEdit, TimeOfTheVersion,
 };
 use support::{
     A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
@@ -52,6 +53,10 @@ const NOW: u32 = 106;
 
 /// The bytes of `now`'s lines in version A.
 const LINES_OF_NOW: Range<usize> = 986..1044;
+
+/// `now` as it is in version A, and as an agent rewrites it.
+const NOW_AS_IT_WAS: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
+const NOW_REWRITTEN: &str = "fn now(&self) -> SystemTime {\n        SystemTime::now()\n    }";
 
 /// The versions of the design's example.
 const A: &str = "5613ed51";
@@ -202,6 +207,11 @@ impl Core {
 
     /// The agent puts texts in place of ranges of the file as it is now, in one change.
     fn agent_types(&self, path: &str, edits: &[(Range<usize>, &str)]) {
+        self.types_as(AGENT, path, edits);
+    }
+
+    /// The same by any author. Gives the number of the change.
+    fn types_as(&self, author: Author, path: &str, edits: &[(Range<usize>, &str)]) -> ChangeNumber {
         let version = version_named(self.now(path).version);
         let edits = edits.iter().map(|(range, text)| TextEdit {
             file: file(path),
@@ -212,9 +222,41 @@ impl Core {
         });
         let request = EditTextRequest {
             edits: edits.collect(),
+            author,
+        };
+        edit_text(&self.workspace, &request).unwrap().files[0].number
+    }
+
+    /// The agent takes the change `number` of its own back.
+    fn agent_takes_back(&self, path: &str, number: ChangeNumber) {
+        let request = TakeBackRequest {
+            edits: vec![TypedEdit {
+                file: file(path),
+                number,
+            }],
             author: AGENT,
         };
-        edit_text(&self.workspace, &request).unwrap();
+        take_back(&self.workspace, &request).unwrap();
+    }
+
+    /// An agent puts `text` in place of the whole of `now`.
+    fn agent_rewrites_now(&self, text: &str) {
+        let request = NodesRequest {
+            file: file(A_PATH),
+            kind: Some("function_item".to_string()),
+            lines: None,
+        };
+        let functions = nodes(&self.workspace, &request).unwrap();
+        let now = functions
+            .into_iter()
+            .find(|node| node.first_line.starts_with("fn now("));
+        let request = ReplaceNodeRequest {
+            file: file(A_PATH),
+            node: held(now.unwrap().id),
+            text: text.to_string(),
+            author: AGENT,
+        };
+        replace_node(&self.workspace, &request).unwrap();
     }
 
     /// The file saved, gone from the disk, looked at by a command, which closes it and drops its
@@ -290,6 +332,17 @@ fn text_changed(path: &str) -> DocumentsRefusal {
 
 fn not_kept(path: &str) -> DocumentsRefusal {
     DocumentsRefusal::Workspace(Refusal::EditNotKept { file: file(path) })
+}
+
+fn changed_since(path: &str, author: Author) -> DocumentsRefusal {
+    DocumentsRefusal::Workspace(Refusal::ChangedSince {
+        file: file(path),
+        author,
+    })
+}
+
+fn version_a_with_now_rewritten() -> String {
+    VERSION_A.replace(NOW_AS_IT_WAS, NOW_REWRITTEN)
 }
 
 /// The edits told of `block`, one after another.
@@ -1286,15 +1339,9 @@ fn an_undo_across_two_files_that_one_refuses_changes_neither() {
     core.agent_types(NOTES, &[(1..1, "x")]);
     let before = [core.text(A_PATH), core.text(NOTES)];
 
-    let first = core.undo();
-    let second = core.undo();
+    let refused = core.undo();
 
-    let in_the_way = DocumentsRefusal::Workspace(Refusal::ChangedSince {
-        file: file(NOTES),
-        author: AGENT,
-    });
-    assert_eq!(first, Err(in_the_way.clone()));
-    assert_eq!(second, Err(in_the_way));
+    assert_eq!(refused, Err(changed_since(NOTES, AGENT)));
     assert_eq!([core.text(A_PATH), core.text(NOTES)], before);
 
     // The agent's text out of the way, the group is taken back, in both files.
@@ -1302,6 +1349,134 @@ fn an_undo_across_two_files_that_one_refuses_changes_neither() {
     core.undo().unwrap();
     assert_eq!(core.text(A_PATH), VERSION_A);
     assert_eq!(core.text(NOTES), NOTES_TEXT);
+}
+
+/// Types `// a` at the start of version A as group 1 and `x` after `self.time` as group 2, and then an
+/// agent rewrites `now`, so that group 2 is refused.
+fn two_groups_and_the_newest_refused() -> Core {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 0..0, "// a"));
+    core.type_one(edit_of(&whole, 1037..1037, "x"));
+    core.agent_rewrites_now(NOW_REWRITTEN);
+    core
+}
+
+#[test]
+fn the_first_undo_says_why_and_the_second_goes_on() {
+    let core = two_groups_and_the_newest_refused();
+    let before = core.text(A_PATH);
+
+    let first = core.undo();
+    let after_the_first = core.text(A_PATH);
+    let second = core.undo().unwrap();
+
+    assert_eq!(first, Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(after_the_first, before);
+    assert_eq!(second.group, GroupNumber(1));
+    assert_eq!(core.text(A_PATH), version_a_with_now_rewritten());
+    // Group 2 is forgotten: it is neither among those made nor among those undone.
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.redo().unwrap().group, GroupNumber(1));
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
+#[test]
+fn the_first_redo_says_why_and_the_second_goes_on() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 1037..1037, "x"));
+    core.type_one(edit_of(&whole, 0..0, "// a"));
+    core.undo().unwrap();
+    core.undo().unwrap();
+    core.agent_rewrites_now(NOW_REWRITTEN);
+
+    let first = core.redo();
+    let after_the_first = core.text(A_PATH);
+    let second = core.redo().unwrap();
+
+    assert_eq!(first, Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(after_the_first, version_a_with_now_rewritten());
+    assert_eq!(second.group, GroupNumber(2));
+    let with_the_comment = format!("// a{}", version_a_with_now_rewritten());
+    assert_eq!(core.text(A_PATH), with_the_comment);
+    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
+#[test]
+fn typing_between_the_two_asks_again() {
+    let core = two_groups_and_the_newest_refused();
+    let refused = Err(changed_since(A_PATH, AGENT));
+
+    assert_eq!(core.undo(), refused);
+    let typed = core.type_one(edit_of(&core.blocks()[0], 0..0, "y"));
+    assert_eq!(typed.group, GroupNumber(3));
+    assert_eq!(core.undo().unwrap().group, GroupNumber(3));
+    assert_eq!(core.undo(), refused);
+    assert_eq!(core.undo().unwrap().group, GroupNumber(1));
+}
+
+/// Even a file that no group is in: asking once more loses nothing.
+#[test]
+fn a_file_renamed_between_the_two_asks_again() {
+    let core = two_groups_and_the_newest_refused();
+    let refused = Err(changed_since(A_PATH, AGENT));
+
+    assert_eq!(core.undo(), refused);
+    rename(&core, NOTES, "other.txt");
+    core.follow();
+    assert_eq!(core.undo(), refused);
+    assert_eq!(core.undo().unwrap().group, GroupNumber(1));
+}
+
+/// The agent takes its own change back. Writing the same text again would not do: the `x` in it would be
+/// the agent's.
+#[test]
+fn a_group_that_can_be_undone_by_then_is_undone() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 0..0, "// a"));
+    core.type_one(edit_of(&whole, 1037..1037, "x"));
+    let over_self_timex = [(1032..1042, "SystemTime::now()")];
+    let by_the_agent = core.types_as(AGENT, A_PATH, &over_self_timex);
+
+    let first = core.undo();
+    core.agent_takes_back(A_PATH, by_the_agent);
+    let second = core.undo().unwrap();
+
+    assert_eq!(first, Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(second.group, GroupNumber(2));
+    assert_eq!(core.text(A_PATH), format!("// a{VERSION_A}"));
+}
+
+/// Another agent is in the way of each group, so that a refusal tells which group it is of.
+#[test]
+fn two_refused_groups_take_two_more_undos() {
+    let core = two_groups_and_the_newest_refused();
+    let another = Author::Session(SessionNumber::FIRST.next());
+    core.types_as(another, A_PATH, &[(2..2, "z")]);
+    let before = core.text(A_PATH);
+
+    assert_eq!(core.undo(), Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(core.undo(), Err(changed_since(A_PATH, another)));
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.text(A_PATH), before);
+}
+
+/// Group 3 is undone before the agent rewrites `now`, so its redo is refused as the undo of group 2 is.
+#[test]
+fn a_refused_redo_does_not_forget_the_refused_undo() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 0..0, "// a"));
+    core.type_one(edit_of(&whole, 1037..1037, "x"));
+    core.type_one(edit_of(&whole, 1033..1033, "y"));
+    core.undo().unwrap();
+    core.agent_rewrites_now(NOW_REWRITTEN);
+
+    assert_eq!(core.undo(), Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(core.redo(), Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(core.undo().unwrap().group, GroupNumber(1));
 }
 
 /// An agent renames one of the two files all the while the person types in both, so that now and then the

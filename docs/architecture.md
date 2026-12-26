@@ -496,8 +496,10 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
   `redo` takes back what undid it; each text returns to the block it was in. An undo that another
-  author's change is in the way of is refused, and the group stays. A group is forgotten when its
-  edits are kept no longer, and when a file it is in is made, deleted or renamed.
+  author's change is in the way of is refused (`changed_since`), and the group stays. If nothing was
+  typed since, a second undo tries it once more, and if it is still refused forgets it and undoes the
+  group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
+  longer, and when a file it is in is made, deleted or renamed.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file

@@ -83,6 +83,8 @@ pub struct Groups {
     undone: Vec<Arc<Group>>,
     /// The last number given out.
     last: Option<GroupNumber>,
+    /// Which group the person was already told cannot be turned.
+    refused_last: RefusedLast,
 }
 
 impl Groups {
@@ -123,6 +125,7 @@ impl Groups {
             made: self.made,
             undone: Vec::new(),
             last: self.last.max(Some(number)),
+            refused_last: RefusedLast::default(),
         }
     }
 
@@ -147,25 +150,59 @@ impl Groups {
                 changes: changes.into_iter().map(Arc::new).collect(),
             }));
         }
+        self.refused_last = RefusedLast::default();
         self
     }
 
     /// The groups after the newest could not be turned that way.
     ///
-    /// It is forgotten when it never can be, as it would be in the way of those before it: the file
-    /// no longer keeps one of its edits (`EditNotKept`), or is gone with nothing unsaved, which
-    /// closes it and drops its edits (`NoSuchFile`). After any other refusal, such as `ChangedSince`,
-    /// it stays.
-    pub fn after_the_refusal(mut self, way: Way, refusal: &Refusal) -> Groups {
-        let never = matches!(
-            refusal,
-            Refusal::EditNotKept { .. } | Refusal::NoSuchFile { .. }
-        );
+    /// - It is forgotten when it never can be, as it would be in the way of those before it: the file
+    ///   no longer keeps one of its edits (`EditNotKept`), or is gone with nothing unsaved, which
+    ///   closes it and drops its edits (`NoSuchFile`).
+    /// - Refused as `ChangedSince`, it stays the first time, and is remembered as the one refused last
+    ///   that way. Refused so again, it is forgotten (see `refused_again`).
+    /// - After any other refusal the groups stay as they are.
+    ///
+    /// With groups 1 and 2 made and an agent's change in the way of 2, the first undo leaves both, and
+    /// the second leaves group 1 alone, which is then tried.
+    pub fn after_the_refusal(self, way: Way, refusal: &Refusal) -> Groups {
+        match refusal {
+            Refusal::EditNotKept { .. } | Refusal::NoSuchFile { .. } => {
+                self.without_the_newest(way)
+            }
+            Refusal::ChangedSince { .. } if self.refused_again(way, refusal) => {
+                self.without_the_newest(way)
+            }
+            Refusal::ChangedSince { .. } => self.remembering_the_newest_refused(way),
+            _ => self,
+        }
+    }
+
+    /// Whether `refusal`, which the newest just met that way, is `ChangedSince` for the second time in
+    /// a row. Then the person was told why, and the group before it is to be tried. The first refusal
+    /// no longer counts once something was typed, a group was turned either way, or a file with edits
+    /// in the groups may have gone (`without_edits_in`).
+    pub fn refused_again(&self, way: Way, refusal: &Refusal) -> bool {
+        let newest = self.newest(way).map(|group| group.number);
+        matches!(refusal, Refusal::ChangedSince { .. })
+            && newest.is_some()
+            && self.refused_last.that_way(way) == newest
+    }
+
+    fn without_the_newest(mut self, way: Way) -> Groups {
         match way {
-            Way::Undo if never => self.made.pop(),
-            Way::Redo if never => self.undone.pop(),
-            _ => None,
+            Way::Undo => self.made.pop(),
+            Way::Redo => self.undone.pop(),
         };
+        self
+    }
+
+    fn remembering_the_newest_refused(mut self, way: Way) -> Groups {
+        let newest = self.newest(way).map(|group| group.number);
+        match way {
+            Way::Undo => self.refused_last.undo = newest,
+            Way::Redo => self.refused_last.redo = newest,
+        }
         self
     }
 
@@ -175,6 +212,23 @@ impl Groups {
             |group: &Arc<Group>| group.changes.iter().all(|change| change.file != *file);
         self.made.retain(elsewhere);
         self.undone.retain(elsewhere);
+        self.refused_last = RefusedLast::default();
         self
+    }
+}
+
+/// The group that was refused last as `ChangedSince`, each way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RefusedLast {
+    undo: Option<GroupNumber>,
+    redo: Option<GroupNumber>,
+}
+
+impl RefusedLast {
+    fn that_way(self, way: Way) -> Option<GroupNumber> {
+        match way {
+            Way::Undo => self.undo,
+            Way::Redo => self.redo,
+        }
     }
 }
