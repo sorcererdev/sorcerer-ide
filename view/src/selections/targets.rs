@@ -8,7 +8,8 @@ use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 use crate::selections::words::{
     before_character, next_word_end, next_word_end_or_document_end, next_word_start,
-    next_word_start_or_line_end, previous_word_start, to_character,
+    next_word_start_or_document_end, next_word_start_or_line_end, previous_word_start,
+    to_character,
 };
 
 /// What a motion goes over, and how far.
@@ -32,7 +33,8 @@ pub struct Ground<'a> {
 ///
 /// `None` when there is nothing to go to: `up` on the first line, `left` at the start of a line,
 /// or, on the last line, `down` and also `line_end` with a count above 1, since both ask for a line
-/// below it.
+/// below it. With no count, or a count of 1, `last_line_of_the_count` and
+/// `last_character_of_the_count` are `None` too: the head is there already.
 pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option<Position> {
     let Ground {
         text,
@@ -50,6 +52,9 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
     match target {
         Target::Left => line.back(head.byte, times).map(|byte| line.at(byte)),
         Target::Right => line.forward(head.byte, times).map(|byte| line.at(byte)),
+        Target::LastCharacterOfTheCount => line
+            .forward(head.byte, times.saturating_sub(1))
+            .map(|byte| line.at(byte)),
         Target::LineStart => Some(line.at(line.start())),
         Target::FirstNonBlank => Some(line.at(line.on_a_character(line.first_non_blank()))),
         Target::LineEnd if number == last && times > 1 => None,
@@ -63,10 +68,15 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::Down => on_line(number.saturating_add(times).min(last)),
         Target::FirstLine => count.map_or_else(|| on_line(0), on_line_of_the_file),
         Target::Line => count.map_or_else(|| on_line(last), on_line_of_the_file),
+        Target::LastLineOfTheCount if times == 1 || number == last => None,
+        Target::LastLineOfTheCount => {
+            on_line(number.saturating_add(times.saturating_sub(1)).min(last))
+        }
         Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(*half_window))?),
         Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(*half_window))?),
         Target::NextWordStart => next_word_start(head, times, text),
         Target::NextWordStartOrLineEnd => next_word_start_or_line_end(head, times, text),
+        Target::NextWordStartOrDocumentEnd => next_word_start_or_document_end(head, times, text),
         Target::PreviousWordStart | Target::PreviousWordStartOrWholeLines => {
             previous_word_start(head, times, text)
         }
@@ -137,11 +147,13 @@ pub fn reach_of(target: &Target) -> Reach {
         | Target::NextWordEndOrDocumentEnd
         | Target::ToCharacter(_)
         | Target::BeforeCharacter(_)
+        | Target::LastCharacterOfTheCount
         | Target::LineEnd => Reach::Through,
         Target::Up
         | Target::Down
         | Target::FirstLine
         | Target::Line
+        | Target::LastLineOfTheCount
         | Target::HalfWindowDown
         | Target::HalfWindowUp => Reach::WholeLines,
         Target::NextWordStartOrLineEnd | Target::PreviousWordStartOrWholeLines => {
@@ -150,6 +162,7 @@ pub fn reach_of(target: &Target) -> Reach {
         Target::Left
         | Target::Right
         | Target::NextWordStart
+        | Target::NextWordStartOrDocumentEnd
         | Target::PreviousWordStart
         | Target::LineStart
         | Target::FirstNonBlank => Reach::UpTo,
@@ -241,6 +254,7 @@ fn column_wanted_after(
         | Target::Down
         | Target::FirstLine
         | Target::Line
+        | Target::LastLineOfTheCount
         | Target::HalfWindowDown
         | Target::HalfWindowUp => from.column_wanted(text),
         Target::LineEnd => Some(WantedColumn::LineEnd),
@@ -248,8 +262,10 @@ fn column_wanted_after(
         | Target::Right
         | Target::LineStart
         | Target::FirstNonBlank
+        | Target::LastCharacterOfTheCount
         | Target::NextWordStart
         | Target::NextWordStartOrLineEnd
+        | Target::NextWordStartOrDocumentEnd
         | Target::PreviousWordStart
         | Target::PreviousWordStartOrWholeLines
         | Target::NextWordEnd

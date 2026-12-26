@@ -50,6 +50,12 @@ keys."9" = "count_digit 9"
 when = "prompt == closed"
 keys."0" = "count_digit 0"
 
+# A number before a visual mode is how much is selected.
+[[layer]]
+when = "count == begun and prompt == closed"
+keys."v" = ["set mode visual", "extend last_character_of_the_count"]
+keys."V" = ["set mode visual_line", "extend last_line_of_the_count"]
+
 # What an operator takes, where that is not what the motion alone goes over. It takes no half
 # window: a key bound to `false` gives it up, as any key that is not bound does.
 [[layer]]
@@ -58,13 +64,13 @@ keys."y" = "select line"
 keys."w" = "move next_word_start_or_line_end"
 keys."b" = "move previous_word_start_or_whole_lines"
 keys."e" = "move next_word_end_or_document_end"
-keys."i w" = "select inside_word"
+keys."i w" = "select inside_word_before_line_end"
 keys."a w" = "select around_word"
-keys."i (" = "select inside ("
+keys."i (" = "select inside_before_line_end ("
 keys."a (" = "select around ("
-keys."i [" = "select inside ["
+keys."i [" = "select inside_before_line_end ["
 keys."a [" = "select around ["
-keys."i {" = "select inside {"
+keys."i {" = "select inside_before_line_end {"
 keys."a {" = "select around {"
 keys."i \"" = "select inside \""
 keys."a \"" = "select around \""
@@ -72,7 +78,8 @@ keys."ctrl-d" = false
 keys."ctrl-u" = false
 
 # What the visual modes set. It holds while a line is typed too, so that a selection stays as it
-# looks. The cursor may stand on a line's end, and the selection then takes the line end.
+# looks. The cursor may stand on a line's end, and the selection then takes the line end, unless it
+# is the last line's.
 [[layer]]
 when = "mode != normal"
 move = "keeps_the_anchor"
@@ -87,20 +94,25 @@ when = "mode == visual_line"
 selection = "whole_lines"
 
 # The keys of both visual modes. Leaving one also drops a count or a register that waits. The mode
-# is set before the selection collapses, which it cannot do in a document with no text.
+# is set before the selection collapses, which it cannot do in a document with no text. An object
+# makes a selection of characters, also from whole lines. The `y` here is for a selection with
+# nothing to copy, on an empty last line: the layers below bind it for every other.
 [[layer]]
 when = "mode != normal and prompt == closed"
 keys."escape" = ["cancel", "set mode normal", "collapse head"]
-keys."i w" = "select inside_word"
-keys."a w" = "select around_word"
-keys."i (" = "select inside ("
-keys."a (" = "select around ("
-keys."i [" = "select inside ["
-keys."a [" = "select around ["
-keys."i {" = "select inside {"
-keys."a {" = "select around {"
-keys."i \"" = "select inside \""
-keys."a \"" = "select around \""
+keys."y" = ["cancel", "set mode normal", "collapse head"]
+keys."w" = "move next_word_start_or_document_end"
+keys."e" = "move next_word_end_or_document_end"
+keys."i w" = ["select inside_word", "set mode visual"]
+keys."a w" = ["select around_word", "set mode visual"]
+keys."i (" = ["select inside (", "set mode visual"]
+keys."a (" = ["select around (", "set mode visual"]
+keys."i [" = ["select inside [", "set mode visual"]
+keys."a [" = ["select around [", "set mode visual"]
+keys."i {" = ["select inside {", "set mode visual"]
+keys."a {" = ["select around {", "set mode visual"]
+keys."i \"" = ["select inside \"", "set mode visual"]
+keys."a \"" = ["select around \"", "set mode visual"]
 click = ["place_cursor", "cancel", "set mode normal"]
 
 [[layer]]

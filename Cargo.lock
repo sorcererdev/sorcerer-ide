@@ -4794,6 +4794,7 @@ dependencies = [
 name = "sorcerer-ide-view"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "sorcerer-ide",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",

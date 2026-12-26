@@ -15,6 +15,8 @@ pub enum Target {
     NextWordStart,
     /// The start of the next word, but no further than the end of the line the last word is on.
     NextWordStartOrLineEnd,
+    /// The start of the next word, or the end of the document from its last character.
+    NextWordStartOrDocumentEnd,
     PreviousWordStart,
     /// The start of the word before. An operator takes whole lines where it comes from the start
     /// of a line and only blanks are before that word.
@@ -27,6 +29,12 @@ pub enum Target {
     LineEnd,
     FirstLine,
     Line,
+    /// The last of as many characters as the count says, the head's own the first: with 3, two to
+    /// the right. With no count the head stays.
+    LastCharacterOfTheCount,
+    /// The last of as many lines as the count says, the head's own the first: with 3, two down.
+    /// With no count the head stays.
+    LastLineOfTheCount,
     /// On the next such character on the line. `None` until a character is given.
     ToCharacter(Option<char>),
     /// Just before the next such character on the line. `None` until a character is given.
@@ -49,8 +57,14 @@ pub enum Pair {
 pub enum Object {
     Line,
     InsideWord,
+    /// The word, less a line end that is its last character. Only an empty line, which is a word
+    /// of nothing but its line end, has one there, and so it gives no text.
+    InsideWordBeforeLineEnd,
     AroundWord,
     Inside(Pair),
+    /// What is inside the pair, less a line end that is its last character: in `(a` with `)` on the
+    /// line below it is `a`. Whole lines keep theirs.
+    InsideBeforeLineEnd(Pair),
     Around(Pair),
 }
 
@@ -142,6 +156,10 @@ const TARGETS: &[(&str, Target)] = &[
         "next_word_start_or_line_end",
         Target::NextWordStartOrLineEnd,
     ),
+    (
+        "next_word_start_or_document_end",
+        Target::NextWordStartOrDocumentEnd,
+    ),
     ("previous_word_start", Target::PreviousWordStart),
     (
         "previous_word_start_or_whole_lines",
@@ -157,6 +175,11 @@ const TARGETS: &[(&str, Target)] = &[
     ("line_end", Target::LineEnd),
     ("first_line", Target::FirstLine),
     ("line", Target::Line),
+    (
+        "last_character_of_the_count",
+        Target::LastCharacterOfTheCount,
+    ),
+    ("last_line_of_the_count", Target::LastLineOfTheCount),
     ("half_window_down", Target::HalfWindowDown),
     ("half_window_up", Target::HalfWindowUp),
 ];
@@ -165,11 +188,26 @@ const TARGETS: &[(&str, Target)] = &[
 const OBJECTS: &[(&str, Object)] = &[
     ("line", Object::Line),
     ("inside_word", Object::InsideWord),
+    (
+        "inside_word_before_line_end",
+        Object::InsideWordBeforeLineEnd,
+    ),
     ("around_word", Object::AroundWord),
 ];
 
 const INSIDE: &str = "inside";
+const INSIDE_BEFORE_LINE_END: &str = "inside_before_line_end";
 const AROUND: &str = "around";
+
+/// Makes an object of its pair: `Object::Inside` is one.
+type ObjectOfAPair = fn(Pair) -> Object;
+
+/// The objects that take a pair, each by its word.
+const OBJECTS_OF_A_PAIR: &[(&str, ObjectOfAPair)] = &[
+    (INSIDE, Object::Inside),
+    (INSIDE_BEFORE_LINE_END, Object::InsideBeforeLineEnd),
+    (AROUND, Object::Around),
+];
 
 /// The pairs, each by its opening mark.
 const PAIRS: &[(&str, Pair)] = &[
@@ -330,17 +368,11 @@ impl Object {
         let Some((first, rest)) = words.split_first() else {
             return Err("select needs an object".to_string());
         };
-        match *first {
-            INSIDE | AROUND => {
-                let pair =
-                    one_word(first, "a pair", rest).and_then(|w| value_of(PAIRS, "pair", w))?;
-                Ok(if *first == INSIDE {
-                    Object::Inside(pair)
-                } else {
-                    Object::Around(pair)
-                })
-            }
-            _ => {
+        match OBJECTS_OF_A_PAIR.iter().find(|(word, _)| word == first) {
+            Some((_, of_pair)) => one_word(first, "a pair", rest)
+                .and_then(|word| value_of(PAIRS, "pair", word))
+                .map(of_pair),
+            None => {
                 let object = value_of(OBJECTS, "object", first)?;
                 no_more_words(first, rest).map(|()| object)
             }
@@ -348,9 +380,11 @@ impl Object {
     }
 
     fn text(&self) -> String {
+        let with_pair = |word: &str, pair: &Pair| format!("{word} {}", word_of(PAIRS, pair));
         match self {
-            Object::Inside(pair) => format!("{INSIDE} {}", word_of(PAIRS, pair)),
-            Object::Around(pair) => format!("{AROUND} {}", word_of(PAIRS, pair)),
+            Object::Inside(pair) => with_pair(INSIDE, pair),
+            Object::InsideBeforeLineEnd(pair) => with_pair(INSIDE_BEFORE_LINE_END, pair),
+            Object::Around(pair) => with_pair(AROUND, pair),
             plain => word_of(OBJECTS, plain).to_string(),
         }
     }

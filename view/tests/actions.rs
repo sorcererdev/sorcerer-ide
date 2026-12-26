@@ -3,13 +3,14 @@
 use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 17] = [
+const PLAIN_TARGETS: [Target; 20] = [
     Target::Left,
     Target::Right,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
     Target::NextWordStartOrLineEnd,
+    Target::NextWordStartOrDocumentEnd,
     Target::PreviousWordStart,
     Target::PreviousWordStartOrWholeLines,
     Target::NextWordEnd,
@@ -19,6 +20,8 @@ const PLAIN_TARGETS: [Target; 17] = [
     Target::LineEnd,
     Target::FirstLine,
     Target::Line,
+    Target::LastCharacterOfTheCount,
+    Target::LastLineOfTheCount,
     Target::HalfWindowDown,
     Target::HalfWindowUp,
 ];
@@ -36,9 +39,15 @@ fn every_target() -> Vec<Target> {
 
 fn every_object() -> Vec<Object> {
     let pairs = [Pair::Round, Pair::Square, Pair::Curly, Pair::Quote];
-    let mut objects = vec![Object::Line, Object::InsideWord, Object::AroundWord];
+    let mut objects = vec![
+        Object::Line,
+        Object::InsideWord,
+        Object::InsideWordBeforeLineEnd,
+        Object::AroundWord,
+    ];
     for pair in pairs {
         objects.push(Object::Inside(pair));
+        objects.push(Object::InsideBeforeLineEnd(pair));
         objects.push(Object::Around(pair));
     }
     objects

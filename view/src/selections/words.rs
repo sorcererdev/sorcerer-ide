@@ -78,9 +78,17 @@ pub fn next_word_end_or_document_end(
     times: usize,
     text: &DocumentText,
 ) -> Option<Position> {
-    let start = Spot::of(from, text)?;
-    let end = stepped(start, times, text, end_of_the_next_word);
-    (end != start).then(|| end.position())
+    moved_by_words_or_to_the_end(from, times, text, end_of_the_next_word)
+}
+
+/// As `next_word_start`, but from the last character of the document it is the document's end,
+/// where `next_word_start` goes nowhere.
+pub fn next_word_start_or_document_end(
+    from: Position,
+    times: usize,
+    text: &DocumentText,
+) -> Option<Position> {
+    moved_by_words_or_to_the_end(from, times, text, start_of_the_next_word)
 }
 
 /// The place of the `times`-th `wanted` after `from` on its line. In version A, from byte 1020 the
@@ -127,6 +135,19 @@ fn moved_by_words(
     let end = stepped(start, times, text, step);
     let steps_onto_the_documents_end = end.next(text).is_none() && start.next(text) == Some(end);
     (end != start && !steps_onto_the_documents_end).then(|| end.position())
+}
+
+/// As `moved_by_words`, but the head also steps from the last character of the document onto its
+/// end.
+fn moved_by_words_or_to_the_end(
+    from: Position,
+    times: usize,
+    text: &DocumentText,
+    step: Step,
+) -> Option<Position> {
+    let start = Spot::of(from, text)?;
+    let end = stepped(start, times, text, step);
+    (end != start).then(|| end.position())
 }
 
 /// Where `times` steps from `start` end, or where they run out of text.

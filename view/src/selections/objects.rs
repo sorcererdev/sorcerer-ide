@@ -20,8 +20,14 @@ pub fn range_of(
     match object {
         Object::Line => lines(at, times, text),
         Object::InsideWord => inside_words(at, times, text),
+        Object::InsideWordBeforeLineEnd => {
+            inside_words(at, times, text).map(|covered| before_its_line_end(covered, text))
+        }
         Object::AroundWord => around_words(at, times, text),
         Object::Inside(pair) => inside_pair(pair, at, times, text),
+        Object::InsideBeforeLineEnd(pair) => {
+            inside_pair(pair, at, times, text).map(|covered| before_its_line_end(covered, text))
+        }
         Object::Around(pair) => around_pair(pair, at, times, text),
     }
 }
@@ -104,6 +110,22 @@ fn covered_by(first: Run, last: Run) -> Covered {
             byte: last.to,
         },
         whole_lines: false,
+    }
+}
+
+/// `covered` less a line end that is its last character. In `(a` with `)` on the line below it, the
+/// inside of the pair is `a` and its line end, and this is `a`. Whole lines keep theirs.
+fn before_its_line_end(covered: Covered, text: &DocumentText) -> Covered {
+    if covered.whole_lines || covered.is_empty() {
+        return covered;
+    }
+    let is_a_line_end = |at: &Position| {
+        Spot::of(*at, text).is_some_and(|last_spot| last_spot.character(text).is_none())
+    };
+    let line_end = text.character_before(covered.end).filter(is_a_line_end);
+    Covered {
+        end: line_end.unwrap_or(covered.end),
+        ..covered
     }
 }
 

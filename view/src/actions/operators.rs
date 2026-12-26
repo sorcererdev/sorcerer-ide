@@ -31,7 +31,8 @@ impl Taken {
     }
 
     /// The `object` at the head of `from`. The cursor is left at its start, or for `line` where it
-    /// was. `None` when there is no such object, or it is empty.
+    /// was. An empty object gives no text, and the cursor goes into it all the same: from the `f` of
+    /// `f()` it is left on the `)`. `None` when there is no such object.
     pub fn over(
         object: &Object,
         from: &Selection,
@@ -43,7 +44,7 @@ impl Taken {
             Object::Line => from.head(),
             _ => covered.start,
         };
-        (!covered.is_empty()).then_some(Taken { covered, cursor })
+        Some(Taken { covered, cursor })
     }
 }
 

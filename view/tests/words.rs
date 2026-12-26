@@ -200,6 +200,35 @@ fn where_a_word_motion_at_the_end_of_the_document_rests_is_for_the_mapping_to_sa
 }
 
 #[test]
+fn a_word_motion_or_the_end_of_the_document_goes_there_from_the_last_character() {
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab cd\n")]);
+    for (target, from_the_start) in [
+        (Target::NextWordStartOrDocumentEnd, 3),
+        (Target::NextWordEndOrDocumentEnd, 1),
+    ] {
+        assert_eq!(moved_from(&view, &target, 0, 1), Some(from_the_start));
+        assert_eq!(moved_from(&view, &target, 4, 1), Some(5), "{target:?}");
+        assert_eq!(moved_from(&view, &target, 5, 1), None, "{target:?}");
+    }
+}
+
+/// The head's own character or line is the first of the count, so with 1 it stays.
+#[test]
+fn the_last_of_a_count_is_one_less_away() {
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "abcd\nef\nghij\n")]);
+    for (target, times, reached) in [
+        (Target::LastCharacterOfTheCount, 1, None),
+        (Target::LastCharacterOfTheCount, 3, Some(3)),
+        (Target::LastCharacterOfTheCount, 9, Some(4)),
+        (Target::LastLineOfTheCount, 1, None),
+        (Target::LastLineOfTheCount, 2, Some(6)),
+        (Target::LastLineOfTheCount, 9, Some(9)),
+    ] {
+        assert_eq!(moved_from(&view, &target, 1, times), reached, "{target:?}");
+    }
+}
+
+#[test]
 fn extending_by_a_word_to_the_end_of_the_document_covers_the_last_character() {
     for rests in ["on_a_character", "anywhere"] {
         let settings = format!("selection = \"between\"\nrests = \"{rests}\"");
@@ -826,6 +855,48 @@ fn an_object_does_not_reach_into_another_block() {
     run(&mut view, "select inside (");
 
     assert_eq!(view.status(), "select inside ( cannot run now");
+}
+
+/// An operator takes these. The inside of the last pair is whole lines, which keep their line end.
+#[test]
+fn an_object_before_the_line_end_leaves_out_a_last_line_end() {
+    check_the_table(&[
+        ("a\n\nb\n", "inside_word", 2, 1, Some((2, 3))),
+        (
+            "a\n\nb\n",
+            "inside_word_before_line_end",
+            2,
+            1,
+            Some((2, 2)),
+        ),
+        (
+            "a\n\nb\n",
+            "inside_word_before_line_end",
+            0,
+            2,
+            Some((0, 2)),
+        ),
+        (
+            "a\n\nb\n",
+            "inside_word_before_line_end",
+            0,
+            3,
+            Some((0, 4)),
+        ),
+        (
+            "one two\n",
+            "inside_word_before_line_end",
+            4,
+            1,
+            Some((4, 7)),
+        ),
+        ("(a\n)\n", "inside (", 1, 1, Some((1, 3))),
+        ("(a\n)\n", "inside_before_line_end (", 1, 1, Some((1, 2))),
+        ("(a\nb)\n", "inside_before_line_end (", 1, 1, Some((1, 4))),
+        ("()\n", "inside_before_line_end (", 0, 1, Some((1, 1))),
+        ("(\n)\n", "inside_before_line_end (", 0, 1, Some((2, 2))),
+        ("(\na\n)\n", "inside_before_line_end (", 0, 1, Some((2, 4))),
+    ]);
 }
 
 fn check_the_table(table: &[Row]) {

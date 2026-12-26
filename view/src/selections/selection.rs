@@ -181,17 +181,16 @@ impl Selection {
     }
 
     /// What the selection covers. From 1028 to 1031 on line 36 of version A, that is 1028 to 1031
-    /// `between` its ends, 1028 to 1032 `with_its_ends`, and 1020 to 1038 as `whole_lines`.
+    /// `between` its ends, 1028 to 1032 `with_its_ends`, and 1020 to 1038 as `whole_lines`. With its
+    /// ends it takes a line end too, where its later end is on one, but not that of the document's
+    /// last line: from 1044 to 1045 it covers 1044 to 1045.
     pub(crate) fn covered(&self, covers: Covers, text: &DocumentText) -> Option<Covered> {
         let (first, last) = text.in_order(self.anchor, self.head);
         let first_line = text.line_at(first)?;
         let last_line = text.line_at(last)?;
         let (start, end) = match covers {
             Covers::Between => (first, last),
-            Covers::WithItsEnds => (
-                first,
-                last_line.at(last_line.past_the_character_at(last.byte)),
-            ),
+            Covers::WithItsEnds => (first, text.past_the_character_at(last)?),
             Covers::WholeLines => (
                 first_line.at(first_line.start()),
                 last_line.at(last_line.past_the_line_end()),

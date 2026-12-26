@@ -98,7 +98,7 @@ impl SelectionSet {
 
     /// Whether some selection has an `object` at its head that it can cover: one that is not
     /// empty.
-    pub(crate) fn have_an_object(
+    pub(crate) fn have_an_object_to_cover(
         &self,
         object: &Object,
         count: Option<usize>,
@@ -108,6 +108,19 @@ impl SelectionSet {
         self.0
             .iter()
             .any(|selection| selection_over(object, selection, count, covers, text).is_some())
+    }
+
+    /// Whether some selection has an `object` at its head, empty or not.
+    pub(crate) fn have_an_object(
+        &self,
+        object: &Object,
+        count: Option<usize>,
+        text: &DocumentText,
+    ) -> bool {
+        let has_one = |selection: &Selection| {
+            range_of(object, selection.head(), count.unwrap_or(1), text).is_some()
+        };
+        self.0.iter().any(has_one)
     }
 
     /// Each empty, at the end of it that `end` names.

@@ -14,5 +14,5 @@ pub use documents::{
     anchor_and_head, block, document, head, lost_block, put_the_head_at, run,
     view_of_blocks_with_mapping, whole_file,
 };
-pub use keys::{press, view_with_mapping};
+pub use keys::{press, view_of_text, view_with_mapping};
 pub use recording_link::RecordingLink;

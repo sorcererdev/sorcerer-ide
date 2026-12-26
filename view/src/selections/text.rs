@@ -131,11 +131,6 @@ impl Line<'_> {
             .map(|(at, character)| self.start + within + at + character.len_utf8())
     }
 
-    /// Past the character at `byte`; at the line's end, past the line end.
-    pub fn past_the_character_at(&self, byte: usize) -> usize {
-        self.forward(byte, 1).unwrap_or(self.past_the_line_end)
-    }
-
     /// `byte`, pulled back from the line's end onto its last character. A line with no characters
     /// has only its start to rest on.
     pub fn on_a_character(&self, byte: usize) -> usize {
@@ -308,6 +303,20 @@ impl<'a> DocumentText<'a> {
             let above = self.line(self.number_of_line_at(position)?.checked_sub(1)?)?;
             Some(above.at(above.end()))
         }
+    }
+
+    /// The place past the character at `position`. A line end counts as one, but not that of the
+    /// document's last line, which has no line below it: from byte 1037 of version A it is 1038,
+    /// and from byte 1045, the end of line 38, it is 1045. `None` where `position` is no place.
+    pub(crate) fn past_the_character_at(&self, position: Position) -> Option<Position> {
+        let number = self.number_of_line_at(position)?;
+        let line = self.line(number)?;
+        let past_the_line = if number + 1 == self.line_count() {
+            position.byte.max(line.end())
+        } else {
+            line.past_the_line_end()
+        };
+        Some(line.at(line.forward(position.byte, 1).unwrap_or(past_the_line)))
     }
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its

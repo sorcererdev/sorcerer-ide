@@ -399,7 +399,7 @@ fn leaving_a_visual_mode_keeps_the_cursor_and_the_column_it_is_at() {
 
 #[test]
 fn with_no_text_a_visual_mode_is_left_by_its_keys() {
-    for keys in ["v escape", "v v", "V escape", "V V"] {
+    for keys in ["v escape", "v v", "v y", "V escape", "V V", "V y"] {
         let mut view = view_of_blocks(vec![lost_block(1)]);
         press(&mut view, keys);
         assert_eq!(view.context("mode"), Some("normal"), "{keys}");
@@ -551,6 +551,34 @@ fn an_operator_with_nothing_to_take_copies_nothing() {
         assert_eq!(anchor_and_head(&view), (byte, byte), "{keys} at {byte}");
         assert_nothing_waits(&view, keys);
     }
+}
+
+/// The cursor goes into the brackets, and what was copied before is kept.
+#[test]
+fn an_operator_over_an_empty_object_copies_nothing_and_goes_into_it() {
+    for (keys, head_after) in [("y i (", 5), ("y i \"", 8)] {
+        let mut view = view_of_blocks(vec![block(1, "ab c() \"\"\n")]);
+        press(&mut view, "y l");
+        put_the_head_at(&mut view, 3);
+
+        press(&mut view, keys);
+
+        assert_eq!(copied(&view), characters("a"), "{keys}");
+        assert_eq!(anchor_and_head(&view), (head_after, head_after), "{keys}");
+        assert_nothing_waits(&view, keys);
+    }
+}
+
+/// The line end of a block's last line goes with a selection that stands on it, but that of the
+/// document's last line does not: there is no line below it.
+#[test]
+fn a_selection_takes_every_line_end_but_the_documents_last() {
+    let mut view = view_of_blocks(vec![block(1, "one\n"), block(2, "two\n")]);
+    press(&mut view, "v $ y");
+    assert_eq!(copied(&view), characters("one\n"));
+
+    press(&mut view, "j v $ y");
+    assert_eq!(copied(&view), characters("two"));
 }
 
 #[test]

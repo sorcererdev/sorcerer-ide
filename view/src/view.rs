@@ -383,11 +383,16 @@ impl View {
     }
 
     /// Whether some selection has an `object` at its head that it can cover: one that is not
-    /// empty.
+    /// empty. While an operator waits an empty one will do: the operator takes nothing from it, and
+    /// the cursor goes into it.
     pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
+        let (count, text) = (self.waiting.count(), self.text());
+        if self.waiting.operator().is_some() {
+            return self.selections.have_an_object(object, count, &text);
+        }
         let covers = self.settings_in_force().selection;
         self.selections
-            .have_an_object(object, self.waiting.count(), covers, &self.text())
+            .have_an_object_to_cover(object, count, covers, &text)
     }
 
     /// Moves every head to `target`, and the window with it for a half-window target.
