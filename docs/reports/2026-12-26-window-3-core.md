@@ -37,12 +37,12 @@ what was typed.
 
 ## Numbers
 
-- **Tests:** 1,303 pass and none fail, on macOS: 968 in the core, 301 in the view, 34 in the window
+- **Tests:** 1,309 pass and none fail, on macOS: 974 in the core, 301 in the view, 34 in the window
   (`cargo test -p <crate>`, summing the "test result" lines). There were 1,046 before this part.
   Linux and Windows were not run; CI will show them.
 - **A key** is answered in 0.06 ms in `fixed_clock.rs` and 0.16 ms in the longest file of `src/` (1,238
-  lines), at the median. The worst single key in the three runs that set the budgets took 2.24 ms, on a
-  machine that was not idle.
+  lines), at the median. The worst single key through the socket, in the three runs that set the budgets,
+  took 2.24 ms, on a machine that was not idle.
 - **The look at the disk is the first thing to take off the path of a key.** It is more than a third
   of a key in the short file, and in the long one a sixth to nearly a half, depending on whether the
   hash of what was read is counted. The plan's line was a tenth.
@@ -92,7 +92,8 @@ The largest first. Each can be overruled; the cost is what a change would take.
     consequence was not foreseen: see the first point of the next section.
 12. **Limits on a client that does not read.** The plan had 10,000 lines. There are also 64 MiB, not
     counting the longest line, so that one long document always arrives; 30 seconds with a line waiting
-    and nothing taken; and 2 seconds when the core stops.
+    and nothing taken; and 2 seconds when the core stops. The 64 MiB were first meant to count what waits
+    before a new message; leaving out the longest line does the same wherever that line is in the queue.
 13. **The aim of 0.1 s for a huge undo was dropped.** Nearly all of the time is the hash of one version
     for each key. Hashing larger pieces is later work in the kernel.
 14. **An insert strictly inside a range that the same call removes is refused** as `edits_overlap`:
@@ -108,7 +109,16 @@ The largest first. Each can be overruled; the cost is what a change would take.
 18. **Smaller ones.** Two blocks of a file may touch, and the document keeps which is above. An event
     carries the text after it. A query that takes in a change of the disk announces nothing, since it
     keeps nothing. `settle` takes its text under the command lock, since a change is announced a moment
-    before the open files have it. When nobody listens, announcements are not kept.
+    before the open files have it. When nobody listens, announcements are not kept. `WholeLines`, the
+    measure of a node's lines, carries the number of the file's last change; a new block starts with that
+    change as followed and told, so it goes through no older one that still waits. A block of a whole
+    file follows every change above its number, whatever its version. A query on nodes that comes before
+    `settle` records nothing, so an id it gave is refused as `read_again` once the text has moved on; the
+    plan's test of that could not pass as written, and was changed.
+19. **A document read before a change is followed has its blocks caught up.** Otherwise a block of part of
+    a file was `behind`, with no text, for as long as the thread that follows was busy, and a window
+    that opened then kept an empty block. The read keeps nothing, so the change is still told once.
+    *Cost:* one query, `text_and_changes`.
 
 ### The plan's eight calls
 
@@ -130,6 +140,13 @@ The largest first. Each can be overruled; the cost is what a change would take.
   like an agent to be able to; it was put off on 2026-12-26 and is work for later.
 - **`undo` takes back the newest typed change of the document, whoever typed it.** With two windows on
   one document, one undoes the other's typing, until people are told apart.
+- **An undo that another change is in the way of shuts off every older one.** Refused as
+  `changed_since`, the group stays the newest, so each `undo` after it is refused too, and nothing typed
+  before it can be undone, in other files of the document either. It takes an agent that rewrote what was
+  typed, or a `discard`. **To decide before the window's half:** it stays so, as the design says, or a
+  second `undo` goes past the refused group to the one before it.
+- **An agent's `save_file` with no file named saves a person's half-typed text too**, also when it does
+  not parse. With the first point of this list, an agent can save what it then cannot mend.
 - **A person's lines are not guarded from an agent that has read them.** An agent whose id was read
   before a key is refused if the key changed that node. One that reads after it may replace the function
   while the person is still in it. It was the first finding of the second prototype, and it is not in
@@ -142,20 +159,45 @@ The largest first. Each can be overruled; the cost is what a change would take.
 
 ### Hand run
 
-Use a second clone of the repository, on this branch, so that the core serving the first is left
-alone. Run everything in the clone.
+Use a second clone, so that the core serving the first is left alone: a core listens for its own folder
+only. The branch need not be pushed, as the clone is made from the first clone's folder. Start there, and
+run every command after the first in `sorcerer-hand-run`, in each terminal. Do not use an installed
+`sorcerer-ide`: `./target/release/` is this branch.
 
-1. `cargo build --workspace --release`, then `./target/release/sorcerer-ide serve`.
+1. In the first clone's folder, then in the new one:
+
+   ```sh
+   git clone --branch window-3-core . ../sorcerer-hand-run
+   cd ../sorcerer-hand-run
+   cargo build --workspace --release
+   ./target/release/sorcerer-ide serve
+   ```
+
+   It says "serving this repository".
 2. In a second terminal: `./target/release/sorcerer-ide-window src/platform/adapters/fixed_clock.rs`.
    The file shows.
-3. In a third: `./target/release/sorcerer-ide nodes src/platform/adapters/fixed_clock.rs`, and copy
-   the id of the function `now`. Then
-   `printf 'fn now(&self) -> SystemTime { self.time }' | ./target/release/sorcerer-ide replace src/platform/adapters/fixed_clock.rs <id>`.
-   The window goes on showing the old text: that is expected until its own half is built.
-4. Do step 3 again with a new id and another body, a few times. Wait more than 30 seconds.
-5. Scroll, move the cursor and copy: all works as before. The core still serves and has printed no
-   error.
-6. `:q` closes the window. `./target/release/sorcerer-ide stop --discard` ends the core at once.
+3. In a third, paste this. It finds the id of the function `now` and replaces it. The id changes with each
+   replace, so it is looked up each time:
+
+   ```sh
+   change_now() {
+     file=src/platform/adapters/fixed_clock.rs
+     id=$(./target/release/sorcerer-ide nodes $file --kind function_item | awk '/fn now/ {print $1}')
+     printf 'fn now(&self) -> SystemTime { /* %s */ self.time }' "$1" |
+       ./target/release/sorcerer-ide replace $file "$id"
+   }
+   change_now 0
+   ```
+
+   It says "changed, not saved". The window goes on showing the old text: that is expected until its own
+   half is built.
+4. In the third again: `for n in $(seq 100); do change_now $n; done`. So many are needed because the
+   system itself holds the first few kilobytes for a window that does not read. Then wait more than 30
+   seconds: the core closes the window's connection.
+5. Scroll, move the cursor and copy in the window: all works as before. The core has printed no error, and
+   still serves: `./target/release/sorcerer-ide document` shows `/* 100 */` near its end.
+6. `:q` closes the window. `./target/release/sorcerer-ide stop --discard` ends this clone's core at once,
+   and it says "stopped". The clone can then be deleted.
 
 What was seen: (the maintainer fills this in.)
 
@@ -173,10 +215,17 @@ Its plan starts from this list.
   and `last_change`, 0 for none yet. Both come with each block of the document.
 - **Name the group.** A key with `group` left out starts a new undo; its reply gives the number for the
   next key of the same change.
+- **On `group_closed`, send the same key again with `group` left out**, or it is lost. With two windows
+  this is routine: a key typed in the other one, or an undo, closes the group of the change being typed.
+- **A block given as `behind` has no text to apply changes to.** A change that only waits to be followed
+  no longer causes it. Two things do: a change on the disk that no command has looked at, and one that
+  nobody saw. Read the document again when a push for the block comes.
+- **`unsaved` cannot be kept from pushes alone.** An undo back to the saved text, or a change on the disk,
+  alters it and no message says so. Read the document again for it.
 - **After a panic in the core's event thread** windows wait for a number that never comes. The core
   should then close the watching connections, and `documents` should follow what was missed
-  (`changes_after`), or a block of a part of a file stays behind. Both are to be built with connecting
-  again.
+  (`changes_after`), or a block of a part of a file is told of nothing more until someone types in that
+  file. Both are to be built with connecting again.
 - **The view's in-process core needs the three steps of that thread** for its tests: follow, push,
   settle. Today it drops the announcements.
 - **A rename onto the path of a block** can give `text_changed`, or `block_behind` when a block is
@@ -189,6 +238,11 @@ Its plan starts from this list.
 
 - **Ids after an undo.** A node's id read before the undo is followed only if the text comes back to a
   version the core has recorded. Otherwise the agent is told to read again.
+- **An agent's id lasts 256 steps.** Each key that leaves a text that parses is one step, so beside a
+  person who types, an id read more than 256 such keys ago is refused as `read_again`.
+- **A document read in the instant between the announcing of a change and its landing** can still give a
+  block of a part of a file as `behind`, if the change was followed in that instant. It was found by
+  reading and never seen.
 - **A file that goes from the disk and comes back** with another text leaves a block of a part of it
   `behind`. This is left to part 4, with lost blocks.
 - **A very large undo holds up other commands.** One edit of 16,000 ranges took 1.3 s to take back, and
@@ -207,11 +261,16 @@ They are about which function calls which, and in what order, and a match sees o
 They are written as a rule for scry (`changes-in-one-place-and-in-order`), and as a gap in
 `rules.toml`:
 
-- that a command changes the open files only in `Workspace::change`, and so announces what it did;
+- that a command changes the open files only in `Workspace::change`, and so announces what it did (all but
+  `close_workspace`, which ends the workspace and announces nothing);
 - that `edit_text` and `take_back` never parse the text they wrote, and leave it to `settle`;
 - that the lock of `documents` is taken before the one of `workspace`;
 - that the thread in `src/main.rs` follows, then pushes, then settles;
 - which types of `workspace` the domain of `documents` may name.
+
+Nor does a test guard what `src/main.rs` does after a panic, while it passes a change on or while it
+settles a file. Both were tried once in a copy with a panic put in; the program's own file has no place for
+a test to put one.
 
 A gap in the core's own tools was met too: blank lines at the very end of a Markdown file belong to
 no node but the file's own, so taking one out means replacing the whole file.

@@ -190,7 +190,7 @@ the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_
 - Every change to code is one call to a command of `workspace`, and each of those changes the open
   files in one function, `Workspace::change`. That is the single place for the order of changes and
   for announcing them; each change has its author and its number, and is checked against the version
-  it was made for.
+  it was made for. Only `close_workspace` does not go through it: it ends the workspace.
 
 ## Testing
 
@@ -236,7 +236,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   have files and events too: what a look at the disk took in is kept and told. The events are
   announced while the command lock is held, so they are told of in the order the changes were made.
   The port `Announcements` is a queue in memory, in the program and in tests, and calls nobody;
-  whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept.
+  whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept. The one
+  exception is `close_workspace`: it drops the open files for good, under the same lock, and announces
+  nothing.
 - **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names
@@ -256,7 +258,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   is which edit sent. The command `take_back` takes such edits back, each once, where their bytes
   are now, and tells a caller that follows the files (`take_back_telling_since`) what it had not
   seen. The query `changes_after` gives the changes to an open file after one of them, oldest
-  first. A file keeps its last 10,000 changes for as long as it is open.
+  first, and `text_and_changes` gives them together with the text of the same moment. A file keeps its
+  last 10,000 changes for as long as it is open.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -467,6 +470,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
   number of the last change it followed and the last it told of, so no change moves it twice or is
   told twice, and its bytes in the last 256 versions.
+- **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
+  the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
+  blocks of one file are of one moment, and each block's text, lines, version and last change go
+  together. Each change is still told once when it is announced, and a window that read the text after
+  it skips it by its number.
 - **Typing in blocks.** `type_in_blocks` makes edits measured from the start of a block, in a
   version the caller names, all or none. It takes the blocks through the changes that wait
   (`changes_after`), works out where each edit is in its block's text now, and sends them all at
@@ -496,13 +504,14 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
   for each the version saved or why it was refused.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
-  at another version than the one the lines were measured in: a change waits to be followed, or
-  the file went from the disk, which closes it, and came back with another text. `unreadable`: its
+  at another version than the one the lines were measured in, and the block cannot go through the
+  change: it is on the disk and no command has taken it in yet, or nobody saw it, as when the file went
+  from the disk, which closes it, and came back with another text. `unreadable`: its
   file is there but cannot be read, and the workspace's refusal is kept as the reason (bytes that
   are not UTF-8, say). `lost`: its file is gone, or a folder stands at its path. Only a `shown`
   block has text; the others keep their place, label and lines. `add_block` is refused as
-  `block_behind` in a document that has a `behind` or an `unreadable` block, since an overlap
-  cannot then be ruled out.
+  `block_behind` in a document that has an `unreadable` block of the same file, or one that is `behind`
+  or has a change to follow, since an overlap cannot then be ruled out.
 - **Departure from the design (decision 1 of part 1's plan; the maintainer may overrule).** A block
   opened from a file's own node is the whole file for good: it is measured again at each read, so
   text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says

@@ -53,7 +53,8 @@ impl Workspace {
     }
 
     /// Runs `command` on the open files, as `OpenFilesCell::change` does, and announces its events.
-    /// Every command that changes the open files goes through here, so none can forget to.
+    /// Every command that changes the open files goes through here, so none can forget to. Only
+    /// `close_workspace` does not: it ends the workspace and announces nothing.
     pub(super) fn change<T>(
         &self,
         command: impl FnOnce(&OpenFiles) -> Result<Outcome<T>, Refusal>,

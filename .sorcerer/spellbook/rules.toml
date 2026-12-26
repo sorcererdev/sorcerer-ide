@@ -33,7 +33,8 @@
 #   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
 # - How changes are made and told of (scry's `changes-in-one-place-and-in-order`): that a command
-#   changes the open files only in `Workspace::change`, that `edit_text` and `take_back` never parse
+#   changes the open files only in `Workspace::change` (all but `close_workspace`, which ends the
+#   workspace and announces nothing), that `edit_text` and `take_back` never parse
 #   the text they wrote, that `documents`' lock is taken before `workspace`'s,
 #   and that the thread of `src/main.rs` follows, pushes and settles in that order. They are about
 #   which function calls which, and in what order, which a match on one piece of syntax cannot see.

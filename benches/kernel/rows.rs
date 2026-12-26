@@ -28,6 +28,7 @@ const KEPT_BYTES_OF_A_LARGE_DIFF: Duration = Duration::from_millis(3);
 const TIMED_RUNS: usize = 300;
 
 /// Cursors moved in one timed run of the row `move a position`, and ranges followed in one of the
+/// row `follow a range`. They are timed so many at a time because one call is shorter
 /// than the clock's tick.
 const CURSORS: usize = 1000;
 
