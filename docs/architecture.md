@@ -448,35 +448,83 @@ names them.
   read; the only thread it starts is the in-process core's, inside the link. `spellbook check`
   finds the I/O (`view-does-no-io`) and any name of the toolkit
   (`toolkit-only-in-the-window-core` and `-view`).
-- **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a scroll, a new size) and
-  gives a `Frame`: the visible rows as runs of text in a colour, and the status row. Its parts:
-  the **copy** (`copy.rs`: the text of every block, kept up to date by what the core sends), the
-  **layout** (`layout.rs`: rows from blocks, a header row for each block, only the visible rows
-  made, lines not wrapped, a tab drawn as spaces up to the next multiple of 4 columns, a `\r`
-  before a line end not drawn), the **scroll** (`scroll.rs`: stops at the first and the last
-  line) and the **colour** (`colour/`: the grammars' own highlight queries, by
-  `tree-sitter-highlight`, behind a trait; worked out once for each version of a block's text; a
-  file over 512 KiB is shown uncoloured). The **link** (`link/`) is the one place that does I/O:
-  `CoreLink` is the trait; `SocketCoreLink` speaks to the core's socket, `InProcessCoreLink` to
-  a core built `in_memory()` in the same process (`InProcessCore` owns its serving thread), and
-  `find_core` and `settle` find the repository's socket and make the opening exchange. The
-  opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for the
-  core's document first. A refusal is shown with its text in the status row, and the window still
-  opens.
+- **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a key, a click, a drag, the
+  wheel, a new size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
+  selected in each row, the cursor (row, column and shape, or none), the key list and the prompt
+  when open, and the status row. Beside the frame it gives **effects** (`next_effect`): what only
+  the window can do, which is to put a text on the system clipboard and to close the window. Its
+  parts:
+  - the **copy** (`copy.rs`), the **layout** (`layout.rs`: rows from blocks, a header row for each
+    block, only the visible rows made, lines not wrapped, a tab drawn as spaces up to the next
+    multiple of 4 columns, a `\r` before a line end not drawn) and the **scroll** (`scroll.rs`),
+    held together by `shown_document.rs`; the **colour** (`colour/`: the grammars' own highlight
+    queries, behind a trait; worked out once for each version of a block's text; a file over 512 KiB
+    is shown uncoloured);
+  - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
+    a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
+    `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
+    which also say what an operator takes from them. Movement is by `char`, not by grapheme;
+  - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
+    the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. Only actions
+    that work are in the registry;
+  - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
+    and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
+    is its typed character, or its name with modifiers (`key.rs`). `lookup.rs` finds the action of
+    a sequence of keys through the layers (the later first, five rules, one default). The settings
+    of the layers in force (`cursor`, `rests`, `selection`, `move`) say what the editor's cursor
+    and selections are, so that visual modes are rows and settings, not code
+    (`settings_in_force.rs`). `key_list.rs` lists the bindings that could be reached. The built-in
+    mapping is `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a
+    person's own mapping when there is one, or sets it aside whole, with the first fault as a
+    notice;
+  - what waits and what is held: `waiting.rs` (a count, a register name and an operator, which
+    multiply), `register.rs` (the unnamed register and `+`), `context.rs` (the mapping's contexts
+    and the editor's own: `waiting`, `count`, `prompt`), `prompt.rs`, `pointed.rs` (where the
+    pointer or the wheel was, while its actions run) and `effect.rs`;
+  - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait;
+    `SocketCoreLink` speaks to the core's socket, `InProcessCoreLink` to a core built `in_memory()`
+    in the same process (`InProcessCore` owns its serving thread), and `find_core` and `settle`
+    find the repository's socket and make the opening exchange. `own_mapping.rs` finds a person's
+    mapping file (`keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME`, else
+    `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping from text is pure.
+
+  The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
+  the core's document first. A refusal is shown with its text in the status row, and the window
+  still opens.
 - **`sorcerer-ide-window`.** The only code that names GPUI, on macOS (elsewhere the program says
   it runs on macOS only and ends with 2). `start.rs` finds the repository and the core, makes the
-  opening exchange before the window opens (5 seconds for each reply), and opens one window,
-  titled with the repository's name, with `inactive_frame_interval: None` (see
+  opening exchange before the window opens (5 seconds for each reply), reads the person's mapping
+  through the view's link and gives its text to the view (`view_with_the_mapping` is pure and
+  tested), and opens one window, titled with the repository's name, with
+  `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
-  shapes each row and paints it. `document_window.rs` passes the wheel and the size to the view
-  and follows the system's light or dark setting (`theme.rs`). The window does not read from the
-  core after the opening: a change made after it is shown when the window is started again.
-  Part 3 adds the thread that takes in pushes.
+  and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the key list
+  and the prompt in the status row. `shaped_rows.rs` turns a pixel into a column and back through
+  the shaped row, so a wide character does not throw it off. `listeners.rs` turns GPUI's key,
+  mouse and wheel events into the view's inputs: a key press becomes a `KeyPress` (name, modifiers
+  and the character typed, never a control character), a left press a click and a move with the
+  button held a drag, sent only when the character under the pointer changes. A key stops at the
+  window, but one pressed with Command, which goes on to the system. `document_window.rs` passes
+  every input to the view, then carries out the effects it gives (the clipboard through GPUI,
+  closing the window) and follows the system's light or dark setting (`theme.rs`). It decides
+  nothing about what a key means. The window does not read from the core after the opening: a
+  change made after it is shown when the window is started again. Part 3 adds the thread that takes
+  in pushes.
+- **Keys are the mapping's.** No key, click, drag or wheel is handled in the view's or the window's
+  code: each is looked up in the layers of the mapping. The editor has one default of its own (a
+  typed character that no mapping binds is `insert_text`; any other unbound key is `cancel`). The
+  word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in file, and no mode's
+  name (`normal`, `visual`, `insert`) is in the code: a mode is a context that a mapping declares.
+  `spellbook check` finds the name (`no-editors-name-in-the-view` and `-in-the-window`). The modes,
+  and a key handled in code under another name, are left to scry (`no-key-outside-the-mapping`),
+  and the opening comment of `rules.toml` says so. The built-in mapping is measured against a
+  headless Neovim: `view/tests/neovim/cases.toml` lists the cases, `record.lua` records
+  `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
-  colour trait; `log` (MIT or Apache-2.0), in `window/`. The grammars the view uses are the
-  core's own.
+  colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
+  or Apache-2.0), in `window/`. The grammars the view uses are the core's own.
 
 ## The boundaries (planned, not built)
 

@@ -1,6 +1,7 @@
 # Window, part 2: keys
 
-Status: draft, for the maintainer to approve.
+Status: approved, 2026-12-25. Built as part 2 of the window; section 12 lists what changed while
+building, and the text has been corrected to match.
 
 This is the design of part 2 of [the window design](2026-12-25-window-design.md) (section 8,
 second row). That document decided the model: small actions over selections, a context, and
@@ -136,8 +137,11 @@ part 2 there are two: put a text on the system clipboard, and close the window.
 - A motion crosses from one block to the next as it crosses a line end.
 - A selection across two blocks copies as the two texts, top first. A line end is put between
   them when the first does not end in one.
-- After every action the window is scrolled, by as little as will do, so the head is shown. The
-  wheel moves the window and not the cursor; the cursor may be off screen until the next motion.
+- After an action that moves a head (`move`, `extend`, `select`, `collapse`, `operator`, `copy`,
+  `place_cursor` and `drag_selection`) the window is scrolled, by as little as will do, so the
+  head is shown. Other actions (`cancel`, `set`, counts, registers, the prompt, the key list)
+  leave the window where it is. The wheel moves the window and not the cursor; the cursor may be
+  off screen until the next motion.
 - Movement is by character (`char`), not by grapheme cluster. This is a known limit.
 
 ### 5.3 Actions and the registry
@@ -154,7 +158,7 @@ The actions of part 2:
 | `move <target>` | Moves each head to the target; the anchor follows unless the setting says it stays | a cursor |
 | `extend <target>` | Moves each head; the anchor stays | a cursor |
 | `select <object>` | Makes each selection the object at its head | a cursor |
-| `collapse start`, `end`, `head` | Makes each selection empty, at that end | a cursor |
+| `collapse start`, `end`, `head`, `first_line` | Makes each selection empty, at that end. `first_line` is for whole lines: at the head when that is on a line above the anchor, else at the start of the anchor's line | a cursor |
 | `operator <name>` | Acts on the selections, or waits for a motion when all are empty (5.6) | a cursor |
 | `copy` | Puts the selected text in the register; never waits | a selection that covers something |
 | `register <character>` | The next action that takes a register uses this one | |
@@ -173,8 +177,13 @@ The only operator in part 2 is `copy`. `operator delete` and `operator change` c
 
 Targets of part 2: `left`, `right`, `up`, `down`, `next_word_start`, `previous_word_start`,
 `next_word_end`, `line_start`, `first_non_blank`, `line_end`, `first_line`, `line`,
-`to_character`, `before_character`, `half_window_down`, `half_window_up`. Objects: `line`,
-`inside_word`, `around_word`, and `inside` and `around` with one of `( [ { "`.
+`to_character`, `before_character`, `half_window_down`, `half_window_up`. Neovim's edges needed six
+more, each named for what it does and bound in one layer: `next_word_start_or_line_end`,
+`previous_word_start_or_whole_lines` and `next_word_end_or_document_end` (while an operator
+waits), `next_word_start_or_document_end` (the visual modes), and `last_character_of_the_count` and
+`last_line_of_the_count` (`v` and `V` after a count). Objects: `line`, `inside_word`, `around_word`,
+and `inside` and `around` with one of `( [ { "`; and for the operator layer `inside_word_or_whole_lines`
+and `inside_before_line_end` with a pair. `collapse` has a fourth end, `first_line`.
 
 - A word is a run of letters, digits and `_`, or a run of other characters that are not blank.
 - `first_line` is the first line of the document. `line` with a count of 36 is line 36 of the file
@@ -185,14 +194,19 @@ Targets of part 2: `left`, `right`, `up`, `down`, `next_word_start`, `previous_w
 - `left` and `right` stay on their line. The word motions cross lines.
 - A count repeats a motion. A count before an operator and one before its motion multiply.
 - `half_window_down` moves the cursor and the window by half the rows of text shown, header rows
-  counted as rows.
+  counted as rows. A count before `ctrl-d` or `ctrl-u` says how many rows half a window is, at
+  most a window, and that stays for later `ctrl-d` and `ctrl-u` until the window's height
+  changes, as in Neovim.
 
 Each target says what it covers when an operator takes its range: characters up to the target,
-characters through the target, or whole lines. `next_word_start` is "up to", `next_word_end` is
-"through", `up` and `down` are whole lines. Where Vim needs more than that (a copy of the last
-word of a line stops at the line's end), the answer is another target or object, named for what
-it does and bound in the layer that is active while an operator waits. It is never a rule in the
-editor. The Neovim files (5.10) say which such targets are needed.
+characters through the target, whole lines, or (for `w` and `b` after an operator) up to the
+target, but to the end of the line above when the target is the start of a line below, and whole
+lines when only blanks come before the earlier end. `next_word_start` is "up to",
+`next_word_end` is "through", `up` and `down` are whole lines. "Through" does not take a line end.
+Where Vim needs more than that (a copy of the last word of a line stops at the line's end), the
+answer is another target or object, named for what it does and bound in the layer that is active
+while an operator waits. It is never a rule in the editor. The Neovim files (5.10) say which such
+targets are needed.
 
 ### 5.4 The context and conditions
 
@@ -234,34 +248,43 @@ the later first:
 Conditions are tested when the first key of a sequence arrives.
 
 A mapping with a parent has the parent's layers first and its own after them, so its own win. A
-person's file usually begins `parent = "vim"` and holds a layer or two.
+person's file usually begins `parent = "vim"` and holds a layer or two. Such a file needs no
+`name`: it has its parent's. A file with no parent needs one, and without it the file is at fault.
 
 **Settings of a layer.** The value of the latest active layer that sets one is in force. With no
 active layer setting one, it is the first value in its row. The settings are about the cursor in
-the document; the prompt's cursor is always a bar at the end of its line.
+the document; the prompt's cursor is always a bar at the end of its line. They do not depend on
+the prompt: a layer that sets one is not given `prompt == closed`, so a selection keeps its look
+while a line is typed after `:`. Only bindings are held back by the prompt.
 
 | Setting | Values | Meaning |
 |---|---|---|
 | `cursor` | `bar`, `block` | How the head is drawn |
-| `rests` | `anywhere`, `on_a_character` | With `on_a_character` the head is pulled back from a line's end onto its last character |
-| `selection` | `between`, `with_its_ends`, `whole_lines` | What a selection covers: the bytes between anchor and head; those and the character at the later end; or the whole lines from one to the other |
+| `rests` | `anywhere`, `on_a_character` | With `on_a_character` the head is pulled back from a line's end onto its last character. It is pulled back when the selection is empty or is `with_its_ends` or `whole_lines`; a selection that is not empty and `between` is left, so `select inside_word` on `time` covers bytes 1033 to 1037 |
+| `selection` | `between`, `with_its_ends`, `whole_lines` | What a selection covers: the bytes between anchor and head; those and the character at the later end (a line end there too, but not the last line end of the document); or the whole lines from one to the other |
 | `move` | `collapses`, `keeps_the_anchor` | Whether `move` leaves an empty selection or extends |
 
-The Vim file's layer for `mode == normal` sets `block` and `on_a_character`. Its layer for
-`mode == visual` sets `with_its_ends` and `keeps_the_anchor`, and for `mode == visual_line`,
-`whole_lines` and `keeps_the_anchor`.
+The Vim file's first layer, which always holds, sets `block` and `on_a_character`. Its layer for
+`mode != normal` sets `keeps_the_anchor` and `rests = "anywhere"`: in a visual mode the cursor may
+stand on a line's end, and `v $ y` takes it, as in Neovim. Its layers for `mode == visual` and
+`mode == visual_line` set `with_its_ends` and `whole_lines`.
 
-A sketch, in the spelling the builder may change:
+A sketch, in the spelling the builder may change. It is part of the built-in file
+(`view/src/keys/vim.toml`), not the whole of it:
 
 ```toml
 name = "vim"
 context.mode = ["normal", "visual", "visual_line"]
 names.q = "quit"
 
+# Always, also while a line is typed in the prompt: settings, and the wheel.
 [[layer]]
-when = "prompt == closed"
 cursor = "block"
 rests = "on_a_character"
+wheel = "scroll_with_wheel"
+
+[[layer]]
+when = "prompt == closed"
 keys."w"             = "move next_word_start"
 keys."0"             = "move line_start"
 keys."g g"           = "move first_line"
@@ -272,29 +295,42 @@ keys."y"             = "operator copy"
 keys."\" <character>" = "register"
 keys."v"             = "set mode visual"
 keys.":"             = "ask_action"
-keys."f1"            = "show_keys"
 keys."escape"        = "cancel"
-click = "place_cursor"
-drag  = "drag_selection"
-wheel = "scroll_with_wheel"
+keys."1"             = "count_digit 1"
+click = ["place_cursor", "cancel"]
+drag  = ["drag_selection", "set mode visual"]
 
+# A 0 goes on a count that has begun; it cannot begin one.
 [[layer]]
 when = "prompt == closed"
-keys."1" = "count_digit 1"
 keys."0" = "count_digit 0"
 
 [[layer]]
 when = "waiting == operator"
 keys."y"   = "select line"
-keys."i w" = "select inside_word"
+keys."i w" = "select inside_word_or_whole_lines"
+
+# What a visual mode sets; the cursor may stand on a line end.
+[[layer]]
+when = "mode != normal"
+move = "keeps_the_anchor"
+rests = "anywhere"
+
+[[layer]]
+when = "mode == visual"
+selection = "with_its_ends"
 
 [[layer]]
 when = "mode == visual and prompt == closed"
-selection = "with_its_ends"
-move = "keeps_the_anchor"
 keys."y"      = ["copy", "collapse start", "set mode normal"]
-keys."escape" = ["collapse head", "set mode normal"]
-keys."v"      = ["collapse head", "set mode normal"]
+keys."escape" = ["cancel", "set mode normal", "collapse head"]
+keys."v"      = ["cancel", "set mode normal", "collapse head"]
+click = ["place_cursor", "cancel", "set mode normal"]
+
+# After the layers of every mode, so that the key list shows it first.
+[[layer]]
+when = "prompt == closed"
+keys."f1" = "show_keys"
 
 [[layer]]
 when = "prompt == open"
@@ -315,11 +351,22 @@ from the core does not wipe it.
 - **An operator.** `operator copy` with every selection empty sets `waiting` to `operator` and
   remembers the operator. The next `move`, `extend` or `select` gives a range for each selection:
   from where the head was to the target, as the target says it covers (5.3), or the object. The
-  operator acts on the ranges. The selections are then empty again, at the start of each range,
-  and `waiting` is `nothing`. With a selection that is not empty the operator acts at once and
-  the mapping says what follows, as the `y` row of the visual layer does.
+  operator acts on the ranges. The selections are then empty again and `waiting` is `nothing`.
+  Where the cursor is then is Neovim's: after an operator on characters, at the start of the
+  range; after one on whole lines, in its column, on the earlier of where it was and where the
+  target is (`y y` and `y j` stay, `y k` goes up). With a selection that is not empty the operator
+  acts at once and the mapping says what follows, as the `y` row of the visual layer does.
+  - **What gives an operator up.** While one waits, a motion, an object, a digit of a count, a
+    register, `show_keys` and the wheel go on with it. Any other action gives the operator up and
+    is not run (`escape`, `v`, `ctrl-d`), and so does a typed character no mapping binds (`y x`).
+    A click or a drag gives it up and is run. So does a target that is not found.
+  - **An empty object is taken.** `y i (` on `()` copies nothing and the cursor goes inside, as in
+    Neovim, because a later change (part 3) needs the place. The register is left as it was by a
+    copy of nothing. `select` of an object that covers nothing cannot run, as there is nothing to
+    select.
 - **A count and a register.** They are typed first and used by the next action that takes one.
-  An action that takes neither leaves them waiting, so `2` `y` `w` works. `cancel` drops them.
+  An action that takes neither leaves them waiting, so `2` `y` `w` works. `cancel` drops them, and
+  so does a click.
 
 The register in part 2: the unnamed one is held in the view, with whether it holds characters or
 whole lines. `register +` makes the next copy also an effect: the text goes to the system
@@ -333,7 +380,13 @@ clipboard.
 - `show_keys` lists, for the context as it is, each binding that could be reached: its keys, its
   actions and the registry's sentence. A binding hidden by a later layer or by `false` is left
   out. It is built from the layers and the registry at each frame, so after `y` it shows the keys
-  that finish the copy. The window draws it as rows above the status row.
+  that finish the copy: while an operator waits, a binding that would only give the operator up
+  is left out too (it still hides the one below it). Counts, registers, `escape` and `f1` stay.
+  The window draws it as rows above the status row, at most 12 of them (the rest is `… and N
+  more`). The rows it takes are not the text's: the view has that many fewer rows for text. Opening
+  the list, or a list that grows, scrolls by as little as will do to keep a head that was in view;
+  closing it leaves the top where it is. So the head is never under the list after an action, and
+  the wheel reaches the last line.
 
 ### 5.8 The window
 
@@ -466,3 +519,37 @@ By the maintainer, with a core serving.
 6. Write `~/.config/sorcerer-ide/keys.toml` with `parent = "vim"` and a layer that binds `H` to
    `move first_non_blank`. Start the window again: `H` holds, and every other key is as before.
 7. `:q` closes the window.
+
+## 12. What changed while building
+
+Approved on 2026-12-25 and built as the plan said, with the changes below. The text above has been
+corrected where it was wrong; this list says what changed and why, so that a reader of the
+history can follow it. [The report of part 2](../../reports/2026-12-26-window-2.md) has every
+ruling made on the way, the numbers, and what is known not to work.
+
+1. **More targets and objects, all rows of the mapping (5.3).** Neovim's edges needed
+   `next_word_start_or_line_end`, `previous_word_start_or_whole_lines` and
+   `next_word_end_or_document_end` (bound while an operator waits), `next_word_start_or_document_end`
+   (the visual modes), `last_character_of_the_count` and `last_line_of_the_count` (`v` and `V`
+   after a count), the objects `inside_word_or_whole_lines` and `inside_before_line_end` (the
+   operator layer), and a fourth end of `collapse`, `first_line`. None is a rule of the editor.
+2. **Four reaches, not three (5.3).** The fourth, "up to, or whole lines", is for `y w` and `y b`.
+3. **A count sets the half window for good (5.3).** After `3 ctrl-d`, a later `ctrl-d` or `ctrl-u`
+   moves three rows too, until the window's height changes. Neovim does this.
+4. **Settings (5.5).** The layer that sets `block` and `on_a_character` always holds, and no
+   setting depends on the prompt, so a selection does not change while a line is typed after `:`.
+   Both visual modes set `rests = "anywhere"`, since in Neovim's visual modes the cursor can stand
+   on a line end and `v $ y` takes it. `with_its_ends` leaves out the last line end of the
+   document. The sketch has `escape` and `v` in the order that works in a document with no text
+   (the mode is set before the selection collapses), a click that also drops what waits and the
+   drag that sets `visual`, the digits `1` to `9` in the base layer and `0` apart, and `f1` in a
+   layer of its own.
+5. **A mapping with a parent needs no name (5.5).** The file of step 6 of section 11 has none.
+6. **What scrolls the window to the head (5.2).** Only the actions that move a head.
+7. **Operators (5.6).** Where the cursor goes after one, what gives one up, and an empty object.
+8. **The key list (5.7).** It leaves out what would only give an operator up, and it takes its
+   rows from the text, so the head is never under it.
+9. **A click drops a waiting count and register (5.6),** and the window sends a drag only when the
+   pointer reaches another character.
+10. **The Neovim files (5.10).** 337 cases, 5 of them marked as meant to differ; the report lists
+    them with their reasons.

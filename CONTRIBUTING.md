@@ -90,8 +90,9 @@ Run them all before you open a pull request.
 
 ## Running the window
 
-The window shows a file of the repository, in colour, with the wheel to scroll it. It runs on
-macOS only, and it needs a core serving. In the repository:
+The window shows a file of the repository, in colour, with a cursor, selections, the keys of the
+Vim mapping and the wheel. It copies and moves; it does not change text yet. It runs on macOS
+only, and it needs a core serving. In the repository:
 
 ```sh
 cargo install --path .         # the core: sorcerer-ide
@@ -106,6 +107,31 @@ is. With no core serving it says so and opens nothing; it never starts one. A fi
 refuses (one that is not there, say) still opens the window, and the refusal is in its status
 row. `sorcerer-ide document` prints the same document in the terminal. The window reads from the
 core only when it starts, so a change made afterwards is shown when it is started again.
+
+## Keys, and recording the Neovim files
+
+Every key is the mapping's. The built-in mapping is `view/src/keys/vim.toml`. A mapping of your
+own is `keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME` (else `~/.config`; on
+Windows, of `%APPDATA%`). It is read once, when the window starts; a file with a fault is set aside
+whole, and the status row says the first fault with its line. Begin it with `parent = "vim"` to
+keep the built-in layers and add your own after them. `f1` lists the keys that can be reached,
+`:` opens the prompt for an action by name, and `:q` closes the window.
+
+The built-in mapping is measured against Neovim. `view/tests/neovim/cases.toml` is written by hand:
+each case is a name, a text or a fixture, where the cursor starts and the keys. `record.lua` plays
+every case in a headless Neovim of its own and writes `view/tests/neovim/expected.json`, which is
+committed. After a change to `cases.toml`, from the repository's root:
+
+```sh
+nvim --clean -n --headless -l view/tests/neovim/record.lua
+cargo test -p sorcerer-ide-view --test neovim
+```
+
+Do not write `expected.json` by hand, and read what changed in it before you commit. The test
+needs no Neovim: it plays each case in the view and compares the cursor, the mode and the
+register. Where the view is meant to differ, the case has a `differs` with the reason and a
+`gives` with what the view gives; the test fails if either stops being true. The header of
+`cases.toml` says the rest.
 
 ## Tests
 

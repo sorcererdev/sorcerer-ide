@@ -42,7 +42,13 @@ The rules above are the core's. The two other crates have their own, short:
 
 - **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
   comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
-  looks for), and no toolkit type. It rests on the core as a library, for its messages.
+  looks for: a person's mapping file is one), and no toolkit type. It rests on the core as a
+  library, for its messages.
+- **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
+  action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
+  unbound typed character, which is `insert_text` (any other unbound key is `cancel`). Only
+  `view/src/keys/built_in.rs` may say "Vim"; no file of `view/src/` or `window/src/` names a mode
+  (`normal`, `visual`, `insert`), which is a context the mapping declares.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

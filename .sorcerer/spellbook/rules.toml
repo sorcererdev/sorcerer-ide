@@ -45,6 +45,9 @@
 #   `no-editors-name-…` find the name of the editor; the modes are plain words that the code may
 #   use for other things, so a match cannot tell. A key's meaning written in code under another
 #   name is not found either. They also skip `built_in.rs` whole.
+# - That no key is handled outside the mapping (a test for a particular key, button or gesture in
+#   `view/src/` or `window/src/`, but the one default of `insert_text`) is no match either: it is
+#   scry's `no-key-outside-the-mapping`. A gap to close in spellbook, not with a script beside it.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.
