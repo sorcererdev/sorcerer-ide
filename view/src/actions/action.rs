@@ -1,0 +1,388 @@
+//! An action as a value: a name and its arguments, with a text form that reads back.
+//!
+//! The text form is the name, then its arguments, separated by spaces, in snake case:
+//! `move next_word_start`, `select inside (`, `collapse start`, `count_digit 3`,
+//! `set prompt open`, `register +`, `insert_text x`. The words of every argument live in the
+//! tables below, and both reading and writing use those tables, so the two cannot drift apart.
+
+/// Where a motion goes. `move left` and `extend line_end` take one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Left,
+    Right,
+    Up,
+    Down,
+    NextWordStart,
+    PreviousWordStart,
+    NextWordEnd,
+    LineStart,
+    FirstNonBlank,
+    LineEnd,
+    FirstLine,
+    Line,
+    /// On the next such character on the line. `None` until a character is given.
+    ToCharacter(Option<char>),
+    /// Just before the next such character on the line. `None` until a character is given.
+    BeforeCharacter(Option<char>),
+    HalfWindowDown,
+    HalfWindowUp,
+}
+
+/// A pair of marks around text, named by its opening mark (`(`, `[`, `{`) or, for quotes, `"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pair {
+    Round,
+    Square,
+    Curly,
+    Quote,
+}
+
+/// A piece of text around the head. `select inside_word` and `select around (` take one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Object {
+    Line,
+    InsideWord,
+    AroundWord,
+    Inside(Pair),
+    Around(Pair),
+}
+
+/// An end of a selection. `collapse start` makes each selection empty at its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Start,
+    End,
+    Head,
+}
+
+/// What an operator does. Only `copy` exists in this part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OperatorName {
+    Copy,
+}
+
+/// One thing the editor can be asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Move(Target),
+    Extend(Target),
+    Select(Object),
+    Collapse(End),
+    Operator(OperatorName),
+    Copy,
+    /// The register the next copy uses. `None` until a character is given.
+    Register(Option<char>),
+    CountDigit(u8),
+    /// Sets a context the mapping declared: `set prompt open`.
+    Set {
+        context: String,
+        value: String,
+    },
+    Cancel,
+    ShowKeys,
+    AskAction,
+    /// Text for the prompt. `None` until a character is given.
+    InsertText(Option<String>),
+    PromptAccept,
+    PromptCancel,
+    PromptDeleteBack,
+    PlaceCursor,
+    DragSelection,
+    ScrollWithWheel,
+    Quit,
+}
+
+const MOVE: &str = "move";
+const EXTEND: &str = "extend";
+const SELECT: &str = "select";
+const COLLAPSE: &str = "collapse";
+const OPERATOR: &str = "operator";
+const REGISTER: &str = "register";
+const COUNT_DIGIT: &str = "count_digit";
+const SET: &str = "set";
+const INSERT_TEXT: &str = "insert_text";
+
+/// The actions that take no argument, with their names.
+static PLAIN: &[(&str, Action)] = &[
+    ("copy", Action::Copy),
+    ("cancel", Action::Cancel),
+    ("show_keys", Action::ShowKeys),
+    ("ask_action", Action::AskAction),
+    ("prompt_accept", Action::PromptAccept),
+    ("prompt_cancel", Action::PromptCancel),
+    ("prompt_delete_back", Action::PromptDeleteBack),
+    ("place_cursor", Action::PlaceCursor),
+    ("drag_selection", Action::DragSelection),
+    ("scroll_with_wheel", Action::ScrollWithWheel),
+    ("quit", Action::Quit),
+];
+
+const TO_CHARACTER: &str = "to_character";
+const BEFORE_CHARACTER: &str = "before_character";
+
+/// The targets that take no character.
+const TARGETS: &[(&str, Target)] = &[
+    ("left", Target::Left),
+    ("right", Target::Right),
+    ("up", Target::Up),
+    ("down", Target::Down),
+    ("next_word_start", Target::NextWordStart),
+    ("previous_word_start", Target::PreviousWordStart),
+    ("next_word_end", Target::NextWordEnd),
+    ("line_start", Target::LineStart),
+    ("first_non_blank", Target::FirstNonBlank),
+    ("line_end", Target::LineEnd),
+    ("first_line", Target::FirstLine),
+    ("line", Target::Line),
+    ("half_window_down", Target::HalfWindowDown),
+    ("half_window_up", Target::HalfWindowUp),
+];
+
+/// The objects that take no pair.
+const OBJECTS: &[(&str, Object)] = &[
+    ("line", Object::Line),
+    ("inside_word", Object::InsideWord),
+    ("around_word", Object::AroundWord),
+];
+
+const INSIDE: &str = "inside";
+const AROUND: &str = "around";
+
+/// The pairs, each by its opening mark.
+const PAIRS: &[(&str, Pair)] = &[
+    ("(", Pair::Round),
+    ("[", Pair::Square),
+    ("{", Pair::Curly),
+    ("\"", Pair::Quote),
+];
+
+const ENDS: &[(&str, End)] = &[
+    ("start", End::Start),
+    ("end", End::End),
+    ("head", End::Head),
+];
+
+const OPERATORS: &[(&str, OperatorName)] = &[("copy", OperatorName::Copy)];
+
+impl Action {
+    /// Reads an action from its text form.
+    ///
+    /// `of_text("move next_word_start")` is `Ok(Action::Move(Target::NextWordStart))`. A name
+    /// that is none gives `Err("no action named moov")`; an argument that is none, a missing
+    /// one or an extra one gives an `Err` that says which.
+    pub fn of_text(text: &str) -> Result<Action, String> {
+        let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
+        let words = words_of(rest);
+        if let Some((_, action)) = PLAIN.iter().find(|(plain, _)| *plain == name) {
+            return no_more_words(name, &words).map(|()| action.clone());
+        }
+        match name {
+            MOVE => Target::of_rest(rest).map(Action::Move),
+            EXTEND => Target::of_rest(rest).map(Action::Extend),
+            SELECT => Object::of_words(&words).map(Action::Select),
+            COLLAPSE => one_word(name, "an end", &words)
+                .and_then(|word| value_of(ENDS, "end", word))
+                .map(Action::Collapse),
+            OPERATOR => one_word(name, "an operator", &words)
+                .and_then(|word| value_of(OPERATORS, "operator", word))
+                .map(Action::Operator),
+            REGISTER => optional_character(name, rest).map(Action::Register),
+            COUNT_DIGIT => one_word(name, "a digit", &words)
+                .and_then(digit)
+                .map(Action::CountDigit),
+            SET => set_of_words(&words),
+            INSERT_TEXT => Ok(Action::InsertText(
+                (!rest.is_empty()).then(|| rest.to_string()),
+            )),
+            _ => Err(format!("no action named {name}")),
+        }
+    }
+
+    /// The text form, which `of_text` reads back: `Action::CountDigit(3).text()` is
+    /// `count_digit 3`.
+    pub fn text(&self) -> String {
+        match self {
+            Action::Move(target) => format!("{MOVE}{}", target.text_after_space()),
+            Action::Extend(target) => format!("{EXTEND}{}", target.text_after_space()),
+            Action::Select(object) => format!("{SELECT} {}", object.text()),
+            Action::Collapse(end) => format!("{COLLAPSE} {}", word_of(ENDS, end)),
+            Action::Operator(name) => format!("{OPERATOR} {}", word_of(OPERATORS, name)),
+            Action::Register(character) => {
+                format!(
+                    "{REGISTER}{}",
+                    character.map_or(String::new(), |c| format!(" {c}"))
+                )
+            }
+            Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
+            Action::Set { context, value } => format!("{SET} {context} {value}"),
+            Action::InsertText(text) => {
+                format!(
+                    "{INSERT_TEXT}{}",
+                    text.as_ref().map_or(String::new(), |t| format!(" {t}"))
+                )
+            }
+            plain => word_of(PLAIN, plain).to_string(),
+        }
+    }
+
+    /// Whether the action is still waiting for a character: `move to_character` is, and
+    /// `move to_character t` is not.
+    pub fn wants_a_character(&self) -> bool {
+        matches!(
+            self,
+            Action::Move(Target::ToCharacter(None) | Target::BeforeCharacter(None))
+                | Action::Extend(Target::ToCharacter(None) | Target::BeforeCharacter(None))
+                | Action::Register(None)
+                | Action::InsertText(None)
+        )
+    }
+
+    /// The action with the character filled in: `move to_character` given `t` is
+    /// `move to_character t`. An action that wants no character is returned as it was.
+    pub fn given(self, character: char) -> Action {
+        if !self.wants_a_character() {
+            return self;
+        }
+        match self {
+            Action::Move(target) => Action::Move(target.given(character)),
+            Action::Extend(target) => Action::Extend(target.given(character)),
+            Action::Register(_) => Action::Register(Some(character)),
+            _ => Action::InsertText(Some(character.to_string())),
+        }
+    }
+}
+
+impl Target {
+    /// Reads what follows `move` or `extend`. A character may be a space, so the text after
+    /// the target's name is not cut into words.
+    fn of_rest(text: &str) -> Result<Target, String> {
+        let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
+        match name {
+            "" => Err("this action needs a target".to_string()),
+            TO_CHARACTER => optional_character(name, rest).map(Target::ToCharacter),
+            BEFORE_CHARACTER => optional_character(name, rest).map(Target::BeforeCharacter),
+            _ => {
+                let target = value_of(TARGETS, "target", name)?;
+                no_more_words(name, &words_of(rest)).map(|()| target)
+            }
+        }
+    }
+
+    /// The target's words with a space before them: ` left`, or ` to_character t`.
+    fn text_after_space(&self) -> String {
+        match self {
+            Target::ToCharacter(character) => character_text(TO_CHARACTER, *character),
+            Target::BeforeCharacter(character) => character_text(BEFORE_CHARACTER, *character),
+            plain => format!(" {}", word_of(TARGETS, plain)),
+        }
+    }
+
+    fn given(self, character: char) -> Target {
+        match self {
+            Target::ToCharacter(_) => Target::ToCharacter(Some(character)),
+            Target::BeforeCharacter(_) => Target::BeforeCharacter(Some(character)),
+            other => other,
+        }
+    }
+}
+
+impl Object {
+    fn of_words(words: &[&str]) -> Result<Object, String> {
+        let Some((first, rest)) = words.split_first() else {
+            return Err("select needs an object".to_string());
+        };
+        match *first {
+            INSIDE | AROUND => {
+                let pair =
+                    one_word(first, "a pair", rest).and_then(|w| value_of(PAIRS, "pair", w))?;
+                Ok(if *first == INSIDE {
+                    Object::Inside(pair)
+                } else {
+                    Object::Around(pair)
+                })
+            }
+            _ => {
+                let object = value_of(OBJECTS, "object", first)?;
+                no_more_words(first, rest).map(|()| object)
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Object::Inside(pair) => format!("{INSIDE} {}", word_of(PAIRS, pair)),
+            Object::Around(pair) => format!("{AROUND} {}", word_of(PAIRS, pair)),
+            plain => word_of(OBJECTS, plain).to_string(),
+        }
+    }
+}
+
+/// The word a value goes by in a table. Every value of the table's type is in it.
+fn word_of<T: PartialEq>(table: &'static [(&'static str, T)], value: &T) -> &'static str {
+    table
+        .iter()
+        .find(|(_, candidate)| candidate == value)
+        .map_or("", |(word, _)| word)
+}
+
+/// The value a word stands for in a table, or an error that names the word.
+fn value_of<T: Clone>(table: &[(&str, T)], kind: &str, word: &str) -> Result<T, String> {
+    table
+        .iter()
+        .find(|(candidate, _)| *candidate == word)
+        .map(|(_, value)| value.clone())
+        .ok_or_else(|| format!("no {kind} named {word}"))
+}
+
+fn no_more_words(name: &str, words: &[&str]) -> Result<(), String> {
+    match words.first() {
+        None => Ok(()),
+        Some(extra) => Err(format!("{name} takes nothing more, but got {extra}")),
+    }
+}
+
+fn one_word<'a>(name: &str, wanted: &str, words: &[&'a str]) -> Result<&'a str, String> {
+    match words {
+        [] => Err(format!("{name} needs {wanted}")),
+        [word] => Ok(word),
+        [_, extra, ..] => Err(format!("{name} takes nothing more, but got {extra}")),
+    }
+}
+
+/// Zero or one character, as in `register +` or `move to_character t`.
+/// Nothing, or one character that may be a space, as in `register +` or `move to_character t`.
+fn optional_character(name: &str, text: &str) -> Result<Option<char>, String> {
+    let mut characters = text.chars();
+    match (characters.next(), characters.next()) {
+        (None, _) => Ok(None),
+        (Some(character), None) => Ok(Some(character)),
+        _ => Err(format!("{name} takes one character, but got {text}")),
+    }
+}
+
+fn words_of(text: &str) -> Vec<&str> {
+    text.split(' ').filter(|word| !word.is_empty()).collect()
+}
+
+fn character_text(name: &str, character: Option<char>) -> String {
+    character.map_or(format!(" {name}"), |c| format!(" {name} {c}"))
+}
+
+fn digit(word: &str) -> Result<u8, String> {
+    match word.parse::<u8>() {
+        Ok(digit) if digit <= 9 => Ok(digit),
+        _ => Err(format!(
+            "count_digit takes one digit from 0 to 9, but got {word}"
+        )),
+    }
+}
+
+fn set_of_words(words: &[&str]) -> Result<Action, String> {
+    match words {
+        [context, value] => Ok(Action::Set {
+            context: context.to_string(),
+            value: value.to_string(),
+        }),
+        _ => Err("set needs a context and a value".to_string()),
+    }
+}

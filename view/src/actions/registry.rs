@@ -1,0 +1,108 @@
+//! The registry: one entry for each action, with a sentence that says what it does. The key list
+//! prints these sentences.
+
+use crate::actions::action::Action;
+
+/// One action as the registry knows it.
+///
+/// For `count_digit` the name is `count_digit`, the arguments are `<digit>` and the sentence
+/// says what a digit does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    /// The first word of the action's text form.
+    pub name: &'static str,
+    /// The arguments it takes, as they are shown: `<target>`, or empty for none.
+    pub arguments: &'static str,
+    /// A plain sentence ending in a full stop.
+    pub sentence: &'static str,
+}
+
+const fn entry(name: &'static str, arguments: &'static str, sentence: &'static str) -> Entry {
+    Entry {
+        name,
+        arguments,
+        sentence,
+    }
+}
+
+static REGISTRY: &[Entry] = &[
+    entry("move", "<target>", "Moves each cursor to the target."),
+    entry(
+        "extend",
+        "<target>",
+        "Moves the head of each selection to the target and keeps the anchor.",
+    ),
+    entry(
+        "select",
+        "<object>",
+        "Makes each selection the object at its head.",
+    ),
+    entry(
+        "collapse",
+        "<end>",
+        "Makes each selection empty, at its start, its end or its head.",
+    ),
+    entry(
+        "operator",
+        "<name>",
+        "Acts on the selections, or waits for a motion when all are empty.",
+    ),
+    entry("copy", "", "Puts the selected text in the register."),
+    entry(
+        "register",
+        "<character>",
+        "Names the register the next copy uses.",
+    ),
+    entry(
+        "count_digit",
+        "<digit>",
+        "Adds a digit to the count that is waiting.",
+    ),
+    entry(
+        "set",
+        "<context> <value>",
+        "Sets a context that the mapping declared.",
+    ),
+    entry(
+        "cancel",
+        "",
+        "Drops the keys so far, and the waiting count, register and operator.",
+    ),
+    entry("show_keys", "", "Opens or closes the list of keys."),
+    entry("ask_action", "", "Opens the prompt for an action."),
+    entry("insert_text", "<text>", "Adds text to the prompt."),
+    entry("prompt_accept", "", "Runs the line in the prompt."),
+    entry("prompt_cancel", "", "Closes the prompt."),
+    entry(
+        "prompt_delete_back",
+        "",
+        "Deletes the last character of the prompt.",
+    ),
+    entry("place_cursor", "", "Puts the cursor at the pointer."),
+    entry(
+        "drag_selection",
+        "",
+        "Extends the selection to the pointer.",
+    ),
+    entry(
+        "scroll_with_wheel",
+        "",
+        "Moves the window by the rows the wheel turned.",
+    ),
+    entry("quit", "", "Closes the window."),
+];
+
+/// Every action, in the order of the design: `registry()[0].name` is `move`.
+pub fn registry() -> &'static [Entry] {
+    REGISTRY
+}
+
+/// The sentence for an action: `sentence_of(&Action::Quit)` is `Closes the window.`
+pub fn sentence_of(action: &Action) -> &'static str {
+    let text = action.text();
+    let name = text.split(' ').next().unwrap_or_default();
+    REGISTRY
+        .iter()
+        .find(|entry| entry.name == name)
+        .map_or("", |entry| entry.sentence)
+}

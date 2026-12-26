@@ -1,0 +1,179 @@
+//! Actions: the text form reads back, mistakes are named, and the registry has every action.
+
+use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
+use sorcerer_ide_view::actions::registry::{registry, sentence_of};
+
+const PLAIN_TARGETS: [Target; 14] = [
+    Target::Left,
+    Target::Right,
+    Target::Up,
+    Target::Down,
+    Target::NextWordStart,
+    Target::PreviousWordStart,
+    Target::NextWordEnd,
+    Target::LineStart,
+    Target::FirstNonBlank,
+    Target::LineEnd,
+    Target::FirstLine,
+    Target::Line,
+    Target::HalfWindowDown,
+    Target::HalfWindowUp,
+];
+
+fn every_target() -> Vec<Target> {
+    let mut targets = PLAIN_TARGETS.to_vec();
+    targets.extend([
+        Target::ToCharacter(None),
+        Target::ToCharacter(Some('t')),
+        Target::BeforeCharacter(None),
+        Target::BeforeCharacter(Some(' ')),
+    ]);
+    targets
+}
+
+fn every_object() -> Vec<Object> {
+    let pairs = [Pair::Round, Pair::Square, Pair::Curly, Pair::Quote];
+    let mut objects = vec![Object::Line, Object::InsideWord, Object::AroundWord];
+    for pair in pairs {
+        objects.push(Object::Inside(pair));
+        objects.push(Object::Around(pair));
+    }
+    objects
+}
+
+fn one_of_every_action() -> Vec<Action> {
+    let mut actions = vec![
+        Action::Collapse(End::Start),
+        Action::Collapse(End::End),
+        Action::Collapse(End::Head),
+        Action::Operator(OperatorName::Copy),
+        Action::Copy,
+        Action::Register(None),
+        Action::Register(Some('+')),
+        Action::CountDigit(0),
+        Action::CountDigit(9),
+        Action::Set {
+            context: "mode".to_string(),
+            value: "visual".to_string(),
+        },
+        Action::Cancel,
+        Action::ShowKeys,
+        Action::AskAction,
+        Action::InsertText(None),
+        Action::InsertText(Some("x".to_string())),
+        Action::InsertText(Some(" ".to_string())),
+        Action::PromptAccept,
+        Action::PromptCancel,
+        Action::PromptDeleteBack,
+        Action::PlaceCursor,
+        Action::DragSelection,
+        Action::ScrollWithWheel,
+        Action::Quit,
+    ];
+    actions.extend(every_target().into_iter().map(Action::Move));
+    actions.extend(every_target().into_iter().map(Action::Extend));
+    actions.extend(every_object().into_iter().map(Action::Select));
+    actions
+}
+
+#[test]
+fn every_action_reads_back_from_its_own_text() {
+    for action in one_of_every_action() {
+        assert_eq!(
+            Action::of_text(&action.text()),
+            Ok(action.clone()),
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn the_text_form_is_the_name_then_its_arguments() {
+    let text = |action: Action| action.text();
+    assert_eq!(
+        text(Action::Move(Target::NextWordStart)),
+        "move next_word_start"
+    );
+    assert_eq!(
+        text(Action::Select(Object::Inside(Pair::Round))),
+        "select inside ("
+    );
+    assert_eq!(text(Action::Collapse(End::Start)), "collapse start");
+    assert_eq!(text(Action::Operator(OperatorName::Copy)), "operator copy");
+    assert_eq!(text(Action::CountDigit(3)), "count_digit 3");
+    assert_eq!(text(Action::Register(Some('+'))), "register +");
+    assert_eq!(
+        text(Action::InsertText(Some("x".to_string()))),
+        "insert_text x"
+    );
+    assert_eq!(
+        text(Action::Set {
+            context: "mode".to_string(),
+            value: "visual".to_string()
+        }),
+        "set mode visual"
+    );
+}
+
+#[test]
+fn an_unknown_name_or_argument_is_refused_with_its_name() {
+    assert!(
+        Action::of_text("moov left")
+            .unwrap_err()
+            .contains("no action named moov")
+    );
+    assert!(
+        Action::of_text("move sideways")
+            .unwrap_err()
+            .contains("sideways")
+    );
+    assert!(Action::of_text("count_digit 12").is_err());
+    assert!(Action::of_text("collapse").is_err());
+}
+
+#[test]
+fn arguments_an_action_does_not_take_are_refused() {
+    assert!(Action::of_text("quit now").unwrap_err().contains("now"));
+    assert!(Action::of_text("move left right").is_err());
+    assert!(Action::of_text("register ab").is_err());
+}
+
+#[test]
+fn an_action_that_wants_a_character_takes_one() {
+    let action = Action::of_text("move to_character").unwrap();
+    assert!(action.wants_a_character());
+    let whole = action.given('t');
+    assert_eq!(whole, Action::Move(Target::ToCharacter(Some('t'))));
+    assert_eq!(whole.text(), "move to_character t");
+    assert!(!whole.wants_a_character());
+    assert!(Action::of_text("register").unwrap().wants_a_character());
+    assert!(Action::of_text("insert_text").unwrap().wants_a_character());
+    assert!(!Action::Quit.wants_a_character());
+    assert_eq!(Action::Quit.given('x'), Action::Quit);
+}
+
+#[test]
+fn the_registry_has_a_sentence_for_every_action() {
+    for action in one_of_every_action() {
+        let text = action.text();
+        let name = text.split(' ').next().unwrap();
+        let found = registry().iter().filter(|entry| entry.name == name).count();
+        assert_eq!(found, 1, "{name}");
+        let sentence = sentence_of(&action);
+        assert!(
+            !sentence.is_empty() && sentence.ends_with('.'),
+            "{name}: {sentence}"
+        );
+    }
+    for entry in registry() {
+        let error = Action::of_text(entry.name).err().unwrap_or_default();
+        assert!(
+            !error.contains("no action named"),
+            "{} is not an action",
+            entry.name
+        );
+    }
+    for forbidden in ["delete", "change", "paste", "undo", "save"] {
+        assert!(registry().iter().all(|entry| entry.name != forbidden));
+    }
+}

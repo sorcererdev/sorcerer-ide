@@ -7,6 +7,7 @@ pub mod scroll;
 pub mod view;
 // spellbook:end view-top-level-files
 // spellbook:region view-top-level-folders (from view/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod actions;
 pub mod colour;
 pub mod keys;
 pub mod link;
