@@ -321,6 +321,22 @@ fn a_child_short_name_replaces_the_parents() {
 }
 
 #[test]
+fn a_child_without_a_name_has_its_parents() {
+    let base = read(parent_text());
+    let parent_named = |_: &str| Some(base.clone());
+
+    let child = read_mapping("parent = \"base\"\nnames.w = \"cancel\"\n", &parent_named).unwrap();
+    assert_eq!(child.name(), "base");
+    assert_eq!(child.short_name("w"), Some("cancel"));
+
+    let fault = read_mapping("parent = \"base\"\nname = \"\"\n", &parent_named).unwrap_err();
+    assert_eq!(
+        (fault.line, fault.text.as_str()),
+        (2, "the `name` is empty")
+    );
+}
+
+#[test]
 fn the_built_in_mapping_reads_clean() {
     let mapping = built_in("vim").expect("the built-in mapping");
 

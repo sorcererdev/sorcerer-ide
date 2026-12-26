@@ -92,6 +92,20 @@ fn a_file_with_a_parent_rebinds_one_key_and_takes_one_away() {
     assert_eq!(head_after(mapping, "j"), 4, "j is the parent's");
 }
 
+/// The least a person may write: a parent, and one layer with one key.
+#[test]
+fn a_file_with_a_parent_needs_no_name() {
+    let own = "parent = \"vim\"\n[[layer]]\nkeys.\"H\" = \"move first_non_blank\"\n";
+    let (mapping, notice) = mapping_at_start(Some(own));
+    assert_eq!((mapping.name(), notice), ("vim", None));
+
+    let mut view = view_with_mapping(own, 20);
+    put_the_head_at(&mut view, 1020);
+    press(&mut view, "H");
+    assert_eq!(head(&view), 1028);
+    assert_eq!(head_after(mapping, "j"), 4, "j is the parent's");
+}
+
 #[test]
 fn a_file_with_a_fault_is_set_aside_whole() {
     let good_lines = REBINDS_ONE_KEY.trim_start();

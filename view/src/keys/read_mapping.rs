@@ -1,6 +1,6 @@
 //! Reading a mapping from the text of its file, and checking it whole.
 //!
-//! The file is TOML: `name`, an optional `parent`, `context.<name> = [values]`,
+//! The file is TOML: a `name`, a `parent` or both, `context.<name> = [values]`,
 //! `names.<short> = "<action>"`, and `[[layer]]` tables with a `when`, the four settings and the
 //! bindings (`keys."<sequence>"`, `click`, `drag`, `wheel`). A binding is the text of an action,
 //! a list of them, or `false`. The same is read when a table is written out in full
@@ -36,7 +36,8 @@ pub struct MappingFault {
 /// when there is none of that name.
 ///
 /// A file with `name = "mine"` and `parent = "base"` is a mapping whose layers are those of the
-/// mapping named `base`, followed by its own.
+/// mapping named `base`, followed by its own. Without the `name` it is named `base` too. A file
+/// with no `parent` must have a `name`.
 pub fn read_mapping(
     text: &str,
     parent_named: &dyn Fn(&str) -> Option<Mapping>,
@@ -45,8 +46,9 @@ pub fn read_mapping(
     let document = DeTable::parse(text).map_err(|error| reader.fault_of_parsing(&error))?;
     let table = document.get_ref();
     reader.refuse_unknown_keys(table, &TOP_KEYS, "a mapping")?;
-    let name = reader.name_of(table)?;
+    let own_name = reader.own_name_of(table)?;
     let parent = reader.parent_of(table, parent_named)?;
+    let name = reader.name_of(own_name, parent.as_ref())?;
     let parents_contexts = parent.as_ref().map_or(&[][..], Mapping::contexts);
     let contexts = reader.contexts_of(table, parents_contexts)?;
     let known = Known::of(parents_contexts, &contexts);
@@ -158,14 +160,24 @@ struct Reader<'t> {
 }
 
 impl Reader<'_> {
-    fn name_of(&self, table: &DeTable) -> Result<String, MappingFault> {
+    fn own_name_of(&self, table: &DeTable) -> Result<Option<String>, MappingFault> {
         let Some((_, value)) = entry(table, "name") else {
-            return Err(self.fault_on_line(1, "the mapping has no `name`"));
+            return Ok(None);
         };
         match self.text_of(value)? {
             "" => Err(self.fault_at(value.span(), "the `name` is empty".to_string())),
-            name => Ok(name.to_string()),
+            name => Ok(Some(name.to_string())),
         }
+    }
+
+    /// The mapping's own name, or else its parent's. With neither it is a fault.
+    fn name_of(
+        &self,
+        own: Option<String>,
+        parent: Option<&Mapping>,
+    ) -> Result<String, MappingFault> {
+        own.or_else(|| parent.map(|parent| parent.name().to_string()))
+            .ok_or_else(|| self.fault_on_line(1, "the mapping has no `name`"))
     }
 
     fn parent_of(
