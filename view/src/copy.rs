@@ -1,6 +1,6 @@
 //! The view's copy of a document: its blocks as the core's replies gave them.
 
-use sorcerer_ide::protocol::messages::{WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
 
 /// A document's name and its blocks, top first, as the last replies left them. A `Document`
 /// reply replaces it whole; a `BlockAdded` reply puts its block first.
@@ -23,6 +23,16 @@ impl DocumentCopy {
     pub fn with_block_first(self, block: WireBlock) -> DocumentCopy {
         let blocks = std::iter::once(block).chain(self.blocks).collect();
         DocumentCopy { blocks, ..self }
+    }
+
+    /// This copy as `reply` leaves it: a document replaces it, a block added goes first, and every
+    /// other reply leaves it as it was.
+    pub fn after(self, reply: &Reply) -> DocumentCopy {
+        match reply {
+            Reply::Ok(Answer::Document(document)) => DocumentCopy::of(document.clone()),
+            Reply::Ok(Answer::BlockAdded { block }) => self.with_block_first(block.clone()),
+            _ => self,
+        }
     }
 
     /// The document's name, such as `main`.

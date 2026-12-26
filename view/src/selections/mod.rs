@@ -4,6 +4,7 @@ pub mod objects;
 pub mod pair_objects;
 pub mod position;
 pub mod selection;
+pub mod selection_set;
 pub mod spots;
 pub mod targets;
 pub mod text;

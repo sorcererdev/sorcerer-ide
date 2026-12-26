@@ -1,0 +1,128 @@
+//! The selections of a document, as one value that every action changes together.
+
+use crate::actions::action::{End, Object, Target};
+use crate::keys::mapping::Covers;
+use crate::keys::settings_in_force::InForce;
+use crate::selections::objects::range_of;
+use crate::selections::selection::{Covered, Selection};
+use crate::selections::targets::{Ground, gone_to};
+use crate::selections::text::DocumentText;
+
+/// The selections there are, of which the first has the cursor that is drawn. There is none until
+/// the document has text.
+///
+/// Every change gives a new set: `collapsed` of one selection from 1028 to 1031 at `End::Start` is
+/// one empty selection at 1028.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelectionSet(Vec<Selection>);
+
+impl FromIterator<Selection> for SelectionSet {
+    fn from_iter<S: IntoIterator<Item = Selection>>(selections: S) -> SelectionSet {
+        SelectionSet(selections.into_iter().collect())
+    }
+}
+
+impl SelectionSet {
+    pub fn as_slice(&self) -> &[Selection] {
+        &self.0
+    }
+
+    /// The selection whose cursor is drawn.
+    pub fn first(&self) -> Option<&Selection> {
+        self.0.first()
+    }
+
+    /// Whether each of them is a cursor and nothing more.
+    pub(crate) fn are_all_empty(&self) -> bool {
+        self.0.iter().all(Selection::is_empty)
+    }
+
+    /// What each selection covers under the setting `covers`.
+    pub(crate) fn covered(&self, covers: Covers, text: &DocumentText) -> Vec<Covered> {
+        self.0
+            .iter()
+            .filter_map(|selection| selection.covered(covers, text))
+            .collect()
+    }
+
+    /// Those that `text`, which has changed, still has a place for. When none is left there is one,
+    /// empty, at the start of the first block that has text, or none without text.
+    pub(crate) fn kept_in(&self, text: &DocumentText) -> SelectionSet {
+        let kept: Vec<Selection> = self
+            .0
+            .iter()
+            .filter_map(|selection| selection.kept_in(text))
+            .collect();
+        if kept.is_empty() {
+            let start = text.first_position();
+            start.map(Selection::empty_at).into_iter().collect()
+        } else {
+            SelectionSet(kept)
+        }
+    }
+
+    /// Each with its head gone to `target`, as [`gone_to`] says.
+    pub(crate) fn moved(
+        &self,
+        target: &Target,
+        ground: &Ground,
+        settings: &InForce,
+    ) -> SelectionSet {
+        self.each(|selection| gone_to(target, selection, ground, settings))
+    }
+
+    /// Each made to cover the `object` at its head, `count` being the count typed before it. One
+    /// with no such object, or with one that covers nothing, as the inside of `()`, stays as it is.
+    pub(crate) fn selecting(
+        &self,
+        object: &Object,
+        count: Option<usize>,
+        covers: Covers,
+        text: &DocumentText,
+    ) -> SelectionSet {
+        self.each(|selection| {
+            selection_over(object, selection, count, covers, text).unwrap_or(*selection)
+        })
+    }
+
+    /// Whether some selection has an `object` at its head that it can cover: one that is not
+    /// empty.
+    pub(crate) fn have_an_object(
+        &self,
+        object: &Object,
+        count: Option<usize>,
+        covers: Covers,
+        text: &DocumentText,
+    ) -> bool {
+        self.0
+            .iter()
+            .any(|selection| selection_over(object, selection, count, covers, text).is_some())
+    }
+
+    /// Each empty, at the end of it that `end` names.
+    pub(crate) fn collapsed(&self, end: End, text: &DocumentText) -> SelectionSet {
+        self.each(|selection| selection.collapsed_to(end, text))
+    }
+
+    /// Each with its head where `settings` let it rest.
+    pub(crate) fn rested(&self, settings: &InForce, text: &DocumentText) -> SelectionSet {
+        self.each(|selection| selection.rested(settings, text))
+    }
+
+    fn each(&self, changed: impl Fn(&Selection) -> Selection) -> SelectionSet {
+        self.0.iter().map(changed).collect()
+    }
+}
+
+/// The selection that covers the `object` at the head of `selection` under `covers`. `None` when
+/// there is no such object or it is empty.
+fn selection_over(
+    object: &Object,
+    selection: &Selection,
+    count: Option<usize>,
+    covers: Covers,
+    text: &DocumentText,
+) -> Option<Selection> {
+    let covered = range_of(object, selection.head(), count.unwrap_or(1), text)?;
+    Selection::covering(covered, covers, text)
+}

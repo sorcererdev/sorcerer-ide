@@ -11,22 +11,34 @@ use crate::selections::words::{
     next_word_start_or_line_end, previous_word_start, to_character,
 };
 
-/// Where `target` is from the head of `from`. `count` is the count typed before it, if any: most
-/// targets are gone to that many times over, `line_end` is that of the line `count - 1` below, and
-/// `line` and `first_line` are then line `count` of the block's file. `half_window` is the lines a
-/// half window moves, whatever the count.
+/// What a motion goes over, and how far.
+///
+/// After `3` in a window of 20 rows, `count` is `Some(3)` and `half_window` is 10.
+pub struct Ground<'a> {
+    pub text: DocumentText<'a>,
+    /// The count typed before the motion, if any.
+    pub count: Option<usize>,
+    /// The rows a half window moves, whatever the count.
+    pub half_window: usize,
+}
+
+/// Where `target` is from the head of `from`. Most targets are gone to as many times over as the
+/// count says, `line_end` is that of the line `count - 1` below, and `line` and `first_line` are
+/// then line `count` of the block's file.
 ///
 /// In version A of `fixed_clock.rs`, from byte 1028 on line 36, `line_start` is 1020, `line_end`
 /// 1037 and `down` 1042, the end of the shorter line 37. With fewer lines or characters left than
-/// the count, it is the last of them. `None` when there is nothing to go to: `up` on the first
-/// line, or `left` at the start of a line.
-pub fn position_of(
-    target: &Target,
-    from: &Selection,
-    count: Option<usize>,
-    text: &DocumentText,
-    half_window: usize,
-) -> Option<Position> {
+/// the count, it is the last of them: `line_end` nine times over is 1045, on line 38.
+///
+/// `None` when there is nothing to go to: `up` on the first line, `left` at the start of a line,
+/// or, on the last line, `down` and also `line_end` with a count above 1, since both ask for a line
+/// below it.
+pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option<Position> {
+    let Ground {
+        text,
+        count,
+        half_window,
+    } = ground;
     let times = count.unwrap_or(1);
     let head = from.head();
     let number = text.number_of_line_at(head)?;
@@ -51,8 +63,8 @@ pub fn position_of(
         Target::Down => on_line(number.saturating_add(times).min(last)),
         Target::FirstLine => count.map_or_else(|| on_line(0), on_line_of_the_file),
         Target::Line => count.map_or_else(|| on_line(last), on_line_of_the_file),
-        Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(half_window))?),
-        Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(half_window))?),
+        Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(*half_window))?),
+        Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(*half_window))?),
         Target::NextWordStart => next_word_start(head, times, text),
         Target::NextWordStartOrLineEnd => next_word_start_or_line_end(head, times, text),
         Target::PreviousWordStart | Target::PreviousWordStartOrWholeLines => {
@@ -65,18 +77,16 @@ pub fn position_of(
     }
 }
 
-/// `from` with its head gone to `target`, `count` being the count typed before it. The settings say
-/// whether the anchor stays or follows, and where the head may rest. For a target that is not there
-/// the head stays where it is.
+/// `from` with its head gone to `target` over `ground`. The settings say whether the anchor stays or
+/// follows, and where the head may rest. For a target that is not there the head stays where it is.
 pub fn gone_to(
     target: &Target,
     from: &Selection,
-    count: Option<usize>,
-    text: &DocumentText,
-    half_window: usize,
+    ground: &Ground,
     settings: &InForce,
 ) -> Selection {
-    let reached = position_of(target, from, count, text, half_window).map_or(*from, |position| {
+    let text = &ground.text;
+    let reached = position_of(target, from, ground).map_or(*from, |position| {
         from.with_head(position, column_wanted_after(target, from, text))
     });
     let gone = match settings.moves {
@@ -151,11 +161,10 @@ pub fn reach_of(target: &Target) -> Reach {
 pub fn covered_to(
     target: &Target,
     from: &Selection,
-    count: Option<usize>,
-    text: &DocumentText,
-    half_window: usize,
+    ground: &Ground,
 ) -> Option<(Position, Covered)> {
-    let reached = position_of(target, from, count, text, half_window)?;
+    let text = &ground.text;
+    let reached = position_of(target, from, ground)?;
     let (first, last) = text.in_order(from.head(), reached);
     let covered = match reach_of(target) {
         Reach::UpTo => characters(first, last),

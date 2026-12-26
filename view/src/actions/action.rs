@@ -60,8 +60,9 @@ pub enum End {
     Start,
     End,
     Head,
-    /// The first line of the selection: the head when it is on a line above the anchor, and
-    /// otherwise the start of the anchor's line.
+    /// Where a cursor goes that leaves a selection of whole lines, which is on the first of them:
+    /// the head when that is on a line above the anchor, and otherwise the start of the anchor's
+    /// line.
     FirstLine,
 }
 

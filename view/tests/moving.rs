@@ -17,7 +17,7 @@ use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::keys::settings_in_force::{InForce, settings_in_force};
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::{Covered, Selection};
-use sorcerer_ide_view::selections::targets::position_of;
+use sorcerer_ide_view::selections::targets::{Ground, position_of};
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
 use support::{
@@ -73,12 +73,14 @@ fn the_targets_of_a_line_and_of_the_document() {
 }
 
 #[test]
-fn the_first_non_blank_of_a_line_of_blanks_is_its_end() {
-    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "    \nx\n")]);
+fn the_first_non_blank_of_a_line_of_blanks_is_its_last_character() {
+    for settings in [ON_A_CHARACTER, ANYWHERE] {
+        let mut view = view_of_blocks(settings, vec![block(1, "    \nx\n")]);
 
-    run(&mut view, "move first_non_blank");
+        run(&mut view, "move first_non_blank");
 
-    assert_eq!(head(&view), 3);
+        assert_eq!(head(&view), 3, "{settings}");
+    }
 }
 
 #[test]
@@ -113,10 +115,14 @@ fn up_and_down_stop_at_the_first_and_the_last_line() {
 fn more_times_than_are_left_goes_to_the_last_of_them() {
     let source = "abc\nabc\nabc\n";
     let line_starts = LineStarts::of(source);
-    let text = DocumentText::of([whole_file(1, source, &line_starts)].into_iter());
+    let ground = Ground {
+        text: DocumentText::of([whole_file(1, source, &line_starts)].into_iter()),
+        count: Some(5),
+        half_window: 10,
+    };
     let byte_from = |byte, target| {
         let from = Selection::empty_at(Position { block: 1, byte });
-        position_of(&target, &from, Some(5), &text, 10).map(|reached| reached.byte)
+        position_of(&target, &from, &ground).map(|reached| reached.byte)
     };
 
     assert_eq!(byte_from(1, Target::Down), Some(9));
@@ -125,6 +131,8 @@ fn more_times_than_are_left_goes_to_the_last_of_them() {
     assert_eq!(byte_from(1, Target::Up), None);
     assert_eq!(byte_from(5, Target::Left), Some(4));
     assert_eq!(byte_from(5, Target::Right), Some(7));
+    assert_eq!(byte_from(5, Target::LineEnd), Some(11));
+    assert_eq!(byte_from(9, Target::LineEnd), None);
 }
 
 #[test]

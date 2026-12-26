@@ -10,7 +10,7 @@ use crate::selections::text::DocumentText;
 /// What `object` covers at `at`, `times` over: `times` lines, words or enclosing pairs. In version
 /// A of `fixed_clock.rs`, `inside_word` at byte 1034 covers 1033 to 1037 and `line` at 1030 covers
 /// 1020 to 1038, as whole lines. `None` when there is no such object: no pair around `at`, or fewer
-/// words than `times`.
+/// words than `times`, or more than one line from the last line.
 pub fn range_of(
     object: &Object,
     at: Position,

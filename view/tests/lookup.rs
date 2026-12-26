@@ -4,9 +4,10 @@
 
 mod support;
 
-use sorcerer_ide_view::actions::action::Action;
+use sorcerer_ide_view::actions::action::{Action, Target};
+use sorcerer_ide_view::context::Context;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
-use sorcerer_ide_view::keys::lookup::{Found, Pressed, default_action, look_up};
+use sorcerer_ide_view::keys::lookup::{Found, KeysSoFar, Pressed, default_action, look_up};
 use sorcerer_ide_view::keys::mapping::{Layer, Mapping};
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::view::View;
@@ -138,7 +139,7 @@ fn a_sequence_that_leads_nowhere_is_dropped() {
 
 #[test]
 fn the_layers_found_at_the_first_key_serve_the_whole_sequence() {
-    let mut view = view_of(
+    let mapping = mapping_of(
         r#"
         context.mode = ["normal", "visual"]
         [[layer]]
@@ -146,14 +147,18 @@ fn the_layers_found_at_the_first_key_serve_the_whole_sequence() {
         keys."g g" = "move down"
         "#,
     );
+    let normal = Context::at_the_start(&mapping);
+    let visual = normal.with("mode", "visual").unwrap();
 
-    press(&mut view, "g");
-    view.run(Action::of_text("set mode visual").unwrap());
-    press(&mut view, "g");
-    assert_eq!(head(&view), 56);
+    let first = KeysSoFar::after(None, typed('g'), &normal);
+    let both = KeysSoFar::after(Some(first), typed('g'), &visual);
+    assert_eq!(
+        look_up(&both.layers(&mapping), both.sequence(), &|_| true),
+        Found::Run(&[Action::Move(Target::Down)], None)
+    );
 
-    press(&mut view, "g g");
-    assert_eq!(head(&view), 56);
+    let begun_later = KeysSoFar::after(None, typed('g'), &visual);
+    assert!(begun_later.layers(&mapping).is_empty());
 }
 
 #[test]

@@ -470,7 +470,6 @@ fn giving_up_leaves_nothing_waiting() {
         "y f z",
         "3 v 2 escape",
         "3 v 2 v",
-        "v 3 y",
         "y 3 ctrl-d",
         "y ctrl-u",
     ] {
@@ -479,15 +478,21 @@ fn giving_up_leaves_nothing_waiting() {
         let register = copied(&view);
         press(&mut view, keys);
 
-        assert_nothing_waits(&view, keys);
-        if keys != "v 3 y" {
-            assert_eq!(copied(&view), register, "{keys}");
-        }
-        press(&mut view, "j");
-        assert_eq!(head(&view), start_of_line(2), "{keys}");
-        press(&mut view, "y y");
-        assert_eq!(view.next_effect(), None, "{keys}");
+        assert_eq!(copied(&view), register, "{keys}");
+        assert_the_next_keys_find_nothing_waiting(&mut view, keys);
     }
+}
+
+/// `3` before a `y` that takes no count: the copy is made, and the count is not left for the next
+/// key.
+#[test]
+fn a_copy_of_a_selection_drops_a_count() {
+    let mut view = view_of_version_a();
+
+    press(&mut view, "v 3 y");
+
+    assert_eq!(copied(&view), characters("/"));
+    assert_the_next_keys_find_nothing_waiting(&mut view, "v 3 y");
 }
 
 #[test]
@@ -544,6 +549,43 @@ fn an_action_by_name_that_cannot_run_gives_up_what_waits() {
 
     assert_nothing_waits(&view, "select");
     assert_eq!(view.status(), "select inside \" cannot run now");
+}
+
+/// The keys pressed before an action that is run by name are no start for the next key.
+#[test]
+fn an_action_by_name_drops_the_keys_so_far() {
+    let mut view = view_at(1028);
+    press(&mut view, "y i");
+    assert_eq!(view.keys_so_far(), "i");
+
+    run(&mut view, "move right");
+    assert_eq!(copied(&view), characters("s"));
+    assert_nothing_waits(&view, "move right");
+
+    press(&mut view, "w");
+    assert_eq!(anchor_and_head(&view), (1032, 1032));
+}
+
+/// Forty `9`s are more than a number can hold. The count is then as large as one can be.
+#[test]
+fn a_huge_count_goes_as_far_as_there_is_text() {
+    let nines = ["9"; 40].join(" ");
+
+    for (keys, byte) in [("j", 1044), ("w", 1044), ("G", 1044), ("k", 0), ("b", 0)] {
+        let (view, _) = after(85, &format!("{nines} {keys}"));
+        assert_eq!(head(&view), byte, "{keys}");
+    }
+    for (before, keys, copied) in [
+        ("", "y y", lines(5, 38)),
+        ("y ", "y", lines(5, 38)),
+        ("y ", "a w", None),
+        ("y ", "i (", None),
+    ] {
+        let (view, found) = after(85, &format!("{before}{nines} {keys}"));
+        assert_eq!(found, copied, "{before}{keys}");
+        assert_eq!(head(&view), 85, "{before}{keys}");
+        assert_nothing_waits(&view, keys);
+    }
 }
 
 /// A view of version A with the built-in mapping and 20 rows of text.
@@ -603,4 +645,14 @@ fn assert_nothing_waits(view: &View, keys: &str) {
     assert_eq!(view.context("waiting"), Some("nothing"), "{keys}");
     assert_eq!(view.context("count"), Some("none"), "{keys}");
     assert_eq!(view.keys_so_far(), "", "{keys}");
+}
+
+/// Nothing waits, and from the first line `j` goes one line down and a copy stays off the
+/// clipboard.
+fn assert_the_next_keys_find_nothing_waiting(view: &mut View, keys: &str) {
+    assert_nothing_waits(view, keys);
+    press(view, "j");
+    assert_eq!(head(view), start_of_line(2), "{keys}");
+    press(view, "y y");
+    assert_eq!(view.next_effect(), None, "{keys}");
 }

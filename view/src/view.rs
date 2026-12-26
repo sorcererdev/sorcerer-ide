@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
+use sorcerer_ide::protocol::messages::{Reply, Request, WireBlock};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
@@ -17,15 +17,15 @@ use crate::input::Input;
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
-use crate::keys::mapping::{Covers, Mapping, Moves};
+use crate::keys::mapping::{Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
 use crate::register::Register;
 use crate::scroll::Scroll;
-use crate::selections::objects::range_of;
 use crate::selections::selection::{Covered, Selection};
-use crate::selections::targets::{gone_to, rows_the_window_moves};
+use crate::selections::selection_set::SelectionSet;
+use crate::selections::targets::{Ground, rows_the_window_moves};
 use crate::selections::text::DocumentText;
 use crate::waiting::Waiting;
 
@@ -40,7 +40,7 @@ pub struct View {
     copy: DocumentCopy,
     layout: DocumentLayout,
     scroll: Scroll,
-    selections: Vec<Selection>,
+    selections: SelectionSet,
     opening: Opening,
     status: String,
     /// Shown in place of the status until the next key.
@@ -67,7 +67,7 @@ impl View {
             copy: DocumentCopy::default(),
             layout: DocumentLayout::default(),
             scroll: Scroll::default(),
-            selections: vec![],
+            selections: SelectionSet::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
             status: String::new(),
             notice: None,
@@ -97,9 +97,11 @@ impl View {
     }
 
     /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
-    /// it cannot run nothing changes, and the status row says so.
+    /// it cannot run nothing changes, and the status row says so. A sequence of keys that has begun
+    /// is dropped.
     pub fn run(&mut self, action: Action) {
         self.notice = None;
+        self.drop_the_keys_so_far();
         run_in_order(&[action], self);
     }
 
@@ -138,18 +140,14 @@ impl View {
     /// The selections: one, empty, at the first byte of the first block that has text once the
     /// document has come. None before that, and none in a document with no text.
     pub fn selections(&self) -> &[Selection] {
-        &self.selections
+        self.selections.as_slice()
     }
 
     /// What each selection covers under the settings in force. With `selection = "with_its_ends"`, a
     /// selection from 1028 to 1031 of version A of `fixed_clock.rs` covers 1028 to 1032.
     pub fn covered(&self) -> Vec<Covered> {
-        let covers = self.settings_in_force().selection;
-        let text = self.text();
         self.selections
-            .iter()
-            .filter_map(|selection| selection.covered(covers, &text))
-            .collect()
+            .covered(self.settings_in_force().selection, &self.text())
     }
 
     /// The value the context `name` has now, or `None` when there is no such context: `prompt` is
@@ -195,7 +193,7 @@ impl View {
     fn take_reply(&mut self, reply: &Reply) {
         let was_settled = self.settled();
         let previous = std::mem::take(&mut self.copy);
-        self.copy = copy_after(previous.clone(), reply);
+        self.copy = previous.clone().after(reply);
         self.layout = DocumentLayout::after(
             previous.blocks(),
             std::mem::take(&mut self.layout),
@@ -205,32 +203,15 @@ impl View {
         self.scroll = self.scroll.within(self.layout.total_rows());
         // Until the exchange is done a block may still go in above, and the cursor starts there.
         if !was_settled {
-            self.selections = vec![];
+            self.selections = SelectionSet::default();
         }
-        self.keep_the_selections_in_the_text();
+        self.selections = self.selections.kept_in(&self.text());
         self.rest_the_heads();
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, &self.copy);
         self.status = match reply {
             Reply::Refused(refusal) => refusal.text.clone(),
             Reply::Ok(_) => self.copy.summary_text(),
-        };
-    }
-
-    /// Keeps every selection the text still has a place for. When none is left there is one, empty,
-    /// at the start of the first block that has text, or none without text.
-    fn keep_the_selections_in_the_text(&mut self) {
-        let text = self.text();
-        let kept: Vec<Selection> = self
-            .selections
-            .iter()
-            .filter_map(|selection| selection.kept_in(&text))
-            .collect();
-        self.selections = if kept.is_empty() {
-            let start = text.first_position();
-            start.map(Selection::empty_at).into_iter().collect()
-        } else {
-            kept
         };
     }
 
@@ -301,38 +282,47 @@ impl View {
     }
 
     /// Makes every selection the `object` at its head, as the settings in force let a selection
-    /// cover it. A selection with no such object, or with one that covers nothing, as the inside
-    /// of `()`, stays as it is.
+    /// cover it.
     pub(crate) fn select_objects(&mut self, object: &Object) {
         let count = self.use_the_count();
-        self.change_each_selection(|selection, text, settings| {
-            selection_over(object, selection, count, settings.selection, text).unwrap_or(*selection)
-        });
+        let covers = self.settings_in_force().selection;
+        self.selections = self
+            .selections
+            .selecting(object, count, covers, &self.text());
     }
 
     /// Whether some selection has an `object` at its head that it can cover: one that is not
     /// empty.
     pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
-        let (text, covers) = (self.text(), self.settings_in_force().selection);
-        let count = self.waiting.count();
+        let covers = self.settings_in_force().selection;
         self.selections
-            .iter()
-            .any(|selection| selection_over(object, selection, count, covers, &text).is_some())
+            .have_an_object(object, self.waiting.count(), covers, &self.text())
     }
 
     /// Moves every head to `target`, and the window with it for a half-window target.
     fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
         let count = self.use_the_count();
         self.scroll = self.scroll_for(target, count);
-        let half_window = self.scroll.half_height();
-        self.change_each_selection(|selection, text, settings| {
-            let settings = InForce { moves, ..*settings };
-            gone_to(target, selection, count, text, half_window, &settings)
-        });
+        let settings = InForce {
+            moves,
+            ..self.settings_in_force()
+        };
+        self.selections = self
+            .selections
+            .moved(target, &self.ground_for(target, count), &settings);
         self.scroll = self.scroll.scrolled(
-            rows_the_window_moves(target, half_window),
+            rows_the_window_moves(target, self.scroll.half_height()),
             self.layout.total_rows(),
         );
+    }
+
+    /// What a motion to `target` goes over, with `count` typed before it.
+    fn ground_for(&self, target: &Target, count: Option<usize>) -> Ground<'_> {
+        Ground {
+            text: self.text(),
+            count,
+            half_window: self.scroll_for(target, count).half_height(),
+        }
     }
 
     /// The window as `target` finds it: a count before a half window sets how many rows that is.
@@ -371,7 +361,7 @@ impl View {
     /// Has `operator` act on the selections, which stay as they are. When all are empty it waits
     /// for a motion instead.
     pub(crate) fn operate(&mut self, operator: OperatorName) {
-        if self.selections.iter().all(Selection::is_empty) {
+        if self.selections.are_all_empty() {
             self.wait_for(self.waiting.with_operator(operator));
         } else {
             self.act(operator, &self.covered());
@@ -380,30 +370,25 @@ impl View {
 
     /// Has the waiting `operator` act on what lies between each head and `target`.
     pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) {
-        let count = self.waiting.count();
-        let half_window = self.scroll_for(target, count).half_height();
-        self.act_on_what_is_taken(operator, |selection, text| {
-            Taken::up_to(target, selection, count, text, half_window)
+        let ground = self.ground_for(target, self.waiting.count());
+        let taken = TakenFromAll::by(&self.selections, |selection| {
+            Taken::up_to(target, selection, &ground)
         });
+        self.act_on_what_is_taken(operator, taken);
     }
 
     /// Has the waiting `operator` act on the `object` at each head.
     pub(crate) fn operate_over(&mut self, operator: OperatorName, object: &Object) {
-        let count = self.waiting.count();
-        self.act_on_what_is_taken(operator, |selection, text| {
-            Taken::over(object, selection, count, text)
+        let (count, text) = (self.waiting.count(), self.text());
+        let taken = TakenFromAll::by(&self.selections, |selection| {
+            Taken::over(object, selection, count, &text)
         });
+        self.act_on_what_is_taken(operator, taken);
     }
 
-    /// Has `operator` act on what `taken` gives for each selection, which is then empty where that
-    /// leaves the cursor. One that gives nothing stays.
-    fn act_on_what_is_taken(
-        &mut self,
-        operator: OperatorName,
-        taken: impl Fn(&Selection, &DocumentText) -> Option<Taken>,
-    ) {
-        let text = self.text();
-        let taken = TakenFromAll::by(&self.selections, |selection| taken(selection, &text));
+    /// Has `operator` act on what is `taken`, which leaves each selection empty where the cursor
+    /// then is. A selection it takes nothing from stays.
+    fn act_on_what_is_taken(&mut self, operator: OperatorName, taken: TakenFromAll) {
         self.act(operator, &taken.covered);
         self.selections = taken.selections;
     }
@@ -432,12 +417,14 @@ impl View {
 
     /// Makes every selection empty, at the end of it that `end` names.
     pub(crate) fn collapse_selections(&mut self, end: End) {
-        self.change_each_selection(|selection, text, _| selection.collapsed_to(end, text));
+        self.selections = self.selections.collapsed(end, &self.text());
     }
 
     /// Pulls every head back to where the settings in force let it rest.
     pub(crate) fn rest_the_heads(&mut self) {
-        self.change_each_selection(|selection, text, settings| selection.rested(settings, text));
+        self.selections = self
+            .selections
+            .rested(&self.settings_in_force(), &self.text());
     }
 
     /// Moves the window by as little as will show the first head. On a block's first line the
@@ -470,41 +457,5 @@ impl View {
 
     fn settings_in_force(&self) -> InForce {
         settings_in_force(&active_layers(&self.mapping, &self.context))
-    }
-
-    /// Puts what `changed` gives for each selection in its place.
-    fn change_each_selection(
-        &mut self,
-        changed: impl Fn(&Selection, &DocumentText, &InForce) -> Selection,
-    ) {
-        let (text, settings) = (self.text(), self.settings_in_force());
-        self.selections = self
-            .selections
-            .iter()
-            .map(|selection| changed(selection, &text, &settings))
-            .collect();
-    }
-}
-
-/// The selection that covers the `object` at the head of `selection` under `covers`. `None` when
-/// there is no such object or it is empty.
-fn selection_over(
-    object: &Object,
-    selection: &Selection,
-    count: Option<usize>,
-    covers: Covers,
-    text: &DocumentText,
-) -> Option<Selection> {
-    let covered = range_of(object, selection.head(), count.unwrap_or(1), text)?;
-    Selection::covering(covered, covers, text)
-}
-
-/// The copy as `reply` leaves it: a document replaces it, a block added goes first, and every
-/// other reply leaves it as it was.
-fn copy_after(copy: DocumentCopy, reply: &Reply) -> DocumentCopy {
-    match reply {
-        Reply::Ok(Answer::Document(document)) => DocumentCopy::of(document.clone()),
-        Reply::Ok(Answer::BlockAdded { block }) => copy.with_block_first(block.clone()),
-        _ => copy,
     }
 }

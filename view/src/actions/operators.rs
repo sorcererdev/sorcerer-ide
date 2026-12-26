@@ -6,7 +6,8 @@ use crate::register::{Register, RegisterKind, RegisterName};
 use crate::selections::objects::range_of;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
-use crate::selections::targets::covered_to;
+use crate::selections::selection_set::SelectionSet;
+use crate::selections::targets::{Ground, covered_to};
 use crate::selections::text::DocumentText;
 
 /// The text a waiting operator takes from one selection, and where it leaves the cursor.
@@ -23,15 +24,9 @@ impl Taken {
     /// What lies from the head of `from` to `target`, as the target reaches. The cursor is left at
     /// the head or at the target, whichever is nearer to the document's top. `None` when the target
     /// is not there, or there is nothing up to it.
-    pub fn up_to(
-        target: &Target,
-        from: &Selection,
-        count: Option<usize>,
-        text: &DocumentText,
-        half_window: usize,
-    ) -> Option<Taken> {
-        let (reached, covered) = covered_to(target, from, count, text, half_window)?;
-        let (cursor, _) = text.in_order(from.head(), reached);
+    pub fn up_to(target: &Target, from: &Selection, ground: &Ground) -> Option<Taken> {
+        let (reached, covered) = covered_to(target, from, ground)?;
+        let (cursor, _) = ground.text.in_order(from.head(), reached);
         (!covered.is_empty()).then_some(Taken { covered, cursor })
     }
 
@@ -55,16 +50,17 @@ impl Taken {
 /// What an operator takes from all the selections together, and the selections it leaves.
 pub struct TakenFromAll {
     pub covered: Vec<Covered>,
-    pub selections: Vec<Selection>,
+    pub selections: SelectionSet,
 }
 
 impl TakenFromAll {
     /// What `taken` gives for each of `selections`. Each that gives something is then empty, where
     /// that leaves the cursor, and each that gives nothing stays as it is.
     pub fn by(
-        selections: &[Selection],
+        selections: &SelectionSet,
         taken: impl Fn(&Selection) -> Option<Taken>,
     ) -> TakenFromAll {
+        let selections = selections.as_slice();
         let taken: Vec<Option<Taken>> = selections.iter().map(taken).collect();
         TakenFromAll {
             covered: taken.iter().flatten().map(|taken| taken.covered).collect(),
