@@ -87,10 +87,7 @@ fn file_with_the_disks_text(
     request: &DiscardEditsRequest,
 ) -> Outcome<Vec<Event>> {
     if disk_text.version() == held.text.version() {
-        let file = OpenFile {
-            disk: LastSeen::Version(disk_text.version()),
-            ..held.clone()
-        };
+        let file = held.last_seen_as(LastSeen::Version(disk_text.version()));
         return Outcome::told(open.with(&request.file, file), Vec::new());
     }
     let changed = file_taking_in(workspace, &request.file, held, disk_text, request.author);

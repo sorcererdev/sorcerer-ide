@@ -4,7 +4,7 @@
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::Changes;
 use crate::workspace::internals::domain::file_path::FilePath;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::{OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -154,13 +154,10 @@ fn under_the_new_name(
     request: &RenameFileRequest,
 ) -> OpenFile {
     if workspace.parser.same_language(&request.file, &request.to) {
-        return OpenFile {
-            changes,
-            ..file.clone()
-        };
+        return file.with_changes(changes);
     }
     let tree = tree_of(workspace, &request.to, &file.text);
-    OpenFile::starting_with(file.text.clone(), tree, file.disk, changes)
+    SettledFile::starting_with(file.text.clone(), tree, file.disk, changes).into()
 }
 
 /// The disk's change the look took in, if any, then `FileRenamed`.

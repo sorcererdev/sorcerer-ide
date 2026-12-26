@@ -17,7 +17,7 @@ pub enum Settled {
     Recorded,
     /// No typed edit waited: the file is not open, or its nodes are those of its text already.
     NothingToSettle,
-    /// The text does not parse as it stands. Nothing was recorded.
+    /// The text that was parsed is broken. Nothing was recorded.
     NotParsing,
     /// The text was changed while it was parsed. Nothing was recorded.
     TextMovedOn,
@@ -54,7 +54,7 @@ pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal
 /// so a caller that settles because it was told of an edit could else find the text before that edit.
 fn text_not_settled(workspace: &Workspace, file: &FilePath) -> Result<Option<Text>, Refusal> {
     workspace.change(|open| {
-        let waiting = open.get(file).filter(|held| held.unsettled.is_some());
+        let waiting = open.get(file).filter(|held| !held.is_settled());
         let text = waiting.map(|held| held.text.clone());
         Ok(Outcome::done(open.clone(), Vec::new(), text))
     })
@@ -75,7 +75,7 @@ fn settled_in(open: &OpenFiles, file: &FilePath, tree: Tree) -> (OpenFiles, Sett
     let Some(held) = of_the_text else {
         return (open.clone(), Settled::TextMovedOn);
     };
-    if held.unsettled.is_none() {
+    if held.is_settled() {
         return (open.clone(), Settled::NothingToSettle);
     }
     let settled = held

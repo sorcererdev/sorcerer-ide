@@ -2,7 +2,7 @@
 
 use super::held_node::Beside;
 use super::line_facts::LineFacts;
-use super::open_file::OpenFile;
+use super::open_file::{OpenFile, SettledFile};
 use super::unit::Unit;
 
 /// The blank lines directly above the unit, or `None` when nothing beside it stands above: the
@@ -10,8 +10,8 @@ use super::unit::Unit;
 ///
 /// In `fn a() {}`, a blank line and `fn b() {}`, the unit of `b` has `Some(1)` and the unit of
 /// `a` has `None`.
-pub fn blank_lines_above(file: &OpenFile, unit: &Unit) -> Option<usize> {
-    let around = file.tree.nodes()[unit.bottom as usize].parent?;
+pub fn blank_lines_above(file: &SettledFile, unit: &Unit) -> Option<usize> {
+    let around = file.tree().nodes()[unit.bottom as usize].parent?;
     let first_sibling = around + 1;
     let has_a_neighbour = file.lines(first_sibling).1 < unit.first_line;
     has_a_neighbour.then(|| blank_lines_directly_above(file, unit))
@@ -22,8 +22,8 @@ pub fn blank_lines_above(file: &OpenFile, unit: &Unit) -> Option<usize> {
 ///
 /// In `fn a() {}`, a blank line and `fn b() {}`, the unit of `a` has `Some(1)` and the unit of
 /// `b` has `None`.
-pub fn blank_lines_below(file: &OpenFile, unit: &Unit) -> Option<usize> {
-    let nodes = file.tree.nodes();
+pub fn blank_lines_below(file: &SettledFile, unit: &Unit) -> Option<usize> {
+    let nodes = file.tree().nodes();
     let node = &nodes[unit.bottom as usize];
     let has_a_neighbour = node.end < nodes[node.parent? as usize].end;
     has_a_neighbour.then(|| blank_lines_directly_below(file, unit))
@@ -52,9 +52,9 @@ pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
 /// The fewest blank lines to leave between new text and the node at `position`, which `beside`
 /// names. Text that lands inside a block, below the fence that opens it or above the one that closes
 /// it, needs none.
-pub fn least_gap(file: &OpenFile, position: u32, beside: &Beside, facts: &LineFacts) -> usize {
-    let kind = file.tree.kind(position);
-    let opens_its_block = file.tree.nodes()[position as usize].parent == position.checked_sub(1);
+pub fn least_gap(file: &SettledFile, position: u32, beside: &Beside, facts: &LineFacts) -> usize {
+    let kind = file.tree().kind(position);
+    let opens_its_block = file.tree().nodes()[position as usize].parent == position.checked_sub(1);
     let lands_inside = match beside {
         Beside::Before(_) => !opens_its_block,
         Beside::After(_) => opens_its_block,

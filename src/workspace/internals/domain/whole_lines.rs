@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::kernel::hash::Version;
 
 use super::deletion::bytes_of_lines;
-use super::open_file::OpenFile;
+use super::open_file::SettledFile;
 use super::unit::Unit;
 
 /// The whole lines of a node, from the start of its first line to the end of its last, each line
@@ -39,7 +39,7 @@ impl WholeLines {
     ///
     /// The third test of version A of `tests/clock.rs` is node 188 on lines 38 to 42, with
     /// `#[test]` on line 37: its whole lines are 37 to 42.
-    pub fn of_unit(file: &OpenFile, unit: &Unit) -> WholeLines {
+    pub fn of_unit(file: &SettledFile, unit: &Unit) -> WholeLines {
         let lines = (unit.first_line, unit.last_line);
         let own = file.node_line(unit.node);
         WholeLines {
@@ -54,7 +54,7 @@ impl WholeLines {
 
     /// The lines of a root, node 0 or the grammar's root below it: the whole of `file`. An empty
     /// file is bytes 0 to 0 on line 1.
-    pub fn of_the_file(file: &OpenFile, root: u32) -> WholeLines {
+    pub fn of_the_file(file: &SettledFile, root: u32) -> WholeLines {
         WholeLines {
             bytes: 0..file.text.len(),
             lines: (1, file.lines(0).1),

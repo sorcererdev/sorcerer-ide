@@ -3,7 +3,7 @@
 
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::{is_a_root, node_stood_for, unit_of};
 use crate::workspace::internals::domain::whole_lines::WholeLines;
@@ -46,7 +46,7 @@ pub fn whole_lines(
 /// The whole file for a root, else the lines of the node's unit.
 fn lines_of_the_node(
     workspace: &Workspace,
-    file: &OpenFile,
+    file: &SettledFile,
     path: &FilePath,
     named: u32,
 ) -> Result<WholeLines, Refusal> {

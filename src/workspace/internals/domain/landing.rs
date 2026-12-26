@@ -91,9 +91,9 @@ impl Blocks {
     /// `  - a`, the list is still in `k`, but now as the value of `new`.
     fn stand_where_they_did(&self, edit: &EditMade) -> bool {
         self.now_of.iter().all(|(block, now)| {
-            let block_around = parent(&edit.before.tree, *block);
-            let around_now = parent(&edit.after.tree, *now);
-            depth(&edit.before.tree, *block) == depth(&edit.after.tree, *now)
+            let block_around = parent(edit.before.tree(), *block);
+            let around_now = parent(edit.after.tree(), *now);
+            depth(edit.before.tree(), *block) == depth(edit.after.tree(), *now)
                 && self.nearest_of_before(edit, block_around)
                     == self.nearest_of_after(edit, around_now)
         })
@@ -103,12 +103,12 @@ impl Blocks {
     /// One that holds only the edit and comments is passed over, as it may be gone: the mapping of
     /// `a: 1` is, when `x` replaces it.
     fn nearest_of_before(&self, edit: &EditMade, node: Option<u32>) -> Option<u32> {
-        at_or_around(&edit.before.tree, node).find_map(|block| self.now_of.get(&block).copied())
+        at_or_around(edit.before.tree(), node).find_map(|block| self.now_of.get(&block).copied())
     }
 
     /// The same for a node of the file after.
     fn nearest_of_after(&self, edit: &EditMade, node: Option<u32>) -> Option<u32> {
-        at_or_around(&edit.after.tree, node).find(|block| self.now.contains(block))
+        at_or_around(edit.after.tree(), node).find(|block| self.now.contains(block))
     }
 }
 
@@ -123,7 +123,7 @@ impl Landing<'_> {
     /// in now. A node with no partner is left out too: if it is a value, `refuse_a_changed_value` has
     /// refused the edit, and if not, the nodes inside it are looked at.
     fn blocks_of_the_nodes_beside_the_edit(&self) -> impl Iterator<Item = (u32, u32)> {
-        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let (before, after) = (self.edit.before.tree(), self.edit.after.tree());
         positions(before)
             .filter(|node| self.edit.is_beside(*node) && !self.is_a_comment(before, *node))
             .filter_map(|node| Some((parent(before, node)?, parent(after, self.edit.now(node)?)?)))
@@ -132,7 +132,7 @@ impl Landing<'_> {
     /// For each block around the edit that starts above it, the node of its kind that starts there
     /// now, if there is one. The mapping of `# c` and `a: 1` has none when `x` replaces `a: 1`.
     fn blocks_that_start_above_the_edit(&self) -> impl Iterator<Item = (u32, u32)> {
-        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let (before, after) = (self.edit.before.tree(), self.edit.after.tree());
         let start_above = |tree: &Tree, node: u32| {
             let start = tree.nodes()[node as usize].range.start;
             (start < self.edit.place.taken_out.start).then_some(start)
@@ -151,7 +151,7 @@ impl Landing<'_> {
     /// Whether the outermost new nodes are all in one block, and the first of them in its place.
     fn is_in_its_place(&self, blocks: &Blocks) -> bool {
         let new_nodes = self.without_the_documents_at_the_end(self.outermost_new_nodes(blocks));
-        let block_of = |node: &u32| parent(&self.edit.after.tree, *node);
+        let block_of = |node: &u32| parent(self.edit.after.tree(), *node);
         new_nodes.first().is_none_or(|first| {
             new_nodes
                 .iter()
@@ -164,7 +164,7 @@ impl Landing<'_> {
     /// that ends with a comment from beside the text is of the text, as `d:` is above a comment
     /// indented more than it.
     fn outermost_new_nodes(&self, blocks: &Blocks) -> Vec<u32> {
-        let after = &self.edit.after.tree;
+        let after = self.edit.after.tree();
         let holds_what_was_there = self.nodes_that_hold_what_was_there(blocks);
         let is_in_a_block_that_was_there = |node: &u32| {
             parent(after, *node).is_some_and(|block| {
@@ -183,7 +183,7 @@ impl Landing<'_> {
     /// new text below it is left in, since that text is then the start of a document that was there.
     fn without_the_documents_at_the_end(&self, new_nodes: Vec<u32>) -> Vec<u32> {
         let is_in_a_block = |node: &u32| {
-            parent(&self.edit.after.tree, *node)
+            parent(self.edit.after.tree(), *node)
                 .is_some_and(|block| !is_a_root(self.edit.after, block))
         };
         let count = new_nodes.iter().rposition(is_in_a_block);
@@ -194,7 +194,7 @@ impl Landing<'_> {
     /// Of each node of the file after, whether it is, or has inside it, one of the blocks or another
     /// node that the edit left, comments left out.
     fn nodes_that_hold_what_was_there(&self, blocks: &Blocks) -> Vec<bool> {
-        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let (before, after) = (self.edit.before.tree(), self.edit.after.tree());
         let mut holds = vec![false; after.nodes().len()];
         positions(before)
             .filter(|node| {
@@ -213,7 +213,7 @@ impl Landing<'_> {
     }
 
     fn is_in_the_text(&self, node: u32) -> bool {
-        let node = &self.edit.after.tree.nodes()[node as usize].range;
+        let node = &self.edit.after.tree().nodes()[node as usize].range;
         let put_in = &self.edit.place.put_in;
         node.start < put_in.end && put_in.start < node.end
     }
@@ -225,7 +225,7 @@ impl Landing<'_> {
     /// itself, and `X: 1` put there is in a mapping that is the value of `env`.
     fn stands_beside_the_node_named(&self, new_node: u32, blocks: &Blocks) -> bool {
         let named = self.edit.place.node;
-        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let (before, after) = (self.edit.before.tree(), self.edit.after.tree());
         let is_in_the_same_block = || {
             blocks.nearest_of_after(self.edit, parent(after, new_node))
                 == blocks.nearest_of_before(self.edit, parent(before, named))
@@ -239,7 +239,7 @@ impl Landing<'_> {
     /// one mapping, `document`, `block_mapping` and its only pair may all be named for one place; so
     /// what is asked of the node named is asked of its only child too.
     fn joins(&self, new_node: u32, named: u32, blocks: &Blocks) -> bool {
-        let (before, after) = (&self.edit.before.tree, &self.edit.after.tree);
+        let (before, after) = (self.edit.before.tree(), self.edit.after.tree());
         let block = parent(after, new_node);
         iter::successors(Some(named), |node| self.only_child(*node)).any(|node| {
             let is_of_its_kind = |child: u32| before.kind(child) == after.kind(new_node);
@@ -254,7 +254,7 @@ impl Landing<'_> {
 
     /// The nodes directly inside a node of the file before, comments left out.
     fn children(&self, node: u32) -> impl Iterator<Item = u32> {
-        let before = &self.edit.before.tree;
+        let before = self.edit.before.tree();
         let end = before.nodes()[node as usize].end;
         let within = move |child: &u32| *child < end;
         iter::successors(Some(node + 1).filter(within), move |child| {

@@ -3,7 +3,7 @@
 
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::node_line::NodeLine;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_settled::file_settled;
@@ -47,6 +47,6 @@ impl NodesRequest {
     }
 }
 
-fn node_lines(file: &OpenFile) -> impl Iterator<Item = NodeLine> + '_ {
-    (0..file.tree.nodes().len() as u32).map(|position| file.node_line(position))
+fn node_lines(file: &SettledFile) -> impl Iterator<Item = NodeLine> + '_ {
+    (0..file.tree().nodes().len() as u32).map(|position| file.node_line(position))
 }

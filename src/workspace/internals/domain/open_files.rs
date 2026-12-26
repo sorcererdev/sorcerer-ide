@@ -33,9 +33,9 @@ impl OpenFiles {
 
     /// These open files with `file` at `path`, in place of what was there. The other files are
     /// shared, not copied.
-    pub fn with(&self, path: &FilePath, file: OpenFile) -> OpenFiles {
+    pub fn with(&self, path: &FilePath, file: impl Into<OpenFile>) -> OpenFiles {
         let mut after = self.clone();
-        after.open.insert(path.clone(), Arc::new(file));
+        after.open.insert(path.clone(), Arc::new(file.into()));
         after
     }
 

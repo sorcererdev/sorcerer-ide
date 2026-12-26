@@ -195,6 +195,7 @@ impl ParsesCounted {
     pub fn so_far(&self) -> usize {
         self.0.parses()
     }
+
     /// Has `happening` run once, during the next parse and on its thread, before the parse answers:
     /// another author types while a text is parsed. If the parse is made with a lock held that
     /// `happening` needs, the test hangs.

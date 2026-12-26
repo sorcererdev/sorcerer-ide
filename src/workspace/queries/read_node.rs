@@ -32,6 +32,6 @@ pub struct ReadNodeRequest {
 pub fn read_node(workspace: &Workspace, request: &ReadNodeRequest) -> Result<NodeNow, Refusal> {
     let open = workspace.open.now()?;
     let file = file_settled(workspace, &open, &request.file)?;
-    let position = file.steps.followed_for_certain(&request.node, &file.tree)?;
+    let position = file.followed_for_certain(&request.node)?;
     Ok(file.node_now(position))
 }

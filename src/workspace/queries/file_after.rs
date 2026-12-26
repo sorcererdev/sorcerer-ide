@@ -11,7 +11,7 @@ use crate::workspace::internals::domain::edited_place::{EditMade, EditedPlace, P
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::landing::refuse_text_that_lands_elsewhere;
 use crate::workspace::internals::domain::line_facts::LineFacts;
-use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile};
+use crate::workspace::internals::domain::open_file::{ChangedFile, SettledFile};
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::value_beside::refuse_a_changed_value;
 use crate::workspace::main::Workspace;
@@ -20,7 +20,7 @@ use crate::workspace::queries::file_now::{FileNow, tree_of};
 /// A file as an edit would leave it.
 pub(in crate::workspace) struct FileAfter {
     /// The file with the edit's text, its tree, and one step more.
-    pub file: OpenFile,
+    pub file: SettledFile,
     /// Where each node of the file before went, or `None` when either parse is broken.
     pub map: Option<Arc<Map>>,
     /// One `FileChanged`, from the old version to the new, after the change the look took in from
@@ -42,13 +42,13 @@ pub(in crate::workspace) struct FileAfter {
 pub(in crate::workspace) fn file_after(
     workspace: &Workspace,
     path: &FilePath,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     edit: PlannedEdit,
     author: Author,
 ) -> Result<FileAfter, Refusal> {
     let before = now.file;
     let tree = tree_of(workspace, path, &edit.applied.text);
-    if before.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
+    if before.tree().parse() == Parse::Clean && tree.parse() == Parse::Broken {
         return Err(Refusal::BreaksTheParse);
     }
     let changed = before.changed(edit.change, edit.applied, tree, author);
@@ -68,7 +68,7 @@ pub(in crate::workspace) fn file_after(
 /// `LandsElsewhere` when part of the text is not in its place. A file that is, or was, one node for a
 /// broken parse has no map, and is not checked.
 fn refuse_more_than_was_asked(
-    before: &OpenFile,
+    before: &SettledFile,
     changed: &ChangedFile,
     place: &EditedPlace,
     facts: &LineFacts,

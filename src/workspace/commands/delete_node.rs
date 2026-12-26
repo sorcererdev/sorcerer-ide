@@ -5,7 +5,7 @@ use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::deletion::Deletion;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
@@ -43,7 +43,7 @@ pub struct Deleted {
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
 ///    when the delete is then refused. So are the nodes of the text as typed (see
 ///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
-/// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing it
+/// 2. Follow the held id to the node it names now (see `SettledFile::unchanged_node`), refusing it
 ///    when the node is gone, changed or followed by a guess.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),
 ///    refusing the file's root and a node that shares a line. A node that is all of its parent
@@ -83,9 +83,9 @@ pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result
 /// The file now without the lines of the node the request names, and the reply.
 fn file_with_the_node_deleted(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &DeleteNodeRequest,
-) -> Result<(OpenFile, Deleted), Refusal> {
+) -> Result<(SettledFile, Deleted), Refusal> {
     let deletion = deletion_asked_for(workspace, &now.file, request)?;
     let facts = workspace.parser.line_facts(&request.file);
     let edit = deletion.edit().planned_in(&now.file, &facts);
@@ -102,7 +102,7 @@ fn file_with_the_node_deleted(
 /// before the place.
 fn deletion_asked_for(
     workspace: &Workspace,
-    file: &OpenFile,
+    file: &SettledFile,
     request: &DeleteNodeRequest,
 ) -> Result<Deletion, Refusal> {
     let named = file.unchanged_node(&request.node)?;

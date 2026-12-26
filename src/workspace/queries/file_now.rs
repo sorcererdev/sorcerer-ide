@@ -10,16 +10,16 @@ use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::{ChangeNumber, Changes};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
-use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile};
+use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::Found;
 use crate::workspace::main::Workspace;
 
-/// A file as it is now.
-pub(in crate::workspace) struct FileNow {
-    /// Its text, tree, disk version and steps.
-    pub file: OpenFile,
+/// A file as it is now: as held, or a [`SettledFile`] for whatever names a node.
+pub(in crate::workspace) struct FileNow<F = OpenFile> {
+    /// The file.
+    pub file: F,
     /// The change from the disk that the look took in, when the disk had moved under a file with
     /// nothing unsaved: a `FileChanged` by `Author::Disk`. A command gives it first among its
     /// events.
@@ -53,9 +53,9 @@ pub(in crate::workspace) enum OnDisk {
 
 /// What a look at a file found, and the open files with what it took in. A command keeps
 /// `open`, even when it then refuses; a query takes only `now` and keeps nothing.
-pub(in crate::workspace) struct Looked {
+pub(in crate::workspace) struct Looked<F = OpenFile> {
     /// The file as it is now, or why it cannot be had.
-    pub now: Result<FileNow, Refusal>,
+    pub now: Result<FileNow<F>, Refusal>,
     /// The open files with the disk's change in the file, or the file closed because it is gone.
     pub open: OpenFiles,
 }
@@ -140,7 +140,7 @@ fn file_from_the_disk(
     };
     let tree = tree_of(workspace, path, &text);
     let disk = LastSeen::Version(text.version());
-    let file = OpenFile::starting_with(text, tree, disk, Changes::going_on_from(last));
+    let file = SettledFile::starting_with(text, tree, disk, Changes::going_on_from(last)).into();
     Ok(FileNow {
         file,
         taken_in: None,
@@ -176,10 +176,7 @@ fn held_file_now(
         OnDisk::Folder => Looked::refused(open.clone(), Refusal::a_folder(path)),
         OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
-            let file = OpenFile {
-                disk: LastSeen::Gone,
-                ..held.clone()
-            };
+            let file = held.last_seen_as(LastSeen::Gone);
             Looked::kept(open.with(path, file.clone()), file, DiskNow::Gone)
         }
         OnDisk::Nothing => Looked::refused(
@@ -193,10 +190,7 @@ fn held_file_now(
 /// saved the same bytes. The disk's version is then the held one, so the file is no longer
 /// unsaved and nothing is refused.
 fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
-    let file = OpenFile {
-        disk: LastSeen::Version(held.text.version()),
-        ..held.clone()
-    };
+    let file = held.last_seen_as(LastSeen::Version(held.text.version()));
     Looked::kept(open.with(path, file.clone()), file, DiskNow::AsLastSeen)
 }
 
@@ -225,27 +219,29 @@ pub(in crate::workspace) fn file_taking_in(
     by: Author,
 ) -> ChangedFile {
     // Edits that cannot be settled are left as they are, and end the chain of steps.
-    let held = settled(workspace, path, held).unwrap_or_else(|_| held.clone());
+    let held = settled(workspace, path, held).map_or_else(|_| held.clone(), OpenFile::from);
     let change = diff(&held.text, disk_text);
     let applied =
         Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
     let tree = tree_of(workspace, path, &applied.text);
     let changed = held.changed(change, applied, tree, by);
-    let file = OpenFile {
-        disk: LastSeen::Version(changed.file.text.version()),
-        ..changed.file
-    };
-    ChangedFile { file, ..changed }
+    let disk = LastSeen::Version(changed.file.text.version());
+    ChangedFile {
+        file: changed.file.last_seen_as(disk),
+        ..changed
+    }
 }
 
-impl Looked {
+impl<F> Looked<F> {
     /// The event of the change from the disk that the look took in, or none. A command that is then
     /// refused announces it all the same, since it keeps the change.
     pub fn events_taken_in(&self) -> Vec<Event> {
         let taken_in = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
         taken_in.into_iter().collect()
     }
+}
 
+impl Looked {
     fn as_held(open: &OpenFiles, held: &OpenFile) -> Looked {
         Looked::kept(open.clone(), held.clone(), DiskNow::AsLastSeen)
     }
@@ -266,7 +262,7 @@ impl Looked {
     fn taken_in(open: &OpenFiles, path: &FilePath, changed: ChangedFile) -> Looked {
         let open = open.with(path, changed.file.clone());
         let now = FileNow {
-            file: changed.file,
+            file: changed.file.into(),
             taken_in: Some(changed.change.made.event(path)),
             disk: DiskNow::AsLastSeen,
         };
@@ -351,15 +347,14 @@ pub(in crate::workspace) fn settled(
     workspace: &Workspace,
     path: &FilePath,
     held: &OpenFile,
-) -> Result<OpenFile, Refusal> {
-    let Some(typed) = &held.unsettled else {
-        return Ok(held.clone());
-    };
-    held.settled_at(tree_of(workspace, path, &held.text))
-        .ok_or_else(|| Refusal::NotParsing {
-            file: path.clone(),
-            author: typed.by,
-        })
+) -> Result<SettledFile, Refusal> {
+    held.if_settled().or_else(|author| {
+        held.settled_at(tree_of(workspace, path, &held.text))
+            .ok_or_else(|| Refusal::NotParsing {
+                file: path.clone(),
+                author,
+            })
+    })
 }
 
 /// The tree of `text`, the text of the file at `path`, as the workspace names its nodes. A text

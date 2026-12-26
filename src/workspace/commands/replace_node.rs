@@ -9,7 +9,7 @@ use crate::workspace::internals::domain::edited_place::{EditedPlace, PlannedEdit
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -48,7 +48,7 @@ pub struct Replaced {
 ///    file opens it. What the look took in (a change on the disk, a file gone) is kept even when
 ///    the replace is then refused. So are the nodes of the text as typed (see `look_and_settle`): a
 ///    text that typed edits broke is refused as `NotParsing`.
-/// 2. Follow the held id to the node it names now (see `OpenFile::unchanged_node`), refusing
+/// 2. Follow the held id to the node it names now (see `SettledFile::unchanged_node`), refusing
 ///    it when the node is gone, changed or followed by a guess, and refusing empty text.
 /// 3. Replace the node's bytes, diffing inside them only, and parse the new text, refusing it
 ///    when it breaks a clean parse, would change a value beside the node, or would land in another
@@ -80,7 +80,7 @@ pub fn replace_node(
 }
 
 /// Where the node the request names is now, or why it cannot be replaced.
-fn node_to_replace(file: &OpenFile, request: &ReplaceNodeRequest) -> Result<u32, Refusal> {
+fn node_to_replace(file: &SettledFile, request: &ReplaceNodeRequest) -> Result<u32, Refusal> {
     let position = file.unchanged_node(&request.node)?;
     if request.text.is_empty() {
         return Err(Refusal::EmptyText);
@@ -90,7 +90,7 @@ fn node_to_replace(file: &OpenFile, request: &ReplaceNodeRequest) -> Result<u32,
 
 /// The file after the change, the node the replaced one became in it, if any, and the events.
 struct FileReplaced {
-    file: OpenFile,
+    file: SettledFile,
     node: Option<u32>,
     events: Vec<Event>,
 }
@@ -99,7 +99,7 @@ struct FileReplaced {
 /// the node's bytes, so every other byte is kept exactly, `\r\n` line ends included.
 fn file_with_the_node_replaced(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &ReplaceNodeRequest,
 ) -> Result<FileReplaced, Refusal> {
     let position = node_to_replace(&now.file, request)?;
@@ -114,8 +114,8 @@ fn file_with_the_node_replaced(
 
 /// The edit of the node's bytes. Its place is named by the node it stands for (see
 /// `node_stood_for`): the only pair of a mapping may become a list, and the mapping is then gone.
-fn replacement_of_the_node(file: &OpenFile, position: u32, text: &str) -> PlannedEdit {
-    let range = file.tree.nodes()[position as usize].range.clone();
+fn replacement_of_the_node(file: &SettledFile, position: u32, text: &str) -> PlannedEdit {
+    let range = file.tree().nodes()[position as usize].range.clone();
     let change = diff_within(&file.text, range.clone(), text)
         .expect("a node's bytes lie inside its text, on character boundaries");
     let applied =

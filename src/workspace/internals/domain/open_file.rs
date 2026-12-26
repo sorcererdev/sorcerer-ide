@@ -1,7 +1,7 @@
 //! One open file: its text, its tree, what the disk held, and the steps and changes since it was
 //! opened.
 
-use std::ops::Range;
+use std::ops::{Deref, Range};
 use std::sync::Arc;
 
 use crate::kernel::carry::{Map, carry};
@@ -23,27 +23,31 @@ use super::steps::{Checked, Step, Steps};
 /// A file as the workspace holds it: the text now, its tree, what the workspace last saw on the
 /// disk, and the steps and changes since it was opened. A file that is not open is read into
 /// one of these too, for the time a query needs it, with no steps and no changes yet.
+///
+/// Typed edits may wait in it, and then its tree is not the tree of its text. So it keeps the tree
+/// and the steps to itself: whoever needs a node asks for the [`SettledFile`]. The text, the lines
+/// and the changes are right either way.
 #[derive(Clone, Debug)]
 pub struct OpenFile {
     /// The text now.
     pub text: Text,
     /// The tree of `text`, or with typed edits not yet settled the tree of the text before them.
-    pub tree: Tree,
+    tree: Tree,
     /// The typed edits since `tree` was made, or `None` when `tree` is the tree of `text`.
-    pub unsettled: Option<Unsettled>,
+    unsettled: Option<Unsettled>,
     /// What was on the disk at the file's path when the workspace last looked. Edits are unsaved
     /// when it is not `text`'s version.
     pub disk: LastSeen,
     /// The maps from the version the file was opened at to `tree`'s, one per change that gave a
     /// tree.
-    pub steps: Steps,
+    steps: Steps,
     /// The latest changes since the file was opened, whoever made them, each with its number.
     pub changes: Changes,
 }
 
 /// A file after one change, and the kernel's map across it: `None` when either parse is broken.
 pub struct ChangedFile {
-    pub file: OpenFile,
+    pub file: SettledFile,
     pub map: Option<Arc<Map>>,
     /// The change itself, the latest of `file`'s.
     pub change: Arc<KeptChange>,
@@ -54,11 +58,11 @@ pub struct ChangedFile {
 /// With `(` and then `)` typed after `self.time` in version A, `kept` runs from A, whose tree the
 /// file still has, straight to version C.
 #[derive(Clone, Debug)]
-pub struct Unsettled {
+struct Unsettled {
     /// The kept bytes of all the edits, joined: from the version of the file's tree to its text's.
-    pub kept: Kept,
+    kept: Kept,
     /// Who typed the last of them.
-    pub by: Author,
+    by: Author,
 }
 
 /// A file after one typed edit: the same tree, and another text.
@@ -77,21 +81,6 @@ pub struct KnownVersion {
 }
 
 impl OpenFile {
-    /// A file as it is when its nodes are not known from before: just made, just read from the disk,
-    /// or given a name of another language. `tree` is the tree of `text`, and only ids
-    /// read in it are good. `changes` are the renamed file's own, or none yet, going on from the
-    /// path's last number.
-    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen, changes: Changes) -> OpenFile {
-        OpenFile {
-            steps: Steps::starting_at(&tree),
-            text,
-            tree,
-            unsettled: None,
-            disk,
-            changes,
-        }
-    }
-
     /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
     /// disk while edited, or made here and never saved. Version A opened and left alone has
     /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
@@ -113,6 +102,23 @@ impl OpenFile {
             .expect("the whole text lies inside itself")
     }
 
+    /// This file with `disk` as what the workspace last saw on the disk. Typed edits that wait still
+    /// do: a save asks for no parse.
+    pub fn last_seen_as(&self, disk: LastSeen) -> OpenFile {
+        OpenFile {
+            disk,
+            ..self.clone()
+        }
+    }
+
+    /// This file with `changes` in place of its own, as a rename gives it.
+    pub fn with_changes(&self, changes: Changes) -> OpenFile {
+        OpenFile {
+            changes,
+            ..self.clone()
+        }
+    }
+
     /// This file changed by the edits of `change`, which gave `applied`, whose tree is `tree`, by
     /// `by`: with one step more, and one change more, which has the file's next number. The disk is
     /// left as it was: a change through the editor is not saved.
@@ -127,14 +133,14 @@ impl OpenFile {
         };
         let steps = steps_after(&self.steps, map.as_ref(), &tree, by);
         let change = Arc::new(self.changes.next(&self.text, change, applied, by));
-        let file = OpenFile {
+        let file = SettledFile::of(OpenFile {
             text: change.made.text.clone(),
             tree,
             unsettled: None,
             disk: self.disk,
             steps,
             changes: self.changes.then(Arc::clone(&change)),
-        };
+        });
         ChangedFile { file, map, change }
     }
 
@@ -184,20 +190,33 @@ impl OpenFile {
     ///
     /// With `(` and `)` typed into version A, the step is from A to C, and version B between them
     /// is not known to the steps.
-    pub fn settled_at(&self, tree: Tree) -> Option<OpenFile> {
+    pub fn settled_at(&self, tree: Tree) -> Option<SettledFile> {
         let Some(typed) = &self.unsettled else {
-            return Some(self.clone());
+            return self.if_settled().ok();
         };
         if self.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
             return None;
         }
         let map = map_across(&self.tree, &tree, &typed.kept);
-        Some(OpenFile {
+        Some(SettledFile::of(OpenFile {
             steps: steps_after(&self.steps, map.as_ref(), &tree, typed.by),
             tree,
             unsettled: None,
             ..self.clone()
-        })
+        }))
+    }
+
+    /// Whether no typed edit waits to be settled.
+    pub fn is_settled(&self) -> bool {
+        self.unsettled.is_none()
+    }
+
+    /// This file when no typed edit waits to be settled, or else who typed the last of them.
+    pub fn if_settled(&self) -> Result<SettledFile, Author> {
+        match &self.unsettled {
+            None => Ok(SettledFile::of(self.clone())),
+            Some(typed) => Err(typed.by),
+        }
     }
 
     /// The latest version of the file that `start` fits, among the version now and those before
@@ -215,51 +234,6 @@ impl OpenFile {
         let since = self.changes.since_the_latest(start);
         let text = since.first()?.before.clone();
         Some(KnownVersion { text, since })
-    }
-
-    /// Where the node `held` names is now, for a change that overwrites or removes it: the node
-    /// must be the one its author read, text and all (see `Steps::check`). A node whose text is
-    /// another is refused as `NodeChanged`, with the node as it is now, and one that is gone or
-    /// was followed by a guess with that reason.
-    ///
-    /// In §2, the third test, read as node 188 in version A, is node 234 of version B with the
-    /// same hash: `Ok(234)`. The file's own node, read as 0 in version A, has changed.
-    pub fn unchanged_node(&self, held: &HeldNode) -> Result<u32, Refusal> {
-        match self.steps.check(held, &self.tree) {
-            Checked::Same(position) => Ok(position),
-            Checked::Changed(position) => Err(Refusal::NodeChanged {
-                now: self.node_now(position),
-            }),
-            Checked::Refused(refusal) => Err(refusal),
-        }
-    }
-
-    /// The node at `position` as it is now: its id, text and lines. `now` in version A is
-    /// position 106, on lines 35 to 37. Panics if there is no such node.
-    pub fn node_now(&self, position: u32) -> NodeNow {
-        NodeNow {
-            id: self.tree.id(position),
-            text: self.node_text(position),
-            lines: self.lines(position),
-        }
-    }
-
-    /// The node at `position` as one line of a list. `now` in version A is position 106, a
-    /// `function_item` on lines 35 to 37, first line `fn now(&self) -> SystemTime {`. Panics if
-    /// there is no such node.
-    pub fn node_line(&self, position: u32) -> NodeLine {
-        NodeLine {
-            id: self.tree.id(position),
-            kind: self.tree.kind(position).to_string(),
-            lines: self.lines(position),
-            first_line: first_line_of(&self.node_text(position)),
-        }
-    }
-
-    /// The text of the node at `position`, exactly as the file holds it.
-    pub fn node_text(&self, position: u32) -> String {
-        let range = self.tree.nodes()[position as usize].range.clone();
-        self.slice(range)
     }
 
     /// The bytes of `line`, counted from 1, with its line end. In version A, line 35 starts at
@@ -281,17 +255,6 @@ impl OpenFile {
             .expect("the bytes of a node or a line lie inside the text, on character boundaries")
     }
 
-    /// The lines of the first and last characters of the node at `position`, counted from 1. A
-    /// node that ends with its line end is not counted on the next line, and an empty node is on
-    /// the line it starts on. The last character is found by its start, as `€` is three bytes and
-    /// its last byte is not a place in the text.
-    pub fn lines(&self, position: u32) -> (usize, usize) {
-        let start = self.tree.nodes()[position as usize].range.start;
-        let node_text = self.node_text(position);
-        let last_character = node_text.char_indices().last().map_or(0, |(at, _)| at);
-        (self.line_of(start), self.line_of(start + last_character))
-    }
-
     /// The column of `offset`, where a node or a text of this file starts, counted from 1 in
     /// characters. In `é: 1` the `1` is at column 4, though three characters before it are four bytes.
     pub fn column_of(&self, offset: usize) -> usize {
@@ -304,6 +267,128 @@ impl OpenFile {
             .line_column(offset)
             .expect("a node starts inside its text, on a character boundary")
             .line
+    }
+}
+
+/// An open file whose tree is the tree of its text: no typed edit waits. Only such a file gives
+/// nodes, ids and steps, so nobody can read the new text with the ranges of the old.
+///
+/// It is made by [`OpenFile::settled_at`] and [`OpenFile::if_settled`], by [`OpenFile::changed`] and
+/// by [`SettledFile::starting_with`], and nothing changes it afterwards. All that an [`OpenFile`]
+/// gives, its text and lines, it gives too. To be kept open it becomes one again.
+#[derive(Clone, Debug)]
+pub struct SettledFile(OpenFile);
+
+impl Deref for SettledFile {
+    type Target = OpenFile;
+
+    fn deref(&self) -> &OpenFile {
+        &self.0
+    }
+}
+
+impl From<SettledFile> for OpenFile {
+    fn from(settled: SettledFile) -> OpenFile {
+        settled.0
+    }
+}
+
+impl SettledFile {
+    /// `file`, which must be settled. Every settled file is made here. Panics if its tree is of
+    /// another text.
+    fn of(file: OpenFile) -> SettledFile {
+        assert!(
+            file.unsettled.is_none() && file.tree.version() == file.text.version(),
+            "a settled file has the tree of its text"
+        );
+        SettledFile(file)
+    }
+
+    /// A file as it is when its nodes are not known from before: just made, just read from the disk,
+    /// or given a name of another language. `tree` is the tree of `text`, and only ids
+    /// read in it are good. `changes` are the renamed file's own, or none yet, going on from the
+    /// path's last number.
+    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen, changes: Changes) -> SettledFile {
+        SettledFile::of(OpenFile {
+            steps: Steps::starting_at(&tree),
+            text,
+            tree,
+            unsettled: None,
+            disk,
+            changes,
+        })
+    }
+
+    /// The tree of the text.
+    pub fn tree(&self) -> &Tree {
+        &self.0.tree
+    }
+
+    /// This file with `disk` as what the workspace last saw on the disk. It stays settled.
+    pub fn last_seen_as(&self, disk: LastSeen) -> SettledFile {
+        SettledFile::of(self.0.last_seen_as(disk))
+    }
+
+    /// Where the node `held` names is now, for a change that overwrites or removes it: the node
+    /// must be the one its author read, text and all (see `Steps::check`). A node whose text is
+    /// another is refused as `NodeChanged`, with the node as it is now, and one that is gone or
+    /// was followed by a guess with that reason.
+    ///
+    /// In §2, the third test, read as node 188 in version A, is node 234 of version B with the
+    /// same hash: `Ok(234)`. The file's own node, read as 0 in version A, has changed.
+    pub fn unchanged_node(&self, held: &HeldNode) -> Result<u32, Refusal> {
+        match self.0.steps.check(held, self.tree()) {
+            Checked::Same(position) => Ok(position),
+            Checked::Changed(position) => Err(Refusal::NodeChanged {
+                now: self.node_now(position),
+            }),
+            Checked::Refused(refusal) => Err(refusal),
+        }
+    }
+
+    /// Where the node `held` names is now, whatever its text, for a read of it or a place beside it
+    /// (see `Steps::followed_for_certain`).
+    pub fn followed_for_certain(&self, held: &HeldNode) -> Result<u32, Refusal> {
+        self.0.steps.followed_for_certain(held, self.tree())
+    }
+
+    /// The node at `position` as it is now: its id, text and lines. `now` in version A is
+    /// position 106, on lines 35 to 37. Panics if there is no such node.
+    pub fn node_now(&self, position: u32) -> NodeNow {
+        NodeNow {
+            id: self.tree().id(position),
+            text: self.node_text(position),
+            lines: self.lines(position),
+        }
+    }
+
+    /// The node at `position` as one line of a list. `now` in version A is position 106, a
+    /// `function_item` on lines 35 to 37, first line `fn now(&self) -> SystemTime {`. Panics if
+    /// there is no such node.
+    pub fn node_line(&self, position: u32) -> NodeLine {
+        NodeLine {
+            id: self.tree().id(position),
+            kind: self.tree().kind(position).to_string(),
+            lines: self.lines(position),
+            first_line: first_line_of(&self.node_text(position)),
+        }
+    }
+
+    /// The text of the node at `position`, exactly as the file holds it.
+    pub fn node_text(&self, position: u32) -> String {
+        let range = self.tree().nodes()[position as usize].range.clone();
+        self.slice(range)
+    }
+
+    /// The lines of the first and last characters of the node at `position`, counted from 1. A
+    /// node that ends with its line end is not counted on the next line, and an empty node is on
+    /// the line it starts on. The last character is found by its start, as `€` is three bytes and
+    /// its last byte is not a place in the text.
+    pub fn lines(&self, position: u32) -> (usize, usize) {
+        let start = self.tree().nodes()[position as usize].range.start;
+        let node_text = self.node_text(position);
+        let last_character = node_text.char_indices().last().map_or(0, |(at, _)| at);
+        (self.line_of(start), self.line_of(start + last_character))
     }
 }
 

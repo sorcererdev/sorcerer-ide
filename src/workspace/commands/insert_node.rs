@@ -6,7 +6,7 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::Beside;
 use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::spacing::least_gap;
@@ -99,9 +99,9 @@ pub fn insert_node(
 /// The file now with the request's text in its place, and the reply.
 fn file_with_the_text_inserted(
     workspace: &Workspace,
-    now: FileNow,
+    now: FileNow<SettledFile>,
     request: &InsertNodeRequest,
-) -> Result<(OpenFile, Inserted), Refusal> {
+) -> Result<(SettledFile, Inserted), Refusal> {
     let insertion = insertion_asked_for(workspace, &now.file, request)?;
     let facts = workspace.parser.line_facts(&request.file);
     let edit = insertion.edit().planned_in(&now.file, &facts);
@@ -123,11 +123,11 @@ fn file_with_the_text_inserted(
 /// the text.
 fn insertion_asked_for(
     workspace: &Workspace,
-    file: &OpenFile,
+    file: &SettledFile,
     request: &InsertNodeRequest,
 ) -> Result<Insertion, Refusal> {
     let node = request.beside.node();
-    let named = file.steps.followed_for_certain(node, &file.tree)?;
+    let named = file.followed_for_certain(node)?;
     let facts = workspace.parser.line_facts(&request.file);
     let position = node_led_by(file, node_stood_for(file, named), &facts);
     let unit = unit_of(file, position, &facts)?;

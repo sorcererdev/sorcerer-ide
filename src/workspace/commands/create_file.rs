@@ -8,7 +8,7 @@ use crate::workspace::internals::domain::changes::{ChangeNumber, Changes};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::node_line::NodeLine;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
@@ -69,14 +69,14 @@ fn new_file(
     workspace: &Workspace,
     request: &CreateFileRequest,
     last: Option<ChangeNumber>,
-) -> Result<OpenFile, Refusal> {
+) -> Result<SettledFile, Refusal> {
     let text = Text::new(&request.text);
     let tree = tree_of(workspace, &request.file, &text);
     if tree.parse() == Parse::Broken {
         return Err(Refusal::BreaksTheParse);
     }
     let changes = Changes::going_on_from(last);
-    Ok(OpenFile::starting_with(
+    Ok(SettledFile::starting_with(
         text,
         tree,
         LastSeen::NotThereYet,
@@ -84,7 +84,7 @@ fn new_file(
     ))
 }
 
-fn created(file: &OpenFile, request: &CreateFileRequest) -> Created {
+fn created(file: &SettledFile, request: &CreateFileRequest) -> Created {
     let event = Event::FileCreated {
         file: request.file.clone(),
         version: file.text.version(),
