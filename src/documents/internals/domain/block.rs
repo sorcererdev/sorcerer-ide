@@ -50,10 +50,10 @@ pub enum BlockState {
     /// lines were measured in.
     Shown,
     /// The block's file is there and can be read, but it is at another version than the one the
-    /// block's lines were measured in, so where they are now is not known. A block of less than a
-    /// file is behind from a change to its file until `follow_changes` follows that change. It
-    /// stays behind when nobody saw a change: the file went from the disk, which closes it, and
-    /// came back with another text.
+    /// block's lines were measured in, so where they are now is not known. `document_text` takes a
+    /// block through the changes that wait to be followed, so this is only for a change that it cannot
+    /// go through: one on the disk that no command has taken in yet, or one that nobody saw, as when
+    /// the file went from the disk, which closes it, and came back with another text.
     Behind,
     /// The block's file is there but cannot be read, and `reason` is the workspace's refusal:
     /// `NotUtf8` once its bytes are not UTF-8 text, or `Disk` with the system's message. It is
@@ -69,8 +69,8 @@ pub enum BlockState {
 ///
 /// The block of `now` in version A of `fixed_clock.rs` is lines 35 to 37, the 58 bytes from 986
 /// to 1,044, labelled `function_item` and `fn now(&self) -> SystemTime {`, shown, at version
-/// `5613ed51`. Once `at` is renamed above it, it is behind: no text, and still `5613ed51`. When the
-/// rename is followed it is shown again, with the same text, at the file's new version.
+/// `5613ed51`. Once `at` is renamed above it, it is shown with the same text at the file's new
+/// version, and holds change 1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockNow {
     pub number: BlockNumber,

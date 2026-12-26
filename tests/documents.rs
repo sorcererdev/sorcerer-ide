@@ -270,7 +270,7 @@ fn two_functions_side_by_side_do_not_overlap() {
 }
 
 #[test]
-fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
+fn after_a_change_both_a_whole_file_and_a_function_are_shown() {
     let (documents, workspace, _, announced) = documents_and_announced();
     opened_with(&documents, &workspace, "main", 0);
     opened_with(&documents, &workspace, "beside", NOW);
@@ -287,11 +287,14 @@ fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
     assert!(!whole.version.to_string().starts_with("5613ed51"));
     let beside = document_text(&documents, &name("beside")).unwrap();
     let now = &beside.blocks[0];
-    assert_eq!(now.state, BlockState::Behind);
-    assert_eq!(now.text, "");
-    assert!(now.version.to_string().starts_with("5613ed51"));
+    assert_eq!(now.state, BlockState::Shown);
+    assert_eq!(now.text, &VERSION_A[986..1044]);
     assert_eq!(now.lines, (35, 37));
     assert_eq!(now.first_line, "fn now(&self) -> SystemTime {");
+    assert_eq!(now.version, whole.version);
+    assert_eq!(now.last_change, whole.last_change);
+    assert!(now.unsaved);
+    // The read kept nothing, so the document's own block still waits for the change.
     let refused = add(&documents, "beside", A_PATH, at_now.clone(), Place::Bottom);
     assert_eq!(
         refused.unwrap_err(),
@@ -302,12 +305,8 @@ fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
 
     follow_changes(&documents, &announced.take());
 
-    let beside = document_text(&documents, &name("beside")).unwrap();
-    let now = &beside.blocks[0];
-    assert_eq!(now.state, BlockState::Shown);
-    assert_eq!(now.text, &VERSION_A[986..1044]);
-    assert_eq!(now.version, whole.version);
-    assert!(now.unsaved);
+    let followed = document_text(&documents, &name("beside")).unwrap();
+    assert_eq!(followed, beside);
     add(&documents, "beside", A_PATH, at_now, Place::Bottom).unwrap();
 }
 

@@ -1,4 +1,5 @@
 //! `changes_after`: the changes that the workspace keeps of a file, after one that the caller knows.
+//! `text_and_changes` gives them with the text they led to.
 
 mod support;
 
@@ -9,6 +10,7 @@ use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::queries::text_and_changes::text_and_changes;
 use sorcerer_ide::workspace::{Author, FilePath, LastChange, Refusal, TextEdit, TimeOfTheVersion};
 use support::{A_PATH, VERSION_A, VERSION_D};
 
@@ -88,4 +90,32 @@ fn a_change_of_the_disk_that_no_command_took_in_is_not_given() {
 
     let version_a = "5613ed51".to_string();
     assert_eq!(numbers_after(&workspace, 0), (vec![1], version_a));
+}
+
+/// The last change given is the one that gave the text, until the look at the disk finds a newer text.
+#[test]
+fn the_text_comes_with_the_changes_that_led_to_it() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, 1037..1037, "(");
+    type_in(&workspace, 1037..1038, "");
+    let request = ChangesAfterRequest {
+        file: file(A_PATH),
+        after: LastChange::of_number_or_zero(1),
+    };
+
+    let now = text_and_changes(&workspace, &request).unwrap();
+    disk.write(A_PATH, &VERSION_D);
+    let once_the_disk_changed = text_and_changes(&workspace, &request).unwrap();
+    disk.delete(A_PATH);
+    let refused = text_and_changes(&workspace, &request).unwrap_err();
+
+    assert_eq!(now.text.text, VERSION_A);
+    assert_eq!(now.changes.len(), 1);
+    assert_eq!(now.changes[0].new, now.text.version);
+    let last = LastChange::Numbered(now.changes[0].number);
+    assert_eq!((last, last.number_or_zero()), (now.text.last_change, 2));
+    assert_eq!(once_the_disk_changed.text.text, *VERSION_D);
+    assert_eq!(once_the_disk_changed.changes, now.changes);
+    assert_eq!(refused, Refusal::NoSuchFile { file: file(A_PATH) });
 }

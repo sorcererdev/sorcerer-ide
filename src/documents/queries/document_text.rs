@@ -1,23 +1,34 @@
 //! The `document_text` query of the documents feature: each block of a document with its text
 //! as it is now.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::documents::internals::domain::block::{Block, BlockNow};
 use crate::documents::internals::domain::document::{Document, DocumentNow};
 use crate::documents::internals::domain::document_name::DocumentName;
+use crate::documents::internals::domain::followed::Followed;
+use crate::documents::internals::domain::own_changes::OwnChanges;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
-use crate::workspace::queries::file_text::file_text;
+use crate::workspace::queries::changes_after::ChangesAfterRequest;
+use crate::workspace::queries::text_and_changes::text_and_changes;
+use crate::workspace::{ChangeMade, FilePath, FileText, Refusal};
 
 /// The `document_text` query: each block of the document `name`, top first, with its text read
 /// from the workspace now.
 ///
 /// A whole-file block of version A of `fixed_clock.rs` gives its 1,046 bytes on lines 1 to 38,
-/// at version `5613ed51`. After `at` is renamed it gives the new text, unsaved, while a block of
-/// `now` alone is behind, with no text, until `follow_changes` has followed the change; then it is
-/// shown at the new version. Once the file is deleted, its block is lost. A document
-/// never opened is refused as `NoSuchDocument`.
+/// at version `5613ed51`. After `at` is renamed it gives the new text, unsaved, and a block of `now`
+/// alone gives its 58 bytes at the new version too, also when `follow_changes` has not followed the
+/// rename yet. Once the file is deleted, its block is lost. A document never opened is refused as
+/// `NoSuchDocument`.
 ///
-/// A query changes nothing and never calls a command.
+/// Each file is read once, so the blocks of one file are of one moment, and each block's text,
+/// lines, version and last change go together.
+///
+/// A query changes nothing and never calls a command: the document keeps its blocks where they were,
+/// and `follow_changes` still tells of each change that waits. Whoever read the text has had the
+/// changes up to the block's last one, and skips them.
 pub fn document_text(
     documents: &Documents,
     name: &DocumentName,
@@ -32,17 +43,61 @@ fn document_now(
     name: &DocumentName,
     document: &Document,
 ) -> Result<DocumentNow, DocumentsRefusal> {
-    let blocks = document
-        .blocks()
-        .iter()
-        .map(|block| block_now(documents, block))
-        .collect::<Result<_, _>>()?;
+    let read = with_its_files_read(documents, document);
+    let blocks = read.document.blocks().iter();
     Ok(DocumentNow {
         name: name.clone(),
-        blocks,
+        blocks: blocks
+            .map(|block| read.block_now(block))
+            .collect::<Result<_, _>>()?,
     })
 }
 
-fn block_now(documents: &Documents, block: &Block) -> Result<BlockNow, DocumentsRefusal> {
-    block.now(&file_text(&documents.workspace, block.file()))
+/// A document caught up with its files, and what the workspace answered for the text of each.
+struct FilesRead {
+    document: Document,
+    texts: BTreeMap<FilePath, Result<FileText, Refusal>>,
+}
+
+/// A copy of `document` with each file of its blocks read, and the blocks caught up with them.
+fn with_its_files_read(documents: &Documents, document: &Document) -> FilesRead {
+    let files: BTreeSet<&FilePath> = document.blocks().iter().map(Block::file).collect();
+    let start = FilesRead {
+        document: document.clone(),
+        texts: BTreeMap::new(),
+    };
+    files
+        .into_iter()
+        .fold(start, |read, file| read.and(documents, file))
+}
+
+impl FilesRead {
+    /// This with `file` read too, and its blocks taken through the changes that led to its text. When
+    /// the file cannot be read they stay where they were.
+    fn and(mut self, documents: &Documents, file: &FilePath) -> FilesRead {
+        let request = ChangesAfterRequest {
+            file: file.clone(),
+            after: self.document.last_change_followed(file),
+        };
+        let (document, text) = match text_and_changes(&documents.workspace, &request) {
+            Ok(now) => (through(self.document, file, &now.changes), Ok(now.text)),
+            Err(refusal) => (self.document, Err(refusal)),
+        };
+        self.texts.insert(file.clone(), text);
+        FilesRead {
+            document,
+            texts: self.texts,
+        }
+    }
+
+    fn block_now(&self, block: &Block) -> Result<BlockNow, DocumentsRefusal> {
+        block.now(&self.texts[block.file()])
+    }
+}
+
+/// `document` with its blocks of `file` taken through `changes`, each as somebody else's.
+fn through(document: Document, file: &FilePath, changes: &[ChangeMade]) -> Document {
+    let nobodys_here = OwnChanges::none(file.clone());
+    let followed = Followed::starting_with(document).through(changes, &nobodys_here);
+    followed.document
 }

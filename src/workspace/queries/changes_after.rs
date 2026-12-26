@@ -4,6 +4,7 @@
 use crate::kernel::hash::Version;
 use crate::workspace::internals::domain::changes::{ChangeMade, LastChange};
 use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::file_now;
@@ -43,24 +44,28 @@ pub fn changes_after(
     request: &ChangesAfterRequest,
 ) -> Result<ChangesAfter, Refusal> {
     let open = workspace.open.now()?;
-    let last_change = open.last_change(&request.file);
-    match open.get(&request.file) {
-        Some(held) => Ok(ChangesAfter {
-            version: held.text().version(),
-            last_change,
-            changes: held
-                .changes
-                .after(request.after)
-                .map(|change| change.made.clone())
-                .collect(),
-        }),
-        None => Ok(ChangesAfter {
-            version: file_now(workspace, &open, &request.file)?
-                .file
-                .text()
-                .version(),
-            last_change,
-            changes: Vec::new(),
-        }),
-    }
+    let version = match open.get(&request.file) {
+        Some(held) => held.text().version(),
+        None => file_now(workspace, &open, &request.file)?
+            .file
+            .text()
+            .version(),
+    };
+    Ok(ChangesAfter {
+        version,
+        last_change: open.last_change(&request.file),
+        changes: changes_kept(&open, request),
+    })
+}
+
+/// The changes asked for, as far as the files `open` keep them, oldest first: none for a file that is
+/// not open.
+pub(in crate::workspace) fn changes_kept(
+    open: &OpenFiles,
+    request: &ChangesAfterRequest,
+) -> Vec<ChangeMade> {
+    let held = open.get(&request.file).into_iter();
+    held.flat_map(|held| held.changes.after(request.after))
+        .map(|change| change.made.clone())
+        .collect()
 }

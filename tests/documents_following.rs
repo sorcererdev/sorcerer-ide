@@ -548,16 +548,136 @@ fn a_block_at_another_version_is_left_behind_and_a_whole_file_is_not() {
     core.disk.write(A_PATH, &VERSION_D);
 
     core.type_in(A_PATH, &[(0..0, "\n")]);
+    let before_the_event = core.block();
     let events = core.follow();
 
     assert_eq!(closed, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
     assert_eq!(changes_in(&events, "main"), []);
-    assert_eq!(core.block().state, BlockState::Behind);
+    assert_eq!(before_the_event.state, BlockState::Behind);
+    assert_eq!(before_the_event.text, "");
+    assert_eq!(core.block(), before_the_event);
     let of_the_whole = changes_in(&events, "whole");
     assert_eq!(of_the_whole.len(), 1);
     assert_eq!(of_the_whole[0].edits, [block_edit(0..0, "\n")]);
     assert_eq!(core.blocks("whole")[0].state, BlockState::Shown);
     assert_eq!(core.blocks("whole")[0].lines, (1, 39));
+}
+
+/// A second window opens the document while the event thread is busy. It gets the block with its
+/// text, and all that goes with it is of one moment.
+#[test]
+fn a_document_opened_before_a_change_is_followed_has_its_blocks_caught_up() {
+    let core = Core::over_version_a();
+    let before = core.add("main", A_PATH, NOW);
+    core.type_in(A_PATH, &[(0..0, "// one\n// two\n")]);
+    core.replace(
+        position_of(&core, A_PATH, "fn now(&self) -> SystemTime {"),
+        NOW_COMMENTED,
+    );
+
+    let opened = open_document(&core.documents, &name("main")).unwrap();
+    let block = &opened.blocks[0];
+
+    let now = file_text(&core.workspace, &file(A_PATH)).unwrap();
+    assert_eq!(block.state, BlockState::Shown);
+    assert_eq!(block.text, format!("    {NOW_COMMENTED}\n"));
+    assert_ne!(block.text, before.text);
+    assert_eq!(block.lines, (37, 40));
+    assert_eq!(block.version, now.version);
+    assert_eq!(block.last_change, now.last_change);
+    assert_eq!(block.last_change.number_or_zero(), 2);
+    assert!(block.unsaved);
+    assert_eq!(core.block(), *block);
+}
+
+/// Reading keeps nothing, so each change is still told, once. A window that read the text has had the
+/// numbers up to the block's last change, and skips them.
+#[test]
+fn a_change_read_before_it_is_followed_is_still_told_once() {
+    let core = Core::over_version_a();
+    let before = core.add("main", A_PATH, NOW);
+    core.type_in(
+        A_PATH,
+        &[(LINES_OF_NOW.start + 4..LINES_OF_NOW.start + 4, "pub ")],
+    );
+
+    let read = core.block();
+    let events = core.announced.take();
+    let told = changes_in(&follow_changes(&core.documents, &events), "main");
+    let told_again = follow_changes(&core.documents, &events);
+
+    assert_eq!(told.len(), 1);
+    assert!(read.last_change.holds(told[0].number));
+    assert_eq!(after_edits(&before.text, &told[0].edits), read.text);
+    assert_eq!((told[0].new, told[0].lines), (read.version, read.lines));
+    assert_eq!(told_again, []);
+    assert_eq!(core.block(), read);
+
+    core.type_in(A_PATH, &[(0..0, "\n")]);
+    let next = core.follow_in_main();
+    assert_eq!(next.len(), 1);
+    assert!(!read.last_change.holds(next[0].number));
+    assert_eq!(next[0].old, read.version);
+}
+
+/// Each change puts one line above the blocks, so a block's lines say how many its text has had. An
+/// agent makes them all the while, and nobody follows.
+#[test]
+fn what_a_read_gives_is_of_one_moment_while_an_agent_types() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let b = core.add(
+        "main",
+        SMALL_PATH,
+        position_of(&core, SMALL_PATH, "fn b() {"),
+    );
+    let c = core.add(
+        "main",
+        SMALL_PATH,
+        position_of(&core, SMALL_PATH, "fn c() {}"),
+    );
+    let lines_above = |block: &BlockNow, before: &BlockNow| {
+        assert_eq!(block.state, BlockState::Shown);
+        assert_eq!(block.text, before.text);
+        (block.lines.0 - before.lines.0) as u64
+    };
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            (0..200).for_each(|_| {
+                core.type_in(SMALL_PATH, &[(0..0, "// a\n")]);
+            });
+        });
+        for _ in 0..200 {
+            let [now_b, now_c] = &core.blocks("main")[..] else {
+                panic!("two blocks")
+            };
+            assert_eq!(lines_above(now_b, &b), now_b.last_change.number_or_zero());
+            assert_eq!(lines_above(now_c, &c), now_b.last_change.number_or_zero());
+            assert_eq!(now_b.version, now_c.version);
+            assert_eq!(now_b.last_change, now_c.last_change);
+        }
+    });
+}
+
+/// The file changed on the disk, and no command has looked. The change is nobody's yet, so a block of
+/// a part of the file cannot go through it; the first command that looks makes it one to follow.
+#[test]
+fn a_block_is_behind_a_change_of_the_disk_that_no_command_took_in() {
+    let core = Core::over_version_a();
+    let read_in_a = core.held_at(A_PATH, NOW);
+    let before = core.add("main", A_PATH, NOW);
+    core.disk.write(A_PATH, &VERSION_D);
+
+    let not_taken_in = core.block();
+    core.try_to_replace(read_in_a, "fn now() {}").unwrap_err();
+    let taken_in = core.block();
+
+    assert_eq!(not_taken_in.state, BlockState::Behind);
+    assert_eq!(not_taken_in.text, "");
+    assert_eq!(not_taken_in.version, before.version);
+    assert_eq!(taken_in.state, BlockState::Shown);
+    assert_eq!(taken_in.text, before.text);
+    assert_eq!(core.follow_in_main().len(), 1);
 }
 
 /// A path's numbers go on after its file is deleted, so the block needs to forget nothing.

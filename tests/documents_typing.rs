@@ -762,14 +762,13 @@ fn an_agents_edit_between_the_read_and_the_key_is_in_the_reply() {
     assert!(after.contains("self.time("));
 }
 
-/// The same in a block of less than the file, which shows no text until the change is followed: the
+/// The same in a block of less than the file, which has not followed the change yet: the
 /// window holds the text from before.
 #[test]
 fn a_block_that_waits_for_an_agents_change_can_be_typed_in() {
     let core = Core::over_version_a();
     let now = core.add(A_PATH, NOW);
     core.agent_renames_at();
-    assert_eq!(core.blocks()[0].state, BlockState::Behind);
 
     let typed = core.type_one(edit(now.number, A, 51..51, "("));
 
@@ -779,6 +778,25 @@ fn a_block_that_waits_for_an_agents_change_can_be_typed_in() {
         core.block_texts(),
         [now.text.replace("self.time", "self.time(")]
     );
+}
+
+/// The window read the document after the agent's change and before it was followed. The key names
+/// that text, and the reply has the key alone: the change before it was in what the window read.
+#[test]
+fn a_key_in_a_block_read_before_the_change_is_followed_lands_where_it_was_seen() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.agent_types(A_PATH, &[(0..0, "// agent\n"), (990..990, "pub ")]);
+    let read = core.blocks().remove(0);
+    assert_eq!(read.text, now.text.replace("fn now", "pub fn now"));
+
+    let typed = core.type_one(edit_of(&read, 55..55, "("));
+
+    assert_eq!(numbers(&typed.changes), [2]);
+    let expected = read.text.replace("self.time", "self.time(");
+    assert_eq!(core.block_texts(), [expected.as_str()]);
+    assert_eq!(after_edits(&read.text, &typed.changes[0].edits), expected);
+    assert_eq!(numbers(&core.follow_in_main()), [1, 2]);
 }
 
 /// The disk changed too, and no command has looked.
@@ -981,8 +999,8 @@ fn edits_in_one_file_that_name_two_times_of_one_version_are_refused() {
     }
 }
 
-/// The number goes with the text. A block that waits for changes is given as it was before them, and
-/// so is its number: changes 2 and 3 are still to come for whoever reads it.
+/// The number goes with the text. A block that waits for changes is given as it is after them, and
+/// so is its number: whoever reads it has had changes 2 and 3.
 #[test]
 fn a_block_says_which_change_its_text_holds() {
     let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
@@ -993,16 +1011,14 @@ fn a_block_says_which_change_its_text_holds() {
     assert_eq!(block.last_change, LastChange::NoneYet);
     assert_eq!(last_change(&untouched), 0);
 
-    let (core, block) = read_before_its_version_came_back(function);
-    assert_eq!(block.last_change.number_or_zero(), 1);
-    assert_eq!(last_change(&core), 1);
-    core.follow();
-    assert_eq!(last_change(&core), 3);
-
-    // A whole file is read as it is now, whatever waits.
-    let (core, whole) = read_before_its_version_came_back(WHOLE_FILE);
-    assert_eq!(whole.last_change.number_or_zero(), 1);
-    assert_eq!(last_change(&core), 3);
+    for position in [function, WHOLE_FILE] {
+        let (core, block) = read_before_its_version_came_back(position);
+        assert_eq!(block.last_change.number_or_zero(), 1);
+        let while_they_wait = core.blocks().remove(0);
+        assert_eq!(while_they_wait.last_change.number_or_zero(), 3);
+        core.follow();
+        assert_eq!(core.blocks(), [while_they_wait]);
+    }
 }
 
 /// The block of the first function has two changes to follow, after which the text is the same and
@@ -1887,12 +1903,10 @@ fn agent_edits(core: &Core, edits: &[(Spot, &'static str)]) {
     core.agent_types(SMALL_PATH, &apart);
 }
 
-/// The agent puts `text` exactly where `block` starts or ends. Where a block is behind, nobody can
-/// say where that is, and nothing happens.
+/// The agent puts `text` exactly where `block` starts or ends, also when the block has changes to
+/// follow.
 fn agent_types_at_an_edge(core: &Core, block: &BlockNow, edge: Edge, text: &str) {
-    if block.state != BlockState::Shown {
-        return;
-    }
+    assert_eq!(block.state, BlockState::Shown);
     let whole = core.text(SMALL_PATH);
     let place = places_of(&whole, block).remove(0);
     let at = match edge {
