@@ -1,0 +1,133 @@
+//! The document as the window shows it: its text, the rows it is drawn as, and where the window
+//! stands in them.
+
+use sorcerer_ide::protocol::messages::{Reply, WireBlock};
+
+use crate::actions::action::Target;
+use crate::colour::colours::Colours;
+use crate::copy::DocumentCopy;
+use crate::frame::{Cursor, CursorShape, Row};
+use crate::input::Pointer;
+use crate::layout::DocumentLayout;
+use crate::scroll::Scroll;
+use crate::selections::position::Position;
+use crate::selections::selection::Covered;
+use crate::selections::targets::{Ground, rows_the_window_moves};
+use crate::selections::text::{DocumentText, Place};
+
+/// The copy of a document, the rows laid out from it, and the part of them in the window. The rows
+/// are always those of the copy, and the window always stands among them.
+///
+/// With version A of `fixed_clock.rs` as its one block there are 39 rows, a header and 38 lines. A
+/// window of 20 rows then stands at row 19 at most.
+#[derive(Default)]
+pub(crate) struct ShownDocument {
+    copy: DocumentCopy,
+    layout: DocumentLayout,
+    scroll: Scroll,
+}
+
+impl ShownDocument {
+    /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
+    /// back to where the rows now allow.
+    pub(crate) fn take_reply(&mut self, reply: &Reply, colours: &dyn Colours) {
+        let previous = std::mem::take(&mut self.copy);
+        self.copy = previous.clone().after(reply);
+        self.layout = DocumentLayout::after(
+            previous.blocks(),
+            std::mem::take(&mut self.layout),
+            self.copy.blocks(),
+            colours,
+        );
+        self.scroll = self.scroll.within(self.layout.total_rows());
+    }
+
+    pub(crate) fn copy(&self) -> &DocumentCopy {
+        &self.copy
+    }
+
+    /// The blocks, top first.
+    pub(crate) fn blocks(&self) -> &[WireBlock] {
+        self.copy.blocks()
+    }
+
+    /// The text as lines, for the selections to move in.
+    pub(crate) fn text(&self) -> DocumentText<'_> {
+        self.layout.text(self.copy.blocks())
+    }
+
+    /// The rows in the window, `covered` being what the selections cover. A window of 20 rows over
+    /// 39 gives the header and lines 1 to 19; a window of no rows gives none.
+    pub(crate) fn rows_in_the_window(&self, covered: &[Covered]) -> Vec<Row> {
+        self.layout.rows(
+            self.copy.blocks(),
+            self.scroll.top(),
+            self.scroll.height(),
+            covered,
+        )
+    }
+
+    /// The cursor at `position`, or `None` when its row is not in the window.
+    pub(crate) fn cursor_at(&self, position: Position, shape: CursorShape) -> Option<Cursor> {
+        let place = self.text().place_of(position)?;
+        let row = place.row.checked_sub(self.scroll.top())?;
+        (row < self.scroll.height()).then_some(Cursor {
+            row,
+            column: place.column,
+            shape,
+        })
+    }
+
+    /// The place in the text nearest to `pointer`, or `None` in a document with no text.
+    pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
+        self.text().nearest_to_place(Place {
+            row: self.scroll.top().saturating_add(pointer.row),
+            column: pointer.column,
+        })
+    }
+
+    /// Makes the window `rows` rows tall.
+    pub(crate) fn resize_the_window(&mut self, rows: usize) {
+        self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+    }
+
+    /// Moves the window by `rows`, down when positive, as far as there are rows.
+    pub(crate) fn move_the_window(&mut self, rows: i32) {
+        self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
+    }
+
+    /// Moves the window by as little as will show `position`. On a block's first line the header
+    /// above it is shown too, when there is room.
+    pub(crate) fn show(&mut self, position: Position) {
+        if let Some(rows) = self.text().rows_showing(position) {
+            self.scroll = self.scroll.showing(rows);
+        }
+    }
+
+    /// What a motion to `target` goes over, with `count` typed before it.
+    pub(crate) fn ground_for(&self, target: &Target, count: Option<usize>) -> Ground<'_> {
+        Ground {
+            text: self.text(),
+            count,
+            half_window: self.scroll_for(target, count).half_height(),
+        }
+    }
+
+    /// Moves the window as a motion to `target` does of itself: by half a window for the two
+    /// half-window targets, and not at all for the others. A count before a half window also sets
+    /// how many rows that is from now on.
+    pub(crate) fn move_the_window_with(&mut self, target: &Target, count: Option<usize>) {
+        self.scroll = self.scroll_for(target, count);
+        self.move_the_window(rows_the_window_moves(target, self.scroll.half_height()));
+    }
+
+    /// The window as `target` finds it: a count before a half window sets how many rows that is.
+    fn scroll_for(&self, target: &Target, count: Option<usize>) -> Scroll {
+        match (target, count) {
+            (Target::HalfWindowDown | Target::HalfWindowUp, Some(rows)) => {
+                self.scroll.with_half_height(rows)
+            }
+            _ => self.scroll,
+        }
+    }
+}

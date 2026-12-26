@@ -31,19 +31,24 @@ impl KeyListState {
 /// `false`, or to an action that can run. `can_run` says whether an action could run when its keys
 /// are pressed; the character it wants is still to come then.
 pub fn key_list(active: &[&Layer], can_run: &dyn Fn(&Action) -> bool) -> Vec<KeyLine> {
-    keys_after(&[], active, can_run)
+    keys_after(&[], active, can_run, &|_| true)
 }
 
 /// The same once the keys `begun` have been pressed: only the bindings that go on from them, each
 /// with its whole sequence. After `g` there is a line for `g g`, and none for `w`.
+///
+/// A binding is left out when `is_of_use` says no to its actions. It is still the one its keys
+/// reach, so it goes on hiding those below it.
 pub fn keys_after(
     begun: &[Pressed],
     active: &[&Layer],
     can_run: &dyn Fn(&Action) -> bool,
+    is_of_use: &dyn Fn(&[Action]) -> bool,
 ) -> Vec<KeyLine> {
     active
         .iter()
         .flat_map(|layer| &layer.bindings)
+        .filter(|binding| matches!(&binding.bound, Bound::Actions(actions) if is_of_use(actions)))
         .filter_map(|binding| line_of(binding, begun, active, can_run))
         .collect()
 }

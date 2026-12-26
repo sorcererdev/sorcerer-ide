@@ -58,6 +58,21 @@ impl Opening {
             (unchanged, _) => unchanged,
         }
     }
+
+    /// The request to send now, if there is one. Taking it means it is sent: its reply is awaited
+    /// from then on.
+    pub(crate) fn next_request(&mut self) -> Option<Request> {
+        match std::mem::replace(self, Opening::Done) {
+            Opening::ToSend { request, then } => {
+                *self = Opening::Awaiting(then);
+                Some(request)
+            }
+            awaiting_or_done => {
+                *self = awaiting_or_done;
+                None
+            }
+        }
+    }
 }
 
 /// The request for the own node of `file`: the node of kind `file`, which spans the whole file.

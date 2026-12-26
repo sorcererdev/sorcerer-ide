@@ -88,6 +88,13 @@ pub(crate) fn run_in_order(actions: &[Action], view: &mut View) {
     }
 }
 
+/// Whether an operator waits and running `actions` would do nothing but give it up. After `y` it is
+/// so for `set mode visual`, and not for `cancel`, which is there to give it up.
+pub(crate) fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
+    let first = actions.first().map(ToAnOperator::of);
+    view.waiting().operator().is_some() && matches!(first, Some(ToAnOperator::GiveUpInstead))
+}
+
 /// Whether the window follows the head after `action`: it does after one that moves a head or uses
 /// the selections. After the others the cursor may stay off the rows shown, where the wheel left
 /// it.

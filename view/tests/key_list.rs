@@ -79,6 +79,36 @@ fn after_an_operator_the_list_has_the_keys_that_finish_it() {
     }
 }
 
+/// `v` and `:` could run, but a waiting operator is only given up by them.
+#[test]
+fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "f1");
+    for keys in ["v", ":"] {
+        assert_eq!(count_of(&view, keys), 1, "{keys} before the operator");
+    }
+
+    press(&mut view, "y");
+
+    for keys in ["v", ":"] {
+        assert_eq!(count_of(&view, keys), 0, "{keys}");
+    }
+    for keys in ["i w", "w", "3", "\" <character>", "escape", "f1"] {
+        assert_eq!(count_of(&view, keys), 1, "{keys}");
+    }
+}
+
+/// The later `w` is the one a press would run, so the list does not offer the motion below it.
+#[test]
+fn what_is_left_out_after_an_operator_still_hides_the_binding_below() {
+    let mapping = format!("{BUILT_IN}[[layer]]\nkeys.\"w\" = \"set mode visual\"\n");
+    let mut view = view_of(&mapping);
+
+    press(&mut view, "f1 y");
+
+    assert_eq!(count_of(&view, "w"), 0);
+}
+
 #[test]
 fn a_begun_sequence_leaves_what_can_follow() {
     let mut view = view_of(BUILT_IN);

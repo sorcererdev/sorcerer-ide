@@ -10,6 +10,7 @@ pub mod pointed;
 pub mod prompt;
 pub mod register;
 pub mod scroll;
+pub mod shown_document;
 pub mod view;
 pub mod waiting;
 // spellbook:end view-top-level-files

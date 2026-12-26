@@ -7,43 +7,38 @@ use sorcerer_ide::protocol::messages::{Reply, Request, WireBlock};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
-use crate::actions::run::{can_run, could_run, run_in_order};
+use crate::actions::run::{can_run, could_run, only_gives_up_an_operator, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
-use crate::copy::DocumentCopy;
 use crate::effect::Effect;
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
-use crate::keys::key_list::{KeyListState, key_list, keys_after};
+use crate::keys::key_list::{KeyListState, keys_after};
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
 use crate::keys::mapping::{Mapping, Moves};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
-use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
 use crate::register::Register;
-use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
-use crate::selections::targets::{Ground, rows_the_window_moves};
-use crate::selections::text::{DocumentText, Place};
+use crate::selections::text::DocumentText;
+use crate::shown_document::ShownDocument;
 use crate::waiting::Waiting;
 
-/// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
-/// the selections, the exchange that opens it, and the mapping its keys are looked up in.
+/// The view of one document: the document as the window shows it, the status row, the selections,
+/// the exchange that opens it, and the mapping its keys are looked up in.
 ///
 /// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
 /// then adds that node at the top: three replies, one request in flight at a time. It is settled
 /// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
 pub struct View {
-    copy: DocumentCopy,
-    layout: DocumentLayout,
-    scroll: Scroll,
+    document: ShownDocument,
     selections: SelectionSet,
     opening: Opening,
     status: String,
@@ -73,9 +68,7 @@ impl View {
     /// key does.
     pub fn opening(show: Option<String>, colours: Box<dyn Colours>, mapping: Mapping) -> View {
         View {
-            copy: DocumentCopy::default(),
-            layout: DocumentLayout::default(),
-            scroll: Scroll::default(),
+            document: ShownDocument::default(),
             selections: SelectionSet::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
             status: String::new(),
@@ -111,9 +104,7 @@ impl View {
             Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
             Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
-            Input::Resize { rows } => {
-                self.scroll = self.scroll.resized(rows, self.layout.total_rows());
-            }
+            Input::Resize { rows } => self.document.resize_the_window(rows),
         }
     }
 
@@ -129,16 +120,7 @@ impl View {
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
     /// until its reply has been taken, this gives `None`.
     pub fn next_request(&mut self) -> Option<Request> {
-        match std::mem::replace(&mut self.opening, Opening::Done) {
-            Opening::ToSend { request, then } => {
-                self.opening = Opening::Awaiting(then);
-                Some(request)
-            }
-            waiting_or_done => {
-                self.opening = waiting_or_done;
-                None
-            }
-        }
+        self.opening.next_request()
     }
 
     /// Whether the view has nothing to send and awaits no reply.
@@ -148,7 +130,7 @@ impl View {
 
     /// The copy: the document's blocks, top first.
     pub fn blocks(&self) -> &[WireBlock] {
-        self.copy.blocks()
+        self.document.blocks()
     }
 
     /// The status row: the core's text for the last refusal, or else the document's name and its
@@ -200,12 +182,7 @@ impl View {
     /// gives none.
     pub fn frame(&self) -> Frame {
         Frame {
-            rows: self.layout.rows(
-                self.copy.blocks(),
-                self.scroll.top(),
-                self.scroll.height(),
-                &self.covered(),
-            ),
+            rows: self.document.rows_in_the_window(&self.covered()),
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: match self.key_list {
@@ -218,15 +195,7 @@ impl View {
 
     fn take_reply(&mut self, reply: &Reply) {
         let was_settled = self.settled();
-        let previous = std::mem::take(&mut self.copy);
-        self.copy = previous.clone().after(reply);
-        self.layout = DocumentLayout::after(
-            previous.blocks(),
-            std::mem::take(&mut self.layout),
-            self.copy.blocks(),
-            self.colours.as_ref(),
-        );
-        self.scroll = self.scroll.within(self.layout.total_rows());
+        self.document.take_reply(reply, self.colours.as_ref());
         // Until the exchange is done a block may still go in above, and the cursor starts there.
         if !was_settled {
             self.selections = SelectionSet::default();
@@ -234,10 +203,10 @@ impl View {
         self.selections = self.selections.kept_in(&self.text());
         self.rest_the_heads();
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
-        self.opening = opening.after(reply, &self.copy);
+        self.opening = opening.after(reply, self.document.copy());
         self.status = match reply {
             Reply::Refused(refusal) => refusal.text.clone(),
-            Reply::Ok(_) => self.copy.summary_text(),
+            Reply::Ok(_) => self.document.copy().summary_text(),
         };
     }
 
@@ -298,11 +267,16 @@ impl View {
     /// The list of keys as things are: every key that could be pressed, or after a sequence has
     /// begun those that go on with it.
     fn key_lines(&self) -> Vec<KeyLine> {
-        let could_run = |action: &Action| could_run(action, self);
-        match &self.keys_so_far {
-            None => key_list(&active_layers(&self.mapping, &self.context), &could_run),
-            Some(keys) => keys_after(keys.sequence(), &keys.layers(&self.mapping), &could_run),
-        }
+        let (begun, layers) = match &self.keys_so_far {
+            None => (&[][..], active_layers(&self.mapping, &self.context)),
+            Some(keys) => (keys.sequence(), keys.layers(&self.mapping)),
+        };
+        keys_after(
+            begun,
+            &layers,
+            &|action| could_run(action, self),
+            &|actions| !only_gives_up_an_operator(actions, self),
+        )
     }
 
     pub(crate) fn toggle_the_key_list(&mut self) {
@@ -335,11 +309,7 @@ impl View {
     /// The place in the text nearest to the pointer, while an action bound to a click or a drag
     /// runs. `None` otherwise, and in a document with no text.
     pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
-        let pointer = self.pointed?.pointer()?;
-        self.text().nearest_to_place(Place {
-            row: self.scroll.top().saturating_add(pointer.row),
-            column: pointer.column,
-        })
+        self.document.position_nearest_to(self.pointed?.pointer()?)
     }
 
     /// The rows the wheel turned, while an action bound to it runs.
@@ -363,8 +333,8 @@ impl View {
 
     /// Moves the window by the rows the wheel turned, and no head.
     pub(crate) fn scroll_with_the_wheel(&mut self) {
-        let rows = self.rows_turned().unwrap_or(0);
-        self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
+        self.document
+            .move_the_window(self.rows_turned().unwrap_or(0));
     }
 
     /// The value of every context, for an action to ask what can be set.
@@ -423,37 +393,13 @@ impl View {
     /// Moves every head to `target`, and the window with it for a half-window target.
     fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
         let count = self.use_the_count();
-        self.scroll = self.scroll_for(target, count);
         let settings = InForce {
             moves,
             ..self.settings_in_force()
         };
-        self.selections = self
-            .selections
-            .moved(target, &self.ground_for(target, count), &settings);
-        self.scroll = self.scroll.scrolled(
-            rows_the_window_moves(target, self.scroll.half_height()),
-            self.layout.total_rows(),
-        );
-    }
-
-    /// What a motion to `target` goes over, with `count` typed before it.
-    fn ground_for(&self, target: &Target, count: Option<usize>) -> Ground<'_> {
-        Ground {
-            text: self.text(),
-            count,
-            half_window: self.scroll_for(target, count).half_height(),
-        }
-    }
-
-    /// The window as `target` finds it: a count before a half window sets how many rows that is.
-    fn scroll_for(&self, target: &Target, count: Option<usize>) -> Scroll {
-        match (target, count) {
-            (Target::HalfWindowDown | Target::HalfWindowUp, Some(rows)) => {
-                self.scroll.with_half_height(rows)
-            }
-            _ => self.scroll,
-        }
+        let ground = self.document.ground_for(target, count);
+        self.selections = self.selections.moved(target, &ground, &settings);
+        self.document.move_the_window_with(target, count);
     }
 
     /// The count that waits, which waits no more.
@@ -491,7 +437,7 @@ impl View {
 
     /// Has the waiting `operator` act on what lies between each head and `target`.
     pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) {
-        let ground = self.ground_for(target, self.waiting.count());
+        let ground = self.document.ground_for(target, self.waiting.count());
         let taken = TakenFromAll::by(&self.selections, |selection| {
             Taken::up_to(target, selection, &ground)
         });
@@ -551,29 +497,21 @@ impl View {
     /// Moves the window by as little as will show the first head. On a block's first line the
     /// header above it is shown too, when there is room.
     pub(crate) fn show_the_head(&mut self) {
-        let rows = self
-            .selections
-            .first()
-            .and_then(|selection| self.text().rows_showing(selection.head()));
-        if let Some(rows) = rows {
-            self.scroll = self.scroll.showing(rows);
+        if let Some(selection) = self.selections.first() {
+            self.document.show(selection.head());
         }
     }
 
     /// The cursor of the first selection, when its row is among those shown.
     fn cursor(&self) -> Option<Cursor> {
-        let place = self.text().place_of(self.selections.first()?.head())?;
-        let row = place.row.checked_sub(self.scroll.top())?;
-        (row < self.scroll.height()).then_some(Cursor {
-            row,
-            column: place.column,
-            shape: self.settings_in_force().cursor,
-        })
+        let head = self.selections.first()?.head();
+        self.document
+            .cursor_at(head, self.settings_in_force().cursor)
     }
 
     /// The document's text as lines, for the selections to move in.
     fn text(&self) -> DocumentText<'_> {
-        self.layout.text(self.copy.blocks())
+        self.document.text()
     }
 
     fn settings_in_force(&self) -> InForce {
