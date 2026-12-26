@@ -647,3 +647,42 @@ fn edits_in_either_order_give_the_same_kept_bytes() {
     assert_eq!(forwards.text, backwards.text);
     assert_eq!(forwards.kept, backwards.kept);
 }
+
+/// The range followed through the change, as (start, end, touched).
+fn followed(kept: &Kept, old: Range<usize>) -> (usize, usize, bool) {
+    let followed = kept.follow_range(old);
+    (followed.range.start, followed.range.end, followed.touched)
+}
+
+#[test]
+fn a_range_follows_an_insert() {
+    let a = Text::new(MONEY_TEST);
+    let inserted = apply(&a, vec![exact(150..150, NEW_TEST)]).kept;
+
+    assert_eq!(followed(&inserted, 152..227), (233, 308, false));
+    assert_eq!(followed(&inserted, 150..150), (231, 231, false));
+    assert_eq!(followed(&inserted, 100..150), (100, 150, false));
+    assert_eq!(followed(&inserted, 150..233), (231, 314, false));
+    assert_eq!(followed(&inserted, 100..200), (100, 281, true));
+}
+
+#[test]
+fn a_range_follows_a_delete() {
+    let a = Text::new(MONEY_TEST);
+    let deleted = apply(&a, vec![exact(70..150, "")]).kept;
+
+    assert_eq!(followed(&deleted, 100..120), (70, 70, true));
+    assert_eq!(followed(&deleted, 60..160), (60, 80, true));
+    assert_eq!(followed(&deleted, 100..100), (70, 70, false));
+}
+
+#[test]
+fn a_range_cut_and_pasted_elsewhere_is_removed_and_touched() {
+    let a = Text::new(MONEY_TEST);
+    let cut_and_pasted = apply(&a, vec![exact(70..150, ""), moved_from_a(153, 70..150)]).kept;
+
+    let (start, end, touched) = followed(&cut_and_pasted, 70..150);
+
+    assert_eq!(start, end);
+    assert!(touched);
+}

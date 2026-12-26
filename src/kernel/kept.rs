@@ -108,6 +108,17 @@ pub enum KeptError {
     },
 }
 
+/// Where a range of the old text is in the new text, from `Kept::follow_range`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Followed {
+    /// The range in the new text. It is empty when no byte of the old range stayed.
+    pub range: Range<usize>,
+    /// Whether the change did something to the bytes inside the range: it removed or moved one
+    /// of them, or put text strictly inside it. Text put exactly at its start or its end is
+    /// outside it.
+    pub touched: bool,
+}
+
 impl Kept {
     /// Applies the change to `old`, giving the new text, the kept bytes from `old` to it, and the
     /// bytes its moved edits brought back from earlier versions.
@@ -266,6 +277,42 @@ impl Kept {
         self.runs_overlapping(old.clone())
             .filter_map(|run| run.landing_of(&old))
             .reduce(|first, second| min(first.start, second.start)..max(first.end, second.end))
+    }
+
+    /// Where a range of the old text is in the new text, and whether the change touched it.
+    ///
+    /// Only bytes that stayed in place count; a byte a moved edit carried elsewhere counts as
+    /// removed. A range that holds bytes starts where its first byte that stayed landed and ends
+    /// one past where its last one landed. When none stayed it is the empty range where the next
+    /// byte after it that stayed landed, or the end of the new text. It is touched when one of
+    /// its bytes did not stay, or when it grew. An empty range (a point) lands where
+    /// `move_position` puts it and is never touched.
+    ///
+    /// After inserting 81 bytes at 150, the range 152 to 227 is at 233 to 308, not touched. The
+    /// range 100 to 200 is at 100 to 281, touched, as text went in strictly inside it.
+    pub fn follow_range(&self, old: Range<usize>) -> Followed {
+        if old.is_empty() {
+            let at = self.move_position(old.start);
+            return Followed {
+                range: at..at,
+                touched: false,
+            };
+        }
+        let stayed: Vec<Range<usize>> = self
+            .runs_overlapping(old.clone())
+            .filter(|run| run.place == Place::Stayed)
+            .filter_map(|run| run.landing_of(&old))
+            .collect();
+        let stayed_bytes: usize = stayed.iter().map(Range::len).sum();
+        let range = stayed
+            .into_iter()
+            .reduce(|first, second| min(first.start, second.start)..max(first.end, second.end))
+            .unwrap_or_else(|| {
+                let at = self.landing_of_next_in_place_byte(old.end - 1);
+                at..at
+            });
+        let touched = stayed_bytes < old.len() || range.len() > old.len();
+        Followed { range, touched }
     }
 
     /// The runs whose old bytes overlap `old`, in order.

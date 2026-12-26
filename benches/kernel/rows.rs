@@ -1,5 +1,6 @@
-//! The seven rows of the table: what each function is timed on, and its budget.
+//! The eight rows of the table: what each function is timed on, and its budget.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use sorcerer_ide::kernel::carry::carry;
@@ -18,6 +19,7 @@ use crate::rust_spans::{Spans, spans_of};
 const APPLY_ONE_EDIT: Duration = Duration::from_micros(5);
 const KEPT_BYTES_OF_ONE_TYPED_EDIT: Duration = Duration::from_micros(370);
 const MOVE_A_POSITION: Duration = Duration::from_micros(5);
+const FOLLOW_A_RANGE: Duration = Duration::from_micros(5);
 const BUILD_A_TREE: Duration = Duration::from_micros(9_800);
 const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
 const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_100);
@@ -112,6 +114,7 @@ pub fn measure_all(sample: &Sample) -> Vec<Result> {
         apply_one_edit(sample),
         kept_bytes_of_one_typed_edit(sample),
         move_a_position(sample),
+        follow_a_range(sample),
         build_a_tree(sample),
         carry_after_a_typed_edit(sample),
         diff_then_carry(sample),
@@ -159,6 +162,25 @@ fn move_a_position(sample: &Sample) -> Result {
             .sum::<usize>()
     };
     measure("move a position", MOVE_A_POSITION, || (), moved_all).per_call(CURSORS as u32)
+}
+
+/// Times `Kept::follow_range` over 1,000 ranges of 50 bytes spread through the file, in one batch
+/// per run, and reports one call.
+fn follow_a_range(sample: &Sample) -> Result {
+    let kept = Kept::of_change(&sample.text, &sample.keystroke())
+        .expect("the keystroke applies")
+        .kept;
+    let ranges: Vec<Range<usize>> = (0..CURSORS)
+        .map(|n| sample.text.len() * n / CURSORS)
+        .map(|start| start..start + 50)
+        .collect();
+    let followed_all = |()| {
+        ranges
+            .iter()
+            .map(|range| kept.follow_range(range.clone()).range.start)
+            .sum::<usize>()
+    };
+    measure("follow a range", FOLLOW_A_RANGE, || (), followed_all).per_call(CURSORS as u32)
 }
 
 /// Times `Tree::build` on the whole file, the spans having been collected before.

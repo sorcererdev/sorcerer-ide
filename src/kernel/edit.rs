@@ -68,7 +68,7 @@ impl From<TextError> for EditError {
 impl Edit {
     /// The range the edit replaces, in the text before it. A moved edit replaces the empty range
     /// at `at`: a paste at 150 replaces 150..150.
-    pub(super) fn replaced(&self) -> Range<usize> {
+    pub fn replaced(&self) -> Range<usize> {
         match self {
             Edit::Exact { range, .. } | Edit::Guessed { range, .. } => range.clone(),
             Edit::Moved { at, .. } => *at..*at,
@@ -76,7 +76,7 @@ impl Edit {
     }
 
     /// The text the edit puts in place of the range it replaces.
-    pub(super) fn inserted(&self) -> &str {
+    pub fn inserted(&self) -> &str {
         match self {
             Edit::Exact { text, .. } | Edit::Guessed { text, .. } | Edit::Moved { text, .. } => {
                 text

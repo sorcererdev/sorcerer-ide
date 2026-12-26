@@ -195,6 +195,32 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(config())]
+
+    /// A range of the old text that the change did not touch has the same bytes in the new text.
+    #[test]
+    fn a_range_not_touched_keeps_its_bytes(
+        old in bracket_text(),
+        recipe in recipe(),
+        start in any::<Index>(),
+        end in any::<Index>(),
+    ) {
+        let old = Text::new(&old);
+        let made = applied(&old, &change_of(&old, &recipe));
+        let range = range_on_character_edges(&old.to_string(), start, end);
+
+        let followed = made.kept.follow_range(range.clone());
+
+        if !followed.touched {
+            prop_assert_eq!(
+                made.text.slice(followed.range).unwrap(),
+                old.slice(range).unwrap()
+            );
+        }
+    }
+}
+
 // The random inputs.
 
 /// A bracket tree text: one group at the top, with groups inside it at most five deep.
