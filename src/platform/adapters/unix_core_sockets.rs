@@ -744,8 +744,8 @@ mod on_unix {
             self.changed.notify_all();
         }
 
-        /// Waits until every connection has been served, for `LAST_WRITES` at most, and then ends those
-        /// the writing side of those left. A thread still writing to a client that does not read
+        /// Waits until every connection has been served, for `LAST_WRITES` at most, and then ends the
+        /// writing side of each one left. A thread still writing to a client that does not read
         /// is let go by that, and finishes. It is called after `stop`, which ended the reading.
         fn end_after_the_last_writes(&self) {
             let (open, _) = self

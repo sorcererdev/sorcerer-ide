@@ -256,9 +256,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   request is being answered the pushes for that connection wait, and go in line behind the reply: a
   window reads the reply to its edit before the push of it. A connection is among the watchers
   before its `Watch` is answered, so every change made after the document was read is told; one
-  that the document has already may be told again, and the window skips it by its number. A queue
-  of more than 10,000 lines closes its connection, and so does a client that takes nothing for 30
-  seconds while a line waits. `next_message` gives replies and pushes, `next_reply` drops the pushes.
+  that the document has already may be told again, and the window skips it by its number. A client
+  that takes nothing for 30 seconds while a line waits has its connection closed, and so has one with
+  more than 10,000 lines waiting, or more than 64 MiB behind the oldest of them (so one very long
+  document still arrives). `next_message` gives replies and pushes, `next_reply` drops the pushes.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or

@@ -195,7 +195,7 @@ enum Serving {
 impl RequestListener for InMemoryListener {
     fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError> {
         let arriving = self.arriving.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut watchers = Watchers::default();
+        let mut watchers = KeptOpen::default();
         while let Ok(call) = arriving.recv() {
             if self.take(call, &mut watchers, answer) == Serving::Ends {
                 // Calls still waiting get no answer, rather than waiting for ever. Dropping the
@@ -213,7 +213,7 @@ impl InMemoryListener {
     fn take(
         &self,
         call: Call,
-        watchers: &mut Watchers,
+        watchers: &mut KeptOpen,
         answer: &(dyn Fn(Request) -> Reply + Sync),
     ) -> Serving {
         match call {
@@ -284,14 +284,14 @@ fn document_watched(first: &Request, reply: &Reply) -> Option<String> {
 /// The connections the core keeps open, each with the document it watches. Every other connection is
 /// closed after its one reply.
 #[derive(Default)]
-struct Watchers(HashMap<ConnectionNumber, Watcher>);
+struct KeptOpen(HashMap<ConnectionNumber, Watcher>);
 
 struct Watcher {
     document: String,
     replies: CoresEnd,
 }
 
-impl Watchers {
+impl KeptOpen {
     /// Keeps `connection` open when it has watched a document; otherwise its end is dropped here.
     fn keep(&mut self, connection: ConnectionNumber, watched: Option<String>, replies: CoresEnd) {
         if let Some(document) = watched {

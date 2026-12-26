@@ -4,6 +4,7 @@
 
 mod support;
 
+use sorcerer_ide::documents::DocumentEvent;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::next_message::next_message;
@@ -239,6 +240,53 @@ fn a_watcher_that_never_reads_is_closed_and_holds_up_nobody() {
     assert!(read.iter().map(summary).eq(in_order));
     assert_eq!(closed, Err(LinkError::NoCore));
     assert!(matches!(answered, Ok(Reply::Ok(Answer::Document(_)))));
+}
+
+/// 70 replies of 1 MiB each are more than the 64 MiB that may wait, and far fewer than 10,000 lines.
+#[test]
+fn a_client_that_asks_without_reading_is_closed_before_its_replies_pile_up() {
+    let core = WatchedCore::in_memory();
+    let one_mib = format!("// {}\n", "x".repeat(1024 * 1024));
+
+    let (closed, read) = core.while_serving(|| {
+        let [idle, reading] = [core.watching("main"), core.watching("main")];
+        let block = core.add_version_a("main");
+        ask(&reading, &typed_at(&block, 0, &one_mib)).unwrap();
+        assert_eq!(summary(&next(&reading)), "typed 1");
+        for _ in 0..70 {
+            ask(&idle, &document_text("main")).unwrap();
+        }
+        let read = (0..70).all(|_| {
+            ask(&reading, &document_text("main")).unwrap();
+            is_a_document(&next(&reading))
+        });
+        // The core takes one thing at a time, so it has answered the idle one too.
+        (next_message(&idle, None), read)
+    });
+
+    assert_eq!(closed.map(|_| "a message"), Err(LinkError::NoCore));
+    assert!(read);
+}
+
+#[test]
+fn a_message_longer_than_all_that_may_wait_still_arrives() {
+    let core = WatchedCore::in_memory();
+    let mut events = changes_of_1_kib(2);
+    let DocumentEvent::BlockChanged { change, .. } = &mut events[0] else {
+        panic!("expected a change of a block");
+    };
+    change.edits[0].text = "x".repeat(65 * 1024 * 1024);
+
+    let read = core.while_serving(|| {
+        let watched = core.watching("main");
+        push(&core.protocol, events);
+        next_ones(&watched, 2)
+    });
+
+    assert_eq!(
+        read.iter().map(summary).collect::<Vec<_>>(),
+        ["pushed 1", "pushed 2"]
+    );
 }
 
 #[test]

@@ -60,10 +60,12 @@ impl OpenFiles {
     }
 
     /// These open files, remembering that the last change at `path`, which is closed or about to
-    /// be, was `last`.
+    /// be, was `last`. For a file never changed there is nothing to remember.
     pub fn remembering(&self, path: &FilePath, last: LastChange) -> OpenFiles {
         let mut after = self.clone();
-        after.last_changes_of_the_closed.insert(path.clone(), last);
+        if last != LastChange::NoneYet {
+            after.last_changes_of_the_closed.insert(path.clone(), last);
+        }
         after
     }
 }

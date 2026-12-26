@@ -12,8 +12,9 @@ use crate::protocol::messages::{LinkError, Message};
 /// A window that types `(` reads the reply to it, and then the push of the same change, which it
 /// skips by its number. It waits as [`next_reply`] does: until the moment `until` at most, which gives
 /// `Ok(None)`, and `None` waits for ever. `Err(LinkError::NoCore)` means the core has closed the
-/// connection. It does so when it stops, and when a client has read so little that 10,000 lines
-/// wait for it: the client then opens a new one and reads the document again.
+/// connection. It does so when it stops, and when a client does not keep up: when it has taken nothing
+/// for 30 seconds while a line waits for it, or more than 10,000 lines or 64 MiB (see `Link`) wait
+/// for it. The client then opens a new one and reads the document again.
 ///
 /// [`next_reply`]: crate::protocol::commands::next_reply::next_reply
 pub fn next_message(

@@ -30,7 +30,7 @@ use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, LinkError, Reply, Request, WireNode};
+use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Request, WireNode};
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{
     WatchedCore, all_until_closed, assert_each_reply_came_before_its_push, changes_of_1_kib, next,
@@ -475,6 +475,64 @@ fn a_reply_comes_before_the_push_its_edit_caused_over_the_socket() {
     let read = core.while_serving(|| read_while_typing_200_edits(&core));
 
     assert_each_reply_came_before_its_push(&read);
+}
+
+/// The push is made while the text of the request is parsed, which it is then refused for.
+#[test]
+fn a_push_made_while_a_request_is_refused_comes_after_the_refusal() {
+    let dir = repository();
+    let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
+    disk.write(A_PATH, VERSION_A);
+    let workspace = Arc::new(workspace);
+    let protocol = Arc::new(Protocol::real(
+        Arc::clone(&workspace),
+        Arc::new(Agents::real()),
+        Arc::new(Documents::in_memory(workspace)),
+        Arc::new(UnixCoreSockets::in_folder(&sockets(&dir), dir.path())),
+    ));
+
+    let (read_first, refused, pushed) = with_a_core(&protocol, || {
+        let watched = watch(&protocol, "main").unwrap();
+        next(&watched);
+        ask(&watched, &read_now()).unwrap();
+        let read_first = next(&watched);
+        let pushing = Arc::clone(&protocol);
+        parses.during_the_next(move || push(&pushing, changes_of_1_kib(1)));
+        ask(&watched, &replace_now("fn now( {")).unwrap();
+        (read_first, next(&watched), next(&watched))
+    })
+    .stopped_cleanly();
+
+    assert!(matches!(read_first, Message::Reply(Reply::Ok(_))));
+    assert!(
+        matches!(&refused, Message::Reply(Reply::Refused(_))),
+        "{refused:?}"
+    );
+    assert_eq!(summary(&pushed), "pushed 1");
+}
+
+#[test]
+fn an_edit_that_names_no_last_change_is_a_bad_message() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let line = with_a_core(&protocol, || {
+        let mut client = UnixStream::connect(socket_of(&dir)).unwrap();
+        let edit = r#"{"block":1,"version":"5613ed51","range":[1037,1037],"text":"("}"#;
+        let typing =
+            format!("{{\"ask\":\"type_in_blocks\",\"document\":\"main\",\"edits\":[{edit}]}}\n");
+        client.write_all(typing.as_bytes()).unwrap();
+        let mut line = String::new();
+        BufReader::new(client).read_line(&mut line).unwrap();
+        line
+    })
+    .stopped_cleanly();
+
+    let Reply::Refused(refusal) = serde_json::from_str(&line).unwrap() else {
+        panic!("expected a refusal, got {line}");
+    };
+    assert_eq!(refusal.reason, "bad_message");
+    assert!(refusal.text.contains("last_change"), "{}", refusal.text);
 }
 
 /// Neither the pushes, nor the other watcher, nor the stop at the end waits for the slow one.
