@@ -174,13 +174,15 @@ run every command after the first in `sorcerer-hand-run`, in each terminal. Do n
    ```
 
    It says "serving this repository".
-2. In a second terminal: `./target/release/sorcerer-ide-window src/platform/adapters/fixed_clock.rs`.
+2. In a second terminal, first go to `sorcerer-hand-run`, then:
+   `./target/release/sorcerer-ide-window src/platform/adapters/fixed_clock.rs`.
    The file shows.
-3. In a third, paste this. It finds the id of the function `now` and replaces it. The id changes with each
-   replace, so it is looked up each time:
+3. In a third, first go to `sorcerer-hand-run`, then paste this. It finds the id of the function `now` and
+   replaces it. The id changes with each replace, so it is looked up each time:
 
    ```sh
    change_now() {
+     [ "${PWD##*/}" = sorcerer-hand-run ] || { echo "go to sorcerer-hand-run first"; return 1; }
      file=src/platform/adapters/fixed_clock.rs
      id=$(./target/release/sorcerer-ide nodes $file --kind function_item | awk '/fn now/ {print $1}')
      printf 'fn now(&self) -> SystemTime { /* %s */ self.time }' "$1" |
@@ -196,8 +198,10 @@ run every command after the first in `sorcerer-hand-run`, in each terminal. Do n
    seconds: the core closes the window's connection.
 5. Scroll, move the cursor and copy in the window: all works as before. The core has printed no error, and
    still serves: `./target/release/sorcerer-ide document` shows `/* 100 */` near its end.
-6. `:q` closes the window. `./target/release/sorcerer-ide stop --discard` ends this clone's core at once,
-   and it says "stopped". The clone can then be deleted.
+6. `:q` closes the window. Then, in the third terminal, where the check of the folder comes first because
+   `stop --discard` throws away unsaved edits:
+   `[ "${PWD##*/}" = sorcerer-hand-run ] && ./target/release/sorcerer-ide stop --discard`.
+   It ends this clone's core at once and says "stopped". The clone can then be deleted.
 
 What was seen: (the maintainer fills this in.)
 
@@ -218,8 +222,10 @@ Its plan starts from this list.
 - **On `group_closed`, send the same key again with `group` left out**, or it is lost. With two windows
   this is routine: a key typed in the other one, or an undo, closes the group of the change being typed.
 - **A block given as `behind` has no text to apply changes to.** A change that only waits to be followed
-  no longer causes it. Two things do: a change on the disk that no command has looked at, and one that
-  nobody saw. Read the document again when a push for the block comes.
+  no longer causes it. Three things do: a change on the disk that no command has looked at, one that
+  nobody saw, and, very rarely, a read in the instant a change is being recorded (see the known limits).
+  Not all of them bring a push for the block, so do not wait for one: read the document again a moment
+  later, and when a push for the block comes.
 - **`unsaved` cannot be kept from pushes alone.** An undo back to the saved text, or a change on the disk,
   alters it and no message says so. Read the document again for it.
 - **After a panic in the core's event thread** windows wait for a number that never comes. The core
