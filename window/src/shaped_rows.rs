@@ -3,10 +3,28 @@
 //! Both ways go through the shaped row, never through the width of one character, so a wide
 //! character throws neither off.
 
-use gpui::{Hsla, Pixels, Point, ShapedLine, TextRun, Window, font};
+use gpui::{Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, Window, font, px};
+use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Pointer;
 
-use crate::frame_element::{FONT_FAMILY, FONT_SIZE, LINE_HEIGHT, PaintedRun};
+use crate::painted_rows::{PaintedRun, Places, placed_rows};
+use crate::theme::Theme;
+
+/// The font the text is painted in, at [`FONT_SIZE`].
+pub const FONT_FAMILY: &str = "Menlo";
+
+/// The size of the text: 13 pixels.
+pub const FONT_SIZE: Pixels = px(13.);
+
+/// The height of one row: 20 pixels, so a window 400 pixels high holds 20 rows, 19 of text and the
+/// status row.
+pub const LINE_HEIGHT: Pixels = px(20.);
+
+/// The whole rows a height holds, the status row among them: 400 pixels hold 20, and 19 pixels
+/// none.
+pub(crate) fn rows_that_fit(height: Pixels) -> usize {
+    (height / LINE_HEIGHT).floor().max(0.) as usize
+}
 
 /// One row shaped in the window's font. A run's length is its text's length in bytes.
 pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
@@ -61,18 +79,37 @@ fn column_at(line: &ShapedLine, x: Pixels) -> usize {
         .count()
 }
 
-/// The rows of text as they were painted, for finding what the pointer is over.
+/// The rows of text of one frame, shaped, for finding what the pointer is over.
 pub(crate) struct ShownText {
     /// The top left corner of the first row.
-    pub(crate) origin: Point<Pixels>,
+    origin: Point<Pixels>,
     /// The rows that can be seen, top first.
-    pub(crate) lines: Vec<ShapedLine>,
+    lines: Vec<ShapedLine>,
     /// The rows there are for text, down to the list of keys or the status row. A short document
     /// has fewer lines than this.
-    pub(crate) room: usize,
+    room: usize,
 }
 
 impl ShownText {
+    /// The rows of text of `frame` in an element at `bounds`. The colours of `theme` do not matter
+    /// here; shaping a row takes them.
+    pub(crate) fn of(
+        frame: &Frame,
+        theme: Theme,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+    ) -> ShownText {
+        let places = Places::of(frame, rows_that_fit(bounds.size.height));
+        ShownText {
+            origin: bounds.origin,
+            lines: placed_rows(frame, theme, &places)[places.text]
+                .iter()
+                .map(|placed| shaped(&placed.runs, window))
+                .collect(),
+            room: places.keys.start,
+        }
+    }
+
     /// What is at `position`, or `None` when that is on the list of keys, on the status row or
     /// outside the rows. Below a short document it is the last line.
     pub(crate) fn pointer_at(&self, position: Point<Pixels>) -> Option<Pointer> {

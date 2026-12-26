@@ -86,10 +86,9 @@ fn settled_view(
 /// A file with a fault, or one that cannot be read, is set aside for the built-in mapping. The
 /// status row then says why until the first key, such as `keys.toml, line 7: no action named moov`.
 pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, String>>) -> View {
-    let (mapping, notice) = match own {
-        Some(Err(why)) => (default_mapping(), Some(why)),
-        Some(Ok(text)) => mapping_at_start(Some(&text)),
-        None => mapping_at_start(None),
+    let (mapping, notice) = match own.transpose() {
+        Ok(text) => mapping_at_start(text.as_deref()),
+        Err(why) => (default_mapping(), Some(why)),
     };
     let view = View::opening(show, Box::new(GrammarColours::new()), mapping);
     match notice {

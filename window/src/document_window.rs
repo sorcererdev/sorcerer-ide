@@ -12,7 +12,8 @@ use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::view::View;
 
-use crate::frame_element::{FrameElement, LINE_HEIGHT, Painted};
+use crate::frame_element::{FrameElement, Painted};
+use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::Theme;
 
 /// The window's title for the repository folder named `repository`: for `sorcerer-ide`, it is
@@ -113,6 +114,12 @@ impl DocumentWindow {
             self.take(Input::Resize { rows }, window, cx);
             self.rows_told = Some(rows);
         }
+        self.frame_now()
+    }
+
+    /// The view's frame as it is now, and the theme to paint it in. It can be a frame that is not
+    /// painted yet.
+    pub(crate) fn frame_now(&self) -> (Frame, Theme) {
         (self.view.frame(), self.theme)
     }
 

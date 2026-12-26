@@ -6,6 +6,10 @@ use crate::frame::KeyLine;
 use crate::keys::lookup::{Found, Pressed, begins_with, look_up, spelling_of};
 use crate::keys::mapping::{Binding, Bound, Layer};
 
+/// The most rows of the window the open list takes. A list of 50 keys takes 12, and one of 3 takes
+/// 3.
+pub const KEY_LIST_ROWS: usize = 12;
+
 /// Whether the list is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyListState {

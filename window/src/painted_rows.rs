@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
-//! What each row of the window says and in which colours: the text, the list of keys over the last
-//! rows of it, and the status row.
+//! What each row of the window says and in which colours: the text, the list of keys on the last
+//! rows above the status row, and the status row.
 
 use std::ops::Range;
 
@@ -8,11 +8,8 @@ use gpui::Hsla;
 use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{Frame, KeyLine, Row};
 
-use crate::frame_element::PaintedRun;
 use crate::theme::Theme;
-
-/// The most rows the list of keys takes.
-const MOST_KEY_ROWS: usize = 12;
+use sorcerer_ide_view::keys::key_list::KEY_LIST_ROWS;
 
 /// Which rows of the window hold what, counted from 0 at the top.
 ///
@@ -29,11 +26,11 @@ pub(crate) struct Places {
 }
 
 impl Places {
-    /// The places for `frame` where `rows` rows fit.
+    /// The places for `frame` where `rows` rows fit. The view has left free the rows of the list.
     pub(crate) fn of(frame: &Frame, rows: usize) -> Places {
         let status = rows.checked_sub(1);
         let above_the_status = status.unwrap_or(0);
-        let listed = frame.keys.as_ref().map_or(0, Vec::len).min(MOST_KEY_ROWS);
+        let listed = frame.keys.as_ref().map_or(0, Vec::len).min(KEY_LIST_ROWS);
         let first_of_the_list = above_the_status.saturating_sub(listed);
         Places {
             text: 0..frame.rows.len().min(first_of_the_list),
@@ -41,6 +38,13 @@ impl Places {
             status,
         }
     }
+}
+
+/// A stretch of one painted row, and the colour it was painted in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedRun {
+    pub text: String,
+    pub colour: Hsla,
 }
 
 /// The runs of one row, and the row they go on.

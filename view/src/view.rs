@@ -13,7 +13,7 @@ use crate::context::Context;
 use crate::effect::Effect;
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
-use crate::keys::key_list::{KeyListState, keys_after};
+use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
@@ -106,6 +106,7 @@ impl View {
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows),
         }
+        self.make_room_for_the_key_list();
     }
 
     /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
@@ -115,6 +116,7 @@ impl View {
         self.notice = None;
         self.drop_the_keys_so_far();
         run_in_order(&[action], self);
+        self.make_room_for_the_key_list();
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
@@ -179,16 +181,14 @@ impl View {
 
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
-    /// gives none.
+    /// gives none. While the list of keys is open its rows are not the text's: with 12 of the
+    /// 20 taken the frame has the header and lines 1 to 7.
     pub fn frame(&self) -> Frame {
         Frame {
             rows: self.document.rows_in_the_window(&self.covered()),
             cursor: self.cursor(),
             status: self.status().to_string(),
-            keys: match self.key_list {
-                KeyListState::Closed => None,
-                KeyListState::Open => Some(self.key_lines()),
-            },
+            keys: self.listed_keys(),
             prompt: self.prompt.as_ref().map(|prompt| prompt.line().to_string()),
         }
     }
@@ -281,6 +281,23 @@ impl View {
 
     pub(crate) fn toggle_the_key_list(&mut self) {
         self.key_list = self.key_list.toggled();
+    }
+
+    /// The lines of the list of keys while it is open.
+    fn listed_keys(&self) -> Option<Vec<KeyLine>> {
+        match self.key_list {
+            KeyListState::Closed => None,
+            KeyListState::Open => Some(self.key_lines()),
+        }
+    }
+
+    /// Gives the list of keys the rows it now needs, at most [`KEY_LIST_ROWS`], and the text the
+    /// rest. Anything an input changes can make the list longer or shorter, so this comes after
+    /// each one. A cursor that was among the rows shown stays among them, if any are left.
+    fn make_room_for_the_key_list(&mut self) {
+        let listed = self.listed_keys().map_or(0, |lines| lines.len());
+        let head = self.selections.first().map(Selection::head);
+        self.document.give_up_rows(listed.min(KEY_LIST_ROWS), head);
     }
 
     /// The prompt, while it is open.

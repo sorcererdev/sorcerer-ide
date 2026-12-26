@@ -62,7 +62,7 @@ impl ShownDocument {
         self.layout.rows(
             self.copy.blocks(),
             self.scroll.top(),
-            self.scroll.height(),
+            self.scroll.rows_shown(),
             covered,
         )
     }
@@ -70,9 +70,8 @@ impl ShownDocument {
     /// The cursor at `position`, or `None` when its row is not in the window.
     pub(crate) fn cursor_at(&self, position: Position, shape: CursorShape) -> Option<Cursor> {
         let place = self.text().place_of(position)?;
-        let row = place.row.checked_sub(self.scroll.top())?;
-        (row < self.scroll.height()).then_some(Cursor {
-            row,
+        self.scroll.shows(place.row).then(|| Cursor {
+            row: place.row - self.scroll.top(),
             column: place.column,
             shape,
         })
@@ -89,6 +88,17 @@ impl ShownDocument {
     /// Makes the window `rows` rows tall.
     pub(crate) fn resize_the_window(&mut self, rows: usize) {
         self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+    }
+
+    /// Leaves the last `taken` rows of the window to something else: 12 to the open list of keys.
+    /// When `kept` is among the rows shown, the window moves by as little as will keep it there.
+    pub(crate) fn give_up_rows(&mut self, taken: usize, kept: Option<Position>) {
+        let row_kept = kept
+            .and_then(|position| self.text().place_of(position))
+            .map(|place| place.row)
+            .filter(|row| self.scroll.shows(*row));
+        let scroll = self.scroll.with_rows_taken(taken, self.layout.total_rows());
+        self.scroll = row_kept.map_or(scroll, |row| scroll.showing(row..=row));
     }
 
     /// Moves the window by `rows`, down when positive, as far as there are rows.

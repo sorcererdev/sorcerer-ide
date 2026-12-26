@@ -40,7 +40,7 @@ pub struct Frame {
     pub cursor: Option<Cursor>,
     pub status: String,
     /// The whole list of keys while it is open, for the window to show as much of as it has room
-    /// for.
+    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it.
     pub keys: Option<Vec<KeyLine>>,
     /// The line typed so far while the prompt is open, without the `:` before it.
     pub prompt: Option<String>,

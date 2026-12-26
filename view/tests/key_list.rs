@@ -4,13 +4,13 @@ mod support;
 
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::actions::registry::sentence_of;
-use sorcerer_ide_view::frame::KeyLine;
-use sorcerer_ide_view::input::Input;
-use sorcerer_ide_view::keys::key_list::key_list;
+use sorcerer_ide_view::frame::{KeyLine, Row};
+use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::keys::key_list::{KEY_LIST_ROWS, key_list};
 use sorcerer_ide_view::keys::mapping::Layer;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::view::View;
-use support::{lost_block, press, view_of_blocks_with_mapping, view_with_mapping};
+use support::{VERSION_A, head, lost_block, press, view_of_blocks_with_mapping, view_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
@@ -281,6 +281,155 @@ fn the_pointer_leaves_the_list_open() {
     view.take(Input::Wheel { rows: 3 });
 
     assert!(view.frame().keys.is_some());
+}
+
+/// The window has 20 rows and the list takes 12 of them.
+#[test]
+fn the_open_list_takes_its_rows_from_the_text() {
+    let mut view = opened(BUILT_IN);
+    assert_eq!(view.frame().rows.len(), 20 - KEY_LIST_ROWS);
+
+    press(&mut view, "f1");
+    assert_eq!(view.frame().rows.len(), 20);
+}
+
+#[test]
+fn a_list_shorter_than_its_most_rows_takes_as_many_as_it_has() {
+    let mut view = opened(BUILT_IN);
+
+    press(&mut view, "g");
+
+    let frame = view.frame();
+    let listed = frame.keys.unwrap().len();
+    assert!(listed < KEY_LIST_ROWS, "{listed} keys go on from g");
+    assert_eq!(frame.rows.len(), 20 - listed);
+}
+
+#[test]
+fn a_move_with_the_list_open_keeps_the_head_above_it() {
+    let mut view = opened(BUILT_IN);
+
+    for row in [2, 3, 4, 5, 6, 7, 7, 7] {
+        press(&mut view, "j");
+        assert_eq!(row_of_the_cursor(&view), Some(row));
+    }
+    press(&mut view, "G");
+    assert_eq!(row_of_the_cursor(&view), Some(7));
+    assert_eq!(last_line(&view), 38);
+}
+
+#[test]
+fn the_wheel_reaches_the_last_line_above_the_open_list() {
+    let mut view = opened(BUILT_IN);
+
+    view.take(Input::Wheel { rows: 100 });
+
+    assert_eq!(view.frame().rows.len(), 8);
+    assert_eq!(last_line(&view), 38);
+}
+
+#[test]
+fn opening_the_list_scrolls_just_enough_to_keep_the_head_in_view() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "1 9 G");
+    assert_eq!(row_of_the_cursor(&view), Some(19));
+
+    press(&mut view, "f1");
+    assert_eq!(row_of_the_cursor(&view), Some(7));
+    assert_eq!(first_line(&view), 12);
+
+    press(&mut view, "f1");
+    assert_eq!(row_of_the_cursor(&view), Some(7));
+    assert_eq!(first_line(&view), 12);
+}
+
+/// Of the 39 rows the last 8 are above the list, and 20 are in the window once it is closed.
+#[test]
+fn closing_the_list_at_the_end_fills_the_window() {
+    let mut view = opened(BUILT_IN);
+    press(&mut view, "G");
+    assert_eq!(first_line(&view), 31);
+
+    press(&mut view, "f1");
+
+    assert_eq!(first_line(&view), 19);
+    assert_eq!(last_line(&view), 38);
+}
+
+#[test]
+fn opening_the_list_leaves_a_head_that_was_out_of_view_there() {
+    let mut view = view_of(BUILT_IN);
+    view.take(Input::Wheel { rows: 10 });
+
+    press(&mut view, "f1");
+
+    assert_eq!(first_line(&view), 10);
+    assert_eq!(row_of_the_cursor(&view), None);
+}
+
+/// After `g` the list is short, and a click drops the `g`, so the list is long again.
+#[test]
+fn a_list_that_grows_keeps_the_head_in_view() {
+    let mut view = opened(BUILT_IN);
+    press(&mut view, "g");
+
+    view.take(Input::Click(Pointer { row: 15, column: 0 }));
+
+    assert_eq!(view.frame().rows.len(), 8);
+    assert_eq!(row_of_the_cursor(&view), Some(7));
+}
+
+#[test]
+fn in_a_small_window_the_list_may_take_every_row() {
+    let mut view = view_with_mapping(BUILT_IN, 5);
+
+    press(&mut view, "f1");
+    assert_eq!(view.frame().rows, vec![]);
+    press(&mut view, "j ctrl-d ctrl-u G g g");
+    view.take(Input::Wheel { rows: 100 });
+    view.take(Input::Click(Pointer { row: 0, column: 0 }));
+    assert_eq!(row_of_the_cursor(&view), None);
+
+    press(&mut view, "f1");
+    assert_eq!(view.frame().rows.len(), 5);
+}
+
+#[test]
+fn a_half_window_set_by_a_count_outlives_the_list() {
+    let mut view = view_of(BUILT_IN);
+
+    press(&mut view, "3 ctrl-d");
+    assert_eq!(line_of_the_head(&view), 4);
+    press(&mut view, "f1 ctrl-d");
+    assert_eq!(line_of_the_head(&view), 7);
+    press(&mut view, "f1 ctrl-d");
+    assert_eq!(line_of_the_head(&view), 10);
+}
+
+fn row_of_the_cursor(view: &View) -> Option<usize> {
+    view.frame().cursor.map(|cursor| cursor.row)
+}
+
+/// The number of the head's line, from 1.
+fn line_of_the_head(view: &View) -> usize {
+    VERSION_A[..head(view)].matches('\n').count() + 1
+}
+
+fn first_line(view: &View) -> usize {
+    lines_shown(view)[0]
+}
+
+fn last_line(view: &View) -> usize {
+    *lines_shown(view).last().unwrap()
+}
+
+/// The numbers of the lines among the rows shown.
+fn lines_shown(view: &View) -> Vec<usize> {
+    let line_of = |row: &Row| match row {
+        Row::Line { line, .. } => Some(*line),
+        Row::Header { .. } => None,
+    };
+    view.frame().rows.iter().filter_map(line_of).collect()
 }
 
 /// The lines for every layer of a mapping with the layers `text` gives, when every action can run.

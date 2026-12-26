@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::{
-    Entity, InputEvent, KeyDownEvent, Keystroke, MouseButton, Pixels, Point, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
+    Entity, InputEvent, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
 };
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::colour::colours::Colour;
@@ -26,7 +26,9 @@ use sorcerer_ide_view::sorcerer_ide::protocol::messages::{Reply, Request};
 use sorcerer_ide_view::sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide_view::view::View;
 use sorcerer_ide_window::document_window::DocumentWindow;
-use sorcerer_ide_window::frame_element::{LINE_HEIGHT, Painted, PaintedCursor, PaintedRun};
+use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
+use sorcerer_ide_window::painted_rows::PaintedRun;
+use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
 use sorcerer_ide_window::theme::Theme;
 
@@ -285,6 +287,49 @@ fn a_drag_selects(cx: &mut TestAppContext) {
     assert!(is_near(selected[0].to_x, width * 10.));
 }
 
+/// A turn of 9 rows puts line 14 on row 5 and line 16 on row 7.
+#[gpui::test]
+fn after_the_wheel_a_click_and_a_drag_go_by_the_rows_painted(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let before = last_painted(&window, cx);
+    scroll(cx, pixels_down(LINE_HEIGHT * 9.));
+    let after = last_painted(&window, cx);
+    assert_eq!(after.rows[5], before.rows[14]);
+
+    press_the_button(cx, on_row(5, px(1.)));
+    let clicked = last_painted(&window, cx);
+    assert_eq!(clicked.cursor.map(|cursor| cursor.row), Some(5));
+    assert_eq!(clicked.rows, after.rows);
+
+    move_with_the_button_held(cx, on_row(7, px(1.)));
+    let dragged = last_painted(&window, cx);
+    let selected: Vec<usize> = dragged.selected.iter().map(|span| span.row).collect();
+    assert_eq!(selected, [5, 6, 7]);
+    assert_eq!(dragged.rows, after.rows);
+}
+
+/// Two events can come before the window paints again. The click then goes to the text the window
+/// is about to show on that row.
+#[gpui::test]
+fn a_click_before_the_wheel_is_painted_goes_by_what_the_view_now_shows(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+
+    cx.update(|window, cx| {
+        let wheel = turn(pixels_down(LINE_HEIGHT * 9.));
+        let click = button_down(on_row(5, width * 60.5));
+        window.dispatch_event(wheel.to_platform_input(), cx);
+        window.dispatch_event(click.to_platform_input(), cx);
+    });
+
+    // Row 5 now shows line 14, of 66 characters. Before the turn it showed line 5, of 41.
+    let cursor = cursor_painted(&window, cx);
+    assert_eq!(cursor.row, 5);
+    assert!(is_near(cursor.x, width * 60.), "{:?}", cursor.x);
+}
+
 #[gpui::test]
 fn a_move_on_the_character_pressed_selects_nothing(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
@@ -373,7 +418,31 @@ fn the_key_list_goes_into_a_small_window(cx: &mut TestAppContext) {
     assert_eq!(painted.rows.len(), 5);
     assert!(text_of(&painted.rows[3]).ends_with(" more"));
     assert_eq!(text_of_the_last_row(&painted), "main  1 block");
-    assert_eq!(painted.cursor, None, "the list is over the cursor's row");
+}
+
+/// The list takes rows 7 to 18, so row 6 is the last of the text.
+#[gpui::test]
+fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("f1");
+    assert_eq!(cursor_painted(&window, cx).row, 1);
+    press_as_reported(cx, "shift-g->G");
+    assert_eq!(cursor_painted(&window, cx).row, 6);
+}
+
+#[gpui::test]
+fn opening_the_key_list_keeps_a_cursor_on_the_last_row(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    click(cx, on_row(18, px(1.)));
+    let text_under_the_cursor = last_painted(&window, cx).rows[18].clone();
+
+    cx.simulate_keystrokes("f1");
+
+    assert_eq!(cursor_painted(&window, cx).row, 6);
+    assert_eq!(last_painted(&window, cx).rows[6], text_under_the_cursor);
 }
 
 #[gpui::test]
@@ -557,11 +626,16 @@ fn first_line_shown(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext)
 
 /// Turns the wheel over the window by `delta`, as the system reports it.
 fn scroll(cx: &mut VisualTestContext, delta: ScrollDelta) {
-    cx.simulate_event(ScrollEvent {
+    cx.simulate_event(turn(delta));
+}
+
+/// The event of that turn.
+fn turn(delta: ScrollDelta) -> ScrollEvent {
+    ScrollEvent {
         position: point(px(10.), px(10.)),
         delta,
         ..ScrollEvent::default()
-    });
+    }
 }
 
 /// A precise scroll of `distance` down the text: the system reports it as a negative `y`.
@@ -634,7 +708,18 @@ fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
 }
 
 fn press_the_button(cx: &mut VisualTestContext, at: Point<Pixels>) {
-    cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::default());
+    cx.simulate_event(button_down(at));
+}
+
+/// The event of the left button going down on `position`.
+fn button_down(position: Point<Pixels>) -> MouseDownEvent {
+    MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: gpui::Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    }
 }
 
 fn move_with_the_button_held(cx: &mut VisualTestContext, to: Point<Pixels>) {

@@ -17,7 +17,7 @@ pub enum Input {
     Drag(Pointer),
     /// The wheel turned by `rows`: down when positive, up when negative.
     Wheel { rows: i32 },
-    /// The window now shows `rows` rows of text.
+    /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
 }
 
