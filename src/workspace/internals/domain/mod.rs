@@ -18,6 +18,7 @@ pub mod node_line;
 pub mod node_now;
 pub mod open_file;
 pub mod open_files;
+pub mod outcome;
 pub mod refusal;
 pub mod spacing;
 pub mod steps;

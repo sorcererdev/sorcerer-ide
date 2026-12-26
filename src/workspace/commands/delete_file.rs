@@ -4,6 +4,7 @@
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{DiskNow, FileNow, look_at_the_disk};
@@ -42,21 +43,15 @@ pub fn delete_file(
     workspace: &Workspace,
     request: &DeleteFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
             .and_then(|now| take_away(workspace, now, request));
         Ok(match deleted {
-            Ok(events) => {
-                workspace.announcements.announce(&events);
-                (looked.open.without(&request.file), Ok(events))
-            }
-            Err(refusal) => {
-                workspace.announcements.announce(&taken_in);
-                (looked.open, Err(refusal))
-            }
+            Ok(events) => Outcome::told(looked.open.without(&request.file), events),
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }

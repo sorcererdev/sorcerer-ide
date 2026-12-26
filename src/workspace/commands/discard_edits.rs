@@ -7,6 +7,7 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
@@ -40,45 +41,26 @@ pub fn discard_edits(
     workspace: &Workspace,
     request: &DiscardEditsRequest,
 ) -> Result<Vec<Event>, Refusal> {
-    workspace.open.change(|open| {
-        let (open, discarded) = without_the_edits(workspace, open, request)?;
-        if let Ok(events) = &discarded {
-            workspace.announcements.announce(events);
+    let file = &request.file;
+    workspace.change(|open| {
+        let held = open.get(file);
+        if let Some(new) = held.filter(|held| held.not_there_yet()) {
+            return Ok(new_file_dropped(open, new, request));
         }
-        Ok((open, discarded))
-    })
-}
-
-/// The open files without the file's unsaved edits, and the events or why there are none. An
-/// `Err` around both leaves the open files as they were.
-fn without_the_edits(
-    workspace: &Workspace,
-    open: &OpenFiles,
-    request: &DiscardEditsRequest,
-) -> Result<(OpenFiles, Result<Vec<Event>, Refusal>), Refusal> {
-    let held = open.get(&request.file);
-    if let Some(new) = held.filter(|held| held.not_there_yet()) {
-        return Ok(new_file_dropped(open, new, request));
-    }
-    refuse_another_spelling(workspace, &request.file)?;
-    let Some(held) = held else {
-        return Ok((open.clone(), Ok(Vec::new())));
-    };
-    Ok(match text_on_the_disk(workspace, &request.file)? {
-        OnDisk::Text(text) => file_with_the_disks_text(workspace, open, held, &text, request),
-        OnDisk::NotText => (
-            open.clone(),
-            Err(Refusal::NotUtf8 {
-                file: request.file.clone(),
-            }),
-        ),
-        OnDisk::Folder => (open.clone(), Err(Refusal::a_folder(&request.file))),
-        OnDisk::Nothing => (
-            open.without(&request.file),
-            Err(Refusal::NoSuchFile {
-                file: request.file.clone(),
-            }),
-        ),
+        refuse_another_spelling(workspace, file)?;
+        let Some(held) = held else {
+            return Ok(Outcome::told(open.clone(), Vec::new()));
+        };
+        let refused = |open, refusal| Outcome::refused(open, Vec::new(), refusal);
+        Ok(match text_on_the_disk(workspace, file)? {
+            OnDisk::Text(text) => file_with_the_disks_text(workspace, open, held, &text, request),
+            OnDisk::NotText => refused(open.clone(), Refusal::NotUtf8 { file: file.clone() }),
+            OnDisk::Folder => refused(open.clone(), Refusal::a_folder(file)),
+            OnDisk::Nothing => refused(
+                open.without(file),
+                Refusal::NoSuchFile { file: file.clone() },
+            ),
+        })
     })
 }
 
@@ -87,13 +69,13 @@ fn new_file_dropped(
     open: &OpenFiles,
     new: &OpenFile,
     request: &DiscardEditsRequest,
-) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
+) -> Outcome<Vec<Event>> {
     let event = Event::FileDeleted {
         file: request.file.clone(),
         version: new.text.version(),
         author: request.author,
     };
-    (open.without(&request.file), Ok(vec![event]))
+    Outcome::told(open.without(&request.file), vec![event])
 }
 
 /// The open files with `held` changed to the disk's text, and the events.
@@ -103,15 +85,15 @@ fn file_with_the_disks_text(
     held: &OpenFile,
     disk_text: &Text,
     request: &DiscardEditsRequest,
-) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
+) -> Outcome<Vec<Event>> {
     if disk_text.version() == held.text.version() {
         let file = OpenFile {
             disk: LastSeen::Version(disk_text.version()),
             ..held.clone()
         };
-        return (open.with(&request.file, file), Ok(Vec::new()));
+        return Outcome::told(open.with(&request.file, file), Vec::new());
     }
     let changed = file_taking_in(workspace, &request.file, held, disk_text, request.author);
     let event = changed.change.made.event(&request.file);
-    (open.with(&request.file, changed.file), Ok(vec![event]))
+    Outcome::told(open.with(&request.file, changed.file), vec![event])
 }

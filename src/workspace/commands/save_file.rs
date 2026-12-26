@@ -6,6 +6,7 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::WrittenNew;
 use crate::workspace::main::Workspace;
@@ -44,17 +45,13 @@ pub struct SaveFileRequest {
 /// refused. The files written before a save stopped are saved, so their events are announced though
 /// the reply is a refusal.
 pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec<Event>, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         refuse_a_name_not_its_own(workspace, open, request)?;
         let checked = check_every_target(workspace, open, request);
         Ok(match checked.files {
-            Ok(files) => {
-                let written = write_each(workspace, checked.open, files, request.author);
-                workspace.announcements.announce(&written.events);
-                written.into_open_files_and_reply()
-            }
-            // Nothing to announce: the disk's text is never taken in over unsaved edits.
-            Err(refusal) => (checked.open, Err(refusal)),
+            Ok(files) => write_each(workspace, checked.open, files, request.author),
+            // No events: the disk's text is never taken in over unsaved edits.
+            Err(refusal) => Outcome::refused(checked.open, Vec::new(), refusal),
         })
     })
 }
@@ -135,16 +132,13 @@ fn write_each(
     open: OpenFiles,
     files: Vec<(FilePath, OpenFile)>,
     author: Author,
-) -> Written {
+) -> Outcome<Vec<Event>> {
     let mut open = open;
     let mut events = Vec::new();
     for (path, file) in files {
         if let Err(why) = write_one(workspace, &path, &file) {
-            return Written {
-                open,
-                stopped: Some(why.refusal(path, files_saved(&events))),
-                events,
-            };
+            let refusal = why.refusal(path, files_saved(&events));
+            return Outcome::refused(open, events, refusal);
         }
         let version = file.text.version();
         let saved = OpenFile {
@@ -158,32 +152,7 @@ fn write_each(
             author,
         });
     }
-    Written {
-        open,
-        events,
-        stopped: None,
-    }
-}
-
-/// What a save wrote before it ended or was stopped.
-struct Written {
-    /// The open files, with those written kept as saved.
-    open: OpenFiles,
-    /// One `FileSaved` for each file written.
-    events: Vec<Event>,
-    /// Why a file could not be written, when one stopped the save.
-    stopped: Option<Refusal>,
-}
-
-impl Written {
-    /// The open files to keep, and the reply.
-    fn into_open_files_and_reply(self) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
-        let reply = match self.stopped {
-            Some(refusal) => Err(refusal),
-            None => Ok(self.events),
-        };
-        (self.open, reply)
-    }
+    Outcome::told(open, events)
 }
 
 /// Why a file could not be written.

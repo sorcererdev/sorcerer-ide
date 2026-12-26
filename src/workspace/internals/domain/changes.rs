@@ -14,15 +14,19 @@ use super::file_path::FilePath;
 /// How many of its latest changes an open file keeps.
 pub const KEPT_CHANGES: usize = 256;
 
-/// The number of a change to an open file: the first change after the file is opened is 1, the
+/// The number of a change to an open file: the first change to its path is 1, the
 /// next 2, and so on. A version says what the text is; the number says which change came first.
+///
+/// The numbers of a path never begin again while the core runs. A file changed 3 times, deleted and
+/// made again goes on with 4, so an old number never names someone else's change. A renamed file
+/// goes on from the higher of its own last number and its new path's.
 ///
 /// `ChangeNumber::FIRST.next().get()` is 2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChangeNumber(u64);
 
 impl ChangeNumber {
-    /// The number of a file's first change since it was opened.
+    /// The number of the first change to a path since the core started.
     pub const FIRST: ChangeNumber = ChangeNumber(1);
 
     /// The number of the change after this one.
@@ -78,13 +82,41 @@ pub struct KeptChange {
 }
 
 /// The latest changes of an open file, oldest first, at most [`KEPT_CHANGES`] of them. A file
-/// just opened has none. A clone shares the changes.
+/// just opened has none, but it may have a last number, from before it was closed. A clone shares
+/// the changes.
 #[derive(Clone, Debug, Default)]
-pub struct Changes(VecDeque<Arc<KeptChange>>);
+pub struct Changes {
+    /// The number of the last change to the file's path, kept here or not.
+    last: Option<ChangeNumber>,
+    kept: VecDeque<Arc<KeptChange>>,
+}
 
 impl Changes {
+    /// No changes yet, for a file whose path had its last change numbered `last`: the first one
+    /// made here has the number after it. `None` is a path never changed before, which starts at 1.
+    pub fn going_on_from(last: Option<ChangeNumber>) -> Changes {
+        Changes {
+            last,
+            kept: VecDeque::new(),
+        }
+    }
+
+    /// The number the next change goes on from, or `None` when there has been none.
+    pub fn last_number(&self) -> Option<ChangeNumber> {
+        self.last
+    }
+
+    /// These changes under a path whose own last number was `last`: the next change goes on from
+    /// the higher of the two. A file with 1 change, renamed to a path that had 3, goes on with 4.
+    pub fn under_a_path_that_had(&self, last: Option<ChangeNumber>) -> Changes {
+        Changes {
+            last: self.last.max(last),
+            kept: self.kept.clone(),
+        }
+    }
+
     /// The change `author` makes next to the text `before`, by the edits of `change`, which gave
-    /// `applied`. It has the number after the latest one's, or 1 when there is none.
+    /// `applied`. It has the number after the last one's, or 1 when there is none.
     pub fn next(
         &self,
         before: &Text,
@@ -92,9 +124,8 @@ impl Changes {
         applied: Applied,
         author: Author,
     ) -> KeptChange {
-        let latest = self.0.back().map(|latest| latest.made.number);
         let made = ChangeMade {
-            number: latest.map_or(ChangeNumber::FIRST, ChangeNumber::next),
+            number: self.last.map_or(ChangeNumber::FIRST, ChangeNumber::next),
             old: before.version(),
             new: applied.text.version(),
             edits: change.edits,
@@ -110,11 +141,12 @@ impl Changes {
 
     /// These changes and `change` after them. Past [`KEPT_CHANGES`] the oldest is dropped.
     pub fn then(&self, change: Arc<KeptChange>) -> Changes {
-        let mut after = self.0.clone();
-        after.push_back(change);
-        if after.len() > KEPT_CHANGES {
-            after.pop_front();
+        let last = Some(change.made.number);
+        let mut kept = self.kept.clone();
+        kept.push_back(change);
+        if kept.len() > KEPT_CHANGES {
+            kept.pop_front();
         }
-        Changes(after)
+        Changes { last, kept }
     }
 }

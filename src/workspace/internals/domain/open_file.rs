@@ -46,16 +46,17 @@ pub struct ChangedFile {
 }
 
 impl OpenFile {
-    /// A file as it is when nothing is known of it from before: just made, just read from the disk,
-    /// or given a name of another language. It has no changes yet. `tree` is the tree of `text`, and
-    /// only ids read in it are good.
-    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen) -> OpenFile {
+    /// A file as it is when its nodes are not known from before: just made, just read from the disk,
+    /// or given a name of another language. `tree` is the tree of `text`, and only ids
+    /// read in it are good. `changes` are the renamed file's own, or none yet, going on from the
+    /// path's last number.
+    pub fn starting_with(text: Text, tree: Tree, disk: LastSeen, changes: Changes) -> OpenFile {
         OpenFile {
             steps: Steps::starting_at(&tree),
             text,
             tree,
             disk,
-            changes: Changes::default(),
+            changes,
         }
     }
 

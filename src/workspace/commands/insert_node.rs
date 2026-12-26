@@ -7,6 +7,7 @@ use crate::workspace::internals::domain::held_node::Beside;
 use crate::workspace::internals::domain::insertion::Insertion;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::spacing::least_gap;
 use crate::workspace::internals::domain::unit::{node_led_by, node_stood_for, unit_of};
@@ -77,7 +78,7 @@ pub fn insert_node(
     workspace: &Workspace,
     request: &InsertNodeRequest,
 ) -> Result<Inserted, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let inserted = looked
@@ -85,13 +86,10 @@ pub fn insert_node(
             .and_then(|now| file_with_the_text_inserted(workspace, now, request));
         Ok(match inserted {
             Ok((file, inserted)) => {
-                workspace.announcements.announce(&inserted.events);
-                (looked.open.with(&request.file, file), Ok(inserted))
+                let open = looked.open.with(&request.file, file);
+                Outcome::done(open, inserted.events.clone(), inserted)
             }
-            Err(refusal) => {
-                workspace.announcements.announce(&taken_in);
-                (looked.open, Err(refusal))
-            }
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }

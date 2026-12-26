@@ -2,7 +2,7 @@
 //! doubles for tests.
 //!
 //! [`Workspace`] is the feature as its commands and queries take it, as their first argument.
-//! Each port they need is one of its fields, beside the open files, and the two ways of building
+//! Each port they need is one of its fields, beside the open files, and the functions that build
 //! it say which adapter fills each port: the program's `main.rs` calls [`Workspace::real`], a
 //! test calls [`Workspace::in_memory`], or [`Workspace::in_memory_announcing`] when it listens to
 //! what the commands announce ([`Announced`]). This is the only file of the feature that names an
@@ -17,7 +17,9 @@ use crate::workspace::internals::adapters::queued_announcements::QueuedAnnouncem
 use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
 use crate::workspace::internals::domain::author::Event;
-use crate::workspace::internals::domain::open_files::OpenFilesCell;
+use crate::workspace::internals::domain::open_files::{OpenFiles, OpenFilesCell};
+use crate::workspace::internals::domain::outcome::Outcome;
+use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::announcements::Announcements;
 use crate::workspace::internals::ports::files::Files;
 use crate::workspace::internals::ports::parser::Parser;
@@ -25,6 +27,7 @@ use crate::workspace::internals::ports::parser::Parser;
 /// The workspace: the files under one repository's root, as its commands and queries reach them.
 pub struct Workspace {
     // The ports, each filled by `real` and `in_memory` below.
+    // (`in_memory` fills them through `in_memory_announcing`.)
     pub(super) announcements: Arc<dyn Announcements>,
     pub(super) files: Arc<dyn Files>,
     pub(super) parser: Arc<dyn Parser>,
@@ -46,6 +49,16 @@ impl Workspace {
             open: OpenFilesCell::default(),
         };
         (workspace, Announced(announcements))
+    }
+
+    /// Runs `command` on the open files, as `OpenFilesCell::change` does, and announces its events.
+    /// Every command that changes the open files goes through here, so none can forget to.
+    pub(super) fn change<T>(
+        &self,
+        command: impl FnOnce(&OpenFiles) -> Result<Outcome<T>, Refusal>,
+    ) -> Result<T, Refusal> {
+        let announce = |events: &[Event]| self.announcements.announce(events);
+        self.open.change(announce, command)
     }
 
     /// A workspace on an empty disk in memory, for tests, and the disk, which the test fills and

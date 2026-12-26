@@ -3,39 +3,67 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use super::author::Event;
+use super::changes::ChangeNumber;
 use super::file_path::FilePath;
 use super::open_file::OpenFile;
+use super::outcome::Outcome;
 use super::refusal::Refusal;
 
 /// Every open file, by path, in path order. A value: a command makes a new one and swaps it in
 /// whole.
 #[derive(Clone, Debug, Default)]
-pub struct OpenFiles(BTreeMap<FilePath, Arc<OpenFile>>);
+pub struct OpenFiles {
+    open: BTreeMap<FilePath, Arc<OpenFile>>,
+    /// The number of the last change of each file that was changed and then closed. The file goes
+    /// on from it when it is opened or made again, so a number never names two changes of one path.
+    last_numbers_of_the_closed: BTreeMap<FilePath, ChangeNumber>,
+}
 
 impl OpenFiles {
     /// The open file at `path`, or `None` when it is not open.
     pub fn get(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
-        self.0.get(path)
+        self.open.get(path)
     }
 
     /// The open files with their paths, in path order.
     pub fn iter(&self) -> impl Iterator<Item = (&FilePath, &Arc<OpenFile>)> {
-        self.0.iter()
+        self.open.iter()
     }
 
     /// These open files with `file` at `path`, in place of what was there. The other files are
     /// shared, not copied.
     pub fn with(&self, path: &FilePath, file: OpenFile) -> OpenFiles {
-        let mut files = self.0.clone();
-        files.insert(path.clone(), Arc::new(file));
-        OpenFiles(files)
+        let mut after = self.clone();
+        after.open.insert(path.clone(), Arc::new(file));
+        after
     }
 
-    /// These open files without the one at `path`, which is closed. The others are shared.
+    /// These open files without the one at `path`, which is closed: its changes are dropped, and
+    /// the number of its last one is remembered. The others are shared.
     pub fn without(&self, path: &FilePath) -> OpenFiles {
-        let mut files = self.0.clone();
-        files.remove(path);
-        OpenFiles(files)
+        let mut after = self.remembering(path, self.last_number(path));
+        after.open.remove(path);
+        after
+    }
+
+    /// The number of the last change to the file at `path`, open or closed, or `None` when it was
+    /// never changed here. A file just opened or made goes on from it.
+    pub fn last_number(&self, path: &FilePath) -> Option<ChangeNumber> {
+        match self.get(path) {
+            Some(file) => file.changes.last_number(),
+            None => self.last_numbers_of_the_closed.get(path).copied(),
+        }
+    }
+
+    /// These open files, remembering that the last change at `path`, which is closed or about to
+    /// be, had the number `last`.
+    pub fn remembering(&self, path: &FilePath, last: Option<ChangeNumber>) -> OpenFiles {
+        let mut after = self.clone();
+        if let Some(last) = last {
+            after.last_numbers_of_the_closed.insert(path.clone(), last);
+        }
+        after
     }
 }
 
@@ -83,21 +111,27 @@ impl OpenFilesCell {
     /// files it makes. Two authors who replace the same node at once are run one after the
     /// other: the second finds the node already changed.
     ///
-    /// The command gives back the files to keep and its outcome, which may be a refusal. That is
+    /// The command gives back the files to keep and its reply, which may be a refusal. That is
     /// how a command keeps what it learnt from the disk even when it then refuses: a replace
     /// refused because the disk changed keeps the disk's change, so the next command does not
     /// take it in again. A command refused with `Err` before it has files to keep changes
     /// nothing. After `close` the command is not run: it is refused as `Closed`.
+    ///
+    /// `announce` is given the events of the outcome, refused or not, before the files are swapped
+    /// in and before the next command can run. So events are announced in the order the changes
+    /// were made.
     pub fn change<T>(
         &self,
-        command: impl FnOnce(&OpenFiles) -> Result<(OpenFiles, Result<T, Refusal>), Refusal>,
+        announce: impl FnOnce(&[Event]),
+        command: impl FnOnce(&OpenFiles) -> Result<Outcome<T>, Refusal>,
     ) -> Result<T, Refusal> {
         // A poisoned lock is taken over: it guards nothing but the order of commands.
         let _one_at_a_time = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
         let open = self.now()?;
-        let (files, outcome) = command(&open)?;
-        self.hold(Held::Open(Arc::new(files)));
-        outcome
+        let outcome = command(&open)?;
+        announce(&outcome.events);
+        self.hold(Held::Open(Arc::new(outcome.open)));
+        outcome.reply
     }
 
     /// Runs `command` on the open files like `change`, and when it gives `Ok` the workspace is

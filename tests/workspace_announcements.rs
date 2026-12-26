@@ -20,7 +20,9 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
-use sorcerer_ide::workspace::{Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, Refusal,
+};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 /// Nodes of version A, by their position.
@@ -106,12 +108,12 @@ fn delete(workspace: &Workspace, path: &str) -> Vec<Event> {
     delete_file(workspace, &request).unwrap()
 }
 
-fn discard(workspace: &Workspace, path: &str) -> Vec<Event> {
+fn discard(workspace: &Workspace, path: &str) -> Result<Vec<Event>, Refusal> {
     let request = DiscardEditsRequest {
         file: file(path),
         author: Author::Person,
     };
-    discard_edits(workspace, &request).unwrap()
+    discard_edits(workspace, &request)
 }
 
 /// Saves every file with unsaved edits.
@@ -153,6 +155,24 @@ fn said_of(events: &[Event]) -> Vec<Said> {
 fn assert_announced(announced: &Announced, returned: &[Event]) {
     assert!(!returned.is_empty());
     assert_eq!(announced.take(), returned);
+}
+
+/// Replaces the whole text of the file at `path`, and gives the number of that change.
+fn change(workspace: &Workspace, path: &str, text: &str) -> u64 {
+    let events = replace_whole(workspace, path, text);
+    let (_, number, _) = said(events.last().unwrap());
+    number
+}
+
+/// Changes the file at `path` as many times as `times` says.
+fn change_times(workspace: &Workspace, path: &str, times: u64) {
+    for turn in 1..=times {
+        change(workspace, path, &format!("// {turn}\n"));
+    }
+}
+
+fn no_such_file(path: &str) -> Refusal {
+    Refusal::NoSuchFile { file: file(path) }
 }
 
 /// The text `edits` make of `old`.
@@ -262,7 +282,7 @@ fn each_command_announces_what_it_returns() {
 
     replace_whole(&workspace, TWO, OTHER_TEXT);
     announced.take();
-    let discarded = discard(&workspace, TWO);
+    let discarded = discard(&workspace, TWO).unwrap();
     assert_announced(&announced, &discarded);
 
     let gone = delete(&workspace, TWO);
@@ -426,20 +446,145 @@ fn a_rename_keeps_the_numbers() {
 }
 
 #[test]
-fn a_file_made_again_starts_at_number_1() {
-    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+fn a_file_deleted_and_made_again_goes_on_from_its_last_number() {
+    let (workspace, disk) = Workspace::in_memory();
     disk.write(ONE, SMALL_TEXT);
-    replace_whole(&workspace, ONE, OTHER_TEXT);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
     delete(&workspace, ONE);
     create(&workspace, ONE, SMALL_TEXT).unwrap();
-    announced.take();
 
-    replace_whole(&workspace, ONE, OTHER_TEXT);
+    // Closed once more with no change of its own, it still remembers.
+    delete(&workspace, ONE);
+    create(&workspace, ONE, SMALL_TEXT).unwrap();
 
-    assert_eq!(
-        said_of(&announced.take()),
-        [(ONE.to_string(), 1, Author::Person)]
-    );
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+}
+
+#[test]
+fn a_new_file_discarded_and_made_again_goes_on_from_its_last_number() {
+    let (workspace, _disk) = Workspace::in_memory();
+    create(&workspace, ONE, SMALL_TEXT).unwrap();
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
+    discard(&workspace, ONE).unwrap();
+    create(&workspace, ONE, SMALL_TEXT).unwrap();
+
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+}
+
+/// The discard closes the file and tells of nothing, so only the number shows that an edit made
+/// before it is not one made after.
+#[test]
+fn a_file_closed_by_a_discard_as_it_is_gone_goes_on_from_its_last_number() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
+    disk.delete(ONE);
+    assert_eq!(discard(&workspace, ONE), Err(no_such_file(ONE)));
+    disk.write(ONE, SMALL_TEXT);
+
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+}
+
+#[test]
+fn a_file_closed_by_a_look_as_it_is_gone_goes_on_from_its_last_number() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
+    save(&workspace).unwrap();
+    let node = held_at(&workspace, ONE, 0);
+    disk.delete(ONE);
+    let refused = replace(&workspace, ONE, node, SMALL_TEXT);
+    assert_eq!(refused, Err(no_such_file(ONE)));
+    disk.write(ONE, SMALL_TEXT);
+
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+}
+
+/// The look finds the file gone and closes it, and the same create then makes it again.
+#[test]
+fn a_file_closed_and_made_again_by_one_create_goes_on_from_its_last_number() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
+    save(&workspace).unwrap();
+    disk.delete(ONE);
+
+    create(&workspace, ONE, SMALL_TEXT).unwrap();
+
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+}
+
+/// The renamed file has 1 change and the new path had 3, and then the other way round.
+#[test]
+fn a_rename_goes_on_from_the_higher_of_the_two_paths_last_numbers() {
+    for (changes_of_the_file, changes_of_the_new_path) in [(1, 3), (3, 1)] {
+        let (workspace, disk) = Workspace::in_memory();
+        disk.write(ONE, SMALL_TEXT);
+        disk.write(TWO, SMALL_TEXT);
+        change_times(&workspace, ONE, changes_of_the_file);
+        change_times(&workspace, TWO, changes_of_the_new_path);
+        delete(&workspace, TWO);
+
+        rename(&workspace, ONE, TWO).unwrap();
+
+        assert_eq!(change(&workspace, TWO, OTHER_TEXT), 4);
+        create(&workspace, ONE, SMALL_TEXT).unwrap();
+        let next_at_the_old_path = change(&workspace, ONE, OTHER_TEXT);
+        assert_eq!(next_at_the_old_path, changes_of_the_file + 1);
+    }
+}
+
+#[test]
+fn a_rename_to_another_language_goes_on_from_the_higher_number_too() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write("a.md", "a: 1\n");
+    disk.write("a.yaml", "a: 1\n");
+    change_times(&workspace, "a.md", 1);
+    change_times(&workspace, "a.yaml", 3);
+    delete(&workspace, "a.yaml");
+
+    rename(&workspace, "a.md", "a.yaml").unwrap();
+
+    assert_eq!(change(&workspace, "a.yaml", "a: 2\n"), 4);
+}
+
+/// The file has a last number though it is closed: it went from the disk and came back.
+#[test]
+fn a_rename_of_a_file_not_open_takes_its_last_number_along() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    change_times(&workspace, ONE, 2);
+    disk.delete(ONE);
+    assert_eq!(discard(&workspace, ONE), Err(no_such_file(ONE)));
+    disk.write(ONE, SMALL_TEXT);
+
+    rename(&workspace, ONE, TWO).unwrap();
+
+    assert_eq!(change(&workspace, TWO, OTHER_TEXT), 3);
+}
+
+#[test]
+fn a_path_never_open_before_starts_at_1() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    change_times(&workspace, ONE, 2);
+    delete(&workspace, ONE);
+    disk.write(TWO, SMALL_TEXT);
+
+    assert_eq!(change(&workspace, TWO, OTHER_TEXT), 1);
+}
+
+/// A file keeps its latest 256 changes; the number counts all of them.
+#[test]
+fn the_numbers_go_on_past_the_changes_kept() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+
+    let numbers: Vec<u64> = (0..KEPT_CHANGES + 4)
+        .map(|turn| change(&workspace, ONE, &format!("fn a() {{ {turn}; }}\n")))
+        .collect();
+
+    assert_eq!(numbers, (1..=260).collect::<Vec<u64>>());
 }
 
 #[test]

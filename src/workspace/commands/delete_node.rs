@@ -6,6 +6,7 @@ use crate::workspace::internals::domain::deletion::Deletion;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
@@ -61,7 +62,7 @@ pub struct Deleted {
 /// `#[test]` on line 37, leaves the function below it. An insert takes that id for the whole test
 /// (see `insert_node`), a delete does not.
 pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result<Deleted, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let deleted = looked
@@ -69,13 +70,10 @@ pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result
             .and_then(|now| file_with_the_node_deleted(workspace, now, request));
         Ok(match deleted {
             Ok((file, deleted)) => {
-                workspace.announcements.announce(&deleted.events);
-                (looked.open.with(&request.file, file), Ok(deleted))
+                let open = looked.open.with(&request.file, file);
+                Outcome::done(open, deleted.events.clone(), deleted)
             }
-            Err(refusal) => {
-                workspace.announcements.announce(&taken_in);
-                (looked.open, Err(refusal))
-            }
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }

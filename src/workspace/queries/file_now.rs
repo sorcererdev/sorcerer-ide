@@ -7,6 +7,7 @@ use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
+use crate::workspace::internals::domain::changes::{ChangeNumber, Changes};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile};
@@ -118,13 +119,19 @@ pub(in crate::workspace) fn look_at_the_disk(
     match open.get(path) {
         Some(held) => held_file_now(workspace, open, path, held),
         None => Looked {
-            now: file_from_the_disk(workspace, path),
+            now: file_from_the_disk(workspace, path, open.last_number(path)),
             open: open.clone(),
         },
     }
 }
 
-fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow, Refusal> {
+/// The file at `path`, which is not open, as the disk holds it. `last` is the number of the last
+/// change to its path, from when it was open before.
+fn file_from_the_disk(
+    workspace: &Workspace,
+    path: &FilePath,
+    last: Option<ChangeNumber>,
+) -> Result<FileNow, Refusal> {
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,
         OnDisk::NotText => return Err(Refusal::NotUtf8 { file: path.clone() }),
@@ -133,7 +140,7 @@ fn file_from_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileNow,
     };
     let tree = tree_of(workspace, path, &text);
     let disk = LastSeen::Version(text.version());
-    let file = OpenFile::starting_with(text, tree, disk);
+    let file = OpenFile::starting_with(text, tree, disk, Changes::going_on_from(last));
     Ok(FileNow {
         file,
         taken_in: None,

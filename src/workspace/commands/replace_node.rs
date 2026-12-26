@@ -11,6 +11,7 @@ use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::unit::node_stood_for;
 use crate::workspace::main::Workspace;
@@ -63,21 +64,15 @@ pub fn replace_node(
     workspace: &Workspace,
     request: &ReplaceNodeRequest,
 ) -> Result<Replaced, Refusal> {
-    workspace.open.change(|open| {
+    workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let replaced = looked
             .now
             .and_then(|now| file_with_the_node_replaced(workspace, now, request));
         Ok(match replaced {
-            Ok(replaced) => {
-                workspace.announcements.announce(&replaced.events);
-                replaced.into_open_files_and_reply(&looked.open, request)
-            }
-            Err(refusal) => {
-                workspace.announcements.announce(&taken_in);
-                (looked.open, Err(refusal))
-            }
+            Ok(replaced) => replaced.into_outcome(&looked.open, request),
+            Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })
 }
@@ -144,16 +139,13 @@ fn node_after(map: Option<&Map>, position: u32) -> Option<u32> {
 }
 
 impl FileReplaced {
-    /// The open files with the new file in its place, and the reply.
-    fn into_open_files_and_reply(
-        self,
-        open: &OpenFiles,
-        request: &ReplaceNodeRequest,
-    ) -> (OpenFiles, Result<Replaced, Refusal>) {
+    /// The open files with the new file in its place, the events and the reply.
+    fn into_outcome(self, open: &OpenFiles, request: &ReplaceNodeRequest) -> Outcome<Replaced> {
         let reply = Replaced {
             node: self.node.map(|position| self.file.node_now(position)),
             events: self.events,
         };
-        (open.with(&request.file, self.file), Ok(reply))
+        let open = open.with(&request.file, self.file);
+        Outcome::done(open, reply.events.clone(), reply)
     }
 }
