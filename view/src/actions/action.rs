@@ -57,9 +57,9 @@ pub enum Pair {
 pub enum Object {
     Line,
     InsideWord,
-    /// The word, less a line end that is its last character. Only an empty line, which is a word
-    /// of nothing but its line end, has one there, and so it gives no text.
-    InsideWordBeforeLineEnd,
+    /// The word as an operator takes it. An empty line gives no text, and with a count that ends on one
+    /// it is whole lines when only blanks are before the first word.
+    InsideWordOrWholeLines,
     AroundWord,
     Inside(Pair),
     /// What is inside the pair, less a line end that is its last character: in `(a` with `)` on the
@@ -188,10 +188,7 @@ const TARGETS: &[(&str, Target)] = &[
 const OBJECTS: &[(&str, Object)] = &[
     ("line", Object::Line),
     ("inside_word", Object::InsideWord),
-    (
-        "inside_word_before_line_end",
-        Object::InsideWordBeforeLineEnd,
-    ),
+    ("inside_word_or_whole_lines", Object::InsideWordOrWholeLines),
     ("around_word", Object::AroundWord),
 ];
 

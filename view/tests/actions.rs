@@ -42,7 +42,7 @@ fn every_object() -> Vec<Object> {
     let mut objects = vec![
         Object::Line,
         Object::InsideWord,
-        Object::InsideWordBeforeLineEnd,
+        Object::InsideWordOrWholeLines,
         Object::AroundWord,
     ];
     for pair in pairs {

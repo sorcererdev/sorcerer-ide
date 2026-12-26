@@ -20,6 +20,19 @@ pub fn mapping_at_start(own: Option<&str>) -> (Mapping, Option<String>) {
     }
 }
 
+/// The notice is one row of the window, so a line break or another control character that the fault
+/// quotes from the file is written as an escape, such as `\n`.
 fn notice_text(fault: &MappingFault) -> String {
-    format!("keys.toml, line {}: {}", fault.line, fault.text)
+    let on_one_row: String = fault.text.chars().map(shown_on_one_row).collect();
+    format!("keys.toml, line {}: {on_one_row}", fault.line)
+}
+
+fn shown_on_one_row(character: char) -> String {
+    const LINE_SEPARATOR: char = '\u{2028}';
+    const PARAGRAPH_SEPARATOR: char = '\u{2029}';
+    if character.is_control() || matches!(character, LINE_SEPARATOR | PARAGRAPH_SEPARATOR) {
+        character.escape_default().to_string()
+    } else {
+        character.to_string()
+    }
 }

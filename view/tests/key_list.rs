@@ -74,7 +74,7 @@ fn after_an_operator_the_list_has_the_keys_that_finish_it() {
     press(&mut view, "f1 y");
 
     for (keys, actions) in [
-        ("i w", "select inside_word_before_line_end"),
+        ("i w", "select inside_word_or_whole_lines"),
         ("y", "select line"),
         ("w", "move next_word_start_or_line_end"),
     ] {

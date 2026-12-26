@@ -19,6 +19,13 @@ const EXPECTED: &str = include_str!("neovim/expected.json");
 /// The rows of text for a case that names none.
 const ROWS: usize = 20;
 
+/// Fewer cases than this would be no measure of the mapping: a part of a file has been lost.
+const FEWEST_CASES: usize = 120;
+
+const KEYS_OF_A_CASE: [&str; 8] = [
+    "name", "text", "file", "start", "keys", "rows", "differs", "gives",
+];
+
 #[test]
 fn the_built_in_keys_do_what_neovim_does() {
     let cases = cases();
@@ -26,6 +33,7 @@ fn the_built_in_keys_do_what_neovim_does() {
     let names: Vec<&String> = cases.keys().collect();
     let recorded: Vec<&String> = expected.keys().collect();
     assert_eq!(names, recorded, "run neovim/record.lua again");
+    assert!(cases.len() >= FEWEST_CASES, "only {} cases", cases.len());
 
     let faults: Vec<String> = cases
         .iter()
@@ -47,7 +55,13 @@ struct Case {
     start: (usize, usize),
     keys: String,
     rows: usize,
-    differs: Option<String>,
+    differs: Option<Difference>,
+}
+
+/// Why a case is meant to differ from Neovim, and what the view gives, as an [`Outcome`] is written.
+struct Difference {
+    reason: String,
+    gives: String,
 }
 
 /// How things are once the keys are played: the cursor's line, from 1, and its byte in that line,
@@ -63,6 +77,7 @@ struct Outcome {
 
 impl Case {
     fn of(table: &DeTable) -> Case {
+        refuse_unknown_keys(table);
         let text_of = |key: &str| Some(table.get(key)?.get_ref().as_str()?.to_string());
         let start = table
             .get("start")
@@ -74,25 +89,31 @@ impl Case {
             rows: table
                 .get("rows")
                 .map_or(ROWS, |rows| number_of(rows.get_ref())),
-            differs: text_of("differs"),
+            differs: text_of("differs").map(|reason| Difference {
+                reason,
+                gives: text_of("gives").expect("`differs` comes with `gives`"),
+            }),
         }
     }
 
     /// What is wrong with the case called `name`, if anything: the view did not do as `expected`,
-    /// or it did although the case is marked as one that differs.
+    /// or the case is marked as one that differs, and it agrees or gives something else than it says.
     fn fault(&self, name: &str, expected: &Outcome) -> Option<String> {
         let got = self.played();
-        match (&self.differs, got == *expected) {
-            (None, true) | (Some(_), false) => None,
-            (None, false) => Some(format!(
-                "{name} ({}):\n    expected {expected}\n    got      {got}",
-                self.keys
-            )),
-            (Some(reason), true) => Some(format!(
-                "{name} ({}): agrees, but is marked: {reason}",
-                self.keys
-            )),
-        }
+        let agrees = got == *expected;
+        let text = match &self.differs {
+            None if agrees => return None,
+            None => format!("\n    expected {expected}\n    got      {got}"),
+            Some(difference) if agrees => {
+                format!(" agrees, but is marked: {}", difference.reason)
+            }
+            Some(difference) if got.to_string() == difference.gives => return None,
+            Some(difference) => format!(
+                " is marked, and gives something new:\n    marked {}\n    got    {got}",
+                difference.gives
+            ),
+        };
+        Some(format!("{name} ({}):{text}", self.keys))
     }
 
     fn played(&self) -> Outcome {
@@ -180,6 +201,14 @@ fn expected() -> BTreeMap<String, Outcome> {
         .iter()
         .map(|(name, outcome)| (name.clone(), Outcome::recorded(outcome)))
         .collect()
+}
+
+/// A slip such as `strat` for `start` would play another case than the one meant.
+fn refuse_unknown_keys(table: &DeTable) {
+    for key in table.keys() {
+        let key: &str = key.get_ref();
+        assert!(KEYS_OF_A_CASE.contains(&key), "a case has no key `{key}`");
+    }
 }
 
 /// The text of the file `name` in `tests/fixtures/`, at the repository's root.

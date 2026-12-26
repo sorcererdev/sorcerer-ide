@@ -32,7 +32,8 @@ impl Taken {
 
     /// The `object` at the head of `from`. The cursor is left at its start, or for `line` where it
     /// was. An empty object gives no text, and the cursor goes into it all the same: from the `f` of
-    /// `f()` it is left on the `)`. `None` when there is no such object.
+    /// `f()` it is left on the `)`. Where a word becomes whole lines the cursor is left at the word's
+    /// start, not the line's. `None` when there is no such object.
     pub fn over(
         object: &Object,
         from: &Selection,
@@ -42,6 +43,9 @@ impl Taken {
         let covered = range_of(object, from.head(), count.unwrap_or(1), text)?;
         let cursor = match object {
             Object::Line => from.head(),
+            Object::InsideWordOrWholeLines => {
+                range_of(&Object::InsideWord, from.head(), 1, text)?.start
+            }
             _ => covered.start,
         };
         Some(Taken { covered, cursor })

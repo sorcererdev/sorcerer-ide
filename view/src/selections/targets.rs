@@ -88,7 +88,9 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
 }
 
 /// `from` with its head gone to `target` over `ground`. The settings say whether the anchor stays or
-/// follows, and where the head may rest. For a target that is not there the head stays where it is.
+/// follows, and where the head may rest. For a target that is not there the head stays where it is,
+/// but after `line_end` with too high a count it wants the line's end all the same: `up` then goes
+/// to the end of the line above.
 pub fn gone_to(
     target: &Target,
     from: &Selection,
@@ -96,9 +98,13 @@ pub fn gone_to(
     settings: &InForce,
 ) -> Selection {
     let text = &ground.text;
-    let reached = position_of(target, from, ground).map_or(*from, |position| {
-        from.with_head(position, column_wanted_after(target, from, text))
-    });
+    let reached = match position_of(target, from, ground) {
+        Some(position) => from.with_head(position, column_wanted_after(target, from, text)),
+        None if *target == Target::LineEnd => {
+            from.with_head(from.head(), Some(WantedColumn::LineEnd))
+        }
+        None => *from,
+    };
     let gone = match settings.moves {
         Moves::Collapses => reached.with_its_anchor_at_the_head(),
         Moves::KeepsTheAnchor => reached,
@@ -199,7 +205,11 @@ pub fn covered_to(
 }
 
 /// What [`Reach::UpToOrWholeLines`] says of the text from `first` to `last`.
-fn up_to_or_whole_lines(first: Position, last: Position, text: &DocumentText) -> Option<Covered> {
+pub(crate) fn up_to_or_whole_lines(
+    first: Position,
+    last: Position,
+    text: &DocumentText,
+) -> Option<Covered> {
     let first_line = text.number_of_line_at(first)?;
     let last_line = text.number_of_line_at(last)?;
     let is_at_a_line_start = text.line(last_line)?.start() == last.byte;

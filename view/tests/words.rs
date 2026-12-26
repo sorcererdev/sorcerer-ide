@@ -183,6 +183,17 @@ fn at_the_end_of_the_document_the_word_motions_go_to_the_last_character() {
     assert_eq!(moved_from(&view, &Target::NextWordEnd, 4, 1), None);
 }
 
+/// The line end after the last character is no place to go to, but an empty last line is.
+#[test]
+fn the_word_motions_reach_an_empty_last_line() {
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "one\n\n\n")]);
+    for target in [Target::NextWordStart, Target::NextWordEnd] {
+        assert_eq!(moved_from(&view, &target, 4, 1), Some(5), "{target:?}");
+        assert_eq!(moved_from(&view, &target, 4, 9), Some(5), "{target:?}");
+        assert_eq!(moved_from(&view, &target, 5, 1), None, "{target:?}");
+    }
+}
+
 /// The mapping says where the head may rest, not the word motions: `w` at the end of `ab cd` goes
 /// to the line's end where the head may rest anywhere (as in the reference editor's visual mode,
 /// where it goes to column 6 of 5), and to the last character where it must rest on one.
@@ -861,41 +872,37 @@ fn an_object_does_not_reach_into_another_block() {
 #[test]
 fn an_object_before_the_line_end_leaves_out_a_last_line_end() {
     check_the_table(&[
-        ("a\n\nb\n", "inside_word", 2, 1, Some((2, 3))),
-        (
-            "a\n\nb\n",
-            "inside_word_before_line_end",
-            2,
-            1,
-            Some((2, 2)),
-        ),
-        (
-            "a\n\nb\n",
-            "inside_word_before_line_end",
-            0,
-            2,
-            Some((0, 2)),
-        ),
-        (
-            "a\n\nb\n",
-            "inside_word_before_line_end",
-            0,
-            3,
-            Some((0, 4)),
-        ),
-        (
-            "one two\n",
-            "inside_word_before_line_end",
-            4,
-            1,
-            Some((4, 7)),
-        ),
         ("(a\n)\n", "inside (", 1, 1, Some((1, 3))),
         ("(a\n)\n", "inside_before_line_end (", 1, 1, Some((1, 2))),
         ("(a\nb)\n", "inside_before_line_end (", 1, 1, Some((1, 4))),
         ("()\n", "inside_before_line_end (", 0, 1, Some((1, 1))),
         ("(\n)\n", "inside_before_line_end (", 0, 1, Some((2, 2))),
         ("(\na\n)\n", "inside_before_line_end (", 0, 1, Some((2, 4))),
+    ]);
+}
+
+/// The word as an operator takes it: nothing of an empty line, and whole lines where a count ends
+/// on one and only blanks are before the first word.
+#[test]
+fn a_word_for_an_operator_may_be_whole_lines() {
+    let word = "inside_word_or_whole_lines";
+    check_the_table(&[
+        ("one two\n", word, 4, 1, Some((4, 7))),
+        ("one two\n", word, 0, 3, Some((0, 7))),
+        ("one two\n", word, 0, 4, None),
+        // An empty line alone, and at the end of the document.
+        ("a\n\nb\n", word, 2, 1, Some((2, 2))),
+        ("a\n\n", word, 2, 1, Some((2, 2))),
+        // Whole lines, to the empty line the count ends on.
+        ("a\n\n\nb\n", word, 0, 2, Some((0, 3))),
+        ("a\n\n\nb\n", word, 2, 2, Some((2, 4))),
+        ("  a\n\nb\n", word, 2, 2, Some((0, 5))),
+        // Not from the middle of a line, where the empty line's own line end is left out.
+        ("x a\n\n\nb\n", word, 2, 2, Some((2, 4))),
+        // After an empty line the next word begins one character on.
+        ("a\n\n\nb\n", word, 0, 3, Some((0, 5))),
+        ("a\n\n\nb\n", word, 2, 3, None),
+        ("a\n\nbcd e\n", word, 0, 3, Some((0, 6))),
     ]);
 }
 

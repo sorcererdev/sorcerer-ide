@@ -124,7 +124,8 @@ pub fn before_character(
 /// `from` moved `times` over by `step`. `None` when it does not move. The place may be a line's
 /// end: where the head may rest is for the mapping to say, as `Selection::rested` does. From the
 /// last character of the document the head does not step onto its end, which is no move, as in
-/// the reference editor.
+/// the reference editor. An empty last line is a place of its own, and the head does go there from
+/// the empty line above it.
 fn moved_by_words(
     from: Position,
     times: usize,
@@ -133,7 +134,8 @@ fn moved_by_words(
 ) -> Option<Position> {
     let start = Spot::of(from, text)?;
     let end = stepped(start, times, text, step);
-    let steps_onto_the_documents_end = end.next(text).is_none() && start.next(text) == Some(end);
+    let steps_onto_the_documents_end =
+        end.next(text).is_none() && start.next(text) == Some(end) && !end.is_on_an_empty_line(text);
     (end != start && !steps_onto_the_documents_end).then(|| end.position())
 }
 

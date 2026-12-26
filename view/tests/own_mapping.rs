@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::ffi::OsStr;
+
 use std::path::PathBuf;
 
 use sorcerer_ide_view::colour::colours::NoColours;
@@ -53,11 +55,27 @@ fn the_file_is_in_the_folder_for_settings() {
         (None, None, None, None),
     ] {
         assert_eq!(
-            own_mapping_path(config_home, home, app_data),
+            own_mapping_path(
+                config_home.map(OsStr::new),
+                home.map(OsStr::new),
+                app_data.map(OsStr::new)
+            ),
             expected.map(PathBuf::from),
             "{config_home:?} {home:?} {app_data:?}"
         );
     }
+}
+
+/// A folder's name need not be UTF-8, and is not taken for one that is not set.
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_name_is_not_utf_8_is_found() {
+    use std::os::unix::ffi::OsStrExt;
+    let config_home = OsStr::from_bytes(b"/c\xff");
+
+    let path = own_mapping_path(Some(config_home), Some(OsStr::new("/h")), None).unwrap();
+
+    assert!(path.starts_with(config_home), "{path:?}");
 }
 
 #[test]
@@ -85,6 +103,25 @@ fn a_file_with_a_fault_is_set_aside_whole() {
         assert_set_aside(&format!("{good_lines}{fault}\n"), line, named);
     }
     assert_set_aside("name = \"mine\"\nparent = \"emacs\"\n", 2, "emacs");
+}
+
+/// The notice is one row, so what would break it or hide in it is written as an escape.
+#[test]
+fn a_notice_is_one_row_whatever_the_file_holds() {
+    for (written, shown) in [
+        (r"a\nb", r"a\nb"),
+        (r"a\r\tb", r"a\r\tb"),
+        (r"a\u001Bb", r"a\u{1b}b"),
+        (r"a\u0085b", r"a\u{85}b"),
+        (r"a\U00002028b", r"a\u{2028}b"),
+        (r"a\U00002029b", r"a\u{2029}b"),
+        ("é日", "é日"),
+    ] {
+        let text = format!("name = \"mine\"\nparent = \"{written}\"\n");
+        let (_, notice) = mapping_at_start(Some(&text));
+        let expected = format!("keys.toml, line 2: no mapping named `{shown}`");
+        assert_eq!(notice, Some(expected));
+    }
 }
 
 #[test]

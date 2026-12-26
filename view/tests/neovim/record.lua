@@ -2,7 +2,7 @@
 --
 -- Run it from the repository's root, after a change to `cases.toml`:
 --
---     nvim --clean --headless -l view/tests/neovim/record.lua
+--     nvim --clean -n --headless -l view/tests/neovim/record.lua
 --
 -- It reads `cases.toml` and the fixtures, writes `expected.json`, and touches no other file. A
 -- second run gives the same file. No test runs it: `view/tests/neovim.rs` reads what it wrote.
@@ -12,6 +12,9 @@
 
 local FOLDER = 'view/tests/neovim/'
 local FIXTURES = 'tests/fixtures/'
+
+-- What a case may have. The last two are for the test alone.
+local KEYS_OF_A_CASE = { 'name', 'text', 'file', 'start', 'keys', 'rows', 'differs', 'gives' }
 
 -- The mapping's names of keys that are no single character, as Neovim spells them.
 local NAMED_KEYS = {
@@ -43,7 +46,8 @@ local function cases_of(toml)
       table.insert(cases, { start = { 1, 0 } })
     elseif line ~= '' and not vim.startswith(line, '#') then
       local key, written = line:match('^(%l+) = (.+)$')
-      assert(key and #cases > 0, 'cases.toml: this line is not understood: ' .. line)
+      local is_understood = #cases > 0 and vim.tbl_contains(KEYS_OF_A_CASE, key)
+      assert(is_understood, 'cases.toml: this line is not understood: ' .. line)
       cases[#cases][key] = value_of(written)
     end
   end

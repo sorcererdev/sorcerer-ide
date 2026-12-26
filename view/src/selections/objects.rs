@@ -5,6 +5,7 @@ use crate::selections::pair_objects::{around_pair, inside_pair};
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::spots::{Class, Spot};
+use crate::selections::targets::up_to_or_whole_lines;
 use crate::selections::text::DocumentText;
 
 /// What `object` covers at `at`, `times` over: `times` lines, words or enclosing pairs. In version
@@ -20,9 +21,7 @@ pub fn range_of(
     match object {
         Object::Line => lines(at, times, text),
         Object::InsideWord => inside_words(at, times, text),
-        Object::InsideWordBeforeLineEnd => {
-            inside_words(at, times, text).map(|covered| before_its_line_end(covered, text))
-        }
+        Object::InsideWordOrWholeLines => inside_words_or_whole_lines(at, times, text),
         Object::AroundWord => around_words(at, times, text),
         Object::Inside(pair) => inside_pair(pair, at, times, text),
         Object::InsideBeforeLineEnd(pair) => {
@@ -57,6 +56,29 @@ fn inside_words(at: Position, times: usize, text: &DocumentText) -> Option<Cover
     let first = Run::containing(Spot::of(at, text)?, text)?;
     let last = (1..times).try_fold(first, |run, _| run.next(text))?;
     Some(covered_by(first, last))
+}
+
+/// The runs of `inside_words` as an operator takes them. An empty line alone gives no text. Runs
+/// that end with an empty line are whole lines when only blanks are before the first of them: in
+/// `a` with two empty lines and `b` below it, twice from the `a` is the lines `a` and the empty one,
+/// and from the `o` of `an o` it is `o` and its line end.
+///
+/// With a count, the run after an empty line begins one character further on, as in the reference
+/// editor: three times from that `a` goes over both empty lines and takes the `b`.
+fn inside_words_or_whole_lines(at: Position, times: usize, text: &DocumentText) -> Option<Covered> {
+    let first = Run::containing(Spot::of(at, text)?, text)?;
+    let end = if times > 1 {
+        (2..times)
+            .try_fold(first.next(text)?, |run, _| {
+                run.next_but_one_character_after_an_empty_line(text)
+            })?
+            .place_after(text)
+    } else if first.is_an_empty_line(text) {
+        first.start()
+    } else {
+        first.place_after(text)
+    };
+    up_to_or_whole_lines(first.start(), end, text)
 }
 
 /// The word `at` is in with the blanks after it, or with the blanks before it when none follow;
@@ -181,5 +203,47 @@ impl Run {
             Spot::at_the_start_of(self.line + 1, text)?
         };
         Run::containing(spot, text)
+    }
+
+    /// The run after this one, but after an empty line the run after the first character of the
+    /// line below, or after that line when it has no more than one.
+    fn next_but_one_character_after_an_empty_line(self, text: &DocumentText) -> Option<Run> {
+        if !self.is_an_empty_line(text) {
+            return self.next(text);
+        }
+        let below = text.line(self.line + 1)?;
+        let second_character = below
+            .forward(below.start(), 1)
+            .filter(|byte| *byte < below.end());
+        let spot = match second_character {
+            Some(byte) => Spot::of(below.at(byte), text)?,
+            None => Spot::at_the_start_of(self.line + 2, text)?,
+        };
+        Run::containing(spot, text)
+    }
+
+    fn is_an_empty_line(self, text: &DocumentText) -> bool {
+        text.line(self.line)
+            .is_some_and(|line| line.bytes().is_empty())
+    }
+
+    fn start(self) -> Position {
+        Position {
+            block: self.block,
+            byte: self.from,
+        }
+    }
+
+    /// The place after the run. After an empty line it is the start of the line below, or with no
+    /// line below the empty line itself.
+    fn place_after(self, text: &DocumentText) -> Position {
+        if self.is_an_empty_line(text) {
+            Spot::at_the_start_of(self.line + 1, text).map_or(self.start(), Spot::position)
+        } else {
+            Position {
+                block: self.block,
+                byte: self.to,
+            }
+        }
     }
 }

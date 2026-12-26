@@ -12,6 +12,8 @@
 # - `keys`: as the mapping spells them, with a space between two.
 # - `rows`: the rows of text in the window, for `ctrl-d` and `ctrl-u`.
 # - `differs`: why the view is meant to give something else. The test fails if it does not.
+# - `gives`: with `differs`, what the view gives: the cursor's line and byte, the mode, the
+#   register's text and its kind, as in `2:4 n "one" v`. The test fails if it gives something else.
 #
 # The script reads only this much of TOML: `[[case]]`, and on one line each a string in double or
 # single quotes, a whole number, or a list of whole numbers.
@@ -226,6 +228,7 @@ name = "j from a tab"
 text = "\tab\nabcdefghij\n"
 keys = "j"
 differs = "the view keeps the tab's first drawn column, and Neovim its last"
+gives = '2:0 n "" v'
 
 [[case]]
 name = "j from wide characters"
@@ -233,6 +236,7 @@ text = "日本語\nabcdef\n"
 start = [1, 6]
 keys = "j"
 differs = "the view counts each character as one column, and Neovim a wide one as two"
+gives = '2:2 n "" v'
 
 [[case]]
 name = "k"
@@ -345,6 +349,25 @@ name = "w over a word of two scripts"
 text = "日本カタ ok\n"
 keys = "w"
 differs = "the view counts every letter alike, and Neovim ends a word where the script changes"
+gives = '1:13 n "" v'
+
+[[case]]
+name = "w from an empty line to an empty last line"
+text = "one\n\n\n"
+start = [2, 0]
+keys = "w"
+
+[[case]]
+name = "w with a count from an empty line to an empty last line"
+text = "one\n\n\n"
+start = [2, 0]
+keys = "9 w"
+
+[[case]]
+name = "w on an empty last line"
+text = "one\n\n\n"
+start = [3, 0]
+keys = "w"
 
 # --- b -------------------------------------------------------------------------------------------
 
@@ -454,6 +477,18 @@ name = "e over letters that are not ASCII"
 text = "naïve ça\n"
 keys = "e"
 
+[[case]]
+name = "e from an empty line to an empty last line"
+text = "one\n\n\n"
+start = [2, 0]
+keys = "e"
+
+[[case]]
+name = "e from a word to an empty last line"
+text = "one\n\n\n"
+start = [1, 2]
+keys = "e"
+
 # --- 0, ^ and $ ----------------------------------------------------------------------------------
 
 [[case]]
@@ -535,6 +570,18 @@ keys = "$"
 name = "$ on a line that ends in a character that is not ASCII"
 text = "un café\n"
 keys = "$"
+
+[[case]]
+name = "$ with a count on the last line, and k"
+text = "abcd\nabcdef\nab\n"
+start = [3, 0]
+keys = "2 $ k"
+
+[[case]]
+name = "$ with a count on the last line, and k twice"
+text = "abcd\nabcdef\nab\n"
+start = [3, 0]
+keys = "2 $ k k"
 
 # --- g g and G -----------------------------------------------------------------------------------
 
@@ -1054,6 +1101,13 @@ start = [5, 4]
 keys = "y ctrl-d"
 rows = 20
 
+[[case]]
+name = "y ctrl-u copies nothing"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "y ctrl-u"
+rows = 20
+
 # --- y with an object ----------------------------------------------------------------------------
 
 [[case]]
@@ -1227,6 +1281,7 @@ text = "print(\"a) b\", c)\n"
 start = [1, 14]
 keys = "y i ("
 differs = "the view leaves out the bracket in the string and finds the pair, and Neovim finds none"
+gives = '1:6 n "\"a) b\", c" v'
 
 [[case]]
 name = "y i ["
@@ -1315,6 +1370,117 @@ keys = 'y a "'
 name = "y a a quote at a line's end"
 text = "say \"one two\"\n"
 start = [1, 7]
+keys = 'y a "'
+
+[[case]]
+name = "y i w with a count over empty lines"
+text = "a\n\n\nb\n"
+start = [2, 0]
+keys = "y 2 i w"
+
+[[case]]
+name = "y i w with a count from a word at a line start to an empty line"
+text = "a\n\n\nb\n"
+keys = "y 2 i w"
+
+[[case]]
+name = "y i w with a count over empty lines to a word"
+text = "a\n\n\nb\n"
+keys = "y 3 i w"
+
+[[case]]
+name = "y i w with a count over empty lines and words"
+text = "\n\nb c\n\nd\n"
+keys = "y 5 i w"
+
+[[case]]
+name = "y i w with a count to an empty last line"
+text = "a\n\n\n"
+start = [2, 0]
+keys = "y 2 i w"
+
+[[case]]
+name = "y i w with a count from the middle of a line to an empty line"
+text = "one two\n\n\nb\n"
+start = [1, 4]
+keys = "y 2 i w"
+
+[[case]]
+name = "y i w with a count from an indented word to an empty line"
+text = "  one\n\nb\n"
+start = [1, 3]
+keys = "y 2 i w"
+
+[[case]]
+name = "y a ( before the brackets"
+text = "foo(bar, baz) + 1\n"
+keys = "y a ("
+
+[[case]]
+name = "y a ( after the brackets"
+text = "foo(bar, baz) + 1\n"
+start = [1, 16]
+keys = "y a ("
+
+[[case]]
+name = "y i [ on the opening bracket"
+text = "let a = [1, 2];\n"
+start = [1, 8]
+keys = "y i ["
+
+[[case]]
+name = "y i [ on the closing bracket"
+text = "let a = [1, 2];\n"
+start = [1, 13]
+keys = "y i ["
+
+[[case]]
+name = "y i [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "y i ["
+
+[[case]]
+name = "y a [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "y a ["
+
+[[case]]
+name = "y a [ after the brackets"
+text = "let a = [1, 2];\n"
+start = [1, 14]
+keys = "y a ["
+
+[[case]]
+name = "y i { before the brackets"
+text = "if x { y; } z\n"
+keys = "y i {"
+
+[[case]]
+name = "y i { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "y i {"
+
+[[case]]
+name = "y a { before the brackets"
+text = "if x { y; } z\n"
+keys = "y a {"
+
+[[case]]
+name = "y a { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "y a {"
+
+[[case]]
+name = "y a a quote before the string"
+text = "say(\"one two\", 3);\n"
+keys = 'y a "'
+
+[[case]]
+name = "y a a quote after the string"
+text = "say(\"one two\", 3);\n"
+start = [1, 15]
 keys = 'y a "'
 
 # --- v -------------------------------------------------------------------------------------------
@@ -1548,6 +1714,7 @@ name = "v i w after a motion"
 text = "one two three four\n"
 keys = "v w i w y"
 differs = "`select` makes a selection the object, and Neovim makes a selection longer by it"
+gives = '1:4 n "two" v'
 
 [[case]]
 name = "v i ( y"
@@ -1601,6 +1768,55 @@ keys = "v j"
 name = "v j after $ stays at the line end"
 text = "one\nthree four\n"
 keys = "$ v j"
+
+[[case]]
+name = "v ctrl-u y"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "v ctrl-u y"
+rows = 8
+
+[[case]]
+name = "v w from an empty line to an empty last line"
+text = "one\n\n\n"
+start = [2, 0]
+keys = "v w"
+
+[[case]]
+name = "v $ with a count on the last line and k"
+text = "abcd\nabcdef\nab\n"
+start = [3, 0]
+keys = "v 2 $ k"
+
+[[case]]
+name = "v i [ y"
+text = "let a = [1, 2];\n"
+start = [1, 10]
+keys = "v i [ y"
+
+[[case]]
+name = "v a [ y"
+text = "let a = [1, 2];\n"
+start = [1, 10]
+keys = "v a [ y"
+
+[[case]]
+name = "v a { y"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "v a { y"
+
+[[case]]
+name = "v a a quote y"
+text = "say \"one two\" now\n"
+start = [1, 7]
+keys = 'v a " y'
+
+[[case]]
+name = "v i a quote with a count"
+text = "x \"one\" y\n"
+start = [1, 4]
+keys = 'v 2 i " y'
 
 # --- V -------------------------------------------------------------------------------------------
 
@@ -1729,3 +1945,75 @@ name = "V i { y"
 text = "if x {\n    y;\n}\n"
 start = [2, 4]
 keys = "V i { y"
+
+[[case]]
+name = "V h"
+text = "one two\nthree four\n"
+start = [2, 6]
+keys = "V h"
+
+[[case]]
+name = "V l past the line's last character"
+text = "one two\nthree four\n"
+start = [2, 6]
+keys = "V 9 l"
+
+[[case]]
+name = "V b over a line end and y"
+text = "one two\nthree four\n"
+start = [2, 0]
+keys = "V b y"
+
+[[case]]
+name = "V e over a line end and y"
+text = "one two\nthree four\n"
+start = [1, 6]
+keys = "V e y"
+
+[[case]]
+name = "V 0"
+text = "  one two\nthree\n"
+start = [1, 6]
+keys = "V 0"
+
+[[case]]
+name = "V ^"
+text = "  one two\nthree\n"
+start = [1, 6]
+keys = "V ^"
+
+[[case]]
+name = "V $"
+text = "  one two\nthree\n"
+start = [1, 6]
+keys = "V $"
+
+[[case]]
+name = "V $ with a count and y"
+text = "  one two\nthree\nfour\n"
+start = [1, 6]
+keys = "V 2 $ y"
+
+[[case]]
+name = "V f"
+text = "one, two; three\n"
+keys = "V f ;"
+
+[[case]]
+name = "V t"
+text = "one, two; three\n"
+keys = "V t ;"
+
+[[case]]
+name = "V ctrl-d y"
+file = "fixed_clock_a.rs.txt"
+start = [5, 4]
+keys = "V ctrl-d y"
+rows = 8
+
+[[case]]
+name = "V ctrl-u y"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "V ctrl-u y"
+rows = 8
