@@ -5,14 +5,18 @@ mod support;
 
 use std::time::Duration;
 
+use sorcerer_ide_view::actions::action::OperatorName;
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::frame::{Cursor, CursorShape};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
+use sorcerer_ide_view::keys::key_state::KeyState;
 use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::prompt::Prompt;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::view::View;
+use sorcerer_ide_view::waiting::Waiting;
 use support::{A_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, press};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -206,6 +210,22 @@ fn a_capital_letter_with_a_modifier_is_refused_and_says_how_to_spell_it() {
             .contains("alt-shift-f")
     );
     assert!(Key::of_spelling("ctrl-shift-d").is_ok());
+}
+
+#[test]
+fn what_waits_and_the_prompt_are_always_in_the_contexts() {
+    let mut keys = KeyState::at_the_start(default_mapping());
+    let value = |keys: &KeyState, name: &str| keys.context().value(name).map(str::to_string);
+
+    keys.wait_for(Waiting::default().with_operator(OperatorName::Copy));
+    assert_eq!(value(&keys, "waiting").as_deref(), Some("operator"));
+    keys.wait_for(Waiting::default());
+    assert_eq!(value(&keys, "waiting").as_deref(), Some("nothing"));
+
+    keys.set_prompt(Some(Prompt::default()));
+    assert_eq!(value(&keys, "prompt").as_deref(), Some("open"));
+    keys.set_prompt(None);
+    assert_eq!(value(&keys, "prompt").as_deref(), Some("closed"));
 }
 
 /// A view settled on version A, with `rows` rows of text.

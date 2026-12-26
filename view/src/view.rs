@@ -14,11 +14,12 @@ use crate::effect::Effect;
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
+use crate::keys::key_state::KeyState;
 use crate::keys::lookup::{
     Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
 };
 use crate::keys::mapping::{Mapping, Moves};
-use crate::keys::settings_in_force::{InForce, settings_in_force};
+use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
@@ -45,18 +46,12 @@ pub struct View {
     /// Shown in place of the status until the next key.
     notice: Option<String>,
     colours: Box<dyn Colours>,
-    mapping: Mapping,
-    /// Changed with `waiting`, by `wait_for`.
-    context: Context,
-    /// The sequence that has begun and waits for more keys, if any.
-    keys_so_far: Option<KeysSoFar>,
-    waiting: Waiting,
+    /// The mapping, the contexts, what waits, the keys so far and the prompt.
+    keys: KeyState,
     /// What was last copied.
     register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
     effects: VecDeque<Effect>,
-    /// The line being typed, while the prompt is open. Changed with `context`, by `set_prompt`.
-    prompt: Option<Prompt>,
     key_list: KeyListState,
     /// The lines of the list while it is open, as the last input left them. They are worked out once
     /// for each input and not for each frame: on a very long document that takes long.
@@ -77,13 +72,9 @@ impl View {
             status: String::new(),
             notice: None,
             colours,
-            context: Context::at_the_start(&mapping),
-            mapping,
-            keys_so_far: None,
-            waiting: Waiting::default(),
+            keys: KeyState::at_the_start(mapping),
             register: None,
             effects: VecDeque::new(),
-            prompt: None,
             key_list: KeyListState::default(),
             listed_keys: None,
             pointed: None,
@@ -162,7 +153,7 @@ impl View {
     /// The value the context `name` has now, or `None` when there is no such context: `prompt` is
     /// `closed` in a view that has just opened.
     pub fn context(&self, name: &str) -> Option<&str> {
-        self.context.value(name)
+        self.keys.context().value(name)
     }
 
     /// The register: what was last copied, or `None` before the first copy.
@@ -178,8 +169,8 @@ impl View {
     /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`
     /// once `g` is pressed and `g g` is bound. Empty when none has begun.
     pub fn keys_so_far(&self) -> String {
-        self.keys_so_far
-            .as_ref()
+        self.keys
+            .keys_so_far()
             .map_or(String::new(), KeysSoFar::text)
     }
 
@@ -193,7 +184,7 @@ impl View {
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
-            prompt: self.prompt.as_ref().map(|prompt| prompt.line().to_string()),
+            prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
         }
     }
 
@@ -218,17 +209,19 @@ impl View {
     /// starts like them, they are kept and the next key decides. Otherwise they are dropped.
     fn take_pressed(&mut self, pressed: Pressed) {
         self.notice = None;
-        let keys = KeysSoFar::after(self.keys_so_far.take(), pressed, &self.context);
+        let begun = self.keys.keys_so_far().cloned();
+        self.keys.keep_the_keys(None);
+        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
         match self.actions_for(&keys) {
             Some(actions) => run_in_order(&actions, self),
-            None => self.keys_so_far = Some(keys),
+            None => self.keys.keep_the_keys(Some(keys)),
         }
     }
 
     /// The actions `keys` ask for, each with the character it wants, or `None` when the next key
     /// decides. Keys that are not bound ask for the default action if it can run, or for nothing.
     fn actions_for(&self, keys: &KeysSoFar) -> Option<Vec<Action>> {
-        let layers = keys.layers(&self.mapping);
+        let layers = keys.layers(self.keys.mapping());
         match look_up(&layers, keys.sequence(), &|action| can_run(action, self)) {
             Found::Run(actions, character) => Some(with_character(actions, character)),
             Found::WaitForMore => None,
@@ -259,7 +252,7 @@ impl View {
     }
 
     fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
-        let layers = active_layers(&self.mapping, &self.context);
+        let layers = active_layers(self.keys.mapping(), self.keys.context());
         match look_up(&layers, &[pointed.pressed()], &|action| {
             can_run(action, self)
         }) {
@@ -271,9 +264,12 @@ impl View {
     /// The list of keys as things are: every key that could be pressed, or after a sequence has
     /// begun those that go on with it.
     fn key_lines(&self) -> Vec<KeyLine> {
-        let (begun, layers) = match &self.keys_so_far {
-            None => (&[][..], active_layers(&self.mapping, &self.context)),
-            Some(keys) => (keys.sequence(), keys.layers(&self.mapping)),
+        let (begun, layers) = match self.keys.keys_so_far() {
+            None => (
+                &[][..],
+                active_layers(self.keys.mapping(), self.keys.context()),
+            ),
+            Some(keys) => (keys.sequence(), keys.layers(self.keys.mapping())),
         };
         keys_after(
             begun,
@@ -313,20 +309,19 @@ impl View {
 
     /// The prompt, while it is open.
     pub(crate) fn prompt(&self) -> Option<&Prompt> {
-        self.prompt.as_ref()
+        self.keys.prompt()
     }
 
     /// Opens the prompt, changes its line, or closes it, and has the context say so.
     pub(crate) fn set_prompt(&mut self, prompt: Option<Prompt>) {
-        self.context = self.context.with_the_prompt(prompt.as_ref());
-        self.prompt = prompt;
+        self.keys.set_prompt(prompt);
     }
 
     /// The action the prompt's line asks for, as [`Prompt::action`] says.
     pub(crate) fn action_in_the_prompt(&self) -> Result<Option<Action>, String> {
-        self.prompt
-            .as_ref()
-            .map_or(Ok(None), |prompt| prompt.action(&self.mapping))
+        self.keys
+            .prompt()
+            .map_or(Ok(None), |prompt| prompt.action(self.keys.mapping()))
     }
 
     /// Leaves `effect` for the window, after those it has not taken yet.
@@ -367,20 +362,18 @@ impl View {
 
     /// The value of every context, for an action to ask what can be set.
     pub(crate) fn whole_context(&self) -> &Context {
-        &self.context
+        self.keys.context()
     }
 
     /// Sets the mapping's context `name` to `value`. `can_run` has asked whether it can be set;
     /// where it cannot, the context stays as it was.
     pub(crate) fn set_context(&mut self, name: &str, value: &str) {
-        if let Some(context) = self.context.with(name, value) {
-            self.context = context;
-        }
+        self.keys.set_context(name, value);
     }
 
     /// Forgets a sequence that has begun, so the next key starts a new one.
     pub(crate) fn drop_the_keys_so_far(&mut self) {
-        self.keys_so_far = None;
+        self.keys.keep_the_keys(None);
     }
 
     /// Shows `text` in the status row until the next key is pressed or the next action is run by
@@ -414,8 +407,8 @@ impl View {
     /// empty. While an operator waits an empty one will do: the operator takes nothing from it, and
     /// the cursor goes into it.
     pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
-        let (count, text) = (self.waiting.count(), self.text());
-        if self.waiting.operator().is_some() {
+        let (count, text) = (self.keys.waiting().count(), self.text());
+        if self.keys.waiting().operator().is_some() {
             return self.selections.have_an_object(object, count, &text);
         }
         let covers = self.settings_in_force().selection;
@@ -437,20 +430,19 @@ impl View {
 
     /// The count that waits, which waits no more.
     fn use_the_count(&mut self) -> Option<usize> {
-        let count = self.waiting.count();
-        self.wait_for(self.waiting.without_the_count());
+        let count = self.keys.waiting().count();
+        self.wait_for(self.keys.waiting().without_the_count());
         count
     }
 
     /// What waits for a later action.
     pub(crate) fn waiting(&self) -> &Waiting {
-        &self.waiting
+        self.keys.waiting()
     }
 
     /// Makes `waiting` what waits, and has the contexts say so.
     pub(crate) fn wait_for(&mut self, waiting: Waiting) {
-        self.context = self.context.with_what_waits(&waiting);
-        self.waiting = waiting;
+        self.keys.wait_for(waiting);
     }
 
     /// Forgets the count, the register and the operator that wait.
@@ -462,7 +454,7 @@ impl View {
     /// for a motion instead.
     pub(crate) fn operate(&mut self, operator: OperatorName) {
         if self.selections.are_all_empty() {
-            self.wait_for(self.waiting.with_operator(operator));
+            self.wait_for(self.keys.waiting().with_operator(operator));
         } else {
             self.act(operator, &self.covered());
         }
@@ -470,7 +462,9 @@ impl View {
 
     /// Has the waiting `operator` act on what lies between each head and `target`.
     pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) {
-        let ground = self.document.ground_for(target, self.waiting.count());
+        let ground = self
+            .document
+            .ground_for(target, self.keys.waiting().count());
         let taken = TakenFromAll::by(&self.selections, |selection| {
             Taken::up_to(target, selection, &ground)
         });
@@ -479,7 +473,7 @@ impl View {
 
     /// Has the waiting `operator` act on the `object` at each head.
     pub(crate) fn operate_over(&mut self, operator: OperatorName, object: &Object) {
-        let (count, text) = (self.waiting.count(), self.text());
+        let (count, text) = (self.keys.waiting().count(), self.text());
         let taken = TakenFromAll::by(&self.selections, |selection| {
             Taken::over(object, selection, count, &text)
         });
@@ -509,7 +503,7 @@ impl View {
     fn copy_text(&mut self, covered: &[Covered]) {
         if let Some(copied) = copied(covered, &self.text()) {
             self.effects
-                .extend(effect_of_copying(self.waiting.register(), &copied));
+                .extend(effect_of_copying(self.keys.waiting().register(), &copied));
             self.register = Some(copied);
         }
         self.drop_what_waits();
@@ -553,6 +547,6 @@ impl View {
     }
 
     fn settings_in_force(&self) -> InForce {
-        settings_in_force(&active_layers(&self.mapping, &self.context))
+        self.keys.settings_in_force()
     }
 }
