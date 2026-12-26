@@ -424,6 +424,8 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::TextChanged { .. }
         | Refusal::NoSuchRange { .. }
         | Refusal::EditsOverlap { .. }
+        | Refusal::ChangedSince { .. }
+        | Refusal::EditNotKept { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
         | Refusal::SavedInPart { .. } => refusal.text(),

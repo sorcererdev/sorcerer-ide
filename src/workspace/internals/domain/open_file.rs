@@ -12,7 +12,7 @@ use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
-use super::changes::{Changes, KeptChange};
+use super::changes::{ChangeNumber, Changes, KeptChange};
 use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
@@ -157,9 +157,26 @@ impl OpenFile {
     /// `(` typed into version A gives the text of version B, which does not parse, with the tree
     /// of A. Panics if an edit is not inside the text, on character boundaries.
     pub fn typed(&self, change: Change, by: Author) -> TypedFile {
+        self.after_typing(change, None, by)
+    }
+
+    /// This file with the typed edit `number` taken back by `by`. `reverse` is the reverse of that
+    /// edit, moved to where its bytes are in the text now. It is a typed edit like any other (see
+    /// `typed`), and says which one it took back.
+    pub fn taken_back(&self, number: ChangeNumber, reverse: Change, by: Author) -> TypedFile {
+        self.after_typing(reverse, Some(number), by)
+    }
+
+    fn after_typing(
+        &self,
+        change: Change,
+        takes_back: Option<ChangeNumber>,
+        by: Author,
+    ) -> TypedFile {
         let applied =
             Kept::of_change(&self.text, &change).expect("typed edits land inside the text now");
-        let change = Arc::new(self.changes.next(&self.text, change, applied, by));
+        let change = self.changes.next(&self.text, change, applied, by);
+        let change = Arc::new(change.typed(takes_back));
         let file = OpenFile {
             text: change.made.text.clone(),
             tree: self.tree.clone(),

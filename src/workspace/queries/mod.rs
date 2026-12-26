@@ -6,6 +6,7 @@ pub mod file_after;
 pub mod file_now;
 pub mod file_settled;
 pub mod file_text;
+pub mod files_asked;
 pub mod nodes;
 pub mod read_node;
 pub mod unsaved_files;

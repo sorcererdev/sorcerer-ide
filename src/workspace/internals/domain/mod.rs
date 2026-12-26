@@ -22,8 +22,10 @@ pub mod outcome;
 pub mod refusal;
 pub mod spacing;
 pub mod steps;
+pub mod taking_back;
 pub mod text_edit;
 pub mod unit;
 pub mod value_beside;
+pub mod ways;
 pub mod whole_lines;
 // spellbook:end files-of-a-folder

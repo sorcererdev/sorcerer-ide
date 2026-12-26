@@ -1,0 +1,752 @@
+//! `take_back` (§5.3 of the window design): typed edits taken back, each where its bytes are now, or
+//! refused when somebody else's change is in the way.
+
+mod support;
+
+use std::ops::Range;
+
+use sorcerer_ide::kernel::edit::{Change, Edit};
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::settle::settle;
+use sorcerer_ide::workspace::commands::take_back::{
+    Reversal, TakeBackRequest, TakenBack, TypedEdit, take_back,
+};
+use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
+use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
+use sorcerer_ide::workspace::{
+    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, Refusal, SessionNumber, TextEdit,
+};
+use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
+
+/// `at` in version A, by its position.
+const AT: u32 = 88;
+
+/// The end of `self.time` in version A, where the design's example types, and the bytes of `time`.
+const AFTER_SELF_TIME: usize = 1037;
+const TIME: Range<usize> = 1033..1037;
+
+/// A small file of a kind with no grammar, and its text.
+const NOTES: &str = "notes.txt";
+const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz";
+
+const PERSON: Author = Author::Person;
+const AGENT: Author = Author::Session(SessionNumber::FIRST);
+
+fn over_version_a() -> (Workspace, TestDisk) {
+    over(A_PATH, VERSION_A)
+}
+
+fn over(path: &str, text: &str) -> (Workspace, TestDisk) {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(path, text);
+    (workspace, disk)
+}
+
+fn file(path: &str) -> FilePath {
+    FilePath::new(path).unwrap()
+}
+
+fn session(number: u64) -> Author {
+    Author::Session((1..number).fold(SessionNumber::FIRST, |latest, _| latest.next()))
+}
+
+fn number(count: u64) -> ChangeNumber {
+    (1..count).fold(ChangeNumber::FIRST, |latest, _| latest.next())
+}
+
+/// The typed edit with this number of the file at `path`.
+fn typed(path: &str, count: u64) -> TypedEdit {
+    TypedEdit {
+        file: file(path),
+        number: number(count),
+    }
+}
+
+/// `author` puts `text` in place of `range` of the file as it is now. Gives the edit's number.
+fn type_as(
+    author: Author,
+    workspace: &Workspace,
+    path: &str,
+    range: Range<usize>,
+    text: &str,
+) -> u64 {
+    let now = file_text(workspace, &file(path)).unwrap();
+    let edit = TextEdit {
+        file: file(path),
+        version: HexStart::parse(&now.version.to_string()).unwrap(),
+        range,
+        text: text.to_string(),
+    };
+    let edits = vec![edit];
+    let edited = edit_text(workspace, &EditTextRequest { edits, author }).unwrap();
+    edited.files[0].number.get()
+}
+
+fn type_in(workspace: &Workspace, path: &str, range: Range<usize>, text: &str) -> u64 {
+    type_as(PERSON, workspace, path, range, text)
+}
+
+/// The person takes back the edits with these numbers of the file at `path`.
+fn undo(workspace: &Workspace, path: &str, counts: &[u64]) -> Result<TakenBack, Refusal> {
+    let edits = counts.iter().map(|count| typed(path, *count)).collect();
+    undo_each(workspace, edits)
+}
+
+fn undo_each(workspace: &Workspace, edits: Vec<TypedEdit>) -> Result<TakenBack, Refusal> {
+    let author = PERSON;
+    take_back(workspace, &TakeBackRequest { edits, author })
+}
+
+/// The numbers of the edits taken back and of the edits that did it, in order.
+fn made(taken_back: &TakenBack) -> Vec<(u64, u64)> {
+    taken_back
+        .made
+        .iter()
+        .map(|reversal| (reversal.taken_back.number.get(), reversal.by.number.get()))
+        .collect()
+}
+
+fn text_now(workspace: &Workspace, path: &str) -> String {
+    file_text(workspace, &file(path)).unwrap().text
+}
+
+fn version_now(workspace: &Workspace, path: &str) -> String {
+    let now = file_text(workspace, &file(path)).unwrap();
+    now.version.to_string()[..8].to_string()
+}
+
+fn id_in_version_a(position: u32, hash: &str) -> HeldNode {
+    HeldNode {
+        position,
+        version: HexStart::parse("5613ed51").unwrap(),
+        hash: HexStart::parse(hash).unwrap(),
+    }
+}
+
+/// The agent replaces `at`, near the top of version A, by itself with its parameter renamed.
+fn agent_renames_the_parameter_of_at(workspace: &Workspace) {
+    let every_node = NodesRequest {
+        file: file(A_PATH),
+        kind: None,
+        lines: None,
+    };
+    let at = nodes(workspace, &every_node).unwrap()[AT as usize].id;
+    let request = ReplaceNodeRequest {
+        file: file(A_PATH),
+        node: held(at),
+        text: AT_RENAMED.to_string(),
+        author: AGENT,
+    };
+    replace_node(workspace, &request).unwrap();
+}
+
+/// Version A with `at` replaced by [`AT_RENAMED`].
+fn version_a_with_at_renamed() -> String {
+    VERSION_A.replace(
+        "pub fn at(time: SystemTime) -> Self {\n        Self { time }\n    }",
+        AT_RENAMED,
+    )
+}
+
+fn save(workspace: &Workspace) {
+    let request = SaveFileRequest {
+        file: None,
+        author: PERSON,
+    };
+    save_file(workspace, &request).unwrap();
+}
+
+fn changed_since(path: &str, author: Author) -> Refusal {
+    Refusal::ChangedSince {
+        file: file(path),
+        author,
+    }
+}
+
+fn not_kept(path: &str) -> Refusal {
+    Refusal::EditNotKept { file: file(path) }
+}
+
+#[test]
+fn u_gives_version_a_again() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "(");
+    type_in(&workspace, A_PATH, 1038..1038, ")");
+
+    let taken_back = undo(&workspace, A_PATH, &[1, 2]).unwrap();
+
+    assert_eq!(version_now(&workspace, A_PATH), "5613ed51");
+    let newest_first = [
+        Reversal {
+            taken_back: typed(A_PATH, 2),
+            by: typed(A_PATH, 3),
+        },
+        Reversal {
+            taken_back: typed(A_PATH, 1),
+            by: typed(A_PATH, 4),
+        },
+    ];
+    assert_eq!(taken_back.made, newest_first);
+    let changes: Vec<(&str, u64, Author)> = taken_back
+        .changes
+        .iter()
+        .map(|(file, change)| (file.as_str(), change.number.get(), change.author))
+        .collect();
+    assert_eq!(changes, [(A_PATH, 3, PERSON), (A_PATH, 4, PERSON)]);
+
+    settle(&workspace, &file(A_PATH)).unwrap();
+    let read = ReadNodeRequest {
+        file: file(A_PATH),
+        node: id_in_version_a(106, "76887934"),
+    };
+    let now = read_node(&workspace, &read).unwrap();
+    assert_eq!(
+        now.text,
+        "fn now(&self) -> SystemTime {\n        self.time\n    }"
+    );
+}
+
+#[test]
+fn redo_is_taking_back_the_taking_back() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "(");
+    type_in(&workspace, A_PATH, 1038..1038, ")");
+    undo(&workspace, A_PATH, &[1, 2]).unwrap();
+
+    let redone = undo(&workspace, A_PATH, &[3, 4]).unwrap();
+
+    assert_eq!(made(&redone), [(4, 5), (3, 6)]);
+    assert_eq!(version_now(&workspace, A_PATH), "f7dc094e");
+}
+
+/// Undo and redo go on for ever, with an agent at work elsewhere all the while.
+#[test]
+fn undo_and_redo_go_on_while_an_agent_types_elsewhere() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    let mut standing = vec![
+        type_in(&workspace, NOTES, 10..12, "KL"),
+        type_in(&workspace, NOTES, 11..12, ""),
+        type_in(&workspace, NOTES, 11..13, "!"),
+    ];
+    let typed_text = "abcdefghijK!opqrstuvwxyz";
+    assert_eq!(text_now(&workspace, NOTES), typed_text);
+
+    for turn in 1..=20 {
+        type_as(AGENT, &workspace, NOTES, 0..0, "-");
+        let taken_back = undo(&workspace, NOTES, &standing).unwrap();
+        standing = made(&taken_back).into_iter().map(|(_, by)| by).collect();
+        let without_the_agents = if turn % 2 == 1 { LETTERS } else { typed_text };
+        let expected = format!("{}{without_the_agents}", "-".repeat(turn));
+        assert_eq!(text_now(&workspace, NOTES), expected);
+    }
+}
+
+#[test]
+fn a_delete_is_brought_back() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, TIME, "");
+
+    undo(&workspace, A_PATH, &[1]).unwrap();
+
+    assert_eq!(text_now(&workspace, A_PATH), VERSION_A);
+}
+
+#[test]
+fn typed_text_that_was_then_shortened_is_taken_back_whole() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "ab");
+    type_in(&workspace, A_PATH, 1038..1039, "");
+
+    undo(&workspace, A_PATH, &[1, 2]).unwrap();
+
+    assert_eq!(text_now(&workspace, A_PATH), VERSION_A);
+}
+
+#[test]
+fn an_agents_edit_elsewhere_stays() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "ab");
+    type_in(&workspace, A_PATH, 1038..1039, "");
+    agent_renames_the_parameter_of_at(&workspace);
+
+    undo(&workspace, A_PATH, &[1, 2]).unwrap();
+
+    assert_eq!(text_now(&workspace, A_PATH), version_a_with_at_renamed());
+}
+
+/// The person's two edits have the agent's between them, and are named oldest first.
+#[test]
+fn edits_with_another_authors_between_them_are_taken_back_and_it_stays() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 20..20, "one");
+    type_as(AGENT, &workspace, NOTES, 2..4, "AGENT");
+    type_in(&workspace, NOTES, 24..25, "");
+    type_as(AGENT, &workspace, NOTES, 0..0, "> ");
+
+    let taken_back = undo(&workspace, NOTES, &[1, 3]).unwrap();
+
+    assert_eq!(made(&taken_back), [(3, 5), (1, 6)]);
+    assert_eq!(
+        text_now(&workspace, NOTES),
+        "> abAGENTefghijklmnopqrstuvwxyz"
+    );
+}
+
+#[test]
+fn an_edit_in_the_way_refuses_and_names_its_author() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "()");
+    type_as(AGENT, &workspace, A_PATH, 1038..1038, "x");
+
+    let refused = undo(&workspace, A_PATH, &[1]);
+
+    assert_eq!(refused, Err(changed_since(A_PATH, AGENT)));
+    assert!(text_now(&workspace, A_PATH).contains("self.time(x)\n"));
+}
+
+/// Of two authors who were in the way, the one named is the one who still is.
+#[test]
+fn the_author_named_is_the_one_still_in_the_way() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 5..5, "()");
+    type_as(session(1), &workspace, NOTES, 6..6, "x");
+    type_as(session(2), &workspace, NOTES, 6..7, "");
+    type_as(session(3), &workspace, NOTES, 6..6, "y");
+    type_as(session(4), &workspace, NOTES, 6..6, "z");
+    type_as(session(5), &workspace, NOTES, 0..0, "> ");
+
+    let refused = undo(&workspace, NOTES, &[1]);
+
+    assert_eq!(refused, Err(changed_since(NOTES, session(3))));
+}
+
+#[test]
+fn text_put_where_bytes_were_taken_out_refuses() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, TIME, "");
+    type_as(AGENT, &workspace, A_PATH, 1033..1033, "x");
+
+    let refused = undo(&workspace, A_PATH, &[1]);
+
+    assert_eq!(refused, Err(changed_since(A_PATH, AGENT)));
+    assert!(text_now(&workspace, A_PATH).contains("self.x\n"));
+}
+
+/// At either end of a file the edge stands for the neighbour that is not there, so text put where
+/// the first or the last bytes were is in the way too.
+#[test]
+fn text_put_where_the_first_or_last_bytes_were_refuses() {
+    for (taken_out, put_in_at) in [(0..3, 0), (23..26, 23), (0..26, 0)] {
+        let (workspace, _disk) = over(NOTES, LETTERS);
+        type_in(&workspace, NOTES, taken_out, "");
+        type_as(AGENT, &workspace, NOTES, put_in_at..put_in_at, "x");
+
+        let refused = undo(&workspace, NOTES, &[1]);
+
+        assert_eq!(refused, Err(changed_since(NOTES, AGENT)));
+    }
+}
+
+#[test]
+fn the_first_and_last_bytes_come_back_when_nobody_wrote_there() {
+    for (taken_out, expected) in [
+        (0..3, "abcdefghijklm-nopqrstuvwxyz"),
+        (23..26, "abcdefghij-klmnopqrstuvwxyz"),
+    ] {
+        let (workspace, _disk) = over(NOTES, LETTERS);
+        type_in(&workspace, NOTES, taken_out, "");
+        type_as(AGENT, &workspace, NOTES, 10..10, "-");
+
+        undo(&workspace, NOTES, &[1]).unwrap();
+
+        assert_eq!(text_now(&workspace, NOTES), expected);
+    }
+}
+
+/// Where typed text took the place of other bytes, those bytes come back, so both of its sides are
+/// places where bytes were taken out.
+#[test]
+fn text_beside_typed_text_that_replaced_other_bytes_refuses() {
+    for beside in [5, 8] {
+        let (workspace, _disk) = over(NOTES, LETTERS);
+        type_in(&workspace, NOTES, 5..10, "NEW");
+        type_as(AGENT, &workspace, NOTES, beside..beside, "x");
+
+        let refused = undo(&workspace, NOTES, &[1]);
+
+        assert_eq!(refused, Err(changed_since(NOTES, AGENT)), "at {beside}");
+    }
+}
+
+#[test]
+fn text_beside_typed_text_does_not_refuse() {
+    let (workspace, _disk) = over_version_a();
+    type_in(&workspace, A_PATH, 1037..1037, "(");
+    type_as(AGENT, &workspace, A_PATH, 1038..1038, ";");
+
+    undo(&workspace, A_PATH, &[1]).unwrap();
+
+    let expected = VERSION_A.replace("self.time", "self.time;");
+    assert_eq!(text_now(&workspace, A_PATH), expected);
+}
+
+/// Text replaced by the very same text changes no version, and the edits before it can still be
+/// taken back, with an agent's edit elsewhere or without.
+#[test]
+fn text_replaced_by_the_same_text_is_no_obstacle() {
+    for agent_types in [false, true] {
+        let (workspace, _disk) = over(NOTES, LETTERS);
+        let mut own = vec![
+            type_in(&workspace, NOTES, 5..5, "XY"),
+            type_in(&workspace, NOTES, 5..7, "XY"),
+        ];
+        own.extend([type_in(&workspace, NOTES, 7..7, "Z")]);
+        if agent_types {
+            type_as(AGENT, &workspace, NOTES, 0..1, "");
+        }
+
+        undo(&workspace, NOTES, &own).unwrap();
+
+        let expected = if agent_types { &LETTERS[1..] } else { LETTERS };
+        assert_eq!(text_now(&workspace, NOTES), expected);
+    }
+}
+
+#[test]
+fn an_edit_of_several_ranges_is_taken_back_whole() {
+    let (workspace, _disk) = over(NOTES, "é: € and more");
+    let now = Text::new("é: € and more").version().to_string();
+    let edit = |range, text: &str| TextEdit {
+        file: file(NOTES),
+        version: HexStart::parse(&now).unwrap(),
+        range,
+        text: text.to_string(),
+    };
+    let edits = vec![edit(0..2, "ü"), edit(4..7, ""), edit(12..12, "ß")];
+    edit_text(
+        &workspace,
+        &EditTextRequest {
+            edits,
+            author: PERSON,
+        },
+    )
+    .unwrap();
+    assert_eq!(text_now(&workspace, NOTES), "ü:  and ßmore");
+    type_as(AGENT, &workspace, NOTES, 7..7, "€");
+
+    undo(&workspace, NOTES, &[1]).unwrap();
+
+    assert_eq!(text_now(&workspace, NOTES), "é: € an€d more");
+}
+
+#[test]
+fn two_files_are_taken_back_or_neither() {
+    let (workspace, disk) = over_version_a();
+    disk.write(NOTES, LETTERS);
+    type_in(&workspace, A_PATH, 1037..1037, "()");
+    type_in(&workspace, NOTES, 5..5, "()");
+    type_as(AGENT, &workspace, NOTES, 6..6, "x");
+    let both = vec![typed(A_PATH, 1), typed(NOTES, 1)];
+
+    let refused = undo_each(&workspace, both.clone());
+
+    assert_eq!(refused, Err(changed_since(NOTES, AGENT)));
+    assert_eq!(text_now(&workspace, A_PATH).len(), 1048);
+    assert_eq!(text_now(&workspace, NOTES), "abcde(x)fghijklmnopqrstuvwxyz");
+
+    // With the `x` gone, both are.
+    type_as(AGENT, &workspace, NOTES, 6..7, "");
+    let taken_back = undo_each(&workspace, both).unwrap();
+    let files: Vec<&str> = taken_back
+        .made
+        .iter()
+        .map(|reversal| reversal.by.file.as_str())
+        .collect();
+    assert_eq!(files, [A_PATH, NOTES]);
+    assert_eq!(taken_back.events.len(), 2);
+    assert_eq!(text_now(&workspace, A_PATH), VERSION_A);
+    assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+#[test]
+fn a_change_that_was_not_typed_cannot_be_taken_back() {
+    let (workspace, _disk) = over_version_a();
+    agent_renames_the_parameter_of_at(&workspace);
+
+    let refused = undo(&workspace, A_PATH, &[1]);
+
+    assert_eq!(refused, Err(not_kept(A_PATH)));
+}
+
+#[test]
+fn a_number_no_edit_has_yet_is_not_kept() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "x");
+
+    assert_eq!(undo(&workspace, NOTES, &[2]), Err(not_kept(NOTES)));
+    // Number 2 would be the reversal that this very request makes of 1. It is not there yet.
+    assert_eq!(undo(&workspace, NOTES, &[1, 2]), Err(not_kept(NOTES)));
+    assert_eq!(text_now(&workspace, NOTES), format!("x{LETTERS}"));
+}
+
+#[test]
+fn an_edit_is_taken_back_once() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 5..6, "");
+
+    let named_twice = undo(&workspace, NOTES, &[1, 1]);
+    assert_eq!(named_twice, Err(changed_since(NOTES, PERSON)));
+    assert_eq!(text_now(&workspace, NOTES), "abcdeghijklmnopqrstuvwxyz");
+
+    undo(&workspace, NOTES, &[1]).unwrap();
+    assert_eq!(
+        undo(&workspace, NOTES, &[1]),
+        Err(changed_since(NOTES, PERSON))
+    );
+
+    // The agent deletes the same byte, so the text is again just what the edit gave. The edit has
+    // been taken back all the same, and the agent's delete is not the person's to take back.
+    type_as(AGENT, &workspace, NOTES, 5..6, "");
+    assert_eq!(
+        undo(&workspace, NOTES, &[1]),
+        Err(changed_since(NOTES, PERSON))
+    );
+    assert_eq!(text_now(&workspace, NOTES), "abcdeghijklmnopqrstuvwxyz");
+}
+
+/// An edit made again by a redo is taken back by its new number, and not by its old one too.
+#[test]
+fn an_edit_made_again_has_its_new_number_only() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 5..5, "x");
+    undo(&workspace, NOTES, &[1]).unwrap();
+    undo(&workspace, NOTES, &[2]).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), "abcdexfghijklmnopqrstuvwxyz");
+
+    assert_eq!(
+        undo(&workspace, NOTES, &[1]),
+        Err(changed_since(NOTES, PERSON))
+    );
+    undo(&workspace, NOTES, &[3]).unwrap();
+
+    assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+#[test]
+fn the_257th_newest_edit_is_not_kept() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    for _ in 0..=KEPT_CHANGES {
+        type_in(&workspace, NOTES, 0..0, "-");
+    }
+    let before = text_now(&workspace, NOTES);
+
+    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
+    assert_eq!(text_now(&workspace, NOTES), before);
+
+    undo(&workspace, NOTES, &[2]).unwrap();
+}
+
+/// Each taking back is a change of its own, and pushes an old one out of the 256. The edits of the
+/// request itself are not lost to that: 255 are taken back at once, and made again.
+#[test]
+fn as_many_edits_as_are_kept_are_taken_back_in_one_request() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    let numbers: Vec<u64> = (0..KEPT_CHANGES - 1)
+        .map(|at| type_in(&workspace, NOTES, 5 + at..5 + at, "x"))
+        .collect();
+    type_as(AGENT, &workspace, NOTES, 0..1, "A");
+    let typed_text = text_now(&workspace, NOTES);
+
+    let taken_back = undo(&workspace, NOTES, &numbers).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), "Abcdefghijklmnopqrstuvwxyz");
+
+    let reversals: Vec<u64> = made(&taken_back).into_iter().map(|(_, by)| by).collect();
+    undo(&workspace, NOTES, &reversals).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), typed_text);
+}
+
+#[test]
+fn a_file_with_no_changes_here_has_no_edit_to_take_back() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
+
+    let not_there = Refusal::NoSuchFile { file: file(A_PATH) };
+    assert_eq!(undo(&workspace, A_PATH, &[1]), Err(not_there));
+}
+
+/// The file was saved, deleted on the disk, looked at (which closes it), and is there again. Its
+/// numbers go on, and its old edits are gone.
+#[test]
+fn an_edit_from_before_its_file_was_closed_is_not_kept() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "x");
+    save(&workspace);
+    disk.delete(NOTES);
+    file_text(&workspace, &file(NOTES)).unwrap_err();
+    undo(&workspace, NOTES, &[1]).unwrap_err();
+    disk.write(NOTES, LETTERS);
+
+    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
+    assert_eq!(type_in(&workspace, NOTES, 0..0, "y"), 2);
+    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
+    undo(&workspace, NOTES, &[2]).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+/// A file renamed to a path that had changes of its own brings its changes, whose numbers may be
+/// those of the other file's. Such a number names two edits, so it names none.
+#[test]
+fn a_number_that_two_files_gave_at_one_path_is_not_kept() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    disk.write("other.txt", "other");
+    type_in(&workspace, "other.txt", 0..0, "x");
+    save(&workspace);
+    disk.delete("other.txt");
+    undo(&workspace, "other.txt", &[1]).unwrap_err();
+    type_in(&workspace, NOTES, 0..0, "y");
+    type_in(&workspace, NOTES, 1..1, "z");
+    rename(&workspace, NOTES, "other.txt");
+
+    assert_eq!(
+        undo(&workspace, "other.txt", &[1]),
+        Err(not_kept("other.txt"))
+    );
+    assert_eq!(
+        made(&undo(&workspace, "other.txt", &[2]).unwrap()),
+        [(2, 3)]
+    );
+    assert_eq!(text_now(&workspace, "other.txt"), format!("y{LETTERS}"));
+}
+
+/// An edit keeps its number when its file is renamed to a path that never had a change.
+#[test]
+fn edits_from_before_and_after_a_rename_are_taken_back() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 5..5, "ab");
+    type_in(&workspace, NOTES, 6..7, "");
+    rename(&workspace, NOTES, "other.txt");
+    type_as(AGENT, &workspace, "other.txt", 0..0, "> ");
+    type_in(&workspace, "other.txt", 9..9, "c");
+
+    undo(&workspace, "other.txt", &[1, 2, 4]).unwrap();
+
+    assert_eq!(text_now(&workspace, "other.txt"), format!("> {LETTERS}"));
+}
+
+fn rename(workspace: &Workspace, from: &str, to: &str) {
+    let request = RenameFileRequest {
+        file: file(from),
+        to: file(to),
+        author: PERSON,
+    };
+    rename_file(workspace, &request).unwrap();
+}
+
+#[test]
+fn a_change_from_the_disk_in_the_way_is_kept_and_announced() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 5..5, "()");
+    save(&workspace);
+    announced.take();
+    disk.write(NOTES, "abcde(x)fghijklmnopqrstuvwxyz");
+
+    let refused = undo(&workspace, NOTES, &[1]);
+
+    assert_eq!(refused, Err(changed_since(NOTES, Author::Disk)));
+    assert_eq!(announced.take().len(), 1);
+    assert_eq!(text_now(&workspace, NOTES), "abcde(x)fghijklmnopqrstuvwxyz");
+    assert_eq!(unsaved_files(&workspace).unwrap(), []);
+}
+
+#[test]
+fn an_edit_is_taken_back_through_a_change_from_the_disk() {
+    let (workspace, disk) = over_version_a();
+    type_in(&workspace, A_PATH, 0..0, "\n");
+    save(&workspace);
+    disk.write(A_PATH, &format!("\n{}", *VERSION_D));
+
+    let taken_back = undo(&workspace, A_PATH, &[1]).unwrap();
+
+    assert_eq!(made(&taken_back), [(1, 3)]);
+    assert_eq!(taken_back.changes.len(), 1);
+    assert_eq!(taken_back.events.len(), 2);
+    assert_eq!(text_now(&workspace, A_PATH), *VERSION_D);
+}
+
+#[test]
+fn taking_back_is_announced_as_typed_changes() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, A_PATH, TIME, "");
+    type_in(&workspace, A_PATH, 1033..1033, "x");
+    announced.take();
+
+    let taken_back = undo(&workspace, A_PATH, &[1, 2]).unwrap();
+
+    let without_time = VERSION_A.replace("self.time", "self.");
+    let with_x = VERSION_A.replace("self.time", "self.x");
+    let x_taken_out = Change {
+        edits: vec![Edit::Exact {
+            range: 1033..1034,
+            text: String::new(),
+        }],
+    };
+    let time_brought_back = Change {
+        edits: vec![Edit::Moved {
+            at: 1033,
+            text: "time".to_string(),
+            from: Text::new(VERSION_A).version(),
+            bytes: TIME,
+        }],
+    };
+    let expected = [
+        file_changed(A_PATH, &with_x, x_taken_out, 3, PERSON),
+        file_changed(A_PATH, &without_time, time_brought_back, 4, PERSON),
+    ];
+    assert_eq!(announced.take(), expected);
+    assert_eq!(taken_back.events, expected);
+}
+
+#[test]
+fn taking_back_never_parses() {
+    let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, A_PATH, AFTER_SELF_TIME..AFTER_SELF_TIME, "(");
+    // Reading the text and opening the file each parsed it once.
+    let before = parses.so_far();
+
+    undo(&workspace, A_PATH, &[1]).unwrap();
+
+    assert_eq!(parses.so_far(), before);
+}
+
+#[test]
+fn no_edits_take_back_nothing() {
+    let (workspace, _disk) = over(NOTES, LETTERS);
+
+    let taken_back = undo(&workspace, NOTES, &[]).unwrap();
+
+    assert_eq!(taken_back.made, []);
+    assert!(taken_back.changes.is_empty() && taken_back.events.is_empty());
+}
+
+#[test]
+fn the_refusals_say_what_happened() {
+    assert_eq!(
+        changed_since(NOTES, AGENT).text(),
+        "notes.txt was changed by session 1 where this edit was made, so it cannot be taken back."
+    );
+    assert_eq!(
+        not_kept(NOTES).text(),
+        "that edit of notes.txt is too old to take back."
+    );
+}

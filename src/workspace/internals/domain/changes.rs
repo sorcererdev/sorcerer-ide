@@ -82,6 +82,52 @@ pub struct KeptChange {
     pub kept: Kept,
     /// The bytes the change brought back from an older version, as `Applied` gives them.
     pub brought_back: Vec<Kept>,
+    /// How it is taken back, when it was typed.
+    typed: Option<Typed>,
+}
+
+/// What only a typed change has: how it is taken back.
+#[derive(Debug)]
+struct Typed {
+    /// The change that takes the text after back to the text before, byte for byte. Its offsets are
+    /// in the text after.
+    reverse: Change,
+    /// The number of the typed edit that this one took back, or `None` when it was typed.
+    takes_back: Option<ChangeNumber>,
+}
+
+impl KeptChange {
+    /// This change as a typed one, which keeps its reverse. `takes_back` is the typed edit that it
+    /// takes back, if it does.
+    ///
+    /// The reverse of `(` put in at byte 1,037 takes out `1037..1038`. The reverse of that again is
+    /// a moved edit: it brings back at 1,037 the very `(` of the text it was taken out of.
+    pub fn typed(self, takes_back: Option<ChangeNumber>) -> KeptChange {
+        let made = Change {
+            edits: self.made.edits.clone(),
+        };
+        let reverse = made
+            .reverse(&self.before)
+            .expect("a change that was made can be reversed");
+        KeptChange {
+            typed: Some(Typed {
+                reverse,
+                takes_back,
+            }),
+            ..self
+        }
+    }
+
+    /// The change that takes this one back, in the text this one gave, or `None` when this one was
+    /// not typed.
+    pub fn reverse(&self) -> Option<&Change> {
+        self.typed.as_ref().map(|typed| &typed.reverse)
+    }
+
+    /// The number of the typed edit that this change took back, or `None` when it took none back.
+    pub fn takes_back(&self) -> Option<ChangeNumber> {
+        self.typed.as_ref()?.takes_back
+    }
 }
 
 /// The latest changes of an open file, oldest first, at most [`KEPT_CHANGES`] of them. A file
@@ -91,6 +137,9 @@ pub struct KeptChange {
 pub struct Changes {
     /// The number of the last change to the file's path, kept here or not.
     last: Option<ChangeNumber>,
+    /// The last number that this path had when the file was renamed to it. The numbers up to it may
+    /// be of changes to another file, which had the path before.
+    before_the_rename: Option<ChangeNumber>,
     kept: VecDeque<Arc<KeptChange>>,
 }
 
@@ -100,7 +149,7 @@ impl Changes {
     pub fn going_on_from(last: Option<ChangeNumber>) -> Changes {
         Changes {
             last,
-            kept: VecDeque::new(),
+            ..Changes::default()
         }
     }
 
@@ -114,6 +163,7 @@ impl Changes {
     pub fn under_a_path_that_had(&self, last: Option<ChangeNumber>) -> Changes {
         Changes {
             last: self.last.max(last),
+            before_the_rename: last,
             kept: self.kept.clone(),
         }
     }
@@ -140,6 +190,7 @@ impl Changes {
             before: before.clone(),
             kept: applied.kept,
             brought_back: applied.brought_back,
+            typed: None,
         }
     }
 
@@ -151,7 +202,11 @@ impl Changes {
         if kept.len() > KEPT_CHANGES {
             kept.pop_front();
         }
-        Changes { last, kept }
+        Changes {
+            last,
+            before_the_rename: self.before_the_rename,
+            kept,
+        }
     }
 
     /// The kept changes from the latest one that started from a version `start` fits, oldest first.
@@ -168,5 +223,18 @@ impl Changes {
             Some(first) => self.kept.range(first..).cloned().collect(),
             None => Vec::new(),
         }
+    }
+
+    /// The kept changes whose numbers name one change of the file's path and no more, oldest first.
+    /// They are the latest ones, with no gap between them.
+    ///
+    /// A file with changes 1 and 2 is renamed to a path where another file had change 1. A caller
+    /// that names change 1 there may mean either, so only change 2 is given.
+    pub fn with_a_number_of_their_own(&self) -> Vec<Arc<KeptChange>> {
+        self.kept
+            .iter()
+            .filter(|change| Some(change.made.number) > self.before_the_rename)
+            .cloned()
+            .collect()
     }
 }

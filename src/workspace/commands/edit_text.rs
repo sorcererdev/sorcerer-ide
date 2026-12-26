@@ -13,7 +13,7 @@ use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::text_edit::{TextEdit, land};
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::look_at_the_disk;
+use crate::workspace::queries::files_asked::{FileAsked, files_asked};
 
 /// What the caller asks `edit_text` to do: make all of `edits`, or none of them. The edits of one
 /// file name one version of it and do not overlap.
@@ -63,9 +63,8 @@ pub struct FileEdited {
 ///
 /// Only opening a file, or taking in a change from the disk, parses a text.
 pub fn edit_text(workspace: &Workspace, request: &EditTextRequest) -> Result<Edited, Refusal> {
-    let edits_of_each_file = edits_of_each_file(&request.edits);
     workspace.change(|open| {
-        let looked = look_at_each_file(workspace, open, edits_of_each_file);
+        let looked = files_asked(workspace, open, &request.edits, |edit| &edit.file);
         let typed = looked
             .now
             .and_then(|files| type_in_each_file(&files, request.author));
@@ -74,71 +73,6 @@ pub fn edit_text(workspace: &Workspace, request: &EditTextRequest) -> Result<Edi
             Err(refusal) => Outcome::refused(looked.open, looked.taken_in, refusal),
         })
     })
-}
-
-/// The edits of one file, in the order they were sent.
-struct EditsOfAFile<'a> {
-    path: &'a FilePath,
-    edits: Vec<&'a TextEdit>,
-}
-
-/// The edits by file, in the order the files are first named.
-fn edits_of_each_file(edits: &[TextEdit]) -> Vec<EditsOfAFile<'_>> {
-    let mut each: Vec<EditsOfAFile<'_>> = Vec::new();
-    for edit in edits {
-        match each
-            .iter_mut()
-            .find(|of_a_file| *of_a_file.path == edit.file)
-        {
-            Some(of_a_file) => of_a_file.edits.push(edit),
-            None => each.push(EditsOfAFile {
-                path: &edit.file,
-                edits: vec![edit],
-            }),
-        }
-    }
-    each
-}
-
-/// A file as it is now, and the edits to make in it.
-struct FileToEdit<'a> {
-    file: OpenFile,
-    asked: EditsOfAFile<'a>,
-}
-
-/// What the looks at all the files found, and what they took in.
-struct AllLooked<'a> {
-    /// Every file as it is now, or why the first that cannot be had cannot.
-    now: Result<Vec<FileToEdit<'a>>, Refusal>,
-    open: OpenFiles,
-    taken_in: Vec<Event>,
-}
-
-/// Looks at the files one after the other, up to the first that cannot be had.
-fn look_at_each_file<'a>(
-    workspace: &Workspace,
-    open: &OpenFiles,
-    edits_of_each_file: Vec<EditsOfAFile<'a>>,
-) -> AllLooked<'a> {
-    let mut open = open.clone();
-    let mut taken_in = Vec::new();
-    let now = edits_of_each_file
-        .into_iter()
-        .map(|asked| {
-            let looked = look_at_the_disk(workspace, &open, asked.path);
-            taken_in.extend(looked.events_taken_in());
-            open = looked.open;
-            looked.now.map(|now| FileToEdit {
-                file: now.file,
-                asked,
-            })
-        })
-        .collect();
-    AllLooked {
-        now,
-        open,
-        taken_in,
-    }
 }
 
 /// A file with its edits typed into it.
@@ -153,15 +87,18 @@ struct FileTyped<'a> {
 
 /// Every file with its edits typed into it, or why the first that is refused is.
 fn type_in_each_file<'a>(
-    files: &[FileToEdit<'a>],
+    files: &[FileAsked<'a, TextEdit>],
     author: Author,
 ) -> Result<Vec<FileTyped<'a>>, Refusal> {
     files.iter().map(|file| type_in(file, author)).collect()
 }
 
-fn type_in<'a>(to_edit: &FileToEdit<'a>, author: Author) -> Result<FileTyped<'a>, Refusal> {
+fn type_in<'a>(
+    to_edit: &FileAsked<'a, TextEdit>,
+    author: Author,
+) -> Result<FileTyped<'a>, Refusal> {
     let path = to_edit.asked.path;
-    let landed = land(&to_edit.file, path, &to_edit.asked.edits)?;
+    let landed = land(&to_edit.file, path, &to_edit.asked.parts)?;
     let typed = to_edit.file.typed(landed.change, author);
     Ok(FileTyped {
         path,
