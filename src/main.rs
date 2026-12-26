@@ -143,7 +143,9 @@ impl WaysIn {
     /// The ways into the core for the repository at `root`, for the core itself or for a client of
     /// it. A client uses only the link of one of them; its workspace and agents stay empty.
     fn to_the_core_at(root: &Path) -> WaysIn {
-        let workspace = Arc::new(Workspace::real(root.to_path_buf()));
+        // Nobody listens to what the workspace announces yet, so that end is dropped at once.
+        let (workspace, _) = Workspace::real(root.to_path_buf());
+        let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
         let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));

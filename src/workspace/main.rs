@@ -4,7 +4,8 @@
 //! [`Workspace`] is the feature as its commands and queries take it, as their first argument.
 //! Each port they need is one of its fields, beside the open files, and the two ways of building
 //! it say which adapter fills each port: the program's `main.rs` calls [`Workspace::real`], a
-//! test calls [`Workspace::in_memory`]. This is the only file of the feature that names an
+//! test calls [`Workspace::in_memory`], or [`Workspace::in_memory_announcing`] when it listens to
+//! what the commands announce ([`Announced`]). This is the only file of the feature that names an
 //! adapter.
 
 use std::path::{Path, PathBuf};
@@ -12,15 +13,19 @@ use std::sync::Arc;
 
 use crate::workspace::internals::adapters::disk_files::DiskFiles;
 use crate::workspace::internals::adapters::in_memory_files::InMemoryFiles;
+use crate::workspace::internals::adapters::queued_announcements::QueuedAnnouncements;
 use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
+use crate::workspace::internals::domain::author::Event;
 use crate::workspace::internals::domain::open_files::OpenFilesCell;
+use crate::workspace::internals::ports::announcements::Announcements;
 use crate::workspace::internals::ports::files::Files;
 use crate::workspace::internals::ports::parser::Parser;
 
 /// The workspace: the files under one repository's root, as its commands and queries reach them.
 pub struct Workspace {
     // The ports, each filled by `real` and `in_memory` below.
+    pub(super) announcements: Arc<dyn Announcements>,
     pub(super) files: Arc<dyn Files>,
     pub(super) parser: Arc<dyn Parser>,
     /// The open files. A command replaces them whole; a query reads them as they are.
@@ -29,19 +34,23 @@ pub struct Workspace {
 
 impl Workspace {
     /// The workspace of the repository at `root`, the folder that holds `.git`, as the running
-    /// core uses it: files are read from under `root` on the disk.
-    pub fn real(root: PathBuf) -> Workspace {
-        Workspace {
+    /// core uses it: files are read from under `root` on the disk. With it comes what it
+    /// announces; drop that when nobody is to listen, and nothing is kept.
+    pub fn real(root: PathBuf) -> (Workspace, Announced) {
+        let announcements = Arc::new(QueuedAnnouncements::default());
+        let workspace = Workspace {
             // Each port's real adapter.
+            announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
             files: Arc::new(DiskFiles { root }),
             parser: Arc::new(TreeSitterParser),
             open: OpenFilesCell::default(),
-        }
+        };
+        (workspace, Announced(announcements))
     }
 
     /// A workspace on an empty disk in memory, for tests, and the disk, which the test fills and
     /// can change behind the workspace's back. Nothing touches the real disk, so a test is fast,
-    /// deterministic and isolated.
+    /// deterministic and isolated. Nobody listens to what it announces.
     ///
     /// ```
     /// use sorcerer_ide::workspace::FilePath;
@@ -54,15 +63,58 @@ impl Workspace {
     /// assert_eq!(nodes(&workspace, &request).unwrap().len(), 1);
     /// ```
     pub fn in_memory() -> (Workspace, TestDisk) {
+        let (workspace, disk, _announced) = Workspace::in_memory_announcing();
+        (workspace, disk)
+    }
+
+    /// As [`Workspace::in_memory`], with what the workspace announces, for a test that listens.
+    pub fn in_memory_announcing() -> (Workspace, TestDisk, Announced) {
         let disk = Arc::new(InMemoryFiles::default());
+        let announcements = Arc::new(QueuedAnnouncements::default());
         let workspace = Workspace {
-            // Each port's in-memory double. Parsing touches nothing outside the process, so the
-            // parser is the real one.
+            // Each port's in-memory double.
+            // Parsing and the queue of announcements touch nothing outside the process, so those
+            // two are the real ones.
+            announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
             files: Arc::clone(&disk) as Arc<dyn Files>,
             parser: Arc::new(TreeSitterParser),
             open: OpenFilesCell::default(),
         };
-        (workspace, TestDisk(disk))
+        (workspace, TestDisk(disk), Announced(announcements))
+    }
+}
+
+/// What a workspace announces: the events of its commands, in the order the changes were made.
+/// One listener takes them, each event once.
+///
+/// After a `replace_node` of `now` in version A, `take` gives one `FileChanged` with number 1, and
+/// then nothing until the next command. Once this is dropped, the workspace goes on and keeps no
+/// events: with nobody to take them they would only pile up.
+pub struct Announced(Arc<QueuedAnnouncements>);
+
+impl Announced {
+    /// The events that wait now, oldest first. It never waits: with none it gives an empty list.
+    pub fn take(&self) -> Vec<Event> {
+        self.0.take()
+    }
+
+    /// The events that wait, oldest first, once there are some: it blocks until then. `None` once
+    /// `end` was called and all that waited has been given.
+    pub fn wait(&self) -> Option<Vec<Event>> {
+        self.0.wait()
+    }
+
+    /// Ends the announcements, from any thread. A `wait` that blocks returns. What waits already
+    /// is still given, and nothing announced later is kept.
+    pub fn end(&self) {
+        self.0.end();
+    }
+}
+
+impl Drop for Announced {
+    fn drop(&mut self) {
+        self.0.end();
+        self.0.take();
     }
 }
 

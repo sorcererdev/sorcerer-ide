@@ -1,8 +1,6 @@
 //! The `discard_edits` command of the workspace feature: drops a file's unsaved edits and takes
 //! the disk's text, or drops a file that was never saved.
 
-use crate::kernel::diff::diff;
-use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -12,7 +10,7 @@ use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
-    OnDisk, refuse_another_spelling, text_on_the_disk, tree_of,
+    OnDisk, file_taking_in, refuse_another_spelling, text_on_the_disk,
 };
 
 /// What the caller asks `discard_edits` to do.
@@ -43,30 +41,44 @@ pub fn discard_edits(
     request: &DiscardEditsRequest,
 ) -> Result<Vec<Event>, Refusal> {
     workspace.open.change(|open| {
-        let held = open.get(&request.file);
-        if let Some(new) = held.filter(|held| held.not_there_yet()) {
-            return Ok(new_file_dropped(open, new, request));
+        let (open, discarded) = without_the_edits(workspace, open, request)?;
+        if let Ok(events) = &discarded {
+            workspace.announcements.announce(events);
         }
-        refuse_another_spelling(workspace, &request.file)?;
-        let Some(held) = held else {
-            return Ok((open.clone(), Ok(Vec::new())));
-        };
-        Ok(match text_on_the_disk(workspace, &request.file)? {
-            OnDisk::Text(text) => file_taking_the_disk(workspace, open, held, text, request),
-            OnDisk::NotText => (
-                open.clone(),
-                Err(Refusal::NotUtf8 {
-                    file: request.file.clone(),
-                }),
-            ),
-            OnDisk::Folder => (open.clone(), Err(Refusal::a_folder(&request.file))),
-            OnDisk::Nothing => (
-                open.without(&request.file),
-                Err(Refusal::NoSuchFile {
-                    file: request.file.clone(),
-                }),
-            ),
-        })
+        Ok((open, discarded))
+    })
+}
+
+/// The open files without the file's unsaved edits, and the events or why there are none. An
+/// `Err` around both leaves the open files as they were.
+fn without_the_edits(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    request: &DiscardEditsRequest,
+) -> Result<(OpenFiles, Result<Vec<Event>, Refusal>), Refusal> {
+    let held = open.get(&request.file);
+    if let Some(new) = held.filter(|held| held.not_there_yet()) {
+        return Ok(new_file_dropped(open, new, request));
+    }
+    refuse_another_spelling(workspace, &request.file)?;
+    let Some(held) = held else {
+        return Ok((open.clone(), Ok(Vec::new())));
+    };
+    Ok(match text_on_the_disk(workspace, &request.file)? {
+        OnDisk::Text(text) => file_with_the_disks_text(workspace, open, held, &text, request),
+        OnDisk::NotText => (
+            open.clone(),
+            Err(Refusal::NotUtf8 {
+                file: request.file.clone(),
+            }),
+        ),
+        OnDisk::Folder => (open.clone(), Err(Refusal::a_folder(&request.file))),
+        OnDisk::Nothing => (
+            open.without(&request.file),
+            Err(Refusal::NoSuchFile {
+                file: request.file.clone(),
+            }),
+        ),
     })
 }
 
@@ -85,11 +97,11 @@ fn new_file_dropped(
 }
 
 /// The open files with `held` changed to the disk's text, and the events.
-fn file_taking_the_disk(
+fn file_with_the_disks_text(
     workspace: &Workspace,
     open: &OpenFiles,
     held: &OpenFile,
-    disk_text: Text,
+    disk_text: &Text,
     request: &DiscardEditsRequest,
 ) -> (OpenFiles, Result<Vec<Event>, Refusal>) {
     if disk_text.version() == held.text.version() {
@@ -99,20 +111,7 @@ fn file_taking_the_disk(
         };
         return (open.with(&request.file, file), Ok(Vec::new()));
     }
-    let change = diff(&held.text, &disk_text);
-    let applied =
-        Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
-    let tree = tree_of(workspace, &request.file, &applied.text);
-    let changed = held.changed(applied, tree, request.author).file;
-    let file = OpenFile {
-        disk: LastSeen::Version(changed.text.version()),
-        ..changed
-    };
-    let event = Event::FileChanged {
-        file: request.file.clone(),
-        old: held.text.version(),
-        new: file.text.version(),
-        author: request.author,
-    };
-    (open.with(&request.file, file), Ok(vec![event]))
+    let changed = file_taking_in(workspace, &request.file, held, disk_text, request.author);
+    let event = changed.change.made.event(&request.file);
+    (open.with(&request.file, changed.file), Ok(vec![event]))
 }

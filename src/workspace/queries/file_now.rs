@@ -9,7 +9,7 @@ use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
-use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::Found;
@@ -160,8 +160,8 @@ fn held_file_now(
             disk_holds_what_is_held(open, path, held)
         }
         OnDisk::Text(text) if !held.unsaved() => {
-            let file = file_taking_in(workspace, path, held, text);
-            Looked::taken_in(open, path, held, file)
+            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
+            Looked::taken_in(open, path, changed)
         }
         OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::NotText => bytes_that_are_not_text(open, path, held),
@@ -204,26 +204,36 @@ fn bytes_that_are_not_text(open: &OpenFiles, path: &FilePath, held: &OpenFile) -
     }
 }
 
-/// `held` changed to the disk's text, as one step by the disk. The diff runs over the whole
-/// file, since nobody saw which bytes went where. The disk's version is the one last seen now.
-fn file_taking_in(
+/// `held` changed to the disk's text, as one step by `by`: the disk, or the author who drops the
+/// unsaved edits for what the disk holds. The diff runs over the whole file, since nobody
+/// saw which bytes went where. The disk's version is the one last seen now.
+pub(in crate::workspace) fn file_taking_in(
     workspace: &Workspace,
     path: &FilePath,
     held: &OpenFile,
-    disk_text: Text,
-) -> OpenFile {
-    let change = diff(&held.text, &disk_text);
+    disk_text: &Text,
+    by: Author,
+) -> ChangedFile {
+    let change = diff(&held.text, disk_text);
     let applied =
         Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
     let tree = tree_of(workspace, path, &applied.text);
-    let changed = held.changed(applied, tree, Author::Disk).file;
-    OpenFile {
-        disk: LastSeen::Version(changed.text.version()),
-        ..changed
-    }
+    let changed = held.changed(change, applied, tree, by);
+    let file = OpenFile {
+        disk: LastSeen::Version(changed.file.text.version()),
+        ..changed.file
+    };
+    ChangedFile { file, ..changed }
 }
 
 impl Looked {
+    /// The event of the change from the disk that the look took in, or none. A command that is then
+    /// refused announces it all the same, since it keeps the change.
+    pub fn events_taken_in(&self) -> Vec<Event> {
+        let taken_in = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
+        taken_in.into_iter().collect()
+    }
+
     fn as_held(open: &OpenFiles, held: &OpenFile) -> Looked {
         Looked::kept(open.clone(), held.clone(), DiskNow::AsLastSeen)
     }
@@ -241,17 +251,11 @@ impl Looked {
         Looked { now: Ok(now), open }
     }
 
-    fn taken_in(open: &OpenFiles, path: &FilePath, held: &OpenFile, file: OpenFile) -> Looked {
-        let taken_in = Event::FileChanged {
-            file: path.clone(),
-            old: held.text.version(),
-            new: file.text.version(),
-            author: Author::Disk,
-        };
-        let open = open.with(path, file.clone());
+    fn taken_in(open: &OpenFiles, path: &FilePath, changed: ChangedFile) -> Looked {
+        let open = open.with(path, changed.file.clone());
         let now = FileNow {
-            file,
-            taken_in: Some(taken_in),
+            file: changed.file,
+            taken_in: Some(changed.change.made.event(path)),
             disk: DiskNow::AsLastSeen,
         };
         Looked { now: Ok(now), open }

@@ -44,12 +44,19 @@ pub fn delete_file(
 ) -> Result<Vec<Event>, Refusal> {
     workspace.open.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
             .and_then(|now| take_away(workspace, now, request));
         Ok(match deleted {
-            Ok(events) => (looked.open.without(&request.file), Ok(events)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok(events) => {
+                workspace.announcements.announce(&events);
+                (looked.open.without(&request.file), Ok(events))
+            }
+            Err(refusal) => {
+                workspace.announcements.announce(&taken_in);
+                (looked.open, Err(refusal))
+            }
         })
     })
 }

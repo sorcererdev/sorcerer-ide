@@ -31,10 +31,16 @@ fn repository() -> TempDir {
     dir
 }
 
+/// The workspace of the repository in `dir`, with nobody listening to what it announces.
+fn workspace_on(dir: &TempDir) -> Workspace {
+    let (workspace, _) = Workspace::real(dir.path().to_path_buf());
+    workspace
+}
+
 #[test]
 fn the_real_workspace_reads_a_file_under_its_root() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let functions = NodesRequest {
         file: FilePath::new("src/a.rs").unwrap(),
         kind: Some("function_item".to_string()),
@@ -165,7 +171,7 @@ fn another_spelling(path: &str, spelling: &str) -> Refusal {
 #[test]
 fn save_writes_the_file_whole() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function, "fn a() { 1; }").unwrap();
 
@@ -183,7 +189,7 @@ fn save_writes_the_file_whole() {
 fn a_link_to_a_file_is_refused_with_the_file_s_own_name() {
     let dir = repository();
     std::os::unix::fs::symlink("a.rs", dir.path().join("src/link.rs")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function.clone(), "fn b() {}").unwrap();
 
@@ -211,7 +217,7 @@ fn a_path_in_another_case_is_refused_on_a_disk_that_ignores_case() {
         eprintln!("skipped: the temporary folder's disk is case-sensitive");
         return;
     }
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function.clone(), "fn b() {}").unwrap();
 
@@ -241,7 +247,7 @@ fn a_link_out_of_the_root_or_into_git_is_refused_as_that_path_would_be() {
     fs::write(dir.path().join(".git/config"), "[core]\n").unwrap();
     std::os::unix::fs::symlink(outside.path().join("x.rs"), dir.path().join("src/out.rs")).unwrap();
     std::os::unix::fs::symlink("../.git/config", dir.path().join("src/config")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "src/out.rs"),
@@ -260,7 +266,7 @@ fn a_link_out_of_the_root_or_into_git_is_refused_as_that_path_would_be() {
 #[test]
 fn a_file_not_made_yet_is_no_such_file() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "src/new.rs"),
@@ -275,7 +281,7 @@ fn a_new_path_through_a_link_is_refused_with_its_own_name() {
     let dir = repository();
     std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
     fs::create_dir(dir.path().join("src/deep")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "linked/new.rs"),
@@ -292,7 +298,7 @@ fn a_new_path_through_a_link_out_of_the_root_is_refused() {
     let dir = repository();
     let outside = TempDir::new().unwrap();
     std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "out/new.rs"),
@@ -306,7 +312,7 @@ fn a_new_path_through_a_link_out_of_the_root_is_refused() {
 fn a_new_path_through_a_link_into_git_is_refused() {
     let dir = repository();
     std::os::unix::fs::symlink(".git", dir.path().join("hooks")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "hooks/new"),
@@ -319,7 +325,7 @@ fn a_new_path_through_a_link_into_git_is_refused() {
 #[test]
 fn a_new_path_in_folders_not_made_yet_is_no_such_file() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "src/deep/er/new.rs"),
@@ -335,7 +341,7 @@ fn a_save_the_disk_stops_part_way_says_which_files_were_saved() {
     let folder = dir.path().join("src/sub");
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("b.rs"), "fn b() {}\n").unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     for path in ["src/a.rs", "src/sub/b.rs"] {
         let function = first_function(&workspace, path);
         replace(&workspace, path, function, "fn c() {}").unwrap();
@@ -367,7 +373,7 @@ fn save_keeps_the_file_s_mode() {
     let dir = repository();
     let script = dir.path().join("src/a.rs");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
 
@@ -381,7 +387,7 @@ fn save_keeps_the_file_s_mode() {
 fn save_does_not_write_through_a_link_swapped_in_under_an_open_file() {
     let dir = repository();
     fs::write(dir.path().join("src/b.rs"), "fn a() {}\n").unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function, "fn c() {}").unwrap();
     // The file becomes a link to another file with the same bytes as the one last seen.
@@ -400,7 +406,7 @@ fn save_does_not_write_through_a_link_swapped_in_under_an_open_file() {
 #[test]
 fn a_path_beneath_a_file_is_refused() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "src/a.rs/new.rs"),
@@ -414,7 +420,7 @@ fn a_path_beneath_a_file_is_refused() {
 #[test]
 fn a_new_file_s_folders_are_made() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/deep/er/new.rs", "fn n() {}\n").unwrap();
     assert!(!dir.path().join("src/deep").exists());
 
@@ -432,7 +438,7 @@ fn a_new_file_s_folders_are_made() {
 fn a_new_file_through_a_link_is_refused() {
     let dir = repository();
     std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         create(&workspace, "linked/new.rs", "fn n() {}\n"),
@@ -444,7 +450,7 @@ fn a_new_file_through_a_link_is_refused() {
 fn a_link_that_leads_nowhere_is_not_written_through() {
     let dir = repository();
     std::os::unix::fs::symlink("missing.rs", dir.path().join("src/new.rs")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
 
     let refused = save(&workspace, Some("src/new.rs"));
@@ -461,7 +467,7 @@ fn a_temporary_file_left_by_a_crash_is_not_written_through() {
     let dir = repository();
     let folder = dir.path().join("src");
     fs::hard_link(folder.join("a.rs"), folder.join(".new.rs.sorcerer-ide.tmp")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
 
     save(&workspace, Some("src/new.rs")).unwrap();
@@ -484,7 +490,7 @@ fn two_new_files_that_are_one_file_on_the_disk() {
         eprintln!("skipped: the temporary folder's disk is case-sensitive");
         return;
     }
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
     create(&workspace, "src/New.rs", "fn m() {}\n").unwrap();
 
@@ -509,7 +515,7 @@ fn two_new_files_that_are_one_file_on_the_disk() {
 #[test]
 fn a_new_file_beneath_another_new_file_stops_nothing_else() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/x", "x\n").unwrap();
     create(&workspace, "src/x/new.rs", "fn n() {}\n").unwrap();
 
@@ -545,7 +551,7 @@ fn a_new_file_beneath_another_new_file_stops_nothing_else() {
 #[test]
 fn a_folder_at_the_path_of_a_new_file_is_a_move() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
     fs::create_dir(dir.path().join("src/new.rs")).unwrap();
 
@@ -568,7 +574,7 @@ fn a_folder_at_the_path_of_a_new_file_is_a_move() {
 fn a_new_file_beneath_a_link_that_leads_nowhere_is_not_written() {
     let dir = repository();
     std::os::unix::fs::symlink("missing", dir.path().join("broken")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "broken/new.rs", "fn n() {}\n").unwrap();
 
     assert_eq!(
@@ -581,7 +587,7 @@ fn a_new_file_beneath_a_link_that_leads_nowhere_is_not_written() {
 #[test]
 fn a_folder_is_refused_in_words() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         functions(&workspace, "src"),
@@ -598,7 +604,7 @@ fn a_folder_is_refused_in_words() {
 fn a_new_file_the_disk_refuses_is_still_unsaved() {
     let dir = repository();
     let folder = dir.path().join("src");
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     create(&workspace, "src/new.rs", "fn n() {}\n").unwrap();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
 
@@ -650,7 +656,7 @@ fn file_node(workspace: &Workspace, path: &str) -> HeldNode {
 #[test]
 fn a_deleted_file_leaves_its_folder() {
     let dir = repository();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let node = file_node(&workspace, "src/a.rs");
 
     let events = delete(&workspace, "src/a.rs", node).unwrap();
@@ -666,7 +672,7 @@ fn a_deleted_file_leaves_its_folder() {
 fn a_file_in_a_folder_that_may_not_be_written_stays() {
     let dir = repository();
     let folder = dir.path().join("src");
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
     let node = file_node(&workspace, "src/a.rs");
@@ -695,7 +701,7 @@ fn a_file_in_a_folder_that_may_not_be_written_stays() {
 fn a_file_deleted_through_a_link_is_refused() {
     let dir = repository();
     std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let node = file_node(&workspace, "src/a.rs");
 
     let refused = delete(&workspace, "linked/a.rs", node);
@@ -730,7 +736,7 @@ fn a_rename_makes_the_missing_folders() {
     let dir = repository();
     let old = dir.path().join("src/a.rs");
     fs::set_permissions(&old, fs::Permissions::from_mode(0o755)).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     rename(&workspace, "src/a.rs", "src/deep/er/b.rs").unwrap();
 
@@ -750,7 +756,7 @@ fn a_rename_never_replaces_a_file() {
     fs::write(folder.join("b.rs"), "fn b() {}\n").unwrap();
     fs::create_dir(folder.join("deep")).unwrap();
     std::os::unix::fs::symlink("missing.rs", folder.join("broken.rs")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         rename(&workspace, "src/a.rs", "src/b.rs"),
@@ -783,7 +789,7 @@ fn a_rename_never_replaces_a_file() {
 fn a_rename_of_case_alone() {
     let dir = repository();
     let folder = dir.path().join("src");
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
     let function = first_function(&workspace, "src/a.rs");
     replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
 
@@ -813,7 +819,7 @@ fn a_folder_s_case_is_not_changed() {
     }
     fs::create_dir(dir.path().join("src/Deep")).unwrap();
     fs::write(dir.path().join("src/Deep/a.rs"), "fn a() {}\n").unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         rename(&workspace, "src/Deep/a.rs", "src/deep/a.rs"),
@@ -827,7 +833,7 @@ fn a_link_to_the_file_is_taken() {
     let dir = repository();
     let folder = dir.path().join("src");
     std::os::unix::fs::symlink("a.rs", folder.join("b.rs")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         rename(&workspace, "src/a.rs", "src/b.rs"),
@@ -854,7 +860,7 @@ fn a_rename_through_a_link_is_refused() {
     std::os::unix::fs::symlink("src", dir.path().join("linked")).unwrap();
     std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
     std::os::unix::fs::symlink(".git", dir.path().join("hooks")).unwrap();
-    let workspace = Workspace::real(dir.path().to_path_buf());
+    let workspace = workspace_on(&dir);
 
     assert_eq!(
         rename(&workspace, "src/a.rs", "linked/b.rs"),
@@ -882,7 +888,7 @@ fn a_rename_the_disk_refuses_changes_nothing() {
     for refusing in ["new", "src"] {
         let dir = repository();
         fs::create_dir(dir.path().join("new")).unwrap();
-        let workspace = Workspace::real(dir.path().to_path_buf());
+        let workspace = workspace_on(&dir);
         let function = first_function(&workspace, "src/a.rs");
         replace(&workspace, "src/a.rs", function, "fn b() {}").unwrap();
         let folder = dir.path().join(refusing);

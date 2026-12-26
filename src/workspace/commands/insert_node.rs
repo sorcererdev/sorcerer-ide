@@ -79,12 +79,19 @@ pub fn insert_node(
 ) -> Result<Inserted, Refusal> {
     workspace.open.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let inserted = looked
             .now
             .and_then(|now| file_with_the_text_inserted(workspace, now, request));
         Ok(match inserted {
-            Ok((file, inserted)) => (looked.open.with(&request.file, file), Ok(inserted)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok((file, inserted)) => {
+                workspace.announcements.announce(&inserted.events);
+                (looked.open.with(&request.file, file), Ok(inserted))
+            }
+            Err(refusal) => {
+                workspace.announcements.announce(&taken_in);
+                (looked.open, Err(refusal))
+            }
         })
     })
 }

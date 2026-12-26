@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use crate::kernel::edit::{Change, Edit};
-use crate::kernel::kept::{Applied, Kept};
+use crate::kernel::kept::Kept;
 
 use super::edited_place::{EditedPlace, PlannedEdit};
 use super::line_facts::{LineFacts, NodeEnds};
@@ -24,8 +24,12 @@ pub struct LineEdit {
 impl LineEdit {
     /// The edit of `file`, with the text it gives.
     pub fn planned_in(&self, file: &OpenFile, facts: &LineFacts) -> PlannedEdit {
+        let change = self.change_of(file, facts);
+        let applied = Kept::of_change(&file.text, &change)
+            .expect("a line and a node start and end on character boundaries inside the text");
         PlannedEdit {
-            applied: self.applied_to(file, facts),
+            change,
+            applied,
             place: EditedPlace {
                 taken_out: self.range.clone(),
                 put_in: self.range.start..self.range.start + self.bytes.len(),
@@ -34,9 +38,9 @@ impl LineEdit {
         }
     }
 
-    /// The file's text with the edit made: one exact edit, so every node beside it is followed for
+    /// The change to the file's text: one exact edit, so every node beside it is followed for
     /// certain.
-    fn applied_to(&self, file: &OpenFile, facts: &LineFacts) -> Applied {
+    fn change_of(&self, file: &OpenFile, facts: &LineFacts) -> Change {
         let edit = match facts.node_ends {
             NodeEnds::AtTheirText => self.with_the_white_space_around(file),
             NodeEnds::MayTakeInALineEnd => self.clone(),
@@ -45,8 +49,7 @@ impl LineEdit {
             range: edit.range,
             text: edit.bytes,
         };
-        Kept::of_change(&file.text, &Change { edits: vec![edit] })
-            .expect("a line and a node start and end on character boundaries inside the text")
+        Change { edits: vec![edit] }
     }
 
     /// The same edit, said to replace all white space between the text above and the text below.

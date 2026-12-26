@@ -1,14 +1,17 @@
-//! One open file: its text, its tree, what the disk held, and the steps since it was opened.
+//! One open file: its text, its tree, what the disk held, and the steps and changes since it was
+//! opened.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::kernel::carry::{Map, carry};
+use crate::kernel::edit::Change;
 use crate::kernel::kept::{Applied, Kept};
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
+use super::changes::{Changes, KeptChange};
 use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
@@ -17,8 +20,8 @@ use super::refusal::Refusal;
 use super::steps::{Checked, Step, Steps};
 
 /// A file as the workspace holds it: the text now, its tree, what the workspace last saw on the
-/// disk, and the steps since it was opened. A file that is not open is read into
-/// one of these too, for the time a query needs it, with no steps yet.
+/// disk, and the steps and changes since it was opened. A file that is not open is read into
+/// one of these too, for the time a query needs it, with no steps and no changes yet.
 #[derive(Clone, Debug)]
 pub struct OpenFile {
     /// The text now.
@@ -30,24 +33,29 @@ pub struct OpenFile {
     pub disk: LastSeen,
     /// The maps from the version the file was opened at to `text`'s, one per change.
     pub steps: Steps,
+    /// The latest changes since the file was opened, whoever made them, each with its number.
+    pub changes: Changes,
 }
 
 /// A file after one change, and the kernel's map across it: `None` when either parse is broken.
 pub struct ChangedFile {
     pub file: OpenFile,
     pub map: Option<Arc<Map>>,
+    /// The change itself, the latest of `file`'s.
+    pub change: Arc<KeptChange>,
 }
 
 impl OpenFile {
     /// A file as it is when nothing is known of it from before: just made, just read from the disk,
-    /// or given a name of another language. `tree` is the tree of `text`, and only ids read in it are
-    /// good.
+    /// or given a name of another language. It has no changes yet. `tree` is the tree of `text`, and
+    /// only ids read in it are good.
     pub fn starting_with(text: Text, tree: Tree, disk: LastSeen) -> OpenFile {
         OpenFile {
             steps: Steps::starting_at(&tree),
             text,
             tree,
             disk,
+            changes: Changes::default(),
         }
     }
 
@@ -72,20 +80,23 @@ impl OpenFile {
             .expect("the whole text lies inside itself")
     }
 
-    /// This file changed to `applied`'s text, whose tree is `tree`, by `by`, with one step more.
-    /// The disk is left as it was: a change through the editor is not saved.
+    /// This file changed by the edits of `change`, which gave `applied`, whose tree is `tree`, by
+    /// `by`: with one step more, and one change more, which has the file's next number. The disk is
+    /// left as it was: a change through the editor is not saved.
     ///
     /// The kernel carries the nodes across the kept bytes when both trees parsed cleanly.
-    pub fn changed(&self, applied: Applied, tree: Tree, by: Author) -> ChangedFile {
+    pub fn changed(&self, change: Change, applied: Applied, tree: Tree, by: Author) -> ChangedFile {
         let map = map_across(&self.tree, &tree, &applied.kept);
         let steps = steps_after(&self.steps, map.as_ref(), &tree, by);
+        let change = Arc::new(self.changes.next(&self.text, change, applied, by));
         let file = OpenFile {
-            text: applied.text,
+            text: change.made.text.clone(),
             tree,
             disk: self.disk,
             steps,
+            changes: self.changes.then(Arc::clone(&change)),
         };
-        ChangedFile { file, map }
+        ChangedFile { file, map, change }
     }
 
     /// Where the node `held` names is now, for a change that overwrites or removes it: the node

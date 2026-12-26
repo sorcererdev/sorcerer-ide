@@ -60,7 +60,8 @@ fn protocol_on(dir: &TempDir) -> Protocol {
 
 fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let root = dir.path();
-    let workspace = Arc::new(Workspace::real(root.to_path_buf()));
+    let (workspace, _) = Workspace::real(root.to_path_buf());
+    let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
     Protocol::real(
         workspace,

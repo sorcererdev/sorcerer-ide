@@ -4,6 +4,7 @@
 
 mod support;
 
+use sorcerer_ide::kernel::diff::diff_within;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::kernel::text::Text;
@@ -14,7 +15,7 @@ use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{
     Author, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, SessionNumber,
 };
-use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, held};
+use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, file_changed, held};
 
 /// A workspace whose disk holds version A at its path.
 fn workspace_with_version_a() -> Workspace {
@@ -150,14 +151,15 @@ fn the_node_moved_but_did_not_change_is_accepted() {
         "107 is {}",
         node.id.hash
     );
+    assert_eq!(b_version, Text::new(&b_text).version());
+    assert_eq!(
+        c_version,
+        Text::new(&text_now(&workspace, A_PATH)).version()
+    );
+    let change = diff_within(&Text::new(&b_text), 1002..1055, NOW_COMMENTED).unwrap();
     assert_eq!(
         replaced.events,
-        [Event::FileChanged {
-            file: file(A_PATH),
-            old: b_version,
-            new: c_version,
-            author: Author::Person,
-        }]
+        [file_changed(A_PATH, &b_text, change, 2, Author::Person)]
     );
 }
 

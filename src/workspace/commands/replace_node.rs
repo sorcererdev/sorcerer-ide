@@ -65,12 +65,19 @@ pub fn replace_node(
 ) -> Result<Replaced, Refusal> {
     workspace.open.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let replaced = looked
             .now
             .and_then(|now| file_with_the_node_replaced(workspace, now, request));
         Ok(match replaced {
-            Ok(replaced) => replaced.into_open_files_and_reply(&looked.open, request),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok(replaced) => {
+                workspace.announcements.announce(&replaced.events);
+                replaced.into_open_files_and_reply(&looked.open, request)
+            }
+            Err(refusal) => {
+                workspace.announcements.announce(&taken_in);
+                (looked.open, Err(refusal))
+            }
         })
     })
 }
@@ -117,6 +124,7 @@ fn replacement_of_the_node(file: &OpenFile, position: u32, text: &str) -> Planne
     let applied =
         Kept::of_change(&file.text, &change).expect("a diff of the text applies to the text");
     PlannedEdit {
+        change,
         applied,
         place: EditedPlace {
             put_in: range.start..range.start + text.len(),

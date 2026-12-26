@@ -3,7 +3,10 @@
 
 mod support;
 
+use sorcerer_ide::kernel::diff::diff;
+use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::node_id::NodeId;
+use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, Inserted, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
@@ -13,11 +16,11 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
+    Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
 };
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A,
-    held,
+    file_changed, held,
 };
 
 /// The path of the small files the tests write out whole.
@@ -190,14 +193,11 @@ fn steps_1_and_2_of_the_example() {
     );
     let b = all_nodes(&workspace, CLOCK_PATH);
     assert!(version_a.to_string().starts_with("f5742195"));
+    assert_eq!(b[0].id.version, Text::new(CLOCK_B).version());
+    let change = exact_insert(1_266, &CLOCK_B[1_266..1_542]);
     assert_eq!(
         inserted.events,
-        [Event::FileChanged {
-            file: file(CLOCK_PATH),
-            old: version_a,
-            new: b[0].id.version,
-            author: Author::Person,
-        }]
+        [file_changed(CLOCK_PATH, CLOCK_A, change, 1, Author::Person)]
     );
     let b_text = text_now(&workspace, CLOCK_PATH);
     assert_eq!(b_text, CLOCK_B);
@@ -893,29 +893,38 @@ fn a_disk_change_comes_first_in_the_events() {
     let a = position_of(&workspace, "fn a() {}");
     insert_at(&workspace, SMALL, Side::After, a, "fn b() {}").unwrap();
     save(&workspace);
-    let saved = id_at(&workspace, SMALL, 0).version;
-    disk.write(SMALL, "fn a() {}\nfn other() {}\n");
-    let listed_again = id_at(&workspace, SMALL, 0).version;
+    let saved = text_now(&workspace, SMALL);
+    let from_the_disk = "fn a() {}\nfn other() {}\n";
+    disk.write(SMALL, from_the_disk);
 
     let inserted = insert_at(&workspace, SMALL, Side::After, a, "fn c() {}").unwrap();
 
+    let after = text_now(&workspace, SMALL);
+    let landed = &after[10..after.len() - "fn other() {}\n".len()];
+    assert_eq!(landed.trim(), "fn c() {}");
+    let by_the_disk = diff(&Text::new(&saved), &Text::new(from_the_disk));
     assert_eq!(
         inserted.events,
         [
-            Event::FileChanged {
-                file: file(SMALL),
-                old: saved,
-                new: listed_again,
-                author: Author::Disk,
-            },
-            Event::FileChanged {
-                file: file(SMALL),
-                old: listed_again,
-                new: id_at(&workspace, SMALL, 0).version,
-                author: Author::Person,
-            },
+            file_changed(SMALL, &saved, by_the_disk, 2, Author::Disk),
+            file_changed(
+                SMALL,
+                from_the_disk,
+                exact_insert(10, landed),
+                3,
+                Author::Person
+            ),
         ]
     );
+}
+
+/// The change that puts `text` in at byte `at`, and nothing else.
+fn exact_insert(at: usize, text: &str) -> Change {
+    let edit = Edit::Exact {
+        range: at..at,
+        text: text.to_string(),
+    };
+    Change { edits: vec![edit] }
 }
 
 /// `text` without the lines `lines` and without `blank` lines beside them, which must be blank:

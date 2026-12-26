@@ -433,6 +433,7 @@ fn wire_event(event: Event) -> WireEvent {
             old,
             new,
             author,
+            ..
         } => WireEvent {
             what: "file_changed".to_string(),
             file: file.as_str().to_string(),

@@ -4,6 +4,7 @@
 
 mod support;
 
+use sorcerer_ide::kernel::diff::diff;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
@@ -15,7 +16,7 @@ use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files
 use sorcerer_ide::workspace::{
     Author, Event, FilePath, HeldNode, NodeLine, ReadAgain, Refusal, short_id,
 };
-use support::{CLOCK_A, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, held};
+use support::{CLOCK_A, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, file_changed, held};
 
 const SECOND_TEST: u32 = 113;
 
@@ -299,12 +300,13 @@ fn a_disk_change_comes_first_in_the_events() {
     assert_eq!(
         events,
         [
-            Event::FileChanged {
-                file: file(CLOCK_PATH),
-                old: Text::new("fn b() {}\n").version(),
-                new: Text::new("fn c() {}\n").version(),
-                author: Author::Disk,
-            },
+            file_changed(
+                CLOCK_PATH,
+                "fn b() {}\n",
+                diff(&Text::new("fn b() {}\n"), &Text::new("fn c() {}\n")),
+                2,
+                Author::Disk
+            ),
             Event::FileDeleted {
                 file: file(CLOCK_PATH),
                 version: Text::new("fn c() {}\n").version(),

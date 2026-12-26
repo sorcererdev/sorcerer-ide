@@ -63,12 +63,19 @@ pub struct Deleted {
 pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result<Deleted, Refusal> {
     workspace.open.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let deleted = looked
             .now
             .and_then(|now| file_with_the_node_deleted(workspace, now, request));
         Ok(match deleted {
-            Ok((file, deleted)) => (looked.open.with(&request.file, file), Ok(deleted)),
-            Err(refusal) => (looked.open, Err(refusal)),
+            Ok((file, deleted)) => {
+                workspace.announcements.announce(&deleted.events);
+                (looked.open.with(&request.file, file), Ok(deleted))
+            }
+            Err(refusal) => {
+                workspace.announcements.announce(&taken_in);
+                (looked.open, Err(refusal))
+            }
         })
     })
 }

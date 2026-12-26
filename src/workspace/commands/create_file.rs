@@ -46,14 +46,19 @@ pub struct Created {
 pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result<Created, Refusal> {
     workspace.open.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
+        let taken_in = looked.events_taken_in();
         let made = refuse_a_file_already_there(looked.now, &request.file)
             .and_then(|()| new_file(workspace, request));
         Ok(match made {
             Ok(file) => {
                 let created = created(&file, request);
+                workspace.announcements.announce(&created.events);
                 (looked.open.with(&request.file, file), Ok(created))
             }
-            Err(refusal) => (looked.open, Err(refusal)),
+            Err(refusal) => {
+                workspace.announcements.announce(&taken_in);
+                (looked.open, Err(refusal))
+            }
         })
     })
 }

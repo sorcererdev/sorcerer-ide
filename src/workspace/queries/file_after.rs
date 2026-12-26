@@ -51,16 +51,11 @@ pub(in crate::workspace) fn file_after(
     if before.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
         return Err(Refusal::BreaksTheParse);
     }
-    let changed = before.changed(edit.applied, tree, author);
+    let changed = before.changed(edit.change, edit.applied, tree, author);
     let facts = workspace.parser.line_facts(path);
     refuse_more_than_was_asked(&before, &changed, &edit.place, &facts)?;
-    let ChangedFile { file, map } = changed;
-    let edited = Event::FileChanged {
-        file: path.clone(),
-        old: before.text.version(),
-        new: file.text.version(),
-        author,
-    };
+    let ChangedFile { file, map, change } = changed;
+    let edited = change.made.event(path);
     Ok(FileAfter {
         file,
         map,

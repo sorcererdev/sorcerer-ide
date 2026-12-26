@@ -4,12 +4,16 @@
 use std::ops::Range;
 
 use crate::kernel::carry::Map;
+use crate::kernel::edit::Change;
 use crate::kernel::kept::Applied;
 
 use super::open_file::OpenFile;
 
 /// An edit of one place, not yet made: the text it gives, and where it is.
 pub struct PlannedEdit {
+    /// The edits themselves, as the event of the change will give them.
+    pub change: Change,
+    /// The text `change` makes of the file's, and the bytes that come through it.
     pub applied: Applied,
     pub place: EditedPlace,
 }
