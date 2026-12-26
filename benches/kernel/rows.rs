@@ -10,7 +10,7 @@ use sorcerer_ide::kernel::kept::Kept;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::kernel::tree::{Parse, Tree};
 
-use crate::harness::{Result, measure};
+use crate::harness::{self, Result};
 use crate::rust_spans::{Spans, spans_of};
 
 // Budgets for the 99th percentile: three times the worst p99 of three runs on the reference
@@ -24,6 +24,8 @@ const BUILD_A_TREE: Duration = Duration::from_micros(9_800);
 const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
 const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_100);
 const KEPT_BYTES_OF_A_LARGE_DIFF: Duration = Duration::from_millis(3);
+/// Runs of each function that are timed, after the warm-up.
+const TIMED_RUNS: usize = 300;
 
 /// Cursors moved in one timed run of the row `move a position`, and ranges followed in one of the
 /// than the clock's tick.
@@ -241,4 +243,27 @@ fn kept_bytes_of_a_large_diff(sample: &Sample) -> Result {
         || (),
         |()| Kept::of_change(&sample.text, &change),
     )
+}
+
+/// `harness::measure` with the runs of this table.
+fn measure<Input, Output>(
+    name: &str,
+    budget: Duration,
+    prepare: impl FnMut() -> Input,
+    run: impl FnMut(Input) -> Output,
+) -> Result {
+    harness::measure(name, budget, TIMED_RUNS, prepare, run)
+}
+
+impl Result {
+    /// The same result for one call, when each timed run made `calls` of them. The clock ticks
+    /// in tens of nanoseconds, so a call shorter than that is timed in a batch.
+    fn per_call(self, calls: u32) -> Result {
+        Result {
+            median: self.median / f64::from(calls),
+            p99: self.p99 / f64::from(calls),
+            worst: self.worst / f64::from(calls),
+            ..self
+        }
+    }
 }
