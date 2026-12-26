@@ -40,6 +40,7 @@ src/                 the core (the root crate, `sorcerer-ide`)
       ports/         traits for what the feature needs from outside
       adapters/      the implementations of those traits, real and in memory
 tests/               service-level tests
+benches/             the time budgets of the kernel and of a key
 view/                `sorcerer-ide-view`: what to show, as plain values (no toolkit)
   src/link/          the one place the view does I/O: the core's socket, the clock
   tests/             the view's tests, with no window
@@ -87,9 +88,10 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 - **`domain/`** uses the kernel and the standard library, and the vocabulary a lower feature
   re-exports, and nothing else. (`agents`' domain names `workspace`'s `SessionNumber`, the number
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
-  `workspace`'s `FilePath`, `FileText`, `WholeLines` and `Refusal`, since a block is a stretch of
-  one of its files. `spellbook check` does not see this exception.) Its functions take values and
-  return values, so it is tested without doubles.
+  `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `FileText`, `LastChange`,
+  `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a block is a stretch of one of
+  its files and follows its changes. `spellbook check` does not see this exception.) Its functions
+  take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
   Every port is `Send + Sync`, since the core shares it across threads.
@@ -105,8 +107,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 
 ## Commands and queries
 
-A **command** is the only code that changes state. It returns its outcome: later, the events it
-caused, which are passed on to windows and to the features that asked for them.
+A **command** is the only code that changes state. It returns its outcome, with the events it
+caused. The commands of `workspace` also announce theirs, and the program passes those on to
+`documents` and to the windows (see "Passing events on").
 
 A **query** changes nothing and never calls a command, so it can run while a command is running.
 A command may call a query of its own feature.
@@ -140,8 +143,10 @@ new one. It has no commands or queries, only types and functions. Its design is 
 - **Pure.** The same input always gives the same output. No files, no clock, no randomness, no
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
-  checks (`benches/kernel.rs`). CI runs it and reports the numbers without failing on them,
-  because shared runners are too noisy to judge. The measurements are in `docs/measurements/`.
+  checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
+  the reply (`benches/type_in_blocks.rs`). CI runs both and reports the numbers without failing on
+  them, because shared runners are too noisy to judge. The measurements are in
+  `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
 
 ## Between features
@@ -164,9 +169,9 @@ new one. It has no commands or queries, only types and functions. Its design is 
                        kernel                 plain types, no I/O
 
   Built: kernel, workspace, agents, documents, protocol, tool_server. Both ways in rest on
-  workspace and agents; neither calls the other. protocol also rests on documents, to answer
-  `watch`, `document` and `add`. agents rests on workspace for one type only (the session's
-  number), and documents rests on workspace for the files its blocks are taken from.
+  workspace and agents; neither calls the other. protocol also rests on documents, for every
+  request about a document and for the pushes. agents rests on workspace for one type only (the
+  session's number), and documents rests on workspace for the files its blocks are taken from.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
@@ -180,10 +185,12 @@ the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
 - What travels up is an event that a command returned. For example, saving a file is a command of
-  `workspace`; it returns "file saved", and that event reaches `history`, which asked for it.
-  `workspace` does not know `history` exists.
-- Every change to code is one call to the command of `workspace` that applies an edit. That is
-  the single place for the author, the version check and the node ids.
+  `workspace`; it returns "file saved", and that event reaches `documents`, whose windows show it.
+  `workspace` does not know `documents` exists: the program's thread carries the event.
+- Every change to code is one call to a command of `workspace`, and each of those changes the open
+  files in one function, `Workspace::change`. That is the single place for the order of changes and
+  for announcing them; each change has its author and its number, and is checked against the version
+  it was made for.
 
 ## Testing
 
@@ -196,9 +203,9 @@ drive it through its commands and queries, as a window or an agent would. They a
 - **parallel by default**: `cargo test` runs them all at once.
 
 No test touches the network or calls a model. The kernel, being pure, is also tested with plain
-values, and has benchmarks with budgets (`cargo bench`). The view's tests are in `view/tests/`:
-they drive the view against a core built `in_memory()` in the same process, and need no window.
-The window's are in `window/tests/`, on GPUI's own test support, and run on macOS only.
+values, and has benchmarks with budgets, as typing has (`cargo bench`). The view's tests are in
+`view/tests/`: they drive the view against a core built `in_memory()` in the same process, and need
+no window. The window's are in `window/tests/`, on GPUI's own test support, and run on macOS only.
 
 ## How the rules are kept
 
@@ -223,7 +230,24 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files` and `Parser`.
+  nothing outside does. Its ports are `Files`, `Parser` and `Announcements`.
+- **One way to change the open files.** Every command that changes them runs in `Workspace::change`
+  and gives an `Outcome`: the open files after it, its events, and its reply. A refused command may
+  have files and events too: what a look at the disk took in is kept and told. The events are
+  announced while the command lock is held, so they are told of in the order the changes were made.
+  The port `Announcements` is a queue in memory, in the program and in tests, and calls nobody;
+  whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept.
+- **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
+  edits and its author. The numbers of a path never begin again while the core runs, also when the
+  file is closed and opened, or another file is renamed to that path. So a number never names
+  another author's change.
+- **Typing does not wait for a parse.** `edit_text` leaves the file with the tree of an older text,
+  and `settle` parses the new one: it takes the text under the command lock, parses with no lock
+  held, and records the nodes under the lock again if the text is still the same. All the edits typed
+  since the last tree are one step for the ids. A text that does not parse is not recorded, and the
+  edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
+  of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
+  While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
 - **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
   version, the number of the last change it holds, and whether it is unsaved. The command
   `open_lines` gives the whole lines a node stands on, with its lead and the comment after it, in a
@@ -243,7 +267,7 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   the clients can name them while `internals/` stays private. Its one port, `Link`, has a socket
   adapter (`socket_link`, over the port `CoreSockets` of `platform`; one JSON object per line) and
   an in-memory double. It holds no rule: each message maps to one command or query, of
-  `workspace`, or of `agents` for `sessions`.
+  `workspace`, of `documents`, or of `agents` for `sessions`.
 - **A connection that stays open.** A connection carries one request and its reply, unless its
   first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
   in order, one reply each, with no limit on the time between them. The client's side is the
@@ -267,7 +291,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   refused after it; it is never done and then lost.
 - **Where commands are put in order** is settled: one lock inside `workspace`. The second way in
   (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
-  them.
+  them. `documents` has a lock of its own, and there the order of the two is fixed: first
+  `documents`', then `workspace`'s.
 
 - **What the workspace last saw on the disk** is one of three states (`LastSeen`), where it was
   once a version or "nothing". A **version**: the disk held that version, and a save writes over
@@ -419,7 +444,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 ## What `documents` is, as built
 
 [The window design](superpowers/specs/2026-12-25-window-design.md) (section 5.4) says what the
-feature is for; this is what part 1 of the window built of it.
+feature is for, and [the design of part 3](superpowers/specs/2026-12-26-window-3-edits-design.md)
+says how it edits. This is what parts 1 and 3 of the window built of it.
 
 - **`documents`** holds named documents behind a lock of its own. A document is an ordered list
   of **blocks**; a block is the whole lines of one node of one file (with its lead), the version
@@ -477,7 +503,7 @@ feature is for; this is what part 1 of the window built of it.
   block has text; the others keep their place, label and lines. `add_block` is refused as
   `block_behind` in a document that has a `behind` or an `unreadable` block, since an overlap
   cannot then be ruled out.
-- **Departure from the design (decision 1 of the plan; the maintainer may overrule).** A block
+- **Departure from the design (decision 1 of part 1's plan; the maintainer may overrule).** A block
   opened from a file's own node is the whole file for good: it is measured again at each read, so
   text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says
   an edit exactly at a block's edge by someone else is outside the block. That rule holds for
@@ -603,8 +629,9 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block`, `follow_changes` and `document_text`.
-  Still to come: typed edits, undo, saving, and the store that keeps blocks between runs.
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `type_in_blocks`,
+  `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that keeps blocks
+  between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
@@ -641,4 +668,3 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   tools now waits for the last part of the missing edits.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.
-

@@ -14,7 +14,8 @@ short form.
   changes nothing and never calls a command; a command may call a query of its own feature.
 - **`domain/` uses the kernel and std only, and the vocabulary a lower feature re-exports.** No
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
-  `SessionNumber`, and `documents`' its `FilePath`, `FileText`, `WholeLines` and `Refusal`;
+  `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`,
+  `FileText`, `LastChange`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`;
   `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
@@ -28,6 +29,11 @@ short form.
 - **Features are reached through their commands and queries.** Never through `internals/`. Calls
   go down the stack of features, never sideways or upward; what travels up is an event a command
   returned.
+- **A change is made in one place, and told of in order.** Every command that changes the open files
+  runs in `Workspace::change`, which announces its events through the port `Announcements` while the
+  command lock is held. A key never waits for the parse of what it typed: `edit_text` leaves that to
+  `settle`. `documents`' lock is taken before `workspace`'s, never after. One thread in `src/main.rs`
+  joins the features: it follows each event, pushes it to those who watch, then settles the files.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
