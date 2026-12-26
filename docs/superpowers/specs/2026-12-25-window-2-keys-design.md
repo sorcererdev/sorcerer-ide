@@ -141,7 +141,8 @@ part 2 there are two: put a text on the system clipboard, and close the window.
   `place_cursor` and `drag_selection`) the window is scrolled, by as little as will do, so the
   head is shown. Other actions (`cancel`, `set`, counts, registers, the prompt, the key list)
   leave the window where it is. The wheel moves the window and not the cursor; the cursor may be
-  off screen until the next motion.
+  off screen until the next motion. A window made smaller keeps a head that was shown, and leaves
+  one that the wheel had scrolled off where it is.
 - Movement is by character (`char`), not by grapheme cluster. This is a known limit.
 
 ### 5.3 Actions and the registry
@@ -177,10 +178,9 @@ The only operator in part 2 is `copy`. `operator delete` and `operator change` c
 
 Targets of part 2: `left`, `right`, `up`, `down`, `next_word_start`, `previous_word_start`,
 `next_word_end`, `line_start`, `first_non_blank`, `line_end`, `first_line`, `line`,
-`to_character`, `before_character`, `half_window_down`, `half_window_up`. Neovim's edges needed six
-more, each named for what it does and bound in one layer: `next_word_start_or_line_end`,
-`previous_word_start_or_whole_lines` and `next_word_end_or_document_end` (while an operator
-waits), `next_word_start_or_document_end` (the visual modes), and `last_character_of_the_count` and
+`to_character`, `before_character`, `half_window_down`, `half_window_up`. Neovim's edges needed four
+more, each named for what it does and bound in one layer: `next_word_start_or_line_end` and
+`previous_word_start_or_whole_lines` (while an operator waits), and `last_character_of_the_count` and
 `last_line_of_the_count` (`v` and `V` after a count). Objects: `line`, `inside_word`, `around_word`,
 and `inside` and `around` with one of `( [ { "`; and for the operator layer `inside_word_or_whole_lines`
 and `inside_before_line_end` with a pair. `collapse` has a fourth end, `first_line`.
@@ -191,7 +191,10 @@ and `inside_before_line_end` with a pair. `collapse` has a fourth end, `first_li
   the last line of the document. Both keep the column the selection wants, as `up` and `down`
   do, and so do the half-window targets. This is what `nvim --clean` does (`nostartofline` is
   Neovim's default), and Neovim's defaults are the measure throughout.
-- `left` and `right` stay on their line. The word motions cross lines.
+- `left` and `right` stay on their line. The word motions cross lines. With no word left,
+  `next_word_start` and `next_word_end` go to the end of the document, after its last character, for
+  every mapping; `rests` (5.5) says whether the head may stay there or is pulled back onto that
+  character.
 - A count repeats a motion. A count before an operator and one before its motion multiply.
 - `half_window_down` moves the cursor and the window by half the rows of text shown, header rows
   counted as rows. A count before `ctrl-d` or `ctrl-u` says how many rows half a window is, at
@@ -251,6 +254,19 @@ A mapping with a parent has the parent's layers first and its own after them, so
 person's file usually begins `parent = "vim"` and holds a layer or two. Such a file needs no
 `name`: it has its parent's. A file with no parent needs one, and without it the file is at fault.
 
+A layer of keys in a person's file is given `when = "prompt == closed"`:
+
+```toml
+parent = "vim"
+
+[[layer]]
+when = "prompt == closed"
+keys."H" = "move first_non_blank"
+```
+
+Without it the layer holds while a line is typed after `:` too, and it comes after the built-in
+layer of the prompt, so it takes its keys from the line: an `H` typed there would move the cursor.
+
 **Settings of a layer.** The value of the latest active layer that sets one is in force. With no
 active layer setting one, it is the first value in its row. The settings are about the cursor in
 the document; the prompt's cursor is always a bar at the end of its line. They do not depend on
@@ -306,7 +322,7 @@ when = "prompt == closed"
 keys."0" = "count_digit 0"
 
 [[layer]]
-when = "waiting == operator"
+when = "waiting == operator and prompt == closed"
 keys."y"   = "select line"
 keys."i w" = "select inside_word_or_whole_lines"
 
@@ -320,12 +336,16 @@ rests = "anywhere"
 when = "mode == visual"
 selection = "with_its_ends"
 
+# The keys of both visual modes.
+[[layer]]
+when = "mode != normal and prompt == closed"
+keys."escape" = ["cancel", "set mode normal", "collapse head"]
+click = ["place_cursor", "cancel", "set mode normal"]
+
 [[layer]]
 when = "mode == visual and prompt == closed"
-keys."y"      = ["copy", "collapse start", "set mode normal"]
-keys."escape" = ["cancel", "set mode normal", "collapse head"]
-keys."v"      = ["cancel", "set mode normal", "collapse head"]
-click = ["place_cursor", "cancel", "set mode normal"]
+keys."y" = ["copy", "collapse start", "set mode normal"]
+keys."v" = ["cancel", "set mode normal", "collapse head"]
 
 # After the layers of every mode, so that the key list shows it first.
 [[layer]]
@@ -379,14 +399,14 @@ clipboard.
   that is no action gives `no action named …` in the status row. `:w` says so until part 3.
 - `show_keys` lists, for the context as it is, each binding that could be reached: its keys, its
   actions and the registry's sentence. A binding hidden by a later layer or by `false` is left
-  out. It is built from the layers and the registry at each frame, so after `y` it shows the keys
+  out. It is built from the layers and the registry after each input, so after `y` it shows the keys
   that finish the copy: while an operator waits, a binding that would only give the operator up
   is left out too (it still hides the one below it). Counts, registers, `escape` and `f1` stay.
-  The window draws it as rows above the status row, at most 12 of them (the rest is `… and N
-  more`). The rows it takes are not the text's: the view has that many fewer rows for text. Opening
-  the list, or a list that grows, scrolls by as little as will do to keep a head that was in view;
-  closing it leaves the top where it is. So the head is never under the list after an action, and
-  the wheel reaches the last line.
+  The window draws it as rows above the status row, at most 12 rows, the last being `… and N more`
+  when keys are left out. The rows it takes are not the text's: the view has that many fewer rows
+  for text. Opening the list, or a list that grows, scrolls by as little as will do to keep a head
+  that was in view; closing it leaves the top where it is. So the head is never under the list after
+  an action, and the wheel reaches the last line.
 
 ### 5.8 The window
 
@@ -414,7 +434,9 @@ All of this is in `window/`, on macOS, and small:
 
 - `view/tests/neovim/cases.toml` is written by hand. A case is a name, the file it starts from,
   where the cursor starts, and the keys, in the mapping's own spelling.
-- `view/tests/neovim/record.lua` is run by `nvim --clean --headless -l`. It plays each case and
+- `view/tests/neovim/record.lua` is run by
+  `nvim --clean -n --headless -l view/tests/neovim/record.lua`, from the repository's root (`-n`: no
+  swap file, so a Neovim of the person's own is not disturbed). It plays each case and
   writes `view/tests/neovim/expected.json`: for each case the cursor (line and byte column), the
   mode, and the unnamed register with its kind. The file names the Neovim version that wrote it.
   A case that turns on the window's height (`Ctrl-d`, `Ctrl-u`) names the rows of text; the
@@ -516,8 +538,10 @@ By the maintainer, with a core serving.
 3. `"+yiw`, then paste in another program: the word under the cursor.
 4. `f1`: the key list. `y`: it now shows the keys that finish a copy. `escape`.
 5. A click and a drag place the cursor and select. The wheel scrolls.
-6. Write `~/.config/sorcerer-ide/keys.toml` with `parent = "vim"` and a layer that binds `H` to
-   `move first_non_blank`. Start the window again: `H` holds, and every other key is as before.
+6. Write `~/.config/sorcerer-ide/keys.toml` with `parent = "vim"` and a layer with
+   `when = "prompt == closed"` that binds `H` to `move first_non_blank`. Without the `when` the layer
+   would take the `H` from the prompt (5.5). Start the window again: `H` holds, and every other key
+   is as before.
 7. `:q` closes the window.
 
 ## 12. What changed while building
@@ -528,11 +552,12 @@ history can follow it. [The report of part 2](../../reports/2026-12-26-window-2.
 ruling made on the way, the numbers, and what is known not to work.
 
 1. **More targets and objects, all rows of the mapping (5.3).** Neovim's edges needed
-   `next_word_start_or_line_end`, `previous_word_start_or_whole_lines` and
-   `next_word_end_or_document_end` (bound while an operator waits), `next_word_start_or_document_end`
-   (the visual modes), `last_character_of_the_count` and `last_line_of_the_count` (`v` and `V`
-   after a count), the objects `inside_word_or_whole_lines` and `inside_before_line_end` (the
-   operator layer), and a fourth end of `collapse`, `first_line`. None is a rule of the editor.
+   `next_word_start_or_line_end` and `previous_word_start_or_whole_lines` (bound while an operator
+   waits), `last_character_of_the_count` and `last_line_of_the_count` (`v` and `V` after a count),
+   the objects `inside_word_or_whole_lines` and `inside_before_line_end` (the operator layer), and a
+   fourth end of `collapse`, `first_line`. None is a rule of the editor. Two more targets,
+   `next_word_start_or_document_end` and `next_word_end_or_document_end`, were built and dropped
+   again by the final review: the plain word motions now go to the document's end themselves.
 2. **Four reaches, not three (5.3).** The fourth, "up to, or whole lines", is for `y w` and `y b`.
 3. **A count sets the half window for good (5.3).** After `3 ctrl-d`, a later `ctrl-d` or `ctrl-u`
    moves three rows too, until the window's height changes. Neovim does this.
@@ -544,12 +569,17 @@ ruling made on the way, the numbers, and what is known not to work.
    (the mode is set before the selection collapses), a click that also drops what waits and the
    drag that sets `visual`, the digits `1` to `9` in the base layer and `0` apart, and `f1` in a
    layer of its own.
-5. **A mapping with a parent needs no name (5.5).** The file of step 6 of section 11 has none.
-6. **What scrolls the window to the head (5.2).** Only the actions that move a head.
+5. **A person's own file (5.5).** With a parent it needs no name; the file of step 6 of section 11
+   has none. That file's layer has `when = "prompt == closed"`, which the first text left out: it
+   would have taken its key from the prompt.
+6. **What scrolls the window to the head (5.2).** Only the actions that move a head, and a window
+   made smaller, which keeps a head that was in view.
 7. **Operators (5.6).** Where the cursor goes after one, what gives one up, and an empty object.
-8. **The key list (5.7).** It leaves out what would only give an operator up, and it takes its
-   rows from the text, so the head is never under it.
+8. **The key list (5.7).** It leaves out what would only give an operator up, it takes its rows
+   from the text, so the head is never under it, and it is worked out after each input, not for
+   each frame.
 9. **A click drops a waiting count and register (5.6),** and the window sends a drag only when the
    pointer reaches another character.
-10. **The Neovim files (5.10).** 337 cases, 5 of them marked as meant to differ; the report lists
-    them with their reasons.
+10. **The Neovim files (5.10).** 339 cases, 5 of them marked as meant to differ; the report lists
+    them with their reasons. They are recorded with `-n`, so a Neovim of the person's own is not
+    disturbed.

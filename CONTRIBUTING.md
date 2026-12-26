@@ -113,9 +113,22 @@ core only when it starts, so a change made afterwards is shown when it is starte
 Every key is the mapping's. The built-in mapping is `view/src/keys/vim.toml`. A mapping of your
 own is `keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME` (else `~/.config`; on
 Windows, of `%APPDATA%`). It is read once, when the window starts; a file with a fault is set aside
-whole, and the status row says the first fault with its line. Begin it with `parent = "vim"` to
-keep the built-in layers and add your own after them. `f1` lists the keys that can be reached,
-`:` opens the prompt for an action by name, and `:q` closes the window.
+whole, and the status row says the first fault with its line. `f1` lists the keys that can be
+reached, `:` opens the prompt for an action by name, and `:q` closes the window.
+
+Begin your file with `parent = "vim"` to keep the built-in layers and add your own after them:
+
+```toml
+parent = "vim"
+
+[[layer]]
+when = "prompt == closed"
+keys."H" = "move first_non_blank"
+```
+
+Give a layer of keys the condition `prompt == closed`, as here. A layer with no `when` holds while
+a line is typed after `:` too, and your layers come after the built-in ones, so it takes its keys
+from the prompt: with `q` bound in one, `:q` could not be typed.
 
 The built-in mapping is measured against Neovim. `view/tests/neovim/cases.toml` is written by hand:
 each case is a name, a text or a fixture, where the cursor starts and the keys. `record.lua` plays

@@ -473,10 +473,10 @@ names them.
     a sequence of keys through the layers (the later first, five rules, one default). The settings
     of the layers in force (`cursor`, `rests`, `selection`, `move`) say what the editor's cursor
     and selections are, so that visual modes are rows and settings, not code
-    (`settings_in_force.rs`). `key_list.rs` lists the bindings that could be reached. The built-in
-    mapping is `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a
-    person's own mapping when there is one, or sets it aside whole, with the first fault as a
-    notice;
+    (`settings_in_force.rs`). `key_list.rs` lists the bindings that could be reached; while the list
+    is open the view works it out after each input, not for each frame. The built-in mapping is
+    `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a person's own
+    mapping when there is one, or sets it aside whole, with the first fault as a notice;
   - what waits and what is held: `waiting.rs` (a count, a register name and an operator, which
     multiply), `register.rs` (the unnamed register and `+`), `context.rs` (the mapping's contexts
     and the editor's own: `waiting`, `count`, `prompt`), `prompt.rs`, `pointed.rs` (where the
