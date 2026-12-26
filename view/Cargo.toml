@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 sorcerer-ide = { path = ".." }
+toml = { version = "1.2", default-features = false, features = ["parse", "std"] }
 tree-sitter = "0.27"
 tree-sitter-highlight = "0.27"
 tree-sitter-json = "0.24.8"
@@ -20,4 +21,5 @@ tree-sitter-toml-ng = "0.7.0"
 tree-sitter-yaml = "0.7.2"
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"

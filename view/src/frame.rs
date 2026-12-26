@@ -1,5 +1,7 @@
 //! The frame: the rows a window of the view shows, as plain values for the window to paint.
 
+use std::ops::Range;
+
 use crate::colour::colours::Colour;
 
 /// A stretch of one line with one colour. Its text has tabs already turned into spaces.
@@ -15,16 +17,61 @@ pub enum Row {
     /// The row above a block: `src/platform/adapters/fixed_clock.rs  lines 1-38`, with `  unsaved`
     /// and then `  behind`, `  lost` or `  unreadable: <reason>` added when they hold.
     Header { text: String },
-    /// One line of a block; `line` is its number in the file, from 1.
-    Line { line: usize, runs: Vec<Run> },
+    /// One line of a block.
+    Line {
+        /// Its number in the file, from 1.
+        line: usize,
+        runs: Vec<Run>,
+        /// The columns that are selected, counted as the row is drawn. A selected line end is one
+        /// column past the last character: the whole of a line of 17 characters is `0..18`.
+        selected: Vec<Range<usize>>,
+    },
 }
 
-/// What the window shows: the rows of the document that fit it, and the status row's text.
+/// What the window shows: the rows of the document that fit it, the cursor, and the status row's
+/// text.
 ///
 /// With version A of `fixed_clock.rs` shown in a window of 20 rows, the frame holds the header and
 /// lines 1 to 19, and its status reads `main  1 block`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub rows: Vec<Row>,
+    /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
+    pub cursor: Option<Cursor>,
     pub status: String,
+    /// The whole list of keys while it is open, for the window to show as much of as it has room
+    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it.
+    pub keys: Option<Vec<KeyLine>>,
+    /// The line typed so far while the prompt is open, without the `:` before it.
+    pub prompt: Option<String>,
+}
+
+/// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyLine {
+    /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
+    pub keys: String,
+    /// The text of the action, or of each with `, ` between two.
+    pub actions: String,
+    /// What the registry says of the action, or of each in turn.
+    pub sentence: String,
+}
+
+/// The cursor in a frame: its row, counted from 0 at the top of the frame, its column as the row is
+/// drawn (a tab runs to the next stop of 4), and its shape.
+///
+/// On the first line of version A of `fixed_clock.rs`, below the header, it is at row 1, column 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cursor {
+    pub row: usize,
+    pub column: usize,
+    pub shape: CursorShape,
+}
+
+/// How the cursor is drawn: a bar before a character, or a block over it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    #[default]
+    Bar,
+    Block,
 }

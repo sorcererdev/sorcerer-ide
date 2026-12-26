@@ -9,8 +9,11 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::layout::DocumentLayout;
 use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::selections::position::Position;
+use sorcerer_ide_view::selections::text::Place;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
 
@@ -18,7 +21,11 @@ const WAIT: Duration = Duration::from_secs(10);
 
 fn view_of_version_a() -> View {
     let core = TestCore::with_version_a();
-    let mut view = View::opening(Some(A_PATH.to_string()), Box::new(NoColours));
+    let mut view = View::opening(
+        Some(A_PATH.to_string()),
+        Box::new(NoColours),
+        default_mapping(),
+    );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();
     view
 }
@@ -40,7 +47,7 @@ fn block(file: &str, text: &str) -> WireBlock {
 }
 
 fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
-    let mut view = View::opening(None, Box::new(NoColours));
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     let document = WireDocument {
         name: "main".to_string(),
         blocks,
@@ -95,11 +102,11 @@ fn the_wheel_moves_the_top_and_stops_at_both_ends() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
 
-    view.take(Input::Scroll { rows: 5 });
+    view.take(Input::Wheel { rows: 5 });
     assert_eq!(line_numbers(&view.frame()), (5..=24).collect::<Vec<_>>());
-    view.take(Input::Scroll { rows: 100 });
+    view.take(Input::Wheel { rows: 100 });
     assert_eq!(line_numbers(&view.frame()), (19..=38).collect::<Vec<_>>());
-    view.take(Input::Scroll { rows: -1000 });
+    view.take(Input::Wheel { rows: -1000 });
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
 }
 
@@ -110,7 +117,7 @@ fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
 
     let frame = view.frame();
 
-    let Row::Line { line, runs } = &frame.rows[36] else {
+    let Row::Line { line, runs, .. } = &frame.rows[36] else {
         panic!("not a line: {:?}", frame.rows[36]);
     };
     assert_eq!(*line, 36);
@@ -119,7 +126,7 @@ fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
     assert_eq!(runs[0].colour, Colour::Plain);
     let source: Vec<&str> = support::VERSION_A.lines().collect();
     for row in &frame.rows[1..] {
-        if let Row::Line { line, runs } = row {
+        if let Row::Line { line, runs, .. } = row {
             let joined: String = runs.iter().map(|run| run.text.as_str()).collect();
             assert_eq!(joined, source[line - 1]);
         }
@@ -132,7 +139,7 @@ fn a_window_taller_than_the_document_shows_it_all_and_nothing_moves_it() {
     view.take(Input::Resize { rows: 60 });
     let before = view.frame();
 
-    view.take(Input::Scroll { rows: 7 });
+    view.take(Input::Wheel { rows: 7 });
 
     assert_eq!(before.rows.len(), 39);
     assert_eq!(view.frame(), before);
@@ -142,7 +149,7 @@ fn a_window_taller_than_the_document_shows_it_all_and_nothing_moves_it() {
 fn a_window_of_no_rows_gives_no_rows_and_keeps_its_top() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
-    view.take(Input::Scroll { rows: 5 });
+    view.take(Input::Wheel { rows: 5 });
     let before = view.frame();
 
     view.take(Input::Resize { rows: 0 });
@@ -156,7 +163,7 @@ fn a_window_of_no_rows_gives_no_rows_and_keeps_its_top() {
 fn growing_the_window_at_the_end_keeps_the_last_row_at_the_bottom() {
     let mut view = view_of_version_a();
     view.take(Input::Resize { rows: 20 });
-    view.take(Input::Scroll { rows: 100 });
+    view.take(Input::Wheel { rows: 100 });
 
     view.take(Input::Resize { rows: 30 });
 
@@ -176,7 +183,7 @@ fn an_empty_document_gives_no_rows() {
 
 #[test]
 fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
-    let mut view = View::opening(None, Box::new(NoColours));
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     view.take(Input::Resize { rows: 20 });
 
     let frame = view.frame();
@@ -219,7 +226,8 @@ fn a_blank_line_in_the_middle_is_a_row_with_no_runs() {
         frame.rows[2],
         Row::Line {
             line: 2,
-            runs: vec![]
+            runs: vec![],
+            selected: vec![],
         }
     );
 }
@@ -273,7 +281,7 @@ fn a_window_can_start_in_the_second_block() {
         3,
     );
 
-    view.take(Input::Scroll { rows: 2 });
+    view.take(Input::Wheel { rows: 2 });
 
     assert_eq!(texts(&view.frame()), ["b", "# src/b.rs  lines 1-2", "c"]);
 }
@@ -310,7 +318,7 @@ fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
     let mut view = view_of(vec![block("src/big.rs", &text)], 20);
 
     assert_eq!(view.frame().rows.len(), 20);
-    view.take(Input::Scroll { rows: 1_000_000 });
+    view.take(Input::Wheel { rows: 1_000_000 });
     let frame = view.frame();
 
     assert_eq!(frame.rows.len(), 20);
@@ -320,7 +328,7 @@ fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
 #[test]
 fn a_new_document_with_fewer_rows_pulls_the_top_back() {
     let mut view = view_of(vec![block("src/a.rs", &"x\n".repeat(50))], 10);
-    view.take(Input::Scroll { rows: 1000 });
+    view.take(Input::Wheel { rows: 1000 });
 
     let short = WireDocument {
         name: "main".to_string(),
@@ -336,7 +344,63 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
 
-    let rows = layout.rows(&blocks, 1, usize::MAX);
+    let rows = layout.rows(&blocks, 1, usize::MAX, &[]);
 
     assert_eq!(rows.len(), 2);
+}
+
+#[test]
+fn a_position_and_its_drawn_place_give_each_other_back() {
+    let blocks = vec![block("src/a.rs", "\tab\n        x\né\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
+
+    for (byte, row, column) in [(0, 1, 0), (1, 1, 4), (3, 1, 6), (8, 2, 4), (14, 3, 0)] {
+        let position = Position { block: 1, byte };
+        let place = Place { row, column };
+        assert_eq!(text.place_of(position), Some(place));
+        assert_eq!(text.nearest_to_place(place), Some(position));
+    }
+}
+
+#[test]
+fn a_place_with_no_character_gives_the_nearest_one() {
+    let blocks = vec![block("src/a.rs", "\tab\r\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
+
+    for (place, row, column, byte) in [
+        ("inside the tab", 1, 2, 0),
+        ("past the line's end", 1, 40, 3),
+        ("on the header", 0, 0, 0),
+        ("below the last row", 2, 0, 0),
+    ] {
+        let nearest = text.nearest_to_place(Place { row, column });
+        assert_eq!(nearest, Some(Position { block: 1, byte }), "{place}");
+    }
+}
+
+#[test]
+fn a_position_no_row_shows_has_no_place() {
+    let blocks = vec![block("src/a.rs", "é\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
+
+    for (block, byte) in [(1, 1), (1, 9), (2, 0)] {
+        assert_eq!(text.place_of(Position { block, byte }), None);
+    }
+}
+
+/// Version A ends with the line end of line 38, `}`: byte 1045 is that line end, and 1046 the end
+/// of the text.
+#[test]
+fn the_end_of_the_text_is_drawn_at_the_end_of_its_last_line() {
+    let blocks = vec![block(A_PATH, support::VERSION_A)];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let text = layout.text(&blocks);
+
+    for byte in [1045, 1046] {
+        let place = Place { row: 38, column: 1 };
+        assert_eq!(text.place_of(Position { block: 1, byte }), Some(place));
+    }
 }

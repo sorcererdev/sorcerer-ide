@@ -1,0 +1,138 @@
+name = "vim"
+context.mode = ["normal", "visual", "visual_line"]
+names.q = "quit"
+
+# Always, also while a line is typed in the prompt: how the cursor looks and rests, and the wheel.
+[[layer]]
+cursor = "block"
+rests = "on_a_character"
+wheel = "scroll_with_wheel"
+
+# Every mode. The list of keys shows its first lines only, so what a person needs first is first.
+[[layer]]
+when = "prompt == closed"
+keys.":" = "ask_action"
+keys."h" = "move left"
+keys."j" = "move down"
+keys."k" = "move up"
+keys."l" = "move right"
+keys."w" = "move next_word_start"
+keys."b" = "move previous_word_start"
+keys."e" = "move next_word_end"
+keys."v" = "set mode visual"
+keys."y" = "operator copy"
+keys."escape" = "cancel"
+keys."V" = "set mode visual_line"
+keys."f <character>" = "move to_character"
+keys."t <character>" = "move before_character"
+keys."0" = "move line_start"
+keys."^" = "move first_non_blank"
+keys."$" = "move line_end"
+keys."g g" = "move first_line"
+keys."G" = "move line"
+keys."ctrl-d" = "move half_window_down"
+keys."ctrl-u" = "move half_window_up"
+keys."\" <character>" = "register"
+click = ["place_cursor", "cancel"]
+drag = ["drag_selection", "set mode visual"]
+keys."1" = "count_digit 1"
+keys."2" = "count_digit 2"
+keys."3" = "count_digit 3"
+keys."4" = "count_digit 4"
+keys."5" = "count_digit 5"
+keys."6" = "count_digit 6"
+keys."7" = "count_digit 7"
+keys."8" = "count_digit 8"
+keys."9" = "count_digit 9"
+
+# A 0 goes on with a number that has begun. It cannot begin one, and then the layer above has it.
+[[layer]]
+when = "prompt == closed"
+keys."0" = "count_digit 0"
+
+# A number before a visual mode is how much is selected.
+[[layer]]
+when = "count == begun and prompt == closed"
+keys."v" = ["set mode visual", "extend last_character_of_the_count"]
+keys."V" = ["set mode visual_line", "extend last_line_of_the_count"]
+
+# What an operator takes, where that is not what the motion alone goes over. It takes no half
+# window: a key bound to `false` gives it up, as any key that is not bound does.
+[[layer]]
+when = "waiting == operator and prompt == closed"
+keys."y" = "select line"
+keys."w" = "move next_word_start_or_line_end"
+keys."b" = "move previous_word_start_or_whole_lines"
+keys."i w" = "select inside_word_or_whole_lines"
+keys."a w" = "select around_word"
+keys."i (" = "select inside_before_line_end ("
+keys."a (" = "select around ("
+keys."i [" = "select inside_before_line_end ["
+keys."a [" = "select around ["
+keys."i {" = "select inside_before_line_end {"
+keys."a {" = "select around {"
+keys."i \"" = "select inside \""
+keys."a \"" = "select around \""
+keys."ctrl-d" = false
+keys."ctrl-u" = false
+
+# What the visual modes set. It holds while a line is typed too, so that a selection stays as it
+# looks. The cursor may stand on a line's end, and the selection then takes the line end, unless it
+# is the last line's.
+[[layer]]
+when = "mode != normal"
+move = "keeps_the_anchor"
+rests = "anywhere"
+
+[[layer]]
+when = "mode == visual"
+selection = "with_its_ends"
+
+[[layer]]
+when = "mode == visual_line"
+selection = "whole_lines"
+
+# The keys of both visual modes. Leaving one also drops a count or a register that waits. The mode
+# is set before the selection collapses, which it cannot do in a document with no text. An object
+# makes a selection of characters, also from whole lines. The `y` here is for a selection with
+# nothing to copy, on an empty last line: the layers below bind it for every other.
+[[layer]]
+when = "mode != normal and prompt == closed"
+keys."escape" = ["cancel", "set mode normal", "collapse head"]
+keys."y" = ["cancel", "set mode normal", "collapse head"]
+keys."i w" = ["select inside_word", "set mode visual"]
+keys."a w" = ["select around_word", "set mode visual"]
+keys."i (" = ["select inside (", "set mode visual"]
+keys."a (" = ["select around (", "set mode visual"]
+keys."i [" = ["select inside [", "set mode visual"]
+keys."a [" = ["select around [", "set mode visual"]
+keys."i {" = ["select inside {", "set mode visual"]
+keys."a {" = ["select around {", "set mode visual"]
+keys."i \"" = ["select inside \"", "set mode visual"]
+keys."a \"" = ["select around \"", "set mode visual"]
+click = ["place_cursor", "cancel", "set mode normal"]
+
+[[layer]]
+when = "mode == visual and prompt == closed"
+keys."y" = ["copy", "collapse start", "set mode normal"]
+keys."v" = ["cancel", "set mode normal", "collapse head"]
+keys."V" = ["cancel", "set mode visual_line"]
+
+[[layer]]
+when = "mode == visual_line and prompt == closed"
+keys."y" = ["copy", "collapse first_line", "set mode normal"]
+keys."v" = ["cancel", "set mode visual"]
+keys."V" = ["cancel", "set mode normal", "collapse head"]
+
+# The list of keys has the later layers first. This one is after those of every mode, so that the
+# first line says how to close the list.
+[[layer]]
+when = "prompt == closed"
+keys."f1" = "show_keys"
+
+# The prompt. A character that is typed goes into its line, without a binding.
+[[layer]]
+when = "prompt == open"
+keys."enter" = "prompt_accept"
+keys."escape" = "prompt_cancel"
+keys."backspace" = "prompt_delete_back"

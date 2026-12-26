@@ -7,9 +7,8 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::frame::{Row, Run};
-
-/// How many columns a tab stop is apart.
-const TAB_WIDTH: usize = 4;
+use crate::selections::selection::Covered;
+use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
 
 /// The layout of every block of the copy, in the copy's order.
 #[derive(Default)]
@@ -45,26 +44,56 @@ impl DocumentLayout {
     }
 
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
-    /// made from.
-    pub fn rows(&self, blocks: &[WireBlock], top: usize, count: usize) -> Vec<Row> {
+    /// made from, and `covered` is what the selections cover, for each row to say which of its
+    /// columns are selected.
+    pub fn rows(
+        &self,
+        blocks: &[WireBlock],
+        top: usize,
+        count: usize,
+        covered: &[Covered],
+    ) -> Vec<Row> {
+        let text = self.text(blocks);
         let mut rows = Vec::new();
         let mut first_row_of_block = 0;
-        for (block, layout) in blocks.iter().zip(&self.blocks) {
+        for (index, (block, layout)) in blocks.iter().zip(&self.blocks).enumerate() {
             let end = first_row_of_block + layout.row_count();
             let wanted = top.max(first_row_of_block)..top.saturating_add(count).min(end);
-            for row in wanted {
-                rows.push(layout.row(block, row - first_row_of_block));
+            if !wanted.is_empty() {
+                let selected: Vec<Range<usize>> = covered
+                    .iter()
+                    .map(|covered| text.bytes_between(covered.start, covered.end, index))
+                    .collect();
+                rows.extend(
+                    wanted.map(|row| layout.row(block, row - first_row_of_block, &selected)),
+                );
             }
             first_row_of_block = end;
         }
         rows
+    }
+
+    /// The text of `blocks`, the copy this layout was made from, for a motion to move in.
+    pub fn text<'a>(&'a self, blocks: &'a [WireBlock]) -> DocumentText<'a> {
+        DocumentText::of(
+            blocks
+                .iter()
+                .zip(&self.blocks)
+                .map(|(block, layout)| BlockText {
+                    number: block.number,
+                    text: &block.text,
+                    line_starts: &layout.line_starts,
+                    first_line_in_file: block.lines.0,
+                }),
+        )
     }
 }
 
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
     header: String,
-    line_starts: Vec<usize>,
+    /// A block that is not shown has no lines.
+    line_starts: LineStarts,
     spans: Vec<Span>,
 }
 
@@ -74,9 +103,9 @@ impl BlockLayout {
         BlockLayout {
             header: header_text(block),
             line_starts: if shown {
-                line_starts(&block.text)
+                LineStarts::of(&block.text)
             } else {
-                vec![]
+                LineStarts::default()
             },
             spans: if shown {
                 colours.colour(&block.file, &block.text)
@@ -87,34 +116,28 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        1 + self.line_starts.len()
+        1 + self.line_starts.count()
     }
 
-    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1.
-    fn row(&self, block: &WireBlock, row: usize) -> Row {
-        let Some(index) = row.checked_sub(1) else {
-            return Row::Header {
+    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `selected` is the
+    /// stretches of the block's bytes that are selected.
+    fn row(&self, block: &WireBlock, row: usize, selected: &[Range<usize>]) -> Row {
+        let line = row
+            .checked_sub(1)
+            .and_then(|index| self.line_starts.line(block.number, &block.text, index));
+        match line {
+            None => Row::Header {
                 text: self.header.clone(),
-            };
-        };
-        let range = self.line_range(&block.text, index);
-        Row::Line {
-            line: block.lines.0 + index,
-            runs: runs_of(&block.text, range, &self.spans),
+            },
+            Some(line) => Row::Line {
+                line: block.lines.0 + row - 1,
+                runs: runs_of(&block.text, line.bytes(), &self.spans),
+                selected: selected
+                    .iter()
+                    .filter_map(|bytes| line.columns_in(bytes))
+                    .collect(),
+            },
         }
-    }
-
-    /// The bytes of line `index` (from 0) without its line end, `\n` or `\r\n`.
-    fn line_range(&self, text: &str, index: usize) -> Range<usize> {
-        let start = self.line_starts[index];
-        let end = self
-            .line_starts
-            .get(index + 1)
-            .copied()
-            .unwrap_or(text.len());
-        let line = text[start..end].trim_end_matches('\n');
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        start..start + line.len()
     }
 }
 
@@ -135,15 +158,6 @@ fn header_text(block: &WireBlock) -> String {
         "{}  lines {}-{}{unsaved}{state}",
         block.file, block.lines.0, block.lines.1
     )
-}
-
-/// Where each line of `text` starts. A last line end has no empty line after it, and an empty
-/// text has no line: `a\nb\n` gives 0 and 2.
-fn line_starts(text: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-        .filter(|start| *start < text.len())
-        .collect()
 }
 
 /// The runs of the line at `range`, cut where the colour changes, with tabs as spaces.
@@ -189,14 +203,13 @@ fn pieces_of(range: Range<usize>, spans: &[Span]) -> Vec<(Range<usize>, Colour)>
 fn spaced_tabs(piece: &str, column: &mut usize) -> String {
     let mut drawn = String::new();
     for character in piece.chars() {
+        let next = column_after(*column, character);
         if character == '\t' {
-            let spaces = TAB_WIDTH - *column % TAB_WIDTH;
-            drawn.extend(std::iter::repeat_n(' ', spaces));
-            *column += spaces;
+            drawn.extend(std::iter::repeat_n(' ', next - *column));
         } else {
             drawn.push(character);
-            *column += 1;
         }
+        *column = next;
     }
     drawn
 }

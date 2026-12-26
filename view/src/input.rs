@@ -2,13 +2,30 @@
 
 use sorcerer_ide::protocol::messages::Reply;
 
+use crate::keys::key::KeyPress;
+
 /// One thing for the view to take: a reply from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     /// A reply from the core, in the order the requests were sent.
     FromCore(Reply),
-    /// The wheel or the keys moved the text by `rows`: down when positive, up when negative.
-    Scroll { rows: i32 },
-    /// The window now shows `rows` rows of text.
+    /// A key was pressed, or is held down and repeats.
+    Key(KeyPress),
+    /// The button was pressed with the pointer there.
+    Click(Pointer),
+    /// The pointer moved there with the button held.
+    Drag(Pointer),
+    /// The wheel turned by `rows`: down when positive, up when negative.
+    Wheel { rows: i32 },
+    /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
+}
+
+/// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
+/// With version A of `fixed_clock.rs` shown from its header, line 36 is row 36 and its `self`
+/// starts at column 8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointer {
+    pub row: usize,
+    pub column: usize,
 }
