@@ -1,0 +1,58 @@
+//! The `whole_lines` query of the workspace feature: the whole lines a node stands on, with its
+//! lead and the comment after it.
+
+use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::held_node::HeldNode;
+use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::internals::domain::unit::{is_a_root, node_stood_for, unit_of};
+use crate::workspace::internals::domain::whole_lines::WholeLines;
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_now::file_now;
+
+/// What the caller asks `whole_lines` for: the whole lines of the node of `file` that `node`
+/// names, as read earlier.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeLinesRequest {
+    pub file: FilePath,
+    pub node: HeldNode,
+}
+
+/// The `whole_lines` query: the whole lines a node stands on, with its lead and the comment after
+/// it.
+///
+/// The node is checked as `replace_node` checks it, and its lines are found as `delete_node`
+/// finds them. In version A of `src/platform/adapters/fixed_clock.rs`, `now` (node 106) gives
+/// lines 35 to 37 and bytes 986 to 1,044. The third test of `tests/clock.rs` (node 188) gives
+/// lines 37 to 42, its `#[test]` included. Node 0, and the grammar's root below it, give the
+/// whole file: bytes 0 to 1,046 on lines 1 to 38.
+///
+/// An id whose node changed since is refused as `NodeChanged`, a node that shares a line with
+/// other code as `SharesALine`, and a file that is not there as `NoSuchFile`.
+///
+/// A query changes nothing and never calls a command: a file that is not open is read from the
+/// disk and stays closed.
+pub fn whole_lines(
+    workspace: &Workspace,
+    request: &WholeLinesRequest,
+) -> Result<WholeLines, Refusal> {
+    let open = workspace.open.now()?;
+    let now = file_now(workspace, &open, &request.file)?;
+    let named = now.file.unchanged_node(&request.node)?;
+    lines_of_the_node(workspace, &now.file, &request.file, named)
+}
+
+/// The whole file for a root, else the lines of the node's unit.
+fn lines_of_the_node(
+    workspace: &Workspace,
+    file: &OpenFile,
+    path: &FilePath,
+    named: u32,
+) -> Result<WholeLines, Refusal> {
+    if is_a_root(file, named) {
+        return Ok(WholeLines::of_the_file(file, named));
+    }
+    let facts = workspace.parser.line_facts(path);
+    let unit = unit_of(file, node_stood_for(file, named), &facts)?;
+    Ok(WholeLines::of_unit(file, &unit))
+}

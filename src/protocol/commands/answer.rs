@@ -2,11 +2,15 @@
 
 use crate::agents::SessionNow;
 use crate::agents::queries::sessions::sessions;
+use crate::documents::commands::add_block::{AddBlockRequest, add_block};
+use crate::documents::commands::open_document::open_document;
+use crate::documents::queries::document_text::document_text;
+use crate::documents::{BlockNow, BlockState, DocumentName, DocumentNow, DocumentsRefusal, Place};
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireBeside, WireEvent, WireNode, WireNodeLine, WireNodeNow,
-    WireRefusal, WireSession, WireUnsaved,
+    Answer, Reply, Request, WireBeside, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
+    WireNodeNow, WirePlace, WireRefusal, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -176,6 +180,14 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 .map(wire_session)
                 .collect(),
         )),
+        Request::Watch { document } => watch(protocol, &document),
+        Request::DocumentText { document } => document_of(protocol, &document),
+        Request::AddBlock {
+            document,
+            file,
+            node,
+            place,
+        } => add_a_block(protocol, &document, &file, &node, place),
         Request::Stop { discard } => {
             let unsaved = if discard {
                 Unsaved::Discard
@@ -185,6 +197,104 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             close_workspace(workspace, &CloseWorkspaceRequest { unsaved }).map_err(wire_refusal)?;
             Ok(Answer::Stopped)
         }
+    }
+}
+
+/// `Watch`: the document opened, made empty when it was not there.
+fn watch(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let now = open_document(&protocol.documents, &name).map_err(documents_refusal)?;
+    Ok(Answer::Document(wire_document(now)))
+}
+
+/// `DocumentText`: the document as it is now.
+fn document_of(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let now = document_text(&protocol.documents, &name).map_err(documents_refusal)?;
+    Ok(Answer::Document(wire_document(now)))
+}
+
+/// `AddBlock`: the node's whole lines added to the document, and the new block as it is now.
+fn add_a_block(
+    protocol: &Protocol,
+    document: &str,
+    file: &str,
+    node: &WireNode,
+    place: WirePlace,
+) -> Result<Answer, Refused> {
+    let request = AddBlockRequest {
+        document: document_name(document)?,
+        file: path(file)?,
+        node: held_node(node)?,
+        place: match place {
+            WirePlace::Top => Place::Top,
+            WirePlace::Bottom => Place::Bottom,
+        },
+    };
+    let block = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    Ok(Answer::BlockAdded {
+        block: wire_block(block),
+    })
+}
+
+fn document_name(name: &str) -> Result<DocumentName, Refused> {
+    DocumentName::new(name).map_err(documents_refusal)
+}
+
+/// A refusal of the documents feature, as the reply carries it: its own reason, or for a refusal
+/// of the workspace that one's reason.
+fn documents_refusal(refusal: DocumentsRefusal) -> Refused {
+    match refusal {
+        DocumentsRefusal::Workspace(refusal) => wire_refusal(refusal),
+        other => Box::new(WireRefusal {
+            reason: documents_reason_of(&other).to_string(),
+            text: other.text(),
+            now: None,
+            files: Vec::new(),
+        }),
+    }
+}
+
+fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
+    match refusal {
+        DocumentsRefusal::BadName { .. } => "bad_document_name",
+        DocumentsRefusal::NoSuchDocument { .. } => "no_such_document",
+        DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
+        DocumentsRefusal::BlockBehind { .. } => "block_behind",
+        DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
+    }
+}
+
+fn wire_document(now: DocumentNow) -> WireDocument {
+    WireDocument {
+        name: now.name.to_string(),
+        blocks: now.blocks.into_iter().map(wire_block).collect(),
+    }
+}
+
+fn wire_block(block: BlockNow) -> WireBlock {
+    let (state, reason) = wire_state(&block.state);
+    WireBlock {
+        number: block.number.0,
+        file: block.file.as_str().to_string(),
+        kind: block.kind,
+        first_line: block.first_line,
+        state: state.to_string(),
+        reason,
+        lines: block.lines,
+        text: block.text,
+        version: block.version.to_string(),
+        unsaved: block.unsaved,
+    }
+}
+
+/// The state's name on the wire, and for an unreadable block the refusal's text.
+fn wire_state(state: &BlockState) -> (&'static str, Option<String>) {
+    match state {
+        BlockState::Shown => ("shown", None),
+        BlockState::Behind => ("behind", None),
+        BlockState::Unreadable { reason } => ("unreadable", Some(reason.text())),
+        BlockState::Lost => ("lost", None),
     }
 }
 

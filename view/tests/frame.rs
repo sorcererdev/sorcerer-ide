@@ -1,0 +1,342 @@
+//! The rows of the view: what a window of a given size shows of the copy, and how the wheel moves
+//! it. Version A of `fixed_clock.rs` gives 39 rows: one header and 38 lines.
+
+mod support;
+
+use std::time::Duration;
+
+use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide_view::colour::colours::{Colour, NoColours};
+use sorcerer_ide_view::frame::{Frame, Row};
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::layout::DocumentLayout;
+use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::view::View;
+use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn view_of_version_a() -> View {
+    let core = TestCore::with_version_a();
+    let mut view = View::opening(Some(A_PATH.to_string()), Box::new(NoColours));
+    settle(&mut view, &core.watching_main(), WAIT).unwrap();
+    view
+}
+
+fn block(file: &str, text: &str) -> WireBlock {
+    let lines = text.lines().count();
+    WireBlock {
+        number: 1,
+        file: file.to_string(),
+        kind: "file".to_string(),
+        first_line: String::new(),
+        state: "shown".to_string(),
+        reason: None,
+        lines: (1, lines),
+        text: text.to_string(),
+        version: "0".repeat(32),
+        unsaved: false,
+    }
+}
+
+fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
+    let mut view = View::opening(None, Box::new(NoColours));
+    let document = WireDocument {
+        name: "main".to_string(),
+        blocks,
+    };
+    view.take(Input::FromCore(Reply::Ok(Answer::Document(document))));
+    view.take(Input::Resize { rows });
+    view
+}
+
+fn line_numbers(frame: &Frame) -> Vec<usize> {
+    frame
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Line { line, .. } => Some(*line),
+            Row::Header { .. } => None,
+        })
+        .collect()
+}
+
+fn texts(frame: &Frame) -> Vec<String> {
+    frame
+        .rows
+        .iter()
+        .map(|row| match row {
+            Row::Header { text } => format!("# {text}"),
+            Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
+        })
+        .collect()
+}
+
+#[test]
+fn a_window_of_20_rows_shows_the_header_and_19_lines() {
+    let mut view = view_of_version_a();
+
+    view.take(Input::Resize { rows: 20 });
+    let frame = view.frame();
+
+    assert_eq!(frame.rows.len(), 20);
+    assert_eq!(
+        frame.rows[0],
+        Row::Header {
+            text: "src/platform/adapters/fixed_clock.rs  lines 1-38".into()
+        }
+    );
+    assert_eq!(line_numbers(&frame), (1..=19).collect::<Vec<_>>());
+    assert_eq!(frame.status, "main  1 block");
+}
+
+#[test]
+fn the_wheel_moves_the_top_and_stops_at_both_ends() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 20 });
+
+    view.take(Input::Scroll { rows: 5 });
+    assert_eq!(line_numbers(&view.frame()), (5..=24).collect::<Vec<_>>());
+    view.take(Input::Scroll { rows: 100 });
+    assert_eq!(line_numbers(&view.frame()), (19..=38).collect::<Vec<_>>());
+    view.take(Input::Scroll { rows: -1000 });
+    assert!(matches!(view.frame().rows[0], Row::Header { .. }));
+}
+
+#[test]
+fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 39 });
+
+    let frame = view.frame();
+
+    let Row::Line { line, runs } = &frame.rows[36] else {
+        panic!("not a line: {:?}", frame.rows[36]);
+    };
+    assert_eq!(*line, 36);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text, "        self.time");
+    assert_eq!(runs[0].colour, Colour::Plain);
+    let source: Vec<&str> = support::VERSION_A.lines().collect();
+    for row in &frame.rows[1..] {
+        if let Row::Line { line, runs } = row {
+            let joined: String = runs.iter().map(|run| run.text.as_str()).collect();
+            assert_eq!(joined, source[line - 1]);
+        }
+    }
+}
+
+#[test]
+fn a_window_taller_than_the_document_shows_it_all_and_nothing_moves_it() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 60 });
+    let before = view.frame();
+
+    view.take(Input::Scroll { rows: 7 });
+
+    assert_eq!(before.rows.len(), 39);
+    assert_eq!(view.frame(), before);
+}
+
+#[test]
+fn a_window_of_no_rows_gives_no_rows_and_keeps_its_top() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 20 });
+    view.take(Input::Scroll { rows: 5 });
+    let before = view.frame();
+
+    view.take(Input::Resize { rows: 0 });
+    assert!(view.frame().rows.is_empty());
+    view.take(Input::Resize { rows: 20 });
+
+    assert_eq!(view.frame(), before);
+}
+
+#[test]
+fn growing_the_window_at_the_end_keeps_the_last_row_at_the_bottom() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 20 });
+    view.take(Input::Scroll { rows: 100 });
+
+    view.take(Input::Resize { rows: 30 });
+
+    let numbers = line_numbers(&view.frame());
+    assert_eq!(numbers, (9..=38).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_empty_document_gives_no_rows() {
+    let view = view_of(vec![], 20);
+
+    let frame = view.frame();
+
+    assert!(frame.rows.is_empty());
+    assert_eq!(frame.status, "main  no blocks");
+}
+
+#[test]
+fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
+    let mut view = View::opening(None, Box::new(NoColours));
+    view.take(Input::Resize { rows: 20 });
+
+    let frame = view.frame();
+
+    assert!(frame.rows.is_empty());
+    assert_eq!(frame.status, "");
+}
+
+#[test]
+fn a_block_of_an_empty_file_gives_its_header_alone() {
+    let mut empty = block("src/empty.rs", "");
+    empty.lines = (0, 0);
+    let view = view_of(vec![empty], 20);
+
+    assert_eq!(texts(&view.frame()), ["# src/empty.rs  lines 0-0"]);
+}
+
+#[test]
+fn a_last_line_with_no_line_end_is_shown_and_one_with_a_line_end_has_no_row_after_it() {
+    let without = view_of(vec![block("src/a.rs", "one\ntwo")], 20);
+    let with = view_of(vec![block("src/a.rs", "one\ntwo\n")], 20);
+
+    assert_eq!(
+        texts(&without.frame()),
+        ["# src/a.rs  lines 1-2", "one", "two"]
+    );
+    assert_eq!(
+        texts(&with.frame()),
+        ["# src/a.rs  lines 1-2", "one", "two"]
+    );
+}
+
+#[test]
+fn a_blank_line_in_the_middle_is_a_row_with_no_runs() {
+    let view = view_of(vec![block("src/a.rs", "one\n\ntwo\n")], 20);
+
+    let frame = view.frame();
+
+    assert_eq!(
+        frame.rows[2],
+        Row::Line {
+            line: 2,
+            runs: vec![]
+        }
+    );
+}
+
+#[test]
+fn a_tab_goes_to_the_next_stop_of_four_columns() {
+    let view = view_of(vec![block("src/a.rs", "a\tb\n\tx\n")], 20);
+
+    let rows = texts(&view.frame());
+
+    assert_eq!(rows[1], "a   b");
+    assert_eq!(rows[2], "    x");
+}
+
+#[test]
+fn a_carriage_return_before_a_line_end_is_not_drawn() {
+    let view = view_of(vec![block("src/a.rs", "fn a() {}\r\nfn b() {}\r\n")], 20);
+
+    let rows = texts(&view.frame());
+
+    assert_eq!(rows[1], "fn a() {}");
+    assert_eq!(rows[2], "fn b() {}");
+    assert!(!rows.iter().any(|row| row.contains('\r')));
+}
+
+#[test]
+fn two_blocks_give_header_lines_header_lines_with_no_row_between() {
+    let view = view_of(
+        vec![block(SYSTEM_CLOCK_PATH, "a\nb\n"), block(A_PATH, "c\nd\n")],
+        20,
+    );
+
+    assert_eq!(
+        texts(&view.frame()),
+        [
+            "# src/platform/adapters/system_clock.rs  lines 1-2",
+            "a",
+            "b",
+            "# src/platform/adapters/fixed_clock.rs  lines 1-2",
+            "c",
+            "d",
+        ]
+    );
+    assert_eq!(view.frame().status, "main  2 blocks");
+}
+
+#[test]
+fn a_window_can_start_in_the_second_block() {
+    let mut view = view_of(
+        vec![block("src/a.rs", "a\nb\n"), block("src/b.rs", "c\nd\n")],
+        3,
+    );
+
+    view.take(Input::Scroll { rows: 2 });
+
+    assert_eq!(texts(&view.frame()), ["b", "# src/b.rs  lines 1-2", "c"]);
+}
+
+#[test]
+fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
+    let mut behind = block("src/a.rs", "one\n");
+    behind.state = "behind".to_string();
+    let mut lost = block("src/b.rs", "two\n");
+    lost.state = "lost".to_string();
+    let mut unreadable = block("src/c.rs", "three\n");
+    unreadable.state = "unreadable".to_string();
+    unreadable.reason = Some("it is not UTF-8".to_string());
+    let mut unsaved = block("src/d.rs", "four\n");
+    unsaved.unsaved = true;
+
+    let view = view_of(vec![behind, lost, unreadable, unsaved], 20);
+
+    assert_eq!(
+        texts(&view.frame()),
+        [
+            "# src/a.rs  lines 1-1  behind",
+            "# src/b.rs  lines 1-1  lost",
+            "# src/c.rs  lines 1-1  unreadable: it is not UTF-8",
+            "# src/d.rs  lines 1-1  unsaved",
+            "four",
+        ]
+    );
+}
+
+#[test]
+fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
+    let text = "let x = 1;\n".repeat(100_000);
+    let mut view = view_of(vec![block("src/big.rs", &text)], 20);
+
+    assert_eq!(view.frame().rows.len(), 20);
+    view.take(Input::Scroll { rows: 1_000_000 });
+    let frame = view.frame();
+
+    assert_eq!(frame.rows.len(), 20);
+    assert_eq!(line_numbers(&frame), (99_981..=100_000).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_new_document_with_fewer_rows_pulls_the_top_back() {
+    let mut view = view_of(vec![block("src/a.rs", &"x\n".repeat(50))], 10);
+    view.take(Input::Scroll { rows: 1000 });
+
+    let short = WireDocument {
+        name: "main".to_string(),
+        blocks: vec![block("src/a.rs", "x\ny\n")],
+    };
+    view.take(Input::FromCore(Reply::Ok(Answer::Document(short))));
+
+    assert_eq!(texts(&view.frame()), ["# src/a.rs  lines 1-2", "x", "y"]);
+}
+
+#[test]
+fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
+    let blocks = vec![block("src/a.rs", "a\nb\n")];
+    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+
+    let rows = layout.rows(&blocks, 1, usize::MAX);
+
+    assert_eq!(rows.len(), 2);
+}

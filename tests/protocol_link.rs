@@ -6,6 +6,8 @@ mod support;
 use std::sync::Arc;
 
 use sorcerer_ide::agents::main::Agents;
+
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::platform::adapters::refused_core_sockets::RefusedCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocketsError;
@@ -22,10 +24,17 @@ fn agents() -> Arc<Agents> {
     Arc::new(Agents::in_memory(Arc::new(clock)))
 }
 
+/// The protocol over `workspace`, with the documents feature built over the same workspace.
+fn protocol_over(workspace: Workspace) -> Protocol {
+    let workspace = Arc::new(workspace);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    Protocol::in_memory(workspace, agents(), documents)
+}
+
 fn protocol_with_version_a() -> Protocol {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
-    Protocol::in_memory(Arc::new(workspace), agents())
+    protocol_over(workspace)
 }
 
 fn stop() -> Request {
@@ -99,7 +108,11 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
     for (refusal, expected) in refusals {
         let (workspace, _disk) = Workspace::in_memory();
         let sockets = Arc::new(RefusedCoreSockets::with(refusal));
-        let protocol = Protocol::real(Arc::new(workspace), agents(), sockets);
+        let protocol = {
+            let workspace = Arc::new(workspace);
+            let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+            Protocol::real(workspace, agents(), documents, sockets)
+        };
 
         assert_eq!(listen(&protocol).err(), Some(expected.clone()));
         assert_eq!(send(&protocol, &stop()), Err(expected));
@@ -112,7 +125,7 @@ fn a_panic_answers_that_request_and_the_core_goes_on() {
     disk.write(A_PATH, VERSION_A);
     disk.write("bad.rs", "fn bad() {}\n");
     disk.panic_when_read("bad.rs");
-    let protocol = Protocol::in_memory(Arc::new(workspace), agents());
+    let protocol = protocol_over(workspace);
     let listening = listen(&protocol).unwrap();
 
     // The panic's message on standard error is expected: it is the fault this test plays.

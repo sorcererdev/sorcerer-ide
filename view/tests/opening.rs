@@ -1,0 +1,199 @@
+//! The opening exchange: the view takes the document its link watches, and adds the file it is
+//! to show at the top when the document has no block of it. Everything is in memory over version
+//! A of `fixed_clock.rs`, served on a thread of its own.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use sorcerer_ide::protocol::messages::{LinkError, Reply, Request, WirePlace};
+use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::find_core::{Standing, path_from_the_root};
+use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::view::View;
+use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
+
+/// How long a test waits for any one reply before it fails: far longer than an answer in memory
+/// takes, so it never decides a test that passes.
+const WAIT: Duration = Duration::from_secs(10);
+
+fn opening(show: Option<&str>) -> View {
+    View::opening(show.map(str::to_string), Box::new(NoColours))
+}
+
+/// A view that has settled on `link`, showing `show`.
+fn settled(show: Option<&str>, link: &dyn CoreLink) -> View {
+    let mut view = opening(show);
+    settle(&mut view, link, WAIT).unwrap();
+    view
+}
+
+fn next_reply(link: &dyn CoreLink) -> Reply {
+    link.next(Some(Instant::now() + WAIT)).unwrap().unwrap()
+}
+
+#[test]
+fn a_file_to_show_is_added_at_the_top_of_an_empty_document() {
+    let core = TestCore::with_version_a();
+    let link = core.watching_main();
+
+    let view = settled(Some(A_PATH), &link);
+
+    assert_eq!(view.blocks().len(), 1);
+    assert_eq!(view.blocks()[0].kind, "file");
+    assert_eq!(view.blocks()[0].text, VERSION_A);
+    assert_eq!(view.status(), "main  1 block");
+    let seen = link.requests_seen();
+    assert!(
+        matches!(
+            seen.as_slice(),
+            [
+                Request::Watch { .. },
+                Request::Nodes { kind: Some(kind), .. },
+                Request::AddBlock { place: WirePlace::Top, .. },
+            ] if kind == "file"
+        ),
+        "the core saw {seen:?}"
+    );
+}
+
+#[test]
+fn a_file_the_document_shows_already_is_not_added_again() {
+    let core = TestCore::with_version_a();
+    settled(Some(A_PATH), &core.watching_main());
+    let link = core.watching_main();
+
+    let view = settled(Some(A_PATH), &link);
+
+    assert_eq!(view.blocks().len(), 1);
+    let seen = link.requests_seen();
+    assert!(
+        !seen
+            .iter()
+            .any(|request| matches!(request, Request::AddBlock { .. })),
+        "the core saw {seen:?}"
+    );
+}
+
+#[test]
+fn with_nothing_to_show_an_empty_document_stays_empty() {
+    let core = TestCore::with_version_a();
+
+    let view = settled(None, &core.watching_main());
+
+    assert!(view.blocks().is_empty());
+    assert!(view.settled());
+    assert_eq!(view.status(), "main  no blocks");
+}
+
+#[test]
+fn the_file_shown_last_is_first() {
+    let core = TestCore::with_version_a();
+    settled(Some(A_PATH), &core.watching_main());
+
+    let view = settled(Some(SYSTEM_CLOCK_PATH), &core.watching_main());
+
+    let files: Vec<&str> = view
+        .blocks()
+        .iter()
+        .map(|block| block.file.as_str())
+        .collect();
+    assert_eq!(files, [SYSTEM_CLOCK_PATH, A_PATH]);
+    assert_eq!(view.status(), "main  2 blocks");
+}
+
+#[test]
+fn a_file_that_is_not_there_shows_the_cores_refusal() {
+    let core = TestCore::with_version_a();
+    let refusal = core.refusal_of_the_file("src/nothing.rs");
+
+    let view = settled(Some("src/nothing.rs"), &core.watching_main());
+
+    assert_eq!(refusal.reason, "no_such_file");
+    assert!(view.settled());
+    assert!(view.blocks().is_empty());
+    assert_eq!(view.status(), refusal.text);
+}
+
+#[test]
+fn a_file_that_is_not_utf8_shows_the_cores_refusal() {
+    let core = TestCore::with_version_a();
+    core.disk
+        .write_bytes("src/garbled.rs", &[0x66, 0x6e, 0xff, 0xfe]);
+    let refusal = core.refusal_of_the_file("src/garbled.rs");
+
+    let view = settled(Some("src/garbled.rs"), &core.watching_main());
+
+    assert_eq!(refusal.reason, "not_utf8");
+    assert!(view.settled());
+    assert!(view.blocks().is_empty());
+    assert_eq!(view.status(), refusal.text);
+}
+
+#[test]
+fn one_request_is_in_flight_at_a_time() {
+    let core = TestCore::with_version_a();
+    let link = core.watching_main();
+    let mut view = opening(Some(A_PATH));
+
+    // The link has sent `Watch` itself: the view waits for the document.
+    assert_eq!(view.next_request(), None);
+    assert!(!view.settled());
+    view.take(Input::FromCore(next_reply(&link)));
+
+    let nodes = view.next_request().unwrap();
+    assert!(matches!(nodes, Request::Nodes { .. }), "{nodes:?}");
+    assert_eq!(view.next_request(), None);
+    link.ask(&nodes).unwrap();
+    view.take(Input::FromCore(next_reply(&link)));
+
+    let add = view.next_request().unwrap();
+    assert!(matches!(add, Request::AddBlock { .. }), "{add:?}");
+    assert_eq!(view.next_request(), None);
+    assert!(!view.settled());
+    link.ask(&add).unwrap();
+    view.take(Input::FromCore(next_reply(&link)));
+
+    assert_eq!(view.next_request(), None);
+    assert!(view.settled());
+    assert_eq!(view.blocks().len(), 1);
+}
+
+#[test]
+fn settling_on_a_core_that_has_stopped_says_there_is_no_core() {
+    let core = TestCore::with_version_a();
+    let link = core.watching_main();
+    drop(core.core);
+    let mut view = opening(Some(A_PATH));
+
+    assert_eq!(settle(&mut view, &link, WAIT), Err(LinkError::NoCore));
+}
+
+#[test]
+fn a_path_typed_in_a_folder_is_read_from_that_folder() {
+    let standing = Standing {
+        root: PathBuf::from("/work/sorcerer-ide"),
+        repository: "sorcerer-ide".to_string(),
+    };
+    let here = Path::new("/work/sorcerer-ide/src/platform");
+
+    let file = path_from_the_root(&standing, here, "adapters/fixed_clock.rs");
+
+    assert_eq!(file, "src/platform/adapters/fixed_clock.rs");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_socket_link_with_no_core_serving_says_there_is_no_core() {
+    use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let sockets = dir.path().join("s");
+
+    let watching = SocketCoreLink::watching_in_folder(&sockets, dir.path(), "main");
+
+    assert_eq!(watching.err(), Some(LinkError::NoCore));
+}

@@ -1,0 +1,23 @@
+[package]
+name = "sorcerer-ide-view"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+description = "The view of the Sorcerer IDE: what to show, as plain values, with no toolkit"
+authors = ["The Sorcerer IDE authors"]
+repository = "https://github.com/sorcererdev/sorcerer-ide"
+publish = false
+
+[dependencies]
+sorcerer-ide = { path = ".." }
+tree-sitter = "0.27"
+tree-sitter-highlight = "0.27"
+tree-sitter-json = "0.24.8"
+tree-sitter-md = "0.5.4"
+tree-sitter-rust = "0.24"
+tree-sitter-toml-ng = "0.7.0"
+tree-sitter-yaml = "0.7.2"
+
+[dev-dependencies]
+tempfile = "3"

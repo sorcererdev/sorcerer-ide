@@ -1,0 +1,48 @@
+//! Where the window stands in the rows: its top row and its height.
+
+/// The top row of the window and the number of rows it shows.
+///
+/// The top never goes below row 0, nor past the row that puts the last row at the bottom of the
+/// window. With 39 rows and a window of 20, the top is at most 19.
+///
+/// A window of no rows keeps its top as it was, so that growing it again shows the same rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scroll {
+    top: usize,
+    height: usize,
+}
+
+impl Scroll {
+    /// The first row shown.
+    pub fn top(&self) -> usize {
+        self.top
+    }
+
+    /// The number of rows shown.
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    /// The window moved by `rows`, down when positive, with `total` rows in all. At 5 with 39
+    /// rows and a window of 20, `scrolled(100, 39)` stands at 19.
+    pub fn scrolled(self, rows: i32, total: usize) -> Scroll {
+        let moved = self.top.saturating_add_signed(rows as isize);
+        Scroll { top: moved, ..self }.within(total)
+    }
+
+    /// The window now `height` rows tall, with `total` rows in all.
+    pub fn resized(self, height: usize, total: usize) -> Scroll {
+        Scroll { height, ..self }.within(total)
+    }
+
+    /// The window pulled back to where `total` rows allow. A window of no rows is left as it is.
+    pub fn within(self, total: usize) -> Scroll {
+        if self.height == 0 {
+            return self;
+        }
+        Scroll {
+            top: self.top.min(total.saturating_sub(self.height)),
+            ..self
+        }
+    }
+}

@@ -7,8 +7,8 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireEvent, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
+    WireNodeNow, WireRefusal, WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -529,4 +529,102 @@ fn a_refusal_for_text_that_lands_elsewhere_shows_its_words() {
 
     assert_eq!(shown.text, words);
     assert!(!shown.success);
+}
+
+fn block(number: u64, state: &str) -> WireBlock {
+    WireBlock {
+        number,
+        file: A_PATH.to_string(),
+        kind: "file".to_string(),
+        first_line: "//! The fixed clock".to_string(),
+        state: state.to_string(),
+        reason: None,
+        lines: (1, 38),
+        text: if state == "shown" {
+            VERSION_A.to_string()
+        } else {
+            String::new()
+        },
+        version: "5613ed51aaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
+        unsaved: false,
+    }
+}
+
+fn document_of(blocks: Vec<WireBlock>) -> Reply {
+    Reply::Ok(Answer::Document(WireDocument {
+        name: "main".to_string(),
+        blocks,
+    }))
+}
+
+#[test]
+fn a_document_of_one_whole_file_block_shows_its_line_and_its_text() {
+    let shown = reply_text(&document_of(vec![block(1, "shown")]));
+
+    let expected = format!(
+        "document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file\n{}",
+        VERSION_A.trim_end_matches('\n')
+    );
+    assert_eq!(shown.text, expected);
+    assert!(shown.success);
+}
+
+#[test]
+fn a_document_with_no_blocks_says_so() {
+    let shown = reply_text(&document_of(vec![]));
+
+    assert_eq!(shown.text, "document main, no blocks");
+}
+
+#[test]
+fn an_unsaved_block_says_so_on_its_line() {
+    let unsaved = WireBlock {
+        unsaved: true,
+        ..block(1, "shown")
+    };
+
+    let shown = reply_text(&document_of(vec![unsaved]));
+
+    let line = shown.text.lines().nth(1).unwrap();
+    assert_eq!(line, format!("-- 1  {A_PATH}  lines 1-38  file  unsaved"));
+}
+
+#[test]
+fn a_block_that_is_behind_says_so_and_has_no_text() {
+    let shown = reply_text(&document_of(vec![block(1, "behind")]));
+
+    let expected = format!("document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file  behind");
+    assert_eq!(shown.text, expected);
+}
+
+#[test]
+fn a_block_that_is_lost_says_so_and_has_no_text() {
+    let shown = reply_text(&document_of(vec![block(1, "lost")]));
+
+    let expected = format!("document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file  lost");
+    assert_eq!(shown.text, expected);
+}
+
+#[test]
+fn a_block_that_cannot_be_read_gives_its_reason_and_has_no_text() {
+    let unreadable = WireBlock {
+        reason: Some("not UTF-8 text: src/a.rs.".to_string()),
+        ..block(1, "unreadable")
+    };
+
+    let shown = reply_text(&document_of(vec![unreadable]));
+
+    let expected = format!(
+        "document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file  unreadable: not UTF-8 text: src/a.rs."
+    );
+    assert_eq!(shown.text, expected);
+}
+
+#[test]
+fn an_added_block_says_its_number_and_lines() {
+    let shown = reply_text(&Reply::Ok(Answer::BlockAdded {
+        block: block(1, "shown"),
+    }));
+
+    assert_eq!(shown.text, format!("added block 1: {A_PATH} lines 1-38"));
 }

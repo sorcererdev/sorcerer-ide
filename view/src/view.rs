@@ -1,0 +1,208 @@
+//! The view: a value that takes input and says what to send to the core. It has no thread and does
+//! no I/O; the link carries what it asks.
+
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, Request, WireBlock, WireNode, WireNodeLine, WirePlace,
+};
+
+use crate::colour::colours::Colours;
+use crate::copy::DocumentCopy;
+use crate::frame::Frame;
+use crate::input::Input;
+use crate::layout::DocumentLayout;
+use crate::scroll::Scroll;
+
+/// The view of one document: its copy of the blocks, the rows laid out from them, the status row,
+/// and the exchange that opens it.
+///
+/// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
+/// document its link watches. With no block of that file in it, it asks for the file's own node,
+/// then adds that node at the top: three replies, one request in flight at a time. It is settled
+/// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
+pub struct View {
+    copy: DocumentCopy,
+    layout: DocumentLayout,
+    scroll: Scroll,
+    opening: Opening,
+    status: String,
+    colours: Box<dyn Colours>,
+}
+
+impl View {
+    /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
+    /// is a file to add at the top when the document has no block of it.
+    pub fn opening(show: Option<String>, colours: Box<dyn Colours>) -> View {
+        View {
+            copy: DocumentCopy::default(),
+            layout: DocumentLayout::default(),
+            scroll: Scroll::default(),
+            opening: Opening::Awaiting(Awaited::Document { show }),
+            status: String::new(),
+            colours,
+        }
+    }
+
+    /// Takes one input. A reply from the core changes the copy and the status, and moves the
+    /// opening exchange on; a refusal ends the exchange, and its text is the status.
+    pub fn take(&mut self, input: Input) {
+        match input {
+            Input::FromCore(reply) => self.take_reply(&reply),
+            Input::Scroll { rows } => {
+                self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
+            }
+            Input::Resize { rows } => {
+                self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+            }
+        }
+    }
+
+    /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
+    /// until its reply has been taken, this gives `None`.
+    pub fn next_request(&mut self) -> Option<Request> {
+        match std::mem::replace(&mut self.opening, Opening::Done) {
+            Opening::ToSend { request, then } => {
+                self.opening = Opening::Awaiting(then);
+                Some(request)
+            }
+            waiting_or_done => {
+                self.opening = waiting_or_done;
+                None
+            }
+        }
+    }
+
+    /// Whether the view has nothing to send and awaits no reply.
+    pub fn settled(&self) -> bool {
+        matches!(self.opening, Opening::Done)
+    }
+
+    /// The copy: the document's blocks, top first.
+    pub fn blocks(&self) -> &[WireBlock] {
+        self.copy.blocks()
+    }
+
+    /// The status row: the core's text for the last refusal, or else the document's name and its
+    /// number of blocks, such as `main  2 blocks`. Empty until the document has come.
+    pub fn status(&self) -> &str {
+        &self.status
+    }
+
+    /// What the window shows now: the rows from its top, as many as it has, and the status. A
+    /// window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows gives
+    /// none.
+    pub fn frame(&self) -> Frame {
+        Frame {
+            rows: self
+                .layout
+                .rows(self.copy.blocks(), self.scroll.top(), self.scroll.height()),
+            status: self.status.clone(),
+        }
+    }
+
+    fn take_reply(&mut self, reply: &Reply) {
+        let previous = std::mem::take(&mut self.copy);
+        self.copy = copy_after(previous.clone(), reply);
+        self.layout = DocumentLayout::after(
+            previous.blocks(),
+            std::mem::take(&mut self.layout),
+            self.copy.blocks(),
+            self.colours.as_ref(),
+        );
+        self.scroll = self.scroll.within(self.layout.total_rows());
+        let opening = std::mem::replace(&mut self.opening, Opening::Done);
+        self.opening = opening.after(reply, &self.copy);
+        self.status = match reply {
+            Reply::Refused(refusal) => refusal.text.clone(),
+            Reply::Ok(_) => self.copy.summary_text(),
+        };
+    }
+}
+
+/// The copy as `reply` leaves it: a document replaces it, a block added goes first, and every
+/// other reply leaves it as it was.
+fn copy_after(copy: DocumentCopy, reply: &Reply) -> DocumentCopy {
+    match reply {
+        Reply::Ok(Answer::Document(document)) => DocumentCopy::of(document.clone()),
+        Reply::Ok(Answer::BlockAdded { block }) => copy.with_block_first(block.clone()),
+        _ => copy,
+    }
+}
+
+/// Where the opening exchange stands.
+enum Opening {
+    /// `request` is to be sent; once it is, `then` is awaited.
+    ToSend { request: Request, then: Awaited },
+    /// A reply is awaited.
+    Awaiting(Awaited),
+    /// Nothing is to be sent or awaited.
+    Done,
+}
+
+/// The reply the opening exchange awaits.
+enum Awaited {
+    /// The document, whose `Watch` the link sent; `show` is the file to add, if any.
+    Document { show: Option<String> },
+    /// The own node of `file`, to add it.
+    OwnNode { file: String },
+    /// The block made of that node.
+    Block,
+}
+
+impl Opening {
+    /// Where the exchange stands once `reply` is taken and `copy` is as it left it. A refusal ends
+    /// it; a reply it does not await, such as a document the core sent of itself, leaves it where
+    /// it was.
+    fn after(self, reply: &Reply, copy: &DocumentCopy) -> Opening {
+        match (self, reply) {
+            (_, Reply::Refused(_)) => Opening::Done,
+            (
+                Opening::Awaiting(Awaited::Document { show: Some(file) }),
+                Reply::Ok(Answer::Document(_)),
+            ) if !copy.shows(&file) => Opening::ToSend {
+                request: own_node_of(&file),
+                then: Awaited::OwnNode { file },
+            },
+            (Opening::Awaiting(Awaited::Document { .. }), Reply::Ok(Answer::Document(_))) => {
+                Opening::Done
+            }
+            (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
+                match the_file_node(lines) {
+                    Some(node) => Opening::ToSend {
+                        request: block_at_the_top(copy.name(), file, node),
+                        then: Awaited::Block,
+                    },
+                    None => Opening::Done,
+                }
+            }
+            (Opening::Awaiting(Awaited::Block), Reply::Ok(Answer::BlockAdded { .. })) => {
+                Opening::Done
+            }
+            (unchanged, _) => unchanged,
+        }
+    }
+}
+
+/// The request for the own node of `file`: the node of kind `file`, which spans the whole file.
+fn own_node_of(file: &str) -> Request {
+    Request::Nodes {
+        file: file.to_string(),
+        kind: Some("file".to_string()),
+        lines: None,
+    }
+}
+
+fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
+    lines
+        .iter()
+        .find(|line| line.kind == "file")
+        .map(|line| line.node.clone())
+}
+
+fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
+    Request::AddBlock {
+        document: document.to_string(),
+        file,
+        node,
+        place: WirePlace::Top,
+    }
+}

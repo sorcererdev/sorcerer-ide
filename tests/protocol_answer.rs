@@ -9,6 +9,7 @@ use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
@@ -37,7 +38,14 @@ fn agents_at_1000() -> (Arc<Agents>, Arc<MovedClock>) {
 fn protocol_with_agents((agents, _clock): &(Arc<Agents>, Arc<MovedClock>)) -> Protocol {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
-    Protocol::in_memory(Arc::new(workspace), Arc::clone(agents))
+    protocol_over(workspace, Arc::clone(agents))
+}
+
+/// The protocol over `workspace`, with the documents feature built over the same workspace.
+fn protocol_over(workspace: Workspace, agents: Arc<Agents>) -> Protocol {
+    let workspace = Arc::new(workspace);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    Protocol::in_memory(workspace, agents, documents)
 }
 
 fn now_node() -> WireNode {
@@ -333,7 +341,7 @@ fn a_client_that_cleaning_leaves_empty_is_no_client() {
 fn protocol_with_the_clock_test() -> Protocol {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(CLOCK_PATH, CLOCK_A);
-    Protocol::in_memory(Arc::new(workspace), agents_at_1000().0)
+    protocol_over(workspace, agents_at_1000().0)
 }
 
 fn clock_node(position: u32, version: &str, hash: &str) -> WireNode {
@@ -543,10 +551,7 @@ const FIXED_CLOCK_PATH: &str = "tests/fixed_clock.rs";
 fn protocol_with_the_clock_test_and_its_disk() -> (Protocol, TestDisk) {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(CLOCK_PATH, CLOCK_A);
-    (
-        Protocol::in_memory(Arc::new(workspace), agents_at_1000().0),
-        disk,
-    )
+    (protocol_over(workspace, agents_at_1000().0), disk)
 }
 
 /// The third test of `tests/clock.rs`.
@@ -747,7 +752,7 @@ fn yaml_that_would_land_elsewhere_is_refused_with_its_words() {
         "a.yaml",
         "jobs:\n  build:\n    steps:\n      - name: b\n  test: 1\n",
     );
-    let protocol = Protocol::in_memory(Arc::new(workspace), agents_at_1000().0);
+    let protocol = protocol_over(workspace, agents_at_1000().0);
     let Reply::Ok(Answer::Nodes(listed)) = answer(
         &protocol,
         Request::Nodes {
@@ -789,7 +794,7 @@ const YAML_SCRIPT: &str = "a:\n  run: |\n    echo a\n# off\n    # X: 1\nb: 1\n";
 fn a_yaml_edit_that_changes_a_node_beside_it_is_refused_with_its_words() {
     let (workspace, disk) = Workspace::in_memory();
     disk.write("a.yaml", YAML_SCRIPT);
-    let protocol = Protocol::in_memory(Arc::new(workspace), agents_at_1000().0);
+    let protocol = protocol_over(workspace, agents_at_1000().0);
     let Reply::Ok(Answer::Nodes(listed)) = answer(
         &protocol,
         Request::Nodes {

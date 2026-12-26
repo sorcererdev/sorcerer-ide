@@ -1,0 +1,535 @@
+//! The `documents` feature: named, ordered lists of blocks, each a stretch of one file. Every
+//! test builds it in memory over a workspace holding version A of `fixed_clock.rs`.
+
+mod support;
+
+use std::sync::Arc;
+use std::thread;
+
+use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::open_document::open_document;
+use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::documents::queries::document_text::document_text;
+use sorcerer_ide::documents::{
+    BlockNow, BlockNumber, BlockState, DocumentName, DocumentNow, DocumentsRefusal, Place,
+};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
+use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
+use support::{
+    A_PATH, AT_RENAMED, NOW_COMMENTED, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, held,
+};
+
+const AT: u32 = 88;
+const NOW: u32 = 106;
+
+/// The feature over a workspace holding version A, and the disk behind the workspace.
+fn documents_over_version_a() -> (Documents, Arc<Workspace>, TestDisk) {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
+    let workspace = Arc::new(workspace);
+    (
+        Documents::in_memory(Arc::clone(&workspace)),
+        workspace,
+        disk,
+    )
+}
+
+fn name(name: &str) -> DocumentName {
+    DocumentName::new(name).unwrap()
+}
+
+fn file(path: &str) -> FilePath {
+    FilePath::new(path).unwrap()
+}
+
+/// The id of the node at `position`, as an author holds it after reading it.
+fn held_at(workspace: &Workspace, path: &str, position: u32) -> HeldNode {
+    let request = NodesRequest {
+        file: file(path),
+        kind: None,
+        lines: None,
+    };
+    let lines = nodes(workspace, &request).unwrap();
+    let line = lines.iter().find(|line| line.id.position == position);
+    held(line.unwrap().id)
+}
+
+fn add(
+    documents: &Documents,
+    document: &str,
+    path: &str,
+    node: HeldNode,
+    place: Place,
+) -> Result<BlockNow, DocumentsRefusal> {
+    let request = AddBlockRequest {
+        document: name(document),
+        file: file(path),
+        node,
+        place,
+    };
+    add_block(documents, &request)
+}
+
+/// Opens `document` and adds the node at `position` of version A to it, at the bottom.
+fn opened_with(
+    documents: &Documents,
+    workspace: &Workspace,
+    document: &str,
+    position: u32,
+) -> BlockNow {
+    open_document(documents, &name(document)).unwrap();
+    let node = held_at(workspace, A_PATH, position);
+    add(documents, document, A_PATH, node, Place::Bottom).unwrap()
+}
+
+fn replace(workspace: &Workspace, path: &str, node: HeldNode, text: &str) -> HeldNode {
+    let request = ReplaceNodeRequest {
+        file: file(path),
+        node,
+        text: text.to_string(),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+    held(replace_node(workspace, &request).unwrap().node.unwrap().id)
+}
+
+fn numbers(document: &DocumentNow) -> Vec<u64> {
+    document.blocks.iter().map(|block| block.number.0).collect()
+}
+
+#[test]
+fn a_new_document_has_no_blocks() {
+    let (documents, _, _) = documents_over_version_a();
+
+    let opened = open_document(&documents, &name("main")).unwrap();
+    let read = document_text(&documents, &name("main")).unwrap();
+
+    assert_eq!(opened.name, name("main"));
+    assert!(opened.blocks.is_empty());
+    assert_eq!(read, opened);
+}
+
+#[test]
+fn a_document_never_opened_is_not_there() {
+    let (documents, _, _) = documents_over_version_a();
+    open_document(&documents, &name("main")).unwrap();
+
+    let refused = document_text(&documents, &name("other"));
+
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::NoSuchDocument {
+            name: name("other")
+        }
+    );
+}
+
+#[test]
+fn a_name_with_capitals_or_signs_is_refused() {
+    let refused = DocumentName::new("Main!");
+
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::BadName {
+            name: "Main!".to_string()
+        }
+    );
+}
+
+#[test]
+fn a_name_is_1_to_64_of_letters_digits_and_two_signs() {
+    assert!(DocumentName::new("main_2-b").is_ok());
+    assert!(DocumentName::new(&"a".repeat(64)).is_ok());
+    assert!(DocumentName::new(&"a".repeat(65)).is_err());
+    assert!(DocumentName::new("").is_err());
+    assert_eq!(name("main").as_str(), "main");
+}
+
+#[test]
+fn the_files_own_node_is_the_whole_file() {
+    let (documents, workspace, _) = documents_over_version_a();
+
+    let block = opened_with(&documents, &workspace, "main", 0);
+
+    assert_eq!(block.number, BlockNumber(1));
+    assert_eq!(block.file, file(A_PATH));
+    assert_eq!(block.kind, "file");
+    assert_eq!(block.lines, (1, 38));
+    assert_eq!(block.text, VERSION_A);
+    assert_eq!(block.state, BlockState::Shown);
+    assert!(block.version.to_string().starts_with("5613ed51"));
+    assert!(!block.unsaved);
+}
+
+#[test]
+fn a_function_is_its_whole_lines() {
+    let (documents, workspace, _) = documents_over_version_a();
+
+    let block = opened_with(&documents, &workspace, "main", NOW);
+
+    assert_eq!(block.lines, (35, 37));
+    assert_eq!(block.text, &VERSION_A[986..1044]);
+    assert_eq!(block.text.len(), 58);
+    assert_eq!(block.kind, "function_item");
+    assert_eq!(block.first_line, "fn now(&self) -> SystemTime {");
+    assert_eq!(block.state, BlockState::Shown);
+}
+
+#[test]
+fn a_block_goes_at_the_top_or_at_the_bottom() {
+    let (documents, workspace, _) = documents_over_version_a();
+    open_document(&documents, &name("main")).unwrap();
+    let now = held_at(&workspace, A_PATH, NOW);
+    let at = held_at(&workspace, A_PATH, AT);
+    let system_clock = held_at(&workspace, SYSTEM_CLOCK_PATH, 0);
+
+    add(&documents, "main", A_PATH, now, Place::Top).unwrap();
+    add(&documents, "main", A_PATH, at, Place::Bottom).unwrap();
+    add(
+        &documents,
+        "main",
+        SYSTEM_CLOCK_PATH,
+        system_clock,
+        Place::Top,
+    )
+    .unwrap();
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert_eq!(numbers(&read), vec![3, 1, 2]);
+    assert_eq!(read.blocks[0].text, SYSTEM_CLOCK);
+}
+
+#[test]
+fn a_function_inside_the_files_block_overlaps_it() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+    let now = held_at(&workspace, A_PATH, NOW);
+
+    let refused = add(&documents, "main", A_PATH, now, Place::Bottom);
+
+    let Err(DocumentsRefusal::BlockOverlaps { block, kind, .. }) = refused else {
+        panic!("expected BlockOverlaps, got {refused:?}");
+    };
+    assert_eq!(block, BlockNumber(1));
+    assert_eq!(kind, "file");
+}
+
+#[test]
+fn the_whole_file_overlaps_a_function_in_it() {
+    let (documents, workspace, _) = documents_over_version_a();
+    let now = opened_with(&documents, &workspace, "main", NOW);
+    let whole_file = held_at(&workspace, A_PATH, 0);
+
+    let refused = add(&documents, "main", A_PATH, whole_file, Place::Bottom);
+
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::BlockOverlaps {
+            block: now.number,
+            kind: "function_item".to_string(),
+            first_line: "fn now(&self) -> SystemTime {".to_string(),
+        }
+    );
+}
+
+#[test]
+fn a_function_added_twice_overlaps_itself() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+    let now = held_at(&workspace, A_PATH, NOW);
+
+    let refused = add(&documents, "main", A_PATH, now, Place::Top);
+
+    assert!(matches!(
+        refused,
+        Err(DocumentsRefusal::BlockOverlaps {
+            block: BlockNumber(1),
+            ..
+        })
+    ));
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert_eq!(read.blocks.len(), 1);
+}
+
+#[test]
+fn two_functions_side_by_side_do_not_overlap() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+    let at = held_at(&workspace, A_PATH, AT);
+
+    let added = add(&documents, "main", A_PATH, at, Place::Bottom).unwrap();
+
+    assert_eq!(added.number, BlockNumber(2));
+}
+
+#[test]
+fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+    opened_with(&documents, &workspace, "beside", NOW);
+    let at = held_at(&workspace, A_PATH, AT);
+
+    let at_now = replace(&workspace, A_PATH, at, AT_RENAMED);
+
+    let main = document_text(&documents, &name("main")).unwrap();
+    let whole = &main.blocks[0];
+    assert_eq!(whole.state, BlockState::Shown);
+    assert!(whole.text.contains("instant: SystemTime"));
+    assert!(whole.unsaved);
+    assert_eq!(whole.lines, (1, 38));
+    assert!(!whole.version.to_string().starts_with("5613ed51"));
+    let beside = document_text(&documents, &name("beside")).unwrap();
+    let now = &beside.blocks[0];
+    assert_eq!(now.state, BlockState::Behind);
+    assert_eq!(now.text, "");
+    assert!(now.version.to_string().starts_with("5613ed51"));
+    assert_eq!(now.lines, (35, 37));
+    assert_eq!(now.first_line, "fn now(&self) -> SystemTime {");
+    let refused = add(&documents, "beside", A_PATH, at_now, Place::Bottom);
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::BlockBehind {
+            block: BlockNumber(1)
+        }
+    );
+}
+
+#[test]
+fn after_the_file_is_deleted_its_block_is_lost() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+
+    disk.delete(A_PATH);
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    let lost = &read.blocks[0];
+    assert_eq!(lost.state, BlockState::Lost);
+    assert_eq!(lost.text, "");
+    assert_eq!(lost.kind, "file");
+    assert!(lost.version.to_string().starts_with("5613ed51"));
+}
+
+#[test]
+fn a_folder_at_the_files_path_makes_its_block_lost() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+
+    disk.delete(A_PATH);
+    disk.write(&format!("{A_PATH}/inner.rs"), "fn a() {}\n");
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert_eq!(read.blocks[0].state, BlockState::Lost);
+    assert_eq!(read.blocks[0].text, "");
+}
+
+#[test]
+fn a_block_whose_file_is_not_utf8_is_unreadable_and_says_why() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", 0);
+
+    disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    let unreadable = &read.blocks[0];
+    assert_eq!(
+        unreadable.state,
+        BlockState::Unreadable {
+            reason: Refusal::NotUtf8 { file: file(A_PATH) }
+        }
+    );
+    assert_eq!(unreadable.text, "");
+    assert_eq!(unreadable.lines, (1, 38));
+    assert_eq!(unreadable.kind, "file");
+    assert!(unreadable.version.to_string().starts_with("5613ed51"));
+    assert!(!unreadable.unsaved);
+}
+
+#[test]
+fn a_file_with_an_unreadable_block_takes_no_new_block() {
+    let (documents, workspace, disk) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+    let at = held_at(&workspace, A_PATH, AT);
+
+    disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+
+    let refused = add(&documents, "main", A_PATH, at, Place::Bottom);
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::BlockBehind {
+            block: BlockNumber(1)
+        }
+    );
+}
+
+#[test]
+fn a_whole_file_blocks_lines_are_the_workspaces() {
+    let texts = [
+        "fn a() {}\n\n\n",
+        "fn a() {}",
+        "fn a() {}\n// end",
+        "fn a() {}\r\n\r\n",
+        "\n",
+        "",
+    ];
+    for text in texts {
+        let (workspace, disk) = Workspace::in_memory();
+        disk.write("src/edge.rs", text);
+        let workspace = Arc::new(workspace);
+        let documents = Documents::in_memory(Arc::clone(&workspace));
+        let whole_file = held_at(&workspace, "src/edge.rs", 0);
+        let request = WholeLinesRequest {
+            file: file("src/edge.rs"),
+            node: whole_file.clone(),
+        };
+        let measured = whole_lines(&workspace, &request).unwrap();
+        open_document(&documents, &name("main")).unwrap();
+
+        let added = add(&documents, "main", "src/edge.rs", whole_file, Place::Top).unwrap();
+
+        let read = document_text(&documents, &name("main")).unwrap();
+        assert_eq!(added.lines, measured.lines, "for {text:?}");
+        assert_eq!(read.blocks[0].lines, measured.lines, "for {text:?}");
+    }
+}
+
+#[test]
+fn a_node_that_changed_since_it_was_read_is_refused_and_adds_nothing() {
+    let (documents, workspace, _) = documents_over_version_a();
+    open_document(&documents, &name("main")).unwrap();
+    let now = held_at(&workspace, A_PATH, NOW);
+    replace(&workspace, A_PATH, now.clone(), NOW_COMMENTED);
+
+    let refused = add(&documents, "main", A_PATH, now, Place::Bottom);
+
+    assert!(matches!(
+        refused,
+        Err(DocumentsRefusal::Workspace(Refusal::NodeChanged { .. }))
+    ));
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert!(read.blocks.is_empty());
+}
+
+#[test]
+fn a_node_that_shares_its_line_is_refused_and_adds_nothing() {
+    let (documents, workspace, _) = documents_over_version_a();
+    open_document(&documents, &name("main")).unwrap();
+    let request = NodesRequest {
+        file: file(A_PATH),
+        kind: Some("identifier".to_string()),
+        lines: Some((35, 35)),
+    };
+    let name_of_now = held(nodes(&workspace, &request).unwrap().remove(0).id);
+
+    let refused = add(&documents, "main", A_PATH, name_of_now, Place::Bottom);
+
+    assert!(matches!(
+        refused,
+        Err(DocumentsRefusal::Workspace(Refusal::SharesALine { .. }))
+    ));
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert!(read.blocks.is_empty());
+}
+
+#[test]
+fn a_block_added_to_a_document_never_opened_is_refused() {
+    let (documents, workspace, _) = documents_over_version_a();
+    let now = held_at(&workspace, A_PATH, NOW);
+
+    let refused = add(&documents, "notes", A_PATH, now, Place::Bottom);
+
+    assert_eq!(
+        refused.unwrap_err(),
+        DocumentsRefusal::NoSuchDocument {
+            name: name("notes")
+        }
+    );
+}
+
+#[test]
+fn main_is_held_from_the_start_with_no_blocks() {
+    let (documents, _, _) = documents_over_version_a();
+
+    let read = document_text(&documents, &name("main")).unwrap();
+
+    assert_eq!(read.name, name("main"));
+    assert!(read.blocks.is_empty());
+}
+
+#[test]
+fn opening_a_document_again_keeps_its_blocks() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+
+    let opened = open_document(&documents, &name("main")).unwrap();
+
+    assert_eq!(numbers(&opened), vec![1]);
+}
+
+#[test]
+fn two_threads_adding_50_blocks_each_number_them_1_to_100() {
+    let (workspace, disk) = Workspace::in_memory();
+    let paths: Vec<String> = (0..100).map(|n| format!("src/file_{n}.rs")).collect();
+    for path in &paths {
+        disk.write(path, "fn a() {}\n");
+    }
+    let workspace = Arc::new(workspace);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    open_document(&documents, &name("main")).unwrap();
+
+    let threads: Vec<_> = paths
+        .chunks(50)
+        .map(|half| {
+            let documents = Arc::clone(&documents);
+            let workspace = Arc::clone(&workspace);
+            let half = half.to_vec();
+            thread::spawn(move || {
+                for path in &half {
+                    let node = held_at(&workspace, path, 0);
+                    add(&documents, "main", path, node, Place::Bottom).unwrap();
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+
+    let read = document_text(&documents, &name("main")).unwrap();
+    let mut numbers = numbers(&read);
+    numbers.sort_unstable();
+    assert_eq!(numbers, (1..=100).collect::<Vec<u64>>());
+}
+
+#[test]
+fn each_refusal_has_its_text() {
+    let refusals = [
+        DocumentsRefusal::BadName {
+            name: "Main!".to_string(),
+        },
+        DocumentsRefusal::NoSuchDocument {
+            name: name("other"),
+        },
+        DocumentsRefusal::BlockOverlaps {
+            block: BlockNumber(1),
+            kind: "file".to_string(),
+            first_line: "//! A clock.".to_string(),
+        },
+        DocumentsRefusal::BlockBehind {
+            block: BlockNumber(2),
+        },
+        DocumentsRefusal::Workspace(Refusal::NoSuchFile {
+            file: file("src/nothing.rs"),
+        }),
+    ];
+
+    let texts: Vec<String> = refusals.iter().map(DocumentsRefusal::text).collect();
+
+    assert!(texts[0].contains("Main!"));
+    assert!(texts[1].contains("other"));
+    assert!(texts[2].contains("block 1"));
+    assert!(texts[3].contains("block 2"));
+    assert_eq!(texts[4], "no such file: src/nothing.rs.");
+}

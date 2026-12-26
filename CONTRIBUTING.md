@@ -13,8 +13,11 @@ or have the right to submit it under the project's licence (Apache-2.0).
 ## Setting up
 
 - **Rust.** `rust-toolchain.toml` asks for the `stable` channel with `rustfmt` and `clippy`. The
-  crate uses edition 2024, and its dependency `tree-sitter` 0.27 asks for Rust 1.90, so the crate
-  needs Rust 1.90 or newer; `Cargo.toml` says so with `rust-version`.
+  repository is a Cargo workspace of three crates, all on edition 2024. The core (the root crate)
+  needs Rust 1.90 or newer, since its dependency `tree-sitter` 0.27 asks for it. The view
+  (`view/`) and the window (`window/`) declare Rust 1.100; each `Cargo.toml` says so with
+  `rust-version`. On a system that is not macOS the window is not built as a window: its program
+  says it runs on macOS only and ends.
 - **spellbook**, one of the [Sorcerer](https://github.com/sorcererdev/sorcerer) tools. The
   repository keeps its architecture rules, its generators and its module lists in
   `.sorcerer/spellbook/`, and spellbook checks and applies them. Install it with
@@ -70,10 +73,10 @@ To switch the rule off for a while, for instance when the core itself is broken,
 CI runs these on Linux, macOS and Windows:
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo bench               # the kernel's time budgets (CI only reports them)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --no-fail-fast
+cargo bench -p sorcerer-ide   # the kernel's time budgets (CI only reports them)
 ```
 
 and these on Linux:
@@ -85,12 +88,33 @@ spellbook sync --check   # the module lists in mod.rs and lib.rs are up to date
 
 Run them all before you open a pull request.
 
+## Running the window
+
+The window shows a file of the repository, in colour, with the wheel to scroll it. It runs on
+macOS only, and it needs a core serving. In the repository:
+
+```sh
+cargo install --path .         # the core: sorcerer-ide
+cargo install --path window    # the window: sorcerer-ide-window
+sorcerer-ide serve             # in one terminal
+sorcerer-ide-window src/platform/adapters/fixed_clock.rs   # in a second terminal
+```
+
+The window is titled with the repository's name. A file you name is put at the top of the
+document `main`, unless a block of it is there already; with no file the window shows `main` as it
+is. With no core serving it says so and opens nothing; it never starts one. A file the core
+refuses (one that is not there, say) still opens the window, and the refusal is in its status
+row. `sorcerer-ide document` prints the same document in the terminal. The window reads from the
+core only when it starts, so a change made afterwards is shown when it is started again.
+
 ## Tests
 
-Tests sit in `tests/` and drive a feature through its commands and queries, with the feature
-built in memory by its `main.rs`. Every test is fast, deterministic and isolated, and runs in
-parallel with the rest. No test touches the network or calls a model, and none reads the real
-clock where a fixed one would do (`FixedClock` in `src/platform/adapters/`).
+Tests of the core sit in `tests/` and drive a feature through its commands and queries, with the
+feature built in memory by its `main.rs`. Every test is fast, deterministic and isolated, and runs
+in parallel with the rest. No test touches the network or calls a model, and none reads the real
+clock where a fixed one would do (`FixedClock` in `src/platform/adapters/`). The view's tests sit
+in `view/tests/` and need no window; they run on every system. The window's sit in
+`window/tests/` and run on macOS only.
 
 ## Adding code with the generators
 

@@ -33,15 +33,19 @@ each ending with something you can run:
    Code's own Edit and Write are switched off, so every change to a file goes through the core
    ([part 4](docs/reports/2026-12-25-missing-edits-4.md)). The hand runs are put off until the IDE
    is in daily use.
-5. Documents and the window, with Vim basics.
+5. Documents and the window, with basic keys. Part 1 of 4 is built: on macOS,
+   `sorcerer-ide-window <file>` shows a file of the repository in colour and scrolls it with the
+   wheel (see [the report](docs/reports/2026-12-26-window-1.md)). Keys and editing come next.
 6. History, then tasks dispatched to agents from the IDE.
 
 ## Layout
 
-One crate, laid out by feature: the path says what the code is for.
+Three crates in one Cargo workspace. The core is the root crate, laid out by feature: the path
+says what the code is for. `view/` is what the window shows, as plain values with no toolkit, and
+`window/` draws it (macOS only for now).
 
 ```
-src/
+src/                 the core
   main.rs            the program: serves, connects an agent or sends a request; builds the
                      adapters and injects them
   lib.rs             module declarations only, so tests/ can reach the features
@@ -50,6 +54,7 @@ src/
   cli/               the command line as pure queries: arguments to a request, a reply to text
   workspace/         the code as it is now: open files, nodes, edits, saves
   agents/            the sessions connected now, and what each may call
+  documents/         named lists of blocks, each a stretch of one file
   protocol/          the messages of the command line's socket
   tool_server/       the agent's tools, spoken in the Model Context Protocol
   <feature>/         one folder per feature, made by the generator:
@@ -58,6 +63,8 @@ src/
     queries/         read, and change nothing
     internals/       private to the feature: domain/, ports/ and adapters/
 tests/               service-level tests, through commands and queries
+view/                what the window shows, as plain values; its link to the core is src/link/
+window/              the window: the toolkit (GPUI) and one element that paints a frame
 docs/                how the core is built (start with architecture.md)
 .sorcerer/           the repository's rules and generators, for the Sorcerer tools
 ```
@@ -69,13 +76,14 @@ docs/                how the core is built (start with architecture.md)
 You need Rust (the stable channel; `rust-toolchain.toml` asks for `rustfmt` and `clippy` too).
 
 ```sh
-cargo build
+cargo build --workspace
 cargo run -- serve                         # runs the core for this repository
 cargo run -- nodes src/main.rs             # in a second terminal: one request to the running core
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-cargo bench
+cargo run -p sorcerer-ide-window -- src/main.rs   # macOS: a window on that file (the core must serve)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo bench -p sorcerer-ide
 ```
 
 The layout's rules are checked by `spellbook`, one of the

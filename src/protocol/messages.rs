@@ -52,6 +52,19 @@ pub enum Request {
     DiscardEdits { file: String },
     /// The sessions connected now.
     Sessions,
+    /// Open the document `document`, made empty when it does not exist, and answer with it.
+    /// Read as JSON: `{"ask":"watch","document":"main"}`.
+    Watch { document: String },
+    /// The document `document` as it is now; `main` is always there, any other name is refused
+    /// until it was opened.
+    DocumentText { document: String },
+    /// Add the whole lines of a node to a document as a block.
+    AddBlock {
+        document: String,
+        file: String,
+        node: WireNode,
+        place: WirePlace,
+    },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -107,6 +120,49 @@ pub struct WireSession {
     pub number: u64,
     pub client: Option<String>,
     pub connected_seconds: u64,
+}
+
+/// Where a new block goes in a document: above every block, or below. Read as JSON it is `"top"`
+/// or `"bottom"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WirePlace {
+    Top,
+    Bottom,
+}
+
+/// A block of a document as it is now. The whole file `fixed_clock.rs` in version A is block 1,
+/// kind `file`, first line `//! The fixed clock: the test double of the clock port.`, `state`
+/// `shown`, `lines` `(1, 38)`, its 1,046 bytes in `text`, and `version` `5613ed51` followed by
+/// the other 24 digits.
+///
+/// `state` is `shown` (the text is there), `behind` (the file is at another version than the one
+/// the block's lines were measured in), `unreadable` (the file is there but cannot be read) or
+/// `lost` (the file is gone, or a folder stands at its path). Only a shown block has `text`. For
+/// `unreadable`, `reason` says why in plain words; for every other state it is `None` and is
+/// left out of the JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBlock {
+    pub number: u64,
+    pub file: String,
+    pub kind: String,
+    pub first_line: String,
+    pub state: String,
+    /// The refusal's text, for `unreadable` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub lines: (usize, usize),
+    pub text: String,
+    /// All 32 digits of the version.
+    pub version: String,
+    pub unsaved: bool,
+}
+
+/// A document: its name and its blocks, top first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDocument {
+    pub name: String,
+    pub blocks: Vec<WireBlock>,
 }
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
@@ -172,6 +228,12 @@ pub enum Answer {
     },
     /// The connected sessions, in order of number.
     Sessions(Vec<WireSession>),
+    /// A document, as `Watch` and `DocumentText` answer it: each block as it is now, top first.
+    Document(WireDocument),
+    /// The block that `AddBlock` made, as it is now.
+    BlockAdded {
+        block: WireBlock,
+    },
     Stopped,
 }
 
@@ -205,6 +267,21 @@ impl Reply {
     /// ```
     pub fn ends_serving(&self) -> bool {
         matches!(self, Reply::Ok(Answer::Stopped))
+    }
+    /// Whether the core keeps a connection open after this reply to `first`, the connection's first
+    /// request: only for a `Watch` answered `Ok`. Every other connection is closed after its one
+    /// reply.
+    ///
+    /// ```
+    /// use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireDocument};
+    /// let watch = Request::Watch { document: "main".to_string() };
+    /// let main = WireDocument { name: "main".to_string(), blocks: vec![] };
+    /// assert!(Reply::Ok(Answer::Document(main.clone())).keeps_the_connection_open(&watch));
+    /// let text = Request::DocumentText { document: "main".to_string() };
+    /// assert!(!Reply::Ok(Answer::Document(main)).keeps_the_connection_open(&text));
+    /// ```
+    pub fn keeps_the_connection_open(&self, first: &Request) -> bool {
+        matches!(first, Request::Watch { .. }) && matches!(self, Reply::Ok(_))
     }
 }
 

@@ -1,8 +1,9 @@
 # Sorcerer IDE: notes for agents
 
 The core of an IDE that edits code as definitions and works with agents through a fixed API.
-One Rust crate, laid out by feature. [docs/architecture.md](docs/architecture.md) explains it in
-full; this file is the short form.
+Three crates in one Cargo workspace: the core (the root crate, laid out by feature), `view/` and
+`window/`. [docs/architecture.md](docs/architecture.md) explains it in full; this file is the
+short form.
 
 ## The architecture rules
 
@@ -13,7 +14,8 @@ full; this file is the short form.
   changes nothing and never calls a command; a command may call a query of its own feature.
 - **`domain/` uses the kernel and std only, and the vocabulary a lower feature re-exports.** No
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
-  `SessionNumber`; `spellbook check` does not see this exception.)
+  `SessionNumber`, and `documents`' its `FilePath`, `FileText`, `WholeLines` and `Refusal`;
+  `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the
@@ -36,9 +38,22 @@ feature's open files are state behind one lock (`workspace`); its public vocabul
 re-exported by `mod.rs` with `pub use`, and `protocol`'s message types are the public
 `messages.rs`.
 
-`spellbook check` enforces the mechanical half (`.sorcerer/spellbook/rules.toml`); scry reviews
-the rest (`.sorcerer/scry.toml`). Keep CLAUDE.md, scry.toml, rules.toml and
-docs/architecture.md in step.
+The rules above are the core's. The two other crates have their own, short:
+
+- **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
+  comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
+  looks for), and no toolkit type. It rests on the core as a library, for its messages.
+- **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
+  element paints the view's frame. GPUI is a dependency on macOS only: on another system the
+  program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`
+  starts with `#![cfg(target_os = "macos")]`; `lib.rs` and `main.rs` do not.
+- **The core never names the view or the window.** The view's tests are in `view/tests/` and need
+  no window; the window's are in `window/tests/` and run on macOS only. The two new crates declare
+  `rust-version = "1.100"`; the core keeps 1.90.
+
+`spellbook check` enforces the mechanical half (`.sorcerer/spellbook/rules.toml`), the view's and
+the window's rules too; scry reviews the rest (`.sorcerer/scry.toml`). Keep CLAUDE.md, scry.toml,
+rules.toml and docs/architecture.md in step.
 
 ## Changing code through the core
 
@@ -78,7 +93,8 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
   code, not tried).
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
-  `discard` and `stop` are the person's too: an agent never runs them.
+  `discard`, `stop` and `add` (it changes the core's state: it adds a block to a document) are the
+  person's too: an agent never runs them. `document` only reads.
 
 ## Adding code
 

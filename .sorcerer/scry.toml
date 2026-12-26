@@ -7,7 +7,8 @@
 [[rule]]
 id = "features-first"
 text = """
-The path says what the code is for. Each feature is a folder `src/<feature>/` holding
+The path says what the code is for. The workspace has three crates: the core (the root crate),
+`view/` and `window/`. In the core, each feature is a folder `src/<feature>/` holding
 `main.rs`, `commands/`, `queries/` and a private `internals/` with `domain/`, `ports/` and
 `adapters/`. Pure shared types live in `src/kernel/`; project-wide ports such as the clock
 live in `src/platform/`. `src/cli/` is the one folder that is not a feature: pure queries from
@@ -36,7 +37,8 @@ It uses nothing else in the crate."""
 id = "domain-is-pure"
 text = """
 A feature's `internals/domain/` uses the kernel and the standard library only, and the
-vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`). It
+vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
+`documents`' names its `FilePath`, `FileText`, `WholeLines` and `Refusal`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -64,6 +66,16 @@ A feature is reached only through its commands and queries, never its `internals
 down the stack of features, never sideways or upward: a feature may call the commands and
 queries of the features beneath it. What travels up is an event that a command returned. Every
 change to code goes through one command of the feature that owns the live code."""
+
+[[rule]]
+id = "the-view-and-the-window"
+text = """
+`view/` works on plain values: input goes in and a frame comes out. It does no I/O outside
+`view/src/link/` (the core's socket, the clock, the files it looks for) and names no toolkit
+type. `window/` is the only crate that names the toolkit (GPUI): one element paints a frame, and
+it holds no rule about what to show. The core never names either crate. A decision about what
+the frame holds, made in `window/`, or a file read, a clock read or a socket opened in `view/`
+outside its link, is a finding."""
 
 [[rule]]
 id = "tests-at-the-service-level"

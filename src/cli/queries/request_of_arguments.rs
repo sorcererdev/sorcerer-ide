@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::{ArgGroup, Parser, Subcommand, error::ErrorKind};
 
-use crate::protocol::messages::{Request, WireBeside, WireNode};
+use crate::protocol::messages::{Request, WireBeside, WireNode, WirePlace};
 use crate::workspace::ShortForm;
 
 /// Where the person stands: the repository's root and the folder they typed the command in, both
@@ -183,6 +183,24 @@ enum Command {
     Discard { file: String },
     /// List the coding-agent sessions connected now.
     Sessions,
+    /// Print a document: each of its blocks with its text as it is now.
+    Document {
+        /// The document's name; `main` when none is given.
+        #[arg(default_value = "main")]
+        name: String,
+    },
+    /// Add the whole lines of a node to a document as a block.
+    Add {
+        file: String,
+        /// The node, written `position@version.hash`.
+        node: String,
+        /// Put the block below the others; it goes above them when this is left out.
+        #[arg(long)]
+        bottom: bool,
+        /// The document to add it to.
+        #[arg(long, default_value = "main")]
+        document: String,
+    },
 }
 
 fn is_help_or_version(kind: ErrorKind) -> bool {
@@ -248,6 +266,18 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
         })),
         Command::Discard { file: typed } => Ok(sends(Request::DiscardEdits { file: file(&typed) })),
         Command::Sessions => Ok(sends(Request::Sessions)),
+        Command::Document { name } => Ok(sends(Request::DocumentText { document: name })),
+        Command::Add {
+            file: typed,
+            node,
+            bottom,
+            document,
+        } => Ok(sends(Request::AddBlock {
+            document,
+            file: file(&typed),
+            node: node_of_text(&node)?,
+            place: place_of_flag(bottom),
+        })),
     }
 }
 
@@ -256,6 +286,15 @@ fn needs_input(request: Request) -> Invocation {
     Invocation::Send {
         request,
         stdin_needed: true,
+    }
+}
+
+/// Where `add` puts a block: below the others with `--bottom`, else above them.
+fn place_of_flag(bottom: bool) -> WirePlace {
+    if bottom {
+        WirePlace::Bottom
+    } else {
+        WirePlace::Top
     }
 }
 

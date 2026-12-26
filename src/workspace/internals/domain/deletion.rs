@@ -74,7 +74,7 @@ fn blank_lines_that_go(file: &OpenFile, unit: &Unit) -> (usize, usize) {
 }
 
 /// The bytes from the start of the first line to the end of the last, its line end included.
-fn bytes_of_lines(file: &OpenFile, (first, last): (usize, usize)) -> Range<usize> {
+pub fn bytes_of_lines(file: &OpenFile, (first, last): (usize, usize)) -> Range<usize> {
     file.line_range(first).start..file.line_range(last).end
 }
 
