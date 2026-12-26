@@ -3,13 +3,14 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireBlock};
+use sorcerer_ide::protocol::messages::{Message, Push, Reply, Request, WireBlock, WireBlockChange};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
 use crate::actions::run::{can_run, could_run, only_gives_up_an_operator, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
+use crate::copy::Left;
 use crate::effect::Effect;
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
@@ -42,6 +43,7 @@ pub struct View {
     document: ShownDocument,
     selections: SelectionSet,
     opening: Opening,
+    read_again: ReadAgain,
     status: String,
     /// Shown in place of the status until the next key.
     notice: Option<String>,
@@ -69,6 +71,7 @@ impl View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
+            read_again: ReadAgain::NotNeeded,
             status: String::new(),
             notice: None,
             colours,
@@ -91,17 +94,18 @@ impl View {
     }
 
     /// Takes one input. A reply from the core changes the copy and the status, and moves the
-    /// opening exchange on; a refusal ends the exchange, and its text is the status.
+    /// opening exchange on; a refusal ends the exchange, and its text is the status. A push changes
+    /// the copy, and the selections stay on their text.
     pub fn take(&mut self, input: Input) {
         match input {
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
-            // The copy does not follow what the core tells of itself yet.
-            Input::FromCore(Message::Push(_)) => {}
+            Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(press) => self.take_pressed(Pressed::of(&press)),
             Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
             Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
+            Input::AMomentPassed => self.look_at_the_blocks_behind(),
         }
         self.list_the_keys_anew();
     }
@@ -119,12 +123,33 @@ impl View {
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
     /// until its reply has been taken, this gives `None`.
     pub fn next_request(&mut self) -> Option<Request> {
-        self.opening.next_request()
+        if self.has_opened() {
+            self.request_to_read_again()
+        } else {
+            self.opening.next_request()
+        }
+    }
+
+    fn request_to_read_again(&mut self) -> Option<Request> {
+        if self.read_again != ReadAgain::Needed {
+            return None;
+        }
+        self.read_again = ReadAgain::Asked;
+        Some(Request::DocumentText {
+            document: self.document.copy().name().to_string(),
+        })
     }
 
     /// Whether the view has nothing to send and awaits no reply.
     pub fn settled(&self) -> bool {
-        matches!(self.opening, Opening::Done)
+        self.has_opened() && self.read_again == ReadAgain::NotNeeded
+    }
+
+    /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
+    /// the core may tell of nothing when it has caught up. It is `false` while a request is to be sent
+    /// or a reply is awaited.
+    pub fn wants_a_moment(&self) -> bool {
+        self.settled() && self.document.copy().has_a_block_behind()
     }
 
     /// The copy: the document's blocks, top first.
@@ -191,20 +216,92 @@ impl View {
     }
 
     fn take_reply(&mut self, reply: &Reply) {
-        let was_settled = self.settled();
-        self.document.take_reply(reply, self.colours.as_ref());
-        // Until the exchange is done a block may still go in above, and the cursor starts there.
-        if !was_settled {
-            self.selections = SelectionSet::default();
-        }
-        self.selections = self.selections.kept_in(&self.text());
-        self.rest_the_heads();
+        let had_opened = self.has_opened();
+        let says_the_summary = self.status == self.document.copy().summary_text();
+        self.keeping_the_head_in_the_window(|view| {
+            view.document.take_reply(reply, view.colours.as_ref());
+            // Until the exchange is done a block may still go in above, and the cursor starts there.
+            if !had_opened {
+                view.selections = SelectionSet::default();
+            }
+            view.put_the_selections_in_the_text();
+        });
+        self.read_again = self.read_again.answered();
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
-        self.status = match reply {
-            Reply::Refused(refusal) => refusal.text.clone(),
-            Reply::Ok(_) => self.document.copy().summary_text(),
+        match reply {
+            Reply::Refused(refusal) => self.status = refusal.text.clone(),
+            // Reading again is nobody's action: what the status says of one stays.
+            Reply::Ok(_) if had_opened && !says_the_summary => {}
+            Reply::Ok(_) => self.status = self.document.copy().summary_text(),
+        }
+    }
+
+    /// Takes what the core tells of itself. It leaves alone what waits, the keys so far, the notice
+    /// and the status.
+    fn take_push(&mut self, push: &Push) {
+        match push {
+            Push::BlockChanged { change, .. } => self.take_changes(std::slice::from_ref(change)),
+            Push::FileSaved { file, version, .. } => {
+                self.document
+                    .take_save(file, version, self.colours.as_ref());
+            }
+        }
+    }
+
+    /// Applies the `changes` of others to the copy, and has the selections stay on their text. The
+    /// document is read again when the copy is not in step after it, and when it cannot tell whether a
+    /// changed block is saved: an undo in another window may have come back to the saved text.
+    fn take_changes(&mut self, changes: &[WireBlockChange]) {
+        let applied = self.keeping_the_head_in_the_window(|view| {
+            let applied = view.document.take_changes(changes, view.colours.as_ref());
+            view.selections = view.selections.followed(&applied.changes, &view.text());
+            view.put_the_selections_in_the_text();
+            applied
+        });
+        let copy = self.document.copy();
+        let is_marked_for_certain =
+            |change: &WireBlockChange| copy.knows_the_saved_version(change.block);
+        if applied.left == Left::ToReadAgain || !applied.changes.iter().all(is_marked_for_certain) {
+            self.read_again = self.read_again.needed();
+        }
+    }
+
+    /// Has `change_the_text` do its work, and moves the window by as little as will have the first
+    /// head in it, if it was in it before. A head that was not moves no window.
+    fn keeping_the_head_in_the_window<T>(
+        &mut self,
+        change_the_text: impl FnOnce(&mut View) -> T,
+    ) -> T {
+        let is_in_it = |view: &View| {
+            let head = view.first_head();
+            head.is_some_and(|head| view.document.has_in_the_window(head))
         };
+        let was_in_it = is_in_it(self);
+        let done = change_the_text(self);
+        if let Some(head) = self.first_head().filter(|_| was_in_it) {
+            self.document.keep_in_the_window(head);
+        }
+        done
+    }
+
+    /// Brings every selection to a place that the text, which has changed, still has, and where the
+    /// settings in force let its head rest.
+    fn put_the_selections_in_the_text(&mut self) {
+        self.selections = self.selections.kept_in(&self.text());
+        self.rest_the_heads();
+    }
+
+    /// A moment has passed: a block that is behind may have its text by now.
+    fn look_at_the_blocks_behind(&mut self) {
+        if self.document.copy().has_a_block_behind() {
+            self.read_again = self.read_again.needed();
+        }
+    }
+
+    /// Whether the opening exchange is done.
+    fn has_opened(&self) -> bool {
+        matches!(self.opening, Opening::Done)
     }
 
     /// Adds `pressed` to the keys so far, and runs what they are bound to. When a longer sequence
@@ -550,5 +647,34 @@ impl View {
 
     fn settings_in_force(&self) -> InForce {
         self.keys.settings_in_force()
+    }
+}
+
+/// Whether the document is to be read again, which is asked for once at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReadAgain {
+    NotNeeded,
+    /// It is asked for once nothing else is awaited.
+    Needed,
+    /// Its reply is awaited.
+    Asked,
+}
+
+impl ReadAgain {
+    /// Something has shown that the copy is not in step. A reply on its way will do: what was told
+    /// before it came is in it.
+    fn needed(self) -> ReadAgain {
+        match self {
+            ReadAgain::NotNeeded => ReadAgain::Needed,
+            needed_or_asked => needed_or_asked,
+        }
+    }
+
+    /// A reply has come: the one that was awaited, if one was.
+    fn answered(self) -> ReadAgain {
+        match self {
+            ReadAgain::Asked => ReadAgain::NotNeeded,
+            not_asked => not_asked,
+        }
     }
 }

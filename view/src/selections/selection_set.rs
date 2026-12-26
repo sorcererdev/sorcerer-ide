@@ -8,6 +8,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{Ground, gone_to};
 use crate::selections::text::DocumentText;
+use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// The selections there are, of which the first has the cursor that is drawn. There is none until
 /// the document has text.
@@ -49,6 +50,15 @@ impl SelectionSet {
             .iter()
             .filter_map(|selection| selection.covered(covers, text))
             .collect()
+    }
+
+    /// Each on the text it was on, once somebody else has made `changes`, which left `text`.
+    pub(crate) fn followed(
+        &self,
+        changes: &[WireBlockChange],
+        text: &DocumentText,
+    ) -> SelectionSet {
+        self.each(|selection| selection.followed(changes, text))
     }
 
     /// Those that `text`, which has changed, still has a place for. When none is left there is one,

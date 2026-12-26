@@ -1,11 +1,11 @@
 //! The document as the window shows it: its text, the rows it is drawn as, and where the window
 //! stands in them.
 
-use sorcerer_ide::protocol::messages::{Reply, WireBlock};
+use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
 
 use crate::actions::action::Target;
 use crate::colour::colours::Colours;
-use crate::copy::DocumentCopy;
+use crate::copy::{Applied, DocumentCopy};
 use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::Pointer;
 use crate::layout::DocumentLayout;
@@ -31,8 +31,30 @@ impl ShownDocument {
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
     pub(crate) fn take_reply(&mut self, reply: &Reply, colours: &dyn Colours) {
-        let previous = std::mem::take(&mut self.copy);
-        self.copy = previous.clone().after(reply);
+        self.show_instead(self.copy.clone().after(reply), colours);
+    }
+
+    /// Applies `changes` to the text, as [`DocumentCopy::after_changes`] does, and says what was
+    /// applied.
+    pub(crate) fn take_changes(
+        &mut self,
+        changes: &[WireBlockChange],
+        colours: &dyn Colours,
+    ) -> Applied {
+        let (copy, applied) = self.copy.clone().after_changes(changes);
+        self.show_instead(copy, colours);
+        applied
+    }
+
+    /// Marks the blocks of `file` as saved or not, now that it was written at `version`.
+    pub(crate) fn take_save(&mut self, file: &str, version: &str, colours: &dyn Colours) {
+        self.show_instead(self.copy.clone().after_a_save(file, version), colours);
+    }
+
+    /// Makes `copy` the text, lays out again what is not as it was, and pulls the window back to where
+    /// the rows now allow.
+    fn show_instead(&mut self, copy: DocumentCopy, colours: &dyn Colours) {
+        let previous = std::mem::replace(&mut self.copy, copy);
         self.layout = DocumentLayout::after(
             previous.blocks(),
             std::mem::take(&mut self.layout),
@@ -120,6 +142,20 @@ impl ShownDocument {
     pub(crate) fn show(&mut self, position: Position) {
         if let Some(rows) = self.text().rows_showing(position) {
             self.scroll = self.scroll.showing(rows);
+        }
+    }
+
+    /// Whether the row of `position` is in the window.
+    pub(crate) fn has_in_the_window(&self, position: Position) -> bool {
+        let place = self.text().place_of(position);
+        place.is_some_and(|place| self.scroll.shows(place.row))
+    }
+
+    /// Moves the window by as little as will have the row of `position` in it, and not at all when it
+    /// is there. A header above is not shown for it, as [`ShownDocument::show`] does.
+    pub(crate) fn keep_in_the_window(&mut self, position: Position) {
+        if let Some(place) = self.text().place_of(position) {
+            self.scroll = self.scroll.showing(place.row..=place.row);
         }
     }
 

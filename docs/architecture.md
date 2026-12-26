@@ -559,16 +559,18 @@ names them.
   when open, and the status row. Beside the frame it gives **effects** (`next_effect`): what only
   the window can do, which is to put a text on the system clipboard and to close the window. Its
   parts:
-  - the **copy** (`copy.rs`), the **layout** (`layout.rs`: rows from blocks, a header row for each
-    block, only the visible rows made, lines not wrapped, a tab drawn as spaces up to the next
-    multiple of 4 columns, a `\r` before a line end not drawn) and the **scroll** (`scroll.rs`),
-    held together by `shown_document.rs`; the **colour** (`colour/`: the grammars' own highlight
-    queries, behind a trait; worked out once for each version of a block's text; a file over 512 KiB
-    is shown uncoloured);
+  - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
+    and has the document read again when one is missing), the **layout** (`layout.rs`: rows from
+    blocks, a header row for each block, only the visible rows made, lines not wrapped, a tab drawn
+    as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
+    **scroll** (`scroll.rs`), held together by `shown_document.rs`; the **colour** (`colour/`: the
+    grammars' own highlight queries, behind a trait; worked out once for each version of a block's
+    text; a file over 512 KiB is shown uncoloured);
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
-    which also say what an operator takes from them. Movement is by `char`, not by grapheme;
+    which also say what an operator takes from them. Movement is by `char`, not by grapheme. A
+    change that somebody else made leaves each selection on its text (`following.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
     the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. Only actions
     that work are in the registry;

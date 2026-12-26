@@ -3,9 +3,11 @@
 use crate::actions::action::End;
 use crate::keys::mapping::{Covers, Rests};
 use crate::keys::settings_in_force::InForce;
+use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;
 use crate::selections::whole_lines::whole_lines_between;
+use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// A stretch of text from an anchor, which stays, to a head, which moves and is where the cursor
 /// is drawn. The head may be before the anchor. An empty selection has both in one place: it is a
@@ -166,6 +168,39 @@ impl Selection {
             rested.with_its_anchor_at_the_head()
         } else {
             rested
+        }
+    }
+
+    /// The selection on the text it was on, once somebody else has made `changes`, which left `text`.
+    /// Text put exactly at one of its ends goes after that end. The head goes on wanting its column.
+    ///
+    /// When `at` of version A gets a name 5 bytes longer, a head on the `time` of line 36 goes from
+    /// 1033 to 1038. A cursor on a last line that is taken out goes to the end of the line before.
+    pub(crate) fn followed(&self, changes: &[WireBlockChange], text: &DocumentText) -> Selection {
+        let after = |end| position_after(end, changes, TextAtThePlace::GoesAfterIt);
+        let followed = Selection {
+            anchor: after(self.anchor),
+            head: after(self.head),
+            ..*self
+        };
+        if followed.is_empty() {
+            followed.not_past_its_line_end(text)
+        } else {
+            followed
+        }
+    }
+
+    /// The empty selection where it is, or at its line's end when it is behind that: the byte after
+    /// the last line end is on no line of its own.
+    fn not_past_its_line_end(self, text: &DocumentText) -> Selection {
+        let Some(line) = text.line_at(self.head) else {
+            return self;
+        };
+        let head = line.at(self.head.byte.min(line.end()));
+        Selection {
+            head,
+            anchor: head,
+            ..self
         }
     }
 

@@ -19,6 +19,8 @@ pub enum Input {
     Wheel { rows: i32 },
     /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
+    /// A moment has passed since the view asked for one (`View::wants_a_moment`).
+    AMomentPassed,
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
