@@ -33,7 +33,8 @@ impl ChangeNumber {
 
     /// The number of the change after this one.
     pub fn next(self) -> ChangeNumber {
-        ChangeNumber(self.0 + 1)
+        // A client may name any number, the highest too, which no change ever has.
+        ChangeNumber(self.0.saturating_add(1))
     }
 
     /// The number as a plain integer.
@@ -42,9 +43,72 @@ impl ChangeNumber {
     }
 }
 
-/// The number of the last change to each of some files that a caller has seen, `None` for a file it
-/// never saw changed.
-pub type LastChanges = BTreeMap<FilePath, Option<ChangeNumber>>;
+/// The last change that a text of a file holds, or that somebody has seen of a file. A file that
+/// was never changed since the core started has none yet, and that is as good an answer as a number:
+/// a text read then is the one before change 1, and no later one.
+///
+/// Version A just opened holds `NoneYet`. With `(` typed it holds change 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LastChange {
+    /// The text is from before the first change.
+    #[default]
+    NoneYet,
+    /// The change of this number, and all before it.
+    Numbered(ChangeNumber),
+}
+
+impl LastChange {
+    /// The number of the change after this one: 1 when there is none yet.
+    pub fn next(self) -> ChangeNumber {
+        match self {
+            LastChange::NoneYet => ChangeNumber::FIRST,
+            LastChange::Numbered(number) => number.next(),
+        }
+    }
+
+    /// Whether the change `number` is this one or before it. Change 1 is before change 2, and no
+    /// change is before the first.
+    pub fn holds(self, number: ChangeNumber) -> bool {
+        LastChange::Numbered(number) <= self
+    }
+
+    /// The number as a plain integer, and 0 for none yet. No change has the number 0.
+    pub fn number_or_zero(self) -> u64 {
+        match self {
+            LastChange::NoneYet => 0,
+            LastChange::Numbered(number) => number.get(),
+        }
+    }
+
+    /// The last change that `number_or_zero` gave `number` for.
+    ///
+    /// ```
+    /// use sorcerer_ide::workspace::{ChangeNumber, LastChange};
+    /// assert_eq!(LastChange::of_number_or_zero(0), LastChange::NoneYet);
+    /// let first = LastChange::Numbered(ChangeNumber::FIRST);
+    /// assert_eq!(LastChange::of_number_or_zero(1), first);
+    /// ```
+    pub fn of_number_or_zero(number: u64) -> LastChange {
+        match number {
+            0 => LastChange::NoneYet,
+            number => LastChange::Numbered(ChangeNumber(number)),
+        }
+    }
+}
+
+/// Which text is meant by a version that the file may have had more than once, as when a text is typed
+/// and taken out again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeOfTheVersion {
+    /// The latest one, for a caller that has just looked at the file.
+    Latest,
+    /// The one that holds this last change and no later one, for a caller whose text may be old.
+    Holding(LastChange),
+}
+
+/// The last change to each of some files that a caller has seen. A file that is not named is one the
+/// caller says nothing of.
+pub type LastChanges = BTreeMap<FilePath, LastChange>;
 
 /// One change made to an open file. `(` put in version A at byte 1,037 is number 1, from A to B,
 /// with one edit, which replaces the empty range `1037..1037` by `(`.
@@ -136,32 +200,32 @@ impl KeptChange {
 /// the changes.
 #[derive(Clone, Debug, Default)]
 pub struct Changes {
-    /// The number of the last change to the file's path, kept here or not.
-    last: Option<ChangeNumber>,
-    /// The last number that this path had when the file was renamed to it. The numbers up to it may
+    /// The last change to the file's path, kept here or not.
+    last: LastChange,
+    /// The last change that this path had when the file was renamed to it. The numbers up to it may
     /// be of changes to another file, which had the path before.
-    before_the_rename: Option<ChangeNumber>,
+    before_the_rename: LastChange,
     kept: Arc<VecDeque<Arc<KeptChange>>>,
 }
 
 impl Changes {
     /// No changes yet, for a file whose path had its last change numbered `last`: the first one
-    /// made here has the number after it. `None` is a path never changed before, which starts at 1.
-    pub fn going_on_from(last: Option<ChangeNumber>) -> Changes {
+    /// made here has the number after it. A path never changed before starts at 1.
+    pub fn going_on_from(last: LastChange) -> Changes {
         Changes {
             last,
             ..Changes::default()
         }
     }
 
-    /// The number the next change goes on from, or `None` when there has been none.
-    pub fn last_number(&self) -> Option<ChangeNumber> {
+    /// The last change to the file's path, which the next one goes on from.
+    pub fn last_change(&self) -> LastChange {
         self.last
     }
 
     /// These changes under a path whose own last number was `last`: the next change goes on from
     /// the higher of the two. A file with 1 change, renamed to a path that had 3, goes on with 4.
-    pub fn under_a_path_that_had(&self, last: Option<ChangeNumber>) -> Changes {
+    pub fn under_a_path_that_had(&self, last: LastChange) -> Changes {
         Changes {
             last: self.last.max(last),
             before_the_rename: last,
@@ -179,7 +243,7 @@ impl Changes {
         author: Author,
     ) -> KeptChange {
         let made = ChangeMade {
-            number: self.last.map_or(ChangeNumber::FIRST, ChangeNumber::next),
+            number: self.last.next(),
             old: before.version(),
             new: applied.text.version(),
             edits: change.edits,
@@ -199,7 +263,7 @@ impl Changes {
     /// The row of changes is copied only when a clone of these changes shares it, so a long run of
     /// edits taken back in one request copies it once.
     pub fn then(mut self, change: Arc<KeptChange>) -> Changes {
-        self.last = Some(change.made.number);
+        self.last = LastChange::Numbered(change.made.number);
         let kept = Arc::make_mut(&mut self.kept);
         kept.push_back(change);
         if kept.len() > KEPT_CHANGES {
@@ -212,29 +276,33 @@ impl Changes {
     /// There are none when no kept change did.
     ///
     /// With changes from A to B, from B to A and from A to C kept, the start of A gives the last
-    /// one alone. With `named`, the number of the last change that the text held, only the change after
-    /// that one will do: those are changes 4 to 6, and naming 3 gives all of them.
+    /// one alone. When `time` names the last change that the text held, only the change right after
+    /// that one will do: those are changes 1 to 3, and naming none yet gives all of them.
     pub fn since_the_latest(
         &self,
         start: &HexStart,
-        named: Option<ChangeNumber>,
+        time: TimeOfTheVersion,
     ) -> Vec<Arc<KeptChange>> {
-        let follows = |last: ChangeNumber, change: &KeptChange| change.made.number == last.next();
-        let latest = self.kept.iter().rposition(|change| {
-            start.fits(&change.made.old.hash()) && named.is_none_or(|last| follows(last, change))
-        });
+        let is_the_time = |change: &KeptChange| match time {
+            TimeOfTheVersion::Latest => true,
+            TimeOfTheVersion::Holding(last) => change.made.number == last.next(),
+        };
+        let latest = self
+            .kept
+            .iter()
+            .rposition(|change| start.fits(&change.made.old.hash()) && is_the_time(change));
         match latest {
             Some(first) => self.kept.range(first..).cloned().collect(),
             None => Vec::new(),
         }
     }
 
-    /// The kept changes with a higher number than `number`, oldest first; all of them for `None`.
+    /// The kept changes after `last`, oldest first; all of them when that is none yet.
     /// With changes 1 to 3 kept, those after 2 are 3 alone.
-    pub fn after(&self, number: Option<ChangeNumber>) -> impl Iterator<Item = &KeptChange> {
+    pub fn after(&self, last: LastChange) -> impl Iterator<Item = &KeptChange> {
         let first = self
             .kept
-            .partition_point(|change| Some(change.made.number) <= number);
+            .partition_point(|change| last.holds(change.made.number));
         self.kept.range(first..).map(Arc::as_ref)
     }
 
@@ -246,7 +314,7 @@ impl Changes {
     pub fn with_a_number_of_their_own(&self) -> Vec<Arc<KeptChange>> {
         self.kept
             .iter()
-            .filter(|change| Some(change.made.number) > self.before_the_rename)
+            .filter(|change| !self.before_the_rename.holds(change.made.number))
             .cloned()
             .collect()
     }

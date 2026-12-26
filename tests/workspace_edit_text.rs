@@ -18,7 +18,8 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, Event, FilePath, FileText, KEPT_CHANGES, LastChanges, Refusal, SessionNumber, TextEdit,
+    Author, Event, FilePath, FileText, KEPT_CHANGES, LastChange, LastChanges, Refusal,
+    SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
@@ -66,7 +67,7 @@ fn edit(path: &str, version: &str, range: Range<usize>, text: &str) -> TextEdit 
         file: file(path),
         version: HexStart::parse(version).unwrap(),
         range,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: text.to_string(),
     }
 }
@@ -271,7 +272,7 @@ fn a_version_the_file_had_twice_is_the_one_whose_number_is_named() {
     let with_x = with_x.version.to_string();
     let last = type_one(&workspace, edit(NOTES, &with_x, 3..4, "")).unwrap();
     let from = |number| TextEdit {
-        last_change: Some(number),
+        time: TimeOfTheVersion::Holding(LastChange::Numbered(number)),
         ..edit(NOTES, &abcde, 2..4, "")
     };
 
@@ -289,7 +290,8 @@ fn a_version_the_file_had_twice_is_the_one_whose_number_is_named() {
     assert_eq!(of_two_times, Err(text_changed(NOTES)));
     assert_eq!(typed.since.len(), 1);
     assert_eq!(text_now(&workspace, NOTES).text, "abe");
-    assert_eq!(text_now(&workspace, NOTES).last_change, Some(typed.number));
+    let last_change = text_now(&workspace, NOTES).last_change;
+    assert_eq!(last_change, LastChange::Numbered(typed.number));
 }
 
 /// A caller that worked out two edits in two files, where another author changed the second since: it
@@ -305,13 +307,16 @@ fn edits_unless_changed_are_refused_after_a_change_the_caller_has_not_seen() {
             edits: vec![edit(A_PATH, A, 1037..1037, "("), of_notes("y")],
             author: Author::Person,
         };
-        let seen = LastChanges::from([(file(A_PATH), None), (file(NOTES), last_of_notes)]);
+        let seen = LastChanges::from([
+            (file(A_PATH), LastChange::NoneYet),
+            (file(NOTES), last_of_notes),
+        ]);
         edit_text_unless_changed(&workspace, &request, &seen)
     };
 
-    let refused = send_as_seen(None);
+    let refused = send_as_seen(LastChange::NoneYet);
     let text_then = text_now(&workspace, A_PATH).text;
-    let made = send_as_seen(Some(first.number)).unwrap();
+    let made = send_as_seen(LastChange::Numbered(first.number)).unwrap();
 
     assert_eq!(refused, Err(text_changed(NOTES)));
     assert_eq!(text_then, VERSION_A);
@@ -338,7 +343,7 @@ fn edits_unless_changed_are_refused_after_a_change_of_the_disk_they_find() {
             edits: vec![edit(A_PATH, A, 1037..1037, "(")],
             author: Author::Person,
         };
-        let seen = LastChanges::from([(file(A_PATH), Some(last))]);
+        let seen = LastChanges::from([(file(A_PATH), LastChange::Numbered(last))]);
         edit_text_unless_changed(&workspace, &request, &seen)
     };
 

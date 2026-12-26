@@ -22,8 +22,8 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, LastChanges, Refusal, SessionNumber,
-    TextEdit,
+    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, LastChange, LastChanges, Refusal,
+    SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
@@ -84,7 +84,7 @@ fn type_as(
         file: file(path),
         version: HexStart::parse(&now.version.to_string()).unwrap(),
         range,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: text.to_string(),
     };
     let edits = vec![edit];
@@ -496,7 +496,7 @@ fn an_edit_of_several_ranges_is_taken_back_whole() {
         file: file(NOTES),
         version: HexStart::parse(&now).unwrap(),
         range,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: text.to_string(),
     };
     let edits = vec![edit(0..2, "ü"), edit(4..7, ""), edit(12..12, "ß")];
@@ -788,8 +788,8 @@ fn taking_back_tells_a_caller_what_it_had_not_seen() {
         author: PERSON,
     };
     let followed = LastChanges::from([
-        (file(NOTES), Some(number(1))),
-        (file(A_PATH), Some(number(1))),
+        (file(NOTES), LastChange::Numbered(number(1))),
+        (file(A_PATH), LastChange::Numbered(number(1))),
     ]);
 
     let taken_back = take_back_telling_since(&workspace, &request, &followed).unwrap();

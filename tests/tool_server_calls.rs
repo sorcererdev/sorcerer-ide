@@ -18,7 +18,7 @@ use sorcerer_ide::workspace::commands::close_workspace::{
 };
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::{Author, Event, FilePath, SessionNumber, TextEdit};
+use sorcerer_ide::workspace::{Author, Event, FilePath, SessionNumber, TextEdit, TimeOfTheVersion};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_D, CLOCK_PATH, MovedClock, NOW_COMMENTED,
     SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
@@ -487,7 +487,7 @@ fn a_file_that_does_not_parse_as_typed_is_to_be_tried_again() {
         file: FilePath::new(A_PATH).unwrap(),
         version: HexStart::parse("5613ed51").unwrap(),
         range: 1037..1037,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: "(".to_string(),
     };
     let request = EditTextRequest {

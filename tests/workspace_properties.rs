@@ -18,7 +18,9 @@ use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::{Author, ChangeNumber, FilePath, Refusal, SessionNumber, TextEdit};
+use sorcerer_ide::workspace::{
+    Author, ChangeNumber, FilePath, Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
+};
 
 /// The seed every property's random numbers come from.
 const SEED: u64 = 20_261_226;
@@ -277,7 +279,7 @@ impl Desk {
             file: file(),
             version: HexStart::parse(&version).unwrap(),
             range: range.clone(),
-            last_change: None,
+            time: TimeOfTheVersion::Latest,
             text: text.to_string(),
         };
         let edits = texts.iter().map(edit).collect();

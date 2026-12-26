@@ -28,7 +28,7 @@ use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{
     Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, SessionNumber,
-    TextEdit,
+    TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
@@ -71,7 +71,7 @@ fn type_as(workspace: &Workspace, path: &str, range: Range<usize>, text: &str, a
         file: file(path),
         version: HexStart::parse(&now.version.to_string()).unwrap(),
         range,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: text.to_string(),
     };
     let edits = vec![edit];

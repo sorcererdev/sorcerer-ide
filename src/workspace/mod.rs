@@ -11,7 +11,9 @@ pub mod main;
 pub mod queries;
 
 pub use internals::domain::author::{Author, Event, SessionNumber};
-pub use internals::domain::changes::{ChangeMade, ChangeNumber, KEPT_CHANGES, LastChanges};
+pub use internals::domain::changes::{
+    ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange, LastChanges, TimeOfTheVersion,
+};
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;
 pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};

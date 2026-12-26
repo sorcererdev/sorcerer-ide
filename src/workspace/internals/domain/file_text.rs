@@ -3,7 +3,7 @@
 
 use crate::kernel::hash::Version;
 
-use super::changes::ChangeNumber;
+use super::changes::LastChange;
 use super::open_file::OpenFile;
 
 /// The whole text of a file as the workspace holds it now. Version A of
@@ -16,9 +16,9 @@ pub struct FileText {
     pub text: String,
     /// The version of `text`: the one a node's id and `WholeLines` are measured in.
     pub version: Version,
-    /// The number of the last change that `text` holds, or `None` when the file was never changed. A
+    /// The last change that `text` holds, or none yet when the file was never changed. A
     /// change of the disk that this look found has the number it gets once a command takes it in.
-    pub last_change: Option<ChangeNumber>,
+    pub last_change: LastChange,
     /// Whether the text is not what the disk held when the workspace last looked.
     pub unsaved: bool,
 }
@@ -29,7 +29,7 @@ impl FileText {
         FileText {
             text: file.whole_text(),
             version: file.text().version(),
-            last_change: file.changes.last_number(),
+            last_change: file.changes.last_change(),
             unsaved: file.unsaved(),
         }
     }

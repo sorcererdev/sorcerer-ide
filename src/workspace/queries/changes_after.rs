@@ -2,18 +2,18 @@
 //! caller knows of.
 
 use crate::kernel::hash::Version;
-use crate::workspace::internals::domain::changes::{ChangeMade, ChangeNumber};
+use crate::workspace::internals::domain::changes::{ChangeMade, LastChange};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::file_now;
 
 /// What the caller asks `changes_after` for: the changes to `file` with a higher number than
-/// `after`, or every one that is kept for `None`.
+/// `after`, or every one that is kept when that is none yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangesAfterRequest {
     pub file: FilePath,
-    pub after: Option<ChangeNumber>,
+    pub after: LastChange,
 }
 
 /// The changes to a file since the caller last knew it.
@@ -21,8 +21,8 @@ pub struct ChangesAfterRequest {
 pub struct ChangesAfter {
     /// The version the file is held at, which the last of `changes` gave.
     pub version: Version,
-    /// The number of the last change to the file's path, or `None` when it was never changed here.
-    pub last_change: Option<ChangeNumber>,
+    /// The last change to the file's path, or none yet when it was never changed here.
+    pub last_change: LastChange,
     /// Oldest first. The file keeps its last 10,000, so the first may start from a later version
     /// than the one the caller knows.
     pub changes: Vec<ChangeMade>,
@@ -43,7 +43,7 @@ pub fn changes_after(
     request: &ChangesAfterRequest,
 ) -> Result<ChangesAfter, Refusal> {
     let open = workspace.open.now()?;
-    let last_change = open.last_number(&request.file);
+    let last_change = open.last_change(&request.file);
     match open.get(&request.file) {
         Some(held) => Ok(ChangesAfter {
             version: held.text().version(),

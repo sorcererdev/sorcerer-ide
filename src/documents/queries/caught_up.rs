@@ -8,7 +8,7 @@ use crate::documents::internals::domain::own_changes::OwnChanges;
 use crate::documents::main::Documents;
 use crate::kernel::hash::Version;
 use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
-use crate::workspace::{ChangeNumber, FilePath, Refusal};
+use crate::workspace::{FilePath, LastChange, Refusal};
 
 /// A document whose blocks of one file are caught up with it.
 pub(in crate::documents) struct CaughtUp {
@@ -16,8 +16,8 @@ pub(in crate::documents) struct CaughtUp {
     /// The version of the file that the blocks are caught up with. A block that nobody could take
     /// there is at another one.
     pub version: Version,
-    /// The number of the last change to the file, or `None` when it was never changed.
-    pub last_change: Option<ChangeNumber>,
+    /// The last change to the file, or none yet when it was never changed.
+    pub last_change: LastChange,
 }
 
 impl CaughtUp {

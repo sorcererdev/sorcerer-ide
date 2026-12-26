@@ -7,7 +7,7 @@ use crate::kernel::kept::Kept;
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
-use crate::workspace::internals::domain::changes::{ChangeNumber, Changes};
+use crate::workspace::internals::domain::changes::{Changes, LastChange};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
@@ -119,18 +119,18 @@ pub(in crate::workspace) fn look_at_the_disk(
     match open.get(path) {
         Some(held) => held_file_now(workspace, open, path, held),
         None => Looked {
-            now: file_from_the_disk(workspace, path, open.last_number(path)),
+            now: file_from_the_disk(workspace, path, open.last_change(path)),
             open: open.clone(),
         },
     }
 }
 
-/// The file at `path`, which is not open, as the disk holds it. `last` is the number of the last
+/// The file at `path`, which is not open, as the disk holds it. `last` is the last
 /// change to its path, from when it was open before.
 fn file_from_the_disk(
     workspace: &Workspace,
     path: &FilePath,
-    last: Option<ChangeNumber>,
+    last: LastChange,
 ) -> Result<FileNow, Refusal> {
     let text = match text_on_the_disk(workspace, path)? {
         OnDisk::Text(text) => text,

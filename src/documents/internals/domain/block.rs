@@ -12,7 +12,8 @@ use crate::kernel::hash::Version;
 use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
 use crate::workspace::{
-    ChangeMade, ChangeNumber, FilePath, FileText, Refusal, TextEdit, WholeLines,
+    ChangeMade, ChangeNumber, FilePath, FileText, LastChange, Refusal, TextEdit, TimeOfTheVersion,
+    WholeLines,
 };
 
 use super::block_change::{BlockChange, BlockEdit};
@@ -88,11 +89,11 @@ pub struct BlockNow {
     /// The file's version now when the block is shown; the version the block was measured in
     /// when it is not.
     pub version: Version,
-    /// The number of the last change to the file that the block's text holds, read together with the
-    /// text, or `None` when it holds none. Whoever starts from this text has had the changes up to that
-    /// number, and names it in what they type (see `BlockTextEdit`). For a block that is not shown it
+    /// The last change to the file that the block's text holds, read together with the
+    /// text: none yet when it holds none. Whoever starts from this text has had the changes up to that
+    /// one, and names it in what they type (see `BlockTextEdit`). For a block that is not shown it
     /// is the last change followed.
-    pub last_change: Option<ChangeNumber>,
+    pub last_change: LastChange,
     /// Whether the file has changes not yet saved. False for a block that is lost or cannot be
     /// read.
     pub unsaved: bool,
@@ -136,7 +137,7 @@ const KEPT_VERSIONS: usize = 256;
 struct Step {
     change: BlockChange,
     /// The last change that the block had followed before this one.
-    last_change_before: Option<ChangeNumber>,
+    last_change_before: LastChange,
     /// How many bytes the block had before the change.
     length_before: usize,
     /// The block after the change.
@@ -206,8 +207,8 @@ impl Block {
         self.file == new.file && self.measured.bytes.end <= new.measured.bytes.start
     }
 
-    /// The number of the last change to its file that the block has followed.
-    pub fn last_change(&self) -> Option<ChangeNumber> {
+    /// The last change to its file that the block has followed.
+    pub fn last_change(&self) -> LastChange {
         self.measured.last_change
     }
 
@@ -236,18 +237,24 @@ impl Block {
     /// `51..51` in the block of `now` at `5613ed51`, where it is bytes 986 to 1,044, is the point 1,037
     /// of the file.
     pub fn in_the_file(&self, edit: &BlockTextEdit) -> Result<TextEdit, DocumentsRefusal> {
-        let (version, last_change, range) = if self.measured.whole_file {
-            (edit.version.clone(), edit.last_change, edit.range.clone())
+        let (version, time, range) = if self.measured.whole_file {
+            let time = TimeOfTheVersion::Holding(edit.last_change);
+            (edit.version.clone(), time, edit.range.clone())
         } else {
             let in_the_block = self.range_now(edit)?;
             let start = self.measured.bytes.start;
             let range = start + in_the_block.start..start + in_the_block.end;
-            (naming(self.measured.version), None, range)
+            // The range is measured in the text the file has now, so that is the time meant.
+            (
+                naming(self.measured.version),
+                TimeOfTheVersion::Latest,
+                range,
+            )
         };
         Ok(TextEdit {
             file: self.file.clone(),
             version,
-            last_change,
+            time,
             range,
             text: edit.text.clone(),
         })
@@ -275,19 +282,19 @@ impl Block {
 
     /// The changes that this stretch went through since the text that `edit` is measured in, oldest
     /// first, or `None` when it no longer knows that text. A text typed and taken out again gives
-    /// it twice, and then it is the later one, unless the edit names the last change its text held.
+    /// one version twice, and the last change that the edit names says which of the two it is. A version
+    /// and a last change that no one text had together are not known either.
     fn steps_since(&self, edit: &BlockTextEdit) -> Option<Vec<&Step>> {
-        let is_the_time = |version: Version, last_change: Option<ChangeNumber>| {
-            edit.version.fits(&version.hash())
-                && (edit.last_change.is_none() || edit.last_change == last_change)
+        let is_the_text = |version: Version, last_change: LastChange| {
+            edit.last_change == last_change && edit.version.fits(&version.hash())
         };
-        if is_the_time(self.measured.version, self.measured.last_change) {
+        if is_the_text(self.measured.version, self.measured.last_change) {
             return Some(Vec::new());
         }
         let first = self
             .followed
             .iter()
-            .rposition(|step| is_the_time(step.change.old, step.last_change_before))?;
+            .position(|step| is_the_text(step.change.old, step.last_change_before))?;
         Some(self.followed.range(first..).map(Arc::as_ref).collect())
     }
 
@@ -375,7 +382,7 @@ impl Block {
     ///   can do so only from the version it is measured in; at another version it is left as it is,
     ///   and nothing is told. A whole file follows whatever its version.
     pub fn follow(self, change: &ChangeMade) -> (Block, Option<BlockChange>) {
-        if Some(change.number) <= self.told.last_change {
+        if self.told.last_change.holds(change.number) {
             return (self, None);
         }
         let (block, _) = self.through(change, &[]);
@@ -397,7 +404,7 @@ impl Block {
     /// What `change` does to this block where it was last told to be, if the block is past the
     /// change. So one that it went past without going through is told all the same.
     fn skipped(&self, change: &ChangeMade) -> Option<Step> {
-        if Some(change.number) > self.measured.last_change {
+        if !self.measured.last_change.holds(change.number) {
             return None;
         }
         self.step_from(&self.told, change, &[])
@@ -423,7 +430,7 @@ impl Block {
         change: &ChangeMade,
         typed_in: &[TypedIn],
     ) -> (Block, Option<BlockChange>) {
-        if Some(change.number) <= self.measured.last_change {
+        if self.measured.last_change.holds(change.number) {
             return (self, None);
         }
         match self.step_from(&self.measured, change, typed_in) {
@@ -468,7 +475,7 @@ impl Block {
                 bytes,
                 lines,
                 version: change.new,
-                last_change: Some(change.number),
+                last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
         })
@@ -508,7 +515,7 @@ impl Block {
         &self,
         lines: (usize, usize),
         text: String,
-        last_change: Option<ChangeNumber>,
+        last_change: LastChange,
         file: &FileText,
     ) -> BlockNow {
         BlockNow {

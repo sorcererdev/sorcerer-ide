@@ -4,7 +4,7 @@
 use crate::kernel::text::Text;
 use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::author::{Author, Event};
-use crate::workspace::internals::domain::changes::{ChangeNumber, Changes};
+use crate::workspace::internals::domain::changes::{Changes, LastChange};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::node_line::NodeLine;
@@ -49,7 +49,7 @@ pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result
     workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
-        let last = looked.open.last_number(&request.file);
+        let last = looked.open.last_change(&request.file);
         let made = refuse_a_file_already_there(looked.now, &request.file)
             .and_then(|()| new_file(workspace, request, last));
         Ok(match made {
@@ -68,7 +68,7 @@ pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result
 fn new_file(
     workspace: &Workspace,
     request: &CreateFileRequest,
-    last: Option<ChangeNumber>,
+    last: LastChange,
 ) -> Result<SettledFile, Refusal> {
     let text = Text::new(&request.text);
     let tree = tree_of(workspace, &request.file, &text);

@@ -38,7 +38,8 @@ use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, FilePath, FileText, HeldNode, Refusal, SessionNumber, TextEdit,
+    Author, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber, TextEdit,
+    TimeOfTheVersion,
 };
 use support::{
     A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
@@ -206,7 +207,7 @@ impl Core {
             file: file(path),
             version: version.clone(),
             range: range.clone(),
-            last_change: None,
+            time: TimeOfTheVersion::Latest,
             text: text.to_string(),
         });
         let request = EditTextRequest {
@@ -256,20 +257,31 @@ fn version_named(version: Version) -> HexStart {
 }
 
 /// The edit that puts `text` in place of `range` of `block`, measured in the version that starts
-/// with `version`.
+/// with `version`, from before the file's first change.
 fn edit(block: BlockNumber, version: &str, range: Range<usize>, text: &str) -> BlockTextEdit {
     BlockTextEdit {
         block,
         version: HexStart::parse(version).unwrap(),
         range,
-        last_change: None,
+        last_change: LastChange::NoneYet,
         text: text.to_string(),
     }
 }
 
 /// The edit measured in the text that `block` was given with.
 fn edit_of(block: &BlockNow, range: Range<usize>, text: &str) -> BlockTextEdit {
-    edit(block.number, &block.version.to_string(), range, text)
+    BlockTextEdit {
+        last_change: block.last_change,
+        ..edit(block.number, &block.version.to_string(), range, text)
+    }
+}
+
+/// `edit`, measured in a text that holds the file's first `count` changes.
+fn after_change(count: u64, edit: BlockTextEdit) -> BlockTextEdit {
+    BlockTextEdit {
+        last_change: LastChange::of_number_or_zero(count),
+        ..edit
+    }
 }
 
 fn text_changed(path: &str) -> DocumentsRefusal {
@@ -297,7 +309,7 @@ fn two_keys_are_one_group() {
 
     let first = core.type_one(edit(block, A, 1037..1037, "("));
     let second = core.type_in(
-        vec![edit(block, B, 1038..1038, ")")],
+        vec![after_change(1, edit(block, B, 1038..1038, ")"))],
         InGroup::Numbered(first.group),
     );
     let after_both = core.blocks().remove(0);
@@ -322,8 +334,8 @@ fn two_keys_are_one_group() {
     assert_eq!(redone.group, GroupNumber(1));
     // The block is as it was, by two changes more for the undo and two for the redo.
     let after_the_redo = core.blocks().remove(0);
-    assert_eq!(after_both.last_change, Some(change_number(2)));
-    assert_eq!(after_the_redo.last_change, Some(change_number(6)));
+    assert_eq!(after_both.last_change.number_or_zero(), 2);
+    assert_eq!(after_the_redo.last_change.number_or_zero(), 6);
     let but_for_the_number = BlockNow {
         last_change: after_both.last_change,
         ..after_the_redo
@@ -352,7 +364,7 @@ fn a_request_with_no_edits_leaves_the_groups_alone() {
     let core = Core::over_version_a();
     let block = core.add(A_PATH, WHOLE_FILE).number;
     let first = core.type_one(edit(block, A, 1037..1037, "("));
-    let second = core.type_one(edit(block, B, 1038..1038, ")"));
+    let second = core.type_one(after_change(1, edit(block, B, 1038..1038, ")")));
     core.undo().unwrap();
 
     let nothing = core.type_in(Vec::new(), InGroup::New).unwrap();
@@ -649,7 +661,7 @@ fn keys_stay_in_their_block_while_an_agent_types_where_it_ends() {
             file: file(SMALL_PATH),
             version: version_named(c.version),
             range: 38..38,
-            last_change: None,
+            time: TimeOfTheVersion::Latest,
             text: "a".to_string(),
         };
         let request = EditTextRequest {
@@ -787,8 +799,8 @@ fn a_change_of_the_disk_that_the_key_takes_in_is_in_the_reply() {
 }
 
 /// The text goes away from a version and back to it, so that the block's bytes are elsewhere in a
-/// text that is the same. The edit is measured where the block is, not where it was. The reply starts
-/// at the latest time of that version, and the changes before it are told as ever.
+/// text that is the same. The edit goes where the block is, not where it was. The reply starts
+/// after the last change that the edit names, and all are told as ever.
 #[test]
 fn a_block_that_moved_though_the_version_is_the_same_is_typed_in_where_it_is() {
     let core = Core::over("src/same.rs", "fn a() {}\nfn a() {}\nfn a() {}\n");
@@ -802,7 +814,7 @@ fn a_block_that_moved_though_the_version_is_the_same_is_typed_in_where_it_is() {
     let numbers = |changes: &[BlockChange]| -> Vec<u64> {
         changes.iter().map(|change| change.number.get()).collect()
     };
-    assert_eq!(numbers(&typed.changes), [3]);
+    assert_eq!(numbers(&typed.changes), [1, 2, 3]);
     assert_eq!(numbers(&core.follow_in_main()), [1, 2, 3]);
     assert_eq!(core.block_texts(), ["// fn a() {}\n"]);
     assert_eq!(
@@ -837,14 +849,6 @@ fn first_function(core: &Core) -> u32 {
     nodes(&core.workspace, &request).unwrap()[0].id.position
 }
 
-/// The edit measured in the text that `block` was given with, at the time it was given.
-fn edit_at_the_time_of(block: &BlockNow, range: Range<usize>, text: &str) -> BlockTextEdit {
-    BlockTextEdit {
-        last_change: block.last_change,
-        ..edit_of(block, range, text)
-    }
-}
-
 /// The numbers of the changes, in order.
 fn numbers(changes: &[BlockChange]) -> Vec<u64> {
     changes.iter().map(|change| change.number.get()).collect()
@@ -859,16 +863,19 @@ fn a_key_that_names_its_change_lands_where_the_person_saw_it() {
     let below_the_first = "fn a() {}\n// k\nfn a() {}\n";
 
     let (core, block) = read_before_its_version_came_back(function);
-    let typed = core.type_one(edit_at_the_time_of(&block, 10..10, "// k\n"));
+    let typed = core.type_one(edit_of(&block, 10..10, "// k\n"));
     assert_eq!(core.block_texts(), [below_both]);
     assert_eq!(core.text(SAME), format!("{below_both}fn a() {{}}\n"));
     assert_eq!(numbers(&typed.changes), [2, 3, 4]);
     let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
     assert_eq!(copy, below_both);
 
-    // Without the number it is the latest time that counts.
+    // Read again, the block has the same version and another change, and the same bytes are elsewhere.
     let (core, block) = read_before_its_version_came_back(function);
-    let typed = core.type_one(edit_of(&block, 10..10, "// k\n"));
+    core.follow();
+    let again = core.blocks().remove(0);
+    assert_eq!(again.version, block.version);
+    let typed = core.type_one(edit_of(&again, 10..10, "// k\n"));
     assert_eq!(core.block_texts(), [below_the_first]);
     assert_eq!(numbers(&typed.changes), [4]);
 }
@@ -877,7 +884,7 @@ fn a_key_that_names_its_change_lands_where_the_person_saw_it() {
 fn a_key_in_a_whole_file_that_names_its_change_is_measured_there_too() {
     let (core, whole) = read_before_its_version_came_back(WHOLE_FILE);
 
-    let typed = core.type_one(edit_at_the_time_of(&whole, 10..10, "// k\n"));
+    let typed = core.type_one(edit_of(&whole, 10..10, "// k\n"));
 
     let expected = "fn a() {}\nfn a() {}\n// k\nfn a() {}\n";
     assert_eq!(core.block_texts(), [expected]);
@@ -886,20 +893,75 @@ fn a_key_in_a_whole_file_that_names_its_change_is_measured_there_too() {
     assert_eq!(copy, expected);
 }
 
-/// The text after change 2 was another one, so no text had both that number and this version.
+/// The node at `position` of `text`, read before the file's first change. Then the agent makes
+/// `edits`, one change each, after which the file has its first text again.
+fn read_before_the_first_change(
+    text: &str,
+    position: u32,
+    edits: &[(Range<usize>, &str)],
+) -> (Core, BlockNow) {
+    let core = Core::over(SAME, text);
+    let block = core.add(SAME, position);
+    for edit in edits {
+        core.agent_types(SAME, std::slice::from_ref(edit));
+    }
+    assert_eq!(core.now(SAME).version, block.version);
+    (core, block)
+}
+
+/// The person read `fn a() {}` when the file had never been changed. The agent makes it a `b`, puts an
+/// `a` above it and takes the next `b` out, so the text is as it was and the block is another line.
+/// What the person saw is gone, and the key must not land in the `b`.
+#[test]
+fn a_key_from_before_the_first_change_never_lands_in_another_text() {
+    let text = "fn a() {}\nfn b() {}\nfn a() {}\nfn b() {}\n";
+    let edits = [(3..4, "b"), (0..0, "fn a() {}\n"), (20..30, "")];
+    let function = first_function(&Core::over(SAME, text));
+    let (core, block) = read_before_the_first_change(text, function, &edits);
+    assert_eq!(block.text, "fn a() {}\n");
+
+    let refused = core.type_in(vec![edit_of(&block, 3..4, "key")], InGroup::New);
+
+    assert_eq!(refused, Err(text_changed(SAME)));
+    assert_eq!(core.text(SAME), text);
+}
+
+/// A key that no change is in the way of is followed from there like any other, and its reply has
+/// every change since.
+#[test]
+fn a_key_from_before_the_first_change_is_followed_from_there() {
+    let text = "fn a() {}\nfn a() {}\n";
+    let edits = [(3..3, "a() {}\nfn "), (20..30, "")];
+    let function = first_function(&Core::over(SAME, text));
+    let both_then_key = "fn a() {}\nfn a() {}\n// k\n";
+    for position in [function, WHOLE_FILE] {
+        let (core, block) = read_before_the_first_change(text, position, &edits);
+
+        let typed = core.type_one(edit_of(&block, 10..10, "// k\n"));
+
+        assert_eq!(numbers(&typed.changes), [1, 2, 3], "node {position}");
+        let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+        assert_eq!([copy], *core.block_texts());
+        assert_eq!(core.text(SAME), both_then_key);
+    }
+}
+
+/// The block was read after change 1. No text had its version together with any of these numbers.
 #[test]
 fn a_number_and_a_version_that_were_never_together_are_refused() {
     let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
     for position in [function, WHOLE_FILE] {
-        let (core, block) = read_before_its_version_came_back(position);
-        let not_a_time = BlockTextEdit {
-            last_change: block.last_change.map(ChangeNumber::next),
-            ..edit_of(&block, 0..0, "x")
-        };
+        // The texts before change 1 and after change 2 were others, there is no change 99, and none has the
 
-        let refused = core.type_in(vec![not_a_time], InGroup::New);
+        // highest number there is.
+        for never in [2, 0, 99, u64::MAX] {
+            let (core, block) = read_before_its_version_came_back(position);
+            let not_a_time = after_change(never, edit_of(&block, 0..0, "x"));
 
-        assert_eq!(refused, Err(text_changed(SAME)));
+            let refused = core.type_in(vec![not_a_time], InGroup::New);
+
+            assert_eq!(refused, Err(text_changed(SAME)), "change {never}");
+        }
     }
 }
 
@@ -909,8 +971,8 @@ fn edits_in_one_file_that_name_two_times_of_one_version_are_refused() {
     for position in [function, WHOLE_FILE] {
         let (core, block) = read_before_its_version_came_back(position);
         let of_two_times = vec![
-            edit_at_the_time_of(&block, 10..10, "x"),
-            edit_of(&block, 0..0, "y"),
+            edit_of(&block, 10..10, "x"),
+            after_change(3, edit_of(&block, 0..0, "y")),
         ];
 
         let refused = core.type_in(of_two_times, InGroup::New);
@@ -924,25 +986,23 @@ fn edits_in_one_file_that_name_two_times_of_one_version_are_refused() {
 #[test]
 fn a_block_says_which_change_its_text_holds() {
     let function = first_function(&Core::over(SAME, "fn a() {}\nfn a() {}\n"));
-    let last_change = |core: &Core| {
-        let number = core.blocks().remove(0).last_change;
-        number.map(ChangeNumber::get)
-    };
+    let last_change = |core: &Core| core.blocks().remove(0).last_change.number_or_zero();
 
     let untouched = Core::over_version_a();
-    untouched.add(A_PATH, NOW);
-    assert_eq!(last_change(&untouched), None);
+    let block = untouched.add(A_PATH, NOW);
+    assert_eq!(block.last_change, LastChange::NoneYet);
+    assert_eq!(last_change(&untouched), 0);
 
     let (core, block) = read_before_its_version_came_back(function);
-    assert_eq!(block.last_change.map(ChangeNumber::get), Some(1));
-    assert_eq!(last_change(&core), Some(1));
+    assert_eq!(block.last_change.number_or_zero(), 1);
+    assert_eq!(last_change(&core), 1);
     core.follow();
-    assert_eq!(last_change(&core), Some(3));
+    assert_eq!(last_change(&core), 3);
 
     // A whole file is read as it is now, whatever waits.
     let (core, whole) = read_before_its_version_came_back(WHOLE_FILE);
-    assert_eq!(whole.last_change.map(ChangeNumber::get), Some(1));
-    assert_eq!(last_change(&core), Some(3));
+    assert_eq!(whole.last_change.number_or_zero(), 1);
+    assert_eq!(last_change(&core), 3);
 }
 
 /// The block of the first function has two changes to follow, after which the text is the same and
@@ -1330,6 +1390,7 @@ fn a_long_stretch_of_typing_is_undone_and_redone_as_one_group() {
     let mut group = InGroup::New;
     for at in 1..=KEYS {
         let key = edit(notes.number, &version.to_string(), at..at, "x");
+        let key = after_change(at as u64 - 1, key);
         let typed = core.type_in(vec![key], group).unwrap();
         version = typed.changes[0].new;
         group = InGroup::Numbered(typed.group);
@@ -1687,9 +1748,6 @@ struct Copy {
     group: InGroup,
     /// What was told and is not taken in yet.
     waiting: Vec<BlockChange>,
-    /// Whether the window names the last change its copy holds beside the version. One that does not
-    /// is measured in the latest time of the version.
-    names_its_changes: bool,
 }
 
 #[derive(Clone)]
@@ -1698,8 +1756,8 @@ struct CopiedBlock {
     text: String,
     version: Version,
     lines: (usize, usize),
-    /// The number of the last change that is in the copy: 0 for the text first read.
-    last_change: u64,
+    /// The last change that is in the copy, which the window names in what it types.
+    last_change: LastChange,
 }
 
 impl Copy {
@@ -1711,11 +1769,10 @@ impl Copy {
                 text: block.text.clone(),
                 version: block.version,
                 lines: block.lines,
-                last_change: 0,
+                last_change: block.last_change,
             }),
             group: InGroup::New,
             waiting: Vec::new(),
-            names_its_changes: false,
         }
     }
 
@@ -1730,12 +1787,12 @@ impl Copy {
         for change in changes {
             let mut blocks = self.blocks.iter_mut();
             let copied = blocks.find(|block| block.number == change.block).unwrap();
-            if change.number.get() == copied.last_change + 1 {
+            if change.number == copied.last_change.next() {
                 assert_eq!(change.old, copied.version);
                 copied.text = after_edits(&copied.text, &change.edits);
                 copied.version = change.new;
                 copied.lines = change.lines;
-                copied.last_change += 1;
+                copied.last_change = LastChange::Numbered(change.number);
             }
         }
     }
@@ -1745,9 +1802,8 @@ impl Copy {
         let measured = edits.iter().map(|(block, spot, text)| {
             let copied = &self.blocks[*block];
             let range = spot.in_text(&copied.text);
-            let named = self.names_its_changes && copied.last_change > 0;
             BlockTextEdit {
-                last_change: named.then(|| change_number(copied.last_change)),
+                last_change: copied.last_change,
                 ..edit(copied.number, &copied.version.to_string(), range, text)
             }
         });
@@ -1792,11 +1848,6 @@ impl Copy {
 /// Whether two ranges share a byte, or a point of one is strictly inside the other.
 fn reach_into_each_other(one: &Range<usize>, other: &Range<usize>) -> bool {
     one.start < other.end && other.start < one.end
-}
-
-/// The number of the change that is the `count`th to its file, from 1.
-fn change_number(count: u64) -> ChangeNumber {
-    (1..count).fold(ChangeNumber::FIRST, |latest, _| latest.next())
 }
 
 /// The blocks `b` and `c` of the small file in `main`. `c` is added first when `the_lower_first`,
@@ -1857,7 +1908,6 @@ fn type_in_a_window(core: &Core, window: &mut Copy, edits: &[InABlock], new: boo
     let edits = window.edits(edits);
     let expected = window.with(&edits);
     let group = if new { InGroup::New } else { window.group };
-    let up_to_date = core.now(SMALL_PATH).version == window.blocks[0].version;
     // Refused when a change since is in the way, or the group is closed.
     let Ok(typed) = core.type_in(edits.clone(), group) else {
         return;
@@ -1871,15 +1921,10 @@ fn type_in_a_window(core: &Core, window: &mut Copy, edits: &[InABlock], new: boo
         );
     }
     window.take(&typed.changes);
-    // A version that came back is named by its latest time, and then the reply starts after a gap. The
-    // number says which time it was, and then there is none.
-    let goes_on = typed.changes[0].number.get() <= last_change + 1;
-    assert!(goes_on || !window.names_its_changes || last_change == 0);
-    if goes_on {
-        assert!(window.is_like(&blocks_in_order(core, window)));
-    }
-    let only_its_own = up_to_date && window.blocks[0].last_change == last_change + 1;
-    if only_its_own && typed.changes.len() == 2 {
+    // The reply starts right after the change that was named, also when the version came back since.
+    assert_eq!(typed.changes[0].number, last_change.next());
+    assert!(window.is_like(&blocks_in_order(core, window)));
+    if typed.changes.len() == 2 {
         assert_eq!(window.blocks.clone().map(|block| block.text), expected);
     }
 }
@@ -1935,10 +1980,7 @@ proptest! {
         let core = Core::over(SMALL_PATH, SMALL_TEXT);
         let blocks = two_touching_blocks(&core, the_lower_first);
         let mut watcher = Copy::of(&blocks);
-        let mut windows = [
-            watcher.clone(),
-            Copy { names_its_changes: true, ..watcher.clone() },
-        ];
+        let mut windows = [watcher.clone(), watcher.clone()];
         let last = [Step::Follow, Step::Read(0), Step::Read(1)];
         for step in steps.iter().chain(&last) {
             match step {

@@ -45,10 +45,10 @@ pub struct Typed {
     /// made it, file by file and oldest first. This call's own has the number in `made`.
     ///
     /// They bring a caller from the texts it had to those there are now, also through changes that
-    /// were followed or told before. A caller skips a number it has had. When the file had the named
-    /// version more than once, they start at the latest time: a caller that finds numbers missing
-    /// before the first waits for what `follow_changes` tells. They start at the time that was meant when
-    /// the request named the last change its text held.
+    /// were followed or told before. They start right after the last change that the request names, also
+    /// when the file had the named version more than once, and no number is missing before the first.
+    /// A caller skips a number it has had, as `follow_changes` may have told it of one of them
+    /// meanwhile.
     pub changes: Vec<BlockChange>,
 }
 

@@ -18,7 +18,7 @@ use crate::workspace::main::Workspace;
 use crate::workspace::queries::files_asked::{FileAsked, files_asked};
 
 /// What the caller asks `edit_text` to do: make all of `edits`, or none of them. The edits of one
-/// file name one version of it, with one number or with none, and do not overlap.
+/// file name one version of it, and one time of that version, and do not overlap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditTextRequest {
     pub edits: Vec<TextEdit>,
@@ -102,7 +102,7 @@ pub fn edit_text_unless_changed(
 fn not_changed_since(file: &FileAsked<'_, TextEdit>, seen: &LastChanges) -> Result<(), Refusal> {
     let path = file.asked.path;
     match seen.get(path) {
-        Some(last) if *last != file.file.changes.last_number() => {
+        Some(last) if *last != file.file.changes.last_change() => {
             Err(Refusal::TextChanged { file: path.clone() })
         }
         _ => Ok(()),

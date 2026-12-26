@@ -9,7 +9,7 @@ use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::{Author, ChangeNumber, FilePath, Refusal, TextEdit};
+use sorcerer_ide::workspace::{Author, FilePath, LastChange, Refusal, TextEdit, TimeOfTheVersion};
 use support::{A_PATH, VERSION_A, VERSION_D};
 
 fn file(path: &str) -> FilePath {
@@ -23,7 +23,7 @@ fn type_in(workspace: &Workspace, range: Range<usize>, text: &str) {
         file: file(A_PATH),
         version: HexStart::parse(&now.version.to_string()).unwrap(),
         range,
-        last_change: None,
+        time: TimeOfTheVersion::Latest,
         text: text.to_string(),
     };
     let request = EditTextRequest {
@@ -33,11 +33,12 @@ fn type_in(workspace: &Workspace, range: Range<usize>, text: &str) {
     edit_text(workspace, &request).unwrap();
 }
 
-/// The numbers of the changes after `after`, and the version the file is said to have.
-fn numbers_after(workspace: &Workspace, after: Option<ChangeNumber>) -> (Vec<u64>, String) {
+/// The numbers of the changes after change `after`, all of them for 0, and the version the file is said
+/// to have.
+fn numbers_after(workspace: &Workspace, after: u64) -> (Vec<u64>, String) {
     let request = ChangesAfterRequest {
         file: file(A_PATH),
-        after,
+        after: LastChange::of_number_or_zero(after),
     };
     let after = changes_after(workspace, &request).unwrap();
     let numbers = after.changes.iter().map(|change| change.number.get());
@@ -53,21 +54,11 @@ fn it_gives_the_changes_after_the_one_named() {
     disk.write(A_PATH, VERSION_A);
     type_in(&workspace, 1037..1037, "(");
     type_in(&workspace, 1038..1038, ")");
-    let first = ChangeNumber::FIRST;
 
-    let version_c = "f7dc094e".to_string();
-    assert_eq!(
-        numbers_after(&workspace, None),
-        (vec![1, 2], version_c.clone())
-    );
-    assert_eq!(
-        numbers_after(&workspace, Some(first)),
-        (vec![2], version_c.clone())
-    );
-    assert_eq!(
-        numbers_after(&workspace, Some(first.next())),
-        (Vec::new(), version_c)
-    );
+    let version_c = || "f7dc094e".to_string();
+    assert_eq!(numbers_after(&workspace, 0), (vec![1, 2], version_c()));
+    assert_eq!(numbers_after(&workspace, 1), (vec![2], version_c()));
+    assert_eq!(numbers_after(&workspace, 2), (Vec::new(), version_c()));
 }
 
 #[test]
@@ -76,12 +67,12 @@ fn a_file_that_is_not_open_has_no_changes_and_the_disks_version() {
     disk.write(A_PATH, VERSION_A);
 
     let version_a = "5613ed51".to_string();
-    assert_eq!(numbers_after(&workspace, None), (Vec::new(), version_a));
+    assert_eq!(numbers_after(&workspace, 0), (Vec::new(), version_a));
 
     disk.delete(A_PATH);
     let request = ChangesAfterRequest {
         file: file(A_PATH),
-        after: None,
+        after: LastChange::NoneYet,
     };
     let refused = changes_after(&workspace, &request).unwrap_err();
     assert_eq!(refused, Refusal::NoSuchFile { file: file(A_PATH) });
@@ -96,5 +87,5 @@ fn a_change_of_the_disk_that_no_command_took_in_is_not_given() {
     disk.write(A_PATH, &VERSION_D);
 
     let version_a = "5613ed51".to_string();
-    assert_eq!(numbers_after(&workspace, None), (vec![1], version_a));
+    assert_eq!(numbers_after(&workspace, 0), (vec![1], version_a));
 }

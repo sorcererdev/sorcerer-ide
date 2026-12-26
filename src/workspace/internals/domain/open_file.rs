@@ -12,7 +12,7 @@ use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
-use super::changes::{ChangeNumber, Changes, KeptChange};
+use super::changes::{ChangeNumber, Changes, KeptChange, TimeOfTheVersion};
 use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
@@ -233,25 +233,24 @@ impl OpenFile {
         self.unsettled.is_none()
     }
 
-    /// The latest version of the file that `start` fits, among the version now and those before
+    /// The version of the file that `start` fits, among the version now and those before
     /// each change it keeps. `None` when it knows no such version.
     ///
-    /// `x` typed into version A and taken out again gives A once more, so `5613ed51` is the
-    /// version now, with no changes since. `last_change`, the number of the last change that the text
-    /// held, says which time is meant: only a text with that number and that version will do.
-    pub fn known_version(
-        &self,
-        start: &HexStart,
-        last_change: Option<ChangeNumber>,
-    ) -> Option<KnownVersion> {
-        let is_the_time_now = last_change.is_none() || last_change == self.changes.last_number();
+    /// `x` typed into version A and taken out again gives A once more, so the latest `5613ed51` is the
+    /// version now, with no changes since. The one that holds no change yet has both changes since. A
+    /// last change and a version that no one text had together give `None`.
+    pub fn known_version(&self, start: &HexStart, time: TimeOfTheVersion) -> Option<KnownVersion> {
+        let is_the_time_now = match time {
+            TimeOfTheVersion::Latest => true,
+            TimeOfTheVersion::Holding(last) => last == self.changes.last_change(),
+        };
         if is_the_time_now && start.fits(&self.text.version().hash()) {
             return Some(KnownVersion {
                 text: self.text.clone(),
                 since: Vec::new(),
             });
         }
-        let since = self.changes.since_the_latest(start, last_change);
+        let since = self.changes.since_the_latest(start, time);
         let text = since.first()?.before.clone();
         Some(KnownVersion { text, since })
     }

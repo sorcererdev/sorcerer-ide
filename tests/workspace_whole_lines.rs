@@ -9,7 +9,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, Refusal, WholeLines};
+use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, LastChange, Refusal, WholeLines};
 use support::{A_PATH, AT_RENAMED, CLOCK_A, CLOCK_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 const AT: u32 = 88;
@@ -210,7 +210,7 @@ fn lines_opened_are_the_querys_with_the_text_they_are_measured_in() {
     let opened = open_lines(&workspace, &request).unwrap();
 
     assert_eq!(opened.lines, lines_of(&workspace, A_PATH, node).unwrap());
-    assert_eq!(opened.lines.last_change, None);
+    assert_eq!(opened.lines.last_change, LastChange::NoneYet);
     assert_eq!(opened.text, file_text(&workspace, &file(A_PATH)).unwrap());
     assert!(!opened.text.unsaved);
 }

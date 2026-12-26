@@ -30,6 +30,7 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, Beside, ChangeNumber, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
+    TimeOfTheVersion,
 };
 use support::{
     A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other,
@@ -140,7 +141,7 @@ impl Core {
             file: file(path),
             version: version.clone(),
             range: range.clone(),
-            last_change: None,
+            time: TimeOfTheVersion::Latest,
             text: text.to_string(),
         });
         let request = EditTextRequest {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use super::author::Event;
-use super::changes::ChangeNumber;
+use super::changes::LastChange;
 use super::file_path::FilePath;
 use super::open_file::OpenFile;
 use super::outcome::Outcome;
@@ -15,9 +15,9 @@ use super::refusal::Refusal;
 #[derive(Clone, Debug, Default)]
 pub struct OpenFiles {
     open: BTreeMap<FilePath, Arc<OpenFile>>,
-    /// The number of the last change of each file that was changed and then closed. The file goes
+    /// The last change of each file that was changed and then closed. The file goes
     /// on from it when it is opened or made again, so a number never names two changes of one path.
-    last_numbers_of_the_closed: BTreeMap<FilePath, ChangeNumber>,
+    last_changes_of_the_closed: BTreeMap<FilePath, LastChange>,
 }
 
 impl OpenFiles {
@@ -42,27 +42,28 @@ impl OpenFiles {
     /// These open files without the one at `path`, which is closed: its changes are dropped, and
     /// the number of its last one is remembered. The others are shared.
     pub fn without(&self, path: &FilePath) -> OpenFiles {
-        let mut after = self.remembering(path, self.last_number(path));
+        let mut after = self.remembering(path, self.last_change(path));
         after.open.remove(path);
         after
     }
 
-    /// The number of the last change to the file at `path`, open or closed, or `None` when it was
+    /// The last change to the file at `path`, open or closed: none yet when it was
     /// never changed here. A file just opened or made goes on from it.
-    pub fn last_number(&self, path: &FilePath) -> Option<ChangeNumber> {
+    pub fn last_change(&self, path: &FilePath) -> LastChange {
         match self.get(path) {
-            Some(file) => file.changes.last_number(),
-            None => self.last_numbers_of_the_closed.get(path).copied(),
+            Some(file) => file.changes.last_change(),
+            None => {
+                let closed = self.last_changes_of_the_closed.get(path);
+                closed.copied().unwrap_or_default()
+            }
         }
     }
 
     /// These open files, remembering that the last change at `path`, which is closed or about to
-    /// be, had the number `last`.
-    pub fn remembering(&self, path: &FilePath, last: Option<ChangeNumber>) -> OpenFiles {
+    /// be, was `last`.
+    pub fn remembering(&self, path: &FilePath, last: LastChange) -> OpenFiles {
         let mut after = self.clone();
-        if let Some(last) = last {
-            after.last_numbers_of_the_closed.insert(path.clone(), last);
-        }
+        after.last_changes_of_the_closed.insert(path.clone(), last);
         after
     }
 }

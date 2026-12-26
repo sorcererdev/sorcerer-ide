@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use crate::workspace::{ChangeMade, ChangeNumber, FilePath, FileText, Refusal, WholeLines};
+use crate::workspace::{ChangeMade, FilePath, FileText, LastChange, Refusal, WholeLines};
 
 use super::block::{Block, BlockNow, BlockNumber, TimeNamed};
 use super::block_change::BlockChange;
@@ -174,11 +174,11 @@ impl Document {
         (document, changes.into_iter().flatten().collect())
     }
 
-    /// The last change to `file` that every block of it has followed, or `None` when one has followed
-    /// none yet.
-    pub fn last_change_followed(&self, file: &FilePath) -> Option<ChangeNumber> {
+    /// The last change to `file` that every block of it has followed: none yet when one has followed
+    /// none.
+    pub fn last_change_followed(&self, file: &FilePath) -> LastChange {
         let followed = self.blocks_of(file).map(Block::last_change);
-        followed.min().flatten()
+        followed.min().unwrap_or_default()
     }
 
     /// `edits` as edits of the blocks' files (see `Block::in_the_file`), those of one file from the
@@ -246,7 +246,7 @@ impl Document {
         };
         let followed = since
             .iter()
-            .filter(|change| Some(change.number) <= block.last_change());
+            .filter(|change| block.last_change().holds(change.number));
         let of_the_whole_file = followed.filter_map(|change| block.whole_file_through(change));
         let first = match block.time_named(edit) {
             Some(TimeNamed::Before(first)) => Some(first),

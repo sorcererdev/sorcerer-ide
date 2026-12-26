@@ -8,7 +8,7 @@ use crate::kernel::edit::{Change, Edit};
 use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
 
-use super::changes::{ChangeNumber, KeptChange};
+use super::changes::{KeptChange, TimeOfTheVersion};
 use super::file_path::FilePath;
 use super::open_file::{KnownVersion, OpenFile};
 use super::refusal::Refusal;
@@ -21,9 +21,8 @@ use super::refusal::Refusal;
 pub struct TextEdit {
     pub file: FilePath,
     pub version: HexStart,
-    /// The number of the last change that the author's text held. It says which time is meant when the
-    /// file had `version` more than once; `None` is the latest time.
-    pub last_change: Option<ChangeNumber>,
+    /// Which text of that version the range was measured in, when the file had it more than once.
+    pub time: TimeOfTheVersion,
     pub range: Range<usize>,
     pub text: String,
 }
@@ -79,11 +78,11 @@ pub fn land(file: &OpenFile, path: &FilePath, edits: &[&TextEdit]) -> Result<Lan
 /// number which time of the version is meant, they all say the same.
 fn version_named_by_all(file: &OpenFile, edits: &[&TextEdit]) -> Option<KnownVersion> {
     let first = edits.first()?;
-    let known = file.known_version(&first.version, first.last_change)?;
+    let known = file.known_version(&first.version, first.time)?;
     let hash = known.text.version().hash();
     let one_time = edits
         .iter()
-        .all(|edit| edit.version.fits(&hash) && edit.last_change == first.last_change);
+        .all(|edit| edit.version.fits(&hash) && edit.time == first.time);
     one_time.then_some(known)
 }
 

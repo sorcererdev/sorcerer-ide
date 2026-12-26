@@ -438,14 +438,15 @@ feature is for; this is what part 1 of the window built of it.
   afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
   line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
   each has the text typed in it.
+
 - **What the reply to typing has.** For every block of each file typed in, every change after the
-  version that was named, also those followed or told before, so the reply alone brings a window to
-  now. `follow_changes` still tells each change once when it is announced, and a window skips a
+  last one that was named, also those followed or told before, so the reply alone brings a window
+  to now. `follow_changes` still tells each change once when it is announced, and a window skips a
   number it has had. A file may have one version more than once, when a text is typed and taken out
-  again. So each block that `document_text` gives has the number of the last change its text holds,
-  and an edit may name that number beside its version: it is then measured at that time, and the
-  reply starts there. Without a number the latest time counts, and a window that finds numbers
-  missing waits for what is told.
+  again, and the block may be elsewhere each time. So each block that `document_text` gives has the
+  last change its text holds, and an edit always names it beside its version: it is measured at
+  that time, and the reply starts there. "No change yet" is a value of its own (`LastChange`),
+  as most files that a window opens were never changed.
 - **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
