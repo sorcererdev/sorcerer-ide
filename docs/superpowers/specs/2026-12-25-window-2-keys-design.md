@@ -516,8 +516,8 @@ The licence is read again from the crate when it is added. Nothing else is new.
 19. **One default outside the mapping**: an unbound typed character is `insert_text`, any other
     unbound key is `cancel` (5.5).
 
-Still open from part 1, and not changed by this part: the ruling on the two MPL-2.0 packages that
-GPUI brings.
+Settled after this part: the two MPL-2.0 packages that GPUI brings are allowed (CONTRIBUTING.md,
+"Dependencies and their licences").
 
 ## 10. Left to the builder
 

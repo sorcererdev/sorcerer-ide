@@ -524,7 +524,8 @@ names them.
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
   colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
-  or Apache-2.0), in `window/`. The grammars the view uses are the core's own.
+  or Apache-2.0), in `window/`. The grammars the view uses are the core's own. GPUI brings two
+  packages under MPL-2.0, which is allowed (see CONTRIBUTING.md).
 
 ## The boundaries (planned, not built)
 

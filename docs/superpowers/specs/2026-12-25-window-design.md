@@ -500,7 +500,9 @@ mappings.
 
 ## 6. Dependencies
 
-Each is permissive and sits behind one module or crate.
+Each in the table is permissive and sits behind one module or crate. MPL-2.0 is allowed as well
+(ruled on 2026-12-26; CONTRIBUTING.md has the rule): GPUI brings two such packages, `option-ext`
+and `cbindgen`.
 
 | Dependency | Licence | Used by | Behind |
 |---|---|---|---|
@@ -580,7 +582,8 @@ The rest are the author's calls.
 12. **The mapping is read at start**, not reloaded while running.
 13. **The window does not start a core**, and closing it loses nothing, since the core holds the
     text.
-14. **Our own simple matcher for the add list**; the well-known one (`nucleo`) is MPL-2.0.
+14. **Our own simple matcher for the add list.** The well-known one (`nucleo`) was turned down for
+    being MPL-2.0. That is no longer a reason (section 6), so it may be looked at again.
 15. **The contents of Vim basics** (5.8), which leave out search (`/`).
 16. **Lines are not wrapped.**
 17. **The architecture rules of the core (features, commands, queries, ports) stay the core's.**
