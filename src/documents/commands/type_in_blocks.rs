@@ -14,7 +14,10 @@ use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::documents::queries::caught_up::caught_up;
-use crate::workspace::commands::edit_text::{EditTextRequest, Edited, FileEdited, edit_text};
+use crate::workspace::commands::edit_text::{
+    EditTextRequest, Edited, FileEdited, LastChanges, edit_text_unless_changed,
+};
+use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::queries::file_text::file_text;
 use crate::workspace::{Author, ChangeNumber, FilePath, Refusal};
 
@@ -36,12 +39,13 @@ pub struct Typed {
     /// Each block typed in, once, in the order the request first names them, with the number of the
     /// change this call made to its file. Two blocks of one file have the same number.
     pub made: Vec<(BlockNumber, ChangeNumber)>,
-    /// Every change that this call took the blocks through, file by file and oldest first: those of
-    /// other authors that were not followed yet, and then its own.
+    /// For every block of each file typed in, each change after the version the request named, whoever
+    /// made it, file by file and oldest first. This call's own has the number in `made`.
     ///
-    /// A caller whose copy of a block is at another version than the first one's `old` has missed
-    /// changes that another call followed. It is told of them, and of these again, when they are
-    /// announced (see `follow_changes`).
+    /// They bring a caller from the texts it had to those there are now, also through changes that
+    /// were followed or told before. A caller skips a number it has had. When the file had the named
+    /// version more than once, they start at the latest time: a caller that finds numbers missing
+    /// before the first waits for what `follow_changes` tells.
     pub changes: Vec<BlockChange>,
 }
 
@@ -51,18 +55,20 @@ pub struct Typed {
 /// 1. Find the group the edits go into: a new one, or the newest one made.
 /// 2. Catch the blocks up with their files, so that each is where its text is now. A block that is
 ///    not there, or whose text is not known, is refused as `NoSuchBlock` or `BlockNotShown`.
-/// 3. Work out where each edit is in its block's file, in the version it was measured in (see
-///    `Block::in_the_file`), and make them all in one `edit_text`.
-/// 4. Take every block of those files through the change. What was typed is in the block it was typed
-///    in, also where two blocks touch.
+/// 3. Work out where each edit is in its block's text now, and so in the file (see
+///    `Block::in_the_file`), and make them all in one request to the workspace. Had a file one more
+///    change meanwhile, go back to 2.
+/// 4. Take every block of those files through the change.
 /// 5. Put the change in the group, and forget the groups that were undone.
+///
+/// What is typed in a block is in that block afterwards, also where two blocks touch, and wherever
+/// others put text in the meantime. An agent's line put exactly at the block's end is outside the
+/// block, and a key typed at that end lands before it.
 ///
 /// `(` at `51..51` in the block of `now` at version A is the byte 1,037 of the file. It gives version
 /// B, and the block is one byte longer. An edit with no text and no bytes is a change too.
 ///
-/// The documents' lock is held from start to end, so no other window's key comes between. An agent's
-/// text put exactly at a block's end, which the caller had not seen, is outside the block, and a
-/// text typed at that end lands after it, so it is outside too.
+/// The documents' lock is held from start to end, so no other window's key comes between.
 pub fn type_in_blocks(
     documents: &Documents,
     request: &TypeInBlocksRequest,
@@ -79,21 +85,12 @@ fn typed_in(
     request: &TypeInBlocksRequest,
 ) -> Result<(Document, Typed), DocumentsRefusal> {
     let group = document.groups().number_for(request.group)?;
-    let ready = ready_to_be_typed_in(documents, document, &request.edits)?;
-    let edits = ready.document.in_the_files(&request.edits)?;
-    let edited = edit_the_files(documents, &edits, request.author)
-        .map_err(|refusal| not_typed(documents, &ready.document, &request.edits, refusal))?;
-    let own = edited
-        .files
-        .iter()
-        .map(|file| own_change(file, &edits))
-        .collect::<Vec<_>>();
-    let followed = own.iter().try_fold(ready, |followed, own| {
-        caught_up(documents, followed, own).map(|caught_up| caught_up.followed)
-    })?;
+    let made = made_where_the_blocks_are(documents, document, request)?;
+    let made_in_each_block = made_in_each_block(&made.edited, document, &request.edits);
+    let followed = made.followed(documents, &request.edits)?;
     let typed = Typed {
         group,
-        made: made_in_each_block(&edited, document, &request.edits),
+        made: made_in_each_block,
         changes: followed.changes,
     };
     let document = followed
@@ -102,37 +99,67 @@ fn typed_in(
     Ok((document, typed))
 }
 
+/// A document caught up with the files that are typed in.
+struct Ready {
+    document: Document,
+    /// The last change to each of those files that its blocks went through.
+    last_changes: LastChanges,
+}
+
+/// The edits once they are made.
+struct Made {
+    /// The document just before them.
+    before: Document,
+    edits: Vec<EditInFile>,
+    edited: Edited,
+}
+
+/// Makes the edits in the files, each where its block is. An agent may change a file after the blocks
+/// were caught up with it, and only the workspace's lock keeps it out. So the workspace is asked to
+/// refuse the edits then, and they are worked out again.
+///
+/// It ends: each time round somebody else has made one more change, or a look at the disk found one.
+fn made_where_the_blocks_are(
+    documents: &Documents,
+    document: &Document,
+    request: &TypeInBlocksRequest,
+) -> Result<Made, DocumentsRefusal> {
+    loop {
+        let ready = ready_to_be_typed_in(documents, document, &request.edits)?;
+        let edits = ready.document.in_the_files(&request.edits)?;
+        match edit_the_files(documents, &edits, &ready.last_changes, request.author) {
+            Ok(edited) => {
+                return Ok(Made {
+                    before: ready.document,
+                    edits,
+                    edited,
+                });
+            }
+            Err(refusal) if ready.is_behind(documents, &refusal) => {}
+            Err(refusal) => {
+                let refusal = not_typed(documents, &ready.document, &request.edits, refusal);
+                return Err(refusal);
+            }
+        }
+    }
+}
+
 /// The document with the files of the blocks typed in caught up with, where each of those blocks has a
 /// text to type in. Whether the file can still be read is found out by the edit itself.
 fn ready_to_be_typed_in(
     documents: &Documents,
     document: &Document,
     edits: &[BlockTextEdit],
-) -> Result<Followed, DocumentsRefusal> {
-    let start = Followed::starting_with(document.clone());
+) -> Result<Ready, DocumentsRefusal> {
+    let start = Ready {
+        document: document.clone(),
+        last_changes: LastChanges::new(),
+    };
     blocks_by_file(document, edits)?
         .into_iter()
-        .try_fold(start, |followed, (file, blocks)| {
-            with_these_shown(documents, followed, file, &blocks)
+        .try_fold(start, |ready, (file, blocks)| {
+            ready.with_these_shown(documents, file, &blocks)
         })
-}
-
-/// `followed` caught up with `file`, where each of `blocks`, at least one, is known to be.
-fn with_these_shown(
-    documents: &Documents,
-    followed: Followed,
-    file: FilePath,
-    blocks: &[BlockNumber],
-) -> Result<Followed, DocumentsRefusal> {
-    let caught_up = caught_up(documents, followed, &OwnChanges::none(file))
-        .map_err(|refusal| not_shown(blocks[0], refusal))?;
-    let left_behind = blocks
-        .iter()
-        .find(|block| !caught_up.knows_where_it_is(**block));
-    match left_behind {
-        Some(block) => Err(DocumentsRefusal::BlockNotShown { block: *block }),
-        None => Ok(caught_up.followed),
-    }
 }
 
 /// The blocks that `edits` are in, by file.
@@ -148,6 +175,47 @@ fn blocks_by_file(
     Ok(by_file)
 }
 
+impl Ready {
+    /// This caught up with `file` too, where each of `blocks`, at least one, is known to be.
+    fn with_these_shown(
+        mut self,
+        documents: &Documents,
+        file: FilePath,
+        blocks: &[BlockNumber],
+    ) -> Result<Ready, DocumentsRefusal> {
+        let start = Followed::starting_with(self.document);
+        let caught_up = caught_up(documents, start, &OwnChanges::none(file.clone()))
+            .map_err(|refusal| not_shown(blocks[0], refusal))?;
+        let left_behind = blocks
+            .iter()
+            .find(|block| !caught_up.knows_where_it_is(**block));
+        if let Some(block) = left_behind {
+            return Err(DocumentsRefusal::BlockNotShown { block: *block });
+        }
+        self.last_changes.insert(file, caught_up.last_change);
+        Ok(Ready {
+            document: caught_up.followed.document,
+            last_changes: self.last_changes,
+        })
+    }
+
+    /// Whether `refusal` came of a change to a file that this has not seen.
+    fn is_behind(&self, documents: &Documents, refusal: &Refusal) -> bool {
+        let Refusal::TextChanged { file } = refusal else {
+            return false;
+        };
+        let Some(seen) = self.last_changes.get(file) else {
+            return false;
+        };
+        let request = ChangesAfterRequest {
+            file: file.clone(),
+            after: *seen,
+        };
+        let after = changes_after(&documents.workspace, &request);
+        after.is_ok_and(|after| after.last_change != *seen)
+    }
+}
+
 /// The refusal for `block`, whose file cannot be had. Only a workspace that is closed, as the core
 /// stops, is said as it is.
 fn not_shown(block: BlockNumber, refusal: Refusal) -> DocumentsRefusal {
@@ -160,13 +228,14 @@ fn not_shown(block: BlockNumber, refusal: Refusal) -> DocumentsRefusal {
 fn edit_the_files(
     documents: &Documents,
     edits: &[EditInFile],
+    seen: &LastChanges,
     author: Author,
 ) -> Result<Edited, Refusal> {
     let request = EditTextRequest {
         edits: edits.iter().map(|edit| edit.edit.clone()).collect(),
         author,
     };
-    edit_text(&documents.workspace, &request)
+    edit_text_unless_changed(&documents.workspace, &request, seen)
 }
 
 /// Why nothing was typed: `BlockNotShown` for the first of the blocks that is lost or cannot be read,
@@ -188,6 +257,27 @@ fn not_typed(
     match blocks.find(not_there) {
         Some(block) => DocumentsRefusal::BlockNotShown { block },
         None => DocumentsRefusal::Workspace(refusal),
+    }
+}
+
+impl Made {
+    /// The document with its blocks taken through the edits, and for each file every change after the
+    /// version that `asked` names, the edits' own included.
+    fn followed(
+        self,
+        documents: &Documents,
+        asked: &[BlockTextEdit],
+    ) -> Result<Followed, DocumentsRefusal> {
+        let start = Followed::starting_with(self.before);
+        let mut files = self.edited.files.iter();
+        let followed = files.try_fold(start, |followed, file| {
+            let before = followed
+                .document
+                .changes_since(&file.file, asked, &file.since);
+            let own = own_change(file, &self.edits);
+            caught_up(documents, followed.telling(before), &own).map(|caught_up| caught_up.followed)
+        });
+        Ok(followed?)
     }
 }
 

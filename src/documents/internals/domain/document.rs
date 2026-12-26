@@ -1,7 +1,10 @@
 //! A document: a named, ordered list of blocks, where a new block goes in it, and the groups of
 //! what was typed in it.
 
+use std::collections::BTreeMap;
 use std::iter;
+
+use crate::kernel::hash::Version;
 
 use crate::workspace::{ChangeMade, ChangeNumber, FilePath, FileText, Refusal, WholeLines};
 
@@ -183,6 +186,8 @@ impl Document {
     /// `edits` as edits of the blocks' files (see `Block::in_the_file`), those of one file from the
     /// top of the file down, block by block.
     ///
+    /// Those of one file name one version of it, or they are refused as `TextChanged`.
+    ///
     /// Two texts put at one byte stay in the order they are sent in. So one typed at the end of a
     /// block lands above one typed at the start of the block that touches it, whichever a window
     /// sent first.
@@ -190,17 +195,68 @@ impl Document {
         &self,
         edits: &[BlockTextEdit],
     ) -> Result<Vec<EditInFile>, DocumentsRefusal> {
-        let mut in_the_files = edits
-            .iter()
-            .map(|edit| {
-                Ok(EditInFile {
-                    block: edit.block,
-                    edit: self.block(edit.block)?.in_the_file(edit)?,
-                })
+        self.one_version_of_each_file(edits)?;
+        let mut down_the_files: Vec<&BlockTextEdit> = edits.iter().collect();
+        down_the_files.sort_by_key(|edit| {
+            let place = place_of(edit.block, &self.down_the_files);
+            (place, edit.range.start, edit.range.end)
+        });
+        let in_the_files = down_the_files.into_iter().map(|edit| {
+            Ok(EditInFile {
+                block: edit.block,
+                edit: self.block(edit.block)?.in_the_file(edit)?,
             })
-            .collect::<Result<Vec<_>, DocumentsRefusal>>()?;
-        in_the_files.sort_by_key(|edit| place_of(edit.block, &self.down_the_files));
-        Ok(in_the_files)
+        });
+        in_the_files.collect()
+    }
+
+    /// `Ok` unless two of `edits` name two versions of one file.
+    fn one_version_of_each_file(&self, edits: &[BlockTextEdit]) -> Result<(), DocumentsRefusal> {
+        let mut named: BTreeMap<&FilePath, Version> = BTreeMap::new();
+        for edit in edits {
+            let block = self.block(edit.block)?;
+            let Some(version) = block.version_named(&edit.version) else {
+                continue;
+            };
+            if *named.entry(block.file()).or_insert(version) != version {
+                let file = block.file().clone();
+                return Err(Refusal::TextChanged { file }.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// What the changes to `file` did to its blocks, after the version that those of `edits` in the
+    /// file name and as far as the blocks have followed: oldest first, and for each change top first.
+    /// Those that were followed or told long ago are among them.
+    ///
+    /// A stretch remembers the changes it went through. A whole file does not, so for that `since` has
+    /// the changes to the file after that version.
+    pub fn changes_since(
+        &self,
+        file: &FilePath,
+        edits: &[BlockTextEdit],
+        since: &[ChangeMade],
+    ) -> Vec<BlockChange> {
+        let typed_in = edits.iter().find_map(|edit| {
+            let block = self.block(edit.block).ok()?;
+            (block.file() == file).then_some((block, &edit.version))
+        });
+        let Some((block, version)) = typed_in else {
+            return Vec::new();
+        };
+        let followed = since
+            .iter()
+            .filter(|change| Some(change.number) <= block.last_change());
+        let of_the_whole_file = followed.filter_map(|change| block.whole_file_through(change));
+        let first = block.first_change_after(version);
+        let of_the_stretches = first.into_iter().flat_map(|first| {
+            let blocks = self.blocks_of(file);
+            blocks.flat_map(move |block| block.changes_from(first).cloned())
+        });
+        let mut changes: Vec<BlockChange> = of_the_whole_file.chain(of_the_stretches).collect();
+        changes.sort_by_key(|change| change.number);
+        changes
     }
 
     fn with_placed(&self, block: Block, place: Place) -> Document {

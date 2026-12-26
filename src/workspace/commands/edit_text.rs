@@ -1,6 +1,7 @@
 //! The `edit_text` command of the workspace feature: applies typed edits exactly, each measured in
 //! a version its author held, without a parse.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::kernel::hash::Version;
@@ -67,16 +68,48 @@ pub struct FileEdited {
 ///
 /// Only opening a file, or taking in a change from the disk, parses a text.
 pub fn edit_text(workspace: &Workspace, request: &EditTextRequest) -> Result<Edited, Refusal> {
+    edit_text_unless_changed(workspace, request, &LastChanges::new())
+}
+
+/// The number of the last change to each of some files that a caller has seen, `None` for a file it
+/// never saw changed.
+pub type LastChanges = BTreeMap<FilePath, Option<ChangeNumber>>;
+
+/// `edit_text` for a caller that worked out its edits from the files as they were at `seen`. When a
+/// file named there has had another change by now, one that the look at the disk takes in included,
+/// nothing is typed and it is refused as `TextChanged`. The caller looks at the change and asks again.
+///
+/// `edit_text` alone follows an edit through such a change, and then a text typed where an agent has
+/// just put one lands after it. A block knows better on which side its text goes.
+pub fn edit_text_unless_changed(
+    workspace: &Workspace,
+    request: &EditTextRequest,
+    seen: &LastChanges,
+) -> Result<Edited, Refusal> {
     workspace.change(|open| {
         let looked = files_asked(workspace, open, &request.edits, |edit| &edit.file);
-        let typed = looked
-            .now
-            .and_then(|files| type_in_each_file(&files, request.author));
+        let typed = looked.now.and_then(|files| {
+            files
+                .iter()
+                .try_for_each(|file| not_changed_since(file, seen))?;
+            type_in_each_file(&files, request.author)
+        });
         Ok(match typed {
             Ok(typed) => outcome_of(&typed, looked.open, looked.taken_in),
             Err(refusal) => Outcome::refused(looked.open, looked.taken_in, refusal),
         })
     })
+}
+
+/// `Ok` unless `seen` has the file with another last change than it has now.
+fn not_changed_since(file: &FileAsked<'_, TextEdit>, seen: &LastChanges) -> Result<(), Refusal> {
+    let path = file.asked.path;
+    match seen.get(path) {
+        Some(last) if *last != file.file.changes.last_number() => {
+            Err(Refusal::TextChanged { file: path.clone() })
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A file with its edits typed into it.

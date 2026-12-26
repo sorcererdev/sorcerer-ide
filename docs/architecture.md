@@ -430,11 +430,18 @@ feature is for; this is what part 1 of the window built of it.
   number of the last change it followed and the last it told of, so no change moves it twice or is
   told twice, and its bytes in the last 256 versions.
 - **Typing in blocks.** `type_in_blocks` makes edits measured from the start of a block, in a
-  version the caller names, all or none. It first takes the blocks through the changes that wait
-  (`changes_after`), then makes one `edit_text`, then takes the blocks through that. Its reply has
-  every change it followed, and `follow_changes` still tells each of them once when it is
-  announced. Text typed at a block's own first or last byte is in the block. Two blocks may touch,
-  or be empty at one byte: the document keeps which is above, so each has the text typed in it.
+  version the caller names, all or none. It takes the blocks through the changes that wait
+  (`changes_after`), works out where each edit is in its block's text now, and sends them all at
+  once. Had a file changed again meanwhile, the workspace refuses them
+  (`edit_text_unless_changed`) and they are worked out again. So what is typed in a block is in it
+  afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
+  line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
+  each has the text typed in it.
+- **What the reply to typing has.** For every block of each file typed in, every change after the
+  version that was named, also those followed or told before, so the reply alone brings a window to
+  now. `follow_changes` still tells each change once when it is announced, and a window skips a
+  number it has had. When the file had that version more than once, the reply starts at the latest
+  time, and a window that finds numbers missing waits for what is told.
 - **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and

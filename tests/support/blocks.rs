@@ -16,18 +16,21 @@ pub fn after_edits(text: &str, edits: &[BlockEdit]) -> String {
 /// Whether `whole` has the text of `above` on its lines, and after its last byte the text of
 /// `below` on its own.
 pub fn one_above_the_other(whole: &str, above: &BlockNow, below: &BlockNow) -> bool {
-    let places = |block: &BlockNow| -> Vec<Range<usize>> {
-        whole
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([whole.len()])
-            .filter(|at| whole[*at..].starts_with(&block.text))
-            .filter(|at| 1 + whole[..*at].matches('\n').count() == block.lines.0)
-            .map(|at| at..at + block.text.len())
-            .collect()
-    };
-    let below = places(below);
-    places(above)
+    let below = places_of(whole, below);
+    places_of(whole, above)
         .iter()
         .any(|above| below.iter().any(|below| above.end <= below.start))
+}
+
+/// Where in `whole`, the text of its file, the text of `block` starts on the block's first line.
+/// It is one place, unless the line has that text more than once.
+pub fn places_of(whole: &str, block: &BlockNow) -> Vec<Range<usize>> {
+    whole
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain([whole.len()])
+        .filter(|at| whole[*at..].starts_with(&block.text))
+        .filter(|at| 1 + whole[..*at].matches('\n').count() == block.lines.0)
+        .map(|at| at..at + block.text.len())
+        .collect()
 }

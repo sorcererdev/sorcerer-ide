@@ -29,6 +29,12 @@ impl Followed {
         }
     }
 
+    /// This, with `changes` told next, which the blocks went through before.
+    pub fn telling(mut self, changes: Vec<BlockChange>) -> Followed {
+        self.changes.extend(changes);
+        self
+    }
+
     /// This, with the blocks of `own.file` taken through `changes` to it, one after another, those
     /// that a block has passed left out. A change that is not in `own` is somebody else's.
     ///

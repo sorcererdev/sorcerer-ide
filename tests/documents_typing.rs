@@ -37,7 +37,9 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, FilePath, FileText, HeldNode, Refusal, SessionNumber, TextEdit,
 };
-use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other};
+use support::{
+    A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
+};
 
 /// Nodes of version A, by their position.
 const WHOLE_FILE: u32 = 0;
@@ -467,6 +469,237 @@ fn text_typed_where_two_blocks_touch_is_in_the_block_it_was_typed_in() {
     assert_eq!(texts(), expected);
 }
 
+/// Types `// key` at `at` of `c`, which the window read before the agent put its line where `put`
+/// says, and gives `c` before and after. Undo and redo of the key are tried as well.
+fn typed_in_c_beside_an_agent(at: usize, put: usize, followed: bool) -> [String; 2] {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    core.agent_types(SMALL_PATH, &[(put..put, "// agent\n")]);
+    if followed {
+        core.follow();
+    }
+
+    let typed = core.type_one(edit_of(&c, at..at, "// key\n"));
+
+    let with_the_key = core.block_texts().remove(0);
+    let whole = core.text(SMALL_PATH);
+    let copy = after_edits(&c.text, &edits_of(&typed.changes, c.number));
+    assert_eq!(copy, with_the_key);
+    core.undo().unwrap();
+    assert_eq!(core.block_texts().concat(), c.text);
+    core.redo().unwrap();
+    assert_eq!(core.block_texts().concat(), with_the_key);
+    assert_eq!(core.text(SMALL_PATH), whole);
+    [with_the_key, whole]
+}
+
+/// The agent's line is outside the block, and the key is in it, whichever came first.
+#[test]
+fn a_key_at_a_blocks_last_byte_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let [c, whole] = typed_in_c_beside_an_agent(10, 38, followed);
+
+        assert_eq!(c, "fn c() {}\n// key\n", "followed: {followed}");
+        assert!(whole.contains("fn c() {}\n// key\n// agent\nfn d() {}\n"));
+    }
+}
+
+#[test]
+fn a_key_at_a_blocks_first_byte_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let [c, whole] = typed_in_c_beside_an_agent(0, 28, followed);
+
+        assert_eq!(c, "// key\nfn c() {}\n", "followed: {followed}");
+        assert!(whole.contains("}\n// agent\n// key\nfn c() {}\n"));
+    }
+}
+
+#[test]
+fn a_key_in_an_empty_block_stays_in_it_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let c = core.add_function(SMALL_PATH, "fn c() {}");
+        core.type_one(edit_of(&c, 0..10, ""));
+        let empty = core.blocks().remove(0);
+        core.agent_types(SMALL_PATH, &[(28..28, "// agent\n")]);
+        if followed {
+            core.follow();
+        }
+
+        core.type_one(edit_of(&empty, 0..0, "// key\n"));
+
+        assert_eq!(core.block_texts(), ["// key\n"], "followed: {followed}");
+        core.undo().unwrap();
+        assert_eq!(core.block_texts(), [""]);
+        core.redo().unwrap();
+        assert_eq!(core.block_texts(), ["// key\n"]);
+    }
+}
+
+/// The agent's line is between the two blocks, and each keeps the key typed at the byte they shared.
+#[test]
+fn keys_where_two_blocks_touched_stay_in_their_blocks_when_an_agent_put_text_there() {
+    for followed in [false, true] {
+        let core = Core::over(SMALL_PATH, SMALL_TEXT);
+        let [b, c] = two_touching_blocks(&core, true);
+        core.agent_types(SMALL_PATH, &[(28..28, "// agent\n")]);
+        if followed {
+            core.follow();
+        }
+
+        let end_of_b = b.text.len()..b.text.len();
+        let keys = vec![edit_of(&c, 0..0, "// c\n"), edit_of(&b, end_of_b, "// b\n")];
+        core.type_in(keys, InGroup::New).unwrap();
+
+        let texts = || as_they_are(&core, &[b.clone(), c.clone()]).map(|block| block.text);
+        let expected = [format!("{}// b\n", b.text), format!("// c\n{}", c.text)];
+        assert_eq!(texts(), expected, "followed: {followed}");
+        let whole = core.text(SMALL_PATH);
+        assert!(whole.contains("// b\n// agent\n// c\nfn c() {}\n"));
+        core.undo().unwrap();
+        assert_eq!(texts(), [b.text.clone(), c.text.clone()]);
+        core.redo().unwrap();
+        assert_eq!(texts(), expected);
+    }
+}
+
+/// The place of the key was inside the block when the window read it. The agent took out all that
+/// came after it, and then put a line where the block ends now.
+#[test]
+fn a_key_whose_place_became_the_blocks_end_stays_in_the_block() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    core.agent_types(SMALL_PATH, &[(32..38, "")]);
+    core.agent_types(SMALL_PATH, &[(32..32, "agent")]);
+
+    core.type_one(edit_of(&c, 6..6, "key"));
+
+    assert_eq!(core.block_texts(), ["fn ckey"]);
+    assert!(core.text(SMALL_PATH).contains("fn ckeyagentfn d() {}\n"));
+}
+
+/// The agent wrote to the disk, and nobody knows of it until the key makes the core look.
+#[test]
+fn a_key_at_a_blocks_last_byte_stays_in_it_when_the_disk_has_text_there() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    let changed = SMALL_TEXT.replace("fn d()", "// agent\nfn d()");
+    core.disk.write(SMALL_PATH, &changed);
+
+    let typed = core.type_one(edit_of(&c, 10..10, "// key\n"));
+
+    assert_eq!(core.block_texts(), ["fn c() {}\n// key\n"]);
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [Author::Disk, PERSON]);
+}
+
+/// Two keys measured in one version come out in the order they were typed in.
+#[test]
+fn a_later_key_at_a_blocks_last_byte_lands_after_the_one_before() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+
+    core.type_one(edit_of(&c, 10..10, "one"));
+    core.type_one(edit_of(&c, 10..10, "two"));
+
+    assert_eq!(core.block_texts(), ["fn c() {}\nonetwo"]);
+}
+
+/// An agent types where the block ends all the while, so that some of its texts come between the look
+/// at the block and the key. The texts are the same in whatever order the two come.
+#[test]
+fn keys_stay_in_their_block_while_an_agent_types_where_it_ends() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let c = core.add_function(SMALL_PATH, "fn c() {}");
+    let agents_text = || {
+        let edit = TextEdit {
+            file: file(SMALL_PATH),
+            version: version_named(c.version),
+            range: 38..38,
+            text: "a".to_string(),
+        };
+        let request = EditTextRequest {
+            edits: vec![edit],
+            author: AGENT,
+        };
+        edit_text(&core.workspace, &request).unwrap();
+    };
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| (0..100).for_each(|_| agents_text()));
+        (0..100).for_each(|_| {
+            core.type_one(edit_of(&c, 10..10, "k"));
+        });
+    });
+
+    core.follow();
+    assert_eq!(
+        core.block_texts(),
+        [format!("{}{}", c.text, "k".repeat(100))]
+    );
+    let after_the_block = format!("k{}fn d() {{}}\n", "a".repeat(100));
+    assert!(core.text(SMALL_PATH).ends_with(&after_the_block));
+}
+
+#[test]
+fn edits_in_blocks_of_one_file_name_one_version() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, false);
+    core.type_one(edit_of(&b, 0..0, "x"));
+    let c_now = core.blocks().remove(1);
+
+    let edits = vec![edit_of(&b, 0..0, "y"), edit_of(&c_now, 0..0, "z")];
+    let refused = core.type_in(edits, InGroup::New);
+
+    assert_ne!(c.version, c_now.version);
+    assert_eq!(refused, Err(text_changed(SMALL_PATH)));
+    assert_eq!(core.block_texts(), [format!("x{}", b.text), c.text]);
+}
+
+/// The reply starts at the version the key names, also with changes that the block had followed and
+/// the window was told of, for every block of the file.
+#[test]
+fn the_reply_alone_brings_a_window_from_the_version_it_named_to_now() {
+    let core = Core::over(SMALL_PATH, SMALL_TEXT);
+    let [b, c] = two_touching_blocks(&core, false);
+    core.agent_types(SMALL_PATH, &[(13..14, "bee")]);
+    core.agent_types(SMALL_PATH, &[(0..0, "// agent\n")]);
+    assert_eq!(core.follow_in_main().len(), 4);
+
+    let typed = core.type_one(edit_of(&c, 0..0, "// key\n"));
+
+    assert_eq!(typed.changes.len(), 6);
+    for (before, now) in [&b, &c].into_iter().zip(core.blocks()) {
+        let of_the_block = typed.changes.iter();
+        let of_the_block: Vec<&BlockChange> = of_the_block
+            .filter(|change| change.block == before.number)
+            .collect();
+        let numbers: Vec<u64> = of_the_block
+            .iter()
+            .map(|change| change.number.get())
+            .collect();
+        assert_eq!(numbers, [1, 2, 3]);
+        assert_eq!(of_the_block[0].old, before.version);
+        let edits = edits_of(&typed.changes, before.number);
+        assert_eq!(after_edits(&before.text, &edits), now.text);
+    }
+}
+
+#[test]
+fn the_reply_alone_brings_a_window_with_a_whole_file_to_now() {
+    let core = Core::over_version_a();
+    let block = core.add(A_PATH, WHOLE_FILE);
+    core.agent_renames_at();
+    core.follow();
+
+    let typed = core.type_one(edit_of(&block, 1037..1037, "("));
+
+    let authors: Vec<Author> = typed.changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [AGENT, PERSON]);
+    let copy = after_edits(&block.text, &edits_of(&typed.changes, block.number));
+    assert_eq!(copy, core.text(A_PATH));
+}
+
 #[test]
 fn an_agents_edit_between_the_read_and_the_key_is_in_the_reply() {
     let core = Core::over_version_a();
@@ -520,7 +753,8 @@ fn a_change_of_the_disk_that_the_key_takes_in_is_in_the_reply() {
 }
 
 /// The text goes away from a version and back to it, so that the block's bytes are elsewhere in a
-/// text that is the same. The edit is measured where the block is, not where it was.
+/// text that is the same. The edit is measured where the block is, not where it was. The reply starts
+/// at the latest time of that version, and the changes before it are told as ever.
 #[test]
 fn a_block_that_moved_though_the_version_is_the_same_is_typed_in_where_it_is() {
     let core = Core::over("src/same.rs", "fn a() {}\nfn a() {}\nfn a() {}\n");
@@ -531,7 +765,11 @@ fn a_block_that_moved_though_the_version_is_the_same_is_typed_in_where_it_is() {
 
     let typed = core.type_one(edit_of(&first, 0..0, "// "));
 
-    assert_eq!(typed.changes.len(), 3);
+    let numbers = |changes: &[BlockChange]| -> Vec<u64> {
+        changes.iter().map(|change| change.number.get()).collect()
+    };
+    assert_eq!(numbers(&typed.changes), [3]);
+    assert_eq!(numbers(&core.follow_in_main()), [1, 2, 3]);
     assert_eq!(core.block_texts(), ["// fn a() {}\n"]);
     assert_eq!(
         core.text("src/same.rs"),
@@ -601,9 +839,15 @@ fn an_edit_is_measured_in_one_of_the_last_256_versions_of_a_block() {
     let of_the_oldest = core.type_in(vec![edit(now.number, A, 51..51, "(")], InGroup::New);
     let of_the_one_before = core.type_in(vec![edit(now.number, A, 51..51, ")")], InGroup::New);
 
-    assert!(of_the_oldest.is_ok(), "{of_the_oldest:?}");
+    // The reply goes all the way back to that version.
+    let changes = of_the_oldest.unwrap().changes;
+    assert_eq!(changes.len(), 257);
     assert_eq!(of_the_one_before, Err(text_changed(A_PATH)));
     let expected = format!("{}{}", "x".repeat(256), now.text).replace("self.time", "self.time(");
+    assert_eq!(
+        after_edits(&now.text, &edits_of(&changes, now.number)),
+        expected
+    );
     assert_eq!(core.block_texts(), [expected]);
 }
 
@@ -1105,6 +1349,12 @@ impl Spot {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Edge {
+    Start,
+    End,
+}
+
 fn spot() -> impl Strategy<Value = Spot> {
     prop_oneof![
         1 => Just(Spot::Start),
@@ -1133,8 +1383,16 @@ enum Step {
     Redo(usize),
     /// An agent puts texts in place of ranges of the whole file.
     Agent(Vec<(Spot, &'static str)>),
-    /// What was announced is followed, and told to every window.
+    /// An agent puts a text exactly where a block starts or ends.
+    AgentAtAnEdge {
+        block: usize,
+        edge: Edge,
+        text: &'static str,
+    },
+    /// What was announced is followed, and told to the watcher. For a window it waits.
     Follow,
+    /// The window takes in all that waits for it. Until then it types in an older version.
+    Read(usize),
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -1144,6 +1402,11 @@ fn step() -> impl Strategy<Value = Step> {
         any::<bool>(),
     );
     let agent = prop::collection::vec((spot(), select(&PIECES[..])), 1..3);
+    let at_an_edge = (
+        0..2_usize,
+        select(&[Edge::Start, Edge::End][..]),
+        select(&PIECES[1..]),
+    );
     prop_oneof![
         6 => typing.prop_map(|(window, edits, in_a_new_group)| Step::Type {
             window,
@@ -1152,8 +1415,10 @@ fn step() -> impl Strategy<Value = Step> {
         }),
         2 => (0..2_usize).prop_map(Step::Undo),
         2 => (0..2_usize).prop_map(Step::Redo),
-        2 => agent.prop_map(Step::Agent),
-        5 => Just(Step::Follow),
+        1 => agent.prop_map(Step::Agent),
+        3 => at_an_edge.prop_map(|(block, edge, text)| Step::AgentAtAnEdge { block, edge, text }),
+        4 => Just(Step::Follow),
+        3 => (0..2_usize).prop_map(Step::Read),
     ]
 }
 
@@ -1163,6 +1428,8 @@ struct Copy {
     blocks: [CopiedBlock; 2],
     /// The group that the window's last typing is in.
     group: InGroup,
+    /// What was told and is not taken in yet.
+    waiting: Vec<BlockChange>,
 }
 
 #[derive(Clone)]
@@ -1187,7 +1454,14 @@ impl Copy {
                 last_change: 0,
             }),
             group: InGroup::New,
+            waiting: Vec::new(),
         }
+    }
+
+    /// Takes in all that waits.
+    fn read(&mut self) {
+        let waiting = std::mem::take(&mut self.waiting);
+        self.take(&waiting);
     }
 
     /// Applies each change that is the next one of its block's copy.
@@ -1292,6 +1566,21 @@ fn agent_edits(core: &Core, edits: &[(Spot, &'static str)]) {
     core.agent_types(SMALL_PATH, &apart);
 }
 
+/// The agent puts `text` exactly where `block` starts or ends. Where a block is behind, nobody can
+/// say where that is, and nothing happens.
+fn agent_types_at_an_edge(core: &Core, block: &BlockNow, edge: Edge, text: &str) {
+    if block.state != BlockState::Shown {
+        return;
+    }
+    let whole = core.text(SMALL_PATH);
+    let place = places_of(&whole, block).remove(0);
+    let at = match edge {
+        Edge::Start => place.start,
+        Edge::End => place.end,
+    };
+    core.agent_types(SMALL_PATH, &[(at..at, text)]);
+}
+
 /// The person types in `window`. When its copy had every change, the texts are exactly what it
 /// asked for: a text at the byte the blocks share is in the block it was typed in.
 fn type_in_a_window(core: &Core, window: &mut Copy, edits: &[InABlock], new: bool) {
@@ -1300,16 +1589,57 @@ fn type_in_a_window(core: &Core, window: &mut Copy, edits: &[InABlock], new: boo
     let group = if new { InGroup::New } else { window.group };
     let up_to_date = core.now(SMALL_PATH).version == window.blocks[0].version;
     // Refused when a change since is in the way, or the group is closed.
-    let Ok(typed) = core.type_in(edits, group) else {
+    let Ok(typed) = core.type_in(edits.clone(), group) else {
         return;
     };
     let last_change = window.blocks[0].last_change;
     window.group = InGroup::Numbered(typed.group);
+    for copied in &window.blocks {
+        assert_eq!(
+            texts_put_in(&typed, copied.number),
+            texts_of(&edits, copied.number)
+        );
+    }
     window.take(&typed.changes);
+    // A version that came back is named by its latest time, and then the reply starts after a gap.
+    if typed.changes[0].number.get() <= last_change + 1 {
+        assert!(window.is_like(&blocks_in_order(core, window)));
+    }
     let only_its_own = up_to_date && window.blocks[0].last_change == last_change + 1;
     if only_its_own && typed.changes.len() == 2 {
         assert_eq!(window.blocks.clone().map(|block| block.text), expected);
     }
+}
+
+/// The texts that the request's own change put in the block, from the top.
+fn texts_put_in(typed: &Typed, block: BlockNumber) -> Vec<String> {
+    let Some((_, own)) = typed.made.iter().find(|(made_in, _)| *made_in == block) else {
+        return Vec::new();
+    };
+    let changes = typed.changes.iter();
+    let own = changes.filter(|change| change.block == block && change.number == *own);
+    own.flat_map(|change| change.edits.iter().map(|edit| edit.text.clone()))
+        .collect()
+}
+
+/// The texts that `edits` put in the block, from the top.
+fn texts_of(edits: &[BlockTextEdit], block: BlockNumber) -> Vec<String> {
+    let of_the_block = edits.iter().filter(|edit| edit.block == block);
+    let mut of_the_block: Vec<&BlockTextEdit> = of_the_block.collect();
+    of_the_block.sort_by_key(|edit| (edit.range.start, edit.range.end));
+    of_the_block.iter().map(|edit| edit.text.clone()).collect()
+}
+
+/// The blocks as they are now, in the order of the window's.
+fn blocks_in_order(core: &Core, window: &Copy) -> Vec<BlockNow> {
+    let now = core.blocks();
+    let in_order = window.blocks.iter().map(|copied| {
+        let mut now = now.iter();
+        now.find(|block| block.number == copied.number)
+            .unwrap()
+            .clone()
+    });
+    in_order.collect()
 }
 
 proptest! {
@@ -1319,8 +1649,11 @@ proptest! {
         ..Config::default()
     })]
 
-    /// Two windows type, undo and redo in two blocks that touch, and an agent types in the file. A
-    /// copy that is brought up to date by the changes told, and by nothing else, is the document.
+    /// Two windows type, undo and redo in two blocks that touch, often in a version that is no
+    /// longer the latest, and an agent types in the file, often where a block starts or ends.
+    ///
+    /// What is typed is in the block it was typed in, and the reply alone brings the window to now.
+    /// A copy that is brought up to date by the changes told, and by nothing else, is the document.
     #[test]
     fn the_changes_told_make_a_copy_the_document(
         steps in prop::collection::vec(step(), 1..24),
@@ -1330,7 +1663,8 @@ proptest! {
         let blocks = two_touching_blocks(&core, the_lower_first);
         let mut watcher = Copy::of(&blocks);
         let mut windows = [watcher.clone(), watcher.clone()];
-        for step in steps.iter().chain([&Step::Follow]) {
+        let last = [Step::Follow, Step::Read(0), Step::Read(1)];
+        for step in steps.iter().chain(&last) {
             match step {
                 Step::Type { window, edits, in_a_new_group } => {
                     type_in_a_window(&core, &mut windows[*window], edits, *in_a_new_group);
@@ -1346,22 +1680,27 @@ proptest! {
                     }
                 }
                 Step::Agent(edits) => agent_edits(&core, edits),
+                Step::AgentAtAnEdge { block, edge, text } => {
+                    let block = &as_they_are(&core, &blocks)[*block];
+                    agent_types_at_an_edge(&core, block, *edge, text);
+                }
                 Step::Follow => {
                     let told = core.follow_in_main();
-                    let now = as_they_are(&core, &blocks);
                     watcher.take(&told);
-                    prop_assert!(watcher.is_like(&now));
+                    prop_assert!(watcher.is_like(&as_they_are(&core, &blocks)));
                     for window in &mut windows {
-                        window.take(&told);
-                        prop_assert!(window.is_like(&now));
+                        window.waiting.extend(told.clone());
                     }
                 }
+                Step::Read(window) => windows[*window].read(),
             }
             let [b, c] = &as_they_are(&core, &blocks);
             if b.state == BlockState::Shown && c.state == BlockState::Shown {
                 prop_assert!(one_above_the_other(&core.text(SMALL_PATH), b, c));
             }
         }
+        let now = as_they_are(&core, &blocks);
+        prop_assert!(windows.iter().all(|window| window.is_like(&now)));
     }
 
     /// With nobody else at work, undo and redo lead back through the very texts there were, in each

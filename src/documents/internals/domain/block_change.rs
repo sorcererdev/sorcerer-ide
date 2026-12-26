@@ -18,6 +18,30 @@ pub struct BlockEdit {
     pub text: String,
 }
 
+impl BlockEdit {
+    /// Where `range`, measured in the block's text before this edit, is after it, or `None` when the
+    /// edit took one of its bytes or put text strictly inside it.
+    ///
+    /// Text put exactly at the start or the end of `range` is outside it. A range with no bytes is a
+    /// point, which is never touched: text put there goes before it, and where its byte is gone it
+    /// goes behind what came in its place. So after `"("` at `51..51` the point 51 is 52, `40..51` is
+    /// where it was, and `50..52` is touched.
+    pub fn moves(&self, range: &Range<usize>) -> Option<Range<usize>> {
+        let moved_on = |at: usize| at - self.range.end + self.range.start + self.text.len();
+        if range.is_empty() {
+            let at = match range.start {
+                point if point < self.range.start => point,
+                point => moved_on(point.max(self.range.end)),
+            };
+            return Some(at..at);
+        }
+        if self.range.end <= range.start {
+            return Some(moved_on(range.start)..moved_on(range.end));
+        }
+        (range.end <= self.range.start).then(|| range.clone())
+    }
+}
+
 /// What one change to its file did to a block. `edits`, applied in order to the block's text
 /// at version `old`, give its text at version `new`.
 ///

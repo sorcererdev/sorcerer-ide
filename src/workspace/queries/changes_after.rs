@@ -21,6 +21,8 @@ pub struct ChangesAfterRequest {
 pub struct ChangesAfter {
     /// The version the file is held at, which the last of `changes` gave.
     pub version: Version,
+    /// The number of the last change to the file's path, or `None` when it was never changed here.
+    pub last_change: Option<ChangeNumber>,
     /// Oldest first. The file keeps its last 10,000, so the first may start from a later version
     /// than the one the caller knows.
     pub changes: Vec<ChangeMade>,
@@ -41,9 +43,11 @@ pub fn changes_after(
     request: &ChangesAfterRequest,
 ) -> Result<ChangesAfter, Refusal> {
     let open = workspace.open.now()?;
+    let last_change = open.last_number(&request.file);
     match open.get(&request.file) {
         Some(held) => Ok(ChangesAfter {
             version: held.text().version(),
+            last_change,
             changes: held
                 .changes
                 .after(request.after)
@@ -55,6 +59,7 @@ pub fn changes_after(
                 .file
                 .text()
                 .version(),
+            last_change,
             changes: Vec::new(),
         }),
     }

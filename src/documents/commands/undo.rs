@@ -19,8 +19,10 @@ use crate::workspace::{Author, ChangeNumber, FilePath, Refusal};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Undone {
     pub group: GroupNumber,
-    /// Every change that this call took the blocks through, as `Typed::changes` has them: a change of
-    /// its own for each one that the group held.
+    /// Every change that this call took the blocks through, file by file and oldest first: those of
+    /// other authors that were not followed yet, and then one for each that the group held. It names
+    /// no version, so a caller that finds numbers missing before the first waits for what
+    /// `follow_changes` tells.
     pub changes: Vec<BlockChange>,
 }
 

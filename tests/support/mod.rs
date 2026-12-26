@@ -14,7 +14,7 @@ pub mod moved_clock;
 pub mod serving;
 pub mod typescript;
 
-pub use blocks::{after_edits, one_above_the_other};
+pub use blocks::{after_edits, one_above_the_other, places_of};
 pub use brackets::brackets;
 pub use clock::{
     AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH,
