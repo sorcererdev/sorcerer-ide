@@ -88,6 +88,11 @@ pub struct BlockNow {
     /// The file's version now when the block is shown; the version the block was measured in
     /// when it is not.
     pub version: Version,
+    /// The number of the last change to the file that the block's text holds, read together with the
+    /// text, or `None` when it holds none. Whoever starts from this text has had the changes up to that
+    /// number, and names it in what they type (see `BlockTextEdit`). For a block that is not shown it
+    /// is the last change followed.
+    pub last_change: Option<ChangeNumber>,
     /// Whether the file has changes not yet saved. False for a block that is lost or cannot be
     /// read.
     pub unsaved: bool,
@@ -130,10 +135,20 @@ const KEPT_VERSIONS: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Step {
     change: BlockChange,
+    /// The last change that the block had followed before this one.
+    last_change_before: Option<ChangeNumber>,
     /// How many bytes the block had before the change.
     length_before: usize,
     /// The block after the change.
     measured: WholeLines,
+}
+
+/// Which text of its file an edit was measured in: the one now, or the one that the change of this
+/// number started from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimeNamed {
+    Now,
+    Before(ChangeNumber),
 }
 
 impl Block {
@@ -164,7 +179,8 @@ impl Block {
     /// Blocks of two files are apart. In one file, the whole file overlaps every block, and two
     /// stretches overlap when they share a byte: `now`, bytes 986 to 1,044, and the `}` after
     /// it, bytes 1,044 to 1,046, are apart. A stretch measured in another version than `new` is
-    /// refused as `BlockBehind`: where its lines are now is not known.
+    /// refused as `BlockBehind`: where its lines are now is not known. So is one with changes to
+    /// follow that led back to the same version, as its lines may be elsewhere in the same text.
     pub fn apart_from(&self, new: &Block) -> Result<(), DocumentsRefusal> {
         if self.file != new.file {
             return Ok(());
@@ -172,7 +188,9 @@ impl Block {
         if self.measured.whole_file || new.measured.whole_file {
             return Err(self.overlaps());
         }
-        if self.measured.version != new.measured.version {
+        let one_time = self.measured.version == new.measured.version
+            && self.measured.last_change == new.measured.last_change;
+        if !one_time {
             return Err(DocumentsRefusal::BlockBehind { block: self.number });
         }
         if share_a_byte(&self.measured.bytes, &new.measured.bytes) {
@@ -207,7 +225,7 @@ impl Block {
     /// `edit`, which was typed in this block, as an edit of the block's file.
     ///
     /// - In a whole file a byte of the block is that byte of the file, in any version. So the edit
-    ///   goes on as it is, and whoever makes it judges its version and its range.
+    ///   goes on as it is, and whoever makes it judges its version, its number and its range.
     /// - In a stretch the range is counted in the block's text of the version the edit names. It is
     ///   taken through what each change since did inside the block, and given in the version now. So
     ///   it stays in the block: text that an agent put exactly where the block ends is outside the
@@ -218,17 +236,18 @@ impl Block {
     /// `51..51` in the block of `now` at `5613ed51`, where it is bytes 986 to 1,044, is the point 1,037
     /// of the file.
     pub fn in_the_file(&self, edit: &BlockTextEdit) -> Result<TextEdit, DocumentsRefusal> {
-        let (version, range) = if self.measured.whole_file {
-            (edit.version.clone(), edit.range.clone())
+        let (version, last_change, range) = if self.measured.whole_file {
+            (edit.version.clone(), edit.last_change, edit.range.clone())
         } else {
             let in_the_block = self.range_now(edit)?;
             let start = self.measured.bytes.start;
             let range = start + in_the_block.start..start + in_the_block.end;
-            (naming(self.measured.version), range)
+            (naming(self.measured.version), None, range)
         };
         Ok(TextEdit {
             file: self.file.clone(),
             version,
+            last_change,
             range,
             text: edit.text.clone(),
         })
@@ -242,7 +261,7 @@ impl Block {
         if range.start > range.end {
             return Err(Refusal::NoSuchRange { file: file() }.into());
         }
-        let since = self.steps_since(&edit.version).ok_or_else(text_changed)?;
+        let since = self.steps_since(edit).ok_or_else(text_changed)?;
         let length = since
             .first()
             .map_or(self.measured.bytes.len(), |step| step.length_before);
@@ -254,40 +273,33 @@ impl Block {
         Ok(now.ok_or_else(text_changed)?)
     }
 
-    /// The changes that this stretch went through since the version that `start` names, oldest first,
-    /// or `None` when it no longer knows that version. A text typed and taken out again gives
-    /// a version twice, and then it is the later one.
-    fn steps_since(&self, start: &HexStart) -> Option<Vec<&Step>> {
-        let fits = |version: Version| start.fits(&version.hash());
-        if fits(self.measured.version) {
+    /// The changes that this stretch went through since the text that `edit` is measured in, oldest
+    /// first, or `None` when it no longer knows that text. A text typed and taken out again gives
+    /// it twice, and then it is the later one, unless the edit names the last change its text held.
+    fn steps_since(&self, edit: &BlockTextEdit) -> Option<Vec<&Step>> {
+        let is_the_time = |version: Version, last_change: Option<ChangeNumber>| {
+            edit.version.fits(&version.hash())
+                && (edit.last_change.is_none() || edit.last_change == last_change)
+        };
+        if is_the_time(self.measured.version, self.measured.last_change) {
             return Some(Vec::new());
         }
         let first = self
             .followed
             .iter()
-            .rposition(|step| fits(step.change.old))?;
+            .rposition(|step| is_the_time(step.change.old, step.last_change_before))?;
         Some(self.followed.range(first..).map(Arc::as_ref).collect())
     }
 
-    /// The version that `start` names, of those that this stretch knows. A whole file knows none:
+    /// The time that `edit` names, if this stretch still knows it. A whole file knows none:
     /// the workspace does.
-    pub fn version_named(&self, start: &HexStart) -> Option<Version> {
+    pub fn time_named(&self, edit: &BlockTextEdit) -> Option<TimeNamed> {
         if self.measured.whole_file {
             return None;
         }
-        let since = self.steps_since(start)?;
-        Some(
-            since
-                .first()
-                .map_or(self.measured.version, |step| step.change.old),
-        )
-    }
-
-    /// The number of the first change to the file after the version that `start` names, of those that
-    /// this stretch went through. `None` when it is at that version, or does not know it.
-    pub fn first_change_after(&self, start: &HexStart) -> Option<ChangeNumber> {
-        let since = self.steps_since(start)?;
-        since.first().map(|step| step.change.number)
+        let since = self.steps_since(edit)?;
+        let first = since.first().map(|step| step.change.number);
+        Some(first.map_or(TimeNamed::Now, TimeNamed::Before))
     }
 
     /// What the change `first` and those after it did to this stretch, oldest first, as far as it
@@ -341,10 +353,11 @@ impl Block {
     fn read_in(&self, file: &FileText) -> BlockNow {
         if self.measured.whole_file {
             let lines = (1, last_line(&file.text));
-            self.shown(lines, file.text.clone(), file)
+            self.shown(lines, file.text.clone(), file.last_change, file)
         } else if file.version == self.measured.version {
+            // Changes may wait that led back to this version: these bytes are from before them.
             let text = file.text[self.measured.bytes.clone()].to_string();
-            self.shown(self.measured.lines, text, file)
+            self.shown(self.measured.lines, text, self.measured.last_change, file)
         } else {
             self.without_text(BlockState::Behind, file.unsaved)
         }
@@ -449,6 +462,7 @@ impl Block {
                 edits,
                 lines,
             },
+            last_change_before: place.last_change,
             length_before: place.bytes.len(),
             measured: WholeLines {
                 bytes,
@@ -489,7 +503,14 @@ impl Block {
         (self, Some(step.change.clone()))
     }
 
-    fn shown(&self, lines: (usize, usize), text: String, file: &FileText) -> BlockNow {
+    /// The block with its `text`, which is on `lines` and holds the changes up to `last_change`.
+    fn shown(
+        &self,
+        lines: (usize, usize),
+        text: String,
+        last_change: Option<ChangeNumber>,
+        file: &FileText,
+    ) -> BlockNow {
         BlockNow {
             number: self.number,
             file: self.file.clone(),
@@ -499,6 +520,7 @@ impl Block {
             lines,
             text,
             version: file.version,
+            last_change,
             unsaved: file.unsaved,
         }
     }
@@ -513,6 +535,7 @@ impl Block {
             lines: self.measured.lines,
             text: String::new(),
             version: self.measured.version,
+            last_change: self.measured.last_change,
             unsaved,
         }
     }

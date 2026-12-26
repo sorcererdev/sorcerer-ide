@@ -24,23 +24,29 @@ pub struct SavedFile {
 /// says what became of each, in the order the blocks are shown.
 ///
 /// Each file is saved on its own, once however many blocks it has, so one that is refused does not
-/// stop the others. A file with nothing to save is not listed. With `(` typed in version A, and
-/// `notes.txt` changed on the disk under unsaved edits, it gives version B, `769010e9`, for the first
-/// and `ChangedOnDisk` for the second.
+/// stop the others. A file with nothing to save is not listed, unless its path has come to be another
+/// spelling of a file, such as a link: then it is listed with that refusal.
+///
+/// With `(` typed in version A, and `notes.txt` changed on the disk under unsaved edits,
+/// it gives version B, `769010e9`, for the first and `ChangedOnDisk` for the second.
 ///
 /// The blocks follow nothing here: a save changes no text, and it is announced. The whole request is
-/// refused only when there is no such document, or the workspace is closed.
+/// refused only when there is no such document, or the workspace is closed. When it closes after some
+/// were saved, those are told all the same, and each of the others with `Closed`.
 pub fn save_document(
     documents: &Documents,
     document: &DocumentName,
     author: Author,
 ) -> Result<Vec<SavedFile>, DocumentsRefusal> {
     documents.held.read(document, |document| {
-        let saved = files_of(document)
-            .into_iter()
-            .map(|file| save(documents, file, author));
-        let saved: Vec<Option<SavedFile>> = saved.collect::<Result<_, _>>()?;
-        Ok(saved.into_iter().flatten().collect())
+        let files = files_of(document).into_iter();
+        let saved: Vec<SavedFile> = files
+            .filter_map(|file| save(documents, file, author))
+            .collect();
+        match saved.first() {
+            Some(first) if first.outcome == Err(Refusal::Closed) => Err(Refusal::Closed.into()),
+            _ => Ok(saved),
+        }
     })
 }
 
@@ -51,26 +57,20 @@ fn files_of(document: &Document) -> Vec<&FilePath> {
     files.filter(|file| named.insert(*file)).collect()
 }
 
-/// What became of `file`, or `None` when it had nothing to save. Refused only when the workspace is
-/// closed.
-fn save(
-    documents: &Documents,
-    file: &FilePath,
-    author: Author,
-) -> Result<Option<SavedFile>, Refusal> {
+/// What became of `file`, or `None` when it had nothing to save.
+fn save(documents: &Documents, file: &FilePath, author: Author) -> Option<SavedFile> {
     let request = SaveFileRequest {
         file: Some(file.clone()),
         author,
     };
     let outcome = match save_file(&documents.workspace, &request) {
-        Ok(events) => version_saved(&events).map(Ok),
-        Err(Refusal::Closed) => return Err(Refusal::Closed),
-        Err(refusal) => Some(Err(refusal)),
+        Ok(events) => Ok(version_saved(&events)?),
+        Err(refusal) => Err(refusal),
     };
-    Ok(outcome.map(|outcome| SavedFile {
+    Some(SavedFile {
         file: file.clone(),
         outcome,
-    }))
+    })
 }
 
 fn version_saved(events: &[Event]) -> Option<Version> {

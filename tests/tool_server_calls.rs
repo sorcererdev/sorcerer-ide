@@ -487,6 +487,7 @@ fn a_file_that_does_not_parse_as_typed_is_to_be_tried_again() {
         file: FilePath::new(A_PATH).unwrap(),
         version: HexStart::parse("5613ed51").unwrap(),
         range: 1037..1037,
+        last_change: None,
         text: "(".to_string(),
     };
     let request = EditTextRequest {

@@ -140,6 +140,7 @@ impl Core {
             file: file(path),
             version: version.clone(),
             range: range.clone(),
+            last_change: None,
             text: text.to_string(),
         });
         let request = EditTextRequest {

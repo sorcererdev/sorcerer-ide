@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use crate::kernel::hex_start::HexStart;
-use crate::workspace::TextEdit;
+use crate::workspace::{ChangeNumber, TextEdit};
 
 use super::block::BlockNumber;
 
@@ -17,6 +17,9 @@ pub struct BlockTextEdit {
     pub block: BlockNumber,
     /// The file's version that the block's text was read in.
     pub version: HexStart,
+    /// The number of the last change that text held, as `BlockNow` gave it. It says which time is
+    /// meant when the file had `version` more than once; `None` is the latest time.
+    pub last_change: Option<ChangeNumber>,
     /// Counted from the block's first byte.
     pub range: Range<usize>,
     pub text: String,

@@ -102,8 +102,12 @@ impl Groups {
     }
 
     /// The groups once `changes` were typed in the group `number`, which `number_for` gave. Those
-    /// undone are forgotten: what is typed now takes their place.
+    /// undone are forgotten: what is typed now takes their place. With no changes nothing was typed, and
+    /// the groups stay as they are.
     pub fn typed(mut self, number: GroupNumber, changes: Vec<TypedChange>) -> Groups {
+        if changes.is_empty() {
+            return self;
+        }
         if self.newest_made() != Some(number) {
             self.made.push(Arc::new(Group {
                 number,

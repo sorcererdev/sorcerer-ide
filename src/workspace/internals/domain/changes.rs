@@ -1,6 +1,6 @@
 //! The changes of an open file: each with its number, and the last of them kept.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use crate::kernel::edit::{Change, Edit};
@@ -41,6 +41,10 @@ impl ChangeNumber {
         self.0
     }
 }
+
+/// The number of the last change to each of some files that a caller has seen, `None` for a file it
+/// never saw changed.
+pub type LastChanges = BTreeMap<FilePath, Option<ChangeNumber>>;
 
 /// One change made to an open file. `(` put in version A at byte 1,037 is number 1, from A to B,
 /// with one edit, which replaces the empty range `1037..1037` by `(`.
@@ -208,12 +212,17 @@ impl Changes {
     /// There are none when no kept change did.
     ///
     /// With changes from A to B, from B to A and from A to C kept, the start of A gives the last
-    /// one alone.
-    pub fn since_the_latest(&self, start: &HexStart) -> Vec<Arc<KeptChange>> {
-        let latest = self
-            .kept
-            .iter()
-            .rposition(|change| start.fits(&change.made.old.hash()));
+    /// one alone. With `named`, the number of the last change that the text held, only the change after
+    /// that one will do: those are changes 4 to 6, and naming 3 gives all of them.
+    pub fn since_the_latest(
+        &self,
+        start: &HexStart,
+        named: Option<ChangeNumber>,
+    ) -> Vec<Arc<KeptChange>> {
+        let follows = |last: ChangeNumber, change: &KeptChange| change.made.number == last.next();
+        let latest = self.kept.iter().rposition(|change| {
+            start.fits(&change.made.old.hash()) && named.is_none_or(|last| follows(last, change))
+        });
         match latest {
             Some(first) => self.kept.range(first..).cloned().collect(),
             None => Vec::new(),

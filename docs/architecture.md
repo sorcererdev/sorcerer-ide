@@ -225,13 +225,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
   nothing outside does. Its ports are `Files` and `Parser`.
 - **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
-  version, and whether it is unsaved. The command `open_lines` gives the whole lines a node stands
-  on, with its lead and the comment after it, in a file that then stays open; the query
-  `whole_lines` measures the same lines and opens nothing. The command `edit_text` makes typed
-  edits in one or more files, all or none, and says which edit made is which edit sent. The
-  command `take_back` takes such edits back, each once, where their bytes are now. The query
-  `changes_after` gives the changes to an open file after one of them, oldest first. A file keeps
-  its last 10,000 changes for as long as it is open.
+  version, the number of the last change it holds, and whether it is unsaved. The command
+  `open_lines` gives the whole lines a node stands on, with its lead and the comment after it, in a
+  file that then stays open; the query `whole_lines` measures the same lines and opens nothing. The
+  command `edit_text` makes typed edits in one or more files, all or none, and says which edit made
+  is which edit sent. The command `take_back` takes such edits back, each once, where their bytes
+  are now, and tells a caller that follows the files (`take_back_telling_since`) what it had not
+  seen. The query `changes_after` gives the changes to an open file after one of them, oldest
+  first. A file keeps its last 10,000 changes for as long as it is open.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -440,14 +441,21 @@ feature is for; this is what part 1 of the window built of it.
 - **What the reply to typing has.** For every block of each file typed in, every change after the
   version that was named, also those followed or told before, so the reply alone brings a window to
   now. `follow_changes` still tells each change once when it is announced, and a window skips a
-  number it has had. When the file had that version more than once, the reply starts at the latest
-  time, and a window that finds numbers missing waits for what is told.
+  number it has had. A file may have one version more than once, when a text is typed and taken out
+  again. So each block that `document_text` gives has the number of the last change its text holds,
+  and an edit may name that number beside its version: it is then measured at that time, and the
+  reply starts there. Without a number the latest time counts, and a window that finds numbers
+  missing waits for what is told.
 - **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
   `redo` takes back what undid it; each text returns to the block it was in. An undo that another
   author's change is in the way of is refused, and the group stays. A group is forgotten when its
   edits are kept no longer, and when a file it is in is made, deleted or renamed.
+- **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
+  (`change_with_files`): the first changes the files or is refused, and the second is a plain
+  function of what the first gave, which cannot ask the workspace and has no refusal. So a file
+  that another author renames in between loses no key and no undo.
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
   for each the version saved or why it was refused.
 - **Not on the wire yet.** Nothing in the running core calls `follow_changes`, `type_in_blocks`,

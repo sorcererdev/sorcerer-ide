@@ -1,12 +1,13 @@
 //! The `edit_text` command of the workspace feature: applies typed edits exactly, each measured in
 //! a version its author held, without a parse.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::kernel::hash::Version;
 use crate::workspace::internals::domain::author::{Author, Event};
-use crate::workspace::internals::domain::changes::{ChangeMade, ChangeNumber, KeptChange};
+use crate::workspace::internals::domain::changes::{
+    ChangeMade, ChangeNumber, KeptChange, LastChanges,
+};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
@@ -17,7 +18,7 @@ use crate::workspace::main::Workspace;
 use crate::workspace::queries::files_asked::{FileAsked, files_asked};
 
 /// What the caller asks `edit_text` to do: make all of `edits`, or none of them. The edits of one
-/// file name one version of it and do not overlap.
+/// file name one version of it, with one number or with none, and do not overlap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditTextRequest {
     pub edits: Vec<TextEdit>,
@@ -70,10 +71,6 @@ pub struct FileEdited {
 pub fn edit_text(workspace: &Workspace, request: &EditTextRequest) -> Result<Edited, Refusal> {
     edit_text_unless_changed(workspace, request, &LastChanges::new())
 }
-
-/// The number of the last change to each of some files that a caller has seen, `None` for a file it
-/// never saw changed.
-pub type LastChanges = BTreeMap<FilePath, Option<ChangeNumber>>;
 
 /// `edit_text` for a caller that worked out its edits from the files as they were at `seen`. When a
 /// file named there has had another change by now, one that the look at the disk takes in included,

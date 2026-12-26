@@ -23,6 +23,7 @@ fn type_in(workspace: &Workspace, range: Range<usize>, text: &str) {
         file: file(A_PATH),
         version: HexStart::parse(&now.version.to_string()).unwrap(),
         range,
+        last_change: None,
         text: text.to_string(),
     };
     let request = EditTextRequest {

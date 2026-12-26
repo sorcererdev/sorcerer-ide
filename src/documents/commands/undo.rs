@@ -2,18 +2,21 @@
 //! back. `redo` does the same the other way, and shares its steps.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::documents::internals::domain::block_change::BlockChange;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
 use crate::documents::internals::domain::groups::{Group, GroupNumber, TypedChange, Way};
+use crate::documents::internals::domain::held_documents::Refused;
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
-use crate::documents::queries::caught_up::caught_up;
-use crate::workspace::commands::take_back::{TakeBackRequest, TakenBack, TypedEdit, take_back};
-use crate::workspace::{Author, ChangeNumber, FilePath, Refusal};
+use crate::workspace::commands::take_back::{
+    TakeBackRequest, TakenBack, TypedEdit, take_back_telling_since,
+};
+use crate::workspace::{Author, ChangeMade, ChangeNumber, FilePath, LastChanges, Refusal};
 
 /// What an undo or a redo did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,16 +34,16 @@ pub struct Undone {
 ///
 /// 1. Find the newest group made. With none it is refused as `NothingToUndo`.
 /// 2. Take all its edits back in one `take_back`, each where its bytes are now.
-/// 3. Take the blocks through the changes that made. A text that comes back is in the block it was
-///    in, also where two blocks touch.
+/// 3. Take the blocks through the changes that made, and through those before them that they had not
+///    followed. A text that comes back is in the block it was in, also where two blocks touch.
 /// 4. Move the group to those undone, holding the changes that undid it.
 ///
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.
 ///
-/// Refused, it changes no text. A group with an edit in the way of another author's change stays the
-/// newest, and is refused as `Workspace(ChangedSince)` until that change is gone. One that can never be
-/// undone is forgotten as it is refused, so the next undo goes on to the group before it (see
-/// `Groups::after_the_refusal`).
+/// Refused, it changes no text, and once the text is changed nothing is refused. A group with an edit
+/// in the way of another author's change stays the newest, and is refused as `Workspace(ChangedSince)`
+/// until that change is gone. One that can never be undone is forgotten as it is refused, so the next
+/// undo goes on to the group before it (see `Groups::after_the_refusal`).
 pub fn undo(
     documents: &Documents,
     document: &DocumentName,
@@ -56,45 +59,104 @@ pub(super) fn turn_the_newest(
     author: Author,
     way: Way,
 ) -> Result<Undone, DocumentsRefusal> {
-    documents.held.change_even_if_refused(document, |document| {
-        let Some(newest) = document.groups().newest(way) else {
-            return (document.clone(), Err(way.nothing_left()));
-        };
-        match taken_back(documents, document, newest, author) {
-            Ok(followed) => turned(followed, newest.number, way),
-            Err(refusal) => refused(document, way, refusal),
-        }
-    })
+    documents.held.change_with_files(
+        document,
+        |document| taken_back(documents, document, author, way),
+        turned,
+    )
 }
 
-/// The document with its blocks taken through the changes that took `group` back.
+/// A group whose edits are taken back in the files, and in the document not yet.
+struct Turning {
+    /// The document just before.
+    before: Document,
+    group: Arc<Group>,
+    way: Way,
+    taken_back: TakenBack,
+}
+
+/// Takes the newest group back in the files. From here on nothing can be refused.
 fn taken_back(
     documents: &Documents,
     document: &Document,
-    group: &Group,
     author: Author,
-) -> Result<Followed, Refusal> {
+    way: Way,
+) -> Result<Turning, Refused> {
+    let Some(newest) = document.groups().newest(way) else {
+        return Err(Refused {
+            document: Box::new(document.clone()),
+            refusal: way.nothing_left(),
+        });
+    };
     let request = TakeBackRequest {
-        edits: group
+        edits: newest
             .changes
             .iter()
             .map(|change| typed_edit(change))
             .collect(),
         author,
     };
-    let taken_back = take_back(&documents.workspace, &request)?;
-    let start = Followed::starting_with(document.clone());
-    own_changes(&taken_back, group)
-        .iter()
-        .try_fold(start, |followed, own| {
-            caught_up(documents, followed, own).map(|caught_up| caught_up.followed)
-        })
+    let followed = last_changes_followed(document, newest);
+    match take_back_telling_since(&documents.workspace, &request, &followed) {
+        Ok(taken_back) => Ok(Turning {
+            before: document.clone(),
+            group: Arc::clone(newest),
+            way,
+            taken_back,
+        }),
+        Err(refusal) => Err(refused(document, way, refusal)),
+    }
 }
 
 fn typed_edit(change: &TypedChange) -> TypedEdit {
     TypedEdit {
         file: change.file.clone(),
         number: change.number,
+    }
+}
+
+/// The last change that the blocks of each file of `group` have followed.
+fn last_changes_followed(document: &Document, group: &Group) -> LastChanges {
+    let files = group.changes.iter().map(|change| &change.file);
+    files
+        .map(|file| (file.clone(), document.last_change_followed(file)))
+        .collect()
+}
+
+/// The document after its newest group was refused, and the refusal.
+fn refused(document: &Document, way: Way, refusal: Refusal) -> Refused {
+    let document = document
+        .clone()
+        .with_groups(|groups| groups.after_the_refusal(way, &refusal));
+    Refused {
+        document: Box::new(document),
+        refusal: refusal.into(),
+    }
+}
+
+/// The document with its newest group turned, and the reply.
+fn turned(turning: Turning) -> (Document, Undone) {
+    let (group, way) = (turning.group.number, turning.way);
+    let followed = turning.followed();
+    let document = followed
+        .document
+        .with_groups(|groups| groups.turned(way, followed.typed));
+    let undone = Undone {
+        group,
+        changes: followed.changes,
+    };
+    (document, undone)
+}
+
+impl Turning {
+    /// The document with its blocks taken through the changes that took the group back, and through
+    /// those before them that they had not followed, file by file.
+    fn followed(self) -> Followed {
+        let own = own_changes(&self.taken_back, &self.group);
+        let start = Followed::starting_with(self.before);
+        own.iter().fold(start, |followed, own| {
+            followed.through(changes_to(&own.file, &self.taken_back), own)
+        })
     }
 }
 
@@ -122,30 +184,13 @@ fn own_changes(taken_back: &TakenBack, group: &Group) -> Vec<OwnChanges> {
         .collect()
 }
 
-/// The document with its newest group turned, and the reply.
-fn turned(
-    followed: Followed,
-    group: GroupNumber,
-    way: Way,
-) -> (Document, Result<Undone, DocumentsRefusal>) {
-    let document = followed
-        .document
-        .with_groups(|groups| groups.turned(way, followed.typed));
-    let undone = Undone {
-        group,
-        changes: followed.changes,
-    };
-    (document, Ok(undone))
-}
-
-/// The document after its newest group was refused, and the refusal.
-fn refused(
-    document: &Document,
-    way: Way,
-    refusal: Refusal,
-) -> (Document, Result<Undone, DocumentsRefusal>) {
-    let document = document
-        .clone()
-        .with_groups(|groups| groups.after_the_refusal(way, &refusal));
-    (document, Err(refusal.into()))
+/// The changes to `file` that the workspace gave with the group taken back, oldest first.
+fn changes_to<'a>(
+    file: &'a FilePath,
+    taken_back: &'a TakenBack,
+) -> impl Iterator<Item = &'a ChangeMade> {
+    let changes = taken_back.changes.iter();
+    changes
+        .filter(move |(changed, _)| changed == file)
+        .map(|(_, change)| change)
 }

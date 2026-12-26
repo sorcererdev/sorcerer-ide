@@ -14,7 +14,7 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_back::{
-    Reversal, TakeBackRequest, TakenBack, TypedEdit, take_back,
+    Reversal, TakeBackRequest, TakenBack, TypedEdit, take_back, take_back_telling_since,
 };
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -22,7 +22,8 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, Refusal, SessionNumber, TextEdit,
+    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, LastChanges, Refusal, SessionNumber,
+    TextEdit,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
@@ -83,6 +84,7 @@ fn type_as(
         file: file(path),
         version: HexStart::parse(&now.version.to_string()).unwrap(),
         range,
+        last_change: None,
         text: text.to_string(),
     };
     let edits = vec![edit];
@@ -494,6 +496,7 @@ fn an_edit_of_several_ranges_is_taken_back_whole() {
         file: file(NOTES),
         version: HexStart::parse(&now).unwrap(),
         range,
+        last_change: None,
         text: text.to_string(),
     };
     let edits = vec![edit(0..2, "ü"), edit(4..7, ""), edit(12..12, "ß")];
@@ -767,6 +770,44 @@ fn taking_back_is_announced_as_typed_changes() {
     ];
     assert_eq!(announced.take(), expected);
     assert_eq!(taken_back.events, expected);
+}
+
+/// A caller that follows the files gets what it needs to go on, all from the moment of the undo: the
+/// changes it had not seen, the disk's among them, and then those that took the edits back.
+#[test]
+fn taking_back_tells_a_caller_what_it_had_not_seen() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, NOTES, 0..0, "x");
+    type_in(&workspace, A_PATH, 1037..1037, "(");
+    type_as(AGENT, &workspace, NOTES, 27..27, "\n");
+    save(&workspace);
+    disk.write(NOTES, "xabcdefghijklmnopqrstuvwxyz\nmore\n");
+    let request = TakeBackRequest {
+        edits: vec![typed(NOTES, 1), typed(A_PATH, 1)],
+        author: PERSON,
+    };
+    let followed = LastChanges::from([
+        (file(NOTES), Some(number(1))),
+        (file(A_PATH), Some(number(1))),
+    ]);
+
+    let taken_back = take_back_telling_since(&workspace, &request, &followed).unwrap();
+
+    let changes: Vec<(&str, u64, Author)> = taken_back
+        .changes
+        .iter()
+        .map(|(file, change)| (file.as_str(), change.number.get(), change.author))
+        .collect();
+    let expected = [
+        (NOTES, 2, AGENT),
+        (NOTES, 3, Author::Disk),
+        (NOTES, 4, PERSON),
+        (A_PATH, 2, PERSON),
+    ];
+    assert_eq!(changes, expected);
+    // The disk's change and one for each file: change 2 of the notes was announced before.
+    assert_eq!(taken_back.events.len(), 3);
 }
 
 #[test]

@@ -277,6 +277,7 @@ impl Desk {
             file: file(),
             version: HexStart::parse(&version).unwrap(),
             range: range.clone(),
+            last_change: None,
             text: text.to_string(),
         };
         let edits = texts.iter().map(edit).collect();

@@ -4,11 +4,9 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use crate::kernel::hash::Version;
-
 use crate::workspace::{ChangeMade, ChangeNumber, FilePath, FileText, Refusal, WholeLines};
 
-use super::block::{Block, BlockNow, BlockNumber};
+use super::block::{Block, BlockNow, BlockNumber, TimeNamed};
 use super::block_change::BlockChange;
 use super::block_text_edit::{BlockTextEdit, EditInFile};
 use super::document_name::DocumentName;
@@ -186,7 +184,8 @@ impl Document {
     /// `edits` as edits of the blocks' files (see `Block::in_the_file`), those of one file from the
     /// top of the file down, block by block.
     ///
-    /// Those of one file name one version of it, or they are refused as `TextChanged`.
+    /// Those of one file name one version of it, and one time when it had that version more than once,
+    /// or they are refused as `TextChanged`.
     ///
     /// Two texts put at one byte stay in the order they are sent in. So one typed at the end of a
     /// block lands above one typed at the start of the block that touches it, whichever a window
@@ -195,7 +194,7 @@ impl Document {
         &self,
         edits: &[BlockTextEdit],
     ) -> Result<Vec<EditInFile>, DocumentsRefusal> {
-        self.one_version_of_each_file(edits)?;
+        self.one_time_of_each_file(edits)?;
         let mut down_the_files: Vec<&BlockTextEdit> = edits.iter().collect();
         down_the_files.sort_by_key(|edit| {
             let place = place_of(edit.block, &self.down_the_files);
@@ -210,15 +209,15 @@ impl Document {
         in_the_files.collect()
     }
 
-    /// `Ok` unless two of `edits` name two versions of one file.
-    fn one_version_of_each_file(&self, edits: &[BlockTextEdit]) -> Result<(), DocumentsRefusal> {
-        let mut named: BTreeMap<&FilePath, Version> = BTreeMap::new();
+    /// `Ok` unless two of `edits` are measured in two texts of one file.
+    fn one_time_of_each_file(&self, edits: &[BlockTextEdit]) -> Result<(), DocumentsRefusal> {
+        let mut named: BTreeMap<&FilePath, TimeNamed> = BTreeMap::new();
         for edit in edits {
             let block = self.block(edit.block)?;
-            let Some(version) = block.version_named(&edit.version) else {
+            let Some(time) = block.time_named(edit) else {
                 continue;
             };
-            if *named.entry(block.file()).or_insert(version) != version {
+            if *named.entry(block.file()).or_insert(time) != time {
                 let file = block.file().clone();
                 return Err(Refusal::TextChanged { file }.into());
             }
@@ -240,16 +239,19 @@ impl Document {
     ) -> Vec<BlockChange> {
         let typed_in = edits.iter().find_map(|edit| {
             let block = self.block(edit.block).ok()?;
-            (block.file() == file).then_some((block, &edit.version))
+            (block.file() == file).then_some((block, edit))
         });
-        let Some((block, version)) = typed_in else {
+        let Some((block, edit)) = typed_in else {
             return Vec::new();
         };
         let followed = since
             .iter()
             .filter(|change| Some(change.number) <= block.last_change());
         let of_the_whole_file = followed.filter_map(|change| block.whole_file_through(change));
-        let first = block.first_change_after(version);
+        let first = match block.time_named(edit) {
+            Some(TimeNamed::Before(first)) => Some(first),
+            Some(TimeNamed::Now) | None => None,
+        };
         let of_the_stretches = first.into_iter().flat_map(|first| {
             let blocks = self.blocks_of(file);
             blocks.flat_map(move |block| block.changes_from(first).cloned())

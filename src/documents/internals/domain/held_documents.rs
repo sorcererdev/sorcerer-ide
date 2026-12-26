@@ -21,6 +21,13 @@ pub struct HeldDocuments {
     held: Mutex<BTreeMap<DocumentName, Document>>,
 }
 
+/// Why a change to files was refused, and the document to keep. It is most often the document there
+/// was, but a group that can never be undone is forgotten as the undo is refused.
+pub struct Refused {
+    pub document: Box<Document>,
+    pub refusal: DocumentsRefusal,
+}
+
 impl HeldDocuments {
     /// The documents of a core that has just started: one empty document, `main`, the one there is
     /// for now (spec 5.4). Any other name is `NoSuchDocument` until it is opened.
@@ -55,25 +62,39 @@ impl HeldDocuments {
         name: &DocumentName,
         change: impl FnOnce(&Document) -> Result<(Document, T), DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
-        self.change_even_if_refused(name, |document| match change(document) {
-            Ok((changed, outcome)) => (changed, Ok(outcome)),
-            Err(refusal) => (document.clone(), Err(refusal)),
-        })
+        let mut held = self.locked();
+        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
+        let (changed, outcome) = change(document)?;
+        *document = changed;
+        Ok(outcome)
     }
 
-    /// Puts the document that `change` makes of the document `name` in its place, the lock held
-    /// while it runs, and gives what else `change` gave, which may be a refusal: a group that can
-    /// never be undone is forgotten as the undo is refused.
-    pub fn change_even_if_refused<T>(
+    /// Has `make` change files for the document `name`, which it does whole or refuses to do, and then
+    /// puts the document that `follow` makes of that in its place, the lock held all the while.
+    ///
+    /// Once `make` gave `Ok` the files are changed, and then nothing may be refused, or the reply would
+    /// not be true and the change would be in no group. So `follow` works from what `make` gave and from
+    /// nothing else. It is a plain function and no closure, so it cannot reach the workspace, where the
+    /// file may be gone by now, and its type has no refusal.
+    pub fn change_with_files<Made, T>(
         &self,
         name: &DocumentName,
-        change: impl FnOnce(&Document) -> (Document, Result<T, DocumentsRefusal>),
+        make: impl FnOnce(&Document) -> Result<Made, Refused>,
+        follow: fn(Made) -> (Document, T),
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
         let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
-        let (changed, outcome) = change(document);
-        *document = changed;
-        outcome
+        match make(document) {
+            Ok(made) => {
+                let (changed, outcome) = follow(made);
+                *document = changed;
+                Ok(outcome)
+            }
+            Err(refused) => {
+                *document = *refused.document;
+                Err(refused.refusal)
+            }
+        }
     }
 
     /// Forgets, in every document, the groups with an edit in `file`, made or undone.

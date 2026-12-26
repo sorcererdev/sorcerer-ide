@@ -10,19 +10,21 @@ use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
 use crate::documents::internals::domain::groups::{GroupNumber, InGroup};
+use crate::documents::internals::domain::held_documents::Refused;
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::documents::queries::caught_up::caught_up;
 use crate::workspace::commands::edit_text::{
-    EditTextRequest, Edited, FileEdited, LastChanges, edit_text_unless_changed,
+    EditTextRequest, Edited, FileEdited, edit_text_unless_changed,
 };
 use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::queries::file_text::file_text;
-use crate::workspace::{Author, ChangeNumber, FilePath, Refusal};
+use crate::workspace::{Author, ChangeNumber, FilePath, LastChanges, Refusal};
 
 /// What the caller asks `type_in_blocks` to do: make all of `edits` in the blocks of `document`, or
-/// none of them. The edits in blocks of one file name one version of it, and do not overlap.
+/// none of them. The edits in blocks of one file name one version of it, and one time of that version,
+/// and do not overlap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeInBlocksRequest {
     pub document: DocumentName,
@@ -45,7 +47,8 @@ pub struct Typed {
     /// They bring a caller from the texts it had to those there are now, also through changes that
     /// were followed or told before. A caller skips a number it has had. When the file had the named
     /// version more than once, they start at the latest time: a caller that finds numbers missing
-    /// before the first waits for what `follow_changes` tells.
+    /// before the first waits for what `follow_changes` tells. They start at the time that was meant when
+    /// the request named the last change its text held.
     pub changes: Vec<BlockChange>,
 }
 
@@ -68,26 +71,30 @@ pub struct Typed {
 /// `(` at `51..51` in the block of `now` at version A is the byte 1,037 of the file. It gives version
 /// B, and the block is one byte longer. An edit with no text and no bytes is a change too.
 ///
-/// The documents' lock is held from start to end, so no other window's key comes between.
+/// Once the edits are made in the files nothing is refused, whatever another author does then. The
+/// documents' lock is held from start to end, so no other window's key comes between. A request with
+/// no edits types nothing and leaves the groups as they are: the number it gives for a new group goes
+/// to the next one made.
 pub fn type_in_blocks(
     documents: &Documents,
     request: &TypeInBlocksRequest,
 ) -> Result<Typed, DocumentsRefusal> {
-    documents.held.change(&request.document, |document| {
-        typed_in(documents, document, request)
-    })
+    let make = |document: &Document| {
+        made_where_the_blocks_are(documents, document, request).map_err(|refusal| Refused {
+            document: Box::new(document.clone()),
+            refusal,
+        })
+    };
+    documents
+        .held
+        .change_with_files(&request.document, make, typed)
 }
 
 /// The document with the edits typed in it, and the reply.
-fn typed_in(
-    documents: &Documents,
-    document: &Document,
-    request: &TypeInBlocksRequest,
-) -> Result<(Document, Typed), DocumentsRefusal> {
-    let group = document.groups().number_for(request.group)?;
-    let made = made_where_the_blocks_are(documents, document, request)?;
-    let made_in_each_block = made_in_each_block(&made.edited, document, &request.edits);
-    let followed = made.followed(documents, &request.edits)?;
+fn typed(made: Made) -> (Document, Typed) {
+    let group = made.group;
+    let made_in_each_block = made_in_each_block(&made);
+    let followed = made.followed();
     let typed = Typed {
         group,
         made: made_in_each_block,
@@ -96,7 +103,7 @@ fn typed_in(
     let document = followed
         .document
         .with_groups(|groups| groups.typed(group, followed.typed));
-    Ok((document, typed))
+    (document, typed)
 }
 
 /// A document caught up with the files that are typed in.
@@ -106,8 +113,11 @@ struct Ready {
     last_changes: LastChanges,
 }
 
-/// The edits once they are made.
+/// The edits once they are made in the files, and in the document not yet.
 struct Made {
+    group: GroupNumber,
+    /// The edits as the request has them.
+    asked: Vec<BlockTextEdit>,
     /// The document just before them.
     before: Document,
     edits: Vec<EditInFile>,
@@ -124,12 +134,15 @@ fn made_where_the_blocks_are(
     document: &Document,
     request: &TypeInBlocksRequest,
 ) -> Result<Made, DocumentsRefusal> {
+    let group = document.groups().number_for(request.group)?;
     loop {
         let ready = ready_to_be_typed_in(documents, document, &request.edits)?;
         let edits = ready.document.in_the_files(&request.edits)?;
         match edit_the_files(documents, &edits, &ready.last_changes, request.author) {
             Ok(edited) => {
                 return Ok(Made {
+                    group,
+                    asked: request.edits.clone(),
                     before: ready.document,
                     edits,
                     edited,
@@ -183,8 +196,7 @@ impl Ready {
         file: FilePath,
         blocks: &[BlockNumber],
     ) -> Result<Ready, DocumentsRefusal> {
-        let start = Followed::starting_with(self.document);
-        let caught_up = caught_up(documents, start, &OwnChanges::none(file.clone()))
+        let caught_up = caught_up(documents, self.document, &file)
             .map_err(|refusal| not_shown(blocks[0], refusal))?;
         let left_behind = blocks
             .iter()
@@ -194,7 +206,7 @@ impl Ready {
         }
         self.last_changes.insert(file, caught_up.last_change);
         Ok(Ready {
-            document: caught_up.followed.document,
+            document: caught_up.document,
             last_changes: self.last_changes,
         })
     }
@@ -262,22 +274,19 @@ fn not_typed(
 
 impl Made {
     /// The document with its blocks taken through the edits, and for each file every change after the
-    /// version that `asked` names, the edits' own included.
-    fn followed(
-        self,
-        documents: &Documents,
-        asked: &[BlockTextEdit],
-    ) -> Result<Followed, DocumentsRefusal> {
+    /// version that the request names, the edits' own included.
+    ///
+    /// No other change comes between: the workspace made the edits only because the blocks had been
+    /// through every change to those files. A block passes over those of `since` it has been through.
+    fn followed(self) -> Followed {
         let start = Followed::starting_with(self.before);
-        let mut files = self.edited.files.iter();
-        let followed = files.try_fold(start, |followed, file| {
+        self.edited.files.iter().fold(start, |followed, file| {
             let before = followed
                 .document
-                .changes_since(&file.file, asked, &file.since);
+                .changes_since(&file.file, &self.asked, &file.since);
             let own = own_change(file, &self.edits);
-            caught_up(documents, followed.telling(before), &own).map(|caught_up| caught_up.followed)
-        });
-        Ok(followed?)
+            followed.telling(before).through(&file.since, &own)
+        })
     }
 }
 
@@ -296,18 +305,15 @@ fn own_change(edited: &FileEdited, edits: &[EditInFile]) -> OwnChanges {
     }
 }
 
-fn made_in_each_block(
-    edited: &Edited,
-    document: &Document,
-    edits: &[BlockTextEdit],
-) -> Vec<(BlockNumber, ChangeNumber)> {
+fn made_in_each_block(made: &Made) -> Vec<(BlockNumber, ChangeNumber)> {
     let mut named = BTreeSet::new();
-    let blocks = edits.iter().map(|edit| edit.block);
+    let blocks = made.asked.iter().map(|edit| edit.block);
     blocks
         .filter(|block| named.insert(*block))
         .filter_map(|block| {
-            let file = document.block(block).ok()?.file();
-            let edited = edited.files.iter().find(|edited| edited.file == *file)?;
+            let file = made.before.block(block).ok()?.file();
+            let mut files = made.edited.files.iter();
+            let edited = files.find(|edited| edited.file == *file)?;
             Some((block, edited.number))
         })
         .collect()

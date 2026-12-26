@@ -9,7 +9,7 @@ use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::edit_text::{
-    EditTextRequest, Edited, FileEdited, edit_text,
+    EditTextRequest, Edited, FileEdited, edit_text, edit_text_unless_changed,
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
@@ -18,7 +18,7 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, Event, FilePath, FileText, KEPT_CHANGES, Refusal, SessionNumber, TextEdit,
+    Author, Event, FilePath, FileText, KEPT_CHANGES, LastChanges, Refusal, SessionNumber, TextEdit,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
@@ -66,6 +66,7 @@ fn edit(path: &str, version: &str, range: Range<usize>, text: &str) -> TextEdit 
         file: file(path),
         version: HexStart::parse(version).unwrap(),
         range,
+        last_change: None,
         text: text.to_string(),
     }
 }
@@ -257,6 +258,93 @@ fn a_version_the_file_had_twice_is_the_later_one() {
     // The same with changes after it: only those since the later one are followed and given.
     let typed = type_one(&workspace, edit(NOTES, &first, 0..1, "")).unwrap();
     assert_eq!(typed.since.len(), 2);
+}
+
+/// The number of the last change that the author's text held says which of the two times is meant. The
+/// text before the `x` was never numbered, so a first change makes it one.
+#[test]
+fn a_version_the_file_had_twice_is_the_one_whose_number_is_named() {
+    let (workspace, _disk) = over(NOTES, "bcde");
+    let first = type_one(&workspace, edit(NOTES, &version_of("bcde"), 0..0, "a")).unwrap();
+    let abcde = first.version.to_string();
+    let with_x = type_one(&workspace, edit(NOTES, &abcde, 3..3, "x")).unwrap();
+    let with_x = with_x.version.to_string();
+    let last = type_one(&workspace, edit(NOTES, &with_x, 3..4, "")).unwrap();
+    let from = |number| TextEdit {
+        last_change: Some(number),
+        ..edit(NOTES, &abcde, 2..4, "")
+    };
+
+    // The `x` was put inside `2..4` after change 1.
+    let touched = type_one(&workspace, from(first.number));
+    let never = type_one(&workspace, from(first.number.next()));
+    let of_two_times = send(
+        &workspace,
+        vec![from(last.number), edit(NOTES, &abcde, 0..0, "")],
+    );
+    let typed = type_one(&workspace, from(last.number)).unwrap();
+
+    assert_eq!(touched, Err(text_changed(NOTES)));
+    assert_eq!(never, Err(text_changed(NOTES)));
+    assert_eq!(of_two_times, Err(text_changed(NOTES)));
+    assert_eq!(typed.since.len(), 1);
+    assert_eq!(text_now(&workspace, NOTES).text, "abe");
+    assert_eq!(text_now(&workspace, NOTES).last_change, Some(typed.number));
+}
+
+/// A caller that worked out two edits in two files, where another author changed the second since: it
+/// types in neither, and is told which file to look at.
+#[test]
+fn edits_unless_changed_are_refused_after_a_change_the_caller_has_not_seen() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    disk.write(A_PATH, VERSION_A);
+    let of_notes = |text| edit(NOTES, &version_of(LETTERS), 26..26, text);
+    let first = type_one(&workspace, of_notes("x")).unwrap();
+    let send_as_seen = |last_of_notes| {
+        let request = EditTextRequest {
+            edits: vec![edit(A_PATH, A, 1037..1037, "("), of_notes("y")],
+            author: Author::Person,
+        };
+        let seen = LastChanges::from([(file(A_PATH), None), (file(NOTES), last_of_notes)]);
+        edit_text_unless_changed(&workspace, &request, &seen)
+    };
+
+    let refused = send_as_seen(None);
+    let text_then = text_now(&workspace, A_PATH).text;
+    let made = send_as_seen(Some(first.number)).unwrap();
+
+    assert_eq!(refused, Err(text_changed(NOTES)));
+    assert_eq!(text_then, VERSION_A);
+    assert_eq!(made.files.len(), 2);
+    // `edit_text` follows an edit through such a change, and so does this for a file not named.
+    let none_seen = LastChanges::new();
+    let request = EditTextRequest {
+        edits: vec![of_notes("z")],
+        author: Author::Person,
+    };
+    assert!(edit_text_unless_changed(&workspace, &request, &none_seen).is_ok());
+}
+
+/// The caller could not have seen a change of the disk that this very request finds. It is kept and
+/// announced, and the caller, who looks again, finds it.
+#[test]
+fn edits_unless_changed_are_refused_after_a_change_of_the_disk_they_find() {
+    let (workspace, disk) = over_version_a();
+    let typed = type_one(&workspace, edit(A_PATH, A, 0..0, "\n")).unwrap();
+    save(&workspace);
+    disk.write(A_PATH, &VERSION_D);
+    let send_as_seen = |last| {
+        let request = EditTextRequest {
+            edits: vec![edit(A_PATH, A, 1037..1037, "(")],
+            author: Author::Person,
+        };
+        let seen = LastChanges::from([(file(A_PATH), Some(last))]);
+        edit_text_unless_changed(&workspace, &request, &seen)
+    };
+
+    assert_eq!(send_as_seen(typed.number), Err(text_changed(A_PATH)));
+    assert_eq!(text_now(&workspace, A_PATH).text, *VERSION_D);
+    assert!(send_as_seen(typed.number.next()).is_ok());
 }
 
 /// The numbers go on past the 10,000 changes kept. The text before the oldest kept one is a version

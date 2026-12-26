@@ -40,8 +40,12 @@ impl Followed {
     ///
     /// An agent renames `at`, and `(` is typed in `now` before that is followed: the block of `now`
     /// goes through the rename, with no edits, and then through the key, with one.
-    pub fn through(self, changes: &[ChangeMade], own: &OwnChanges) -> Followed {
-        changes.iter().fold(self, |followed, change| {
+    pub fn through<'a>(
+        self,
+        changes: impl IntoIterator<Item = &'a ChangeMade>,
+        own: &OwnChanges,
+    ) -> Followed {
+        changes.into_iter().fold(self, |followed, change| {
             match own.by_number.get(&change.number) {
                 Some(whose) => followed.through_its_own(change, whose, own),
                 None => followed.through_one(change, &[], own),
