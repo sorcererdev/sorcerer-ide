@@ -3,13 +3,14 @@
 
 mod support;
 
+use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
-use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, WholeLines};
-use support::{A_PATH, AT_RENAMED, CLOCK_A, CLOCK_PATH, NOW_COMMENTED, VERSION_A, held};
+use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, Refusal, WholeLines};
+use support::{A_PATH, AT_RENAMED, CLOCK_A, CLOCK_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 const AT: u32 = 88;
 const NOW: u32 = 106;
@@ -195,4 +196,71 @@ fn a_file_with_no_last_line_end_goes_to_its_length() {
 
     assert_eq!(whole.bytes, 0..9);
     assert_eq!(whole.lines, (1, 1));
+}
+
+#[test]
+fn lines_opened_are_the_querys_with_the_text_they_are_measured_in() {
+    let workspace = workspace_with(A_PATH, VERSION_A);
+    let node = held_at(&workspace, A_PATH, NOW);
+    let request = WholeLinesRequest {
+        file: file(A_PATH),
+        node: node.clone(),
+    };
+
+    let opened = open_lines(&workspace, &request).unwrap();
+
+    assert_eq!(opened.lines, lines_of(&workspace, A_PATH, node).unwrap());
+    assert_eq!(opened.lines.last_change, None);
+    assert_eq!(opened.text, file_text(&workspace, &file(A_PATH)).unwrap());
+    assert!(!opened.text.unsaved);
+}
+
+#[test]
+fn a_file_whose_lines_were_opened_stays_open() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    let request = WholeLinesRequest {
+        file: file(A_PATH),
+        node: held_at(&workspace, A_PATH, NOW),
+    };
+    let opened = open_lines(&workspace, &request).unwrap();
+    let on_opening = announced.take();
+
+    disk.write(A_PATH, &VERSION_D);
+    let read_again = open_lines(&workspace, &request);
+
+    assert_eq!(on_opening, []);
+    assert!(matches!(read_again, Err(Refusal::ReadAgain(_))));
+    let events = announced.take();
+    let [
+        Event::FileChanged {
+            old, author, text, ..
+        },
+    ] = &events[..]
+    else {
+        panic!("expected one FileChanged, got {events:?}");
+    };
+    assert_eq!(*old, opened.lines.version);
+    assert_eq!(*author, Author::Disk);
+    assert_eq!(text.to_string(), *VERSION_D);
+}
+
+#[test]
+fn lines_that_are_refused_open_nothing() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    let read_in_a = held_at(&workspace, A_PATH, NOW);
+    disk.write(A_PATH, &VERSION_D);
+    let request = |node| WholeLinesRequest {
+        file: file(A_PATH),
+        node,
+    };
+
+    let refused = open_lines(&workspace, &request(read_in_a));
+    disk.write(A_PATH, VERSION_A);
+    let opened = open_lines(&workspace, &request(held_at(&workspace, A_PATH, NOW)));
+
+    assert!(refused.is_err());
+    assert!(opened.is_ok());
+    assert_eq!(announced.take(), []);
 }

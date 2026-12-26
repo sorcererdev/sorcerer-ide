@@ -15,7 +15,8 @@ use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, Place,
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
+    DocumentsRefusal, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
@@ -378,10 +379,7 @@ fn a_block_inside_what_an_edit_took_out_is_empty() {
 fn an_outside_change_is_followed() {
     let core = Core::over_version_a();
     let read_in_a = core.held_at(A_PATH, NOW);
-    core.type_in(A_PATH, &[(0..0, "\n")]);
-    core.save(A_PATH);
     let before = core.add("main", A_PATH, NOW);
-    core.follow();
 
     core.disk.write(A_PATH, &VERSION_D);
     let refused = core.try_to_replace(read_in_a, "fn now() {}");
@@ -393,8 +391,61 @@ fn an_outside_change_is_followed() {
     assert_eq!(block.text, before.text);
     assert_eq!(block.lines, (35, 37));
     assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].old, before.version);
     assert_eq!(changes[0].author, Author::Disk);
     assert_eq!(changes[0].edits, []);
+}
+
+/// The disk changes before the blocks are added, and again before a command looks at it.
+#[test]
+fn a_block_added_just_after_an_outside_change_follows_the_next_one() {
+    let core = Core::over_version_a();
+    core.add("open", A_PATH, AT);
+    core.disk.write(A_PATH, &VERSION_D);
+    let now_in_d = position_of(&core, A_PATH, "fn now(&self) -> SystemTime {");
+    let of_now = core.add("main", A_PATH, now_in_d);
+    let of_the_whole = core.add("whole", A_PATH, WHOLE_FILE);
+    core.disk.write(A_PATH, &format!("// e\n{}", *VERSION_D));
+
+    core.type_in(A_PATH, &[(0..0, "// f\n")]);
+    let events = core.follow();
+
+    for (document, before) in [("main", &of_now), ("whole", &of_the_whole)] {
+        let changes = changes_in(&events, document);
+        let after = &core.blocks(document)[0];
+        assert_eq!(changes.len(), 2, "{document}");
+        assert_eq!(changes[0].old, before.version);
+        assert_eq!(changes[0].author, Author::Disk);
+        assert_eq!(changes[1].old, changes[0].new);
+        assert_eq!(after.state, BlockState::Shown);
+        assert_eq!(after.version, changes[1].new);
+        let edits = [changes[0].edits.clone(), changes[1].edits.clone()].concat();
+        assert_eq!(after_edits(&before.text, &edits), after.text);
+    }
+    assert_eq!(changes_in(&events, "open").len(), 3);
+    assert_eq!(core.block().lines, (37, 39));
+}
+
+/// The first `add` takes the disk's change in, so the block in its way can follow it.
+#[test]
+fn an_add_refused_for_an_outside_change_is_done_once_that_is_followed() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.disk.write(A_PATH, &VERSION_D);
+    let request = AddBlockRequest {
+        document: name("main"),
+        file: file(A_PATH),
+        node: core.held_at(A_PATH, AT),
+        place: Place::Bottom,
+    };
+
+    let refused = add_block(&core.documents, &request);
+    core.follow();
+    let added = add_block(&core.documents, &request);
+
+    let block = BlockNumber(1);
+    assert_eq!(refused, Err(DocumentsRefusal::BlockBehind { block }));
+    assert_eq!(added.unwrap().number, BlockNumber(2));
 }
 
 #[test]
@@ -488,17 +539,22 @@ fn a_change_to_another_file_moves_nothing() {
     assert_eq!(core.block(), before);
 }
 
-/// The disk changes while the file is not open, so the change is never announced.
+/// The file goes from the disk, which closes it, and comes back with another text. Nobody held the
+/// text between the two, so the step is never announced.
 #[test]
 fn a_block_at_another_version_is_left_behind_and_a_whole_file_is_not() {
     let core = Core::over_version_a();
+    let read_in_a = core.held_at(A_PATH, NOW);
     core.add("main", A_PATH, NOW);
     core.add("whole", A_PATH, WHOLE_FILE);
+    core.disk.delete(A_PATH);
+    let closed = core.try_to_replace(read_in_a, "fn now() {}");
     core.disk.write(A_PATH, &VERSION_D);
 
     core.type_in(A_PATH, &[(0..0, "\n")]);
     let events = core.follow();
 
+    assert_eq!(closed, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
     assert_eq!(changes_in(&events, "main"), []);
     assert_eq!(core.block().state, BlockState::Behind);
     let of_the_whole = changes_in(&events, "whole");
@@ -608,16 +664,35 @@ fn make(core: &Core, step: &Step, typed: &[ChangeNumber]) -> Option<ChangeNumber
     }
 }
 
-/// The position of the function whose first line is `first_line` in the small file.
-fn position_of(core: &Core, first_line: &str) -> u32 {
+/// The position of the function of the file at `path` whose first line is `first_line`.
+fn position_of(core: &Core, path: &str, first_line: &str) -> u32 {
     let request = NodesRequest {
-        file: file(SMALL_PATH),
+        file: file(path),
         kind: Some("function_item".to_string()),
         lines: None,
     };
     let functions = nodes(&core.workspace, &request).unwrap();
     let found = functions.iter().find(|line| line.first_line == first_line);
     found.unwrap().id.position
+}
+
+/// Whether `whole` has the text of `above` on its lines, and after its last byte the text of
+/// `below` on its own.
+fn one_above_the_other(whole: &str, above: &BlockNow, below: &BlockNow) -> bool {
+    let places = |block: &BlockNow| -> Vec<Range<usize>> {
+        whole
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain([whole.len()])
+            .filter(|at| whole[*at..].starts_with(&block.text))
+            .filter(|at| 1 + whole[..*at].matches('\n').count() == block.lines.0)
+            .map(|at| at..at + block.text.len())
+            .collect()
+    };
+    let below = places(below);
+    places(above)
+        .iter()
+        .any(|above| below.iter().any(|below| above.end <= below.start))
 }
 
 proptest! {
@@ -634,8 +709,8 @@ proptest! {
         steps in prop::collection::vec(step(), 1..12),
     ) {
         let core = Core::over(SMALL_PATH, SMALL_TEXT);
-        core.add("main", SMALL_PATH, position_of(&core, "fn b() {"));
-        core.add("main", SMALL_PATH, position_of(&core, "fn c() {}"));
+        core.add("main", SMALL_PATH, position_of(&core, SMALL_PATH, "fn b() {"));
+        core.add("main", SMALL_PATH, position_of(&core, SMALL_PATH, "fn c() {}"));
         core.add("whole", SMALL_PATH, WHOLE_FILE);
         let mut typed = Vec::new();
         for step in &steps {
@@ -654,8 +729,7 @@ proptest! {
                 prop_assert_eq!(change.new, after.version);
             }
             let [b, c, whole] = &after[..] else { panic!("three blocks") };
-            let rest = whole.text.find(&b.text).map(|at| &whole.text[at + b.text.len()..]);
-            prop_assert!(rest.is_some_and(|rest| rest.contains(&c.text)));
+            prop_assert!(one_above_the_other(&whole.text, b, c));
         }
     }
 }

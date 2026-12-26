@@ -19,7 +19,10 @@ pub struct BlockEdit {
 }
 
 /// What one change to its file did to a block. `edits`, applied in order to the block's text
-/// before the change, give its text after it.
+/// at version `old`, give its text at version `new`.
+///
+/// Whoever keeps a copy of the block compares `old` with the version of the copy first. A copy just
+/// read may hold changes that are told only later, and their edits must not be applied to it again.
 ///
 /// There is one for every change to the file, wherever it was made. An agent that renames `at`
 /// touches nothing in the block of `now`, so `edits` is empty; but the file has another version,

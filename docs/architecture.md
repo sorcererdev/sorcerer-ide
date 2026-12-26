@@ -222,9 +222,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files` and `Parser`. Two queries serve `documents`:
-  `file_text` (a file's whole text, its version, and whether it is unsaved) and `whole_lines` (the
-  whole lines a node stands on, with its lead and the comment after it).
+  nothing outside does. Its ports are `Files` and `Parser`. Two of them serve `documents`: the
+  query `file_text` (a file's whole text, its version, and whether it is unsaved) and the command
+  `open_lines` (the whole lines a node stands on, with its lead and the comment after it, in a file
+  that then stays open). The query `whole_lines` measures the same lines and opens nothing.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -413,7 +414,8 @@ feature is for; this is what part 1 of the window built of it.
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
   that would overlap another is refused and names it. Any other name is `no_such_document` until
-  `watch` opens it.
+  `watch` opens it. `add_block` opens the block's file and it stays open, so that a change of the
+  disk to it can be told of too.
 - **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
@@ -424,11 +426,12 @@ feature is for; this is what part 1 of the window built of it.
   `follow_changes` yet.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
   at another version than the one the lines were measured in: a change waits to be followed, or
-  the file changed while it was not open, which nobody saw. `unreadable`: its file is there but
-  cannot be read, and the workspace's refusal is kept as the reason (bytes that are not UTF-8,
-  say). `lost`: its file is gone, or a folder stands at its path. Only a `shown` block has text;
-  the others keep their place, label and lines. `add_block` is refused as `block_behind` in a
-  document that has a `behind` or an `unreadable` block, since an overlap cannot then be ruled out.
+  the file went from the disk, which closes it, and came back with another text. `unreadable`: its
+  file is there but cannot be read, and the workspace's refusal is kept as the reason (bytes that
+  are not UTF-8, say). `lost`: its file is gone, or a folder stands at its path. Only a `shown`
+  block has text; the others keep their place, label and lines. `add_block` is refused as
+  `block_behind` in a document that has a `behind` or an `unreadable` block, since an overlap
+  cannot then be ruled out.
 - **Departure from the design (decision 1 of the plan; the maintainer may overrule).** A block
   opened from a file's own node is the whole file for good: it is measured again at each read, so
   text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says

@@ -44,7 +44,7 @@ pub fn whole_lines(
 }
 
 /// The whole file for a root, else the lines of the node's unit.
-fn lines_of_the_node(
+pub(in crate::workspace) fn lines_of_the_node(
     workspace: &Workspace,
     file: &SettledFile,
     path: &FilePath,
