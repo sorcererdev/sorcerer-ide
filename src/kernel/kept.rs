@@ -408,9 +408,11 @@ impl Kept {
     }
 
     /// The change that takes the new text of these kept bytes back to `old`, the text they are from:
-    /// what `Change::reverse` gives, for a caller that has applied the change already. Refused when
-    /// `old` is too short to be that text.
+    /// what `Change::reverse` gives, for a caller that has applied the change already. Refused as
+    /// `NotTheOldText` when `old` is any other text: the change would then bring back the wrong
+    /// bytes.
     pub fn change_back(&self, old: &Text) -> Result<Change, EditError> {
+        self.check_from(old)?;
         let edits_back = self
             .gaps_between_in_place_runs(old.len())
             .iter()
@@ -419,6 +421,18 @@ impl Kept {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Change {
             edits: edits_back.concat(),
+        })
+    }
+
+    /// Refuses a text that is not the one these kept bytes are from. It compares versions, and a
+    /// text works out its version only once.
+    fn check_from(&self, old: &Text) -> Result<(), EditError> {
+        if old.version() == self.from {
+            return Ok(());
+        }
+        Err(EditError::NotTheOldText {
+            from: self.from,
+            given: old.version(),
         })
     }
 

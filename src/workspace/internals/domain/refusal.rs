@@ -178,7 +178,7 @@ impl Refusal {
                  back."
             ),
             Refusal::EditNotKept { file } => {
-                format!("that edit of {file} is too old to take back.")
+                format!("that edit of {file} can no longer be taken back.")
             }
             Refusal::NotParsing { file, author } => {
                 format!("{file} does not parse as it stands; {author} changed it last.")

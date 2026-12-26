@@ -334,6 +334,22 @@ fn reversing_a_move_gives_the_old_text_back() {
 }
 
 #[test]
+fn a_change_back_to_another_text_is_refused() {
+    let old = Text::new("one two");
+    let another = Text::new("six two, and more");
+    let kept = apply(&old, vec![exact(0..1, "")]).kept;
+
+    assert_eq!(
+        kept.change_back(&another),
+        Err(EditError::NotTheOldText {
+            from: old.version(),
+            given: another.version(),
+        })
+    );
+    assert!(kept.change_back(&old).is_ok());
+}
+
+#[test]
 fn an_undo_after_another_edit_names_the_old_version() {
     let a = Text::new(MONEY_TEST);
     let b = apply(&a, vec![exact(70..150, "")]).text;

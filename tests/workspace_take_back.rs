@@ -800,6 +800,6 @@ fn the_refusals_say_what_happened() {
     );
     assert_eq!(
         not_kept(NOTES).text(),
-        "that edit of notes.txt is too old to take back."
+        "that edit of notes.txt can no longer be taken back."
     );
 }

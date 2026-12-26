@@ -57,6 +57,10 @@ pub enum EditError {
     /// range. `at` is where the edit's range starts. A guessed delete of 0 to 5 whose diffed range
     /// is 10 to 10 is refused with `at: 0`.
     GuessedEditOutsideItsDiffedRange { at: usize },
+    /// The text given as the one some kept bytes are from, of version `from`, is another text, of
+    /// version `given`. In `one two`, with `!` put in at 3, the kept bytes are from `one two`:
+    /// `six two` is refused.
+    NotTheOldText { from: Version, given: Version },
 }
 
 impl From<TextError> for EditError {
