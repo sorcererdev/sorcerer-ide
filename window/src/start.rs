@@ -13,7 +13,9 @@ use gpui::{
 use gpui_platform::application;
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
+use sorcerer_ide_view::link::own_mapping::own_mapping_text;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
 use sorcerer_ide_view::sorcerer_ide::cli::queries::reply_text::link_error_text;
@@ -73,9 +75,27 @@ fn settled_view(
     show: Option<String>,
 ) -> Result<(View, SocketCoreLink), LinkError> {
     let link = SocketCoreLink::watching(&standing.root, DOCUMENT)?;
-    let mut view = View::opening(show, Box::new(GrammarColours::new()), default_mapping());
+    let mut view = view_with_the_mapping(show, own_mapping_text());
     settle(&mut view, &link, REPLY_WAIT)?;
     Ok((view, link))
+}
+
+/// A view that is about to open, with `show` to add. Its keys do what `own`, the person's own file,
+/// says, and what the built-in mapping says when there is none.
+///
+/// A file with a fault, or one that cannot be read, is set aside for the built-in mapping. The
+/// status row then says why until the first key, such as `keys.toml, line 7: no action named moov`.
+pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, String>>) -> View {
+    let (mapping, notice) = match own {
+        Some(Err(why)) => (default_mapping(), Some(why)),
+        Some(Ok(text)) => mapping_at_start(Some(&text)),
+        None => mapping_at_start(None),
+    };
+    let view = View::opening(show, Box::new(GrammarColours::new()), mapping);
+    match notice {
+        Some(text) => view.with_notice(text),
+        None => view,
+    }
 }
 
 /// Opens the window over `view` and runs until it is closed: the program ends with its last

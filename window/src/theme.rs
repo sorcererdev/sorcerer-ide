@@ -3,6 +3,7 @@
 
 use gpui::{Hsla, WindowAppearance, rgb};
 use sorcerer_ide_view::colour::colours::Colour;
+use sorcerer_ide_view::frame::CursorShape;
 
 /// The colours of the window, chosen by the system's light or dark setting.
 ///
@@ -38,10 +39,29 @@ impl Theme {
         self.pick(0x57606a, 0x8b949e)
     }
 
-    /// The colour of the cursor. The text it covers is painted over it in its own colour, so it is
-    /// close to the background.
-    pub fn cursor(self) -> Hsla {
-        self.pick(0xb6d4fe, 0x2b5a94)
+    /// The colour of the cursor. The text a block covers is painted over it in its own colour, so
+    /// a block is close to the background. A bar covers nothing, so it stands out.
+    pub fn cursor(self, shape: CursorShape) -> Hsla {
+        match shape {
+            CursorShape::Block => self.pick(0xb6d4fe, 0x2b5a94),
+            CursorShape::Bar => self.pick(0x0550ae, 0x79c0ff),
+        }
+    }
+
+    /// The colour behind what is selected: a grey, so that a block cursor at the end of a selection
+    /// can be told from it.
+    pub fn selection(self) -> Hsla {
+        self.pick(0xe1e4e8, 0x30363d)
+    }
+
+    /// The colour behind the list of keys.
+    pub fn key_list(self) -> Hsla {
+        self.pick(0xf3f4f6, 0x161b22)
+    }
+
+    /// The colour of a key's name in the list of keys.
+    pub fn key_name(self) -> Hsla {
+        self.pick(0x0550ae, 0x79c0ff)
     }
 
     /// The colour a stretch of code of `colour` is painted in.
