@@ -43,6 +43,10 @@ pub struct FileEdited {
     /// Every change after the version the edits were measured in, oldest first, this call's last.
     /// They bring the author from the text it had to the text there is now.
     pub since: Vec<ChangeMade>,
+    /// Which of the edits asked of this file each edit of this call's change is, counted from 0 in
+    /// the order they were sent. The change has them in the order of their places: for an edit at
+    /// 20 sent before one at 10, it is `[1, 0]`.
+    pub order: Vec<usize>,
 }
 
 /// The `edit_text` command: applies typed edits exactly, each measured in a version its author
@@ -83,6 +87,8 @@ struct FileTyped<'a> {
     change: Arc<KeptChange>,
     /// The changes the edits were followed through, before their own.
     followed: Vec<Arc<KeptChange>>,
+    /// Which edit sent each edit of `change` is.
+    order: Vec<usize>,
 }
 
 /// Every file with its edits typed into it, or why the first that is refused is.
@@ -105,6 +111,7 @@ fn type_in<'a>(
         file: typed.file,
         change: typed.change,
         followed: landed.since,
+        order: landed.order,
     })
 }
 
@@ -132,6 +139,7 @@ impl FileTyped<'_> {
             number: self.change.made.number,
             version: self.change.made.new,
             since: since.map(|change| change.made.clone()).collect(),
+            order: self.order.clone(),
         }
     }
 }

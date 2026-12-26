@@ -429,9 +429,29 @@ fn edits_that_touch_are_put_in_the_order_of_their_places() {
         edit(NOTES, &first, 5..5, "2"),
     ];
 
-    send(&workspace, edits).unwrap();
+    let edited = send(&workspace, edits).unwrap();
 
     assert_eq!(text_now(&workspace, NOTES).text, "abcde12-4");
+    assert_eq!(edited.files[0].order, [2, 3, 1, 0]);
+}
+
+/// Each file counts its own edits, however those of two files are mixed in the request.
+#[test]
+fn the_reply_says_which_edit_sent_each_edit_made_is() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    disk.write("more.txt", LETTERS);
+    let first = version_of(LETTERS);
+    let edits = vec![
+        edit(NOTES, &first, 9..9, "N0"),
+        edit("more.txt", &first, 1..1, "M0"),
+        edit(NOTES, &first, 2..2, "N1"),
+        edit("more.txt", &first, 5..5, "M1"),
+    ];
+
+    let edited = send(&workspace, edits).unwrap();
+
+    let orders: Vec<&[usize]> = edited.files.iter().map(|file| &file.order[..]).collect();
+    assert_eq!(orders, [&[1, 0][..], &[0, 1][..]]);
 }
 
 /// Two points whose bytes another author took out land at one place, still in the order they had.

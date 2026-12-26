@@ -1,16 +1,22 @@
 //! A block: the whole lines of one node of a file, as a document keeps them, and the block as it
 //! is now, with its text.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::iter;
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::kernel::edit::Edit;
 use crate::kernel::hash::Version;
+use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
-use crate::workspace::{ChangeMade, FilePath, FileText, Refusal, WholeLines};
+use crate::workspace::{
+    ChangeMade, ChangeNumber, FilePath, FileText, Refusal, TextEdit, WholeLines,
+};
 
 use super::block_change::{BlockChange, BlockEdit};
+use super::block_text_edit::BlockTextEdit;
 use super::refusal::DocumentsRefusal;
 use super::stretch::{TypedIn, through_edit};
 
@@ -108,13 +114,13 @@ pub struct Block {
     measured: WholeLines,
     /// Where a stretch was in the file's versions before that one, oldest first, at most
     /// [`KEPT_VERSIONS`]: an edit may be measured in a version that is no longer the latest.
-    earlier: Vec<Earlier>,
+    earlier: VecDeque<Earlier>,
     /// Where the block was after the last change told of. It may have followed later ones already,
     /// ahead of their announcement.
     told: WholeLines,
     /// The changes followed and not yet told, oldest first. Each is taken out when it is announced
     /// and `follow_changes` is called, so they pile up if nobody ever calls it.
-    untold: Vec<Step>,
+    untold: VecDeque<Arc<Step>>,
 }
 
 /// How many of the versions before the one now a block remembers its bytes in.
@@ -141,11 +147,16 @@ impl Block {
         Block {
             number,
             file,
-            earlier: Vec::new(),
+            earlier: VecDeque::new(),
             told: measured.clone(),
-            untold: Vec::new(),
+            untold: VecDeque::new(),
             measured,
         }
+    }
+
+    /// The block's number in its document.
+    pub fn number(&self) -> BlockNumber {
+        self.number
     }
 
     /// The file whose text the block shows.
@@ -173,6 +184,78 @@ impl Block {
             return Err(self.overlaps());
         }
         Ok(())
+    }
+
+    /// Whether this block is above `new` in the file they share. `new` has just been measured, and
+    /// the two are known to be apart. `now`, bytes 986 to 1,044, is above the `}` that starts at
+    /// 1,044, and so is `now` once it is emptied and bytes 1,044 to 1,044.
+    pub fn is_above(&self, new: &Block) -> bool {
+        self.file == new.file && self.measured.bytes.end <= new.measured.bytes.start
+    }
+
+    /// The number of the last change to its file that the block has followed.
+    pub fn last_change(&self) -> Option<ChangeNumber> {
+        self.measured.last_change
+    }
+
+    /// Whether the block's place is known in `version` of its file, the latest one: that of a whole
+    /// file always is.
+    pub fn is_at(&self, version: Version) -> bool {
+        self.measured.whole_file || self.measured.version == version
+    }
+
+    /// The block's bytes in `version`, if it is there now.
+    pub fn bytes_at(&self, version: Version) -> Option<Range<usize>> {
+        self.is_at(version).then(|| self.measured.bytes.clone())
+    }
+
+    /// `edit`, which was typed in this block, as an edit of the block's file.
+    ///
+    /// - In a whole file a byte of the block is that byte of the file, in any version. So the edit
+    ///   goes on as it is, and whoever makes it judges its version and its range.
+    /// - In a stretch the range is counted from where the block was in the version the edit names. A
+    ///   version that is neither the one now nor one of the 256 before it is refused as
+    ///   `TextChanged`, and a range that reaches past the block's text as `OutsideTheBlock`.
+    ///
+    /// `51..51` in the block of `now` at `5613ed51`, where it is bytes 986 to 1,044, is the point 1,037
+    /// of the file.
+    pub fn in_the_file(&self, edit: &BlockTextEdit) -> Result<TextEdit, DocumentsRefusal> {
+        let range = if self.measured.whole_file {
+            edit.range.clone()
+        } else {
+            self.range_in_the_file(edit)?
+        };
+        Ok(TextEdit {
+            file: self.file.clone(),
+            version: edit.version.clone(),
+            range,
+            text: edit.text.clone(),
+        })
+    }
+
+    fn range_in_the_file(&self, edit: &BlockTextEdit) -> Result<Range<usize>, DocumentsRefusal> {
+        let bytes = self
+            .bytes_in(&edit.version)
+            .ok_or_else(|| Refusal::TextChanged {
+                file: self.file.clone(),
+            })?;
+        if edit.range.start.max(edit.range.end) > bytes.len() {
+            return Err(DocumentsRefusal::OutsideTheBlock { block: self.number });
+        }
+        Ok(bytes.start + edit.range.start..bytes.start + edit.range.end)
+    }
+
+    /// Where the block was in the version that `start` names. A text typed and taken out again gives
+    /// a version twice, and then it is the later one.
+    fn bytes_in(&self, start: &HexStart) -> Option<&Range<usize>> {
+        let fits = |version: Version| start.fits(&version.hash());
+        if fits(self.measured.version) {
+            return Some(&self.measured.bytes);
+        }
+        let mut latest_first = self.earlier.iter().rev();
+        latest_first
+            .find(|earlier| fits(earlier.version))
+            .map(|earlier| &earlier.bytes)
     }
 
     /// The block as it is now, given what the workspace answered when its file's text was asked
@@ -225,27 +308,26 @@ impl Block {
     /// - A change already told gives nothing.
     /// - A change the block went through ahead of its announcement gives what it did then, once.
     /// - One that it went past without going through moves nothing, and is told as it is for the
-    ///   place the block was last told to be. With changes 1 and 2 waiting, a whole file typed in may
-    ///   go through 2 alone: 1 is then told from the text before it, and 2 after that.
+    ///   place the block was last told to be. It is seldom so: with more than the 10,000 changes
+    ///   waiting than its file keeps, a whole file typed in goes through those kept alone: change 1 is
+    ///   then told from the text before it, and the others after that.
     /// - The block goes through any other, with every text put at its edges outside it. A stretch
     ///   can do so only from the version it is measured in; at another version it is left as it is,
     ///   and nothing is told. A whole file follows whatever its version.
-    pub fn follow(&self, change: &ChangeMade) -> (Block, Option<BlockChange>) {
+    pub fn follow(self, change: &ChangeMade) -> (Block, Option<BlockChange>) {
         if Some(change.number) <= self.told.last_change {
-            return (self.clone(), None);
+            return (self, None);
         }
-        let block = match self.through(change, &[]) {
-            Some((moved, _)) => moved,
-            None => self.clone(),
-        };
-        match block.waiting(change).or_else(|| block.skipped(change)) {
-            Some(step) => block.telling(step),
+        let (block, _) = self.through(change, &[]);
+        let step = block.waiting(change);
+        match step.or_else(|| block.skipped(change).map(Arc::new)) {
+            Some(step) => block.telling(&step),
             None => (block, None),
         }
     }
 
     /// What `change` did to this block when the block went through it, if that is not told yet.
-    fn waiting(&self, change: &ChangeMade) -> Option<Step> {
+    fn waiting(&self, change: &ChangeMade) -> Option<Arc<Step>> {
         let mut untold = self.untold.iter();
         untold
             .find(|step| step.change.number == change.number)
@@ -264,9 +346,9 @@ impl Block {
     /// This block with `change` followed, and what the change did to it, which waits in the block
     /// until the change is announced.
     ///
-    /// It is `None` when the block has passed the change already, or is a
-    /// stretch at another version than the change starts from: where its bytes are is then not
-    /// known. A block may go past changes whose events still wait: `follow` tells of those too.
+    /// The block stays as it is, with `None`, when it has passed the change already, and when it
+    /// is a stretch at another version than the change starts from: where its bytes are is then
+    /// not known. A block may go past changes whose events still wait: `follow` tells of those too.
     ///
     /// `typed_in` says where each edit of the change was typed, in the order of the edits, as
     /// this block sees it. One that is missing was typed elsewhere, so `&[]` is somebody else's
@@ -277,16 +359,20 @@ impl Block {
     /// to 1,045, with the one edit `51..51 "("`. A whole file is always bytes 0 to the file's
     /// length, and every edit is inside it.
     pub fn through(
-        &self,
+        self,
         change: &ChangeMade,
         typed_in: &[TypedIn],
-    ) -> Option<(Block, BlockChange)> {
+    ) -> (Block, Option<BlockChange>) {
         if Some(change.number) <= self.measured.last_change {
-            return None;
+            return (self, None);
         }
-        let step = self.step_from(&self.measured, change, typed_in)?;
-        let block_change = step.change.clone();
-        Some((self.moved_by(step), block_change))
+        match self.step_from(&self.measured, change, typed_in) {
+            Some(step) => {
+                let block_change = step.change.clone();
+                (self.moved_by(step), Some(block_change))
+            }
+            None => (self, None),
+        }
     }
 
     /// What `change` does to this block when it is at `place`: where the block is then, and what is
@@ -327,40 +413,34 @@ impl Block {
     }
 
     /// This block after `step`, which waits to be told, with the place it was in kept.
-    fn moved_by(&self, step: Step) -> Block {
-        let untold = self.untold.iter().cloned().chain([step.clone()]);
-        Block {
-            measured: step.measured,
-            earlier: self.places_before_the_next(),
-            untold: untold.collect(),
-            ..self.clone()
-        }
+    fn moved_by(mut self, step: Step) -> Block {
+        self.remember_this_place();
+        self.measured = step.measured.clone();
+        self.untold.push_back(Arc::new(step));
+        self
     }
 
-    /// The places to remember once the block moves on: those kept, and the one now. A whole file
-    /// keeps none, as its bytes are the file's in any version.
-    fn places_before_the_next(&self) -> Vec<Earlier> {
+    /// Puts the place now among the earlier ones, as the block is about to move on. A whole
+    /// file remembers none, as its bytes are the file's in any version.
+    fn remember_this_place(&mut self) {
         if self.measured.whole_file {
-            return Vec::new();
+            return;
         }
-        let now = Earlier {
+        self.earlier.push_back(Earlier {
             version: self.measured.version,
             bytes: self.measured.bytes.clone(),
-        };
-        let too_many = (self.earlier.len() + 1).saturating_sub(KEPT_VERSIONS);
-        let kept = self.earlier.iter().cloned().chain([now]);
-        kept.skip(too_many).collect()
+        });
+        if self.earlier.len() > KEPT_VERSIONS {
+            self.earlier.pop_front();
+        }
     }
 
     /// This block with `step` told, and what is to be told of it.
-    fn telling(&self, step: Step) -> (Block, Option<BlockChange>) {
-        let later = |waiting: &&Step| waiting.change.number > step.change.number;
-        let block = Block {
-            untold: self.untold.iter().filter(later).cloned().collect(),
-            told: step.measured,
-            ..self.clone()
-        };
-        (block, Some(step.change))
+    fn telling(mut self, step: &Step) -> (Block, Option<BlockChange>) {
+        self.untold
+            .retain(|waiting| waiting.change.number > step.change.number);
+        self.told = step.measured.clone();
+        (self, Some(step.change.clone()))
     }
 
     fn shown(&self, lines: (usize, usize), text: String, file: &FileText) -> BlockNow {

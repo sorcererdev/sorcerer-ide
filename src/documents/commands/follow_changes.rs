@@ -14,7 +14,9 @@ use crate::workspace::{ChangeMade, Event};
 ///   measured in another version than the change starts from is left behind, with nothing told.
 /// - A `FileSaved` gives one `FileSaved` for each document with a block of the file.
 /// - A file made, deleted or renamed gives nothing. The numbers of a path's changes never begin
-///   again, so a block has nothing to forget.
+///   again, so a block has nothing to forget. The groups with an edit in the file are forgotten:
+///   the workspace no longer keeps those edits under that path, and an undo of them would only be
+///   refused.
 ///
 /// With `(` typed at byte 1,037 of version A, a block of the whole file is told `1037..1037 "("`,
 /// and the block of `at`, which ends above, is told of the new version and no edits.
@@ -60,7 +62,13 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
             });
             saved.collect()
         }
-        Event::FileCreated { .. } | Event::FileDeleted { .. } | Event::FileRenamed { .. } => {
+        Event::FileCreated { file, .. } | Event::FileDeleted { file, .. } => {
+            documents.held.forget_edits_in(file);
+            Vec::new()
+        }
+        Event::FileRenamed { from, to, .. } => {
+            documents.held.forget_edits_in(from);
+            documents.held.forget_edits_in(to);
             Vec::new()
         }
     }

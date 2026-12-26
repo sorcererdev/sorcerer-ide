@@ -55,11 +55,33 @@ impl HeldDocuments {
         name: &DocumentName,
         change: impl FnOnce(&Document) -> Result<(Document, T), DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
+        self.change_even_if_refused(name, |document| match change(document) {
+            Ok((changed, outcome)) => (changed, Ok(outcome)),
+            Err(refusal) => (document.clone(), Err(refusal)),
+        })
+    }
+
+    /// Puts the document that `change` makes of the document `name` in its place, the lock held
+    /// while it runs, and gives what else `change` gave, which may be a refusal: a group that can
+    /// never be undone is forgotten as the undo is refused.
+    pub fn change_even_if_refused<T>(
+        &self,
+        name: &DocumentName,
+        change: impl FnOnce(&Document) -> (Document, Result<T, DocumentsRefusal>),
+    ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let document = held.get(name).ok_or_else(|| no_such_document(name))?;
-        let (changed, outcome) = change(document)?;
-        held.insert(name.clone(), changed);
-        Ok(outcome)
+        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
+        let (changed, outcome) = change(document);
+        *document = changed;
+        outcome
+    }
+
+    /// Forgets, in every document, the groups with an edit in `file`, made or undone.
+    pub fn forget_edits_in(&self, file: &FilePath) {
+        for document in self.locked().values_mut() {
+            let kept = document.clone();
+            *document = kept.with_groups(|groups| groups.without_edits_in(file));
+        }
     }
 
     /// Takes the blocks of `file`, in every document, through `change`, which was announced, the

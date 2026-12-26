@@ -261,6 +261,12 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NoSuchDocument { .. } => "no_such_document",
         DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
         DocumentsRefusal::BlockBehind { .. } => "block_behind",
+        DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
+        DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
+        DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
+        DocumentsRefusal::GroupClosed { .. } => "group_closed",
+        DocumentsRefusal::NothingToUndo => "nothing_to_undo",
+        DocumentsRefusal::NothingToRedo => "nothing_to_redo",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
 }

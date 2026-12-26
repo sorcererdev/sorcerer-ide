@@ -11,11 +11,6 @@ use super::block_change::BlockEdit;
 /// say: whose text it is that is put exactly at the stretch's first or last byte, as two stretches
 /// may touch there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    dead_code,
-    reason = "`follow_changes` knows only edits made elsewhere; what types in blocks, and takes that \
-              back, says the other two"
-)]
 pub enum TypedIn {
     /// In this stretch: the text is inside it.
     ThisStretch,

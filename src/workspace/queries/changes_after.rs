@@ -1,0 +1,61 @@
+//! The `changes_after` query of the workspace feature: the changes to a file after one that the
+//! caller knows of.
+
+use crate::kernel::hash::Version;
+use crate::workspace::internals::domain::changes::{ChangeMade, ChangeNumber};
+use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_now::file_now;
+
+/// What the caller asks `changes_after` for: the changes to `file` with a higher number than
+/// `after`, or every one that is kept for `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangesAfterRequest {
+    pub file: FilePath,
+    pub after: Option<ChangeNumber>,
+}
+
+/// The changes to a file since the caller last knew it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangesAfter {
+    /// The version the file is held at, which the last of `changes` gave.
+    pub version: Version,
+    /// Oldest first. The file keeps its last 10,000, so the first may start from a later version
+    /// than the one the caller knows.
+    pub changes: Vec<ChangeMade>,
+}
+
+/// The `changes_after` query: the changes to a file that the workspace keeps, after one that the
+/// caller knows of.
+///
+/// With `(` and `)` typed into version A as changes 1 and 2, those after 1 are change 2 alone, and
+/// the version is C, `f7dc094e`.
+///
+/// An open file is given as it is held, and the disk is not looked at: a change of the disk has no
+/// number until a command takes it in. A file that is not open keeps no changes, so there are none,
+/// and the version is the disk's. It is refused as `NoSuchFile` when it is not there, and in the
+/// other ways a file cannot be read.
+pub fn changes_after(
+    workspace: &Workspace,
+    request: &ChangesAfterRequest,
+) -> Result<ChangesAfter, Refusal> {
+    let open = workspace.open.now()?;
+    match open.get(&request.file) {
+        Some(held) => Ok(ChangesAfter {
+            version: held.text().version(),
+            changes: held
+                .changes
+                .after(request.after)
+                .map(|change| change.made.clone())
+                .collect(),
+        }),
+        None => Ok(ChangesAfter {
+            version: file_now(workspace, &open, &request.file)?
+                .file
+                .text()
+                .version(),
+            changes: Vec::new(),
+        }),
+    }
+}

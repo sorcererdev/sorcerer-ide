@@ -220,6 +220,15 @@ impl Changes {
         }
     }
 
+    /// The kept changes with a higher number than `number`, oldest first; all of them for `None`.
+    /// With changes 1 to 3 kept, those after 2 are 3 alone.
+    pub fn after(&self, number: Option<ChangeNumber>) -> impl Iterator<Item = &KeptChange> {
+        let first = self
+            .kept
+            .partition_point(|change| Some(change.made.number) <= number);
+        self.kept.range(first..).map(Arc::as_ref)
+    }
+
     /// The kept changes whose numbers name one change of the file's path and no more, oldest first.
     /// They are the latest ones, with no gap between them.
     ///

@@ -31,7 +31,9 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, Beside, ChangeNumber, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
 };
-use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
+use support::{
+    A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other,
+};
 
 /// Nodes of version A, by their position.
 const WHOLE_FILE: u32 = 0;
@@ -186,14 +188,6 @@ fn block_edit(range: Range<usize>, text: &str) -> BlockEdit {
         range,
         text: text.to_string(),
     }
-}
-
-/// `text` with `edits` applied in order.
-fn after_edits(text: &str, edits: &[BlockEdit]) -> String {
-    edits.iter().fold(text.to_string(), |mut text, edit| {
-        text.replace_range(edit.range.clone(), &edit.text);
-        text
-    })
 }
 
 #[test]
@@ -674,25 +668,6 @@ fn position_of(core: &Core, path: &str, first_line: &str) -> u32 {
     let functions = nodes(&core.workspace, &request).unwrap();
     let found = functions.iter().find(|line| line.first_line == first_line);
     found.unwrap().id.position
-}
-
-/// Whether `whole` has the text of `above` on its lines, and after its last byte the text of
-/// `below` on its own.
-fn one_above_the_other(whole: &str, above: &BlockNow, below: &BlockNow) -> bool {
-    let places = |block: &BlockNow| -> Vec<Range<usize>> {
-        whole
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([whole.len()])
-            .filter(|at| whole[*at..].starts_with(&block.text))
-            .filter(|at| 1 + whole[..*at].matches('\n').count() == block.lines.0)
-            .map(|at| at..at + block.text.len())
-            .collect()
-    };
-    let below = places(below);
-    places(above)
-        .iter()
-        .any(|above| below.iter().any(|below| above.end <= below.start))
 }
 
 proptest! {

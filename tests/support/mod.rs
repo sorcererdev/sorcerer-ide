@@ -3,6 +3,7 @@
 //! unused one, or an unused re-export, is not a fault.
 #![allow(dead_code, unused_imports)]
 
+pub mod blocks;
 pub mod brackets;
 pub mod clock;
 pub mod file_changed;
@@ -13,6 +14,7 @@ pub mod moved_clock;
 pub mod serving;
 pub mod typescript;
 
+pub use blocks::{after_edits, one_above_the_other};
 pub use brackets::brackets;
 pub use clock::{
     AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH,

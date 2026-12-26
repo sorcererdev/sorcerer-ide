@@ -32,6 +32,9 @@ pub struct Landed {
     /// The changes made since the version they were measured in, oldest first. They were followed
     /// through each of these.
     pub since: Vec<Arc<KeptChange>>,
+    /// Which edit each edit of `change` is, counted from 0 in the order they were sent. The edits of
+    /// a change are in the order of their places: `1`, `0` for an edit at 20 sent before one at 10.
+    pub order: Vec<usize>,
 }
 
 /// Where `edits`, all of the file at `path`, land in `file`.
@@ -56,11 +59,13 @@ pub fn land(file: &OpenFile, path: &FilePath, edits: &[&TextEdit]) -> Result<Lan
     let since = measured_in.since;
     let placed: Option<Vec<Placed>> = edits
         .iter()
-        .map(|edit| Placed::followed(edit, &since))
+        .enumerate()
+        .map(|(sent, edit)| Placed::followed(edit, sent, &since))
         .collect();
     let apart = Apart::in_order(placed.ok_or_else(text_changed)?)
         .ok_or_else(|| Refusal::EditsOverlap { file: path.clone() })?;
     Ok(Landed {
+        order: apart.0.iter().map(|edit| edit.sent).collect(),
         change: apart.one_change(),
         since,
     })
@@ -88,12 +93,14 @@ struct Placed<'a> {
     /// Where the range started in the version it was measured in.
     measured_at: usize,
     text: &'a str,
+    /// Its place among the edits as they were sent, from 0.
+    sent: usize,
 }
 
 impl<'a> Placed<'a> {
     /// `edit` followed through the changes `since` it was measured, or `None` when one of them
     /// touched its range (see `Kept::follow_range`). A point is never touched.
-    fn followed(edit: &'a TextEdit, since: &[Arc<KeptChange>]) -> Option<Placed<'a>> {
+    fn followed(edit: &'a TextEdit, sent: usize, since: &[Arc<KeptChange>]) -> Option<Placed<'a>> {
         let range = since.iter().try_fold(edit.range.clone(), |range, change| {
             let followed = change.kept.follow_range(range);
             (!followed.touched).then_some(followed.range)
@@ -102,6 +109,7 @@ impl<'a> Placed<'a> {
             range,
             measured_at: edit.range.start,
             text: &edit.text,
+            sent,
         })
     }
 }

@@ -3,9 +3,10 @@
 This is how the Sorcerer IDE is put together, for someone opening the code for the first time. It
 says what is agreed, what is built, and what is still open. The workspace has three crates: the
 core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
-`documents` (its first three commands and queries), `protocol` and `tool_server`, the `cli`
-queries and the program that joins them; the view and the window show a file, in colour, and
-scroll it. The rest is planned, and the sections on boundaries say so where it matters.
+`documents` (blocks that follow their text, typing in them, undo, redo and saving), `protocol`
+and `tool_server`, the `cli` queries and the program that joins them; the view and the window
+show a file, in colour, and scroll it. The rest is planned, and the sections on boundaries say so
+where it matters.
 
 ## The idea in one paragraph
 
@@ -222,10 +223,15 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files` and `Parser`. Two of them serve `documents`: the
-  query `file_text` (a file's whole text, its version, and whether it is unsaved) and the command
-  `open_lines` (the whole lines a node stands on, with its lead and the comment after it, in a file
-  that then stays open). The query `whole_lines` measures the same lines and opens nothing.
+  nothing outside does. Its ports are `Files` and `Parser`.
+- **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
+  version, and whether it is unsaved. The command `open_lines` gives the whole lines a node stands
+  on, with its lead and the comment after it, in a file that then stays open; the query
+  `whole_lines` measures the same lines and opens nothing. The command `edit_text` makes typed
+  edits in one or more files, all or none, and says which edit made is which edit sent. The
+  command `take_back` takes such edits back, each once, where their bytes are now. The query
+  `changes_after` gives the changes to an open file after one of them, oldest first. A file keeps
+  its last 10,000 changes for as long as it is open.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -422,8 +428,23 @@ feature is for; this is what part 1 of the window built of it.
   its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
   changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
   number of the last change it followed and the last it told of, so no change moves it twice or is
-  told twice, and its bytes in the last 256 versions. Nothing in the running core calls
-  `follow_changes` yet.
+  told twice, and its bytes in the last 256 versions.
+- **Typing in blocks.** `type_in_blocks` makes edits measured from the start of a block, in a
+  version the caller names, all or none. It first takes the blocks through the changes that wait
+  (`changes_after`), then makes one `edit_text`, then takes the blocks through that. Its reply has
+  every change it followed, and `follow_changes` still tells each of them once when it is
+  announced. Text typed at a block's own first or last byte is in the block. Two blocks may touch,
+  or be empty at one byte: the document keeps which is above, so each has the text typed in it.
+- **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
+  window typed them. A key names the newest group or starts a new one, and a new edit forgets what
+  was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
+  `redo` takes back what undid it; each text returns to the block it was in. An undo that another
+  author's change is in the way of is refused, and the group stays. A group is forgotten when its
+  edits are kept no longer, and when a file it is in is made, deleted or renamed.
+- **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
+  for each the version saved or why it was refused.
+- **Not on the wire yet.** Nothing in the running core calls `follow_changes`, `type_in_blocks`,
+  `undo`, `redo` or `save_document`.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
   at another version than the one the lines were measured in: a change waits to be followed, or
   the file went from the disk, which closes it, and came back with another text. `unreadable`: its

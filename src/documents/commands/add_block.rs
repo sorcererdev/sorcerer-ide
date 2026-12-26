@@ -57,7 +57,10 @@ fn with_the_block(
         node: request.node.clone(),
     };
     let opened = open_lines(&documents.workspace, &lines_request);
-    let text = file_text(&documents.workspace, &request.file);
+    let text = match &opened {
+        Ok(opened) => Ok(opened.text.clone()),
+        Err(_) => file_text(&documents.workspace, &request.file),
+    };
     document.caught_up_with(&request.file, &text)?;
     let opened = opened?;
     let (changed, block) =
