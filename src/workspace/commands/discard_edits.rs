@@ -72,7 +72,7 @@ fn new_file_dropped(
 ) -> Outcome<Vec<Event>> {
     let event = Event::FileDeleted {
         file: request.file.clone(),
-        version: new.text.version(),
+        version: new.text().version(),
         author: request.author,
     };
     Outcome::told(open.without(&request.file), vec![event])
@@ -86,7 +86,7 @@ fn file_with_the_disks_text(
     disk_text: &Text,
     request: &DiscardEditsRequest,
 ) -> Outcome<Vec<Event>> {
-    if disk_text.version() == held.text.version() {
+    if disk_text.version() == held.text().version() {
         let file = held.last_seen_as(LastSeen::Version(disk_text.version()));
         return Outcome::told(open.with(&request.file, file), Vec::new());
     }

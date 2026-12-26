@@ -55,7 +55,7 @@ pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal
 fn text_not_settled(workspace: &Workspace, file: &FilePath) -> Result<Option<Text>, Refusal> {
     workspace.change(|open| {
         let waiting = open.get(file).filter(|held| !held.is_settled());
-        let text = waiting.map(|held| held.text.clone());
+        let text = waiting.map(|held| held.text().clone());
         Ok(Outcome::done(open.clone(), Vec::new(), text))
     })
 }
@@ -71,7 +71,7 @@ fn record(workspace: &Workspace, file: &FilePath, tree: Tree) -> Result<Settled,
 fn settled_in(open: &OpenFiles, file: &FilePath, tree: Tree) -> (OpenFiles, Settled) {
     let of_the_text = open
         .get(file)
-        .filter(|held| held.text.version() == tree.version());
+        .filter(|held| held.text().version() == tree.version());
     let Some(held) = of_the_text else {
         return (open.clone(), Settled::TextMovedOn);
     };

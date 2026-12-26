@@ -25,7 +25,7 @@ impl LineEdit {
     /// The edit of `file`, with the text it gives.
     pub fn planned_in(&self, file: &SettledFile, facts: &LineFacts) -> PlannedEdit {
         let change = self.change_of(file, facts);
-        let applied = Kept::of_change(&file.text, &change)
+        let applied = Kept::of_change(file.text(), &change)
             .expect("a line and a node start and end on character boundaries inside the text");
         PlannedEdit {
             change,
@@ -80,8 +80,8 @@ fn end_of_the_text_before(file: &OpenFile, offset: usize) -> usize {
 /// before it where a node starts with white space, as an indented Markdown code block does. Nodes 0
 /// and 1, the file and the grammar's root, may take in white space at both ends, and do not count.
 fn start_of_the_text_after(file: &SettledFile, offset: usize) -> usize {
-    let below = file.slice(offset..file.text.len());
-    let first_character = file.text.len() - below.trim_ascii_start().len();
+    let below = file.slice(offset..file.text().len());
+    let first_character = file.text().len() - below.trim_ascii_start().len();
     let nodes = file.tree().nodes();
     let next_node = nodes
         .partition_point(|node| node.range.start < offset)

@@ -21,7 +21,7 @@ pub(in crate::workspace) fn file_settled(
     path: &FilePath,
 ) -> Result<SettledFile, Refusal> {
     let now = file_now(workspace, open, path)?;
-    settled(workspace, path, &now.file)
+    settled(workspace, path, now.file)
 }
 
 /// The same for a command that names a node: [`look_at_the_disk`], with the file settled in what it
@@ -44,9 +44,10 @@ pub(in crate::workspace) fn look_and_settle(
             };
         }
     };
-    match settled(workspace, path, &now.file) {
+    let nothing_to_settle = now.file.is_settled();
+    match settled(workspace, path, now.file) {
         Ok(file) => Looked {
-            open: if now.file.is_settled() {
+            open: if nothing_to_settle {
                 open
             } else {
                 open.with(path, file.clone())

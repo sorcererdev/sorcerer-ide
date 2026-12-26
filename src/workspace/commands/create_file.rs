@@ -87,7 +87,7 @@ fn new_file(
 fn created(file: &SettledFile, request: &CreateFileRequest) -> Created {
     let event = Event::FileCreated {
         file: request.file.clone(),
-        version: file.text.version(),
+        version: file.text().version(),
         author: request.author,
     };
     Created {

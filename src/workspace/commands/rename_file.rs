@@ -156,8 +156,8 @@ fn under_the_new_name(
     if workspace.parser.same_language(&request.file, &request.to) {
         return file.with_changes(changes);
     }
-    let tree = tree_of(workspace, &request.to, &file.text);
-    SettledFile::starting_with(file.text.clone(), tree, file.disk, changes).into()
+    let tree = tree_of(workspace, &request.to, file.text());
+    SettledFile::starting_with(file.text().clone(), tree, file.disk, changes).into()
 }
 
 /// The disk's change the look took in, if any, then `FileRenamed`.

@@ -23,7 +23,7 @@ impl FileText {
     pub fn of(file: &OpenFile) -> FileText {
         FileText {
             text: file.whole_text(),
-            version: file.text.version(),
+            version: file.text().version(),
             unsaved: file.unsaved(),
         }
     }

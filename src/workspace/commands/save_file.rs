@@ -140,7 +140,7 @@ fn write_each(
             let refusal = why.refusal(path, files_saved(&events));
             return Outcome::refused(open, events, refusal);
         }
-        let version = file.text.version();
+        let version = file.text().version();
         let saved = file.last_seen_as(LastSeen::Version(version));
         open = open.with(&path, saved);
         events.push(Event::FileSaved {

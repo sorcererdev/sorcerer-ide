@@ -45,7 +45,7 @@ pub fn blank_lines_directly_above(file: &OpenFile, unit: &Unit) -> usize {
 pub fn blank_lines_directly_below(file: &OpenFile, unit: &Unit) -> usize {
     let lines_down = unit.last_line + 1..;
     lines_down
-        .take_while(|line| file.text.start_of_line(*line).is_some() && is_blank(file, *line))
+        .take_while(|line| file.text().start_of_line(*line).is_some() && is_blank(file, *line))
         .count()
 }
 

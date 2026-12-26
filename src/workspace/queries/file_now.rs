@@ -163,7 +163,7 @@ fn held_file_now(
         OnDisk::Text(text) if LastSeen::Version(text.version()) == held.disk => {
             Looked::as_held(open, held)
         }
-        OnDisk::Text(text) if text.version() == held.text.version() => {
+        OnDisk::Text(text) if text.version() == held.text().version() => {
             disk_holds_what_is_held(open, path, held)
         }
         OnDisk::Text(text) if !held.unsaved() => {
@@ -190,7 +190,7 @@ fn held_file_now(
 /// saved the same bytes. The disk's version is then the held one, so the file is no longer
 /// unsaved and nothing is refused.
 fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
-    let file = held.last_seen_as(LastSeen::Version(held.text.version()));
+    let file = held.last_seen_as(LastSeen::Version(held.text().version()));
     Looked::kept(open.with(path, file.clone()), file, DiskNow::AsLastSeen)
 }
 
@@ -219,13 +219,13 @@ pub(in crate::workspace) fn file_taking_in(
     by: Author,
 ) -> ChangedFile {
     // Edits that cannot be settled are left as they are, and end the chain of steps.
-    let held = settled(workspace, path, held).map_or_else(|_| held.clone(), OpenFile::from);
-    let change = diff(&held.text, disk_text);
+    let held = settled(workspace, path, held.clone()).map_or_else(|_| held.clone(), OpenFile::from);
+    let change = diff(held.text(), disk_text);
     let applied =
-        Kept::of_change(&held.text, &change).expect("a diff of the text applies to the text");
+        Kept::of_change(held.text(), &change).expect("a diff of the text applies to the text");
     let tree = tree_of(workspace, path, &applied.text);
     let changed = held.changed(change, applied, tree, by);
-    let disk = LastSeen::Version(changed.file.text.version());
+    let disk = LastSeen::Version(changed.file.text().version());
     ChangedFile {
         file: changed.file.last_seen_as(disk),
         ..changed
@@ -346,15 +346,16 @@ pub(in crate::workspace) fn text_on_the_disk(
 pub(in crate::workspace) fn settled(
     workspace: &Workspace,
     path: &FilePath,
-    held: &OpenFile,
+    held: OpenFile,
 ) -> Result<SettledFile, Refusal> {
-    held.if_settled().or_else(|author| {
-        held.settled_at(tree_of(workspace, path, &held.text))
-            .ok_or_else(|| Refusal::NotParsing {
-                file: path.clone(),
-                author,
-            })
-    })
+    if held.is_settled() {
+        return Ok(SettledFile::of(held));
+    }
+    held.settled_at(tree_of(workspace, path, held.text()))
+        .map_err(|author| Refusal::NotParsing {
+            file: path.clone(),
+            author,
+        })
 }
 
 /// The tree of `text`, the text of the file at `path`, as the workspace names its nodes. A text

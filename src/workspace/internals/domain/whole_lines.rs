@@ -45,7 +45,7 @@ impl WholeLines {
         WholeLines {
             bytes: bytes_of_lines(file, lines),
             lines,
-            version: file.text.version(),
+            version: file.text().version(),
             kind: own.kind,
             first_line: own.first_line,
             whole_file: false,
@@ -56,9 +56,9 @@ impl WholeLines {
     /// file is bytes 0 to 0 on line 1.
     pub fn of_the_file(file: &SettledFile, root: u32) -> WholeLines {
         WholeLines {
-            bytes: 0..file.text.len(),
+            bytes: 0..file.text().len(),
             lines: (1, file.lines(0).1),
-            version: file.text.version(),
+            version: file.text().version(),
             kind: "file".to_string(),
             first_line: file.node_line(root).first_line,
             whole_file: true,

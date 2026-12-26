@@ -30,7 +30,7 @@ use super::steps::{Checked, Step, Steps};
 #[derive(Clone, Debug)]
 pub struct OpenFile {
     /// The text now.
-    pub text: Text,
+    text: Text,
     /// The tree of `text`, or with typed edits not yet settled the tree of the text before them.
     tree: Tree,
     /// The typed edits since `tree` was made, or `None` when `tree` is the tree of `text`.
@@ -81,6 +81,12 @@ pub struct KnownVersion {
 }
 
 impl OpenFile {
+    /// The text now. It can only be read: another text comes with a change, by `changed` or `typed`,
+    /// so the file always knows whether its tree is the tree of this text.
+    pub fn text(&self) -> &Text {
+        &self.text
+    }
+
     /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
     /// disk while edited, or made here and never saved. Version A opened and left alone has
     /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
@@ -184,21 +190,22 @@ impl OpenFile {
     /// the tree before them straight to `tree`, over their joined kept bytes, by the author who typed
     /// last. The text and its changes stay as they are. A file with nothing to settle is as it was.
     ///
-    /// `None` when this file's tree is clean and `tree` is not: nothing leads across a broken text,
-    /// so the edits wait. A file that did not parse before them has no ids to lose, and its steps
-    /// start again at `tree`.
+    /// Refused, with who typed last, when this file's tree is clean and `tree` is not: nothing leads
+    /// across a broken text, so the edits wait. A file that did not parse before them has no ids to
+    /// lose, and its steps start again at `tree`.
     ///
     /// With `(` and `)` typed into version A, the step is from A to C, and version B between them
-    /// is not known to the steps.
-    pub fn settled_at(&self, tree: Tree) -> Option<SettledFile> {
+    /// is not known to the steps. Panics if typed edits wait and `tree` is the tree of another text
+    /// than this file's text now.
+    pub fn settled_at(&self, tree: Tree) -> Result<SettledFile, Author> {
         let Some(typed) = &self.unsettled else {
-            return self.if_settled().ok();
+            return Ok(SettledFile::of(self.clone()));
         };
         if self.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
-            return None;
+            return Err(typed.by);
         }
         let map = map_across(&self.tree, &tree, &typed.kept);
-        Some(SettledFile::of(OpenFile {
+        Ok(SettledFile::of(OpenFile {
             steps: steps_after(&self.steps, map.as_ref(), &tree, typed.by),
             tree,
             unsettled: None,
@@ -209,14 +216,6 @@ impl OpenFile {
     /// Whether no typed edit waits to be settled.
     pub fn is_settled(&self) -> bool {
         self.unsettled.is_none()
-    }
-
-    /// This file when no typed edit waits to be settled, or else who typed the last of them.
-    pub fn if_settled(&self) -> Result<SettledFile, Author> {
-        match &self.unsettled {
-            None => Ok(SettledFile::of(self.clone())),
-            Some(typed) => Err(typed.by),
-        }
     }
 
     /// The latest version of the file that `start` fits, among the version now and those before
@@ -273,7 +272,7 @@ impl OpenFile {
 /// An open file whose tree is the tree of its text: no typed edit waits. Only such a file gives
 /// nodes, ids and steps, so nobody can read the new text with the ranges of the old.
 ///
-/// It is made by [`OpenFile::settled_at`] and [`OpenFile::if_settled`], by [`OpenFile::changed`] and
+/// It is made by [`OpenFile::settled_at`], [`SettledFile::of`], [`OpenFile::changed`] and
 /// by [`SettledFile::starting_with`], and nothing changes it afterwards. All that an [`OpenFile`]
 /// gives, its text and lines, it gives too. To be kept open it becomes one again.
 #[derive(Clone, Debug)]
@@ -294,9 +293,9 @@ impl From<SettledFile> for OpenFile {
 }
 
 impl SettledFile {
-    /// `file`, which must be settled. Every settled file is made here. Panics if its tree is of
-    /// another text.
-    fn of(file: OpenFile) -> SettledFile {
+    /// `file`, which must be settled. Every settled file is made here. Panics if typed edits wait in
+    /// it (ask `OpenFile::is_settled`), or if its tree is of another text.
+    pub fn of(file: OpenFile) -> SettledFile {
         assert!(
             file.unsettled.is_none() && file.tree.version() == file.text.version(),
             "a settled file has the tree of its text"

@@ -116,10 +116,10 @@ fn file_with_the_node_replaced(
 /// `node_stood_for`): the only pair of a mapping may become a list, and the mapping is then gone.
 fn replacement_of_the_node(file: &SettledFile, position: u32, text: &str) -> PlannedEdit {
     let range = file.tree().nodes()[position as usize].range.clone();
-    let change = diff_within(&file.text, range.clone(), text)
+    let change = diff_within(file.text(), range.clone(), text)
         .expect("a node's bytes lie inside its text, on character boundaries");
     let applied =
-        Kept::of_change(&file.text, &change).expect("a diff of the text applies to the text");
+        Kept::of_change(file.text(), &change).expect("a diff of the text applies to the text");
     PlannedEdit {
         change,
         applied,
