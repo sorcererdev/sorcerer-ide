@@ -259,22 +259,23 @@ fn a_version_the_file_had_twice_is_the_later_one() {
     assert_eq!(typed.since.len(), 2);
 }
 
-/// After 257 changes the file keeps the last 256: the text before the oldest of them is a version
-/// it still has, and the one before that is not.
+/// The numbers go on past the 10,000 changes kept. The text before the oldest kept one is a version
+/// the file still has, and the one before that is not.
 #[test]
-fn an_edit_is_followed_through_the_last_256_changes_and_no_more() {
+fn an_edit_is_followed_through_the_changes_kept_and_no_more() {
     let (workspace, _disk) = over(NOTES, "ab");
     let mut versions = vec![version_of("ab")];
-    for _ in 0..=KEPT_CHANGES {
+    for turn in 0..=KEPT_CHANGES as u64 {
         let latest = versions.last().unwrap();
         let typed = type_one(&workspace, edit(NOTES, latest, 0..0, "-")).unwrap();
+        assert_eq!(typed.number.get(), turn + 1);
         versions.push(typed.version.to_string());
     }
 
     let past_the_kept = type_one(&workspace, edit(NOTES, &versions[0], 1..2, ""));
     assert_eq!(past_the_kept, Err(text_changed(NOTES)));
 
-    // `-ab`, 256 changes back.
+    // `-ab`, as many changes back as are kept.
     let oldest_kept = type_one(&workspace, edit(NOTES, &versions[1], 2..3, "")).unwrap();
     assert_eq!(oldest_kept.since.len(), KEPT_CHANGES + 1);
     let dashes = "-".repeat(KEPT_CHANGES + 1);

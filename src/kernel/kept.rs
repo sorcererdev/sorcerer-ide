@@ -407,6 +407,21 @@ impl Kept {
         }
     }
 
+    /// The change that takes the new text of these kept bytes back to `old`, the text they are from:
+    /// what `Change::reverse` gives, for a caller that has applied the change already. Refused when
+    /// `old` is too short to be that text.
+    pub fn change_back(&self, old: &Text) -> Result<Change, EditError> {
+        let edits_back = self
+            .gaps_between_in_place_runs(old.len())
+            .iter()
+            .rev()
+            .map(|gap| gap.edits_back(old, self.from))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Change {
+            edits: edits_back.concat(),
+        })
+    }
+
     /// The stretches between the runs that stayed in place, from the start of the text to its
     /// end, leaving out empty ones. It relies on those runs being in the same order in both
     /// texts, which holds for the kept bytes of one change: edits never reorder bytes in place.
@@ -450,17 +465,7 @@ impl Change {
     /// assert_eq!(undo.edits, [Edit::Exact { range: 3..4, text: String::new() }]);
     /// ```
     pub fn reverse(&self, old: &Text) -> Result<Change, EditError> {
-        let kept = Kept::of_change(old, self)?.kept;
-        let old_version = old.version();
-        let edits_back = kept
-            .gaps_between_in_place_runs(old.len())
-            .iter()
-            .rev()
-            .map(|gap| gap.edits_back(old, old_version))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Change {
-            edits: edits_back.concat(),
-        })
+        Kept::of_change(old, self)?.kept.change_back(old)
     }
 }
 

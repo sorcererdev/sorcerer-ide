@@ -78,28 +78,31 @@ proptest! {
         prop_assert_eq!(desk.text(), agents_alone);
     }
 
-    /// Section 5.3: an edit is taken back only when the very characters it is about are in place,
-    /// and then exactly they go and come back.
+    /// Section 5.3: an edit is taken back when the very characters it is about are in place, and
+    /// then exactly they go and come back. Otherwise it is refused, with who is in the way.
     #[test]
     fn take_back_agrees_with_a_model_that_names_every_character(steps in vec(step(), 1..24)) {
         let desk = Desk::over("ab é ba");
         let mut model = Model::over("ab é ba");
         for step in steps {
             match step {
-                Step::Type { author, start, taken_out, text } => {
-                    let range = characters_from(&model.text(), start, taken_out);
-                    desk.type_as(author, bytes_of(&model.text(), &range), text);
-                    model = model.typed(range, text);
+                Step::Type { author, puts } => {
+                    let text = model.text();
+                    let puts = apart_in(&text, &puts);
+                    let in_bytes: Vec<(Range<usize>, &str)> =
+                        puts.iter().map(|(range, put)| (bytes_of(&text, range), *put)).collect();
+                    desk.type_as(author, &in_bytes);
+                    model = model.typed(&puts, author);
                 }
                 Step::TakeBack { edits } if !model.made.is_empty() => {
                     let edits: Vec<usize> =
                         edits.iter().map(|edit| edit.index(model.made.len())).collect();
                     let numbers: Vec<u64> = edits.iter().map(|edit| *edit as u64 + 1).collect();
                     match (desk.take_back(&numbers), model.all_taken_back(&edits)) {
-                        (Ok(_), Some(after)) => model = after,
-                        (Err(Refusal::ChangedSince { .. }), None) => {}
-                        (Err(Refusal::ChangedSince { .. }), Some(after))
-                            if after.has_a_reversal_that_looks_like_a_copy() => {}
+                        (Ok(_), Ok(after)) => model = after,
+                        (Err(Refusal::ChangedSince { author, .. }), Err(in_the_way)) => {
+                            prop_assert_eq!(author, in_the_way);
+                        }
                         (answer, _) => prop_assert!(false, "{:?} of {:?}", answer, model),
                     }
                 }
@@ -149,31 +152,51 @@ fn typing() -> impl Strategy<Value = Vec<(Author, LineEdit)>> {
 
 #[derive(Clone, Debug)]
 enum Step {
-    Type {
-        author: Author,
-        start: Index,
-        taken_out: usize,
-        text: &'static str,
-    },
+    /// One edit, of one place or up to 3.
+    Type { author: Author, puts: Vec<Put> },
     /// Take back edits made so far, reversals among them, perhaps one of them twice.
     TakeBack { edits: Vec<Index> },
 }
 
+/// `taken_out` characters from `start` on become `text`.
+#[derive(Clone, Debug)]
+struct Put {
+    start: Index,
+    taken_out: usize,
+    text: &'static str,
+}
+
 fn step() -> impl Strategy<Value = Step> {
-    let typing = (
-        select(vec![PERSON, AGENT]),
-        any::<Index>(),
-        0..3_usize,
-        select(&TYPED[..]),
-    )
-        .prop_map(|(author, start, taken_out, text)| Step::Type {
-            author,
+    let put =
+        (any::<Index>(), 0..3_usize, select(&TYPED[..])).prop_map(|(start, taken_out, text)| Put {
             start,
             taken_out,
             text,
         });
+    let typing = (select(vec![PERSON, AGENT]), vec(put, 1..4))
+        .prop_map(|(author, puts)| Step::Type { author, puts });
     let taking_back = vec(any::<Index>(), 1..4).prop_map(|edits| Step::TakeBack { edits });
     prop_oneof![typing, taking_back]
+}
+
+/// The characters each of `puts` takes out of `text` and what it puts there, from the start of the
+/// text to its end. One that starts where the one before it does, or inside it, is left out.
+fn apart_in(text: &str, puts: &[Put]) -> Vec<(Range<usize>, &'static str)> {
+    let mut all: Vec<(Range<usize>, &'static str)> = puts
+        .iter()
+        .map(|put| (characters_from(text, put.start, put.taken_out), put.text))
+        .collect();
+    all.sort_by_key(|(range, _)| range.start);
+    all.into_iter()
+        .fold(Vec::new(), |mut apart, (range, text)| {
+            let clear = apart.last().is_none_or(|(last, _): &(Range<usize>, _)| {
+                range.start > last.start && range.start >= last.end
+            });
+            if clear {
+                apart.push((range, text));
+            }
+            apart
+        })
 }
 
 // The texts, as plain strings.
@@ -247,15 +270,16 @@ impl Desk {
         file_text(&self.0, &file()).unwrap().text
     }
 
-    /// Types `text` in place of `range` of the text now, and gives the edit's number.
-    fn type_as(&self, author: Author, range: Range<usize>, text: &str) -> u64 {
+    /// Types each text in place of its range of the text now, as one edit, and gives its number.
+    fn type_as(&self, author: Author, texts: &[(Range<usize>, &str)]) -> u64 {
         let version = file_text(&self.0, &file()).unwrap().version.to_string();
-        let edits = vec![TextEdit {
+        let edit = |(range, text): &(Range<usize>, &str)| TextEdit {
             file: file(),
             version: HexStart::parse(&version).unwrap(),
-            range,
+            range: range.clone(),
             text: text.to_string(),
-        }];
+        };
+        let edits = texts.iter().map(edit).collect();
         let edited = edit_text(&self.0, &EditTextRequest { edits, author }).unwrap();
         edited.files[0].number.get()
     }
@@ -264,7 +288,7 @@ impl Desk {
     fn type_all(&self, edits: &[(Author, LineEdit)]) -> Vec<u64> {
         let numbered = edits.iter().map(|(author, edit)| {
             let range = edit.range_in(&self.text());
-            (author, self.type_as(*author, range, edit.text))
+            (author, self.type_as(*author, &[(range, edit.text)]))
         });
         numbered
             .filter(|(author, _)| **author == PERSON)
@@ -306,17 +330,24 @@ struct Model {
     names: usize,
 }
 
-/// One edit: `put_in` characters stand at `at` in `after`, where `taken_out` stood before.
+/// One edit: the text it gave, and the places where it changed the text.
 #[derive(Clone, Debug)]
 struct ModelEdit {
     after: Vec<Named>,
+    /// From the start of the text to its end. No two touch.
+    places: Vec<ModelPlace>,
+    /// The edit that this one took back.
+    takes_back: Option<usize>,
+    author: Author,
+}
+
+/// One place of an edit: `put_in` characters stand at `at` in the text after it, where `taken_out`
+/// stood before.
+#[derive(Clone, Debug)]
+struct ModelPlace {
     at: usize,
     put_in: usize,
     taken_out: Vec<Named>,
-    /// The edit that this one took back.
-    takes_back: Option<usize>,
-    /// The text before the edit, without the names.
-    before: String,
 }
 
 impl Model {
@@ -330,46 +361,67 @@ impl Model {
     }
 
     fn text(&self) -> String {
-        plain(&self.now)
+        self.now.iter().map(|(_, character)| character).collect()
     }
 
-    fn typed(&self, range: Range<usize>, text: &str) -> Model {
-        let named: Vec<Named> = (self.names..).zip(text.chars()).collect();
-        self.with(range, named, None)
+    /// The model with one edit more, which puts each text in place of its range. The ranges go from
+    /// the start of the text to its end.
+    fn typed(&self, texts: &[(Range<usize>, &str)], author: Author) -> Model {
+        let mut names = self.names..;
+        let named = texts.iter().map(|(range, text)| {
+            let characters = text
+                .chars()
+                .map(|character| (names.next().unwrap(), character));
+            (range.clone(), characters.collect())
+        });
+        self.with(named.collect(), None, author)
     }
 
-    fn with(&self, range: Range<usize>, put_in: Vec<Named>, takes_back: Option<usize>) -> Model {
+    /// The model with each range replaced by characters. The ranges go from the start to the end, and
+    /// one where nothing goes out and nothing comes in is no place of the edit.
+    fn with(
+        &self,
+        puts: Vec<(Range<usize>, Vec<Named>)>,
+        takes_back: Option<usize>,
+        author: Author,
+    ) -> Model {
         let mut after = self.clone();
-        after.names += put_in.len();
-        let at = range.start;
-        let count = put_in.len();
-        let taken_out = after.now.splice(range, put_in).collect();
+        after.names += puts.iter().map(|(_, put_in)| put_in.len()).sum::<usize>();
+        after.now.clear();
+        let mut places: Vec<ModelPlace> = Vec::new();
+        let mut copied_to = 0;
+        for (range, put_in) in puts {
+            if range.is_empty() && put_in.is_empty() {
+                continue;
+            }
+            after.now.extend(&self.now[copied_to..range.start]);
+            let touches_the_last = range.start == copied_to && !places.is_empty();
+            if !touches_the_last {
+                places.push(ModelPlace {
+                    at: after.now.len(),
+                    put_in: 0,
+                    taken_out: Vec::new(),
+                });
+            }
+            let place = places.last_mut().expect("a place was just put there");
+            place.put_in += put_in.len();
+            place.taken_out.extend(&self.now[range.clone()]);
+            after.now.extend(put_in);
+            copied_to = range.end;
+        }
+        after.now.extend(&self.now[copied_to..]);
         after.made.push(ModelEdit {
             after: after.now.clone(),
-            at,
-            put_in: count,
-            taken_out,
+            places,
             takes_back,
-            before: self.text(),
+            author,
         });
         after
     }
 
-    /// Whether an edit was taken back in a text that read just as the one before that edit did,
-    /// though the edit still stood: `ab` deleted from `aabab` while somebody types `ab` elsewhere.
-    ///
-    /// The kernel then takes the characters brought back for copies of those that read the same, and
-    /// does not say that they are the old ones. An older edit about them can no longer be taken
-    /// back: it is refused, which is safe.
-    fn has_a_reversal_that_looks_like_a_copy(&self) -> bool {
-        self.made.iter().any(|made| {
-            made.takes_back
-                .is_some_and(|edit| self.made[edit].before == made.before)
-        })
-    }
-
-    /// The model with all of `edits` taken back, newest first, or `None` when one cannot be.
-    fn all_taken_back(&self, edits: &[usize]) -> Option<Model> {
+    /// The model with all of `edits` taken back by the person, newest first, or who is in the way
+    /// of the first that cannot be.
+    fn all_taken_back(&self, edits: &[usize]) -> Result<Model, Author> {
         let mut newest_first = edits.to_vec();
         newest_first.sort_by(|one, other| other.cmp(one));
         newest_first
@@ -377,25 +429,57 @@ impl Model {
             .try_fold(self.clone(), |model, edit| model.taken_back(edit))
     }
 
-    fn taken_back(&self, number: usize) -> Option<Model> {
-        if self.made.iter().any(|made| made.takes_back == Some(number)) {
-            return None;
+    fn taken_back(&self, number: usize) -> Result<Model, Author> {
+        let by = self
+            .made
+            .iter()
+            .find(|made| made.takes_back == Some(number));
+        if let Some(reversal) = by {
+            return Err(reversal.author);
         }
         let edit = &self.made[number];
-        let at = if plain(&edit.after) == self.text() {
-            edit.at
-        } else {
-            edit.place_in(&self.now)?
+        let ranges: Option<Vec<Range<usize>>> = edit
+            .places
+            .iter()
+            .map(|place| place.range_in(&edit.after, &self.now))
+            .collect();
+        let ranges = ranges.ok_or_else(|| self.in_the_way_of(number))?;
+        let taken_out = edit.places.iter().map(|place| place.taken_out.clone());
+        let mut puts: Vec<(Range<usize>, Vec<Named>)> = ranges.into_iter().zip(taken_out).collect();
+        puts.sort_by_key(|(range, _)| range.start);
+        Ok(self.with(puts, Some(number), PERSON))
+    }
+
+    /// Who made the latest change at which a place of the edit, touched now, went from untouched to
+    /// touched.
+    fn in_the_way_of(&self, number: usize) -> Author {
+        let edit = &self.made[number];
+        let since = &self.made[number..];
+        let untouched_after = |place: &ModelPlace, made: &ModelEdit| {
+            place.range_in(&edit.after, &made.after).is_some()
         };
-        Some(self.with(at..at + edit.put_in, edit.taken_out.clone(), Some(number)))
+        let latest_touches = edit
+            .places
+            .iter()
+            .filter(|place| place.range_in(&edit.after, &self.now).is_none())
+            .filter_map(|place| {
+                since.windows(2).rposition(|made| {
+                    untouched_after(place, &made[0]) && !untouched_after(place, &made[1])
+                })
+            });
+        let latest = latest_touches
+            .max()
+            .expect("an untouched edit is taken back");
+        since[latest + 1].author
     }
 }
 
-impl ModelEdit {
-    /// Where the characters it put in are in `now`, side by side. Where it took some out too, the
-    /// ones beside the place must be there still, or the edge of the text where there is none.
-    fn place_in(&self, now: &[Named]) -> Option<usize> {
-        let framed_after = framed(&self.after);
+impl ModelPlace {
+    /// Where the characters put in here are in `now`, side by side. `after` is the text the edit
+    /// gave. Where some were taken out too, the ones beside the place must be there still, or the
+    /// edge of the text where there is none.
+    fn range_in(&self, after: &[Named], now: &[Named]) -> Option<Range<usize>> {
+        let framed_after = framed(after);
         let framed_now = framed(now);
         // The place in a framed text is one further on, after the frame.
         let own = self.at + 1..self.at + 1 + self.put_in;
@@ -404,13 +488,11 @@ impl ModelEdit {
         } else {
             own.start - 1..own.end + 1
         };
-        if followed.is_empty() {
-            return Some(0);
-        }
-        let start = framed_now
+        let found = framed_now
             .windows(followed.len())
             .position(|window| *window == framed_after[followed.clone()])?;
-        Some(start + (own.start - followed.start) - 1)
+        let start = found + (own.start - followed.start) - 1;
+        Some(start..start + self.put_in)
     }
 }
 
@@ -418,8 +500,4 @@ impl ModelEdit {
 fn framed(text: &[Named]) -> Vec<Named> {
     let mark = |name| [(name, '|')];
     [&mark(usize::MAX)[..], text, &mark(usize::MAX - 1)[..]].concat()
-}
-
-fn plain(text: &[Named]) -> String {
-    text.iter().map(|(_, character)| character).collect()
 }

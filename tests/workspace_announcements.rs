@@ -20,9 +20,7 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
-use sorcerer_ide::workspace::{
-    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, Refusal,
-};
+use sorcerer_ide::workspace::{Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 /// Nodes of version A, by their position.
@@ -572,19 +570,6 @@ fn a_path_never_open_before_starts_at_1() {
     disk.write(TWO, SMALL_TEXT);
 
     assert_eq!(change(&workspace, TWO, OTHER_TEXT), 1);
-}
-
-/// A file keeps its latest 256 changes; the number counts all of them.
-#[test]
-fn the_numbers_go_on_past_the_changes_kept() {
-    let (workspace, disk) = Workspace::in_memory();
-    disk.write(ONE, SMALL_TEXT);
-
-    let numbers: Vec<u64> = (0..KEPT_CHANGES + 4)
-        .map(|turn| change(&workspace, ONE, &format!("fn a() {{ {turn}; }}\n")))
-        .collect();
-
-    assert_eq!(numbers, (1..=260).collect::<Vec<u64>>());
 }
 
 #[test]

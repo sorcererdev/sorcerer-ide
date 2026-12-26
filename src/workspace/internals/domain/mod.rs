@@ -27,5 +27,7 @@ pub mod text_edit;
 pub mod unit;
 pub mod value_beside;
 pub mod ways;
+pub mod where_now;
+pub mod whereabouts;
 pub mod whole_lines;
 // spellbook:end files-of-a-folder

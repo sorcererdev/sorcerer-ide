@@ -16,17 +16,25 @@ use super::file_path::FilePath;
 use super::open_file::OpenFile;
 use super::refusal::Refusal;
 use super::ways::Ways;
+use super::where_now::WhereNow;
 
-/// A file while typed edits are taken back in it, one after the other.
+/// A file while typed edits are taken back in it, the newest first.
+///
+/// It looks back over the file's changes once. When an edit's turn comes it has passed every change
+/// after that edit, so `where_now` says where the bytes of the text the edit gave are.
 pub struct TakingBack {
     /// The file with those so far taken back.
     pub file: OpenFile,
     /// Those taken back so far, in that order.
     pub made: Vec<EditTakenBack>,
     /// The changes the file kept when this began, and the reversals since. The file drops an old
-    /// change for each reversal once it has 256, and here none is dropped, so a request can take
-    /// back every edit that was kept when it came.
+    /// change for each reversal once it has `KEPT_CHANGES`, and here none is dropped, so a request
+    /// can take back every edit that was kept when it came.
     history: Vec<Arc<KeptChange>>,
+    /// How many changes of `history` led to the text that has been looked back to.
+    looked_back_to: usize,
+    /// Where the bytes of that text are now.
+    where_now: WhereNow,
 }
 
 /// An edit that was taken back, and the change that did it.
@@ -36,97 +44,146 @@ pub struct EditTakenBack {
 }
 
 impl TakingBack {
-    /// `file` with nothing taken back yet.
-    pub fn starting_with(file: &OpenFile) -> TakingBack {
-        TakingBack {
-            file: file.clone(),
-            made: Vec::new(),
-            history: file.changes.with_a_number_of_their_own(),
-        }
-    }
-
-    /// The same with the typed edit `number` of the file, which is at `path`, taken back by `author`
-    /// too, or refused (see `reverse_of`).
+    /// `file`, which is at `path`, with all the typed edits of `numbers` taken back by `author`,
+    /// the newest first; or why the first that cannot be is refused (see `and`). A number that is
+    /// there twice is refused when its second turn comes.
     ///
     /// With `(` and `)` typed into version A as 1 and 2, taking 2 back gives version B by change 3,
     /// and then taking 1 back gives A by change 4.
-    pub fn and(
-        mut self,
+    pub fn all_of(
+        numbers: &[ChangeNumber],
+        file: &OpenFile,
+        path: &FilePath,
+        author: Author,
+    ) -> Result<TakingBack, Refusal> {
+        let mut newest_first = numbers.to_vec();
+        newest_first.sort_by_key(|number| Reverse(*number));
+        newest_first
+            .into_iter()
+            .try_fold(TakingBack::starting_with(file), |so_far, number| {
+                so_far.and(number, path, author)
+            })
+    }
+
+    fn starting_with(file: &OpenFile) -> TakingBack {
+        let history = file.changes.with_a_number_of_their_own();
+        TakingBack {
+            looked_back_to: history.len(),
+            where_now: WhereNow::of_the_text_now(file.text().len()),
+            file: file.clone(),
+            made: Vec::new(),
+            history,
+        }
+    }
+
+    /// The same with the edit `number` taken back too, where none before it has been.
+    ///
+    /// 1. Find the edit. It is refused as `EditNotKept` when the file no longer keeps it, or it was
+    ///    not typed.
+    /// 2. Look back to the text it gave.
+    /// 3. Work out its reverse in the text now. It is refused as `ChangedSince` when somebody is in
+    ///    the way (see `reverse_now`).
+    /// 4. Make the reverse a typed edit of `author`.
+    fn and(
+        self,
         number: ChangeNumber,
         path: &FilePath,
         author: Author,
     ) -> Result<TakingBack, Refusal> {
-        let reverse = self.reverse_of(number, path)?;
+        let at = self
+            .place_of_the_typed_edit(number)
+            .ok_or_else(|| Refusal::EditNotKept { file: path.clone() })?;
+        let looking_back = self.looking_back_to_the_text_after(at);
+        let reverse = looking_back
+            .reverse_now(at)
+            .map_err(|author| Refusal::ChangedSince {
+                file: path.clone(),
+                author,
+            })?;
+        Ok(looking_back.with_the_reversal(number, reverse, author))
+    }
+
+    /// The index in `history` of the typed edit `number`. The numbers there have no gaps, so they
+    /// are in order.
+    fn place_of_the_typed_edit(&self, number: ChangeNumber) -> Option<usize> {
+        let at = self
+            .history
+            .binary_search_by_key(&number, |change| change.made.number)
+            .ok()?;
+        self.history[at].reverse().map(|_| at)
+    }
+
+    fn looking_back_to_the_text_after(self, at: usize) -> TakingBack {
+        let passed = self.history[at + 1..self.looked_back_to].iter().rev();
+        let where_now = passed.fold(self.where_now, |where_now, change| where_now.before(change));
+        TakingBack {
+            where_now,
+            looked_back_to: at + 1,
+            ..self
+        }
+    }
+
+    /// The reverse of the edit at `at` in `history`, moved to where the edit's bytes are now, or the
+    /// author who is in the way.
+    ///
+    /// An edit is taken back once. A second time it is whoever took it back that is in the way, even
+    /// when the text is again the one the edit gave. An edit made again by a redo has the number of
+    /// that redo.
+    ///
+    /// That the text has the version the edit gave says nothing either: an agent may have deleted
+    /// the text and written the same again, and then it is the agent's.
+    fn reverse_now(&self, at: usize) -> Result<Change, Author> {
+        let edit = &self.history[at];
+        if let Some(author) = self.where_now.taken_back_by(edit.made.number) {
+            return Err(author);
+        }
+        let reverse = edit.reverse().expect("only a typed edit is looked back to");
+        let gave = &edit.made.text;
+        let length = self.file.text().len();
+        let (untouched, touched): (Vec<_>, Vec<_>) = places_of(reverse)
+            .into_iter()
+            .map(|place| (place.range_now(&self.where_now, gave, length), place))
+            .partition(|(now, _)| now.is_some());
+        if touched.is_empty() {
+            let where_they_are = untouched
+                .into_iter()
+                .filter_map(|(now, place)| Some((now?, place)));
+            return Ok(from_the_end_to_the_start(where_they_are.collect()));
+        }
+        let touched: Vec<Place> = touched.into_iter().map(|(_, place)| place).collect();
+        Err(author_in_the_way(&touched, gave, &self.history[at + 1..]))
+    }
+
+    fn with_the_reversal(
+        mut self,
+        number: ChangeNumber,
+        reverse: Change,
+        author: Author,
+    ) -> TakingBack {
         let taken_back = self.file.taken_back(number, reverse, author);
+        self.where_now = self.where_now.after(&taken_back.change);
         self.file = taken_back.file;
         self.history.push(Arc::clone(&taken_back.change));
         self.made.push(EditTakenBack {
             number,
             by: taken_back.change,
         });
-        Ok(self)
-    }
-
-    /// The change that takes the typed edit `number` back in the text now.
-    ///
-    /// 1. Find the edit. It is refused as `EditNotKept` when the file no longer keeps it, or it was
-    ///    not typed.
-    /// 2. An edit is taken back once. A second time is refused as `ChangedSince`, by whoever took
-    ///    it back, even when the text is again the one the edit gave. An edit made again by a redo
-    ///    has the number of that redo.
-    /// 3. When the text is the one the edit gave, it is the reverse as recorded. Otherwise it is
-    ///    the reverse where the edit's bytes are now, or refused as `ChangedSince` (see
-    ///    `reverse_now`).
-    fn reverse_of(&self, number: ChangeNumber, path: &FilePath) -> Result<Change, Refusal> {
-        let not_kept = || Refusal::EditNotKept { file: path.clone() };
-        let changed_by = |author| Refusal::ChangedSince {
-            file: path.clone(),
-            author,
-        };
-        let (edit, since) = self.edit_and_since(number).ok_or_else(not_kept)?;
-        let reverse = edit.reverse().ok_or_else(not_kept)?;
-        let taken_back_by = since
-            .iter()
-            .find(|change| change.takes_back() == Some(number));
-        if let Some(reversal) = taken_back_by {
-            return Err(changed_by(reversal.made.author));
-        }
-        if edit.made.new == self.file.text().version() {
-            return Ok(reverse.clone());
-        }
-        reverse_now(reverse, &edit.made.text, since).map_err(changed_by)
-    }
-
-    /// The change `number`, and the changes after it, oldest first.
-    fn edit_and_since(&self, number: ChangeNumber) -> Option<(&KeptChange, &[Arc<KeptChange>])> {
-        let at = self
-            .history
-            .iter()
-            .position(|change| change.made.number == number)?;
-        Some((&self.history[at], &self.history[at + 1..]))
+        self
     }
 }
 
-/// The reverse of an edit, moved to where the edit's bytes are in the text now. `reverse` is
-/// measured in `gave`, the text the edit gave, and `since` are the changes from that to the text now.
+/// Who is in the way of an edit whose places `touched` are touched now: of the changes at which one
+/// of them went from untouched to touched, the latest one's author. With `()` typed by the person,
+/// and `x` between the brackets by session 1, that is session 1.
 ///
-/// One place that is touched now refuses it all, with the author who is in the way: of the changes
-/// at which such a place went from untouched to touched, the latest one's. With `()` typed by the
-/// person, and `x` between the brackets by session 1, that is session 1.
-fn reverse_now(reverse: &Change, gave: &Text, since: &[Arc<KeptChange>]) -> Result<Change, Author> {
-    let mut untouched = Vec::new();
-    let mut last_touched_at = None;
-    for place in places_of(reverse) {
-        let in_each_text = place.in_each_text(gave, since);
-        match in_each_text.last().cloned().flatten() {
-            Some(now) => untouched.push((now, place)),
-            None => last_touched_at = last_touched_at.max(latest_touch(&in_each_text)),
-        }
-    }
-    match last_touched_at {
-        Some(change) => Err(since[change].made.author),
-        None => Ok(from_the_end_to_the_start(untouched)),
-    }
+/// `gave` is the text the edit gave, and `since` are the changes from that to the text now.
+fn author_in_the_way(touched: &[Place], gave: &Text, since: &[Arc<KeptChange>]) -> Author {
+    let latest_touch = touched
+        .iter()
+        .filter_map(|place| latest_touch(&place.in_each_text(gave, since)))
+        .max()
+        .expect("every place is untouched in the text its edit gave");
+    since[latest_touch].made.author
 }
 
 /// Which change was the latest at which a place went from untouched to touched, counted from 0.
@@ -201,8 +258,8 @@ fn places_of(reverse: &Change) -> Vec<Place> {
 }
 
 impl Place {
-    /// Where `put_in` is in the text the edit gave and after each change since, or `None` where the
-    /// place is touched.
+    /// Where `put_in` is in the text now, which is `length` bytes long, or `None` where the place is
+    /// touched. `where_now` is of `gave`, the text the edit gave.
     ///
     /// - The bytes to take out must all be there, side by side.
     /// - Where bytes come back, the byte on each side of the place must be there too, and still be
@@ -211,29 +268,24 @@ impl Place {
     ///
     /// So `;` typed right after a `(` is not in the way of the `(`, and `x` typed where `time` was
     /// deleted is in the way of `time`.
+    fn range_now(&self, where_now: &WhereNow, gave: &Text, length: usize) -> Option<Range<usize>> {
+        let piece = where_now.in_one_piece(&self.bytes_to_follow(gave));
+        self.put_in_within(piece?, gave, length)
+    }
+
+    /// The same for the text the edit gave and for the text after each change since.
     fn in_each_text(&self, gave: &Text, since: &[Arc<KeptChange>]) -> Vec<Option<Range<usize>>> {
-        let followed = self.bytes_to_follow(gave);
         let lengths =
             iter::once(gave.len()).chain(since.iter().map(|change| change.made.text.len()));
-        if followed.is_empty() {
-            // The edit left an empty text, so both edges must be where the bytes come back.
-            return lengths
-                .map(|length| (length == 0).then_some(0..0))
-                .collect();
-        }
-        let before_put_in = self.put_in.start - followed.start;
-        Ways::of(followed, since)
+        Ways::of(self.bytes_to_follow(gave), since)
             .in_one_piece()
             .zip(lengths)
-            .map(|(piece, length)| {
-                let piece = piece.filter(|piece| self.is_at_its_edges(piece, gave, length))?;
-                let start = piece.start + before_put_in;
-                Some(start..start + self.put_in.len())
-            })
+            .map(|(piece, length)| self.put_in_within(piece?, gave, length))
             .collect()
     }
 
-    /// The bytes to take out, and where bytes come back the one on each side as well.
+    /// The bytes to take out, and where bytes come back the one on each side as well. There are none
+    /// when the edit left an empty text.
     fn bytes_to_follow(&self, gave: &Text) -> Range<usize> {
         match self.brings_back {
             None => self.put_in.clone(),
@@ -241,12 +293,21 @@ impl Place {
         }
     }
 
-    /// Whether `piece`, the bytes followed, is still at each edge of the text, now `length` long,
-    /// that bytes come back at. A place that only takes bytes out has no need to be.
-    fn is_at_its_edges(&self, piece: &Range<usize>, gave: &Text, length: usize) -> bool {
+    /// Where `put_in` is in `piece`, which is where the bytes followed are in a text of `length`
+    /// bytes; or `None` when bytes come back at an edge of the text and the piece is no longer there.
+    fn put_in_within(
+        &self,
+        piece: Range<usize>,
+        gave: &Text,
+        length: usize,
+    ) -> Option<Range<usize>> {
         let start_holds = self.put_in.start > 0 || piece.start == 0;
         let end_holds = self.put_in.end < gave.len() || piece.end == length;
-        self.brings_back.is_none() || (start_holds && end_holds)
+        let holds = self.brings_back.is_none() || (start_holds && end_holds);
+        holds.then(|| {
+            let start = piece.start + (self.put_in.start - self.bytes_to_follow(gave).start);
+            start..start + self.put_in.len()
+        })
     }
 
     /// The edits that change this place back, where `now` is `put_in` in the text now.

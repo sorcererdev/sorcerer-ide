@@ -1,8 +1,6 @@
 //! The `take_back` command of the workspace feature: takes typed edits back, each where its bytes
 //! are now. Undo and redo are both this command.
 
-use std::cmp::Reverse;
-
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::{ChangeMade, ChangeNumber};
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -56,7 +54,7 @@ pub struct Reversal {
 ///    the request is then refused. A file that is not there is refused as `NoSuchFile`, and one
 ///    that is not open keeps no edits.
 /// 2. Take the edits of each file back, newest first, each in the file as the one before left it
-///    (see `TakingBack::and`). An edit the file does not keep is refused as `EditNotKept`, and one
+///    (see `TakingBack::all_of`). An edit the file does not keep is refused as `EditNotKept`, and one
 ///    with another change in its way, or taken back already, as `ChangedSince`.
 /// 3. Keep all the files, and tell of each change.
 ///
@@ -99,20 +97,9 @@ fn take_back_in<'a>(
     author: Author,
 ) -> Result<FileTakenBack<'a>, Refusal> {
     let path = file.asked.path;
-    let after = newest_first(&file.asked.parts)
-        .into_iter()
-        .try_fold(TakingBack::starting_with(&file.file), |so_far, number| {
-            so_far.and(number, path, author)
-        })?;
+    let numbers: Vec<ChangeNumber> = file.asked.parts.iter().map(|edit| edit.number).collect();
+    let after = TakingBack::all_of(&numbers, &file.file, path, author)?;
     Ok(FileTakenBack { path, after })
-}
-
-/// The numbers of the edits, the highest first. One named twice is there twice, and is refused when
-/// its second turn comes.
-fn newest_first(edits: &[&TypedEdit]) -> Vec<ChangeNumber> {
-    let mut numbers: Vec<ChangeNumber> = edits.iter().map(|edit| edit.number).collect();
-    numbers.sort_by_key(|number| Reverse(*number));
-    numbers
 }
 
 /// The open files with every file in its place, the events and the reply.

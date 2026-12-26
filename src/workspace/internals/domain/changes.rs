@@ -12,8 +12,9 @@ use crate::kernel::text::Text;
 use super::author::{Author, Event};
 use super::file_path::FilePath;
 
-/// How many of its latest changes an open file keeps.
-pub const KEPT_CHANGES: usize = 256;
+/// How many of its latest changes an open file keeps. Each key typed is one change and each undo
+/// makes as many again, so a long stretch of typing needs thousands.
+pub const KEPT_CHANGES: usize = 10_000;
 
 /// The number of a change to an open file: the first change to its path is 1, the
 /// next 2, and so on. A version says what the text is; the number says which change came first.
@@ -80,8 +81,6 @@ pub struct KeptChange {
     pub before: Text,
     /// The bytes of the text before that are still in the text after, and where.
     pub kept: Kept,
-    /// The bytes the change brought back from an older version, as `Applied` gives them.
-    pub brought_back: Vec<Kept>,
     /// How it is taken back, when it was typed.
     typed: Option<Typed>,
 }
@@ -103,12 +102,10 @@ impl KeptChange {
     /// The reverse of `(` put in at byte 1,037 takes out `1037..1038`. The reverse of that again is
     /// a moved edit: it brings back at 1,037 the very `(` of the text it was taken out of.
     pub fn typed(self, takes_back: Option<ChangeNumber>) -> KeptChange {
-        let made = Change {
-            edits: self.made.edits.clone(),
-        };
-        let reverse = made
-            .reverse(&self.before)
-            .expect("a change that was made can be reversed");
+        let reverse = self
+            .kept
+            .change_back(&self.before)
+            .expect("the kept bytes are from the text before");
         KeptChange {
             typed: Some(Typed {
                 reverse,
@@ -140,7 +137,7 @@ pub struct Changes {
     /// The last number that this path had when the file was renamed to it. The numbers up to it may
     /// be of changes to another file, which had the path before.
     before_the_rename: Option<ChangeNumber>,
-    kept: VecDeque<Arc<KeptChange>>,
+    kept: Arc<VecDeque<Arc<KeptChange>>>,
 }
 
 impl Changes {
@@ -189,24 +186,22 @@ impl Changes {
             made,
             before: before.clone(),
             kept: applied.kept,
-            brought_back: applied.brought_back,
             typed: None,
         }
     }
 
     /// These changes and `change` after them. Past [`KEPT_CHANGES`] the oldest is dropped.
-    pub fn then(&self, change: Arc<KeptChange>) -> Changes {
-        let last = Some(change.made.number);
-        let mut kept = self.kept.clone();
+    ///
+    /// The row of changes is copied only when a clone of these changes shares it, so a long run of
+    /// edits taken back in one request copies it once.
+    pub fn then(mut self, change: Arc<KeptChange>) -> Changes {
+        self.last = Some(change.made.number);
+        let kept = Arc::make_mut(&mut self.kept);
         kept.push_back(change);
         if kept.len() > KEPT_CHANGES {
             kept.pop_front();
         }
-        Changes {
-            last,
-            before_the_rename: self.before_the_rename,
-            kept,
-        }
+        self
     }
 
     /// The kept changes from the latest one that started from a version `start` fits, oldest first.

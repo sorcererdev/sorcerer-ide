@@ -114,6 +114,11 @@ fn made(taken_back: &TakenBack) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// The numbers of the edits that did it: taking those back is the redo.
+fn reversals(taken_back: &TakenBack) -> Vec<u64> {
+    made(taken_back).into_iter().map(|(_, by)| by).collect()
+}
+
 fn text_now(workspace: &Workspace, path: &str) -> String {
     file_text(workspace, &file(path)).unwrap().text
 }
@@ -242,7 +247,7 @@ fn undo_and_redo_go_on_while_an_agent_types_elsewhere() {
     for turn in 1..=20 {
         type_as(AGENT, &workspace, NOTES, 0..0, "-");
         let taken_back = undo(&workspace, NOTES, &standing).unwrap();
-        standing = made(&taken_back).into_iter().map(|(_, by)| by).collect();
+        standing = reversals(&taken_back);
         let without_the_agents = if turn % 2 == 1 { LETTERS } else { typed_text };
         let expected = format!("{}{without_the_agents}", "-".repeat(turn));
         assert_eq!(text_now(&workspace, NOTES), expected);
@@ -420,6 +425,67 @@ fn text_replaced_by_the_same_text_is_no_obstacle() {
     }
 }
 
+/// The text is again just what the person's edit gave, but the `x` in it is the agent's own.
+#[test]
+fn the_same_text_written_again_by_an_agent_is_the_agents() {
+    let (workspace, _disk) = over(NOTES, "ab");
+    type_in(&workspace, NOTES, 1..1, "x");
+    type_as(AGENT, &workspace, NOTES, 0..3, "");
+    type_as(AGENT, &workspace, NOTES, 0..0, "axb");
+
+    let refused = undo(&workspace, NOTES, &[1]);
+
+    assert_eq!(refused, Err(changed_since(NOTES, AGENT)));
+    assert_eq!(text_now(&workspace, NOTES), "axb");
+}
+
+/// The person types a line end and takes it out with backspace. The blank line that the agent adds
+/// then gives the very text that the backspace was made in, and it is in nobody's way.
+#[test]
+fn a_blank_line_from_an_agent_below_the_edits_is_no_obstacle() {
+    let (workspace, _disk) = over(NOTES, "a\nb\n");
+    type_in(&workspace, NOTES, 1..1, "\n");
+    type_in(&workspace, NOTES, 1..2, "");
+    type_as(AGENT, &workspace, NOTES, 2..2, "\n");
+
+    let undone = undo(&workspace, NOTES, &[1, 2]).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), "a\n\nb\n");
+
+    undo(&workspace, NOTES, &reversals(&undone)).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), "a\n\nb\n");
+}
+
+/// A stretch of typing is one edit a key. It is undone, made again and undone again, each time in
+/// one request, with an agent's edit in the middle of it or without.
+#[test]
+fn three_hundred_keys_are_undone_redone_and_undone() {
+    for from_the_agent in ["", "zero "] {
+        let (workspace, _disk) = over(NOTES, "one two");
+        let mut keys = type_keys(&workspace, 3, 150);
+        type_as(AGENT, &workspace, NOTES, 0..0, from_the_agent);
+        keys.extend(type_keys(&workspace, from_the_agent.len() + 153, 150));
+        let typed_text = format!("{from_the_agent}one{} two", "k".repeat(300));
+        let undone_text = format!("{from_the_agent}one two");
+        assert_eq!(text_now(&workspace, NOTES), typed_text);
+
+        let undone = reversals(&undo(&workspace, NOTES, &keys).unwrap());
+        assert_eq!(text_now(&workspace, NOTES), undone_text);
+
+        let redone = reversals(&undo(&workspace, NOTES, &undone).unwrap());
+        assert_eq!(text_now(&workspace, NOTES), typed_text);
+
+        undo(&workspace, NOTES, &redone).unwrap();
+        assert_eq!(text_now(&workspace, NOTES), undone_text);
+    }
+}
+
+/// The person types `k` so many times from `start` on. Gives the edits' numbers.
+fn type_keys(workspace: &Workspace, start: usize, count: usize) -> Vec<u64> {
+    (start..start + count)
+        .map(|at| type_in(workspace, NOTES, at..at, "k"))
+        .collect()
+}
+
 #[test]
 fn an_edit_of_several_ranges_is_taken_back_whole() {
     let (workspace, _disk) = over(NOTES, "é: € and more");
@@ -541,9 +607,10 @@ fn an_edit_made_again_has_its_new_number_only() {
 }
 
 #[test]
-fn the_257th_newest_edit_is_not_kept() {
+fn an_edit_that_too_many_changes_came_after_is_not_kept() {
     let (workspace, _disk) = over(NOTES, LETTERS);
-    for _ in 0..=KEPT_CHANGES {
+    let kept = KEPT_CHANGES as u64;
+    for _ in 0..=kept {
         type_in(&workspace, NOTES, 0..0, "-");
     }
     let before = text_now(&workspace, NOTES);
@@ -551,26 +618,12 @@ fn the_257th_newest_edit_is_not_kept() {
     assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
     assert_eq!(text_now(&workspace, NOTES), before);
 
-    undo(&workspace, NOTES, &[2]).unwrap();
-}
-
-/// Each taking back is a change of its own, and pushes an old one out of the 256. The edits of the
-/// request itself are not lost to that: 255 are taken back at once, and made again.
-#[test]
-fn as_many_edits_as_are_kept_are_taken_back_in_one_request() {
-    let (workspace, _disk) = over(NOTES, LETTERS);
-    let numbers: Vec<u64> = (0..KEPT_CHANGES - 1)
-        .map(|at| type_in(&workspace, NOTES, 5 + at..5 + at, "x"))
-        .collect();
-    type_as(AGENT, &workspace, NOTES, 0..1, "A");
-    let typed_text = text_now(&workspace, NOTES);
-
-    let taken_back = undo(&workspace, NOTES, &numbers).unwrap();
-    assert_eq!(text_now(&workspace, NOTES), "Abcdefghijklmnopqrstuvwxyz");
-
-    let reversals: Vec<u64> = made(&taken_back).into_iter().map(|(_, by)| by).collect();
-    undo(&workspace, NOTES, &reversals).unwrap();
-    assert_eq!(text_now(&workspace, NOTES), typed_text);
+    // Each taking back is a change of its own, and pushes an old one out. Number 2 is not lost to
+    // the request that names it.
+    undo(&workspace, NOTES, &[2, 3, kept + 1]).unwrap();
+    assert_eq!(text_now(&workspace, NOTES), before[3..]);
+    assert_eq!(undo(&workspace, NOTES, &[4]), Err(not_kept(NOTES)));
+    undo(&workspace, NOTES, &[5]).unwrap();
 }
 
 #[test]
