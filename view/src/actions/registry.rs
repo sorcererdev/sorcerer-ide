@@ -104,5 +104,8 @@ pub fn sentence_of(action: &Action) -> &'static str {
     REGISTRY
         .iter()
         .find(|entry| entry.name == name)
-        .map_or("", |entry| entry.sentence)
+        .map(|entry| entry.sentence)
+        .unwrap_or_else(|| {
+            panic!("the registry has no entry named {name}; a test covers every action")
+        })
 }

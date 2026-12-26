@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 sorcerer-ide = { path = ".." }
+toml = { version = "1.2", default-features = false, features = ["parse", "std"] }
 tree-sitter = "0.27"
 tree-sitter-highlight = "0.27"
 tree-sitter-json = "0.24.8"

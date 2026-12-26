@@ -177,8 +177,8 @@ impl Action {
             return no_more_words(name, &words).map(|()| action.clone());
         }
         match name {
-            MOVE => Target::of_rest(rest).map(Action::Move),
-            EXTEND => Target::of_rest(rest).map(Action::Extend),
+            MOVE => Target::of_rest(rest.trim_start_matches(' ')).map(Action::Move),
+            EXTEND => Target::of_rest(rest.trim_start_matches(' ')).map(Action::Extend),
             SELECT => Object::of_words(&words).map(Action::Select),
             COLLAPSE => one_word(name, "an end", &words)
                 .and_then(|word| value_of(ENDS, "end", word))
@@ -240,14 +240,29 @@ impl Action {
     /// The action with the character filled in: `move to_character` given `t` is
     /// `move to_character t`. An action that wants no character is returned as it was.
     pub fn given(self, character: char) -> Action {
-        if !self.wants_a_character() {
-            return self;
-        }
         match self {
             Action::Move(target) => Action::Move(target.given(character)),
             Action::Extend(target) => Action::Extend(target.given(character)),
-            Action::Register(_) => Action::Register(Some(character)),
-            _ => Action::InsertText(Some(character.to_string())),
+            Action::Register(None) => Action::Register(Some(character)),
+            Action::InsertText(None) => Action::InsertText(Some(character.to_string())),
+            Action::Register(Some(_))
+            | Action::InsertText(Some(_))
+            | Action::Select(_)
+            | Action::Collapse(_)
+            | Action::Operator(_)
+            | Action::Copy
+            | Action::CountDigit(_)
+            | Action::Set { .. }
+            | Action::Cancel
+            | Action::ShowKeys
+            | Action::AskAction
+            | Action::PromptAccept
+            | Action::PromptCancel
+            | Action::PromptDeleteBack
+            | Action::PlaceCursor
+            | Action::DragSelection
+            | Action::ScrollWithWheel
+            | Action::Quit => self,
         }
     }
 }
@@ -279,8 +294,8 @@ impl Target {
 
     fn given(self, character: char) -> Target {
         match self {
-            Target::ToCharacter(_) => Target::ToCharacter(Some(character)),
-            Target::BeforeCharacter(_) => Target::BeforeCharacter(Some(character)),
+            Target::ToCharacter(None) => Target::ToCharacter(Some(character)),
+            Target::BeforeCharacter(None) => Target::BeforeCharacter(Some(character)),
             other => other,
         }
     }
@@ -322,7 +337,8 @@ fn word_of<T: PartialEq>(table: &'static [(&'static str, T)], value: &T) -> &'st
     table
         .iter()
         .find(|(_, candidate)| candidate == value)
-        .map_or("", |(word, _)| word)
+        .map(|(word, _)| *word)
+        .expect("every value of the table's type has a row in it")
 }
 
 /// The value a word stands for in a table, or an error that names the word.
@@ -349,7 +365,6 @@ fn one_word<'a>(name: &str, wanted: &str, words: &[&'a str]) -> Result<&'a str, 
     }
 }
 
-/// Zero or one character, as in `register +` or `move to_character t`.
 /// Nothing, or one character that may be a space, as in `register +` or `move to_character t`.
 fn optional_character(name: &str, text: &str) -> Result<Option<char>, String> {
     let mut characters = text.chars();

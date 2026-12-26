@@ -153,6 +153,26 @@ fn an_action_that_wants_a_character_takes_one() {
 }
 
 #[test]
+fn doubled_spaces_between_words_are_skipped_but_text_is_kept_exactly() {
+    assert_eq!(
+        Action::of_text("move  left").unwrap(),
+        Action::of_text("move left").unwrap()
+    );
+    assert_eq!(
+        Action::of_text("collapse  start").unwrap(),
+        Action::of_text("collapse start").unwrap()
+    );
+    assert_eq!(
+        Action::of_text("insert_text  x").unwrap(),
+        Action::InsertText(Some(" x".to_string()))
+    );
+    assert_eq!(
+        Action::of_text("move to_character  ").unwrap(),
+        Action::Move(Target::ToCharacter(Some(' ')))
+    );
+}
+
+#[test]
 fn the_registry_has_a_sentence_for_every_action() {
     for action in one_of_every_action() {
         let text = action.text();

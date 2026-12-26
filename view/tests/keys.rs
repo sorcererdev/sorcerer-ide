@@ -192,6 +192,21 @@ fn a_spelling_that_no_press_could_match_is_refused() {
     assert!(Key::of_spelling("escpe").unwrap_err().contains("escpe"));
 }
 
+#[test]
+fn a_capital_letter_with_a_modifier_is_refused_and_says_how_to_spell_it() {
+    assert!(
+        Key::of_spelling("ctrl-D")
+            .unwrap_err()
+            .contains("ctrl-shift-d")
+    );
+    assert!(
+        Key::of_spelling("alt-F")
+            .unwrap_err()
+            .contains("alt-shift-f")
+    );
+    assert!(Key::of_spelling("ctrl-shift-d").is_ok());
+}
+
 /// A view settled on version A, with `rows` rows of text.
 fn view_of_version_a(rows: usize) -> View {
     settled_view(&TestCore::with_version_a(), Some(A_PATH), rows)

@@ -1,0 +1,6 @@
+name = "vim"
+context.mode = ["normal", "visual", "visual_line"]
+
+[[layer]]
+keys."j" = "move down"
+keys."k" = "move up"

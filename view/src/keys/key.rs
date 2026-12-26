@@ -131,7 +131,11 @@ impl Key {
     /// modifiers held before it (`escape`, `ctrl-d`, `shift-tab`). The modifiers are `ctrl-`,
     /// `alt-`, `shift-` and `cmd-`, in any order.
     ///
-    /// The error is a sentence for the person who wrote it. `escpe` is refused as a name that is
+    /// A capital letter with Control, Option or Command held can never match, because the press
+    /// is reported with Shift and the small letter: `ctrl-D` is refused, and `ctrl-shift-d` is
+    /// how it is spelt. A key that types nothing and has a one-character name is spelt like the
+    /// typed character, so it cannot be bound by its name.
+    ///    /// The error is a sentence for the person who wrote it. `escpe` is refused as a name that is
     /// not known, and `shift-g` because that press is `G`.
     pub fn of_spelling(spelling: &str) -> Result<Key, String> {
         let (modifiers, name) = modifiers_and_name(spelling, NO_MODIFIERS)?;
@@ -141,6 +145,7 @@ impl Key {
             Some(_) if !modifiers.name_the_key() => {
                 Err(format!("`{spelling}` is written as the character it types"))
             }
+            Some(typed) if typed.is_uppercase() => Err(capital_with_a_modifier(spelling, name)),
             None if !is_a_name(name) => Err(format!("no key named `{name}`")),
             _ => Ok(Key::Named {
                 name: name.to_string(),
@@ -169,6 +174,20 @@ fn modifiers_and_name(spelling: &str, held: Modifiers) -> Result<(Modifiers, &st
 fn the_only_character(name: &str) -> Option<char> {
     let mut characters = name.chars();
     characters.next().filter(|_| characters.next().is_none())
+}
+
+/// The refusal of `ctrl-D`, which says how to spell it: `ctrl-shift-d`.
+fn capital_with_a_modifier(spelling: &str, name: &str) -> String {
+    let held = &spelling[..spelling.len() - name.len()];
+    let shift = if held.contains("shift-") {
+        ""
+    } else {
+        "shift-"
+    };
+    let better = format!("{held}{shift}{}", name.to_lowercase());
+    format!(
+        "`{spelling}` can never match, as a press with a modifier is reported with `shift-` and the small letter: write `{better}`"
+    )
 }
 
 fn is_a_name(name: &str) -> bool {

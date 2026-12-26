@@ -4796,6 +4796,7 @@ version = "0.0.0"
 dependencies = [
  "sorcerer-ide",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
  "tree-sitter",
  "tree-sitter-highlight",
  "tree-sitter-json",
