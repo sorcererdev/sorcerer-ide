@@ -18,4 +18,5 @@ pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};
 pub use internals::domain::node_line::NodeLine;
 pub use internals::domain::node_now::NodeNow;
 pub use internals::domain::refusal::{NewText, ReadAgain, Refusal};
+pub use internals::domain::text_edit::TextEdit;
 pub use internals::domain::whole_lines::WholeLines;

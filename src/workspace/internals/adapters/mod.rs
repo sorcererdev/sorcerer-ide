@@ -2,6 +2,7 @@
 //! its in-memory double. Only the feature's `main.rs` names them.
 
 // spellbook:region files-of-a-folder (from src/workspace/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod counting_parser;
 pub mod disk_files;
 pub mod in_memory_files;
 pub mod language;

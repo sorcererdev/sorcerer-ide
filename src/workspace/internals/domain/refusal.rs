@@ -57,6 +57,15 @@ pub enum Refusal {
     LandsElsewhere { column: usize, text: NewText },
     /// The new text is empty.
     EmptyText,
+    /// A typed edit cannot be placed in the file as it is now: a change since removed one of its
+    /// bytes or put text inside its range, or the version it was measured in is no longer kept.
+    /// Edits of one file that name two versions are refused so too.
+    TextChanged { file: FilePath },
+    /// The version a typed edit was measured in has no such range of whole characters. `é: €` has
+    /// neither `0..1`, which splits the `é`, nor `0..99`.
+    NoSuchRange { file: FilePath },
+    /// Two typed edits of one file reach into each other, such as deletes of `5..10` and `9..12`.
+    EditsOverlap { file: FilePath },
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
     /// path of a new one.
     ChangedOnDisk { file: FilePath },
@@ -147,6 +156,11 @@ impl Refusal {
             ),
             Refusal::LandsElsewhere { column, text } => text.lands_elsewhere_text(*column),
             Refusal::EmptyText => "the new text is empty.".to_string(),
+            Refusal::TextChanged { file } => {
+                format!("the text of {file} changed where this edit was made: read it again.")
+            }
+            Refusal::NoSuchRange { file } => format!("{file} has no such range of bytes."),
+            Refusal::EditsOverlap { file } => format!("two edits of {file} share a byte."),
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")
             }

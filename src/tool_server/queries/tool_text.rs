@@ -420,6 +420,9 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::ChangesANodeBeside { .. }
         | Refusal::LandsElsewhere { .. }
         | Refusal::NotUtf8 { .. }
+        | Refusal::TextChanged { .. }
+        | Refusal::NoSuchRange { .. }
+        | Refusal::EditsOverlap { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
         | Refusal::SavedInPart { .. } => refusal.text(),

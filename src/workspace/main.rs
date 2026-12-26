@@ -11,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::workspace::internals::adapters::counting_parser::CountingParser;
 use crate::workspace::internals::adapters::disk_files::DiskFiles;
 use crate::workspace::internals::adapters::in_memory_files::InMemoryFiles;
 use crate::workspace::internals::adapters::queued_announcements::QueuedAnnouncements;
@@ -82,15 +83,28 @@ impl Workspace {
 
     /// As [`Workspace::in_memory`], with what the workspace announces, for a test that listens.
     pub fn in_memory_announcing() -> (Workspace, TestDisk, Announced) {
+        Workspace::in_memory_with_parser(Arc::new(TreeSitterParser))
+    }
+
+    /// As [`Workspace::in_memory`], with a count of the texts it parsed, for a test of what does
+    /// not parse.
+    pub fn in_memory_counting_parses() -> (Workspace, TestDisk, ParsesCounted) {
+        let parser = Arc::new(CountingParser::default());
+        let counted = ParsesCounted(Arc::clone(&parser));
+        let (workspace, disk, _announced) = Workspace::in_memory_with_parser(parser);
+        (workspace, disk, counted)
+    }
+
+    fn in_memory_with_parser(parser: Arc<dyn Parser>) -> (Workspace, TestDisk, Announced) {
         let disk = Arc::new(InMemoryFiles::default());
         let announcements = Arc::new(QueuedAnnouncements::default());
         let workspace = Workspace {
             // Each port's in-memory double.
             // Parsing and the queue of announcements touch nothing outside the process, so those
-            // two are the real ones.
+            // two are the real ones, the parser with a count when a test asks for it.
             announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
             files: Arc::clone(&disk) as Arc<dyn Files>,
-            parser: Arc::new(TreeSitterParser),
+            parser,
             open: OpenFilesCell::default(),
         };
         (workspace, TestDisk(disk), Announced(announcements))
@@ -170,6 +184,16 @@ impl TestDisk {
     pub fn read(&self, path: &str) -> Option<String> {
         let bytes = self.0.bytes(path)?;
         Some(String::from_utf8(bytes).expect("a test reads back only UTF-8 text"))
+    }
+}
+
+/// How often a workspace built by [`Workspace::in_memory_counting_parses`] parsed a text.
+pub struct ParsesCounted(Arc<CountingParser>);
+
+impl ParsesCounted {
+    /// The texts parsed since the workspace was built. Opening a file parses its text once.
+    pub fn so_far(&self) -> usize {
+        self.0.parses()
     }
 }
 

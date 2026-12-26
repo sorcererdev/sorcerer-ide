@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::kernel::edit::{Change, Edit};
 use crate::kernel::hash::Version;
+use crate::kernel::hex_start::HexStart;
 use crate::kernel::kept::{Applied, Kept};
 use crate::kernel::text::Text;
 
@@ -75,6 +76,8 @@ impl ChangeMade {
 #[derive(Debug)]
 pub struct KeptChange {
     pub made: ChangeMade,
+    /// The text before the change, of version `made.old`.
+    pub before: Text,
     /// The bytes of the text before that are still in the text after, and where.
     pub kept: Kept,
     /// The bytes the change brought back from an older version, as `Applied` gives them.
@@ -134,6 +137,7 @@ impl Changes {
         };
         KeptChange {
             made,
+            before: before.clone(),
             kept: applied.kept,
             brought_back: applied.brought_back,
         }
@@ -148,5 +152,21 @@ impl Changes {
             kept.pop_front();
         }
         Changes { last, kept }
+    }
+
+    /// The kept changes from the latest one that started from a version `start` fits, oldest first.
+    /// There are none when no kept change did.
+    ///
+    /// With changes from A to B, from B to A and from A to C kept, the start of A gives the last
+    /// one alone.
+    pub fn since_the_latest(&self, start: &HexStart) -> Vec<Arc<KeptChange>> {
+        let latest = self
+            .kept
+            .iter()
+            .rposition(|change| start.fits(&change.made.old.hash()));
+        match latest {
+            Some(first) => self.kept.range(first..).cloned().collect(),
+            None => Vec::new(),
+        }
     }
 }

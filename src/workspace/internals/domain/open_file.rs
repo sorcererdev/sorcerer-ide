@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::kernel::carry::{Map, carry};
 use crate::kernel::edit::Change;
+use crate::kernel::hex_start::HexStart;
 use crate::kernel::kept::{Applied, Kept};
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
@@ -26,12 +27,15 @@ use super::steps::{Checked, Step, Steps};
 pub struct OpenFile {
     /// The text now.
     pub text: Text,
-    /// The tree of `text`.
+    /// The tree of `text`, or with typed edits not yet settled the tree of the text before them.
     pub tree: Tree,
+    /// The typed edits since `tree` was made, or `None` when `tree` is the tree of `text`.
+    pub unsettled: Option<Unsettled>,
     /// What was on the disk at the file's path when the workspace last looked. Edits are unsaved
     /// when it is not `text`'s version.
     pub disk: LastSeen,
-    /// The maps from the version the file was opened at to `text`'s, one per change.
+    /// The maps from the version the file was opened at to `tree`'s, one per change that gave a
+    /// tree.
     pub steps: Steps,
     /// The latest changes since the file was opened, whoever made them, each with its number.
     pub changes: Changes,
@@ -45,6 +49,33 @@ pub struct ChangedFile {
     pub change: Arc<KeptChange>,
 }
 
+/// Typed edits that no tree was made for yet, as `edit_text` does not parse.
+///
+/// With `(` and then `)` typed after `self.time` in version A, `kept` runs from A, whose tree the
+/// file still has, straight to version C.
+#[derive(Clone, Debug)]
+pub struct Unsettled {
+    /// The kept bytes of all the edits, joined: from the version of the file's tree to its text's.
+    pub kept: Kept,
+    /// Who typed the last of them.
+    pub by: Author,
+}
+
+/// A file after one typed edit: the same tree, and another text.
+pub struct TypedFile {
+    pub file: OpenFile,
+    /// The edit itself, the latest of `file`'s changes.
+    pub change: Arc<KeptChange>,
+}
+
+/// A version the file had and still knows.
+pub struct KnownVersion {
+    pub text: Text,
+    /// The changes made since the file last had this version, oldest first. There are none when it
+    /// is the version now.
+    pub since: Vec<Arc<KeptChange>>,
+}
+
 impl OpenFile {
     /// A file as it is when its nodes are not known from before: just made, just read from the disk,
     /// or given a name of another language. `tree` is the tree of `text`, and only ids
@@ -55,6 +86,7 @@ impl OpenFile {
             steps: Steps::starting_at(&tree),
             text,
             tree,
+            unsettled: None,
             disk,
             changes,
         }
@@ -85,19 +117,78 @@ impl OpenFile {
     /// `by`: with one step more, and one change more, which has the file's next number. The disk is
     /// left as it was: a change through the editor is not saved.
     ///
-    /// The kernel carries the nodes across the kept bytes when both trees parsed cleanly.
+    /// The kernel carries the nodes across the kept bytes when both trees parsed cleanly. With typed
+    /// edits not settled, this file's tree is not the tree of the text that changed, so nothing is
+    /// carried and the steps start again at `tree`.
     pub fn changed(&self, change: Change, applied: Applied, tree: Tree, by: Author) -> ChangedFile {
-        let map = map_across(&self.tree, &tree, &applied.kept);
+        let map = match self.unsettled {
+            None => map_across(&self.tree, &tree, &applied.kept),
+            Some(_) => None,
+        };
         let steps = steps_after(&self.steps, map.as_ref(), &tree, by);
         let change = Arc::new(self.changes.next(&self.text, change, applied, by));
         let file = OpenFile {
             text: change.made.text.clone(),
             tree,
+            unsettled: None,
             disk: self.disk,
             steps,
             changes: self.changes.then(Arc::clone(&change)),
         };
         ChangedFile { file, map, change }
+    }
+
+    /// This file with the exact edits of `change` typed into it by `by`. The text is another, and
+    /// the file has one change more, which has its next number. Nothing is parsed: the tree and the
+    /// steps are left as they were, and the edits are joined to those not yet settled.
+    ///
+    /// `(` typed into version A gives the text of version B, which does not parse, with the tree
+    /// of A. Panics if an edit is not inside the text, on character boundaries.
+    pub fn typed(&self, change: Change, by: Author) -> TypedFile {
+        let applied =
+            Kept::of_change(&self.text, &change).expect("typed edits land inside the text now");
+        let change = Arc::new(self.changes.next(&self.text, change, applied, by));
+        let file = OpenFile {
+            text: change.made.text.clone(),
+            tree: self.tree.clone(),
+            unsettled: Some(self.unsettled_after(&change)),
+            disk: self.disk,
+            steps: self.steps.clone(),
+            changes: self.changes.then(Arc::clone(&change)),
+        };
+        TypedFile { file, change }
+    }
+
+    /// The typed edits not yet settled, with `typed` after them.
+    fn unsettled_after(&self, typed: &KeptChange) -> Unsettled {
+        let kept = match &self.unsettled {
+            None => typed.kept.clone(),
+            Some(before) => before
+                .kept
+                .then(&typed.kept)
+                .expect("the edits before lead to the text this one was typed into"),
+        };
+        Unsettled {
+            kept,
+            by: typed.made.author,
+        }
+    }
+
+    /// The latest version of the file that `start` fits, among the version now and those before
+    /// each change it keeps. `None` when it knows no such version.
+    ///
+    /// `x` typed into version A and taken out again gives A once more, so `5613ed51` is the
+    /// version now, with no changes since.
+    pub fn known_version(&self, start: &HexStart) -> Option<KnownVersion> {
+        if start.fits(&self.text.version().hash()) {
+            return Some(KnownVersion {
+                text: self.text.clone(),
+                since: Vec::new(),
+            });
+        }
+        let since = self.changes.since_the_latest(start);
+        let text = since.first()?.before.clone();
+        Some(KnownVersion { text, since })
     }
 
     /// Where the node `held` names is now, for a change that overwrites or removes it: the node

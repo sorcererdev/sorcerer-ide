@@ -7,6 +7,7 @@ pub mod create_file;
 pub mod delete_file;
 pub mod delete_node;
 pub mod discard_edits;
+pub mod edit_text;
 pub mod insert_node;
 pub mod rename_file;
 pub mod replace_node;
