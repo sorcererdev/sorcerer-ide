@@ -275,8 +275,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
   in order, one reply each, with no limit on the time between them. The client's side is the
   commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
-  it or the core stops; the platform's `Listener::stop` ends the core's wait on it, so `serve`
-  still returns. A line of 16 MiB with no line end closes that connection only.
+  it, the core closes them all (`close_watching`: what was in line can still be read) or the core
+  stops; the platform's `Listener::stop` ends the core's wait on it, so `serve` still returns. A line
+  of 16 MiB with no line end closes that connection only.
 - **Pushes between replies.** `push` tells what became of a document to every connection that
   watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
   socket a second thread, the only one that writes to it, so `push` waits for no client. While a
@@ -533,6 +534,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
   file: the core says on standard error what it means for an open window, and goes on with the next.
   A guard ends the announcements once the core serves no more requests, which ends the thread.
+- **After a panic while an event is passed on**, a window would wait for ever for the number that is
+  missing, and a block of a part of the file would be at a version that no later change starts from. So
+  the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
+  and then `close_watching`, which closes the connections that watch a document. A client that watches
+  again gets the document as it is. In that order a connection made between the two misses nothing.
 
 ## The view and the window
 
@@ -638,9 +644,9 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `type_in_blocks`,
-  `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that keeps blocks
-  between runs.
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `catch_up`,
+  `type_in_blocks`, `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that
+  keeps blocks between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
@@ -677,3 +683,4 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   tools now waits for the last part of the missing edits.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.
+

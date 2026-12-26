@@ -10,6 +10,7 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
@@ -618,6 +619,42 @@ fn a_change_read_before_it_is_followed_is_still_told_once() {
     assert_eq!(next.len(), 1);
     assert!(!read.last_change.holds(next[0].number));
     assert_eq!(next[0].old, read.version);
+}
+
+/// The event of the rename is lost, as when the thread that follows panics on it.
+#[test]
+fn blocks_catch_up_with_what_was_never_followed() {
+    let core = Core::over_version_a();
+    let before = core.add("main", A_PATH, NOW);
+    core.replace(AT, AT_RENAMED);
+    core.announced.take();
+
+    catch_up(&core.documents);
+    let moved_by = core.text().len() - VERSION_A.len();
+    core.type_in(A_PATH, &[(1037 + moved_by..1037 + moved_by, "(")]);
+    let changes = core.follow_in_main();
+
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].edits, [block_edit(51..51, "(")]);
+    assert_eq!(changes[0].number, ChangeNumber::FIRST.next());
+    let block = core.block();
+    assert_eq!(after_edits(&before.text, &changes[0].edits), block.text);
+    assert_eq!(block.version, changes[0].new);
+}
+
+#[test]
+fn what_was_caught_up_with_is_not_told_later() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.add("whole", A_PATH, WHOLE_FILE);
+    core.replace(AT, AT_RENAMED);
+    let lost = core.announced.take();
+
+    catch_up(&core.documents);
+    let told = follow_changes(&core.documents, &lost);
+
+    assert!(!lost.is_empty());
+    assert_eq!(told, []);
 }
 
 /// Each change puts one line above the blocks, so a block's lines say how many its text has had. An

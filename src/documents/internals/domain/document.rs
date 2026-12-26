@@ -156,6 +156,13 @@ impl Document {
         })
     }
 
+    /// The document with every change that its blocks have followed counted as told (see
+    /// `Block::with_all_told`).
+    pub fn with_all_told(self) -> Document {
+        let blocks = self.blocks.into_iter().map(Block::with_all_told).collect();
+        Document { blocks, ..self }
+    }
+
     /// The document with `moved` put in place of each block of `file`, and what it gave of them.
     fn with_each_block_of(
         self,

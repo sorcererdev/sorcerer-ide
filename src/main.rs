@@ -23,11 +23,14 @@ use sorcerer_ide::cli::queries::reply_text::{
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, request_of_arguments, request_with_input,
 };
+use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
-use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, serve::serve};
+use sorcerer_ide::protocol::commands::{
+    close_watching::close_watching, listen::listen, push::push, send::send, serve::serve,
+};
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
 use sorcerer_ide::tool_server::commands::{
@@ -159,7 +162,7 @@ impl Drop for EndsEventsWhenDropped<'_> {
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(events) = ways_in.announced.wait() {
         for event in &events {
-            going_on_after_a_panic(|| tell_of(ways_in, event), change_not_passed_on_text);
+            pass_on(ways_in, event);
         }
         for file in files_to_settle(&events) {
             // What `settle` answers is no fault, whatever it is: a text that does not parse waits for
@@ -171,19 +174,51 @@ fn pass_events_on(ways_in: &WaysIn) {
     }
 }
 
+/// Has the documents and the windows follow `event`. A panic in that leaves some of them without the
+/// change, so then the windows start again.
+fn pass_on(ways_in: &WaysIn, event: &Event) {
+    let ended = going_on_after_a_panic(|| tell_of(ways_in, event), change_not_passed_on_text);
+    if ended == Ended::InAPanic {
+        start_the_windows_again(ways_in);
+    }
+}
+
 /// Does `work`. A panic ends that work only, as it ends only one request: `report_text` is reported,
 /// and the core goes on. Ending the core instead would lose the edits that are not saved.
-fn going_on_after_a_panic(work: impl FnOnce(), report_text: impl FnOnce() -> String) {
+fn going_on_after_a_panic(work: impl FnOnce(), report_text: impl FnOnce() -> String) -> Ended {
     // Unwinding is safe for the reasons `serve` gives: documents too are swapped in whole.
-    if catch_unwind(AssertUnwindSafe(work)).is_err() {
-        report(&report_text());
+    match catch_unwind(AssertUnwindSafe(work)) {
+        Ok(()) => Ended::Well,
+        Err(_) => {
+            report(&report_text());
+            Ended::InAPanic
+        }
     }
+}
+
+/// How a piece of work ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ended {
+    Well,
+    InAPanic,
 }
 
 /// Has the documents follow `event`, and tells the windows that watch them.
 fn tell_of(ways_in: &WaysIn, event: &Event) {
     let told = follow_changes(&ways_in.documents, std::slice::from_ref(event));
     push(&ways_in.protocol, told);
+}
+
+/// Has the documents follow what they missed, and then every window connect again and read its document.
+///
+/// The order matters. A window that connects between the two gets a document that is caught up. The
+/// other way round it could get one that is not, and never hear of the change that is missing.
+fn start_the_windows_again(ways_in: &WaysIn) {
+    going_on_after_a_panic(|| catch_up(&ways_in.documents), not_caught_up_text);
+    going_on_after_a_panic(
+        || close_watching(&ways_in.protocol),
+        windows_not_closed_text,
+    );
 }
 
 /// Each file that `events` say was changed or renamed, once. A file typed in and then renamed is held
@@ -197,8 +232,20 @@ fn files_to_settle(events: &[Event]) -> BTreeSet<&FilePath> {
 }
 
 fn change_not_passed_on_text() -> String {
-    "the core failed while it passed a change on, and an open window may not show it. No edit is \
-     lost: close the window and open it again."
+    "the core failed while it passed a change on. No edit is lost: open windows connect again, and \
+     then show the change."
+        .to_string()
+}
+
+fn not_caught_up_text() -> String {
+    "the core failed again while it caught up with that change. No edit is lost, but an open window \
+     may not show every change to the same file from now on."
+        .to_string()
+}
+
+fn windows_not_closed_text() -> String {
+    "the core failed while it had the open windows connect again. No edit is lost, but a window may \
+     not show the change: close it and open it again."
         .to_string()
 }
 

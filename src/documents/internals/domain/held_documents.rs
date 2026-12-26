@@ -97,6 +97,14 @@ impl HeldDocuments {
         }
     }
 
+    /// Puts what `change` makes of each document in its place, in name order, the lock held all the
+    /// while.
+    pub fn change_each(&self, change: impl Fn(&Document) -> Document) {
+        for document in self.locked().values_mut() {
+            *document = change(document);
+        }
+    }
+
     /// Forgets, in every document, the groups with an edit in `file`, made or undone.
     pub fn forget_edits_in(&self, file: &FilePath) {
         for document in self.locked().values_mut() {

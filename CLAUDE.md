@@ -34,7 +34,8 @@ short form.
   command lock is held. The one exception is `close_workspace`, which ends the workspace under the same
   lock and announces nothing. A key never waits for the parse of what it typed: `edit_text` leaves that
   to `settle`. `documents`' lock is taken before `workspace`'s, never after. One thread in `src/main.rs`
-  joins the features: it follows each event, pushes it to those who watch, then settles the files.
+  joins the features: it follows each event, pushes it to those who watch, then settles the files. After
+  a panic in the first two it calls `catch_up` and then `close_watching`, in that order.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.

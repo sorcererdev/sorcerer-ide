@@ -17,8 +17,8 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use support::watched_core::{
-    WatchedCore, assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
-    read_while_typing_200_edits, summary, typed_at,
+    WatchedCore, assert_closed_watchers_can_watch_again, assert_each_reply_came_before_its_push,
+    changes_of_1_kib, next, next_ones, read_while_typing_200_edits, summary, typed_at,
 };
 use support::{A_PATH, NOW_COMMENTED};
 
@@ -266,6 +266,11 @@ fn a_client_that_asks_without_reading_is_closed_before_its_replies_pile_up() {
 
     assert_eq!(closed.map(|_| "a message"), Err(LinkError::NoCore));
     assert!(read);
+}
+
+#[test]
+fn closed_watchers_can_watch_again() {
+    assert_closed_watchers_can_watch_again(&WatchedCore::in_memory());
 }
 
 #[test]

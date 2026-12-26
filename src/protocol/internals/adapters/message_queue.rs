@@ -117,8 +117,9 @@ impl MessageQueue {
         self.changed.notify_all();
     }
 
-    pub fn is_closed(&self) -> bool {
-        self.locked().state == State::Closed
+    /// Whether nothing more goes in: it was finished or closed.
+    pub fn takes_no_more(&self) -> bool {
+        self.locked().state != State::Open
     }
 
     /// Takes the next message, waiting for one until the moment `until` at most, or for ever with

@@ -13,7 +13,8 @@ use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 /// A connection carries one request and its reply, and is closed then, with one exception: a
 /// connection whose first request is `Watch`, answered `Ok`, stays open. The core answers its
 /// later requests in order, one reply each, with no limit on the time between them, until the
-/// client closes it or the core stops. A refused `Watch` is closed after its reply, as any other.
+/// client closes it, the core closes all of them ([`Link::close_the_watching`]) or the core stops.
+/// A refused `Watch` is closed after its reply, as any other.
 ///
 /// Between the replies on such a connection come the pushes about its document. Each connection has
 /// a queue of its own, so one that is slow holds up nobody:
@@ -43,6 +44,11 @@ pub trait Link: Send + Sync {
     /// core's end that calls it, on the link it listens on. It returns once the push is on its way to
     /// each queue, and never waits for a client.
     fn push(&self, push: &Push);
+
+    /// Closes every connection open on this core that watches a document. It is the core's end that
+    /// calls it, as with `push`, and like that it never waits for a client. Each client can read what
+    /// was in line, and then gets `NoCore`; a `watch` after this opens a new connection.
+    fn close_the_watching(&self);
 }
 
 /// The client's end of a connection that `watch` opened. Dropping it closes the connection.
