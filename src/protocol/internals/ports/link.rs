@@ -23,7 +23,7 @@ use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 /// - The first line is the reply to `Watch`. Every push made after the document in it was read
 ///   follows, so a client misses none; it may be told of one that the document has already.
 /// - A client that does not keep up has its connection closed: when more than 10,000 lines wait for
-///   it, or more than 64 MiB behind the oldest of them. Over the socket it is also closed, and most
+///   it, or more than 64 MiB beside the longest of them. Over the socket it is also closed, and most
 ///   often first, when it has taken nothing for 30 seconds while a line waits.
 pub trait Link: Send + Sync {
     /// Starts to listen for requests: from then on a client's request reaches this core, and waits

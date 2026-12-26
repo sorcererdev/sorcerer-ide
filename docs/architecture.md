@@ -258,8 +258,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   before its `Watch` is answered, so every change made after the document was read is told; one
   that the document has already may be told again, and the window skips it by its number. A client
   that takes nothing for 30 seconds while a line waits has its connection closed, and so has one with
-  more than 10,000 lines waiting, or more than 64 MiB behind the oldest of them (so one very long
-  document still arrives). `next_message` gives replies and pushes, `next_reply` drops the pushes.
+  more than 10,000 lines waiting, or more than 64 MiB beside the longest of them (so one very long
+  document still arrives, whatever waits around it). When the core stops, a client that does not
+  read has 2 seconds at most. `next_message` gives replies and pushes, `next_reply` drops the pushes.
 - **Closing is a state of `workspace`.** `close_workspace` (what `stop` calls) closes it under the
   command lock, and every command or query after that is refused as `closed`. So a request that
   arrives while the core stops is either done before the close, where it counts as unsaved, or
@@ -491,12 +492,12 @@ feature is for; this is what part 1 of the window built of it.
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
-  above it. It takes the events that `workspace` announced, some at a time, gives them to
-  `follow_changes`, hands what that tells to `push`, and then calls `settle` for each file among
-  them that changed. A parse therefore delays the pushes of later changes, never the reply to a key.
-  A panic ends the passing on of those events only: the core says on standard error that an open
-  window may not show a change, and goes on with the next. A guard ends the announcements once the
-  core serves no more requests, which ends the thread.
+  above it. It takes the events that `workspace` announced, some at a time. It gives each to
+  `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
+  `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
+  of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
+  file: the core says on standard error what it means for an open window, and goes on with the next.
+  A guard ends the announcements once the core serves no more requests, which ends the thread.
 
 ## The view and the window
 

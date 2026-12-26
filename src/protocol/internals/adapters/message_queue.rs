@@ -12,7 +12,7 @@ use crate::protocol::messages::{Message, Push, Reply};
 /// this far behind is better off reading the document again, and the core does not grow for it.
 const MOST_WAITING: usize = 10_000;
 
-/// The most bytes that may wait for a client behind the oldest message, 64 MiB, or its connection is
+/// The most bytes that may wait for a client beside the longest message, 64 MiB, or its connection is
 /// closed. It bounds what `MOST_WAITING` does not: a client that asks for a long document again and
 /// again and reads nothing.
 ///
@@ -184,13 +184,17 @@ impl Messages {
         Some(oldest.message)
     }
 
-    /// Whether more waits than may. The bytes of the oldest message do not count, so one message of
-    /// any length, such as a very long document, always reaches a client that reads.
+    /// Whether more waits than may. The bytes of the longest message do not count, so one message of
+    /// any length, such as a very long document, reaches a client that reads, whatever waits around it.
     fn are_too_many(&self) -> bool {
-        let oldest = self.in_line.front().or(self.held_back.first());
-        let behind_the_oldest = self.bytes - oldest.map_or(0, |oldest| oldest.bytes);
         self.in_line.len() + self.held_back.len() > MOST_WAITING
-            || behind_the_oldest > MOST_BYTES_WAITING
+            || self.bytes > MOST_BYTES_WAITING
+                && self.bytes - self.bytes_of_the_longest() > MOST_BYTES_WAITING
+    }
+
+    fn bytes_of_the_longest(&self) -> usize {
+        let waiting = self.in_line.iter().chain(&self.held_back);
+        waiting.map(|message| message.bytes).max().unwrap_or(0)
     }
 
     fn finish(&mut self) {

@@ -153,46 +153,60 @@ impl Drop for EndsEventsWhenDropped<'_> {
 
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended.
 ///
-/// A panic ends the passing on of those events only, as it ends only one request: it is reported,
-/// and the core goes on with the next. The changes among them may never reach a window, so the
-/// report says what to do. Ending the core instead would lose the edits that are not saved.
+/// With `(` typed in a window, each block of that file follows the edit, every window that watches is
+/// told of it, and then the file is settled if it parses. The windows are told of all the events
+/// before any file is settled, since that parses.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(events) = ways_in.announced.wait() {
-        // Unwinding is safe for the reasons `serve` gives: documents too are swapped in whole.
-        let passed_on = catch_unwind(AssertUnwindSafe(|| pass_on(ways_in, &events)));
-        if passed_on.is_err() {
-            report(changes_not_passed_on_text());
+        for event in &events {
+            going_on_after_a_panic(|| tell_of(ways_in, event), change_not_passed_on_text);
+        }
+        for file in files_to_settle(&events) {
+            // What `settle` answers is no fault, whatever it is: a text that does not parse waits for
+            // the next edit, one that has moved on is announced again, and a workspace that refuses is
+            // closed.
+            let settle_it = || drop(settle(&ways_in.workspace, file));
+            going_on_after_a_panic(settle_it, || file_not_settled_text(file));
         }
     }
 }
 
-/// Passes on `events`. With `(` typed in a window, each block of that file follows the edit, every
-/// window that watches is told of it, and then the file is settled if it parses.
-fn pass_on(ways_in: &WaysIn, events: &[Event]) {
-    let told = follow_changes(&ways_in.documents, events);
-    push(&ways_in.protocol, told);
-    settle_the_files_changed(&ways_in.workspace, events);
-}
-
-/// Settles each file that `events` say was changed, once each. What `settle` answers is no fault,
-/// whatever it is: a text that does not parse waits for the next edit, one that has moved on is
-/// announced again, and a workspace that refuses is closed.
-fn settle_the_files_changed(workspace: &Workspace, events: &[Event]) {
-    let changed: BTreeSet<&FilePath> = events
-        .iter()
-        .filter_map(|event| match event {
-            Event::FileChanged { file, .. } => Some(file),
-            _ => None,
-        })
-        .collect();
-    for file in changed {
-        let _ = settle(workspace, file);
+/// Does `work`. A panic ends that work only, as it ends only one request: `report_text` is reported,
+/// and the core goes on. Ending the core instead would lose the edits that are not saved.
+fn going_on_after_a_panic(work: impl FnOnce(), report_text: impl FnOnce() -> String) {
+    // Unwinding is safe for the reasons `serve` gives: documents too are swapped in whole.
+    if catch_unwind(AssertUnwindSafe(work)).is_err() {
+        report(&report_text());
     }
 }
 
-fn changes_not_passed_on_text() -> &'static str {
+/// Has the documents follow `event`, and tells the windows that watch them.
+fn tell_of(ways_in: &WaysIn, event: &Event) {
+    let told = follow_changes(&ways_in.documents, std::slice::from_ref(event));
+    push(&ways_in.protocol, told);
+}
+
+/// Each file that `events` say was changed or renamed, once. A file typed in and then renamed is held
+/// under its new path only, so it is settled there.
+fn files_to_settle(events: &[Event]) -> BTreeSet<&FilePath> {
+    let files = events.iter().filter_map(|event| match event {
+        Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
+        _ => None,
+    });
+    files.collect()
+}
+
+fn change_not_passed_on_text() -> String {
     "the core failed while it passed a change on, and an open window may not show it. No edit is \
      lost: close the window and open it again."
+        .to_string()
+}
+
+fn file_not_settled_text(file: &FilePath) -> String {
+    format!(
+        "the core failed while it read the nodes of {file} again after a change. No edit is lost, and \
+         open windows show the change. It tries again after the next change to the file."
+    )
 }
 
 /// The two ways into the core of one repository: requests from the command line, and agents'

@@ -280,12 +280,38 @@ fn a_message_longer_than_all_that_may_wait_still_arrives() {
     let read = core.while_serving(|| {
         let watched = core.watching("main");
         push(&core.protocol, events);
+        // The core takes one thing at a time, so once this is answered both are waiting.
+        send(&core.protocol, &document_text("main")).unwrap();
         next_ones(&watched, 2)
     });
 
     assert_eq!(
         read.iter().map(summary).collect::<Vec<_>>(),
         ["pushed 1", "pushed 2"]
+    );
+}
+
+/// The long one stands between two short ones, all three unread.
+#[test]
+fn a_message_longer_than_all_that_may_wait_arrives_behind_another() {
+    let core = WatchedCore::in_memory();
+    let mut events = changes_of_1_kib(3);
+    let DocumentEvent::BlockChanged { change, .. } = &mut events[1] else {
+        panic!("expected a change of a block");
+    };
+    change.edits[0].text = "x".repeat(65 * 1024 * 1024);
+
+    let read = core.while_serving(|| {
+        let watched = core.watching("main");
+        push(&core.protocol, events);
+        // The core takes one thing at a time, so once this is answered all three are waiting.
+        send(&core.protocol, &document_text("main")).unwrap();
+        next_ones(&watched, 3)
+    });
+
+    assert_eq!(
+        read.iter().map(summary).collect::<Vec<_>>(),
+        ["pushed 1", "pushed 2", "pushed 3"]
     );
 }
 

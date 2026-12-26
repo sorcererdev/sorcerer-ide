@@ -25,8 +25,12 @@ const CARRY_AFTER_A_TYPED_EDIT: Duration = Duration::from_millis(5);
 const DIFF_THEN_CARRY: Duration = Duration::from_micros(6_100);
 const KEPT_BYTES_OF_A_LARGE_DIFF: Duration = Duration::from_millis(3);
 
-/// Cursors moved in one timed run of the `move a position` row.
+/// Cursors moved in one timed run of the row `move a position`, and ranges followed in one of the
+/// than the clock's tick.
 const CURSORS: usize = 1000;
+
+/// The length of each range of the row `follow a range`.
+const RANGE_BYTES: usize = 50;
 
 /// Everything the rows share, made once and outside every timing.
 pub struct Sample {
@@ -171,8 +175,8 @@ fn follow_a_range(sample: &Sample) -> Result {
         .expect("the keystroke applies")
         .kept;
     let ranges: Vec<Range<usize>> = (0..CURSORS)
-        .map(|n| sample.text.len() * n / CURSORS)
-        .map(|start| start..start + 50)
+        .map(|n| (sample.text.len() - RANGE_BYTES) * n / CURSORS)
+        .map(|start| start..start + RANGE_BYTES)
         .collect();
     let followed_all = |()| {
         ranges

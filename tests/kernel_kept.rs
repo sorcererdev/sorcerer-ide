@@ -697,8 +697,5 @@ fn a_range_cut_and_pasted_elsewhere_is_removed_and_touched() {
     let a = Text::new(MONEY_TEST);
     let cut_and_pasted = apply(&a, vec![exact(70..150, ""), moved_from_a(153, 70..150)]).kept;
 
-    let (start, end, touched) = followed(&cut_and_pasted, 70..150);
-
-    assert_eq!(start, end);
-    assert!(touched);
+    assert_eq!(followed(&cut_and_pasted, 70..150), (70, 70, true));
 }

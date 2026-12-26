@@ -26,7 +26,7 @@ use sorcerer_ide::protocol::commands::next_message::next_message;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WirePlace,
+    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WireNode, WirePlace,
 };
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{next, summary, typed_at};
@@ -867,18 +867,15 @@ fn read_until(watched: &Watched, expected: &str) {
 
 /// Version A as a block of `main`, added on the connection.
 fn version_a_added(watched: &Watched) -> WireBlock {
-    let whole_file = Request::Nodes {
-        file: A_PATH.to_string(),
-        kind: Some("file".to_string()),
-        lines: None,
-    };
-    let Answer::Nodes(files) = answer_to(watched, &whole_file) else {
-        panic!("expected the nodes");
-    };
+    file_added(watched, A_PATH)
+}
+
+/// The whole of `file` as a block of `main`, added on the connection.
+fn file_added(watched: &Watched, file: &str) -> WireBlock {
     let add = Request::AddBlock {
         document: "main".to_string(),
-        file: A_PATH.to_string(),
-        node: files[0].node.clone(),
+        file: file.to_string(),
+        node: whole_file(watched, file),
         place: WirePlace::Top,
     };
     match answer_to(watched, &add) {
@@ -887,19 +884,37 @@ fn version_a_added(watched: &Watched) -> WireBlock {
     }
 }
 
+/// The id of the file's own node.
+fn whole_file(watched: &Watched, file: &str) -> WireNode {
+    let whole_file = Request::Nodes {
+        file: file.to_string(),
+        kind: Some("file".to_string()),
+        lines: None,
+    };
+    let Answer::Nodes(files) = answer_to(watched, &whole_file) else {
+        panic!("expected the nodes");
+    };
+    files[0].node.clone()
+}
+
 /// Types `(` and then `)` after `self.time`, which makes version C of version A, and reads until the
 /// push of the second.
 fn type_the_brackets(watched: &Watched, block: WireBlock) {
-    let Answer::Typed { changes, .. } = answer_to(watched, &typed_at(&block, 1037, "(")) else {
+    let block_in_b = typed(watched, &block, 1037, "(");
+    typed(watched, &block_in_b, 1038, ")");
+    read_until(watched, "pushed 2");
+}
+
+/// Types `text` at the byte `at` of `block`, and gives the block as the next edit is to name it.
+fn typed(watched: &Watched, block: &WireBlock, at: usize, text: &str) -> WireBlock {
+    let Answer::Typed { changes, .. } = answer_to(watched, &typed_at(block, at, text)) else {
         panic!("expected the edit to be made");
     };
-    let block_in_b = WireBlock {
+    WireBlock {
         version: changes[0].new.clone(),
         last_change: changes[0].number,
-        ..block
-    };
-    answer_to(watched, &typed_at(&block_in_b, 1038, ")"));
-    read_until(watched, "pushed 2");
+        ..block.clone()
+    }
 }
 
 /// `text` with each of `edits` made in it, one after another.
@@ -982,6 +997,71 @@ fn an_id_read_after_typing_is_followed_over_the_next_edit() {
     );
     repository.run(&["stop", "--discard"]);
     core.ended_well();
+}
+
+/// The core is busy settling a long file while version A is typed in and renamed, so it hears of both
+/// at once. The file must be settled under its new path: an id read of what was typed is then still
+/// followed after the next edit there. The block at the new path was made before, of a file since
+/// deleted, as a block added after the rename would itself settle the file.
+#[test]
+fn a_file_typed_in_and_renamed_at_once_is_settled_under_its_new_path() {
+    let repository = Repository::with_version_a();
+    let folder = repository.folder.path();
+    std::fs::write(folder.join("long.rs"), "fn f() {}\n".repeat(20_000)).unwrap();
+    std::fs::write(folder.join("new.rs"), "fn old() {}\n").unwrap();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let long = file_added(&watched, "long.rs");
+    let block = version_a_added(&watched);
+    file_added(&watched, "new.rs");
+    let delete = Request::DeleteFile {
+        file: "new.rs".to_string(),
+        node: whole_file(&watched, "new.rs"),
+    };
+    answer_to(&watched, &delete);
+
+    let long = typed(&watched, &long, 0, "\n");
+    let block = typed(&watched, &block, 1037, "(");
+    typed(&watched, &block, 1038, ")");
+    let rename = Request::RenameFile {
+        file: A_PATH.to_string(),
+        to: "new.rs".to_string(),
+    };
+    answer_to(&watched, &rename);
+    // The second save is told only once the files changed before the first are settled.
+    save_and_read_until_told(&watched, 2);
+    typed(&watched, &long, 0, "\n");
+    save_and_read_until_told(&watched, 1);
+
+    typed(&watched, &block_now(&watched, "new.rs"), 0, "\n");
+    let read = repository.run(&["read", "new.rs", "106@f7dc094e.a425fcd3"]);
+    assert_eq!(
+        read.out, "fn now(&self) -> SystemTime {\n        self.time()\n    }\n",
+        "{read:?}"
+    );
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+/// Saves the files of `main`, `files` of them unsaved, and reads until each save is told.
+fn save_and_read_until_told(watched: &Watched, files: usize) {
+    let save = Request::SaveDocument {
+        document: "main".to_string(),
+    };
+    answer_to(watched, &save);
+    (0..files).for_each(|_| read_until(watched, "saved"));
+}
+
+/// The block of `file` in `main`, as it is now.
+fn block_now(watched: &Watched, file: &str) -> WireBlock {
+    let main = Request::DocumentText {
+        document: "main".to_string(),
+    };
+    let Answer::Document(document) = answer_to(watched, &main) else {
+        panic!("expected the document");
+    };
+    let mut blocks = document.blocks.into_iter();
+    blocks.find(|block| block.file == file).unwrap()
 }
 
 #[test]
