@@ -1,7 +1,10 @@
 //! Running actions: which can run now, and what each does to the view.
 //!
-//! An action has one arm in [`can_run`], one in [`run`] and one that says what it is to a waiting
-//! operator. The work itself is elsewhere: an arm only calls it.
+//! Five questions are asked of an action, and it has an arm in the function that answers each:
+//! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
+//! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator ([`ToAnOperator::of`])
+//! and whether the window follows the head after it ([`is_about_the_heads`]). The work itself is
+//! elsewhere: an arm of [`run`] only calls it.
 
 use crate::actions::action::{Action, Object, Target};
 use crate::effect::Effect;
@@ -25,7 +28,23 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
     match action {
         Action::PlaceCursor | Action::DragSelection => view.position_at_the_pointer().is_some(),
         Action::ScrollWithWheel => view.rows_turned().is_some(),
-        _ => !action.wants_a_character(),
+        Action::Move(_)
+        | Action::Extend(_)
+        | Action::Select(_)
+        | Action::Collapse(_)
+        | Action::Operator(_)
+        | Action::Copy
+        | Action::Register(_)
+        | Action::CountDigit(_)
+        | Action::Set { .. }
+        | Action::Cancel
+        | Action::ShowKeys
+        | Action::AskAction
+        | Action::InsertText(_)
+        | Action::PromptAccept
+        | Action::PromptCancel
+        | Action::PromptDeleteBack
+        | Action::Quit => !action.wants_a_character(),
     }
 }
 

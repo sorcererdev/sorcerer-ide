@@ -37,10 +37,7 @@ impl Pressed {
         match step {
             Step::Key(key) => Pressed::Key {
                 key: key.clone(),
-                typed: match key {
-                    Key::Typed(typed) => Some(*typed),
-                    Key::Named { .. } => None,
-                },
+                typed: key.types(),
             },
             Step::AnyCharacter => Pressed::AnyCharacter,
             Step::Click => Pressed::Click,

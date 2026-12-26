@@ -359,24 +359,25 @@ fn a_position_and_its_drawn_place_give_each_other_back() {
         let position = Position { block: 1, byte };
         let place = Place { row, column };
         assert_eq!(text.place_of(position), Some(place));
-        assert_eq!(text.position_at(place), Some(position));
+        assert_eq!(text.nearest_to_place(place), Some(position));
     }
 }
 
 #[test]
-fn a_place_inside_a_tab_or_past_a_line_end_gives_the_tab_or_the_line_end() {
+fn a_place_with_no_character_gives_the_nearest_one() {
     let blocks = vec![block("src/a.rs", "\tab\r\n")];
     let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
     let text = layout.text(&blocks);
-    let byte_at = |row, column| {
-        text.position_at(Place { row, column })
-            .map(|position| position.byte)
-    };
 
-    assert_eq!(byte_at(1, 2), Some(0));
-    assert_eq!(byte_at(1, 40), Some(3));
-    assert_eq!(byte_at(0, 0), None);
-    assert_eq!(byte_at(2, 0), None);
+    for (place, row, column, byte) in [
+        ("inside the tab", 1, 2, 0),
+        ("past the line's end", 1, 40, 3),
+        ("on the header", 0, 0, 0),
+        ("below the last row", 2, 0, 0),
+    ] {
+        let nearest = text.nearest_to_place(Place { row, column });
+        assert_eq!(nearest, Some(Position { block: 1, byte }), "{place}");
+    }
 }
 
 #[test]

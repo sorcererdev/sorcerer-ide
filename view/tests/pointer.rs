@@ -53,6 +53,27 @@ fn a_click_on_the_header_of_a_block_goes_to_the_first_line_below_it() {
     }
 }
 
+/// The tab fills columns 1 to 3. Each `漢` is one column to the view, however wide it is painted,
+/// and three bytes long.
+#[test]
+fn a_click_finds_the_character_beside_a_tab_and_among_wide_ones() {
+    let blocks = vec![block(1, "a\tb\n漢漢x\n")];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+
+    for (row, column, byte) in [
+        (1, 0, 0),
+        (1, 1, 1),
+        (1, 3, 1),
+        (1, 4, 2),
+        (2, 0, 4),
+        (2, 1, 7),
+        (2, 2, 10),
+    ] {
+        click(&mut view, row, column);
+        assert_eq!(head(&view), byte, "{row}, {column}");
+    }
+}
+
 #[test]
 fn a_drag_selects_from_the_click_to_the_pointer() {
     let mut view = view_of_version_a(40);
@@ -152,6 +173,26 @@ fn a_click_and_a_drag_drop_the_keys_so_far_and_the_operator() {
         assert_eq!(view.context("waiting"), Some("nothing"), "{pointed:?}");
         assert_eq!(head(&view), 61, "{pointed:?}");
         assert!(view.register().is_none(), "{pointed:?}");
+    }
+}
+
+/// After a click `j` goes one line down, not three, and `y y` stays off the clipboard.
+#[test]
+fn a_click_drops_a_count_and_a_register_in_every_mode() {
+    for mode in ["escape", "v", "V"] {
+        let mut view = view_of_version_a(40);
+        press(&mut view, mode);
+        press(&mut view, "3");
+        click(&mut view, 5, 0);
+        press(&mut view, "j");
+        assert_eq!(line_of_the_head(&view), 6, "{mode}");
+
+        press(&mut view, mode);
+        press(&mut view, "\" +");
+        click(&mut view, 5, 0);
+        press(&mut view, "y y");
+        assert!(view.register().is_some(), "{mode}");
+        assert_eq!(view.next_effect(), None, "{mode}");
     }
 }
 

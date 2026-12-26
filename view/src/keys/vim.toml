@@ -11,7 +11,6 @@ wheel = "scroll_with_wheel"
 # Every mode. The list of keys shows its first lines only, so what a person needs first is first.
 [[layer]]
 when = "prompt == closed"
-keys."f1" = "show_keys"
 keys.":" = "ask_action"
 keys."h" = "move left"
 keys."j" = "move down"
@@ -34,7 +33,7 @@ keys."G" = "move line"
 keys."ctrl-d" = "move half_window_down"
 keys."ctrl-u" = "move half_window_up"
 keys."\" <character>" = "register"
-click = "place_cursor"
+click = ["place_cursor", "cancel"]
 drag = ["drag_selection", "set mode visual"]
 keys."1" = "count_digit 1"
 keys."2" = "count_digit 2"
@@ -51,7 +50,8 @@ keys."9" = "count_digit 9"
 when = "prompt == closed"
 keys."0" = "count_digit 0"
 
-# What an operator takes, where that is not what the motion alone goes over.
+# What an operator takes, where that is not what the motion alone goes over. It takes no half
+# window: a key bound to `false` gives it up, as any key that is not bound does.
 [[layer]]
 when = "waiting == operator and prompt == closed"
 keys."y" = "select line"
@@ -68,8 +68,8 @@ keys."i {" = "select inside {"
 keys."a {" = "select around {"
 keys."i \"" = "select inside \""
 keys."a \"" = "select around \""
-keys."ctrl-d" = "cancel"
-keys."ctrl-u" = "cancel"
+keys."ctrl-d" = false
+keys."ctrl-u" = false
 
 # What the visual modes set. It holds while a line is typed too, so that a selection stays as it
 # looks. The cursor may stand on a line's end, and the selection then takes the line end.
@@ -86,10 +86,11 @@ selection = "with_its_ends"
 when = "mode == visual_line"
 selection = "whole_lines"
 
-# The keys of both visual modes. Leaving one also drops a count or a register that waits.
+# The keys of both visual modes. Leaving one also drops a count or a register that waits. The mode
+# is set before the selection collapses, which it cannot do in a document with no text.
 [[layer]]
 when = "mode != normal and prompt == closed"
-keys."escape" = ["cancel", "collapse head", "set mode normal"]
+keys."escape" = ["cancel", "set mode normal", "collapse head"]
 keys."i w" = "select inside_word"
 keys."a w" = "select around_word"
 keys."i (" = "select inside ("
@@ -100,19 +101,25 @@ keys."i {" = "select inside {"
 keys."a {" = "select around {"
 keys."i \"" = "select inside \""
 keys."a \"" = "select around \""
-click = ["place_cursor", "set mode normal"]
+click = ["place_cursor", "cancel", "set mode normal"]
 
 [[layer]]
 when = "mode == visual and prompt == closed"
 keys."y" = ["copy", "collapse start", "set mode normal"]
-keys."v" = ["cancel", "collapse head", "set mode normal"]
+keys."v" = ["cancel", "set mode normal", "collapse head"]
 keys."V" = ["cancel", "set mode visual_line"]
 
 [[layer]]
 when = "mode == visual_line and prompt == closed"
 keys."y" = ["copy", "collapse first_line", "set mode normal"]
 keys."v" = ["cancel", "set mode visual"]
-keys."V" = ["cancel", "collapse head", "set mode normal"]
+keys."V" = ["cancel", "set mode normal", "collapse head"]
+
+# The list of keys has the later layers first. This one is after those of every mode, so that the
+# first line says how to close the list.
+[[layer]]
+when = "prompt == closed"
+keys."f1" = "show_keys"
 
 # The prompt. A character that is typed goes into its line, without a binding.
 [[layer]]

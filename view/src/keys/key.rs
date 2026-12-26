@@ -154,6 +154,17 @@ impl Key {
             }),
         }
     }
+
+    /// The character a press of this key types: `G` for `G`, and a space for `space`, the one
+    /// character that is spelt as a name. `escape`, `ctrl-d` and `ctrl-space` type nothing.
+    pub(crate) fn types(&self) -> Option<char> {
+        match self {
+            Key::Typed(typed) => Some(*typed),
+            Key::Named { name, modifiers } => {
+                (name == "space" && !modifiers.name_the_key()).then_some(' ')
+            }
+        }
+    }
 }
 
 /// The modifiers `spelling` starts with, added to those `held`, and the name left after them:

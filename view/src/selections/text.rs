@@ -383,15 +383,6 @@ impl<'a> DocumentText<'a> {
         })
     }
 
-    /// The position drawn at `place`, or the end of its line when the line is shorter. `None` on a
-    /// header row and past the last row.
-    pub fn position_at(&self, place: Place) -> Option<Position> {
-        let block = self.block_on_row(place.row)?;
-        let index = (place.row - block.first_row).checked_sub(1)?;
-        let line = block.line_starts.line(block.number, block.text, index)?;
-        Some(line.at(line.byte_at(place.column)))
-    }
-
     /// The position drawn at `place`, or the nearest to it: on a header row that of the first line
     /// below, past the last row that of the last line, and past a line's end that end. In version A
     /// row 0, column 3 is byte 3. `None` when there is no line at all.
@@ -445,12 +436,6 @@ impl<'a> DocumentText<'a> {
             .blocks
             .partition_point(|block| block.first_line <= number);
         self.blocks.get(begun.checked_sub(1)?)
-    }
-
-    /// The block whose header or lines are on `row`.
-    fn block_on_row(&self, row: usize) -> Option<&BlockInDocument<'a>> {
-        self.block_on_or_above_row(row)
-            .filter(|block| row <= block.first_row + block.line_starts.count())
     }
 
     /// The block whose header is on `row` or the nearest above it.

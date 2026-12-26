@@ -14,7 +14,7 @@ use sorcerer_ide_view::register::RegisterKind::{self, Characters, Lines};
 use sorcerer_ide_view::selections::targets::{Reach, reach_of};
 use sorcerer_ide_view::view::View;
 use support::{
-    VERSION_A, anchor_and_head, block, head, press, put_the_head_at, run,
+    VERSION_A, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
     view_of_blocks_with_mapping, view_with_mapping,
 };
 
@@ -381,6 +381,29 @@ fn the_visual_modes_are_entered_changed_and_left_by_their_keys() {
         assert_eq!(view.context("mode"), Some(mode), "{keys}");
     }
     assert_eq!(anchor_and_head(&view), (1029, 1029));
+}
+
+/// From the line end at 1037, where a visual mode lets the head stand, it goes back to the last
+/// character, at column 16. Line 35 is longer, and `k` goes to that column of it.
+#[test]
+fn leaving_a_visual_mode_keeps_the_cursor_and_the_column_it_is_at() {
+    for keys in ["v $ escape", "v $ v", "V $ escape", "V $ V"] {
+        let mut view = view_at(1028);
+        press(&mut view, keys);
+        assert_eq!(anchor_and_head(&view), (1036, 1036), "{keys}");
+
+        press(&mut view, "k");
+        assert_eq!(head(&view), start_of_line(35) + 16, "{keys}");
+    }
+}
+
+#[test]
+fn with_no_text_a_visual_mode_is_left_by_its_keys() {
+    for keys in ["v escape", "v v", "V escape", "V V"] {
+        let mut view = view_of_blocks(vec![lost_block(1)]);
+        press(&mut view, keys);
+        assert_eq!(view.context("mode"), Some("normal"), "{keys}");
+    }
 }
 
 #[test]

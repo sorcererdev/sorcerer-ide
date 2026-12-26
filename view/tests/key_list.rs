@@ -45,6 +45,14 @@ fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
 }
 
 #[test]
+fn the_first_lines_say_how_to_close_the_list_in_every_mode() {
+    for keys in ["f1 v", "f1 V", "f1 y"] {
+        let lines = listed(BUILT_IN, keys);
+        assert!(keys_of(&lines[..11]).contains(&"f1"), "{keys}");
+    }
+}
+
+#[test]
 fn a_binding_that_cannot_run_gives_way_to_the_one_below() {
     let mut view = view_of(BUILT_IN);
     press(&mut view, "f1");
@@ -82,15 +90,16 @@ fn after_an_operator_the_list_has_the_keys_that_finish_it() {
 /// `v` and `:` could run, but a waiting operator is only given up by them.
 #[test]
 fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
+    let given_up_by = ["v", ":", "ctrl-d", "ctrl-u"];
     let mut view = view_of(BUILT_IN);
     press(&mut view, "f1");
-    for keys in ["v", ":"] {
+    for keys in given_up_by {
         assert_eq!(count_of(&view, keys), 1, "{keys} before the operator");
     }
 
     press(&mut view, "y");
 
-    for keys in ["v", ":"] {
+    for keys in given_up_by {
         assert_eq!(count_of(&view, keys), 0, "{keys}");
     }
     for keys in ["i w", "w", "3", "\" <character>", "escape", "f1"] {
@@ -156,7 +165,7 @@ fn the_pointers_bindings_are_listed_by_name() {
     let view = opened(BUILT_IN);
 
     for (keys, actions) in [
-        ("click", "place_cursor"),
+        ("click", "place_cursor, cancel"),
         ("drag", "drag_selection, set mode visual"),
         ("wheel", "scroll_with_wheel"),
         ("\" <character>", "register"),
@@ -250,6 +259,12 @@ fn keys_that_can_never_be_reached_are_left_out() {
             r#"keys."f <character>" = "move to_character""#,
             r#"keys."f a" = "quit""#,
             vec!["f a", "f <character>"],
+        ),
+        // `space` types a space, and `ctrl-space` types nothing.
+        (
+            "keys.\"f space\" = \"quit\"\nkeys.\"f ctrl-space\" = \"quit\"",
+            r#"keys."f <character>" = "move to_character""#,
+            vec!["f <character>", "f ctrl-space"],
         ),
         // The same key twice, bound to the same action.
         (r#"keys."g" = "quit""#, r#"keys."g" = "quit""#, vec!["g"]),
