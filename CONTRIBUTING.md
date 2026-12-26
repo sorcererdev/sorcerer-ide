@@ -189,6 +189,20 @@ The `mod` lines of `lib.rs` and of most `mod.rs` files are spellbook regions
 module, create its file and run `spellbook sync`; never type the `mod` line. Delete a file and
 `spellbook sync` drops its line. The generators run the sync for you.
 
+## Dependencies and their licences
+
+Check the licence of each dependency you add, and of what it brings with it (`cargo tree`). We
+take the licences the Zed editor takes:
+
+- MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and others as permissive are fine.
+- MPL-2.0 is fine too. It asks that changes to the package's own files are shared, and that people
+  who are given a built program are told where its source is. It asks nothing of our own code.
+- GPL and AGPL are not taken, at any depth. Ask first about any other licence.
+
+Before a built program is first given to anyone, its notices are to be generated with
+[cargo-about](https://github.com/EmbarkStudios/cargo-about), from a list of the licences we take,
+so that a licence outside the list fails the build. This is not set up yet.
+
 ## Style
 
 [CLAUDE.md](CLAUDE.md) holds the architecture rules in short and the ten rules for how the code
