@@ -11,6 +11,7 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::node_id::NodeId;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::kernel::tree::{Parse, Tree};
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
@@ -27,8 +28,8 @@ use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{
-    Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, SessionNumber,
-    TextEdit, TimeOfTheVersion,
+    Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal,
+    SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
@@ -670,6 +671,43 @@ fn a_save_does_not_ask_for_a_parse() {
     assert_eq!(parses.so_far(), parsed);
     // Saved is not settled.
     assert_eq!(settle_a(&workspace), Settled::NotParsing);
+}
+
+#[test]
+fn only_a_change_and_a_rename_ask_to_settle_a_file() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    let renamed = "src/renamed.rs";
+    let person = Author::Person;
+
+    type_in(
+        &workspace,
+        A_PATH,
+        AFTER_SELF_TIME..AFTER_SELF_TIME,
+        "_given",
+    );
+    rename(&workspace, renamed);
+    save(&workspace);
+    let delete = DeleteFileRequest {
+        file: file(renamed),
+        node: id_at(&workspace, renamed, 0),
+        author: person,
+    };
+    delete_file(&workspace, &delete).unwrap();
+    let create = CreateFileRequest {
+        file: file("src/new.rs"),
+        text: "fn new() {}\n".to_string(),
+        author: person,
+    };
+    create_file(&workspace, &create).unwrap();
+
+    let events = announced.take();
+    let to_settle: Vec<_> = events.iter().map(Event::file_to_settle).collect();
+    // What was typed in, renamed, saved, deleted and made, in that order.
+    assert_eq!(
+        to_settle,
+        [Some(&file(A_PATH)), Some(&file(renamed)), None, None, None]
+    );
 }
 
 #[test]

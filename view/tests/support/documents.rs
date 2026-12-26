@@ -1,6 +1,8 @@
 //! Documents of a few blocks given as text, and putting the cursor at a byte of one.
 
-use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Reply, Request, WireBlock, WireBlockEdit, WireDocument,
+};
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
@@ -50,6 +52,22 @@ pub fn lost_block(number: u64) -> WireBlock {
     WireBlock {
         state: "lost".to_string(),
         ..block(number, "one\n")
+    }
+}
+
+/// The request of a client that types `text` at the byte `at` of `block`, as `block` was read, in a
+/// change of its own.
+pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
+    Request::TypeInBlocks {
+        document: "main".to_string(),
+        edits: vec![WireBlockEdit {
+            block: block.number,
+            version: block.version.clone(),
+            last_change: block.last_change,
+            range: (at, at),
+            text: text.to_string(),
+        }],
+        group: None,
     }
 }
 

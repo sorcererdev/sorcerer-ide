@@ -2,12 +2,16 @@
 //! every message it gives, each in order.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
+use sorcerer_ide::protocol::messages::{LinkError, Message, Push, Request};
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::in_process_core::InProcessCore;
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
+
+/// How long any one message is awaited: far longer than an answer in memory takes, so it never
+/// decides a test that passes.
+pub const WAIT: Duration = Duration::from_secs(10);
 
 /// An [`InProcessCoreLink`] that writes down what it carries. The `Watch` the link sends itself is the
 /// first request seen.
@@ -47,6 +51,44 @@ impl RecordingLink {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// The next message. One that does not come fails the test after [`WAIT`].
+    pub fn next_soon(&self) -> Message {
+        self.next(Some(Instant::now() + WAIT))
+            .unwrap()
+            .expect("no message came in 10 seconds")
+    }
+
+    /// Whether a push of change `number`, or of a later one, was given for each of `blocks`.
+    pub fn has_told_of_change(&self, number: u64, blocks: &[u64]) -> bool {
+        let given = self.messages_given();
+        blocks.iter().all(|block| {
+            given
+                .iter()
+                .any(|message| tells_of_change(message, *block, number))
+        })
+    }
+
+    /// How many pushes were given that say `file` was saved.
+    pub fn saves_told_of(&self, file: &str) -> usize {
+        self.messages_given()
+            .iter()
+            .filter(|message| tells_of_a_save(message, file))
+            .count()
+    }
+}
+
+/// Whether `message` is a push that tells `block` of change `number` or of a later one.
+fn tells_of_change(message: &Message, block: u64, number: u64) -> bool {
+    matches!(
+        message,
+        Message::Push(Push::BlockChanged { change, .. })
+            if change.block == block && change.number >= number
+    )
+}
+
+fn tells_of_a_save(message: &Message, of: &str) -> bool {
+    matches!(message, Message::Push(Push::FileSaved { file, .. }) if file == of)
 }
 
 impl CoreLink for RecordingLink {

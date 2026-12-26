@@ -97,3 +97,15 @@ pub enum Event {
         author: Author,
     },
 }
+
+impl Event {
+    /// The file that is to be settled after this event, if there is one: the file that changed, or
+    /// the new path of the one that was renamed. A file typed in and then renamed is held under its
+    /// new path only, so it is settled there. A file made, deleted or saved asks for nothing.
+    pub fn file_to_settle(&self) -> Option<&FilePath> {
+        match self {
+            Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
+            Event::FileCreated { .. } | Event::FileDeleted { .. } | Event::FileSaved { .. } => None,
+        }
+    }
+}

@@ -1,8 +1,6 @@
 //! Pressing keys in a test, written as a mapping spells them, and the desk they are pressed at.
 
-use std::time::{Duration, Instant};
-
-use sorcerer_ide::protocol::messages::{Message, Push};
+use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireRefusal};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
@@ -15,11 +13,7 @@ use sorcerer_ide_view::view::View;
 
 use super::core::{A_PATH, TestCore, VERSION_A};
 use super::documents::put_the_head_at;
-use super::recording_link::RecordingLink;
-
-/// How long any one message is awaited: far longer than an answer in memory takes, so it never
-/// decides a test that passes.
-const WAIT: Duration = Duration::from_secs(10);
+use super::recording_link::{RecordingLink, WAIT};
 
 /// The rows of text of a desk's window.
 const ROWS: usize = 20;
@@ -43,19 +37,19 @@ impl Desk {
         Desk::on_text(VERSION_A)
     }
 
-    /// A desk with the built-in mapping on a file that holds `text`.
+    /// A desk with the built-in mapping on a file that holds `text`. Version A is shown from its own
+    /// path, [`A_PATH`], so that an agent finds its functions there to replace. Any other text is in
+    /// `src/text.txt`, a file of no language, which is one node.
     pub fn on_text(text: &str) -> Desk {
         Desk::with(built_in("vim").unwrap(), text)
     }
 
-    /// A desk on a file that holds `text`, its mapping read from `toml`, which may name a built-in
-    /// one as its parent.
+    /// A desk on a file that holds `text`, at the path that [`Desk::on_text`] says, its mapping read
+    /// from `toml`, which may name a built-in one as its parent.
     pub fn with_mapping(toml: &str, text: &str) -> Desk {
         Desk::with(mapping_of(toml), text)
     }
 
-    /// Version A is shown from its own path, so that its functions are nodes for an agent to
-    /// replace. Any other text is a file of no language, and one node.
     fn with(mapping: Mapping, text: &str) -> Desk {
         let core = TestCore::with_version_a();
         if text == VERSION_A {
@@ -95,34 +89,42 @@ impl Desk {
     /// A reply cannot be passed over, as messages keep their order: with one held back, let it come
     /// first.
     pub fn take_pushes_up_to(&mut self, number: u64) {
-        while !self.was_told_of(number) {
-            let message = self.link.next(Some(Instant::now() + WAIT)).unwrap();
-            let push = match message {
-                Some(push @ Message::Push(_)) => push,
-                Some(Message::Reply(reply)) => panic!("a reply is before the push: {reply:?}"),
-                None => panic!("no push of change {number} came"),
-            };
-            self.view.take(Input::FromCore(push));
+        let blocks = self.blocks_of_the_first_file();
+        while !self.link.has_told_of_change(number, &blocks) {
+            self.take_the_next_push();
         }
     }
 
-    /// Whether a push of change `number`, or of a later one, was given for each block of the first
-    /// block's file.
-    fn was_told_of(&self, number: u64) -> bool {
-        let given = self.link.messages_given();
+    /// Gives the view the pushes that have come, up to the one that says the first block's file was
+    /// saved for the `count`th time since the link was opened: 1 for the first save. A save has no
+    /// number of its own. It waits as [`Desk::take_pushes_up_to`] does.
+    pub fn take_pushes_up_to_save(&mut self, count: usize) {
+        let file = self.view.blocks()[0].file.clone();
+        while self.link.saves_told_of(&file) < count {
+            self.take_the_next_push();
+        }
+    }
+
+    fn take_the_next_push(&mut self) {
+        match self.link.next_soon() {
+            Message::Reply(reply) => panic!("a reply is before the push: {reply:?}"),
+            push => self.view.take(Input::FromCore(push)),
+        }
+    }
+
+    /// The numbers of the blocks of the first block's file, that one included.
+    fn blocks_of_the_first_file(&self) -> Vec<u64> {
         let blocks = self.view.blocks();
         blocks
             .iter()
             .filter(|block| block.file == blocks[0].file)
-            .all(|block| {
-                given
-                    .iter()
-                    .any(|message| tells_of(message, block.number, number))
-            })
+            .map(|block| block.number)
+            .collect()
     }
 
     /// Presses keys and sends what the view asks, without taking a reply. The replies wait on the link
-    /// until [`Desk::let_the_reply_come`].
+    /// until [`Desk::let_the_reply_come`]. The core does what is asked: for a refusal by hand see
+    /// [`Desk::refuse_what_is_asked`].
     pub fn press_with_the_reply_held(&mut self, keys: &str) {
         for spelling in keys.split(' ') {
             press(&mut self.view, spelling);
@@ -138,6 +140,31 @@ impl Desk {
         self.settle();
     }
 
+    /// Refuses what the view asks now, with `reason` and `text`, and gives the request back. The core
+    /// never sees it, so it changes nothing and no reply of its own is left on the link.
+    ///
+    /// The keys before it are pressed with [`press`], which sends nothing, and so are those that are to
+    /// wait behind the request:
+    ///
+    /// ```text
+    /// press(&mut desk.view, "z i q");
+    /// desk.refuse_what_is_asked("no_such_block", "no.");
+    /// desk.let_the_reply_come();
+    /// ```
+    ///
+    /// The last line settles what the view asks after the refusal.
+    pub fn refuse_what_is_asked(&mut self, reason: &str, text: &str) -> Request {
+        let request = self.view.next_request().expect("the view asks nothing now");
+        let refused = Reply::Refused(WireRefusal {
+            reason: reason.to_string(),
+            text: text.to_string(),
+            now: None,
+            files: Vec::new(),
+        });
+        self.view.take(Input::FromCore(Message::Reply(refused)));
+        request
+    }
+
     /// The text of the first block, as the view has it.
     pub fn text(&self) -> String {
         self.view.blocks()[0].text.clone()
@@ -146,15 +173,6 @@ impl Desk {
     fn settle(&mut self) {
         settle(&mut self.view, &self.link, WAIT).unwrap();
     }
-}
-
-/// Whether `message` is a push that tells `block` of change `number` or of a later one.
-fn tells_of(message: &Message, block: u64, number: u64) -> bool {
-    matches!(
-        message,
-        Message::Push(Push::BlockChanged { change, .. })
-            if change.block == block && change.number >= number
-    )
 }
 
 /// Presses each of `keys` in turn. They are in the mapping's spelling with a space between two:

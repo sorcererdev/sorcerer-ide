@@ -12,7 +12,7 @@ use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireEdit, WirePlace,
+    Answer, LinkError, Message, Push, Reply, Request, WireEdit, WirePlace,
 };
 use sorcerer_ide::workspace::{Author, FilePath};
 use sorcerer_ide_view::colour::colours::NoColours;
@@ -23,7 +23,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, path_from_the_root};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
-use support::{A_PATH, Desk, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
+use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, typed_at};
 
 /// How long a test waits for any one reply before it fails: far longer than an answer in memory
 /// takes, so it never decides a test that passes.
@@ -55,21 +55,6 @@ fn version_a_saved() -> DocumentEvent {
         file: FilePath::new(A_PATH).unwrap(),
         version: Text::new(VERSION_A).version(),
         author: Author::Person,
-    }
-}
-
-/// `text` typed at the byte `at` of `block`, as `block` was read.
-fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
-    Request::TypeInBlocks {
-        document: "main".to_string(),
-        edits: vec![WireBlockEdit {
-            block: block.number,
-            version: block.version.clone(),
-            last_change: block.last_change,
-            range: (at, at),
-            text: text.to_string(),
-        }],
-        group: None,
     }
 }
 
@@ -242,7 +227,7 @@ fn settling_takes_a_push_between_two_replies() {
     let core = TestCore::with_version_a();
     let link = core.watching_main();
 
-    // The core has answered the link's `Watch`, and no other request has been sent.
+    // The link's `Watch` is in line before the push, and nothing else has been asked.
     push(&core.protocol, vec![version_a_saved()]);
     let view = settled(Some(A_PATH), &link);
 
@@ -253,54 +238,6 @@ fn settling_takes_a_push_between_two_replies() {
     assert!(view.settled());
     assert_eq!(view.blocks().len(), 1);
     assert_eq!(view.status(), "main  1 block");
-}
-
-#[test]
-fn a_desk_holds_a_reply_back_until_it_is_let_come() {
-    let core = TestCore::with_version_a();
-    let link = core.watching_main();
-    let mut view = opening(Some(A_PATH));
-    view.take(Input::FromCore(next_message(&link)));
-    let mut desk = Desk { view, link, core };
-
-    desk.press_with_the_reply_held("j k");
-
-    let seen = desk.link.requests_seen();
-    assert!(
-        matches!(
-            seen.as_slice(),
-            [Request::Watch { .. }, Request::Nodes { .. }]
-        ),
-        "the core saw {seen:?}"
-    );
-    assert!(!desk.view.settled());
-
-    desk.let_the_reply_come();
-
-    assert!(desk.view.settled());
-    assert_eq!(desk.text(), VERSION_A);
-}
-
-#[test]
-fn a_desk_takes_the_push_of_an_agents_change() {
-    let mut desk = Desk::on_version_a().at(1033);
-
-    desk.core.agent_replaces(
-        A_PATH,
-        "pub fn at(time: SystemTime) -> Self {",
-        "pub fn at_time(time: SystemTime) -> Self {\n        Self { time }\n    }",
-    );
-    desk.take_pushes_up_to(1);
-
-    let given = desk.link.messages_given();
-    let Some(Message::Push(Push::BlockChanged { change, .. })) = given.last() else {
-        panic!("the last message is no change of a block: {given:?}");
-    };
-    assert_eq!(change.number, 1);
-    assert_eq!(change.author, "session 1");
-    // It has come already, so this waits for nothing.
-    desk.take_pushes_up_to(1);
-    assert_eq!(desk.link.messages_given(), given);
 }
 
 #[test]

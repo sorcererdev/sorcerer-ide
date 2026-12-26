@@ -164,7 +164,9 @@ fn pass_events_on(ways_in: &WaysIn) {
         for event in &events {
             pass_on(ways_in, event);
         }
-        for file in files_to_settle(&events) {
+        let files_to_settle: BTreeSet<&FilePath> =
+            events.iter().filter_map(Event::file_to_settle).collect();
+        for file in files_to_settle {
             // What `settle` answers is no fault, whatever it is: a text that does not parse waits for
             // the next edit, one that has moved on is announced again, and a workspace that refuses is
             // closed.
@@ -219,16 +221,6 @@ fn start_the_windows_again(ways_in: &WaysIn) {
         || close_watching(&ways_in.protocol),
         windows_not_closed_text,
     );
-}
-
-/// Each file that `events` say was changed or renamed, once. A file typed in and then renamed is held
-/// under its new path only, so it is settled there.
-fn files_to_settle(events: &[Event]) -> BTreeSet<&FilePath> {
-    let files = events.iter().filter_map(|event| match event {
-        Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
-        _ => None,
-    });
-    files.collect()
 }
 
 fn change_not_passed_on_text() -> String {

@@ -10,11 +10,11 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Reply, Request, WireRefusal};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request, WireRefusal};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
-use sorcerer_ide::workspace::{Author, FilePath, HeldNode, NodeLine, SessionNumber};
+use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, SessionNumber};
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 
 use super::recording_link::RecordingLink;
@@ -81,9 +81,26 @@ impl TestCore {
     /// `first_line`: the outermost, when several do. With `pub fn at(time: SystemTime) -> Self {` it
     /// is the whole function `at` of version A, without its doc comment.
     ///
-    /// The change is made when this returns. The push of it may still be on its way to the links:
-    /// `Desk::take_pushes_up_to` waits for it.
+    /// It keeps its place among the other messages, whichever thread is faster. It comes after the
+    /// reply to what a link asked before, held or not; and when this returns, the push of it is in
+    /// line on every link that watches `main`, before the reply to what is asked next.
+    ///
+    /// The core refuses an agent while the text does not parse, and that fails the test. So with `(` typed
+    /// into version A, the agent has to act before the `(` is sent.
     pub fn agent_replaces(&self, file: &str, first_line: &str, text: &str) {
+        let watching = self.watching_main();
+        // The core takes one request at a time: with this reply come, it has answered all before it.
+        let document = watching.next_soon();
+        let number = self.replaced_by_an_agent(file, first_line, text);
+        // It tells every link that watches in one step: what this one is told, all have in line.
+        let blocks = shown_blocks_of(file, &document);
+        while !watching.has_told_of_change(number, &blocks) {
+            watching.next_soon();
+        }
+    }
+
+    /// Makes the agent's change, and gives its number.
+    fn replaced_by_an_agent(&self, file: &str, first_line: &str, text: &str) -> u64 {
         let file = FilePath::new(file).unwrap();
         let request = ReplaceNodeRequest {
             node: held(&self.node_starting_with(&file, first_line)),
@@ -91,7 +108,11 @@ impl TestCore {
             text: text.to_string(),
             author: Author::Session(SessionNumber::FIRST),
         };
-        replace_node(&self.workspace, &request).unwrap();
+        let replaced = replace_node(&self.workspace, &request).unwrap();
+        match replaced.events.last() {
+            Some(Event::FileChanged { number, .. }) => number.get(),
+            other => panic!("a replace ends with the change it made, not with {other:?}"),
+        }
     }
 
     fn node_starting_with(&self, file: &FilePath, first_line: &str) -> NodeLine {
@@ -119,6 +140,19 @@ impl TestCore {
             Reply::Ok(answer) => panic!("expected a refusal, got {answer:?}"),
         }
     }
+}
+
+/// The blocks of `file` that `document`, the reply to a `Watch`, shows: those that are told of a change.
+fn shown_blocks_of(file: &str, document: &Message) -> Vec<u64> {
+    let Message::Reply(Reply::Ok(Answer::Document(document))) = document else {
+        panic!("not a document: {document:?}");
+    };
+    document
+        .blocks
+        .iter()
+        .filter(|block| block.file == file && block.state == "shown")
+        .map(|block| block.number)
+        .collect()
 }
 
 /// The node's id as an author holds it after reading it.

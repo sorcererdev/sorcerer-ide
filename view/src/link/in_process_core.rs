@@ -83,21 +83,16 @@ impl Drop for InProcessCore {
 /// reply. The program also goes on after a panic, which here ends the thread.
 fn pass_events_on(parts: &InProcessParts) {
     while let Some(events) = parts.announced.wait() {
-        push(&parts.protocol, follow_changes(&parts.documents, &events));
-        for file in files_to_settle(&events) {
+        for event in &events {
+            let told = follow_changes(&parts.documents, std::slice::from_ref(event));
+            push(&parts.protocol, told);
+        }
+        let files_to_settle: BTreeSet<&FilePath> =
+            events.iter().filter_map(Event::file_to_settle).collect();
+        for file in files_to_settle {
             // No answer is a fault: a text that does not parse waits for the next edit, and one that
             // has moved on is announced again.
             let _ = settle(&parts.workspace, file);
         }
     }
-}
-
-/// Each file that `events` say was changed or renamed, once. A renamed one is held under its new
-/// path only.
-fn files_to_settle(events: &[Event]) -> BTreeSet<&FilePath> {
-    let files = events.iter().filter_map(|event| match event {
-        Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
-        _ => None,
-    });
-    files.collect()
 }
