@@ -6,6 +6,7 @@ pub mod key;
 pub mod key_list;
 pub mod lookup;
 pub mod mapping;
+pub mod mapping_at_start;
 pub mod read_mapping;
 pub mod settings_in_force;
 // spellbook:end view-files-of-a-folder

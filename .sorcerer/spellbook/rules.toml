@@ -41,6 +41,10 @@
 #   (but `lib.rs` and `main.rs`) starts with `#![cfg(target_os = "macos")]`. Neither is checked.
 # - That the core's `Cargo.toml` never lists the view or the window. Cargo says it: the view
 #   rests on the core, and a core resting on the view would be a cycle.
+# - A mode's name (`normal`, `visual`, `insert`) in the view's or the window's code. The two rules
+#   `no-editors-name-…` find the name of the editor; the modes are plain words that the code may
+#   use for other things, so a match cannot tell. A key's meaning written in code under another
+#   name is not found either. They also skip `built_in.rs` whole.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.
@@ -203,6 +207,39 @@ match    = { any = [
 message  = "only the window crate names the toolkit"
 severity = "error"
 why      = "scry.toml the-view-and-the-window; docs/architecture.md, The view and the window"
+
+# No editor's name in the code: what an editor does is said in a mapping's file. `built_in.rs` is
+# the one place that names the mapping built into the program. Two rules again, one per crate.
+[rules.no-editors-name-in-the-view]
+files    = "view/src/**.rs"
+exclude  = ["view/src/keys/built_in.rs"]
+match    = { any = [
+  { kind = "identifier", regex = "(?i)vim" },
+  { kind = "type_identifier", regex = "(?i)vim" },
+  { kind = "field_identifier", regex = "(?i)vim" },
+  { kind = "shorthand_field_identifier", regex = "(?i)vim" },
+  { kind = "string_content", regex = "(?i)vim" },
+  { kind = "line_comment", regex = "(?i)vim" },
+  { kind = "block_comment", regex = "(?i)vim" },
+] }
+message  = "only view/src/keys/built_in.rs names Vim: say what the code does, bind it in a mapping, and call default_mapping()"
+severity = "error"
+why      = "an editor's ways are data in a mapping's file, never a rule in the code"
+
+[rules.no-editors-name-in-the-window]
+files    = "window/src/**.rs"
+match    = { any = [
+  { kind = "identifier", regex = "(?i)vim" },
+  { kind = "type_identifier", regex = "(?i)vim" },
+  { kind = "field_identifier", regex = "(?i)vim" },
+  { kind = "shorthand_field_identifier", regex = "(?i)vim" },
+  { kind = "string_content", regex = "(?i)vim" },
+  { kind = "line_comment", regex = "(?i)vim" },
+  { kind = "block_comment", regex = "(?i)vim" },
+] }
+message  = "the window never names Vim: say what the code does, and call default_mapping()"
+severity = "error"
+why      = "an editor's ways are data in a mapping's file, never a rule in the code"
 
 [rules.view-mod-rs-declarations-only]
 files    = "view/src/**/mod.rs"

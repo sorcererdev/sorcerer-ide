@@ -1,0 +1,144 @@
+//! A person's own mapping: where its file is, how it is read, and what the view starts with when
+//! the file has a fault. No test reads or sets the environment.
+
+mod support;
+
+use std::path::PathBuf;
+
+use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::built_in;
+use sorcerer_ide_view::keys::mapping::Mapping;
+use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
+use sorcerer_ide_view::link::own_mapping::{own_mapping_path, own_mapping_text_at};
+use sorcerer_ide_view::view::View;
+use support::{block, document, head, press, put_the_head_at, view_with_mapping};
+
+const REBINDS_ONE_KEY: &str = r#"
+name = "mine"
+parent = "vim"
+[[layer]]
+keys."H" = "move first_non_blank"
+keys."w" = false
+"#;
+
+#[test]
+fn the_file_is_in_the_folder_for_settings() {
+    for (config_home, home, app_data, expected) in [
+        (
+            Some("/c"),
+            Some("/h"),
+            None,
+            Some("/c/sorcerer-ide/keys.toml"),
+        ),
+        (
+            None,
+            Some("/h"),
+            None,
+            Some("/h/.config/sorcerer-ide/keys.toml"),
+        ),
+        (
+            Some(""),
+            Some("/h"),
+            None,
+            Some("/h/.config/sorcerer-ide/keys.toml"),
+        ),
+        (
+            Some("/c"),
+            Some("/h"),
+            Some("/a"),
+            Some("/a/sorcerer-ide/keys.toml"),
+        ),
+        (None, Some(""), None, None),
+        (None, None, None, None),
+    ] {
+        assert_eq!(
+            own_mapping_path(config_home, home, app_data),
+            expected.map(PathBuf::from),
+            "{config_home:?} {home:?} {app_data:?}"
+        );
+    }
+}
+
+#[test]
+fn a_file_with_a_parent_rebinds_one_key_and_takes_one_away() {
+    let (mapping, notice) = mapping_at_start(Some(REBINDS_ONE_KEY));
+    assert_eq!((mapping.name(), notice), ("mine", None));
+
+    for (keys, from, expected) in [("H", 1020, 1028), ("w", 1028, 1028)] {
+        let mut view = view_with_mapping(REBINDS_ONE_KEY, 20);
+        put_the_head_at(&mut view, from);
+        press(&mut view, keys);
+        assert_eq!(head(&view), expected, "{keys}");
+    }
+    assert_eq!(head_after(mapping, "j"), 4, "j is the parent's");
+}
+
+#[test]
+fn a_file_with_a_fault_is_set_aside_whole() {
+    let good_lines = REBINDS_ONE_KEY.trim_start();
+    for (fault, line, named) in [
+        ("keys = [", 6, ""),
+        ("[[layer]]\nkeys.\"x\" = \"moov left\"", 7, "moov"),
+        ("[[layer]]\nwhen = \"moood == normal\"", 7, "moood"),
+    ] {
+        assert_set_aside(&format!("{good_lines}{fault}\n"), line, named);
+    }
+    assert_set_aside("name = \"mine\"\nparent = \"emacs\"\n", 2, "emacs");
+}
+
+#[test]
+fn with_no_file_the_view_starts_with_the_built_in_mapping() {
+    let (mapping, notice) = mapping_at_start(None);
+    assert_eq!((mapping.name(), notice), ("vim", None));
+}
+
+#[test]
+fn the_file_is_read_as_text() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let path = folder.path().join("keys.toml");
+    assert_eq!(own_mapping_text_at(&path), None);
+
+    std::fs::write(&path, REBINDS_ONE_KEY).unwrap();
+    assert_eq!(
+        own_mapping_text_at(&path),
+        Some(Ok(REBINDS_ONE_KEY.to_string()))
+    );
+}
+
+/// There is no line to name, so the notice names the file alone.
+#[test]
+fn a_file_that_is_no_text_gives_a_notice() {
+    let folder = tempfile::TempDir::new().unwrap();
+    let path = folder.path().join("keys.toml");
+    std::fs::write(&path, b"name = \"\xff\"\n").unwrap();
+
+    let notice = own_mapping_text_at(&path).unwrap().unwrap_err();
+    assert!(notice.starts_with("keys.toml cannot be read: "), "{notice}");
+
+    let a_folder = own_mapping_text_at(folder.path()).unwrap();
+    assert!(a_folder.is_err(), "{a_folder:?}");
+}
+
+/// The mapping is the built-in one, with none of the file's own keys, and the notice names the
+/// `line` and has the word `named` in it.
+fn assert_set_aside(text: &str, line: usize, named: &str) {
+    let (mapping, notice) = mapping_at_start(Some(text));
+    let notice = notice.unwrap();
+
+    assert_eq!(mapping.name(), "vim", "{text}");
+    assert!(mapping == built_in("vim").unwrap(), "{text}");
+    assert_eq!(head_after(mapping, "j"), 4, "{text}");
+    let start = format!("keys.toml, line {line}: ");
+    assert!(notice.starts_with(&start), "{notice} should start {start}");
+    assert!(notice.contains(named), "{notice} should name {named}");
+}
+
+/// Where the head is after `keys`, from the start of a text of two lines.
+fn head_after(mapping: Mapping, keys: &str) -> usize {
+    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    view.take(document(vec![block(1, "a b\nc\n")]));
+    view.take(Input::Resize { rows: 20 });
+    press(&mut view, keys);
+    head(&view)
+}
