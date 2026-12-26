@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::workspace::{ChangeMade, FilePath};
+
 use super::document::Document;
+use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::refusal::DocumentsRefusal;
 
@@ -57,6 +60,34 @@ impl HeldDocuments {
         let (changed, outcome) = change(document)?;
         held.insert(name.clone(), changed);
         Ok(outcome)
+    }
+
+    /// Takes the blocks of `file`, in every document, through `change`, which was announced, the
+    /// lock held meanwhile. Gives what is to be told, by document in name order.
+    pub fn follow(&self, file: &FilePath, change: &ChangeMade) -> Vec<DocumentEvent> {
+        let mut held = self.locked();
+        let documents = held
+            .iter_mut()
+            .filter(|(_, document)| document.has_a_block_of(file));
+        documents
+            .flat_map(|(name, document)| {
+                let (followed, told) = document.follow(file, change);
+                *document = followed;
+                told.into_iter().map(|change| DocumentEvent::BlockChanged {
+                    document: name.clone(),
+                    change,
+                })
+            })
+            .collect()
+    }
+
+    /// The documents that have a block of `file`, in name order.
+    pub fn with_a_block_of(&self, file: &FilePath) -> Vec<DocumentName> {
+        self.locked()
+            .iter()
+            .filter(|(_, document)| document.has_a_block_of(file))
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// A poisoned lock is taken over: a panic while holding it leaves the documents whole, as

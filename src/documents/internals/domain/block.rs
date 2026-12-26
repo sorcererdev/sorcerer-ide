@@ -2,12 +2,17 @@
 //! is now, with its text.
 
 use std::fmt;
+use std::iter;
 use std::ops::Range;
 
+use crate::kernel::edit::Edit;
 use crate::kernel::hash::Version;
-use crate::workspace::{FilePath, FileText, Refusal, WholeLines};
+use crate::kernel::text::Text;
+use crate::workspace::{ChangeMade, ChangeNumber, FilePath, FileText, Refusal, WholeLines};
 
+use super::block_change::{BlockChange, BlockEdit};
 use super::refusal::DocumentsRefusal;
+use super::stretch::{TypedIn, through_edit};
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
 /// document: the third block added is block 3, wherever it is placed.
@@ -39,8 +44,8 @@ pub enum BlockState {
     Shown,
     /// The block's file is there and can be read, but it is at another version than the one the
     /// block's lines were measured in, so where they are now is not known. A block of less than a
-    /// file cannot yet follow a change (that comes with typed edits), so once its file changes it
-    /// stays behind.
+    /// file is behind from a change to its file until `follow_changes` follows that change. It
+    /// stays behind when the file changed while it was not open, as nobody saw that change.
     Behind,
     /// The block's file is there but cannot be read, and `reason` is the workspace's refusal:
     /// `NotUtf8` once its bytes are not UTF-8 text, or `Disk` with the system's message. It is
@@ -56,7 +61,8 @@ pub enum BlockState {
 ///
 /// The block of `now` in version A of `fixed_clock.rs` is lines 35 to 37, the 58 bytes from 986
 /// to 1,044, labelled `function_item` and `fn now(&self) -> SystemTime {`, shown, at version
-/// `5613ed51`. Once `at` is renamed above it, it is behind: no text, and still `5613ed51`.
+/// `5613ed51`. Once `at` is renamed above it, it is behind: no text, and still `5613ed51`. When the
+/// rename is followed it is shown again, with the same text, at the file's new version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlockNow {
     pub number: BlockNumber,
@@ -88,13 +94,35 @@ pub struct BlockNow {
 /// each read, so text that anyone adds at the file's first or last byte is in it. This departs
 /// from the design (section 5.4: "an edit that someone else makes exactly at a block's edge is
 /// outside the block"), which would leave an agent's new last function out of a whole-file
-/// block; part 3, where blocks follow changes, keeps this exception unless the maintainer drops
-/// it.
+/// block. The exception stands unless the maintainer drops it.
+///
+/// A block of less than a file is a stretch. It follows each change to its file, one after another
+/// (see `Block::follow`), and there that rule holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     number: BlockNumber,
     file: FilePath,
+    /// Where the block is now, and its label, which stays that of the node it was opened from.
+    /// `measured.last_change` is the last change it has followed.
     measured: WholeLines,
+    /// Where it was in the file's versions before that one, oldest first, at most
+    /// [`KEPT_VERSIONS`]: an edit may be measured in a version that is no longer the latest.
+    earlier: Vec<Earlier>,
+    /// The number of the last change told of. The block may have followed later ones already, ahead
+    /// of their announcement.
+    told: Option<ChangeNumber>,
+    /// What the changes followed and not yet told did to it, oldest first.
+    untold: Vec<BlockChange>,
+}
+
+/// How many of the versions before the one now a block remembers its bytes in.
+const KEPT_VERSIONS: usize = 256;
+
+/// The bytes a block had in a version of its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Earlier {
+    version: Version,
+    bytes: Range<usize>,
 }
 
 impl Block {
@@ -103,6 +131,9 @@ impl Block {
         Block {
             number,
             file,
+            told: measured.last_change,
+            untold: Vec::new(),
+            earlier: Vec::new(),
             measured,
         }
     }
@@ -179,6 +210,115 @@ impl Block {
         }
     }
 
+    /// This block once the change `change` to its file is announced, and what is to be told of it.
+    ///
+    /// - A change already told gives nothing.
+    /// - A change the block went through ahead of its announcement gives what it did then, once.
+    /// - The block goes through any other, with every text put at its edges outside it. A stretch
+    ///   can do so only from the version it is measured in; at another version it is left as it is,
+    ///   and nothing is told. A whole file follows whatever its version.
+    pub fn follow(&self, change: &ChangeMade) -> (Block, Option<BlockChange>) {
+        let number = Some(change.number);
+        if number <= self.told {
+            (self.clone(), None)
+        } else if number <= self.measured.last_change {
+            self.told_of(change.number)
+        } else if self.measured.whole_file || self.measured.version == change.old {
+            let (gone_through, _) = self.through(change, &[]);
+            gone_through.told_of(change.number)
+        } else {
+            (self.clone(), None)
+        }
+    }
+
+    /// This block with `change` followed, and what the change did to it, which waits in the block
+    /// until the change is announced. The change must start at the version the block is measured in,
+    /// unless the block is the whole file.
+    ///
+    /// `typed_in` says where each edit of the change was typed, in the order of the edits, as
+    /// this block sees it. One that is missing was typed elsewhere, so `&[]` is somebody else's
+    /// change. It decides whether text put exactly at the block's first or last byte is
+    /// inside the block or outside it, as two blocks may touch there.
+    ///
+    /// The block of `now` in version A, bytes 986 to 1,044, goes through `(` at 1,037 to bytes 986
+    /// to 1,045, with the one edit `51..51 "("`. A whole file is always bytes 0 to the file's
+    /// length, and every edit is inside it.
+    pub fn through(&self, change: &ChangeMade, typed_in: &[TypedIn]) -> (Block, BlockChange) {
+        let (bytes, edits) = if self.measured.whole_file {
+            (
+                0..change.text.len(),
+                change.edits.iter().map(whole).collect(),
+            )
+        } else {
+            self.stretch_through(&change.edits, typed_in)
+        };
+        let lines = lines_of(&change.text, &bytes);
+        let block_change = BlockChange {
+            block: self.number,
+            number: change.number,
+            old: change.old,
+            new: change.new,
+            author: change.author,
+            edits,
+            lines,
+        };
+        let measured = WholeLines {
+            bytes,
+            lines,
+            version: change.new,
+            last_change: Some(change.number),
+            ..self.measured.clone()
+        };
+        (self.moved_to(measured, block_change.clone()), block_change)
+    }
+
+    /// The stretch's bytes after `edits`, one after another, and the parts of them inside it.
+    fn stretch_through(
+        &self,
+        edits: &[Edit],
+        typed_in: &[TypedIn],
+    ) -> (Range<usize>, Vec<BlockEdit>) {
+        let typed_in = typed_in.iter().chain(iter::repeat(&TypedIn::Elsewhere));
+        let start = (self.measured.bytes.clone(), Vec::new());
+        edits
+            .iter()
+            .zip(typed_in)
+            .fold(start, |(bytes, mut inside), (edit, typed_in)| {
+                let (bytes, part) = through_edit(&bytes, edit, *typed_in);
+                inside.extend(part);
+                (bytes, inside)
+            })
+    }
+
+    /// This block at `measured`, with where it was kept, and `change` waiting to be told.
+    fn moved_to(&self, measured: WholeLines, change: BlockChange) -> Block {
+        let was = Earlier {
+            version: self.measured.version,
+            bytes: self.measured.bytes.clone(),
+        };
+        let too_many = (self.earlier.len() + 1).saturating_sub(KEPT_VERSIONS);
+        let earlier = self.earlier.iter().cloned().chain([was]).skip(too_many);
+        let untold = self.untold.iter().cloned().chain([change]);
+        Block {
+            measured,
+            earlier: earlier.collect(),
+            untold: untold.collect(),
+            ..self.clone()
+        }
+    }
+
+    /// This block with the change `number` told, and what that change did to it, if that waited.
+    fn told_of(&self, number: ChangeNumber) -> (Block, Option<BlockChange>) {
+        let waited = self.untold.iter().find(|change| change.number == number);
+        let later = self.untold.iter().filter(|change| change.number > number);
+        let block = Block {
+            told: Some(number),
+            untold: later.cloned().collect(),
+            ..self.clone()
+        };
+        (block, waited.cloned())
+    }
+
     fn shown(&self, lines: (usize, usize), text: String, file: &FileText) -> BlockNow {
         BlockNow {
             number: self.number,
@@ -225,6 +365,29 @@ fn is_not_there(refusal: &Refusal) -> bool {
 /// Whether two ranges of bytes have a byte in common. `986..1044` and `1044..1046` do not.
 fn share_a_byte(one: &Range<usize>, other: &Range<usize>) -> bool {
     one.start < other.end && other.start < one.end
+}
+
+/// `edit` as an edit inside a block of the whole file, where a byte of the block is that byte of the
+/// file.
+fn whole(edit: &Edit) -> BlockEdit {
+    BlockEdit {
+        range: edit.replaced(),
+        text: edit.inserted().to_string(),
+    }
+}
+
+/// The first and last lines of `bytes` in `text`, counted from 1. A line end at the end of `bytes`
+/// starts no line of its own, so bytes 986 to 1,044 of version A are lines 35 to 37. With no bytes
+/// it is the one line the place is on.
+fn lines_of(text: &Text, bytes: &Range<usize>) -> (usize, usize) {
+    let place = |offset: usize| {
+        text.line_column(offset)
+            .expect("a block's bytes lie inside its file's text, on character boundaries")
+    };
+    let first = place(bytes.start).line;
+    let end = place(bytes.end);
+    let ends_with_a_line_end = end.column == 0 && end.line > first;
+    (first, end.line - usize::from(ends_with_a_line_end))
 }
 
 /// The number of the line `text` ends on, counted from 1, a last line end not starting a line of

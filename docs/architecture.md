@@ -414,19 +414,26 @@ feature is for; this is what part 1 of the window built of it.
   as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
   that would overlap another is refused and names it. Any other name is `no_such_document` until
   `watch` opens it.
+- **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
+  moves each block of a changed file through the change, edit by edit: an edit above moves the
+  block, one inside it is one of the block's own edits, and one that someone else makes exactly at
+  its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
+  changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
+  number of the last change it followed and the last it told of, so no change moves it twice or is
+  told twice, and its bytes in the last 256 versions. Nothing in the running core calls
+  `follow_changes` yet.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
-  at another version than the one the lines were measured in, and a block of less than a file
-  cannot follow a change yet. `unreadable`: its file is there but cannot be read, and the
-  workspace's refusal is kept as the reason (bytes that are not UTF-8, say). `lost`: its file is
-  gone, or a folder stands at its path. Only a `shown` block has text; the others keep their
-  place, label and lines. `add_block` is refused as `block_behind` in a document that has a
-  `behind` or an `unreadable` block, since an overlap cannot then be ruled out.
+  at another version than the one the lines were measured in: a change waits to be followed, or
+  the file changed while it was not open, which nobody saw. `unreadable`: its file is there but
+  cannot be read, and the workspace's refusal is kept as the reason (bytes that are not UTF-8,
+  say). `lost`: its file is gone, or a folder stands at its path. Only a `shown` block has text;
+  the others keep their place, label and lines. `add_block` is refused as `block_behind` in a
+  document that has a `behind` or an `unreadable` block, since an overlap cannot then be ruled out.
 - **Departure from the design (decision 1 of the plan; the maintainer may overrule).** A block
   opened from a file's own node is the whole file for good: it is measured again at each read, so
   text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says
-  an edit exactly at a block's edge by someone else is outside the block. Part 1 has no kept
-  bytes to apply that rule with, so the exception stands; part 3 applies 5.4 unless it is
-  overruled.
+  an edit exactly at a block's edge by someone else is outside the block. That rule holds for
+  every other block.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text` and `add_block` have
   requests of their own. A block's state is the word `shown`, `behind`, `unreadable` (with a
@@ -540,8 +547,8 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block` and `document_text`. Still to come: typed
-  edits, undo, saving, following a change, and the store that keeps blocks between runs.
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes` and `document_text`.
+  Still to come: typed edits, undo, saving, and the store that keeps blocks between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.

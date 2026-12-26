@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::thread;
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
@@ -14,7 +15,7 @@ use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, DocumentName, DocumentNow, DocumentsRefusal, Place,
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
-use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
@@ -27,15 +28,18 @@ const NOW: u32 = 106;
 
 /// The feature over a workspace holding version A, and the disk behind the workspace.
 fn documents_over_version_a() -> (Documents, Arc<Workspace>, TestDisk) {
-    let (workspace, disk) = Workspace::in_memory();
+    let (documents, workspace, disk, _announced) = documents_and_announced();
+    (documents, workspace, disk)
+}
+
+/// The same, with what the workspace announces, for a test that follows it.
+fn documents_and_announced() -> (Documents, Arc<Workspace>, TestDisk, Announced) {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
     let workspace = Arc::new(workspace);
-    (
-        Documents::in_memory(Arc::clone(&workspace)),
-        workspace,
-        disk,
-    )
+    let documents = Documents::in_memory(Arc::clone(&workspace));
+    (documents, workspace, disk, announced)
 }
 
 fn name(name: &str) -> DocumentName {
@@ -267,7 +271,7 @@ fn two_functions_side_by_side_do_not_overlap() {
 
 #[test]
 fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
-    let (documents, workspace, _) = documents_over_version_a();
+    let (documents, workspace, _, announced) = documents_and_announced();
     opened_with(&documents, &workspace, "main", 0);
     opened_with(&documents, &workspace, "beside", NOW);
     let at = held_at(&workspace, A_PATH, AT);
@@ -288,13 +292,23 @@ fn after_a_change_the_whole_file_is_shown_and_a_function_is_behind() {
     assert!(now.version.to_string().starts_with("5613ed51"));
     assert_eq!(now.lines, (35, 37));
     assert_eq!(now.first_line, "fn now(&self) -> SystemTime {");
-    let refused = add(&documents, "beside", A_PATH, at_now, Place::Bottom);
+    let refused = add(&documents, "beside", A_PATH, at_now.clone(), Place::Bottom);
     assert_eq!(
         refused.unwrap_err(),
         DocumentsRefusal::BlockBehind {
             block: BlockNumber(1)
         }
     );
+
+    follow_changes(&documents, &announced.take());
+
+    let beside = document_text(&documents, &name("beside")).unwrap();
+    let now = &beside.blocks[0];
+    assert_eq!(now.state, BlockState::Shown);
+    assert_eq!(now.text, &VERSION_A[986..1044]);
+    assert_eq!(now.version, whole.version);
+    assert!(now.unsaved);
+    add(&documents, "beside", A_PATH, at_now, Place::Bottom).unwrap();
 }
 
 #[test]

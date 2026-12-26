@@ -2,9 +2,10 @@
 
 use std::iter;
 
-use crate::workspace::{FilePath, FileText, Refusal, WholeLines};
+use crate::workspace::{ChangeMade, FilePath, FileText, Refusal, WholeLines};
 
 use super::block::{Block, BlockNow, BlockNumber};
+use super::block_change::BlockChange;
 use super::document_name::DocumentName;
 use super::refusal::DocumentsRefusal;
 
@@ -77,6 +78,32 @@ impl Document {
             .iter()
             .try_for_each(|held| held.apart_from(&block))?;
         Ok((self.with_placed(block.clone(), place), block))
+    }
+
+    /// Whether a block of the document is of `file`.
+    pub fn has_a_block_of(&self, file: &FilePath) -> bool {
+        self.blocks.iter().any(|block| block.file() == file)
+    }
+
+    /// The document once `change` to `file` is announced, with each block of that file taken through
+    /// it (see `Block::follow`), and what is to be told of the blocks, top first.
+    ///
+    /// With `at` renamed, a document with the blocks `at` and `now` gives two: one with the edit
+    /// inside `at`, and one with none inside `now`.
+    pub fn follow(&self, file: &FilePath, change: &ChangeMade) -> (Document, Vec<BlockChange>) {
+        let followed = self.blocks.iter().map(|block| {
+            if block.file() == file {
+                block.follow(change)
+            } else {
+                (block.clone(), None)
+            }
+        });
+        let (blocks, told): (Vec<Block>, Vec<Option<BlockChange>>) = followed.unzip();
+        let document = Document {
+            blocks,
+            next_number: self.next_number,
+        };
+        (document, told.into_iter().flatten().collect())
     }
 
     fn with_placed(&self, block: Block, place: Place) -> Document {

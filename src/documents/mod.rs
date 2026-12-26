@@ -10,6 +10,8 @@ pub mod main;
 pub mod queries;
 
 pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
+pub use internals::domain::block_change::{BlockChange, BlockEdit};
 pub use internals::domain::document::{DocumentNow, Place};
+pub use internals::domain::document_event::DocumentEvent;
 pub use internals::domain::document_name::DocumentName;
 pub use internals::domain::refusal::DocumentsRefusal;

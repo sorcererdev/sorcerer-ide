@@ -13,7 +13,8 @@ use crate::workspace::queries::file_text::file_text;
 ///
 /// A whole-file block of version A of `fixed_clock.rs` gives its 1,046 bytes on lines 1 to 38,
 /// at version `5613ed51`. After `at` is renamed it gives the new text, unsaved, while a block of
-/// `now` alone is behind, with no text. Once the file is deleted, its block is lost. A document
+/// `now` alone is behind, with no text, until `follow_changes` has followed the change; then it is
+/// shown at the new version. Once the file is deleted, its block is lost. A document
 /// never opened is refused as `NoSuchDocument`.
 ///
 /// A query changes nothing and never calls a command.

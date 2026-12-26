@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use crate::kernel::hash::Version;
 
+use super::changes::ChangeNumber;
 use super::deletion::bytes_of_lines;
 use super::open_file::SettledFile;
 use super::unit::Unit;
@@ -25,6 +26,10 @@ pub struct WholeLines {
     pub lines: (usize, usize),
     /// The version the bytes are measured in.
     pub version: Version,
+    /// The number of the last change to the file's path that is in this measurement, or `None` when
+    /// the file was never changed since the core started. A change with a higher number came later,
+    /// and may have moved the lines.
+    pub last_change: Option<ChangeNumber>,
     /// The node's kind, such as `function_item`; `file` for the file's own node and the
     /// grammar's root.
     pub kind: String,
@@ -46,6 +51,7 @@ impl WholeLines {
             bytes: bytes_of_lines(file, lines),
             lines,
             version: file.text().version(),
+            last_change: file.changes.last_number(),
             kind: own.kind,
             first_line: own.first_line,
             whole_file: false,
@@ -59,6 +65,7 @@ impl WholeLines {
             bytes: 0..file.text().len(),
             lines: (1, file.lines(0).1),
             version: file.text().version(),
+            last_change: file.changes.last_number(),
             kind: "file".to_string(),
             first_line: file.node_line(root).first_line,
             whole_file: true,
