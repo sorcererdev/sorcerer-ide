@@ -33,9 +33,11 @@ each ending with something you can run:
    Code's own Edit and Write are switched off, so every change to a file goes through the core
    ([part 4](docs/reports/2026-12-25-missing-edits-4.md)). The hand runs are put off until the IDE
    is in daily use.
-5. Documents and the window, with basic keys. Part 1 of 4 is built: on macOS,
-   `sorcerer-ide-window <file>` shows a file of the repository in colour and scrolls it with the
-   wheel (see [the report](docs/reports/2026-12-26-window-1.md)). Keys and editing come next.
+5. Documents and the window, with basic keys. Parts 1 and 2 of 4 are built: on macOS,
+   `sorcerer-ide-window <file>` shows a file of the repository in colour, moves, selects and copies
+   (see the reports of [part 1](docs/reports/2026-12-26-window-1.md) and
+   [part 2](docs/reports/2026-12-26-window-2.md)). Of part 3, editing, the core's half is built
+   ([report](docs/reports/2026-12-26-window-3-core.md)); the window's half comes next.
 6. History, then tasks dispatched to agents from the IDE.
 
 ## Layout
