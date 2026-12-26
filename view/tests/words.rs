@@ -1,0 +1,771 @@
+//! Words, characters and objects: where the word and character targets go, and what each object
+//! covers. Every value was read from `nvim --clean` (version 0.12), except where a test says it
+//! differs. Unless a test says otherwise the view shows version A of `fixed_clock.rs`: line 36 is
+//! bytes 1020 to 1038 (`self` at 1028, `.` at 1032, `time` at 1033 to 1037), line 37 starts at
+//! 1038, with its `}` at 1042, and line 38 at 1044.
+
+mod support;
+
+use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide_view::actions::action::{Action, Object, Target};
+use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::read_mapping::read_mapping;
+use sorcerer_ide_view::selections::objects::range_of;
+use sorcerer_ide_view::selections::position::Position;
+use sorcerer_ide_view::selections::selection::Selection;
+use sorcerer_ide_view::selections::targets::position_of;
+use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
+use sorcerer_ide_view::view::View;
+use support::{VERSION_A, press, view_with_mapping};
+
+const ON_A_CHARACTER: &str = r#"rests = "on_a_character""#;
+const WHOLE_LINES: &str = "selection = \"whole_lines\"\nrests = \"on_a_character\"";
+/// A row of a table of objects: the text, the object, the byte the head is at, how many times, and
+/// the bytes the object covers, up to the second, or `None`.
+type Row = (
+    &'static str,
+    &'static str,
+    usize,
+    usize,
+    Option<(usize, usize)>,
+);
+
+#[test]
+fn next_word_start_goes_word_by_word_and_over_the_line_end() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1020);
+
+    for byte in [1028, 1032, 1033, 1042] {
+        run(&mut view, "move next_word_start");
+        assert_eq!(head(&view), byte);
+    }
+}
+
+#[test]
+fn next_word_start_three_times_from_the_start_of_the_document() {
+    let view = view_of_a(ON_A_CHARACTER);
+
+    assert_eq!(moved_from(&view, &Target::NextWordStart, 0, 3), Some(14));
+}
+
+#[test]
+fn next_word_end_goes_to_the_last_character_of_a_word() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1028);
+
+    run(&mut view, "move next_word_end");
+
+    assert_eq!(head(&view), 1031);
+}
+
+#[test]
+fn next_word_end_from_the_end_of_a_word_goes_to_the_end_of_the_next() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "foo bar\nbaz\n")]);
+    for (action, byte) in [
+        ("move next_word_end", 2),
+        ("move next_word_end", 6),
+        ("move next_word_end", 10),
+        ("move next_word_end", 10),
+    ] {
+        run(&mut view, action);
+        assert_eq!(head(&view), byte);
+    }
+}
+
+#[test]
+fn previous_word_start_goes_back_word_by_word() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1036);
+
+    for byte in [1033, 1032, 1028] {
+        run(&mut view, "move previous_word_start");
+        assert_eq!(head(&view), byte);
+    }
+}
+
+#[test]
+fn next_word_start_stops_on_an_empty_line() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 54);
+
+    run(&mut view, "move next_word_start");
+    assert_eq!(head(&view), 56);
+    run(&mut view, "move next_word_start");
+    assert_eq!(head(&view), 57);
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 56);
+}
+
+#[test]
+fn a_line_of_blanks_is_no_word_and_is_passed_over() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "a\n  \nb\n")]);
+
+    run(&mut view, "move next_word_start");
+    assert_eq!(head(&view), 5);
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 0);
+    run(&mut view, "move next_word_end");
+    assert_eq!(head(&view), 5);
+}
+
+#[test]
+fn words_end_where_the_class_of_character_changes() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "foo.bar baz_1\n")]);
+    for (action, byte) in [
+        ("move next_word_start", 3),
+        ("move next_word_start", 4),
+        ("move next_word_start", 8),
+        ("move next_word_end", 12),
+    ] {
+        run(&mut view, action);
+        assert_eq!(head(&view), byte, "{action}");
+    }
+}
+
+/// As in `nvim --clean`: an empty line is passed by `e` and `b` does stop on it, and `e` at the
+/// end of a document that ends in an empty line goes to that line.
+#[test]
+fn the_end_of_the_word_motions_goes_over_empty_lines_but_back_stops_on_them() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab\n\ncd\n")]);
+    run(&mut view, "move next_word_end");
+    run(&mut view, "move next_word_end");
+    assert_eq!(head(&view), 5);
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 4);
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 3);
+
+    let mut ends_empty = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab\n\n")]);
+    run(&mut ends_empty, "move next_word_end");
+    assert_eq!(head(&ends_empty), 1);
+    run(&mut ends_empty, "move next_word_end");
+    assert_eq!(head(&ends_empty), 3);
+    run(&mut ends_empty, "move next_word_end");
+    assert_eq!(head(&ends_empty), 3);
+}
+
+#[test]
+fn the_word_motions_cross_from_one_block_to_the_next() {
+    let blocks = vec![block(1, "ab\n"), lost_block(2), block(3, "cd ef\n")];
+    let mut view = view_of_blocks(ON_A_CHARACTER, blocks);
+
+    run(&mut view, "move next_word_start");
+    assert_eq!(head_position(&view), Position { block: 3, byte: 0 });
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head_position(&view), Position { block: 1, byte: 0 });
+    run(&mut view, "move next_word_end");
+    assert_eq!(head_position(&view), Position { block: 1, byte: 1 });
+    run(&mut view, "move next_word_end");
+    assert_eq!(head_position(&view), Position { block: 3, byte: 1 });
+}
+
+#[test]
+fn at_the_end_of_the_document_the_word_motions_go_to_the_last_character() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1038);
+    for (action, byte) in [
+        ("move next_word_start", 1042),
+        ("move next_word_start", 1044),
+        ("move next_word_start", 1044),
+        ("move next_word_end", 1044),
+    ] {
+        run(&mut view, action);
+        assert_eq!(head(&view), byte, "{action}");
+    }
+
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "ab cd\n")]);
+    assert_eq!(moved_from(&view, &Target::NextWordStart, 0, 9), Some(4));
+    assert_eq!(moved_from(&view, &Target::NextWordEnd, 0, 9), Some(4));
+    assert_eq!(moved_from(&view, &Target::NextWordStart, 4, 1), None);
+    assert_eq!(moved_from(&view, &Target::NextWordEnd, 4, 1), None);
+}
+
+#[test]
+fn at_the_start_of_the_document_previous_word_start_goes_nowhere() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 0);
+    assert!(!view.status().contains("cannot"));
+    assert_eq!(moved_from(&view, &Target::PreviousWordStart, 0, 5), None);
+}
+
+#[test]
+fn a_word_of_letters_that_are_not_ascii() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "naïve über\n")]);
+
+    run(&mut view, "move next_word_start");
+    assert_eq!(head(&view), 7);
+    run(&mut view, "move previous_word_start");
+    assert_eq!(head(&view), 0);
+    run(&mut view, "move next_word_end");
+    assert_eq!(head(&view), 5);
+}
+
+#[test]
+fn to_character_and_before_character_stay_on_the_line() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1020);
+
+    run(&mut view, "move to_character t");
+    assert_eq!(head(&view), 1033);
+    put_the_head_at(&mut view, 1020);
+    run(&mut view, "move before_character t");
+    assert_eq!(head(&view), 1032);
+
+    // `}` is on the next line.
+    put_the_head_at(&mut view, 1020);
+    run(&mut view, "move to_character }");
+    assert_eq!(head(&view), 1020);
+    assert!(!view.status().contains("cannot"), "{}", view.status());
+    run(&mut view, "move before_character }");
+    assert_eq!(head(&view), 1020);
+    assert!(!view.status().contains("cannot"), "{}", view.status());
+}
+
+/// As in `nvim --clean`, in `abcc`: `t c` from `a` goes to `b`, from `b` stays, and `2 t c` from
+/// `b` goes to the first `c`; `f c` from the first `c` goes to the second; and a count that is
+/// more than there are goes nowhere.
+#[test]
+fn a_character_is_looked_for_after_the_head_that_many_times() {
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "abcc\nxcx\n")]);
+    let found = |target, byte, times| moved_from(&view, &target, byte, times);
+
+    assert_eq!(found(Target::ToCharacter(Some('c')), 0, 1), Some(2));
+    assert_eq!(found(Target::ToCharacter(Some('c')), 0, 2), Some(3));
+    assert_eq!(found(Target::ToCharacter(Some('c')), 0, 3), None);
+    assert_eq!(found(Target::ToCharacter(Some('c')), 2, 1), Some(3));
+    assert_eq!(found(Target::ToCharacter(Some('a')), 0, 1), None);
+    assert_eq!(found(Target::BeforeCharacter(Some('c')), 0, 1), Some(1));
+    assert_eq!(found(Target::BeforeCharacter(Some('c')), 0, 2), Some(2));
+    assert_eq!(found(Target::BeforeCharacter(Some('c')), 1, 1), Some(1));
+    assert_eq!(found(Target::BeforeCharacter(Some('c')), 2, 1), Some(2));
+    assert_eq!(found(Target::BeforeCharacter(Some('c')), 1, 2), Some(2));
+    assert_eq!(found(Target::ToCharacter(Some('x')), 0, 1), None);
+    assert_eq!(found(Target::ToCharacter(None), 0, 1), None);
+}
+
+#[test]
+fn a_character_that_is_not_ascii_is_found() {
+    let view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "aïb\n")]);
+
+    assert_eq!(
+        moved_from(&view, &Target::ToCharacter(Some('b')), 0, 1),
+        Some(3)
+    );
+    assert_eq!(
+        moved_from(&view, &Target::BeforeCharacter(Some('b')), 0, 1),
+        Some(1)
+    );
+}
+
+#[test]
+fn the_built_in_keys_move_by_words_and_to_a_character() {
+    let mut view = view_with_mapping("name = \"test\"\nparent = \"vim\"\n", 20);
+    press(&mut view, "G k k");
+    assert_eq!(head(&view), 1020);
+
+    for (keys, byte) in [
+        ("w", 1028),
+        ("w", 1032),
+        ("b", 1028),
+        ("e", 1031),
+        ("0", 1020),
+        ("f t", 1033),
+        ("0", 1020),
+        ("t t", 1032),
+        ("0", 1020),
+        ("f z", 1020),
+        ("f space", 1021),
+    ] {
+        press(&mut view, keys);
+        assert_eq!(head(&view), byte, "{keys}");
+    }
+}
+
+#[test]
+fn extend_by_a_word_keeps_the_anchor() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1028);
+
+    run(&mut view, "extend next_word_start");
+    run(&mut view, "extend to_character t");
+
+    assert_eq!(anchor_and_head(&view), (1028, 1033));
+}
+
+#[test]
+fn inside_word_covers_the_run_of_the_character_at_the_head() {
+    let mut view = view_of_a(ON_A_CHARACTER);
+    put_the_head_at(&mut view, 1034);
+    run(&mut view, "select inside_word");
+    assert_eq!(covered(&view), (1033, 1037));
+
+    put_the_head_at(&mut view, 1032);
+    run(&mut view, "select inside_word");
+    assert_eq!(covered(&view), (1032, 1033));
+}
+
+#[test]
+fn around_word_takes_the_blanks_after_the_word_or_else_before_it() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "one two  three\n")]);
+    for _ in 0..4 {
+        run(&mut view, "move right");
+    }
+    run(&mut view, "select around_word");
+    assert_eq!(covered(&view), (4, 9));
+
+    // The head is now at the end, byte 9, the `t` of `three`.
+    run(&mut view, "collapse head");
+    run(&mut view, "select around_word");
+    assert_eq!(covered(&view), (7, 14));
+}
+
+#[test]
+fn a_pair_is_selected_inside_and_around() {
+    let text = "f(a, [b], {c}, \"d e\")\n";
+
+    for (head_at, object, covers) in [
+        (6, "inside [", (6, 7)),
+        (6, "around [", (5, 8)),
+        (2, "inside (", (2, 20)),
+        (2, "around (", (1, 21)),
+        (16, "inside \"", (16, 19)),
+        (16, "around \"", (14, 20)),
+        (11, "inside {", (11, 12)),
+    ] {
+        let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, text)]);
+        for _ in 0..head_at {
+            run(&mut view, "move right");
+        }
+        run(&mut view, &format!("select {object}"));
+        assert_eq!(covered(&view), covers, "{object} at {head_at}");
+    }
+}
+
+#[test]
+fn a_pair_with_the_head_outside_every_one_cannot_be_selected() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "(a) b\n")]);
+    for _ in 0..4 {
+        run(&mut view, "move right");
+    }
+    let before = view.selections().to_vec();
+
+    run(&mut view, "select inside (");
+
+    assert_eq!(view.status(), "select inside ( cannot run now");
+    assert_eq!(view.selections(), before);
+}
+
+#[test]
+fn a_pair_after_the_head_is_the_next_one_as_in_neovim_0_12() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "x\nf(a)\n")]);
+
+    run(&mut view, "select inside (");
+
+    assert_eq!(covered(&view), (4, 5));
+}
+
+#[test]
+fn select_line_covers_whole_lines_whatever_the_head() {
+    let mut view = view_of_a(WHOLE_LINES);
+    put_the_head_at(&mut view, 1030);
+
+    run(&mut view, "select line");
+
+    let line = view.covered()[0];
+    assert_eq!((line.start.byte, line.end.byte), (1020, 1038));
+    assert!(line.whole_lines);
+}
+
+#[test]
+fn an_object_covers_exactly_its_range_under_each_setting() {
+    for (settings, whole_lines) in [
+        (ON_A_CHARACTER, false),
+        (
+            "selection = \"with_its_ends\"\nrests = \"on_a_character\"",
+            false,
+        ),
+        (WHOLE_LINES, true),
+    ] {
+        let mut view = view_of_a(settings);
+        put_the_head_at(&mut view, 1034);
+        run(&mut view, "select inside_word");
+        let covered = view.covered()[0];
+        let range = (covered.start.byte, covered.end.byte);
+        let expected = if whole_lines {
+            (1020, 1038)
+        } else {
+            (1033, 1037)
+        };
+        assert_eq!(range, expected, "{settings}");
+        assert_eq!(covered.whole_lines, whole_lines);
+    }
+}
+
+#[test]
+fn an_object_that_is_not_there_leaves_the_selection() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "one\n")]);
+
+    run(&mut view, "select inside \"");
+
+    assert_eq!(view.status(), "select inside \" cannot run now");
+    assert!(view.selections()[0].is_empty());
+}
+
+/// Each row: the text, the object, the byte the head is at, how many times, and the bytes the
+/// object covers (up to the second), or `None`. Read from `nvim --clean` 0.12 with `v` and the
+/// object: its columns, counted from 1 and inclusive, are these bytes, counted from 0 and up to
+/// the end.
+#[test]
+fn the_words_that_the_reference_editor_selects() {
+    let table: &[Row] = &[
+        ("one two  three\n", "inside_word", 0, 1, Some((0, 3))),
+        ("one two  three\n", "around_word", 0, 1, Some((0, 4))),
+        ("one two  three\n", "inside_word", 3, 1, Some((3, 4))),
+        ("one two  three\n", "around_word", 3, 1, Some((3, 7))),
+        ("one two  three\n", "inside_word", 4, 1, Some((4, 7))),
+        ("one two  three\n", "around_word", 4, 1, Some((4, 9))),
+        ("one two  three\n", "inside_word", 7, 1, Some((7, 9))),
+        ("one two  three\n", "around_word", 7, 1, Some((7, 14))),
+        ("one two  three\n", "inside_word", 8, 1, Some((7, 9))),
+        ("one two  three\n", "around_word", 8, 1, Some((7, 14))),
+        ("one two  three\n", "inside_word", 9, 1, Some((9, 14))),
+        ("one two  three\n", "around_word", 9, 1, Some((7, 14))),
+        ("one two  three\n", "inside_word", 13, 1, Some((9, 14))),
+        ("one two  three\n", "around_word", 13, 1, Some((7, 14))),
+        ("one two  three\n", "inside_word", 0, 2, Some((0, 4))),
+        ("one two  three\n", "inside_word", 0, 3, Some((0, 7))),
+        ("one two  three\n", "around_word", 0, 2, Some((0, 9))),
+        ("one two  three\n", "around_word", 4, 2, Some((3, 14))),
+        ("one two  three\n", "around_word", 4, 9, None),
+        ("one two  three\n", "inside_word", 4, 9, None),
+        ("one two  three\n", "inside_word", 8, 2, Some((7, 14))),
+        ("one two  three\n", "around_word", 8, 2, None),
+        ("a.b\n", "inside_word", 1, 1, Some((1, 2))),
+        ("a.b\n", "around_word", 1, 1, Some((1, 2))),
+        ("a.b\n", "around_word", 0, 1, Some((0, 1))),
+        ("  one\n", "inside_word", 0, 1, Some((0, 2))),
+        ("  one\n", "around_word", 0, 1, Some((0, 5))),
+        ("  one\n", "around_word", 3, 1, Some((2, 5))),
+        ("one  \n", "around_word", 1, 1, Some((0, 5))),
+        ("one  \n", "around_word", 3, 1, None),
+        ("one  \n", "inside_word", 3, 1, Some((3, 5))),
+        ("x  one\n", "around_word", 3, 1, Some((1, 6))),
+        ("x  one two\n", "around_word", 3, 1, Some((3, 7))),
+        (" x\n", "around_word", 1, 1, Some((1, 2))),
+        ("a \n", "around_word", 0, 1, Some((0, 2))),
+        ("ab\n", "around_word", 0, 1, Some((0, 2))),
+        ("ab\n", "inside_word", 0, 2, None),
+        ("a b\n", "around_word", 2, 1, Some((1, 3))),
+        ("a b\n", "around_word", 0, 2, Some((0, 3))),
+        ("a b\n", "inside_word", 0, 3, Some((0, 3))),
+        ("a b\n", "inside_word", 0, 4, None),
+        ("a b c\n", "around_word", 2, 2, Some((1, 5))),
+        ("a b c\n", "around_word", 4, 2, None),
+        ("a b c\n", "around_word", 0, 3, Some((0, 5))),
+        ("a\n\nb\n", "inside_word", 2, 1, Some((2, 3))),
+        ("a\n\nb\n", "around_word", 2, 1, Some((2, 4))),
+        ("a\n\nb\n", "inside_word", 2, 2, Some((2, 4))),
+        ("a  \nb\n", "around_word", 1, 1, Some((1, 5))),
+        ("a  \nb\n", "inside_word", 1, 1, Some((1, 3))),
+        ("a  \nb\n", "inside_word", 1, 2, Some((1, 5))),
+        ("a  \nb\n", "around_word", 0, 2, Some((0, 5))),
+        ("a  \nb\n", "around_word", 1, 2, None),
+        ("a b\nc d\n", "inside_word", 0, 3, Some((0, 3))),
+        ("a b\nc d\n", "around_word", 0, 3, Some((0, 6))),
+        ("a b\nc d\n", "inside_word", 1, 4, Some((1, 6))),
+        ("a b\nc d\n", "around_word", 2, 2, Some((2, 6))),
+        ("a b\nc\n", "around_word", 0, 3, Some((0, 5))),
+        ("a b\nc\n", "around_word", 0, 4, None),
+        ("a b\nc\n", "around_word", 2, 2, Some((1, 5))),
+        ("a b\nc\n", "inside_word", 2, 2, Some((2, 5))),
+        ("naïve über\n", "inside_word", 2, 1, Some((0, 6))),
+        ("naïve über\n", "around_word", 2, 1, Some((0, 7))),
+        ("naïve über\n", "around_word", 7, 1, Some((6, 12))),
+    ];
+    check_the_table(table);
+}
+
+/// Read from `nvim --clean` 0.12 as above, with `i(` and `a(`, `i[`, `i{` and the others. Where
+/// the head is on no pair, it is the first pair after it, as there; an empty pair is the one
+/// place this differs, for the reference editor cannot select what is empty.
+#[test]
+fn the_brackets_that_the_reference_editor_selects() {
+    let table: &[Row] = &[
+        ("((a) b)\n", "inside (", 0, 1, Some((1, 6))),
+        ("((a) b)\n", "inside (", 1, 1, Some((2, 3))),
+        ("((a) b)\n", "inside (", 2, 1, Some((2, 3))),
+        ("((a) b)\n", "inside (", 3, 1, Some((2, 3))),
+        ("((a) b)\n", "inside (", 4, 1, Some((1, 6))),
+        ("((a) b)\n", "inside (", 5, 1, Some((1, 6))),
+        ("((a) b)\n", "inside (", 6, 1, Some((1, 6))),
+        ("((a) b)\n", "inside (", 0, 2, None),
+        ("((a) b)\n", "inside (", 1, 2, Some((1, 6))),
+        ("((a) b)\n", "inside (", 3, 2, Some((1, 6))),
+        ("((a) b)\n", "inside (", 4, 2, None),
+        ("((a) b)\n", "around (", 0, 1, Some((0, 7))),
+        ("((a) b)\n", "around (", 1, 1, Some((1, 4))),
+        ("((a) b)\n", "around (", 4, 1, Some((0, 7))),
+        ("((a) b)\n", "around (", 1, 2, Some((0, 7))),
+        ("((a) b)\n", "around (", 0, 2, None),
+        ("x\n(a)\n", "inside (", 0, 1, Some((3, 4))),
+        ("(a) b\n", "inside (", 4, 1, None),
+        ("a (b) (c)\n", "inside (", 0, 1, Some((3, 4))),
+        ("a (b) (c)\n", "inside (", 4, 1, Some((3, 4))),
+        ("a (b) (c)\n", "inside (", 5, 1, Some((7, 8))),
+        ("a (b) (c)\n", "inside (", 6, 1, Some((7, 8))),
+        ("a (b) (c)\n", "inside (", 2, 1, Some((3, 4))),
+        ("()\n", "inside (", 0, 1, Some((1, 1))),
+        ("()\n", "around (", 0, 1, Some((0, 2))),
+        ("( )\n", "inside (", 0, 1, Some((1, 2))),
+        ("f(\n  a,\n  b\n)\n", "inside (", 1, 1, Some((3, 12))),
+        ("f(\n  a,\n  b\n)\n", "around (", 1, 1, Some((1, 13))),
+        ("f(\n  a,\n  b\n)\n", "inside (", 10, 1, Some((3, 12))),
+        ("f(\n  a,\n  b\n)\n", "around (", 12, 1, Some((1, 13))),
+        ("f(a\n", "inside (", 2, 1, None),
+        ("a)\n", "inside (", 0, 1, None),
+        ("a)(b\n", "inside (", 0, 1, None),
+        ("(a(b\n", "inside (", 2, 1, None),
+        ("{\n  x\n}\n", "inside {", 4, 1, Some((2, 6))),
+        ("{\n  x\n}\n", "around {", 4, 1, Some((0, 7))),
+        ("{ x\n}\n", "inside {", 2, 1, Some((1, 4))),
+        ("{\n x }\n", "inside {", 3, 1, Some((2, 5))),
+        ("(a\n)\n", "inside (", 1, 1, Some((1, 3))),
+        ("(\na)\n", "inside (", 2, 1, Some((2, 3))),
+        ("( \n  a\n )\n", "inside (", 5, 1, Some((1, 7))),
+        ("(a\n(b)\nc)\n", "inside (", 7, 1, Some((1, 8))),
+        ("(a\n(b)\nc)\n", "inside (", 1, 1, Some((1, 8))),
+        ("(a\n(b)\nc)\n", "around (", 4, 1, Some((3, 6))),
+        ("x (a (b) c)\n", "inside (", 5, 2, Some((3, 10))),
+        ("x (a (b) c)\n", "inside (", 3, 2, None),
+        ("x (a (b) c)\n", "inside (", 0, 2, Some((6, 7))),
+        ("x (a)\n", "inside (", 0, 1, Some((3, 4))),
+        ("x\n)(a)\n", "inside (", 0, 1, None),
+        ("x )(a)\n", "inside (", 0, 1, None),
+        ("x ((a)(b))\n", "inside (", 0, 2, Some((4, 5))),
+        ("x ((a)(b))\n", "around (", 0, 2, Some((3, 6))),
+        ("x (a\\)b) y\n", "around (", 0, 1, Some((2, 8))),
+        ("x (a\\\\)b) y\n", "around (", 3, 1, Some((2, 7))),
+        ("x \"(\" (a) y\n", "around (", 0, 1, None),
+        ("x \"(\" (a) y\n", "around (", 7, 1, Some((6, 9))),
+        ("x (a (b) c)\n", "around (", 0, 2, Some((5, 8))),
+        ("f(a, [b], {c}, \"d e\")\n", "inside [", 6, 1, Some((6, 7))),
+        ("f(a, [b], {c}, \"d e\")\n", "inside [", 7, 1, Some((6, 7))),
+        ("f(a, [b], {c}, \"d e\")\n", "inside [", 8, 1, None),
+        ("f(a, [b], {c}, \"d e\")\n", "inside [", 0, 1, Some((6, 7))),
+        (
+            "f(a, [b], {c}, \"d e\")\n",
+            "inside {",
+            10,
+            1,
+            Some((11, 12)),
+        ),
+        (
+            "f(a, [b], {c}, \"d e\")\n",
+            "inside (",
+            15,
+            1,
+            Some((2, 20)),
+        ),
+    ];
+    check_the_table(table);
+}
+
+/// Read from `nvim --clean` 0.12 as above, with `i"` and `a"`.
+#[test]
+fn the_quotes_that_the_reference_editor_selects() {
+    let table: &[Row] = &[
+        ("a \"b\" c \"d\" e\n", "inside \"", 0, 1, Some((3, 4))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 2, 1, Some((3, 4))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 4, 1, Some((3, 4))),
+        ("a \"b\" c \"d\" e\n", "around \"", 0, 1, Some((2, 6))),
+        ("a \"b\" c \"d\" e\n", "around \"", 4, 1, Some((2, 6))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 5, 1, Some((5, 8))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 7, 1, Some((5, 8))),
+        ("a \"b\" c \"d\" e\n", "around \"", 5, 1, Some((4, 9))),
+        ("a \"b\" c \"d\" e\n", "around \"", 7, 1, Some((4, 9))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 8, 1, Some((9, 10))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 10, 1, Some((9, 10))),
+        ("a \"b\" c \"d\" e\n", "around \"", 8, 1, Some((8, 12))),
+        ("a \"b\" c \"d\" e\n", "inside \"", 11, 1, None),
+        ("a \"b\" c \"d\" e\n", "around \"", 12, 1, None),
+        ("\"a\" \"b\"\n", "inside \"", 0, 1, Some((1, 2))),
+        ("\"a\" \"b\"\n", "inside \"", 2, 1, Some((1, 2))),
+        ("\"a\" \"b\"\n", "around \"", 0, 1, Some((0, 4))),
+        ("\"a\" \"b\"\n", "inside \"", 3, 1, Some((3, 4))),
+        ("\"a\" \"b\"\n", "around \"", 3, 1, Some((2, 5))),
+        ("\"a\" \"b\"\n", "inside \"", 4, 1, Some((5, 6))),
+        ("\"a\" \"b\"\n", "around \"", 4, 1, Some((3, 7))),
+        ("\"a\" \"b\"\n", "inside \"", 0, 2, Some((0, 3))),
+        ("x \"a\" \"b\" y\n", "inside \"", 6, 1, Some((7, 8))),
+        ("x \"a\" \"b\" y\n", "around \"", 6, 1, Some((6, 10))),
+        ("x \"a\" \"b\" y\n", "inside \"", 9, 1, None),
+        ("\"a\\\"b\" c\n", "inside \"", 3, 1, Some((1, 5))),
+        ("\"a\\\"b\" c\n", "around \"", 3, 1, Some((0, 7))),
+        ("\"a\\\"b\" c\n", "inside \"", 6, 1, None),
+        ("\"\" x\n", "inside \"", 0, 1, Some((1, 1))),
+        ("\"\" x\n", "around \"", 0, 1, Some((0, 3))),
+        ("\"a\" x \"b\"\n", "inside \"", 4, 1, Some((3, 6))),
+        ("\"a\" x \"b\"\n", "around \"", 4, 1, Some((2, 7))),
+        ("\"a\" \"b\" \"c\"\n", "inside \"", 7, 1, Some((7, 8))),
+        ("\"a\" \"b\" \"c\"\n", "inside \"", 8, 1, Some((9, 10))),
+        ("\"ab\n", "inside \"", 1, 1, None),
+        ("a\"b\n", "inside \"", 0, 1, None),
+        ("a \"b\"\n", "around \"", 0, 1, Some((1, 5))),
+    ];
+    check_the_table(table);
+}
+
+#[test]
+fn a_line_object_takes_as_many_lines_as_there_are() {
+    let text = "ab\ncd\nef\n";
+    let line_starts = LineStarts::of(text);
+    let document = DocumentText::of([(1, text, &line_starts)].into_iter());
+    let covered = |byte, times| {
+        range_of(&Object::Line, Position { block: 1, byte }, times, &document)
+            .map(|covered| (covered.start.byte, covered.end.byte, covered.whole_lines))
+    };
+
+    assert_eq!(covered(3, 1), Some((3, 6, true)));
+    assert_eq!(covered(3, 2), Some((3, 9, true)));
+    assert_eq!(covered(3, 9), Some((3, 9, true)));
+    assert_eq!(covered(0, 3), Some((0, 9, true)));
+}
+
+#[test]
+fn an_object_does_not_reach_into_another_block() {
+    let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "(a\n"), block(2, "b)\n")]);
+    run(&mut view, "move right");
+
+    run(&mut view, "select inside (");
+
+    assert_eq!(view.status(), "select inside ( cannot run now");
+}
+
+fn check_the_table(table: &[Row]) {
+    for (text, object, byte, times, expected) in table {
+        let line_starts = LineStarts::of(text);
+        let document = DocumentText::of([(1, *text, &line_starts)].into_iter());
+        let at = Position {
+            block: 1,
+            byte: *byte,
+        };
+        let found = range_of(&object_of(object), at, *times, &document)
+            .map(|covered| (covered.start.byte, covered.end.byte));
+        assert_eq!(
+            found, *expected,
+            "{text:?} {object} at {byte} {times} times"
+        );
+    }
+}
+
+/// The object an action text names: `inside (`.
+fn object_of(text: &str) -> Object {
+    match Action::of_text(&format!("select {text}")).unwrap() {
+        Action::Select(object) => object,
+        other => panic!("not a selection: {}", other.text()),
+    }
+}
+
+fn view_of_a(settings: &str) -> View {
+    view_with_mapping(&mapping_text(settings), 20)
+}
+
+fn view_of_blocks(settings: &str, blocks: Vec<WireBlock>) -> View {
+    let mapping = read_mapping(&mapping_text(settings), &|_| None).unwrap();
+    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    view.take(Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
+        name: "main".to_string(),
+        blocks,
+    }))));
+    view.take(Input::Resize { rows: 20 });
+    view
+}
+
+fn mapping_text(settings: &str) -> String {
+    format!("name = \"test\"\n[[layer]]\n{settings}\n")
+}
+
+fn block(number: u64, text: &str) -> WireBlock {
+    WireBlock {
+        number,
+        file: "src/a.rs".to_string(),
+        kind: "file".to_string(),
+        first_line: String::new(),
+        state: "shown".to_string(),
+        reason: None,
+        lines: (1, text.lines().count()),
+        text: text.to_string(),
+        version: "0".repeat(32),
+        unsaved: false,
+    }
+}
+
+fn lost_block(number: u64) -> WireBlock {
+    WireBlock {
+        state: "lost".to_string(),
+        ..block(number, "one\n")
+    }
+}
+
+/// Puts an empty selection at `byte` of version A, by moves from its first line.
+fn put_the_head_at(view: &mut View, byte: usize) {
+    let before = &VERSION_A[..byte];
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    let downs = before.matches('\n').count();
+    let rights = VERSION_A[line_start..byte].chars().count();
+    for action in ["collapse head", "move first_line", "move line_start"] {
+        run(view, action);
+    }
+    for _ in 0..downs {
+        run(view, "move down");
+    }
+    for _ in 0..rights {
+        run(view, "move right");
+    }
+    assert_eq!(anchor_and_head(view), (byte, byte));
+}
+
+fn run(view: &mut View, action: &str) {
+    view.run(Action::of_text(action).unwrap());
+}
+
+/// The byte `target` goes to from `byte` of the first block of `view`, `times` over.
+fn moved_from(view: &View, target: &Target, byte: usize, times: usize) -> Option<usize> {
+    let blocks = view.blocks();
+    let starts: Vec<LineStarts> = blocks
+        .iter()
+        .map(|block| LineStarts::of(&block.text))
+        .collect();
+    let document = DocumentText::of(
+        blocks
+            .iter()
+            .zip(&starts)
+            .map(|(block, starts)| (block.number, block.text.as_str(), starts)),
+    );
+    let from = Selection::empty_at(Position {
+        block: blocks[0].number,
+        byte,
+    });
+    position_of(target, &from, times, &document, 10).map(|reached| reached.byte)
+}
+
+fn head_position(view: &View) -> Position {
+    view.selections()[0].head()
+}
+
+fn head(view: &View) -> usize {
+    head_position(view).byte
+}
+
+fn anchor_and_head(view: &View) -> (usize, usize) {
+    (view.selections()[0].anchor().byte, head(view))
+}
+
+/// What the first selection covers, as its first and last byte.
+fn covered(view: &View) -> (usize, usize) {
+    let covered = view.covered()[0];
+    (covered.start.byte, covered.end.byte)
+}

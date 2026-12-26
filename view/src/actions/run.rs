@@ -4,25 +4,23 @@
 //! only calls it.
 
 use crate::actions::action::Action;
-use crate::selections::targets::is_built;
 use crate::view::View;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
-/// in a document with no text, and `set pane left` needs a mapping that declared `pane` with
-/// `left`. An action that wants a character and has none cannot run, nor can one that is not built
-/// yet.
+/// in a document with no text, `select inside (` needs a pair around a cursor or after it, and
+/// `set pane left` needs a mapping that declared `pane` with `left`. An action that wants a
+/// character and has none cannot run.
 pub fn can_run(action: &Action, view: &View) -> bool {
     if action.wants_a_character() {
         return false;
     }
     let has_a_cursor = !view.selections().is_empty();
     match action {
-        Action::Move(target) | Action::Extend(target) => is_built(target) && has_a_cursor,
-        Action::Collapse(_) => has_a_cursor,
+        Action::Move(_) | Action::Extend(_) | Action::Collapse(_) => has_a_cursor,
+        Action::Select(object) => has_a_cursor && view.has_an_object_to_select(object),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
         Action::Cancel => true,
-        Action::Select(_)
-        | Action::Operator(_)
+        Action::Operator(_)
         | Action::Copy
         | Action::Register(_)
         | Action::CountDigit(_)
@@ -61,11 +59,11 @@ fn run(action: &Action, view: &mut View) {
     match action {
         Action::Move(target) => view.move_selections(target),
         Action::Extend(target) => view.extend_selections(target),
+        Action::Select(object) => view.select_objects(object),
         Action::Collapse(end) => view.collapse_selections(*end),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => view.drop_the_keys_so_far(),
-        Action::Select(_)
-        | Action::Operator(_)
+        Action::Operator(_)
         | Action::Copy
         | Action::Register(_)
         | Action::CountDigit(_)

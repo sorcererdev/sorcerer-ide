@@ -6,28 +6,9 @@ use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
 use crate::selections::selection::{Selection, WantedColumn};
 use crate::selections::text::DocumentText;
-
-/// Whether the target can be looked for. The word and character targets are not built yet.
-pub fn is_built(target: &Target) -> bool {
-    match target {
-        Target::Left
-        | Target::Right
-        | Target::Up
-        | Target::Down
-        | Target::LineStart
-        | Target::FirstNonBlank
-        | Target::LineEnd
-        | Target::FirstLine
-        | Target::Line
-        | Target::HalfWindowDown
-        | Target::HalfWindowUp => true,
-        Target::NextWordStart
-        | Target::PreviousWordStart
-        | Target::NextWordEnd
-        | Target::ToCharacter(_)
-        | Target::BeforeCharacter(_) => false,
-    }
-}
+use crate::selections::words::{
+    before_character, next_word_end, next_word_start, previous_word_start, to_character,
+};
 
 /// Where `target` is from the head of `from`, gone to `times` times over. `half_window` is half
 /// the rows of text the window shows.
@@ -43,16 +24,16 @@ pub fn position_of(
     text: &DocumentText,
     half_window: usize,
 ) -> Option<Position> {
-    let byte = from.head().byte;
-    let number = text.number_of_line_at(from.head())?;
+    let head = from.head();
+    let number = text.number_of_line_at(head)?;
     let line = text.line(number)?;
     let last = text.line_count() - 1;
     let row = text.row_of(number)?;
     let rows = half_window.saturating_mul(times);
     let on_line = |reached| at_the_wanted_column(reached, from, text);
     match target {
-        Target::Left => line.back(byte, times).map(|byte| line.at(byte)),
-        Target::Right => line.forward(byte, times).map(|byte| line.at(byte)),
+        Target::Left => line.back(head.byte, times).map(|byte| line.at(byte)),
+        Target::Right => line.forward(head.byte, times).map(|byte| line.at(byte)),
         Target::LineStart => Some(line.at(line.start())),
         Target::FirstNonBlank => Some(line.at(line.first_non_blank())),
         Target::LineEnd => Some(line.at(line.end())),
@@ -64,11 +45,11 @@ pub fn position_of(
         Target::Line => on_line(last),
         Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(rows))?),
         Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(rows))?),
-        Target::NextWordStart
-        | Target::PreviousWordStart
-        | Target::NextWordEnd
-        | Target::ToCharacter(_)
-        | Target::BeforeCharacter(_) => None,
+        Target::NextWordStart => next_word_start(head, times, text),
+        Target::PreviousWordStart => previous_word_start(head, times, text),
+        Target::NextWordEnd => next_word_end(head, times, text),
+        Target::ToCharacter(wanted) => to_character((*wanted)?, head, times, text),
+        Target::BeforeCharacter(wanted) => before_character((*wanted)?, head, times, text),
     }
 }
 

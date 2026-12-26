@@ -146,6 +146,20 @@ impl Line<'_> {
         }
     }
 
+    /// The character that starts at `byte`, or `None` at the line's end. `byte` must be at a
+    /// character boundary of the block's text. On line 36 of version A, byte 1033 is `t`.
+    pub fn character_at(&self, byte: usize) -> Option<char> {
+        self.text[self.within(byte)..].chars().next()
+    }
+
+    /// The characters of the line, each with the byte it starts at, but not its line end. Line 36
+    /// of version A gives 1020 for the first of its blanks and 1036 for its last character, `e`.
+    pub fn characters(&self) -> impl Iterator<Item = (usize, char)> + '_ {
+        self.text
+            .char_indices()
+            .map(|(at, character)| (self.start + at, character))
+    }
+
     /// The column `byte` is drawn at. The line end has one column and all of it is there: in
     /// `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
     /// block's text: inside a character, this panics.
@@ -267,6 +281,21 @@ impl<'a> DocumentText<'a> {
     /// The start of the first line; `None` when no block has text.
     pub fn first_position(&self) -> Option<Position> {
         self.line(0).map(|line| line.at(line.start()))
+    }
+
+    /// The place of the character just before `position`: the line end counts as one, so before
+    /// byte 1038 of version A, the start of line 37, it is byte 1037, and before byte 1037 it is
+    /// 1036. `None` at the start of the document, and where `position` is no place.
+    pub fn character_before(&self, position: Position) -> Option<Position> {
+        let line = self.line_at(position)?;
+        if position.byte > line.end() {
+            Some(line.at(line.end()))
+        } else if position.byte > line.start() {
+            line.back(position.byte, 1).map(|byte| line.at(byte))
+        } else {
+            let above = self.line(self.number_of_line_at(position)?.checked_sub(1)?)?;
+            Some(above.at(above.end()))
+        }
     }
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its

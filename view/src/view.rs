@@ -3,7 +3,7 @@
 
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
 
-use crate::actions::action::{Action, End, Target};
+use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::run::{can_run, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
@@ -18,6 +18,7 @@ use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::layout::DocumentLayout;
 use crate::opening::{Awaited, Opening};
 use crate::scroll::Scroll;
+use crate::selections::objects::range_of;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{gone_to, rows_the_window_moves};
 use crate::selections::text::DocumentText;
@@ -272,6 +273,24 @@ impl View {
     /// Moves the head of every selection to `target` and keeps the anchor.
     pub(crate) fn extend_selections(&mut self, target: &Target) {
         self.send_the_heads_to(target, Moves::KeepsTheAnchor);
+    }
+
+    /// Makes every selection the `object` at its head, as the settings in force let a selection
+    /// cover it. A selection with no such object stays as it is.
+    pub(crate) fn select_objects(&mut self, object: &Object) {
+        self.change_each_selection(|selection, text, settings| {
+            range_of(object, selection.head(), 1, text).map_or(*selection, |covered| {
+                Selection::covering(covered, settings.selection, text)
+            })
+        });
+    }
+
+    /// Whether some selection has `object` at its head.
+    pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
+        let text = self.text();
+        self.selections
+            .iter()
+            .any(|selection| range_of(object, selection.head(), 1, &text).is_some())
     }
 
     /// Moves every head to `target`, and the window with it for a half-window target.
