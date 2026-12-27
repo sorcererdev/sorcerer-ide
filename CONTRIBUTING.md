@@ -140,10 +140,11 @@ keys."j k" = ["move left", "set mode normal"]
 
 ```
 
-The second layer leaves typing with `j k`, as `escape` does. There is no time limit: a `j` that you type
-shows at the next key, whatever that is, since only then is it known that it does not begin `j k`. So
-`j a` gives `ja`, and a `j` you stop at is not lost, only not seen yet. With an input method on that
-composes letters itself, such as a Japanese one, the letters never come as keys and `j k` does not work.
+The second layer leaves typing with `j k`, as `escape` does. A `j` that you type shows at once, underlined
+at the cursor: it is not in the text yet, since only the next key says whether it begins `j k`. A `k` takes
+it away and leaves typing. Any other key makes it text, so `j a` gives `ja`. There is no time limit: a `j`
+you stop at stays underlined until the next key. With an input method on that composes letters itself, such
+as a Japanese one, the letters never come as keys and `j k` does not work.
 
 Give each layer of keys the mode it is for and `prompt == closed`, as here. A layer with
 `prompt == closed` alone holds while you type into the text too, and your layers come after the built-in

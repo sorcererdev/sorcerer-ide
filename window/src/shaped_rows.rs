@@ -31,8 +31,9 @@ pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
     shaped_with(runs, None, window)
 }
 
-/// The composition shaped as [`shaped`] does a row, with a line under it: it is not in the text yet.
-pub(crate) fn shaped_composition(text: &str, colour: Hsla, window: &Window) -> ShapedLine {
+/// Text that is not in the document yet, a composition for example, shaped as [`shaped`] does a row and
+/// with a line under it.
+pub(crate) fn shaped_open_text(text: &str, colour: Hsla, window: &Window) -> ShapedLine {
     let run = PaintedRun {
         text: on_one_row(text),
         colour,
@@ -73,7 +74,7 @@ fn on_one_row(text: &str) -> String {
 
 /// How wide `text` is drawn.
 pub(crate) fn width_of(text: &str, window: &Window) -> Pixels {
-    shaped_composition(text, Hsla::default(), window).width()
+    shaped_open_text(text, Hsla::default(), window).width()
 }
 
 pub(crate) fn width_of_a_space(window: &Window) -> Pixels {

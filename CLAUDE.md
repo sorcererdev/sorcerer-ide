@@ -60,9 +60,10 @@ The rules above are the core's. The two other crates have their own, short:
   "Vim"; no file of `view/src/` or `window/src/` names a mode (`normal`, `visual`, `insert`), which is a
   context the mapping declares.
 - **The view shows the core's text and no other.** What is typed is shown once the core has made the
-  edit, but for a composition that is still open. One request is in flight at a time; what is pressed
-  meanwhile waits in line. The window reads its link on one thread and writes it on another, and its own
-  thread waits for the core for 4 ms at most.
+  edit, but for two things drawn at the cursor: a composition that is still open, and what a begun
+  sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. One
+  request is in flight at a time; what is pressed meanwhile waits in line. The window reads its link on
+  one thread and writes it on another, and its own thread waits for the core for 4 ms at most.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

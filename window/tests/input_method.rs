@@ -73,6 +73,63 @@ fn a_composition_in_the_prompt_is_painted_at_its_end(cx: &mut TestAppContext) {
     assert!(is_near(composition.x, width * 2.));
 }
 
+/// A `j` that may begin `j k` is painted as a composition is, but the system has marked nothing: with a
+/// marked range it would keep the `k` for its input method. Its list of words goes behind the `j`, where
+/// the next letter does.
+#[gpui::test]
+fn a_begun_sequence_is_painted_at_the_cursor_and_is_no_composition(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(J_K.to_string())));
+    let settled = core.settled(view);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    let width = character_width(&window, cx);
+
+    cx.simulate_keystrokes("i a j");
+
+    let painted = last_painted(&window, cx);
+    let (open, cursor) = (painted.typed_so_far.unwrap(), painted.cursor.unwrap());
+    assert_eq!((open.row, open.text.as_str()), (1, "j"));
+    assert!(is_near(open.x, width));
+    assert_eq!((cursor.row, cursor.shape), (1, CursorShape::Bar));
+    assert!(is_near(cursor.x, width * 2.));
+    assert_eq!(text_of(&painted.rows[1]), "aone", "it is not in the text");
+    assert_eq!(painted.composition, None);
+    by_the_input_method(&window, cx, |document, window, cx| {
+        assert_eq!(document.marked_text_range(window, cx), None);
+        let selected = document.selected_text_range(false, window, cx).unwrap();
+        assert_eq!(selected.range, 1..1);
+        let element = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(400.)));
+        let words = document.bounds_for_range(1..1, element, window, cx);
+        assert!(is_near(words.unwrap().origin.x, width * 2.));
+    });
+
+    assert!(!goes_on(cx, key_down("k->k")), "the `k` stays");
+    let painted = last_painted(&window, cx);
+    assert_eq!(painted.typed_so_far, None);
+    assert_eq!(painted.cursor.unwrap().shape, CursorShape::Block);
+    assert_eq!(text_of(&painted.rows[1]), "aone");
+    assert_eq!(link.texts_typed(), ["a"]);
+}
+
+/// The letter goes to the system's input method, which gives it back as text.
+#[gpui::test]
+fn a_letter_after_a_begun_sequence_is_typed_behind_it(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(J_K.to_string())));
+    let settled = core.settled(view);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("i j");
+    assert!(last_painted(&window, cx).typed_so_far.is_some());
+    cx.simulate_keystrokes("b");
+
+    assert_eq!(last_painted(&window, cx).typed_so_far, None);
+    assert_eq!(row_painted(1, &window, cx), "jbone");
+    assert_eq!(link.texts_typed(), ["j", "b"]);
+}
+
 #[test]
 fn utf16_ranges_are_bytes() {
     let line = "a€𝄞b";
