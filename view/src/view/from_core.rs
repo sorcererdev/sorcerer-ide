@@ -36,6 +36,8 @@ impl View {
     /// typed, until the first key after the document has come again. A notice that nobody has pressed a
     /// key since is put away until then.
     pub(super) fn take_the_close_of_the_link(&mut self) {
+        // Nothing can be typed now, so what is not typed yet is given up.
+        self.give_up_the_composition();
         if self.exchange.has_typing_in_doubt() {
             self.last_typed = LastTyped::IsInDoubt;
         }

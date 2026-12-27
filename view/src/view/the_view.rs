@@ -13,6 +13,7 @@ use crate::actions::run::{
 };
 use crate::changes::{Changes, Record};
 use crate::colour::colours::Colours;
+use crate::composition::Composition;
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
 use crate::frame::{Cursor, Frame, KeyLine};
@@ -76,6 +77,8 @@ pub struct View {
     listed_keys: Option<Vec<KeyLine>>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
+    /// The composition that is open: text drawn at the cursor and not yet typed.
+    pub(super) composition: Option<Composition>,
 }
 
 /// What the keys so far ask for.
@@ -121,6 +124,7 @@ impl View {
             key_list: KeyListState::default(),
             listed_keys: None,
             pointed: None,
+            composition: None,
         }
     }
 
@@ -151,12 +155,15 @@ impl View {
             Input::FromCore(_) if self.core_is_gone() => {}
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
+            Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Pressed::of(&press))),
             Input::Click(pointer) => {
+                self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
                 self.take_in_turn(InLine::Pointed(Pointed::Click(place)));
             }
             Input::Drag(pointer) => {
+                self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
                 self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
             }
@@ -166,6 +173,8 @@ impl View {
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
+            Input::Composing(text) => self.take_the_composing(text),
+            Input::Composed(text) => self.take_the_composed(text),
         }
         self.list_the_keys_anew();
         self.take_what_is_in_line();
@@ -176,7 +185,7 @@ impl View {
     /// A key or an action that is taken now takes the notice away. One from the line does not: with `a b`
     /// typed and the `a` refused, the `b` was pressed before anybody could read why. That what was typed is in
     /// doubt is said until the first key pressed in a document that has come, in line or not.
-    fn take_in_turn(&mut self, next: InLine) {
+    pub(super) fn take_in_turn(&mut self, next: InLine) {
         let is_a_key = !matches!(next, InLine::Pointed(_));
         if is_a_key && self.has_opened() {
             self.last_typed = LastTyped::HasAnAnswer;
@@ -328,6 +337,7 @@ impl View {
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
+            composition: self.composition.clone(),
         }
     }
 
@@ -404,7 +414,7 @@ impl View {
 
     /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
     /// no sequence has begun, one of its keys typed no character, or characters go nowhere.
-    fn insert_of_the_keys_so_far(&self) -> Option<Action> {
+    pub(super) fn insert_of_the_keys_so_far(&self) -> Option<Action> {
         self.insert_of(self.keys.keys_so_far()?.typed()?)
     }
 
@@ -435,7 +445,7 @@ impl View {
     }
 
     /// Runs `actions` as a row of their own.
-    fn run_a_row_of(&mut self, actions: Vec<Action>) {
+    pub(super) fn run_a_row_of(&mut self, actions: Vec<Action>) {
         let beginning = Beginning {
             typed: self.settings_in_force().typed,
             has_a_selection: !self.selections.are_all_empty(),

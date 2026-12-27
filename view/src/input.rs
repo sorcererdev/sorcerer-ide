@@ -31,6 +31,11 @@ pub enum Input {
     /// There is another connection, which watches the same document. What comes from the core next is that
     /// document.
     LinkOpened,
+    /// The text of the composition that is open now: a dead key's accent, or the letters of an input
+    /// method. Empty: it was given up. Each is the whole text so far, not what is new.
+    Composing(String),
+    /// The composition has ended with this text, which is typed as if keys had typed it. Empty: nothing is.
+    Composed(String),
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.

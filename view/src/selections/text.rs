@@ -95,6 +95,11 @@ impl Line<'_> {
         self.start + self.text.len()
     }
 
+    /// The line's characters, without its line end.
+    pub fn text(&self) -> &str {
+        self.text
+    }
+
     /// Where the next line starts, or where the text ends.
     pub fn past_the_line_end(&self) -> usize {
         self.past_the_line_end

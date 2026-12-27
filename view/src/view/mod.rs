@@ -1,6 +1,7 @@
 //! The view: a value that takes input and says what to send to the core. It has no thread and does
 //! no I/O; the link carries what it asks.
 // spellbook:region view-files-of-a-folder (from view/src/view/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod composing;
 pub mod for_actions;
 pub mod from_core;
 pub mod given_indents;
