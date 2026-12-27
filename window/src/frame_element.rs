@@ -18,7 +18,7 @@ use crate::listeners::{
 };
 use crate::painted_rows::{PaintedRun, Places, placed_rows};
 use crate::shaped_rows::{
-    LINE_HEIGHT, rows_that_fit, shaped, shaped_composition, width_of_a_space, x_of_column,
+    LINE_HEIGHT, rows_that_fit, shaped, shaped_open_text, width_of_a_space, x_of_column,
 };
 use crate::theme::Theme;
 
@@ -40,11 +40,21 @@ pub struct Painted {
     pub background: Hsla,
     pub selected: Vec<PaintedSpan>,
     /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
-    /// composition open it is a bar at the end of that.
+    /// composition open, or something typed by a begun sequence of keys, it is a bar at the end of that.
     pub cursor: Option<PaintedCursor>,
     /// `None` when none is open, or the cursor is off the rows shown.
-    pub composition: Option<PaintedComposition>,
+    pub composition: Option<PaintedOpenText>,
+    /// What a begun sequence of keys has typed, painted as a composition is: `j` with `j k` bound. It is
+    /// apart from `composition`, as the system has not marked it and is told nothing of it.
+    pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+}
+
+impl Painted {
+    /// What was painted at the cursor and is not in the text yet. It is one of the two at most.
+    fn open_text(&self) -> Option<&PaintedOpenText> {
+        self.composition.as_ref().or(self.typed_so_far.as_ref())
+    }
 }
 
 /// The cursor as it was painted: its row from 0 at the top, how far it starts from the element's
@@ -72,13 +82,14 @@ pub struct PaintedSpan {
     pub to_x: Pixels,
 }
 
-/// The open composition as it was painted, underlined, over what stands after the cursor: its row
-/// from 0 at the top, how far it starts from the element's left edge, how wide it is, and its text.
+/// Text that is not in the document yet as it was painted, underlined, over what stands after the cursor:
+/// an open composition, or what a begun sequence of keys has typed. It has its row
+/// from 0 at the top, how far it starts from the element's left edge, how wide it is, and the text.
 /// It is one row high.
 ///
 /// With Option and `e` pressed at the start of line 1 it is a `´` on row 1 at 0, one character wide.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PaintedComposition {
+pub struct PaintedOpenText {
     pub row: usize,
     pub x: Pixels,
     pub width: Pixels,
@@ -97,13 +108,13 @@ impl FrameElement {
 }
 
 /// What prepainting worked out for paint: what is to be painted, the theme, which rows hold what,
-/// each row shaped, in place, and the open composition shaped.
+/// each row shaped, in place, and shaped too what is open at the cursor.
 pub struct Prepainted {
     painted: Painted,
     theme: Theme,
     places: Places,
     lines: Vec<PlacedLine>,
-    composition_line: Option<ShapedLine>,
+    open_text_line: Option<ShapedLine>,
 }
 
 /// A shaped row and the number of the row it is painted on, from 0 at the top.
@@ -158,7 +169,7 @@ impl Element for FrameElement {
         prepainted_of(frame, theme, rows, window)
     }
 
-    /// Paints what is behind the rows, the rows and the open composition, listens to the wheel, the keys, the
+    /// Paints what is behind the rows, the rows and the open text, listens to the wheel, the keys, the
     /// pointer and the input method, and tells the window what it painted.
     fn paint(
         &mut self,
@@ -172,7 +183,7 @@ impl Element for FrameElement {
     ) {
         paint_behind_the_rows(prepainted, bounds, window);
         paint_lines(&prepainted.lines, bounds, window, cx);
-        paint_the_composition(prepainted, bounds, window, cx);
+        paint_the_open_text(prepainted, bounds, window, cx);
         listen_to_the_wheel(&self.window, bounds, window);
         listen_to_the_keys(&self.window, window);
         listen_to_the_pointer(&self.window, bounds, window);
@@ -196,37 +207,49 @@ fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Pr
         .collect();
     let space = width_of_a_space(window);
     let cursor = painted_cursor(&frame, &places, &lines, space);
-    let composition_line = line_of_the_composition(&frame, theme, window);
-    let composition = painted_composition(cursor.as_ref(), composition_line.as_ref());
+    let open_text_line = line_of_the_open_text(&frame, theme, window);
+    let open_text = painted_open_text(cursor.as_ref(), open_text_line.as_ref());
+    let cursor = open_text.as_ref().map(cursor_after).or(cursor);
+    let (composition, typed_so_far) = match frame.composition {
+        Some(_) => (open_text, None),
+        None => (None, open_text),
+    };
     Prepainted {
         painted: Painted {
             background: theme.background(),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
-            cursor: composition.as_ref().map(cursor_after).or(cursor),
+            cursor,
             composition,
+            typed_so_far,
             rows: placed.into_iter().map(|placed| placed.runs).collect(),
             frame,
         },
         theme,
         places,
         lines,
-        composition_line,
+        open_text_line,
     }
 }
 
-fn line_of_the_composition(frame: &Frame, theme: Theme, window: &Window) -> Option<ShapedLine> {
-    let open = frame.composition.as_ref()?;
+fn line_of_the_open_text(frame: &Frame, theme: Theme, window: &Window) -> Option<ShapedLine> {
     let colour = theme.colour(Colour::Plain);
-    Some(shaped_composition(&open.text, colour, window))
+    Some(shaped_open_text(open_text_of(frame)?, colour, window))
 }
 
-/// The composition goes where the cursor would be without it, and nowhere when that is not shown.
-fn painted_composition(
+/// What `frame` has at the cursor that is not in the text yet: the open composition, or else what a begun
+/// sequence of keys has typed.
+fn open_text_of(frame: &Frame) -> Option<&str> {
+    let composed = frame.composition.as_ref().map(|open| open.text.as_str());
+    composed.or(frame.typed_so_far.as_deref())
+}
+
+/// The open text goes where the cursor would be without it, and nowhere when that is not shown.
+fn painted_open_text(
     cursor: Option<&PaintedCursor>,
     line: Option<&ShapedLine>,
-) -> Option<PaintedComposition> {
+) -> Option<PaintedOpenText> {
     let (cursor, line) = (cursor?, line?);
-    Some(PaintedComposition {
+    Some(PaintedOpenText {
         row: cursor.row,
         x: cursor.x,
         width: line.width(),
@@ -234,11 +257,11 @@ fn painted_composition(
     })
 }
 
-/// The bar at the end of the composition, where its next letter goes.
-fn cursor_after(composition: &PaintedComposition) -> PaintedCursor {
+/// The bar at the end of the open text, where its next letter goes.
+fn cursor_after(open: &PaintedOpenText) -> PaintedCursor {
     PaintedCursor {
-        row: composition.row,
-        x: composition.x + composition.width,
+        row: open.row,
+        x: open.x + open.width,
         width: BAR_WIDTH,
         shape: CursorShape::Bar,
     }
@@ -350,21 +373,18 @@ pub(crate) fn on_row(
     Bounds::new(origin, size(width, LINE_HEIGHT))
 }
 
-/// Paints the open composition over the text after the cursor. That is hidden and not moved, as the
-/// composition is not in the text yet.
-fn paint_the_composition(
+/// Paints the open text over the text after the cursor. That is hidden and not moved, as the
+/// open text is not in the document yet.
+fn paint_the_open_text(
     prepainted: &Prepainted,
     bounds: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let (Some(composition), Some(line)) = (
-        &prepainted.painted.composition,
-        &prepainted.composition_line,
-    ) {
-        let covered = on_row(composition.row, composition.x, composition.width, bounds);
+    if let (Some(open), Some(line)) = (prepainted.painted.open_text(), &prepainted.open_text_line) {
+        let covered = on_row(open.row, open.x, open.width, bounds);
         window.paint_quad(fill(covered, prepainted.painted.background));
-        paint_line(line, composition.row, covered, window, cx);
+        paint_line(line, open.row, covered, window, cx);
     }
 }
 

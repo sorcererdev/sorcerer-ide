@@ -1,4 +1,5 @@
-//! A composition in the view: what it does to the keys, and how it ends.
+//! A composition in the view: what it does to the keys, and how it ends. And what a begun sequence of keys
+//! has typed, which is shown as a composition is.
 
 use crate::actions::action::Action;
 use crate::composition::Composition;
@@ -25,6 +26,20 @@ impl View {
     /// The composition that is open, which is that of the frame.
     pub fn composition(&self) -> Option<&Composition> {
         self.composition.as_ref()
+    }
+
+    /// What a begun sequence of keys has typed and would go in as text if it came to nothing, for the
+    /// frame to show at the cursor: `j` with `j k` bound where a person types. It is not sent and is in no
+    /// text yet. `None` where typed text goes nowhere, as for the `g` of `g g`, and while a composition is
+    /// open, which is shown alone. A key that waits in line has begun no sequence yet.
+    pub(super) fn typed_so_far(&self) -> Option<String> {
+        if self.composition.is_some() {
+            return None;
+        }
+        match self.insert_of_the_keys_so_far()? {
+            Action::InsertText(text) => text,
+            _ => None,
+        }
     }
 
     /// The text of the line the system's input method is to compose in, and the byte in it where the

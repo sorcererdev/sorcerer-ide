@@ -354,6 +354,7 @@ impl View {
             keys: self.listed_keys.clone(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
             composition: self.composition.clone(),
+            typed_so_far: self.typed_so_far(),
         }
     }
 

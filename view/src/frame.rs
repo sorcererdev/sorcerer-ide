@@ -48,6 +48,10 @@ pub struct Frame {
     /// The composition that is open, to draw at the cursor, or in the prompt's line while that is open. It
     /// is no part of the rows: copying text never takes it.
     pub composition: Option<Composition>,
+    /// What a begun sequence of keys has typed, to draw where a composition would be: `j` with `j k` bound
+    /// where a person types. The next key says whether it goes into the text. The system's input method
+    /// knows nothing of it, so it is no composition, and with one open this is `None`.
+    pub typed_so_far: Option<String>,
 }
 
 /// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`
