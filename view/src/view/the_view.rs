@@ -179,6 +179,13 @@ impl View {
             Input::Composing(text) => self.take_the_composing(text),
             Input::Composed(text) => self.take_the_composed(text),
         }
+        self.go_on_after_an_input();
+    }
+
+    /// Does what is to be done after each input and each action run by name: what the view refuses by
+    /// itself is refused, and what is in line has its turn.
+    fn go_on_after_an_input(&mut self) {
+        self.refuse_an_edit_in_a_lost_block();
         self.list_the_keys_anew();
         self.take_what_is_in_line();
         self.give_up_a_composition_with_no_place();
@@ -208,6 +215,7 @@ impl View {
     fn take_what_is_in_line(&mut self) {
         while let Some(next) = self.next_in_line() {
             self.take_now(next);
+            self.refuse_an_edit_in_a_lost_block();
             self.list_the_keys_anew();
         }
     }
@@ -235,8 +243,7 @@ impl View {
     /// actions waits for the core, `action` waits behind it.
     pub fn run(&mut self, action: Action) {
         self.take_in_turn(InLine::Action(action));
-        self.list_the_keys_anew();
-        self.give_up_a_composition_with_no_place();
+        self.go_on_after_an_input();
     }
 
     pub(super) fn run_now(&mut self, action: Action) {

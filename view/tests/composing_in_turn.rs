@@ -10,7 +10,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use support::by_hand::{change, pushed, text_of_main};
 use support::keys::assert_typed;
-use support::{Desk, block, document, lost_block, press, view_of_blocks_with_mapping};
+use support::{Desk, block, document, press, view_of_blocks_with_mapping};
 
 /// `j k` is bound where a person types, as the maintainer has it.
 const SEQUENCES: &str = r#"
@@ -180,9 +180,9 @@ fn an_unsaved_block() -> WireBlock {
     }
 }
 
-/// A document read again brings the block back as lost: there is no cursor, and `escape` works again.
+/// A document read again has the block no more: there is no cursor, and `escape` works again.
 #[test]
-fn a_composition_is_given_up_when_the_block_is_lost() {
+fn a_composition_is_given_up_when_the_block_goes() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![an_unsaved_block()]);
     press(&mut view, "i");
     view.take(Input::Composing("´".to_string()));
@@ -191,7 +191,7 @@ fn a_composition_is_given_up_when_the_block_is_lost() {
     view.take(pushed(change(1, 0, "x")));
     view.take(Input::AMomentPassed);
     assert_eq!(view.next_request(), Some(text_of_main()));
-    view.take(document(vec![lost_block(1)]));
+    view.take(document(vec![]));
 
     assert!(view.selections().is_empty());
     assert!(view.frame().composition.is_none());

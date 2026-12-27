@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireBlockChange, WireDocument};
 
 /// A document's name and its blocks, top first. A `Document` reply replaces it whole; a
-/// `BlockAdded` reply puts its block first; a change is applied to the block it is about.
+/// `BlockAdded` reply puts its block first; a change is applied to the block it is about. A block whose
+/// file is gone is `lost`, and keeps the last text the copy had of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentCopy {
     name: String,
@@ -60,14 +61,27 @@ impl DocumentCopy {
         self
     }
 
-    /// This copy as `reply` leaves it: a document replaces it, a block added goes first, and every
-    /// other reply leaves it as it was.
+    /// This copy as `reply` leaves it: a document replaces it, but for the text of lost blocks, a block
+    /// added goes first, and every other reply leaves it as it was.
     pub fn after(self, reply: &Reply) -> DocumentCopy {
         match reply {
-            Reply::Ok(Answer::Document(document)) => DocumentCopy::of(document.clone()),
+            Reply::Ok(Answer::Document(document)) => self.read_again_as(document.clone()),
             Reply::Ok(Answer::BlockAdded { block }) => self.with_block_first(block.clone()),
             _ => self,
         }
+    }
+
+    /// The copy of `document`, in which each block that is lost keeps what this copy has of it, under the
+    /// same number and of the same file: the core has no text of it to give.
+    fn read_again_as(&self, document: WireDocument) -> DocumentCopy {
+        let mut read = DocumentCopy::of(document);
+        for lost in read.blocks.iter_mut().filter(|read| read.state == "lost") {
+            let held = self.block(lost.number);
+            if let Some(held) = held.filter(|held| held.file == lost.file) {
+                *lost = as_lost(held);
+            }
+        }
+        read
     }
 
     /// The copy with `changes` applied, in the order of their numbers, and what was applied. For each
@@ -94,15 +108,11 @@ impl DocumentCopy {
             })
     }
 
-    /// This copy once the core told that block number `block` is lost: the block has no text and
-    /// is marked `lost`, as the core gives a block that is lost when the document is read. A block that
-    /// the copy does not have is not added.
+    /// This copy once the core told that block number `block` is lost: the block is marked so, and keeps
+    /// the text it had. A block that the copy does not have is not added.
     pub fn after_a_loss(mut self, block: u64) -> DocumentCopy {
-        for lost in self.blocks.iter_mut().filter(|held| held.number == block) {
-            lost.state = "lost".to_string();
-            lost.reason = None;
-            lost.text = String::new();
-            lost.unsaved = false;
+        for held in self.blocks.iter_mut().filter(|held| held.number == block) {
+            *held = as_lost(held);
         }
         self
     }
@@ -177,13 +187,28 @@ impl DocumentCopy {
     }
 
     /// Those of `changes` that are new to the copy, in their order, but for those to a block it does not
-    /// have. For a block at change 3 they are the ones from 4 on.
+    /// have or that is lost. For a block at change 3 they are the ones from 4 on.
     pub fn not_had(&self, changes: &[WireBlockChange]) -> Vec<WireBlockChange> {
         let is_new = |change: &&WireBlockChange| {
             let block = self.block(change.block);
-            block.is_some_and(|block| !holds(block, change))
+            block.is_some_and(|block| block.state != "lost" && !holds(block, change))
         };
         changes.iter().filter(is_new).cloned().collect()
+    }
+
+    /// Those of `changes` that may move a text here: a block that is lost keeps its own, whatever the
+    /// core did before the file went.
+    pub fn without_those_to_a_lost_block(
+        &self,
+        changes: &[WireBlockChange],
+    ) -> Vec<WireBlockChange> {
+        let moves_a_text = |change: &&WireBlockChange| !self.has_lost(change.block);
+        changes.iter().filter(moves_a_text).cloned().collect()
+    }
+
+    /// Whether block number `block` is here and its file is gone.
+    pub fn has_lost(&self, block: u64) -> bool {
+        self.block(block).is_some_and(|block| block.state == "lost")
     }
 
     /// The document's name, such as `main`.
@@ -233,6 +258,16 @@ impl Applied {
             left: Left::ToReadAgain,
             ..self
         }
+    }
+}
+
+/// `block` now that its file is gone, with the text it had.
+fn as_lost(block: &WireBlock) -> WireBlock {
+    WireBlock {
+        state: "lost".to_string(),
+        reason: None,
+        unsaved: false,
+        ..block.clone()
     }
 }
 

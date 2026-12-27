@@ -85,6 +85,7 @@ impl View {
         let text = self.text();
         let replaced = indents
             .iter()
+            .filter(|indent| !self.document.copy().has_lost(indent.block))
             .filter(|indent| indent.is_all_of_its_line(&text))
             .map(|indent| Replaced::by_nothing(indent.start(), indent.bytes.len()))
             .collect();

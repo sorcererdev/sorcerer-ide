@@ -20,7 +20,7 @@ use support::asked::{edit_asked, edits_in, edits_sent};
 use support::by_hand::{block_after, change, pushed, refused, text_of_main, typed};
 use support::keys::{agent_renames_at, assert_typed};
 use support::{
-    Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run, typed_at,
+    Desk, VERSION_A, anchor_and_head, block, document, head, press, run, typed_at,
     view_of_blocks_with_mapping,
 };
 
@@ -512,7 +512,7 @@ fn an_operator_that_waits_is_only_given_up() {
 fn typing_can_be_left_when_the_text_is_gone() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "a\n")]);
     press(&mut view, "i");
-    view.take(document(vec![lost_block(1)]));
+    view.take(document(vec![]));
     assert!(view.selections().is_empty());
 
     press(&mut view, "x");

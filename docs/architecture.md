@@ -534,12 +534,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
-  (`{"push":"block_lost","document":"main","block":1}`). The view shows a lost block as it shows one
-  read as lost: its header ends `  lost`, and it has no lines. A cursor in it goes to the start of
-  the first block that shows text, and what was begun there ends with it: the keys in line, a
-  sequence of keys begun, an operator or count that waits, an open composition, and the mode, which
-  goes back to where the mapping starts. An edit in flight is still answered. A cursor in another
-  block is not touched.
+  (`{"push":"block_lost","document":"main","block":1}`). The view keeps the last text it showed of a
+  lost block, with the cursor in it, under a header that ends `  lost`. It can be read and copied. An
+  edit in it changes no file, and the status row says that the file is gone. A document read again
+  leaves that text as it is while the block is lost, and brings the core's once it is shown. A block
+  that this window first sees as lost has no lines.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
@@ -639,7 +638,9 @@ names them.
   still opens.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
-  for the edit, and the text changes when the core has made it. Two things are painted that the core does
+  for the edit, and the text changes when the core has made it. Of a block whose file is gone the core has
+  no text, and the view goes on showing the last it had (see `block_lost` above): an edit in it is refused
+  in one place, `refuse_an_edit_in_a_lost_block`, and never sent. Two things are painted that the core does
   not have, both at the cursor and underlined, and neither is part of the rows: a composition that is still
   open (`composition` in the frame), and what a begun sequence of keys has typed where typed text goes in,
   such as the `j` of `j k` (`typed_so_far`). They are apart so that the system's input method is told only of

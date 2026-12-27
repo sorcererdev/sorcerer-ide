@@ -246,6 +246,16 @@ impl Exchange {
         }
     }
 
+    /// Whether an edit in block number `block` is to be sent.
+    pub(crate) fn wants_to_edit(&self, block: u64) -> bool {
+        match &self.wanted {
+            Some(Wanted::Edits { planned, .. } | Wanted::IndentsOut { planned, .. }) => {
+                planned.edits.iter().any(|edit| edit.block == block)
+            }
+            Some(Wanted::Turns(_) | Wanted::Save) | None => false,
+        }
+    }
+
     // --- The row that waits, and what is in line behind it ---
 
     /// Keeps `row`, which goes on once the exchange is settled.
@@ -283,24 +293,6 @@ impl Exchange {
     /// Puts `next` behind all that is in line.
     pub(crate) fn put_in_line(&mut self, next: InLine) {
         self.in_line.push_back(next);
-    }
-
-    /// Gives up all that is in line. A row that waits, and the request in flight, are left as they are.
-    pub(crate) fn drop_what_is_in_line(&mut self) {
-        self.in_line.clear();
-    }
-
-    /// Takes all that is left of the row that waits off it. The row stays, so that the answer awaited
-    /// still ends it, but it runs nothing more.
-    pub(crate) fn drop_what_is_left_of_the_paused_row(&mut self) {
-        if let Some(row) = &mut self.paused {
-            row.take_all();
-        }
-    }
-
-    /// Whether the window was asked for what the clipboard holds, and the row that asked still waits.
-    pub(crate) fn awaits_the_clipboard(&self) -> bool {
-        self.clipboard != Clipboard::NotAskedFor
     }
 
     /// Puts `next` before all that is in line, as it was pressed before them.

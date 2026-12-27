@@ -17,8 +17,9 @@ pub struct DocumentLayout {
 }
 
 impl DocumentLayout {
-    /// The layout of `blocks`. A block equal to one of `previous_blocks` keeps the layout it had
-    /// in `previous`, which is parallel to them; every other block is laid out and coloured anew.
+    /// The layout of `blocks`. A block with the text of one of `previous_blocks` keeps the layout it had
+    /// in `previous`, which is parallel to them, under its own header; every other block is laid out and
+    /// coloured anew.
     pub fn after(
         previous_blocks: &[WireBlock],
         previous: DocumentLayout,
@@ -29,16 +30,20 @@ impl DocumentLayout {
         let blocks = blocks
             .iter()
             .map(|block| {
-                let old = previous_blocks.iter().position(|old| old == block);
+                let mut previous = previous_blocks.iter();
+                let old = previous.position(|old| old == block || is_lost_from(old, block));
                 old.and_then(|index| kept.get_mut(index).and_then(Option::take))
-                    .unwrap_or_else(|| BlockLayout::of(block, colours))
+                    .map_or_else(
+                        || BlockLayout::of(block, colours),
+                        |old| old.with_the_header_of(block),
+                    )
             })
             .collect();
         DocumentLayout { blocks }
     }
 
     /// The number of rows of every block together: one header, and a row for each line of a
-    /// shown block.
+    /// block whose text is shown.
     pub fn total_rows(&self) -> usize {
         self.blocks.iter().map(BlockLayout::row_count).sum()
     }
@@ -92,7 +97,7 @@ impl DocumentLayout {
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
     header: String,
-    /// A block that is not shown has no lines.
+    /// A block that is not shown has no lines, but for a lost one, which has those it was shown with.
     line_starts: LineStarts,
     spans: Vec<Span>,
 }
@@ -112,6 +117,14 @@ impl BlockLayout {
             } else {
                 vec![]
             },
+        }
+    }
+
+    /// This under the header of `block`, which has the same text.
+    fn with_the_header_of(self, block: &WireBlock) -> BlockLayout {
+        BlockLayout {
+            header: header_text(block),
+            ..self
         }
     }
 
@@ -139,6 +152,12 @@ impl BlockLayout {
             },
         }
     }
+}
+
+/// Whether `block` is `old` once its file is gone. The copy has then left its text as it was, also where
+/// `old` had none to show.
+fn is_lost_from(old: &WireBlock, block: &WireBlock) -> bool {
+    block.state == "lost" && old.number == block.number && old.file == block.file
 }
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` and the state when they

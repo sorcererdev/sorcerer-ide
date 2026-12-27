@@ -311,8 +311,9 @@ How a block follows its text
   agent inserts below `now` is not in a block that shows only `now`. Piece 2 shows such changes.
 - A block whose text is all deleted (`dd` on a block of one line) is an empty block: it keeps its
   place and its label, can be typed into, and `u` fills it again.
-- A block is **lost** only when its file is deleted. It keeps its label, holds no text, and can be
-  removed.
+- A block is **lost** only when its file is deleted. It keeps its label and can be removed. The core
+  gives no text of it. A window keeps the last text it showed, with the cursor in it: that can be read and
+  copied, and not changed. (Changed by the maintainer on 2026-12-27; it was "holds no text".)
 - A block holds the number of the last change it has followed, and skips any it has already
   passed.
 - Two blocks may not overlap. `add_block` refuses a node inside a block already there, and names

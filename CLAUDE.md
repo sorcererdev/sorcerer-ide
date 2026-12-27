@@ -61,7 +61,8 @@ The rules above are the core's. The two other crates have their own, short:
   context the mapping declares.
 - **The view shows the core's text and no other.** What is typed is shown once the core has made the
   edit, but for two things drawn at the cursor: a composition that is still open, and what a begun
-  sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. One
+  sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. A
+  block whose file is gone (`lost`) keeps the last text shown, to read and copy and not to change. One
   request is in flight at a time; what is pressed meanwhile waits in line. The window reads its link on
   one thread and writes it on another, and its own thread waits for the core for 4 ms at most.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
