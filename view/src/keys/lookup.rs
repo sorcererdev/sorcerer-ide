@@ -117,6 +117,15 @@ impl KeysSoFar {
     pub fn text(&self) -> String {
         spelling_of(&self.sequence)
     }
+
+    /// The characters typed before the last key, as one text, and that key: `j` and `escape` for
+    /// `j escape`. `None` for a key alone, and when one before the last typed no character, as in
+    /// `ctrl-w j`.
+    pub fn typed_before_the_last(&self) -> Option<(String, &Pressed)> {
+        let (last, before) = self.sequence.split_last()?;
+        let text: String = before.iter().map(Pressed::typed).collect::<Option<_>>()?;
+        (!text.is_empty()).then_some((text, last))
+    }
 }
 
 /// The layers of `mapping` whose conditions hold in `context`, the later first, which is the

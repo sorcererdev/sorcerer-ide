@@ -77,6 +77,16 @@ impl SelectionSet {
         }
     }
 
+    /// One for each place: of those that are the same, the first. Two cursors at 1037 would type every
+    /// character twice there.
+    pub fn without_repeats(&self) -> SelectionSet {
+        let apart = self.0.iter().enumerate().filter(|(index, selection)| {
+            let before = &self.0[..*index];
+            !before.iter().any(|one| one.is_at_the_place_of(selection))
+        });
+        apart.map(|(_, selection)| *selection).collect()
+    }
+
     /// Each with its head gone to `target`, as [`gone_to`] says.
     pub(crate) fn moved(
         &self,

@@ -13,6 +13,9 @@ use sorcerer_ide_view::actions::edits::{PlannedEdits, Replaced};
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::selections::position::Position;
+use sorcerer_ide_view::selections::selection::Selection;
+use sorcerer_ide_view::selections::selection_set::SelectionSet;
 use sorcerer_ide_view::view::View;
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
@@ -28,6 +31,21 @@ parent = "vim"
 [[layer]]
 when = "mode == normal and prompt == closed"
 keys."z" = ["insert_text x", "insert_text y"]
+"#;
+
+/// Sequences of keys that type, in the text and in the prompt, and one that begins with a key that
+/// types nothing.
+const SEQUENCES: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+keys."; space z" = "set mode normal"
+keys."ctrl-w j" = "set mode normal"
+[[layer]]
+when = "prompt == open"
+keys."j k" = "prompt_cancel"
 "#;
 
 // --- What a test does ------------------------------------------------------------------------------
@@ -350,6 +368,18 @@ fn edits_that_overlap_or_touch_are_made_one() {
     );
 }
 
+/// Heads that land on one place are one from then on, or each key would type twice there.
+#[test]
+fn selections_that_are_the_same_become_one() {
+    let at = |byte| Selection::empty_at(Position { block: 1, byte });
+    let selections: SelectionSet = [at(3), at(5), at(3), at(5), at(4)].into_iter().collect();
+
+    assert_eq!(
+        selections.without_repeats().as_slice(),
+        [at(3), at(5), at(4)]
+    );
+}
+
 /// Line 36 is among the rows, the wheel takes it out, and the next character brings it back.
 #[test]
 fn the_window_follows_what_is_typed() {
@@ -404,6 +434,104 @@ fn a_typing_layer_with_no_mode() {
     desk.press("a b");
 
     assert_eq!((desk.text().as_str(), head(&desk.view)), ("abc\n", 2));
+}
+
+/// A sequence that comes to nothing loses nothing: what it typed before its last key goes into the
+/// text, and that key is looked up as a first one.
+#[test]
+fn typing_goes_on_after_a_sequence_that_comes_to_nothing() {
+    for (keys, text, at, mode) in [
+        ("i a j a m", "ajamb\n", 4, "insert"),
+        ("i ; space ; x", "; ;xb\n", 4, "insert"),
+        ("i j backspace", "b\n", 0, "insert"),
+        ("i j escape", "jb\n", 0, "normal"),
+    ] {
+        let mut desk = Desk::with_mapping(SEQUENCES, "b\n");
+        desk.press(keys);
+        assert_typed(&desk, text, at, mode);
+    }
+}
+
+/// A person who leaves typing with `j k` does so all day.
+#[test]
+fn typing_can_be_left_with_two_keys_that_type() {
+    for (keys, text, at) in [
+        ("i j k", "b\n", 0),
+        ("i a j k", "ab\n", 0),
+        ("i j j k", "jb\n", 0),
+        ("i j j j k", "jjb\n", 1),
+        ("i j a j k", "jab\n", 1),
+    ] {
+        let mut desk = Desk::with_mapping(SEQUENCES, "b\n");
+        desk.press(keys);
+        assert_typed(&desk, text, at, "normal");
+    }
+}
+
+#[test]
+fn typing_can_be_left_with_two_keys_while_a_reply_is_held() {
+    for (keys, text, at) in [("i a j k", "ab\n", 0), ("i a j j k", "ajb\n", 1)] {
+        let mut desk = Desk::with_mapping(SEQUENCES, "b\n");
+
+        desk.press_with_the_reply_held(keys);
+        assert_eq!(edits_sent(&desk).len(), 1, "{keys}");
+        desk.let_the_reply_come();
+
+        assert_typed(&desk, text, at, "normal");
+    }
+}
+
+/// The text, the head and the mode are these, and nothing waits for another key.
+fn assert_typed(desk: &Desk, text: &str, at: usize, mode: &str) {
+    assert_eq!(desk.text(), text);
+    assert_eq!(head(&desk.view), at, "{text}");
+    assert_eq!(desk.view.context("mode"), Some(mode), "{text}");
+    assert_eq!(desk.view.keys_so_far(), "", "{text}");
+    assert!(desk.view.settled(), "{text}");
+}
+
+#[test]
+fn what_an_unfinished_sequence_typed_is_one_edit() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "b\n");
+
+    desk.press_with_the_reply_held("i ; space ; x");
+    assert_eq!(edits_sent(&desk).len(), 1);
+    desk.let_the_reply_come();
+
+    let sent = edits_sent(&desk);
+    let texts: Vec<&str> = sent.iter().map(|edits| edits[0].text.as_str()).collect();
+    assert_eq!(texts, ["; ", ";", "x"]);
+}
+
+#[test]
+fn the_prompt_loses_nothing_of_an_unfinished_sequence() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "b\n");
+
+    desk.press(": a j a");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("aja"));
+
+    desk.press("j j k");
+    assert_eq!(desk.view.frame().prompt, None);
+    assert!(edits_sent(&desk).is_empty());
+}
+
+#[test]
+fn an_unfinished_sequence_is_dropped_where_it_typed_nothing() {
+    // `ctrl-w` types no character, and nothing in the normal mode does.
+    for (keys, mode) in [
+        ("i ctrl-w a", "insert"),
+        ("g j", "normal"),
+        ("y x", "normal"),
+        ("y i x", "normal"),
+    ] {
+        let mut desk = Desk::with_mapping(SEQUENCES, "a\nb\n");
+        desk.press(keys);
+        assert_eq!(desk.text(), "a\nb\n", "{keys}");
+        assert_eq!(head(&desk.view), 0, "{keys}");
+        assert_eq!(desk.view.context("mode"), Some(mode), "{keys}");
+        assert_eq!(desk.view.context("waiting"), Some("nothing"), "{keys}");
+        assert!(edits_sent(&desk).is_empty(), "{keys}");
+    }
 }
 
 #[test]
@@ -767,6 +895,42 @@ fn a_reading_that_is_refused_ends_the_row_and_not_the_queue() {
     assert_eq!(view.next_request(), Some(text_of_main()));
 
     view.take(refused("closed"));
+
+    assert_eq!(edit_asked(&mut view).1, "q");
+}
+
+/// Keys in line behind a refused edit would be planned in a text known to be out of step, so the
+/// document is read first. What comes while they wait goes behind them.
+#[test]
+fn keys_in_line_wait_for_a_reading_that_is_due_after_a_refusal() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "b\n")]);
+    press(&mut view, "i a b c");
+    edit_asked(&mut view);
+    view.take(pushed(change(2, 0, "o")));
+    view.take(refused("text_changed"));
+
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    press(&mut view, "d");
+    run(&mut view, "insert_text e");
+    assert_eq!(view.next_request(), None);
+    view.take(document(vec![block_after(2, "onb\n")]));
+
+    for (byte, text) in ["b", "c", "d", "e"].into_iter().enumerate() {
+        assert_eq!(edit_asked(&mut view), ((byte, byte), text.to_string()));
+        view.take(typed(vec![change(byte as u64 + 3, byte, text)]));
+    }
+    assert_eq!(view.blocks()[0].text, "bcdeonb\n");
+    assert!(view.settled());
+}
+
+/// The core never does this. If it did, the row would not go on as if its edit were made.
+#[test]
+fn an_answer_of_another_kind_ends_the_row() {
+    let mut view = view_of_blocks_with_mapping(TWO_EDITS, vec![block(1, "b\n")]);
+    press(&mut view, "z i q");
+    edit_asked(&mut view);
+
+    view.take(document(vec![block(1, "b\n")]));
 
     assert_eq!(edit_asked(&mut view).1, "q");
 }

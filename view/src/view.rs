@@ -35,6 +35,9 @@ use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
 use crate::waiting::Waiting;
 
+/// Shown when the core answers an edit with something else than an edit, which it never does.
+const NO_ANSWER_TO_TYPING: &str = "the core did not say whether the text was changed";
+
 /// The view of one document: the document as the window shows it, the status row, the selections,
 /// the exchange that opens it, and the mapping its keys are looked up in.
 ///
@@ -64,6 +67,16 @@ pub struct View {
     listed_keys: Option<Vec<KeyLine>>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pointed: Option<Pointed>,
+}
+
+/// What the keys so far ask for.
+enum AskedFor {
+    Actions(Vec<Action>),
+    /// The next key decides: a longer sequence starts like these.
+    TheNextKey,
+    /// The sequence came to nothing where characters are typed: the `insert_text` of what it typed
+    /// before its last key, and then that key by itself.
+    ToTypeAndGoOn(Action, Pressed),
 }
 
 impl View {
@@ -104,7 +117,7 @@ impl View {
     /// An action that edits waits for the core's reply, and the rest of its row with it. A key, a click
     /// or a drag that comes meanwhile is taken after that row, and shows nothing until then.
     pub fn take(&mut self, input: Input) {
-        if self.has_a_paused_row() && input.waits_its_turn() {
+        if self.exchange.has_a_line() && input.waits_its_turn() {
             self.exchange.put_in_line(InLine::Input(input));
         } else {
             self.take_now(input);
@@ -112,12 +125,16 @@ impl View {
         }
     }
 
-    /// Takes what is in line, until it is empty or a row pauses again.
+    /// Takes what is in line, until it is empty, a row pauses again or the document is to be read.
     fn take_what_is_in_line(&mut self) {
         while let Some(next) = self.exchange.next_in_line() {
             match next {
                 InLine::Input(input) => self.take_now(input),
                 InLine::Action(action) => self.run_now(action),
+                InLine::LastKey(pressed) => {
+                    self.take_pressed(pressed);
+                    self.list_the_keys_anew();
+                }
             }
         }
     }
@@ -140,7 +157,7 @@ impl View {
     /// it cannot run nothing changes, and the status row says so. A sequence of keys that has begun
     /// is dropped. While a row of actions waits for the core, `action` waits behind it.
     pub fn run(&mut self, action: Action) {
-        if self.has_a_paused_row() {
+        if self.exchange.has_a_line() {
             self.exchange.put_in_line(InLine::Action(action));
         } else {
             self.run_now(action);
@@ -263,7 +280,11 @@ impl View {
             (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
                 self.take_a_refusal_to_type(planned, refusal);
             }
-            _ => self.take_the_document(reply),
+            (Some(Asked::Typed(_)), Reply::Ok(_)) => {
+                self.exchange.end_the_row();
+                self.say_that_nothing_was_typed(NO_ANSWER_TO_TYPING.to_string());
+            }
+            (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         if let Some(row) = self.exchange.row_to_go_on_with() {
             self.run_the_row(row);
@@ -291,11 +312,14 @@ impl View {
     fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
         match self.exchange.refused(planned, refusal) {
             AfterRefusal::IsAskedAgain => {}
-            AfterRefusal::Ends => {
-                self.drop_what_waits();
-                self.give_notice(refusal.text.clone());
-            }
+            AfterRefusal::Ends => self.say_that_nothing_was_typed(refusal.text.clone()),
         }
+    }
+
+    /// Says `why` the edits of a row, which has ended, were not made. Nothing is left waiting.
+    fn say_that_nothing_was_typed(&mut self, why: String) {
+        self.drop_what_waits();
+        self.give_notice(why);
     }
 
     /// Takes a reply of the opening exchange, or the document that was read again. Heads that waited
@@ -313,6 +337,8 @@ impl View {
         });
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
+        // They are places in the text as it was at the reply that brought them. Where an agent changed
+        // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
         match reply {
             Reply::Refused(refusal) => {
@@ -340,10 +366,10 @@ impl View {
         }
     }
 
-    /// Takes the `changes` of others, as [`View::apply`] does. The document is read
-    /// again when the copy is not in step after it, and when it cannot
-    /// tell whether a changed block is saved. The second can wait a moment, so that a person who types
-    /// in another window does not have it read for every key.
+    /// Takes the `changes` of others, as [`View::apply`] does. The document is read again when the
+    /// copy is not in step after it, and when it cannot tell whether a changed block is saved.
+    /// The second can wait a moment, so that a person who types in another window does not
+    /// have it read for every key.
     fn take_changes(&mut self, changes: &[WireBlockChange]) {
         let applied = self.apply(changes);
         let copy = self.document.copy();
@@ -411,35 +437,58 @@ impl View {
         matches!(self.opening, Opening::Done)
     }
 
-    /// Adds `pressed` to the keys so far, and runs what they are bound to. When a longer sequence
-    /// starts like them, they are kept and the next key decides. Otherwise they are dropped.
+    /// Adds `pressed` to the keys so far, and does what they ask for. When a longer sequence starts like
+    /// them, they are kept and the next key decides. With `j k` bound where a person types, `j` waits,
+    /// and an `a` after it types the `j` and is then looked up by itself.
     fn take_pressed(&mut self, pressed: Pressed) {
         self.notice = None;
         let begun = self.keys.take_the_keys_so_far();
         let keys = KeysSoFar::after(begun, pressed, self.keys.context());
-        match self.actions_for(&keys) {
-            Some(actions) => self.run_the_row(Row::of(actions)),
-            None => self.keys.keep_the_keys(Some(keys)),
+        match self.asked_for_by(&keys) {
+            AskedFor::Actions(actions) => self.run_the_row(Row::of(actions)),
+            AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
+            AskedFor::ToTypeAndGoOn(insert, last) => self.type_and_go_on(insert, last),
         }
     }
 
-    /// The actions `keys` ask for, each with the character it wants, or `None` when the next key
-    /// decides. Keys that are not bound ask for the default action if it can run, or for nothing.
-    fn actions_for(&self, keys: &KeysSoFar) -> Option<Vec<Action>> {
+    /// Runs `insert`, and then takes the key `last` as a first one: at once when the text went into the
+    /// prompt, and after the core's reply when it went into the document.
+    fn type_and_go_on(&mut self, insert: Action, last: Pressed) {
+        self.run_the_row(Row::of(vec![insert]));
+        if self.has_a_paused_row() {
+            self.exchange.put_first_in_line(InLine::LastKey(last));
+        } else {
+            self.take_pressed(last);
+        }
+    }
+
+    /// What `keys` ask for, each action with the character it wants.
+    fn asked_for_by(&self, keys: &KeysSoFar) -> AskedFor {
         let layers = keys.layers(self.keys.mapping());
         match look_up(&layers, keys.sequence(), &|action| can_run(action, self)) {
-            Found::Run(actions, character) => Some(with_character(actions, character)),
-            Found::WaitForMore => None,
-            Found::Nothing => Some(self.actions_for_unbound(keys)),
+            Found::Run(actions, character) => AskedFor::Actions(with_character(actions, character)),
+            Found::WaitForMore => AskedFor::TheNextKey,
+            Found::Nothing => self.asked_for_by_unbound(keys),
         }
     }
 
-    fn actions_for_unbound(&self, keys: &KeysSoFar) -> Vec<Action> {
+    /// What keys ask for that are not bound: the default action if it can run, or `cancel`. Where
+    /// characters are typed into something, a sequence loses none of those before its last key.
+    fn asked_for_by_unbound(&self, keys: &KeysSoFar) -> AskedFor {
+        let typed_before = keys
+            .typed_before_the_last()
+            .filter(|_| self.keys.takes_characters());
+        if let Some((text, last)) = typed_before {
+            let insert = Action::InsertText(Some(text));
+            if can_run(&insert, self) {
+                return AskedFor::ToTypeAndGoOn(insert, last.clone());
+            }
+        }
         let default = self.keys.action_for_unbound(keys.sequence());
         if can_run(&default, self) {
-            vec![default]
+            AskedFor::Actions(vec![default])
         } else {
-            vec![Action::Cancel]
+            AskedFor::Actions(vec![Action::Cancel])
         }
     }
 
@@ -768,6 +817,7 @@ impl View {
             .collect();
         self.selections = landed;
         self.put_the_selections_in_the_text();
+        self.selections = self.selections.without_repeats();
         self.show_the_head();
     }
 

@@ -102,6 +102,12 @@ impl Selection {
         self.anchor == self.head
     }
 
+    /// Whether both ends of this one are where those of `other` are. The columns the two want may
+    /// differ.
+    pub(crate) fn is_at_the_place_of(&self, other: &Selection) -> bool {
+        self.anchor() == other.anchor() && self.head() == other.head()
+    }
+
     /// The column the head goes to when it changes lines.
     pub(crate) fn column_wanted(&self, text: &DocumentText) -> Option<WantedColumn> {
         self.wanted.or_else(|| {

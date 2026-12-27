@@ -9,6 +9,7 @@ use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::row::Row;
 use crate::input::Input;
+use crate::keys::lookup::Pressed;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -18,11 +19,13 @@ pub(crate) enum Asked {
     DocumentAgain,
 }
 
-/// Something that came while a row waited, and is taken once no row does.
+/// Something that came while a row waited, or behind such a thing. It is taken in its turn.
 pub(crate) enum InLine {
     Input(Input),
     /// An action asked for by name.
     Action(Action),
+    /// The last key of a sequence that came to nothing, to be looked up as a first one.
+    LastKey(Pressed),
 }
 
 /// The exchange with the core. One request is in flight at a time, edits before a reading.
@@ -121,9 +124,14 @@ impl Exchange {
             self.tries = Tries::Second;
             AfterRefusal::IsAskedAgain
         } else {
-            self.paused = None;
+            self.end_the_row();
             AfterRefusal::Ends
         }
+    }
+
+    /// Ends the row that waits: what is left of it does not run.
+    pub(crate) fn end_the_row(&mut self) {
+        self.paused = None;
     }
 
     // --- The row that waits, and what is in line behind it ---
@@ -151,13 +159,24 @@ impl Exchange {
         self.in_line.push_back(next);
     }
 
-    /// The first in line, unless a row is paused.
+    /// Puts `next` before all that is in line, as it was pressed before them.
+    pub(crate) fn put_first_in_line(&mut self, next: InLine) {
+        self.in_line.push_front(next);
+    }
+
+    /// The first in line, once no row is paused and the exchange is settled. With a reading due the
+    /// text is out of step, and an edit planned in it could be refused.
     pub(crate) fn next_in_line(&mut self) -> Option<InLine> {
-        if self.has_a_paused_row() {
+        if self.has_a_paused_row() || !self.is_settled() {
             None
         } else {
             self.in_line.pop_front()
         }
+    }
+
+    /// Whether what comes now goes in line: a row waits, or something is in line before it.
+    pub(crate) fn has_a_line(&self) -> bool {
+        self.has_a_paused_row() || !self.in_line.is_empty()
     }
 
     // --- Reading the document again ---
@@ -199,7 +218,7 @@ impl Exchange {
     /// The document could not be read again. A row that waited for nothing else ends.
     pub(crate) fn reading_refused(&mut self) {
         if self.is_settled() {
-            self.paused = None;
+            self.end_the_row();
         }
     }
 }

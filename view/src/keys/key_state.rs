@@ -69,11 +69,16 @@ impl KeyState {
     /// `insert_text` only where it has somewhere to go: into the line of the prompt while it is open,
     /// or into the text where the setting `typed` says so. Elsewhere it is `cancel`, as `escape` is.
     pub fn action_for_unbound(&self, sequence: &[Pressed]) -> Action {
-        if self.prompt.is_some() || self.settings_in_force().typed == Typed::IntoTheText {
+        if self.takes_characters() {
             default_action(sequence)
         } else {
             Action::Cancel
         }
+    }
+
+    /// Whether a character that is typed goes somewhere: into the prompt's line, or into the text.
+    pub fn takes_characters(&self) -> bool {
+        self.prompt.is_some() || self.settings_in_force().typed == Typed::IntoTheText
     }
 
     /// Makes `waiting` what waits, and has the contexts say so.
