@@ -113,10 +113,12 @@ leaves to the system's input method is no meaning of a key: it asks the view wha
 id = "only-the-core-s-text-is-shown"
 text = """
 The view shows text that the core has confirmed, and no other: a key that types asks for an edit, and
-the copy changes when the reply or a push says so. The one exception is a composition that is still
-open, which is drawn at the cursor and is no part of the rows. Code that changes the copy's text by
-itself is a finding. One request is in flight at a time, and what is pressed while a row of actions
-waits is taken in its turn. An edit that was in flight when the connection closed is never sent again.
+the copy changes when the reply or a push says so. There are two exceptions, both drawn at the cursor
+and no part of the rows: a composition that is still open, and what a begun sequence of keys has typed
+where typed text goes in (the `j` of `j k`). The frame has the two apart, and the system's input method
+is told only of the first. Code that changes the copy's text by itself is a finding. One request is in
+flight at a time, and what is pressed while a row of actions waits is taken in its turn. An edit that
+was in flight when the connection closed is never sent again.
 The window reads its link on a thread and writes it on another; code on the window's own thread that
 waits for the core for longer than the 4 ms of the echo, once the window is open, is a finding."""
 

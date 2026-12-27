@@ -557,8 +557,9 @@ names them.
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
   size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
-  selected in each row, the cursor (row, column and shape, or none), the open composition, the key list
-  and the prompt when open, and the status row. It gives the core's next request (`next_request`), and
+  selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
+  sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
+  core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
   window has said what it holds) and to close the window. Its parts:
@@ -623,9 +624,12 @@ names them.
   still opens.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
-  for the edit, and the text changes when the core has made it; a composition that is still open is the one
-  thing painted that the core does not have. While something is awaited the row of actions waits, and what
-  is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
+  for the edit, and the text changes when the core has made it. Two things are painted that the core does
+  not have, both at the cursor and underlined, and neither is part of the rows: a composition that is still
+  open (`composition` in the frame), and what a begun sequence of keys has typed where typed text goes in,
+  such as the `j` of `j k` (`typed_so_far`). They are apart so that the system's input method is told only of
+  the composition; with one open, that alone is shown. While something is awaited the row of actions waits,
+  and what is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
   before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
   once, by their numbers. Where one is missing, the document is read again.
 
@@ -648,7 +652,8 @@ names them.
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
   and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the open
-  composition, the key list and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
+  composition or what a begun sequence has typed (both drawn in one way), the key list and the prompt in
+  the status row. `shaped_rows.rs` turns a pixel into a
   column and back through the shaped row, so a wide character does not throw it off. `listeners.rs`
   turns GPUI's key, mouse and wheel events into the view's inputs: a key press becomes a `KeyPress`
   (name, modifiers and the character typed, never a control character), a left press a click and a move
@@ -682,7 +687,8 @@ names them.
   prompt open, or with the setting `typed = "into_the_text"` in force. Anywhere else it is `cancel`, as
   any other unbound key is. Where typed text goes somewhere, a sequence that comes to nothing is not
   lost either: with `j k` bound, `j a` types both. There is no time limit on a sequence, so the `j`
-  shows at the next key. The word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in
+  is drawn at the cursor while it waits (`typed_so_far` in the frame), and is text only when the next key
+  makes it so. The word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in
   file, and no mode's name (`normal`, `visual`, `insert`) is in the code: a mode is a context that a
   mapping declares. `spellbook check` finds the name (`no-editors-name-in-the-view` and
   `-in-the-window`). The modes, and a key handled in code under another name, are left to scry

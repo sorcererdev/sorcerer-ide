@@ -24,9 +24,11 @@ and has no keyboard and no input method.
    overrule:* small, one step in `pasting.rs`.
 4. **`d w`, then `2 .`, then `.` deletes one word at the last `.`.** Neovim keeps the 2. *Cost to overrule:*
    small, the record takes the count.
-5. **`j k` has no time limit.** A `j` you type shows only at the next key. Neovim shows it after a second, which
-   is what its `timeoutlen` is unless you set it. *Cost of a limit:* the view would need a moment of its own for
-   it, as it has for the unsaved mark. *Recommended:* type with it for a day, then decide.
+5. **`j k` has no time limit, and the `j` is shown while it waits.** Decided by the maintainer: a `j` you type
+   is drawn at the cursor at once, underlined, and the next key says whether it is text. Before, it was not
+   seen until then, which looked like a lost key. Neovim makes it text after a second, which is what its
+   `timeoutlen` is unless you set it. *Cost of a limit, if one is wanted later:* the view would need a moment
+   of its own for it, as it has for the unsaved mark.
 6. **A key in a very long file takes 9 ms of work** (5,839 lines), and 4 ms in 1,238 lines. Is that good enough
    for now? The likely cause is that a block's colours are worked out again for each letter. This was not looked
    into.
@@ -44,9 +46,11 @@ and has no keyboard and no input method.
 | The core | A second `undo` goes past a refused one. After a panic in its event thread it catches up and closes the watching connections. A window can end its connection. |
 
 The text on the screen is the core's, always. A key asks for the edit and the letter shows once the core has
-made it. While it is awaited, further keys wait in line.
+made it. While it is awaited, further keys wait in line. Two things are drawn at the cursor, underlined,
+before the core has them: an open composition, and the letters of a sequence that has begun, such as the `j`
+of `j k`.
 
-**Tests:** 1,721 pass and none fail, on macOS (1,309 before this part). Linux and Windows were not run; CI
+**Tests:** 1,739 pass and none fail, on macOS (1,309 before this part). Linux and Windows were not run; CI
 will show them. **Neovim:** 993 recorded cases, 36 of them marked as meant to differ (339 and 5 before this
 half).
 
@@ -175,8 +179,11 @@ very last line differ too.
   the same reason.
 - **A dead key given up without a letter stays pending in the system,** and joins the next letter there.
 - **Characters typed with Option cannot be bound.** On a German keyboard `d i {` cannot be typed.
-- **A letter typed at the instant the window closes may be lost.** With `j k` bound, a `j` typed last is lost
-  whenever the window closes before the next key.
+- **A `j` that waits is shown and not typed yet.** With `j k` bound it is underlined at the cursor, over the
+  letter that stands there, until the next key. The core does not have it: another window does not show it,
+  and a `j` typed last is lost when the window closes before the next key. While the connection is gone it is
+  not shown, as nothing can be typed then; it is there again once the document has come.
+- **A letter typed at the instant the window closes may be lost.**
 - **`["open_line below", "save"]` in one row saves the blanks of the given indent.**
 - **`d d p` in a file of one line leaves the file with no last line end:** `a\n` becomes `\na`, where Neovim has
   `\na\n`. `git diff` shows it.
@@ -252,7 +259,7 @@ again after writing it.
 | | Do | Expect | Seen |
 |---|---|---|---|
 | 10 | `i`, some letters, `j k` fast | Typing ends, no `j` is left | |
-| 11 | The same, slowly | The same; the `j` does not show meanwhile | |
+| 11 | The same, slowly | The `j` shows at once, underlined, with the cursor behind it; the `k` takes it away and typing ends | |
 | 12 | `j`, then another letter | Both are typed | |
 
 **The keyboard and input methods**
