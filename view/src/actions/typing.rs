@@ -4,7 +4,6 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::edits::{Landing, PlannedEdits, Replaced};
 use crate::keys::mapping::Covers;
-use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::text::DocumentText;
 use crate::view::View;
@@ -67,7 +66,7 @@ impl Typing<'_> {
         let pieces = self.text.pieces_between(covered.start, covered.end);
         let taken_out = pieces
             .into_iter()
-            .map(|piece| nothing_for(piece.at, piece.text.len()));
+            .map(|piece| Replaced::by_nothing(piece.at, piece.text.len()));
         std::iter::once(put_in).chain(taken_out).collect()
     }
 
@@ -77,28 +76,11 @@ impl Typing<'_> {
         let heads = self.selections.iter().map(Selection::head);
         let (replaced, landings) = heads
             .map(|head| {
-                let start = self.one_back(head);
+                let start = self.text.one_back_in_its_block(head);
                 let bytes = head.byte - start.byte;
-                (nothing_for(start, bytes), Landing::at(start))
+                (Replaced::by_nothing(start, bytes), Landing::at(start))
             })
             .unzip();
         PlannedEdits::of(replaced, landings, self.blocks)
-    }
-
-    /// The place of the character before `head`, or `head` itself at its block's start.
-    fn one_back(&self, head: Position) -> Position {
-        let before = self.text.character_before(head);
-        before
-            .filter(|before| before.block == head.block)
-            .unwrap_or(head)
-    }
-}
-
-/// Nothing in place of `count` bytes from `start` on.
-fn nothing_for(start: Position, count: usize) -> Replaced {
-    Replaced {
-        block: start.block,
-        bytes: start.byte..start.byte + count,
-        text: String::new(),
     }
 }

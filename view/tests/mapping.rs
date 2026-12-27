@@ -202,7 +202,7 @@ fn each_fault_names_its_line() {
         "escpe",
     );
     assert_fault(
-        "name = \"x\"\n[[layer]]\nkeys.\"a\" = \"set waiting operator\"\n",
+        "name = \"x\"\n[[layer]]\nkeys.\"a\" = \"set waiting copy\"\n",
         3,
         "waiting",
     );
@@ -365,7 +365,7 @@ fn the_editor_has_three_contexts_of_its_own() {
     assert_eq!(
         words,
         [
-            ("waiting", "nothing operator".to_string()),
+            ("waiting", "nothing copy delete change".to_string()),
             ("count", "none begun".to_string()),
             ("prompt", "closed open".to_string()),
         ]

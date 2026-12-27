@@ -5,7 +5,7 @@ use crate::keys::mapping::{Covers, Rests};
 use crate::keys::settings_in_force::InForce;
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
-use crate::selections::text::DocumentText;
+use crate::selections::text::{DocumentText, Line};
 use crate::selections::whole_lines::whole_lines_between;
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
@@ -28,6 +28,17 @@ pub enum WantedColumn {
     Drawn(usize),
     /// The end of the line, however long it is.
     LineEnd,
+}
+
+impl WantedColumn {
+    /// The place on `line` that a head goes to which wants it: column 16 of a line of five characters
+    /// is that line's end.
+    pub(crate) fn on(self, line: &Line) -> Position {
+        line.at(match self {
+            WantedColumn::Drawn(column) => line.byte_at(column),
+            WantedColumn::LineEnd => line.end(),
+        })
+    }
 }
 
 /// The text a selection covers: from `start` up to `end`, `start` being the nearer to the

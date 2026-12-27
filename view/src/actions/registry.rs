@@ -45,13 +45,23 @@ static REGISTRY: &[Entry] = &[
     entry(
         "operator",
         "<name>",
-        "Acts on the selections, or waits for a motion when all are empty.",
+        "Acts on the selections, or waits for a motion when all are empty, and the rest of its row with it.",
     ),
     entry("copy", "", "Puts the selected text in the register."),
     entry(
+        "delete",
+        "",
+        "Puts the selected text in the register and takes it out, whole lines with their line ends.",
+    ),
+    entry(
+        "change",
+        "",
+        "Puts the selected text in the register and takes it out, but of whole lines leaves one to type on.",
+    ),
+    entry(
         "register",
         "<character>",
-        "Names the register the next copy uses.",
+        "Names the register the next copy, delete or change uses.",
     ),
     entry(
         "count_digit",

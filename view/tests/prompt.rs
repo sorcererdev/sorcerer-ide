@@ -173,7 +173,7 @@ fn a_line_may_leave_an_operator_waiting() {
     put_the_head_at(&mut view, 1033);
 
     press(&mut view, &typed_line("operator copy"));
-    assert_eq!(view.context("waiting"), Some("operator"));
+    assert_eq!(view.context("waiting"), Some("copy"));
     press(&mut view, "i w");
 
     assert_eq!(view.register().unwrap().text, "time");

@@ -16,7 +16,7 @@ use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::prompt::Prompt;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::view::View;
-use sorcerer_ide_view::waiting::Waiting;
+use sorcerer_ide_view::waiting::{Waiting, WaitingOperator};
 use support::{A_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, press};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -217,8 +217,11 @@ fn what_waits_and_the_prompt_are_always_in_the_contexts() {
     let mut keys = KeyState::at_the_start(default_mapping());
     let value = |keys: &KeyState, name: &str| keys.context().value(name).map(str::to_string);
 
-    keys.wait_for(Waiting::default().with_operator(OperatorName::Copy));
-    assert_eq!(value(&keys, "waiting").as_deref(), Some("operator"));
+    keys.wait_for(Waiting::default().with_operator(WaitingOperator {
+        name: OperatorName::Copy,
+        carried: Vec::new(),
+    }));
+    assert_eq!(value(&keys, "waiting").as_deref(), Some("copy"));
     keys.wait_for(Waiting::default());
     assert_eq!(value(&keys, "waiting").as_deref(), Some("nothing"));
 

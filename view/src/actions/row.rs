@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::actions::action::Action;
+use crate::actions::action::{Action, OperatorName};
 use crate::changes::RowDone;
 use crate::keys::mapping::Typed;
 
@@ -13,6 +13,12 @@ pub(crate) enum Ran {
     GoesOn,
     /// It goes on with this action, and then with what is left of it: the prompt's line asked for it.
     GoesOnWith(Action),
+    /// An operator took nothing out, as there is nothing between the marks of `()`, and the row
+    /// goes on. The heads are where an edit would have left them, though there was none
+    /// to ask for: at a line's end, say. They rest once the next action has run.
+    GoesOnFromALanding,
+    /// This operator has nothing selected to act on, and waits for a motion.
+    WaitsForAMotion(OperatorName),
     /// It waits for an answer first.
     Pauses,
 }
@@ -48,6 +54,22 @@ impl Row {
     /// Puts `action` before all that is left.
     pub(crate) fn put_next(&mut self, action: Action) {
         self.left.push_front(action);
+    }
+
+    /// Puts `actions` before all that is left, in their order: the steps that waited with an operator
+    /// run before the rest of the row that gave it a motion.
+    pub(crate) fn put_all_next(&mut self, actions: Vec<Action>) {
+        actions.into_iter().rev().for_each(|one| self.put_next(one));
+    }
+
+    /// The next action, which stays on the row.
+    pub(crate) fn next(&self) -> Option<&Action> {
+        self.left.front()
+    }
+
+    /// Takes all that is left off the row, for an operator to have it wait.
+    pub(crate) fn take_all(&mut self) -> Vec<Action> {
+        std::mem::take(&mut self.left).into()
     }
 
     /// The core has made an edit that the row asked for.

@@ -6,7 +6,7 @@ use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit
 
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
-use crate::selections::selection::Selection;
+use crate::selections::selection::{Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 
 /// The edits of one action, and where each selection is left once they are made.
@@ -38,6 +38,8 @@ pub struct Landing {
 pub enum OnItsLine {
     Stays,
     GoesToTheFirstNonBlank,
+    /// To this column, or to the line's end where that is nearer.
+    GoesToTheColumn(WantedColumn),
 }
 
 /// `text` in place of the bytes `bytes` of the text of block `block`.
@@ -147,12 +149,11 @@ impl Landing {
             byte: self.at.byte.saturating_sub(self.back),
             ..self.at
         };
-        let head = match self.then {
+        let head = text.line_at(there).map_or(there, |line| match self.then {
             OnItsLine::Stays => there,
-            OnItsLine::GoesToTheFirstNonBlank => text
-                .line_at(there)
-                .map_or(there, |line| line.at(line.first_non_blank())),
-        };
+            OnItsLine::GoesToTheFirstNonBlank => line.at(line.first_non_blank()),
+            OnItsLine::GoesToTheColumn(wanted) => wanted.on(&line),
+        });
         Selection::empty_at(head).not_past_its_line_end(text)
     }
 }
@@ -171,6 +172,16 @@ fn joined(mut replaced: Vec<Replaced>) -> Vec<Replaced> {
 }
 
 impl Replaced {
+    /// Nothing in place of `count` bytes from `start` on, which takes them out: for 1033 and 4 it
+    /// is nothing for 1033..1037.
+    pub(crate) fn by_nothing(start: Position, count: usize) -> Replaced {
+        Replaced {
+            block: start.block,
+            bytes: start.byte..start.byte + count,
+            text: String::new(),
+        }
+    }
+
     /// Whether `next`, which starts no earlier, overlaps or touches this.
     fn reaches(&self, next: &Replaced) -> bool {
         self.block == next.block && next.bytes.start <= self.bytes.end

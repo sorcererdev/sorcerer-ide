@@ -312,6 +312,14 @@ impl<'a> DocumentText<'a> {
         }
     }
 
+    /// The place of the character before `position`, or `position` itself at its block's start: an edit
+    /// changes the text of one block.
+    pub(crate) fn one_back_in_its_block(&self, position: Position) -> Position {
+        self.character_before(position)
+            .filter(|before| before.block == position.block)
+            .unwrap_or(position)
+    }
+
     /// The place past the character at `position`. A line end counts as one, but not that of the
     /// document's last line, which has no line below it: from byte 1037 of version A it is 1038,
     /// and from byte 1045, the end of line 38, it is 1045. `None` where `position` is no place.

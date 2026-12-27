@@ -362,7 +362,10 @@ impl View {
     pub(super) fn run_the_row(&mut self, mut row: Row) {
         match run_in_order(&mut row, self) {
             RowIs::Paused => self.exchange.pause(row),
-            RowIs::AtItsEnd => self.take_the_end_of(&row),
+            RowIs::AtItsEnd => {
+                self.rest_the_heads();
+                self.take_the_end_of(&row);
+            }
         }
     }
 

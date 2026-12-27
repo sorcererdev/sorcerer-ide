@@ -5,10 +5,11 @@ use crate::keys::mapping::Moves;
 use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
+use crate::selections::spots::{Class, Spot};
 use crate::selections::text::DocumentText;
-use crate::selections::whole_lines::{whole_lines, whole_lines_between};
+use crate::selections::whole_lines::{or_blank_lines, whole_lines, whole_lines_between};
 use crate::selections::words::{
-    before_character, next_word_end, next_word_start, next_word_start_or_line_end,
+    before_character, end_of_the_run, next_word_end, next_word_start, next_word_start_or_line_end,
     previous_word_start, to_character,
 };
 
@@ -52,13 +53,15 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
     match target {
         Target::Left => line.back(head.byte, times).map(|byte| line.at(byte)),
         Target::Right => line.forward(head.byte, times).map(|byte| line.at(byte)),
+        Target::LeftOrStay => Some(line.at(line.back(head.byte, times).unwrap_or(head.byte))),
+        Target::RightOrStay => Some(line.at(line.forward(head.byte, times).unwrap_or(head.byte))),
         Target::LastCharacterOfTheCount => line
             .forward(head.byte, times.saturating_sub(1))
             .map(|byte| line.at(byte)),
         Target::LineStart => Some(line.at(line.start())),
         Target::FirstNonBlank => Some(line.at(line.on_a_character(line.first_non_blank()))),
-        Target::LineEnd if number == last && times > 1 => None,
-        Target::LineEnd => {
+        Target::LineEnd | Target::LineEndOrBlankLines if number == last && times > 1 => None,
+        Target::LineEnd | Target::LineEndOrBlankLines => {
             let below = number.saturating_add(times.saturating_sub(1));
             text.line(below.min(last)).map(|line| line.at(line.end()))
         }
@@ -75,11 +78,14 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(*half_window))?),
         Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(*half_window))?),
         Target::NextWordStart => next_word_start(head, times, text),
-        Target::NextWordStartOrLineEnd => next_word_start_or_line_end(head, times, text),
-        Target::PreviousWordStart | Target::PreviousWordStartOrWholeLines => {
-            previous_word_start(head, times, text)
+        Target::NextWordStartOrLineEnd | Target::NextWordStartOrBlankLines => {
+            next_word_start_or_line_end(head, times, text)
         }
-        Target::NextWordEnd => next_word_end(head, times, text),
+        Target::PreviousWordStart
+        | Target::PreviousWordStartOrWholeLines
+        | Target::PreviousWordStartOrBlankLines => previous_word_start(head, times, text),
+        Target::NextWordEnd | Target::NextWordEndOrBlankLines => next_word_end(head, times, text),
+        Target::EndOfTheRun => end_of_the_run(head, times, text),
         Target::ToCharacter(wanted) => to_character((*wanted)?, head, times, text),
         Target::BeforeCharacter(wanted) => before_character((*wanted)?, head, times, text),
     }
@@ -98,7 +104,7 @@ pub fn gone_to(
     let text = &ground.text;
     let reached = match position_of(target, from, ground) {
         Some(position) => from.with_head(position, column_wanted_after(target, from, text)),
-        None if *target == Target::LineEnd => {
+        None if matches!(target, Target::LineEnd | Target::LineEndOrBlankLines) => {
             from.with_head(from.head(), Some(WantedColumn::LineEnd))
         }
         None => *from,
@@ -141,6 +147,15 @@ pub enum Reach {
     /// the line above it; and with no more than blanks before the earlier one, the whole lines. In
     /// `ab\ncd\n`, from the `c` back to the `b` is `b`, and back to the `a` is the line `ab`.
     UpToOrWholeLines,
+    /// As `UpToOrWholeLines`, but also the whole lines where that is characters of more than one line,
+    /// and no more than blanks are before them and after them on those lines.
+    UpToOrBlankLines,
+    /// As `Through`, but the whole lines where `UpToOrBlankLines` has them for that reason: in `ab` and
+    /// `cd` below it, from the `a` to the `d` is both lines.
+    ThroughOrBlankLines,
+    /// From a character of a word or a mark as `Through`. From a blank or an empty line it is what lies
+    /// before the next word, as `next_word_start_or_line_end` has it, or nothing on the last line.
+    ThroughOrUpToAWord,
 }
 
 /// What an operator takes on the way to `target`: from byte 1028 of version A, `next_word_start`
@@ -152,6 +167,8 @@ pub fn reach_of(target: &Target) -> Reach {
         | Target::BeforeCharacter(_)
         | Target::LastCharacterOfTheCount
         | Target::LineEnd => Reach::Through,
+        Target::NextWordEndOrBlankLines | Target::LineEndOrBlankLines => Reach::ThroughOrBlankLines,
+        Target::EndOfTheRun => Reach::ThroughOrUpToAWord,
         Target::Up
         | Target::Down
         | Target::FirstLine
@@ -162,8 +179,13 @@ pub fn reach_of(target: &Target) -> Reach {
         Target::NextWordStartOrLineEnd | Target::PreviousWordStartOrWholeLines => {
             Reach::UpToOrWholeLines
         }
+        Target::NextWordStartOrBlankLines | Target::PreviousWordStartOrBlankLines => {
+            Reach::UpToOrBlankLines
+        }
         Target::Left
         | Target::Right
+        | Target::LeftOrStay
+        | Target::RightOrStay
         | Target::NextWordStart
         | Target::PreviousWordStart
         | Target::LineStart
@@ -183,15 +205,12 @@ pub fn covered_to(
     let (first, last) = text.in_order(from.head(), reached);
     let covered = match reach_of(target) {
         Reach::UpTo => characters(first, last),
-        Reach::Through => {
-            let line = text.line_at(last)?;
-            characters(
-                first,
-                line.at(line.forward(last.byte, 1).unwrap_or(last.byte)),
-            )
-        }
+        Reach::Through => through(first, last, text)?,
         Reach::WholeLines => whole_lines_between(first, last, text)?,
         Reach::UpToOrWholeLines => up_to_or_whole_lines(first, last, text)?,
+        Reach::UpToOrBlankLines => or_blank_lines(up_to_or_whole_lines(first, last, text)?, text)?,
+        Reach::ThroughOrBlankLines => or_blank_lines(through(first, last, text)?, text)?,
+        Reach::ThroughOrUpToAWord => through_or_up_to_a_word(from, reached, ground)?,
     };
     Some((reached, covered))
 }
@@ -215,6 +234,40 @@ pub(crate) fn up_to_or_whole_lines(
     Some(characters(first, above.at(above.end())))
 }
 
+/// Whether an operator that goes from `first` to `last` for `target` takes whole lines because `last`
+/// is the start of the line below them.
+pub(crate) fn goes_to_a_line_start(
+    target: &Target,
+    first: Position,
+    last: Position,
+    text: &DocumentText,
+) -> bool {
+    let reach = reach_of(target);
+    matches!(reach, Reach::UpToOrWholeLines | Reach::UpToOrBlankLines)
+        && up_to_or_whole_lines(first, last, text).is_some_and(|covered| covered.whole_lines)
+}
+
+/// The characters from `first` to `last` with the one at `last`, unless that is a line's end.
+fn through(first: Position, last: Position, text: &DocumentText) -> Option<Covered> {
+    let line = text.line_at(last)?;
+    let past_the_last = line.forward(last.byte, 1).unwrap_or(last.byte);
+    Some(characters(first, line.at(past_the_last)))
+}
+
+/// What [`Reach::ThroughOrUpToAWord`] says of the text from the head of `from`, which goes to `reached`.
+fn through_or_up_to_a_word(
+    from: &Selection,
+    reached: Position,
+    ground: &Ground,
+) -> Option<Covered> {
+    let (head, text) = (from.head(), &ground.text);
+    if Spot::of(head, text)?.class(text) != Class::Blank {
+        return through(head, reached, text);
+    }
+    let before_the_word = covered_to(&Target::NextWordStartOrLineEnd, from, ground);
+    Some(before_the_word.map_or(characters(head, head), |(_, covered)| covered))
+}
+
 fn characters(start: Position, end: Position) -> Covered {
     Covered {
         start,
@@ -227,11 +280,7 @@ fn characters(start: Position, end: Position) -> Covered {
 /// shorter.
 fn at_the_wanted_column(number: usize, from: &Selection, text: &DocumentText) -> Option<Position> {
     let line = text.line(number)?;
-    let byte = match from.column_wanted(text)? {
-        WantedColumn::Drawn(column) => line.byte_at(column),
-        WantedColumn::LineEnd => line.end(),
-    };
-    Some(line.at(byte))
+    Some(from.column_wanted(text)?.on(&line))
 }
 
 /// The column a head wants once it is at `target`: the one it wanted before when it changed lines,
@@ -249,17 +298,23 @@ fn column_wanted_after(
         | Target::LastLineOfTheCount
         | Target::HalfWindowDown
         | Target::HalfWindowUp => from.column_wanted(text),
-        Target::LineEnd => Some(WantedColumn::LineEnd),
+        Target::LineEnd | Target::LineEndOrBlankLines => Some(WantedColumn::LineEnd),
         Target::Left
         | Target::Right
+        | Target::LeftOrStay
+        | Target::RightOrStay
         | Target::LineStart
         | Target::FirstNonBlank
         | Target::LastCharacterOfTheCount
         | Target::NextWordStart
         | Target::NextWordStartOrLineEnd
+        | Target::NextWordStartOrBlankLines
         | Target::PreviousWordStart
         | Target::PreviousWordStartOrWholeLines
+        | Target::PreviousWordStartOrBlankLines
         | Target::NextWordEnd
+        | Target::NextWordEndOrBlankLines
+        | Target::EndOfTheRun
         | Target::ToCharacter(_)
         | Target::BeforeCharacter(_) => None,
     }

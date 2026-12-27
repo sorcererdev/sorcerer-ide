@@ -11,7 +11,7 @@ use crate::waiting::Waiting;
 /// The mapping and all that the keys pressed so far have left. `waiting` and `prompt` are always
 /// in step with the contexts of the same names.
 ///
-/// After `wait_for` a waiting copy operator, the context `waiting` is `operator`; after
+/// After `wait_for` a waiting copy operator, the context `waiting` is `copy`; after
 /// `set_prompt(None)` the context `prompt` is `closed`.
 pub struct KeyState {
     mapping: Mapping,

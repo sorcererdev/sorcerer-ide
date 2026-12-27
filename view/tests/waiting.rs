@@ -123,7 +123,7 @@ fn an_operator_waits_for_a_motion() {
     let mut view = view_at(1033);
 
     press(&mut view, "y");
-    assert_eq!(view.context("waiting"), Some("operator"));
+    assert_eq!(view.context("waiting"), Some("copy"));
     assert!(view.register().is_none());
 
     press(&mut view, "i w");
@@ -188,6 +188,13 @@ fn each_target_says_its_reach() {
     }
     for target in [Target::Left, Target::NextWordStart, Target::LineStart] {
         assert_eq!(reach_of(&target), Reach::UpTo, "{target:?}");
+    }
+    for (target, reach) in [
+        (Target::EndOfTheRun, Reach::ThroughOrUpToAWord),
+        (Target::LineEndOrBlankLines, Reach::ThroughOrBlankLines),
+        (Target::NextWordStartOrBlankLines, Reach::UpToOrBlankLines),
+    ] {
+        assert_eq!(reach_of(&target), reach, "{target:?}");
     }
 }
 
@@ -521,9 +528,10 @@ fn giving_up_leaves_nothing_waiting() {
         "y 3 escape",
         "y i escape",
         "y x",
-        "3 x",
-        "\" + x",
-        "y i x",
+        "y z",
+        "3 z",
+        "\" + z",
+        "y i z",
         "y f z",
         "3 v 2 escape",
         "3 v 2 v",

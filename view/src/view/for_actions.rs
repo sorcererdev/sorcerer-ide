@@ -139,7 +139,7 @@ impl View {
     /// The count that waits, which waits no more.
     fn use_the_count(&mut self) -> Option<usize> {
         let count = self.keys.waiting().count();
-        self.wait_for(self.keys.waiting().without_the_count());
+        self.wait_for(self.keys.waiting().clone().without_the_count());
         count
     }
 

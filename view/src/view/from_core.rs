@@ -55,8 +55,10 @@ impl View {
             }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
-        if let Some(row) = self.exchange.row_to_go_on_with() {
-            self.run_the_row(row);
+        match self.exchange.row_to_go_on_with() {
+            Some(row) => self.run_the_row(row),
+            None if self.has_a_paused_row() => {}
+            None => self.rest_the_heads(),
         }
     }
 
@@ -165,15 +167,15 @@ impl View {
     }
 
     /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
-    fn land(&mut self, landings: &[Landing]) {
+    /// A head may then be where the settings in force do not let it rest: the next action of the row may
+    /// set others, and the heads rest after it.
+    pub(super) fn land(&mut self, landings: &[Landing]) {
         let text = self.text();
         let landed: SelectionSet = landings
             .iter()
             .map(|landing| landing.selection_in(&text))
             .collect();
-        self.selections = landed;
-        self.put_the_selections_in_the_text();
-        self.selections = self.selections.without_repeats();
+        self.selections = landed.kept_in(&text).without_repeats();
         self.show_the_head();
     }
 

@@ -15,6 +15,7 @@ use crate::exchange::Way;
 use crate::prompt::Prompt;
 use crate::register::RegisterName;
 use crate::view::View;
+use crate::waiting::WaitingOperator;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
@@ -40,6 +41,8 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Collapse(_)
         | Action::Operator(_)
         | Action::Copy
+        | Action::Delete
+        | Action::Change
         | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
@@ -72,7 +75,9 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::PlaceCursor
         | Action::DragSelection => has_a_cursor,
         Action::Select(object) => has_a_cursor && view.has_an_object_to_select(object),
-        Action::Copy => view.covered().iter().any(|covered| !covered.is_empty()),
+        Action::Copy | Action::Delete | Action::Change => {
+            view.covered().iter().any(|covered| !covered.is_empty())
+        }
         Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
@@ -94,13 +99,18 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
 /// Whether `action` would have something to ask of the core, as the view is now.
 fn asks_the_core(action: &Action, view: &View) -> bool {
     match action {
-        Action::DeleteBack | Action::Undo | Action::Redo | Action::Save => true,
+        Action::Delete
+        | Action::Change
+        | Action::DeleteBack
+        | Action::Undo
+        | Action::Redo
+        | Action::Save => true,
         Action::InsertText(_) => view.prompt().is_none(),
+        Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_)
         | Action::Extend(_)
         | Action::Select(_)
         | Action::Collapse(_)
-        | Action::Operator(_)
         | Action::Copy
         | Action::Register(_)
         | Action::CountDigit(_)
@@ -130,10 +140,13 @@ pub(crate) enum RowIs {
 /// Runs the actions of `row` in order. It ends at the first that cannot run when its turn comes, and
 /// the status row names it: `move down`, `prompt_accept`, `move down` with the prompt closed moves
 /// one line and says `prompt_accept cannot run now`. Nothing is left waiting then. The row also
-/// ends at an action that only makes a waiting operator give up.
+/// ends at an action that only makes a waiting operator give up, and at a motion that finds it no text.
 ///
 /// After each action the heads rest where the settings now in force let them. The window follows
-/// the first head after an action that moves or uses the heads, and otherwise stays where it is.
+/// the first head after an action that moves or uses the heads, and otherwise stays where it is. Where
+/// an operator took nothing out, or the core has just made an edit, the heads stay where that left
+/// them until one more action has run, or the row has ended: a change that takes a line's last word
+/// can be typed after at the line's end, once the row has set what lets the head rest there.
 ///
 /// An action that asks something of the core pauses the row. What `row` has left is to be run once the
 /// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
@@ -145,14 +158,19 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             view.give_notice(cannot_run_text(&action));
             return RowIs::AtItsEnd;
         }
-        let ran = match view.waiting().operator() {
+        let ran = match view.waiting().operator().cloned() {
             None => Some(run(&action, view)),
-            Some(operator) => run_for_an_operator(&action, operator, view),
+            Some(operator) => run_for_an_operator(&action, operator, row, view),
         };
         match ran {
             None => return RowIs::AtItsEnd,
             Some(Ran::Pauses) => return RowIs::Paused,
+            Some(Ran::GoesOnFromALanding) => {
+                row.has_moved_a_head();
+                continue;
+            }
             Some(Ran::GoesOnWith(next)) => row.put_next(next),
+            Some(Ran::WaitsForAMotion(operator)) => have_it_wait(operator, row, view),
             Some(Ran::GoesOn) => {}
         }
         view.rest_the_heads();
@@ -168,22 +186,51 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     RowIs::AtItsEnd
 }
 
-/// Runs `action` while `operator` waits, or gives `None` when it only makes the operator give up.
-fn run_for_an_operator(action: &Action, operator: OperatorName, view: &mut View) -> Option<Ran> {
-    match ToAnOperator::of(action) {
-        ToAnOperator::Motion(target) => view.operate_up_to(operator, target),
-        ToAnOperator::Object(object) => view.operate_over(operator, object),
+/// Has `operator` wait for a motion or an object. When the next action of `row` gives it one, nothing
+/// waits with it. Otherwise all that is left of the row does, and the operator carries it: of
+/// `operator change`, `insert_text x` that is `insert_text x`, which runs once the operator has
+/// acted.
+fn have_it_wait(operator: OperatorName, row: &mut Row, view: &mut View) {
+    let is_given_its_text_now = matches!(
+        row.next().map(ToAnOperator::of),
+        Some(ToAnOperator::Motion(_) | ToAnOperator::Object(_))
+    );
+    let carried = if is_given_its_text_now {
+        Vec::new()
+    } else {
+        row.take_all()
+    };
+    let operator = WaitingOperator {
+        name: operator,
+        carried,
+    };
+    view.wait_for(view.waiting().clone().with_operator(operator));
+}
+
+/// Runs `action` while `operator` waits. Once the operator has its text, the steps that waited with it
+/// are the next of `row`. `None` when the operator is given up and the row ends there: at an action
+/// that is no motion, and at a motion or an object that finds nothing. Those steps are not run then.
+fn run_for_an_operator(
+    action: &Action,
+    operator: WaitingOperator,
+    row: &mut Row,
+    view: &mut View,
+) -> Option<Ran> {
+    let acted = match ToAnOperator::of(action) {
+        ToAnOperator::Motion(target) => view.operate_up_to(operator.name, target),
+        ToAnOperator::Object(object) => view.operate_over(operator.name, object),
         ToAnOperator::NoMatter => return Some(run(action, view)),
         ToAnOperator::GiveUpFirst => {
             view.drop_what_waits();
             return Some(run(action, view));
         }
-        ToAnOperator::GiveUpInstead => {
-            view.drop_what_waits();
-            return None;
-        }
+        ToAnOperator::GiveUpInstead => None,
+    };
+    match acted {
+        Some(_) => row.put_all_next(operator.carried),
+        None => view.drop_what_waits(),
     }
-    Some(Ran::GoesOn)
+    acted
 }
 
 /// Whether an operator waits and running `actions` would do nothing but give it up. After `y` it is
@@ -213,7 +260,9 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PlaceCursor
         | Action::DragSelection => ToTheHeads::MovesThem,
         Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
-        Action::Register(_)
+        Action::Delete
+        | Action::Change
+        | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
         | Action::Cancel
@@ -261,6 +310,8 @@ impl ToAnOperator<'_> {
             Action::Collapse(_)
             | Action::Operator(_)
             | Action::Copy
+            | Action::Delete
+            | Action::Change
             | Action::Set { .. }
             | Action::DeleteBack
             | Action::Undo
@@ -284,14 +335,16 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Extend(target) => view.extend_selections(target),
         Action::Select(object) => view.select_objects(object),
         Action::Collapse(end) => view.collapse_selections(*end),
-        Action::Operator(operator) => view.operate(*operator),
-        Action::Copy => view.copy_the_selections(),
+        Action::Operator(operator) => return view.operate(*operator),
+        Action::Copy => return view.act_on_the_selections(OperatorName::Copy),
+        Action::Delete => return view.act_on_the_selections(OperatorName::Delete),
+        Action::Change => return view.act_on_the_selections(OperatorName::Change),
         Action::Register(name) => {
             if let Some(name) = name.and_then(RegisterName::of) {
-                view.wait_for(view.waiting().with_register(name));
+                view.wait_for(view.waiting().clone().with_register(name));
             }
         }
-        Action::CountDigit(digit) => view.wait_for(view.waiting().with_digit(*digit)),
+        Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {
             view.drop_the_keys_so_far();

@@ -10,19 +10,39 @@
 pub enum Target {
     Left,
     Right,
+    /// As `Left`, but at a line's start it is where the head is.
+    LeftOrStay,
+    /// As `Right`, but on an empty line it is where the head is.
+    RightOrStay,
     Up,
     Down,
     NextWordStart,
     /// The start of the next word, but no further than the end of the line the last word is on.
     NextWordStartOrLineEnd,
+    /// As `NextWordStartOrLineEnd`. An operator takes the whole lines where it goes over more than one
+    /// and would leave no more than blanks on them.
+    NextWordStartOrBlankLines,
     PreviousWordStart,
     /// The start of the word before. An operator takes whole lines where it comes from the start
     /// of a line and only blanks are before that word.
     PreviousWordStartOrWholeLines,
+    /// As `PreviousWordStartOrWholeLines`, but an operator also takes the whole lines where it goes over
+    /// more than one and would leave no more than blanks on them.
+    PreviousWordStartOrBlankLines,
     NextWordEnd,
+    /// As `NextWordEnd`. An operator takes the whole lines where it goes over more than one and would
+    /// leave no more than blanks on them.
+    NextWordEndOrBlankLines,
+    /// The last character of the run the head is in, of a word, of other marks, or of the blanks on its
+    /// line. With a count it is the end of the last of so many words. On an empty line the head stays.
+    /// From blanks and from an empty line an operator takes what lies before the next word.
+    EndOfTheRun,
     LineStart,
     FirstNonBlank,
     LineEnd,
+    /// As `LineEnd`. An operator takes the whole lines where it goes over more than one and would leave
+    /// no more than blanks on them.
+    LineEndOrBlankLines,
     FirstLine,
     Line,
     /// The last of as many characters as the count says, the head's own the first: with 3, two to
@@ -56,12 +76,21 @@ pub enum Object {
     /// The word as an operator takes it. An empty line gives no text, and with a count that ends on one
     /// it is whole lines when only blanks are before the first word.
     InsideWordOrWholeLines,
+    /// As `InsideWordOrWholeLines`, but also the whole lines where it goes over more than one and would
+    /// leave no more than blanks on them.
+    InsideWordOrBlankLines,
     AroundWord,
+    /// As `AroundWord`, but the whole lines where it goes over more than one and would leave no more
+    /// than blanks on them.
+    AroundWordOrBlankLines,
     Inside(Pair),
     /// What is inside the pair, less a line end that is its last character: in `(a` with `)` on the
     /// line below it is `a`. Whole lines keep theirs.
     InsideBeforeLineEnd(Pair),
     Around(Pair),
+    /// As `Around`, but the whole lines where it goes over more than one and would leave no more than
+    /// blanks on them.
+    AroundOrBlankLines(Pair),
 }
 
 /// An end of a selection. `collapse start` makes each selection empty at its start.
@@ -76,10 +105,15 @@ pub enum End {
     FirstLine,
 }
 
-/// What an operator does. Only `copy` exists in this part.
+/// What an operator does with the text it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorName {
+    /// Puts it in the register.
     Copy,
+    /// Puts it in the register and takes it out. Whole lines go with their line ends.
+    Delete,
+    /// As `Delete`, but whole lines leave one line to type on, which has the indent of the first.
+    Change,
 }
 
 /// One thing the editor can be asked to do.
@@ -91,7 +125,12 @@ pub enum Action {
     Collapse(End),
     Operator(OperatorName),
     Copy,
-    /// The register the next copy uses. `None` until a character is given.
+    /// Takes out what the selections cover, and never waits for a motion.
+    Delete,
+    /// Takes out what the selections cover, but of whole lines leaves one to type on. It never waits for
+    /// a motion.
+    Change,
+    /// The register the next copy, delete or change uses. `None` until a character is given.
     Register(Option<char>),
     CountDigit(u8),
     /// Sets a context the mapping declared: `set prompt open`.
@@ -135,6 +174,8 @@ const INSERT_TEXT: &str = "insert_text";
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
     ("copy", Action::Copy),
+    ("delete", Action::Delete),
+    ("change", Action::Change),
     ("cancel", Action::Cancel),
     ("delete_back", Action::DeleteBack),
     ("undo", Action::Undo),
@@ -158,6 +199,8 @@ const BEFORE_CHARACTER: &str = "before_character";
 const TARGETS: &[(&str, Target)] = &[
     ("left", Target::Left),
     ("right", Target::Right),
+    ("left_or_stay", Target::LeftOrStay),
+    ("right_or_stay", Target::RightOrStay),
     ("up", Target::Up),
     ("down", Target::Down),
     ("next_word_start", Target::NextWordStart),
@@ -165,15 +208,29 @@ const TARGETS: &[(&str, Target)] = &[
         "next_word_start_or_line_end",
         Target::NextWordStartOrLineEnd,
     ),
+    (
+        "next_word_start_or_blank_lines",
+        Target::NextWordStartOrBlankLines,
+    ),
     ("previous_word_start", Target::PreviousWordStart),
     (
         "previous_word_start_or_whole_lines",
         Target::PreviousWordStartOrWholeLines,
     ),
+    (
+        "previous_word_start_or_blank_lines",
+        Target::PreviousWordStartOrBlankLines,
+    ),
     ("next_word_end", Target::NextWordEnd),
+    (
+        "next_word_end_or_blank_lines",
+        Target::NextWordEndOrBlankLines,
+    ),
+    ("end_of_the_run", Target::EndOfTheRun),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
     ("line_end", Target::LineEnd),
+    ("line_end_or_blank_lines", Target::LineEndOrBlankLines),
     ("first_line", Target::FirstLine),
     ("line", Target::Line),
     (
@@ -190,12 +247,15 @@ const OBJECTS: &[(&str, Object)] = &[
     ("line", Object::Line),
     ("inside_word", Object::InsideWord),
     ("inside_word_or_whole_lines", Object::InsideWordOrWholeLines),
+    ("inside_word_or_blank_lines", Object::InsideWordOrBlankLines),
     ("around_word", Object::AroundWord),
+    ("around_word_or_blank_lines", Object::AroundWordOrBlankLines),
 ];
 
 const INSIDE: &str = "inside";
 const INSIDE_BEFORE_LINE_END: &str = "inside_before_line_end";
 const AROUND: &str = "around";
+const AROUND_OR_BLANK_LINES: &str = "around_or_blank_lines";
 
 /// Makes an object of its pair: `Object::Inside` is one.
 type ObjectOfAPair = fn(Pair) -> Object;
@@ -205,6 +265,7 @@ const OBJECTS_OF_A_PAIR: &[(&str, ObjectOfAPair)] = &[
     (INSIDE, Object::Inside),
     (INSIDE_BEFORE_LINE_END, Object::InsideBeforeLineEnd),
     (AROUND, Object::Around),
+    (AROUND_OR_BLANK_LINES, Object::AroundOrBlankLines),
 ];
 
 /// The pairs, each by its opening mark.
@@ -222,7 +283,24 @@ const ENDS: &[(&str, End)] = &[
     ("first_line", End::FirstLine),
 ];
 
-const OPERATORS: &[(&str, OperatorName)] = &[("copy", OperatorName::Copy)];
+/// The operators, each by its word, which is also the value of the context `waiting` while it waits.
+const OPERATORS: &[(&str, OperatorName)] = &[
+    ("copy", OperatorName::Copy),
+    ("delete", OperatorName::Delete),
+    ("change", OperatorName::Change),
+];
+
+impl OperatorName {
+    /// The operator's word: `delete`.
+    pub(crate) fn word(self) -> &'static str {
+        word_of(OPERATORS, &self)
+    }
+
+    /// The words of all of them, `copy` first.
+    pub(crate) fn words() -> impl Iterator<Item = &'static str> {
+        OPERATORS.iter().map(|(word, _)| *word)
+    }
+}
 
 impl Action {
     /// Reads an action from its text form.
@@ -311,6 +389,8 @@ impl Action {
             | Action::Collapse(_)
             | Action::Operator(_)
             | Action::Copy
+            | Action::Delete
+            | Action::Change
             | Action::CountDigit(_)
             | Action::Set { .. }
             | Action::Cancel
@@ -387,6 +467,7 @@ impl Object {
             Object::Inside(pair) => with_pair(INSIDE, pair),
             Object::InsideBeforeLineEnd(pair) => with_pair(INSIDE_BEFORE_LINE_END, pair),
             Object::Around(pair) => with_pair(AROUND, pair),
+            Object::AroundOrBlankLines(pair) => with_pair(AROUND_OR_BLANK_LINES, pair),
             plain => word_of(OBJECTS, plain).to_string(),
         }
     }

@@ -3,19 +3,26 @@
 use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 18] = [
+const PLAIN_TARGETS: [Target; 25] = [
     Target::Left,
     Target::Right,
+    Target::LeftOrStay,
+    Target::RightOrStay,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
     Target::NextWordStartOrLineEnd,
+    Target::NextWordStartOrBlankLines,
     Target::PreviousWordStart,
     Target::PreviousWordStartOrWholeLines,
+    Target::PreviousWordStartOrBlankLines,
     Target::NextWordEnd,
+    Target::NextWordEndOrBlankLines,
+    Target::EndOfTheRun,
     Target::LineStart,
     Target::FirstNonBlank,
     Target::LineEnd,
+    Target::LineEndOrBlankLines,
     Target::FirstLine,
     Target::Line,
     Target::LastCharacterOfTheCount,
@@ -41,12 +48,15 @@ fn every_object() -> Vec<Object> {
         Object::Line,
         Object::InsideWord,
         Object::InsideWordOrWholeLines,
+        Object::InsideWordOrBlankLines,
         Object::AroundWord,
+        Object::AroundWordOrBlankLines,
     ];
     for pair in pairs {
         objects.push(Object::Inside(pair));
         objects.push(Object::InsideBeforeLineEnd(pair));
         objects.push(Object::Around(pair));
+        objects.push(Object::AroundOrBlankLines(pair));
     }
     objects
 }
@@ -58,7 +68,11 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Collapse(End::Head),
         Action::Collapse(End::FirstLine),
         Action::Operator(OperatorName::Copy),
+        Action::Operator(OperatorName::Delete),
+        Action::Operator(OperatorName::Change),
         Action::Copy,
+        Action::Delete,
+        Action::Change,
         Action::Register(None),
         Action::Register(Some('+')),
         Action::CountDigit(0),
@@ -208,7 +222,5 @@ fn the_registry_has_a_sentence_for_every_action() {
             entry.name
         );
     }
-    for forbidden in ["delete", "change", "paste"] {
-        assert!(registry().iter().all(|entry| entry.name != forbidden));
-    }
+    assert!(registry().iter().all(|entry| entry.name != "paste"));
 }

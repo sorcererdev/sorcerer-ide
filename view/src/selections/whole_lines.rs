@@ -26,3 +26,22 @@ pub(crate) fn whole_lines_between(
     let (from, to) = (text.number_of_line_at(from)?, text.number_of_line_at(to)?);
     whole_lines(from.min(to), from.max(to), text)
 }
+
+/// `covered`, or the whole lines it touches where it is characters of more than one line and no more
+/// than blanks are before it on the first and after it on the last. Taking it out would leave a line
+/// of blanks: in `ab` and `cd` below it, `ab`, the line end and `cd` are both lines.
+pub(crate) fn or_blank_lines(covered: Covered, text: &DocumentText) -> Option<Covered> {
+    let first = text.number_of_line_at(covered.start)?;
+    let last = text.number_of_line_at(covered.end)?;
+    let only_blanks_before = covered.start.byte <= text.line(first)?.first_non_blank();
+    let only_blanks_after = text
+        .line(last)?
+        .characters()
+        .filter(|(at, _)| *at >= covered.end.byte)
+        .all(|(_, character)| matches!(character, ' ' | '\t'));
+    if !covered.whole_lines && first < last && only_blanks_before && only_blanks_after {
+        whole_lines(first, last, text)
+    } else {
+        Some(covered)
+    }
+}

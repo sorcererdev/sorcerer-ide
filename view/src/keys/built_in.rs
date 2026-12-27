@@ -1,6 +1,7 @@
 //! The mapping the view starts with, which is the file `vim.toml`, and the contexts the editor
 //! has of its own.
 
+use crate::actions::action::OperatorName;
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::keys::read_mapping::read_mapping;
 
@@ -20,14 +21,17 @@ pub fn default_mapping() -> Mapping {
 /// The contexts the editor has of its own, which every mapping may test: `waiting`, `count` and
 /// `prompt`, each with its first value as the start.
 pub fn editor_contexts() -> Vec<DeclaredContext> {
-    [
-        ("waiting", ["nothing", "operator"]),
-        ("count", ["none", "begun"]),
-        ("prompt", ["closed", "open"]),
+    let what_waits = std::iter::once("nothing").chain(OperatorName::words());
+    vec![
+        declared("waiting", what_waits),
+        declared("count", ["none", "begun"].into_iter()),
+        declared("prompt", ["closed", "open"].into_iter()),
     ]
-    .map(|(name, values)| DeclaredContext {
+}
+
+fn declared(name: &str, values: impl Iterator<Item = &'static str>) -> DeclaredContext {
+    DeclaredContext {
         name: name.to_string(),
-        values: values.map(str::to_string).to_vec(),
-    })
-    .to_vec()
+        values: values.map(str::to_string).collect(),
+    }
 }
