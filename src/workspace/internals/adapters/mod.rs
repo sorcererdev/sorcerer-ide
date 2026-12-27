@@ -7,6 +7,7 @@ pub mod disk_files;
 pub mod in_memory_files;
 pub mod language;
 pub mod queued_announcements;
+pub mod queued_disk_changes;
 pub mod repository_root;
 pub mod tidy_spans;
 pub mod tree_sitter_parser;

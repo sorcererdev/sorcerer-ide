@@ -10,7 +10,7 @@ use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, s
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::workspace::commands::settle::settle;
-use sorcerer_ide::workspace::main::{Announced, Workspace};
+use sorcerer_ide::workspace::main::{Announced, Heard, Workspace};
 use sorcerer_ide::workspace::{Event, FilePath};
 
 /// What a core is served from. The `protocol` is built over the same `workspace` and `documents`,
@@ -82,7 +82,7 @@ impl Drop for InProcessCore {
 /// With `(` typed on one link, every link that watches is told of it, the one that typed after its
 /// reply. The program also goes on after a panic, which here ends the thread.
 fn pass_events_on(parts: &InProcessParts) {
-    while let Some(events) = parts.announced.wait() {
+    while let Some(Heard { events, .. }) = parts.announced.wait() {
         for event in &events {
             let told = follow_changes(&parts.documents, std::slice::from_ref(event));
             push(&parts.protocol, told);

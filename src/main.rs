@@ -40,7 +40,7 @@ use sorcerer_ide::tool_server::commands::{
 use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
 use sorcerer_ide::workspace::commands::settle::settle;
-use sorcerer_ide::workspace::main::{Announced, Workspace, repository_root};
+use sorcerer_ide::workspace::main::{Announced, Heard, Workspace, repository_root};
 use sorcerer_ide::workspace::{Event, FilePath};
 
 fn main() -> ExitCode {
@@ -160,7 +160,7 @@ impl Drop for EndsEventsWhenDropped<'_> {
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
 /// before any file is settled, since that parses.
 fn pass_events_on(ways_in: &WaysIn) {
-    while let Some(events) = ways_in.announced.wait() {
+    while let Some(Heard { events, .. }) = ways_in.announced.wait() {
         for event in &events {
             pass_on(ways_in, event);
         }

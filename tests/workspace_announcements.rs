@@ -18,7 +18,7 @@ use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_n
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
-use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
@@ -584,11 +584,14 @@ fn wait_gives_the_events_of_a_command_on_another_thread() {
 
     assert_eq!(
         waited,
-        Some(vec![Event::FileCreated {
-            file: file(ONE),
-            version: Text::new(SMALL_TEXT).version(),
-            author: Author::Person,
-        }])
+        Some(Heard {
+            events: vec![Event::FileCreated {
+                file: file(ONE),
+                version: Text::new(SMALL_TEXT).version(),
+                author: Author::Person,
+            }],
+            disk_changed: false,
+        })
     );
 }
 
@@ -608,7 +611,11 @@ fn what_waits_at_the_end_is_given_before_none() {
 
     announced.end();
 
-    assert_eq!(announced.wait(), Some(created.events));
+    let heard = Heard {
+        events: created.events,
+        disk_changed: false,
+    };
+    assert_eq!(announced.wait(), Some(heard));
     assert_eq!(announced.wait(), None);
 }
 

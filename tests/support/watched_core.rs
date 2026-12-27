@@ -23,7 +23,7 @@ use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireNode, WirePlace,
 };
-use sorcerer_ide::workspace::main::{Announced, Workspace};
+use sorcerer_ide::workspace::main::{Announced, Heard, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber};
 
 use super::{A_PATH, VERSION_A};
@@ -82,7 +82,7 @@ impl WatchedCore {
     pub fn while_passing_on<T>(&self, test: impl FnOnce() -> T) -> T {
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                while let Some(events) = self.announced.wait() {
+                while let Some(Heard { events, .. }) = self.announced.wait() {
                     push(&self.protocol, follow_changes(&self.documents, &events));
                 }
             });
