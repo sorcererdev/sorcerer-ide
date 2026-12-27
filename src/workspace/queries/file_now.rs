@@ -58,6 +58,10 @@ pub(in crate::workspace) struct Looked<F = OpenFile> {
     pub now: Result<FileNow<F>, Refusal>,
     /// The open files with the disk's change in the file, or the file closed because it is gone.
     pub open: OpenFiles,
+    /// The deletion to tell of when the look closed the file: it was open with nothing unsaved and
+    /// is gone from the disk. A `FileDeleted` by `Author::Disk`, with the version of the text held;
+    /// `now` is then the refusal `NoSuchFile`.
+    pub closed: Option<Event>,
 }
 
 /// The file at `path` as it is now, for a query: [`look_at_the_disk`] without what it took in.
@@ -86,7 +90,8 @@ pub(in crate::workspace) fn file_now(
 /// - the disk moved under unsaved edits: the file as held, edits and all;
 /// - the disk holds bytes that are not UTF-8 under unsaved edits: the same, a move
 ///   (`bytes_that_are_not_text`); with nothing unsaved it is refused as `NotUtf8`;
-/// - the file is gone and nothing is unsaved: it is closed, and refused as `NoSuchFile`;
+/// - the file is gone and nothing is unsaved: it is closed, and refused as `NoSuchFile`, with its
+///   deletion by the disk to be told of (`closed`);
 /// - the file is gone under unsaved edits: the file as held, now last seen as `Gone`;
 /// - the file is new, made here and never saved, and nothing is at its path: the file as held.
 ///   Anything else at the path is a move, as under any unsaved edits.
@@ -121,6 +126,7 @@ pub(in crate::workspace) fn look_at_the_disk(
         None => Looked {
             now: file_from_the_disk(workspace, path, open.last_change(path)),
             open: open.clone(),
+            closed: None,
         },
     }
 }
@@ -179,10 +185,7 @@ fn held_file_now(
             let file = held.last_seen_as(LastSeen::Gone);
             Looked::kept(open.with(path, file.clone()), file, DiskNow::Gone)
         }
-        OnDisk::Nothing => Looked::refused(
-            open.without(path),
-            Refusal::NoSuchFile { file: path.clone() },
-        ),
+        OnDisk::Nothing => Looked::gone(open, path, held),
     }
 }
 
@@ -232,12 +235,23 @@ pub(in crate::workspace) fn file_taking_in(
     }
 }
 
+/// The event of a file found gone from the disk and closed: a `FileDeleted` by the disk, with the
+/// version of the text `held`.
+pub(in crate::workspace) fn deleted_by_the_disk(path: &FilePath, held: &OpenFile) -> Event {
+    Event::FileDeleted {
+        file: path.clone(),
+        version: held.text().version(),
+        author: Author::Disk,
+    }
+}
+
 impl<F> Looked<F> {
-    /// The event of the change from the disk that the look took in, or none. A command that is then
-    /// refused announces it all the same, since it keeps the change.
+    /// What the look took in from the disk, to be announced: the deletion of the file it closed, or
+    /// the change in the file, or nothing. A command announces it before its own event, and also
+    /// when it is then refused, since it keeps `open` either way.
     pub fn events_taken_in(&self) -> Vec<Event> {
-        let taken_in = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
-        taken_in.into_iter().collect()
+        let changed = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
+        self.closed.clone().into_iter().chain(changed).collect()
     }
 }
 
@@ -256,7 +270,11 @@ impl Looked {
             taken_in: None,
             disk,
         };
-        Looked { now: Ok(now), open }
+        Looked {
+            now: Ok(now),
+            open,
+            closed: None,
+        }
     }
 
     fn taken_in(open: &OpenFiles, path: &FilePath, changed: ChangedFile) -> Looked {
@@ -266,13 +284,26 @@ impl Looked {
             taken_in: Some(changed.change.made.event(path)),
             disk: DiskNow::AsLastSeen,
         };
-        Looked { now: Ok(now), open }
+        Looked {
+            now: Ok(now),
+            open,
+            closed: None,
+        }
+    }
+
+    fn gone(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
+        let refusal = Refusal::NoSuchFile { file: path.clone() };
+        Looked {
+            closed: Some(deleted_by_the_disk(path, held)),
+            ..Looked::refused(open.without(path), refusal)
+        }
     }
 
     fn refused(open: OpenFiles, refusal: Refusal) -> Looked {
         Looked {
             now: Err(refusal),
             open,
+            closed: None,
         }
     }
 }

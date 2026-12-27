@@ -469,7 +469,7 @@ fn a_new_file_discarded_and_made_again_goes_on_from_its_last_number() {
     assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
 }
 
-/// The discard closes the file and tells of nothing, so only the number shows that an edit made
+/// The discard closes the file and gives no change, so only the number shows that an edit made
 /// before it is not one made after.
 #[test]
 fn a_file_closed_by_a_discard_as_it_is_gone_goes_on_from_its_last_number() {

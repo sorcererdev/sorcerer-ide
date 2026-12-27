@@ -29,7 +29,8 @@ pub struct RenameFileRequest {
 ///    is for the person.
 /// 2. Look at the new path. Anything there is refused, as in `create_file`: a file on the disk or
 ///    only open here is `AlreadyThere`. A change of case of the file's own name goes on, though a
-///    disk that ignores case finds the file itself there.
+///    disk that ignores case finds the file itself there. A file open at the new path that is gone
+///    from the disk, with nothing unsaved, is closed by the look, and its deletion is told of first.
 /// 3. Work out the open files with the file under its new path, its unsaved edits still unsaved
 ///    (see `under_the_new_name`). A file that is not open is not opened.
 /// 4. Rename the file on the disk, making the folders that are missing, unless it is not there
@@ -60,7 +61,7 @@ pub fn rename_file(
             .map(|()| open_under_the_new_path(workspace, &new.open, &now.file, request))
             .and_then(|open| rename_on_the_disk(workspace, &now.file, request).map(|()| open));
         Ok(match renamed {
-            Ok(open) => Outcome::told(open, events(now, request)),
+            Ok(open) => Outcome::told(open, events(both_taken_in, request)),
             Err(refusal) => Outcome::refused(new.open, both_taken_in, refusal),
         })
     })
@@ -160,12 +161,12 @@ fn under_the_new_name(
     SettledFile::starting_with(file.text().clone(), tree, file.disk, changes).into()
 }
 
-/// The disk's change the look took in, if any, then `FileRenamed`.
-fn events(now: FileNow, request: &RenameFileRequest) -> Vec<Event> {
+/// What the looks at the two paths took in, if anything, then `FileRenamed`.
+fn events(taken_in: Vec<Event>, request: &RenameFileRequest) -> Vec<Event> {
     let renamed = Event::FileRenamed {
         from: request.file.clone(),
         to: request.to.clone(),
         author: request.author,
     };
-    now.taken_in.into_iter().chain([renamed]).collect()
+    taken_in.into_iter().chain([renamed]).collect()
 }

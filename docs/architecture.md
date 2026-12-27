@@ -233,7 +233,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   nothing outside does. Its ports are `Files`, `Parser` and `Announcements`.
 - **One way to change the open files.** Every command that changes them runs in `Workspace::change`
   and gives an `Outcome`: the open files after it, its events, and its reply. A refused command may
-  have files and events too: what a look at the disk took in is kept and told. The events are
+  have files and events too: what a look at the disk took in is kept and told. So a command that finds
+  an open file gone from the disk, with nothing unsaved, closes it and tells of a `FileDeleted` by the
+  disk, before an event of its own. The events are
   announced while the command lock is held, so they are told of in the order the changes were made.
   The port `Announcements` is a queue in memory, in the program and in tests, and calls nobody;
   whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept. The one

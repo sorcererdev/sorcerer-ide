@@ -242,6 +242,35 @@ fn a_file_deleted_with_nothing_unsaved_is_closed() {
     );
 }
 
+/// A query closes nothing and tells nobody. The first command that finds the file gone does both,
+/// and the next finds no open file.
+#[test]
+fn a_file_deleted_with_nothing_unsaved_is_announced_by_one_command_and_no_query() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    opened_with_nothing_unsaved(&workspace);
+    let a_now = id_at(&workspace, 106);
+    announced.take();
+    disk.delete(A_PATH);
+    let no_such_file = Refusal::NoSuchFile { file: file(A_PATH) };
+
+    assert_eq!(read(&workspace, held(a_now)), Err(no_such_file.clone()));
+    assert_eq!(announced.take(), []);
+
+    let refused = replace(&workspace, held(a_now), NOW_COMMENTED);
+    assert_eq!(refused, Err(no_such_file.clone()));
+    let gone = Event::FileDeleted {
+        file: file(A_PATH),
+        version: a_now.version,
+        author: Author::Disk,
+    };
+    assert_eq!(announced.take(), [gone]);
+
+    let refused_again = replace(&workspace, held(a_now), NOW_COMMENTED);
+    assert_eq!(refused_again, Err(no_such_file));
+    assert_eq!(announced.take(), []);
+}
+
 #[test]
 fn a_query_on_an_unsaved_file_answers_from_memory() {
     let (workspace, disk) = workspace_with_version_a();

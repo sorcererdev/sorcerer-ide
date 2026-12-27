@@ -77,7 +77,8 @@ pub enum Event {
         author: Author,
     },
     /// A file was taken away; `version` is the text it held. Both a delete and the discard of a
-    /// file that was never saved give this.
+    /// file that was never saved give this. So does a file found gone from the disk and closed, by
+    /// `Author::Disk`.
     FileDeleted {
         file: FilePath,
         version: Version,

@@ -34,13 +34,14 @@ pub(in crate::workspace) fn look_and_settle(
     open: &OpenFiles,
     path: &FilePath,
 ) -> Looked<SettledFile> {
-    let Looked { now, open } = look_at_the_disk(workspace, open, path);
+    let Looked { now, open, closed } = look_at_the_disk(workspace, open, path);
     let now = match now {
         Ok(now) => now,
         Err(refusal) => {
             return Looked {
                 now: Err(refusal),
                 open,
+                closed,
             };
         }
     };
@@ -57,11 +58,13 @@ pub(in crate::workspace) fn look_and_settle(
                 taken_in: now.taken_in,
                 disk: now.disk,
             }),
+            closed,
         },
         // A file that took in the disk's change has nothing left to settle, so no event is lost.
         Err(refusal) => Looked {
             now: Err(refusal),
             open,
+            closed,
         },
     }
 }

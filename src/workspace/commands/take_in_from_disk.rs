@@ -23,7 +23,7 @@ pub enum MoreWaits {
 /// 1. Take paths from the port until one is of an open file, or none is left. A path of a file
 ///    that is not open is dropped: with nothing held, there is no change to take in.
 /// 2. Look at that file (see `look_at_the_disk`), keep what the look did to the open files, and
-///    announce the change it took in, if any.
+///    announce what it took in, if anything: the file's change, or its deletion.
 ///
 /// All of it runs in one `Workspace::change`, so the path is taken while the command lock is held.
 /// One call looks at one file, so a caller that is told of ten files calls it ten times and the
@@ -34,7 +34,9 @@ pub enum MoreWaits {
 /// with unsaved edits is kept as it is and announces nothing, and our own save, told as a change on
 /// disk, finds the disk as last seen and announces nothing. A file the look refuses, such as one
 /// whose bytes are no longer UTF-8, is not the command's refusal: it answers `Ok`. A file found gone
-/// is closed, with no event yet. The command is refused only when the workspace is closed.
+/// with nothing unsaved is closed, and one `FileDeleted` by the disk is announced; under unsaved
+/// edits it is kept, and nothing is announced. The command is refused only when the workspace is
+/// closed.
 pub fn take_in_from_disk(workspace: &Workspace) -> Result<MoreWaits, Refusal> {
     workspace.change(|open| {
         let Some(path) = next_open_path(workspace, open) else {
