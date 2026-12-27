@@ -11,6 +11,7 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::copy::{DocumentCopy, Left};
+use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -733,6 +734,123 @@ fn a_reply_and_a_change_after_the_loss_bring_no_text_back() {
 
     assert_eq!(view.blocks()[1].state, "lost");
     assert_eq!(view.blocks()[1].text, "");
+    assert_eq!(view.next_request(), None);
+}
+
+// --- The row that runs when its block is lost -------------------------------------------------------
+
+/// The core's reply to an edit made in the second block: change `number` puts `text` in place of `range`.
+fn made_in_the_second(number: u64, range: (usize, usize), text: &str) -> Input {
+    let made = WireMade { block: 2, number };
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Typed {
+        group: 1,
+        made: vec![made],
+        changes: vec![WireBlockChange {
+            block: 2,
+            ..change(number, range, text)
+        }],
+    })))
+}
+
+/// The same in the first block.
+fn made_in_the_first(number: u64, range: (usize, usize), text: &str) -> Input {
+    let made = WireMade { block: 1, number };
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Typed {
+        group: 1,
+        made: vec![made],
+        changes: vec![change(number, range, text)],
+    })))
+}
+
+/// What a row that went on after its block was lost must not have done: nothing is sent, the first file
+/// is as it was and the view is in the mode it starts in.
+fn assert_the_row_did_not_go_on(view: &mut View) {
+    assert_eq!(view.blocks()[1].state, "lost");
+    assert_nothing_went_to_the_first_file(view);
+}
+
+#[test]
+fn what_is_left_of_a_change_in_flight_does_not_type_in_another_file() {
+    for keys in ["c w", "o"] {
+        let mut view = two_files_with_the_cursor_in_the_second();
+        press(&mut view, keys);
+        assert!(view.next_request().is_some(), "the edit is in flight");
+
+        view.take(lost(2));
+        view.take(made_in_the_second(1, (0, 0), "\n"));
+        press(&mut view, "q");
+
+        assert_the_row_did_not_go_on(&mut view);
+    }
+}
+
+#[test]
+fn a_repeat_in_flight_when_its_block_is_lost_types_nothing_in_another_file() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "c w");
+    view.next_request();
+    view.take(made_in_the_second(1, (0, 3), ""));
+    press(&mut view, "n");
+    view.next_request();
+    view.take(made_in_the_second(2, (0, 0), "n"));
+    press(&mut view, "escape");
+    assert_eq!(view.next_request(), None);
+    press(&mut view, ".");
+    assert!(view.next_request().is_some(), "the repeat is in flight");
+
+    view.take(lost(2));
+    view.take(made_in_the_second(3, (0, 1), ""));
+
+    assert_the_row_did_not_go_on(&mut view);
+}
+
+#[test]
+fn a_refused_edit_in_flight_when_its_block_is_lost_runs_nothing() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "c w");
+    assert!(view.next_request().is_some(), "the edit is in flight");
+
+    view.take(lost(2));
+    view.take(Input::FromCore(Message::Reply(Reply::Refused(refusal()))));
+    press(&mut view, "q");
+
+    assert_the_row_did_not_go_on(&mut view);
+}
+
+#[test]
+fn a_paste_waiting_for_the_clipboard_is_not_made_in_another_file() {
+    for keys in ["\" + p", "v \" + p"] {
+        let mut view = two_files_with_the_cursor_in_the_second();
+        press(&mut view, keys);
+        assert_eq!(view.next_effect(), Some(Effect::ReadClipboard));
+
+        view.take(lost(2));
+        view.take(Input::Clipboard(Some("CLIP".to_string())));
+
+        assert_nothing_went_to_the_first_file(&mut view);
+    }
+}
+
+/// The change that was open when its block was lost is closed: the next row is a change of its own, and
+/// a repeat of it does only what it did.
+#[test]
+fn the_open_change_is_closed_when_its_block_is_lost() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "i q");
+    view.next_request();
+    view.take(made_in_the_second(1, (0, 0), "q"));
+    view.take(lost(2));
+    press(&mut view, "x");
+    view.next_request();
+    view.take(made_in_the_first(1, (0, 1), ""));
+
+    press(&mut view, ".");
+
+    let Some(Request::TypeInBlocks { edits, .. }) = view.next_request() else {
+        panic!("the repeat sends an edit");
+    };
+    assert!(edits.iter().all(|edit| edit.text.is_empty()), "{edits:?}");
+    view.take(made_in_the_first(2, (0, 1), ""));
     assert_eq!(view.next_request(), None);
 }
 

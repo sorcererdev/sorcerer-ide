@@ -290,6 +290,19 @@ impl Exchange {
         self.in_line.clear();
     }
 
+    /// Takes all that is left of the row that waits off it. The row stays, so that the answer awaited
+    /// still ends it, but it runs nothing more.
+    pub(crate) fn drop_what_is_left_of_the_paused_row(&mut self) {
+        if let Some(row) = &mut self.paused {
+            row.take_all();
+        }
+    }
+
+    /// Whether the window was asked for what the clipboard holds, and the row that asked still waits.
+    pub(crate) fn awaits_the_clipboard(&self) -> bool {
+        self.clipboard != Clipboard::NotAskedFor
+    }
+
     /// Puts `next` before all that is in line, as it was pressed before them.
     pub(crate) fn put_first_in_line(&mut self, next: InLine) {
         self.in_line.push_front(next);

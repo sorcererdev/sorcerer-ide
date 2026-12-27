@@ -310,14 +310,33 @@ impl View {
     }
 
     /// The block that the cursor was in is lost, so what was begun there ends with it: the keys in line,
-    /// a sequence of keys that began, an operator, a count or a register that waits, the mode, and an
-    /// open composition. A letter meant for one file must never change another. An edit in flight is
-    /// still answered, and the cursor goes to the first block that shows text, as when a document is
-    /// read with the block lost.
+    /// a sequence of keys that began, an operator, a count or a register that waits, the mode, a paste
+    /// that waits for the clipboard, the open change and an open composition. A letter meant for one
+    /// file must never change another. The cursor goes to the first block that shows text.
+    ///
+    /// An edit in flight is still answered, and ends its row, but the row runs nothing more of what it
+    /// had left: after a `c w` whose edit is made, a `.` only takes the word out, and of a row that
+    /// saves and then quits the quit is lost. An open prompt stays open.
     fn give_up_what_began_in_the_lost_block(&mut self) {
         self.exchange.drop_what_is_in_line();
+        self.give_up_the_row_that_waits();
+        self.changes = std::mem::take(&mut self.changes).closed();
+        // An open prompt stays open: closing it would turn the letters still being typed into it into
+        // commands on the other file.
         self.keys.go_back_to_the_start();
         self.give_up_the_composition();
+    }
+
+    /// A row that waits for the clipboard ends, so that its text, when it comes, is pasted nowhere. Any
+    /// other row that waits keeps its place, to be ended by the answer awaited, but runs nothing more.
+    fn give_up_the_row_that_waits(&mut self) {
+        if self.exchange.awaits_the_clipboard() {
+            if let Some(row) = self.exchange.end_the_row() {
+                self.take_the_end_of(row);
+            }
+        } else {
+            self.exchange.drop_what_is_left_of_the_paused_row();
+        }
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
