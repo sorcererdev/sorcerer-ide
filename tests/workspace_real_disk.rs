@@ -5,6 +5,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::Duration;
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -13,12 +15,15 @@ use sorcerer_ide::workspace::commands::close_workspace::{
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
-use sorcerer_ide::workspace::main::{Workspace, repository_root};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::{Announced, DiskWatch, Workspace, repository_root};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
+use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, Refusal};
 use tempfile::TempDir;
 
@@ -917,4 +922,166 @@ fn a_rename_the_disk_refuses_changes_nothing() {
             "fn b() {}"
         );
     }
+}
+
+/// The longest a test waits to be told of a change on the disk. No passing test comes near it.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+/// A workspace whose folder is watched, for as long as this is held.
+struct Watching {
+    workspace: Workspace,
+    announced: Announced,
+    _watch: DiskWatch,
+}
+
+impl Watching {
+    /// Watches the repository at `root`, once each of `files` is open.
+    fn with_open(root: &Path, files: &[&str]) -> Watching {
+        let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
+        for file in files {
+            let request = WholeLinesRequest {
+                file: FilePath::new(file).unwrap(),
+                node: first_function(&workspace, file),
+            };
+            open_lines(&workspace, &request).unwrap();
+        }
+        let watch = disk.watch().unwrap();
+        Watching {
+            workspace,
+            announced,
+            _watch: watch,
+        }
+    }
+
+    /// What is taken in from the disk until an event is the one `awaited`, that event included. A
+    /// system may first tell of other things: of a folder, or of files made just before the watch.
+    fn taken_in_until(&self, awaited: impl Fn(&Event) -> bool) -> Vec<Event> {
+        self.within_the_limit(|| {
+            let mut taken_in = Vec::new();
+            while !taken_in.iter().any(&awaited) {
+                self.wait_to_be_told();
+                while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
+                taken_in.extend(self.announced.take());
+            }
+            taken_in
+        })
+    }
+
+    fn wait_to_be_told(&self) {
+        let heard = self.announced.wait();
+        assert!(heard.is_some(), "nothing more was told of the disk");
+    }
+
+    /// Does `work`, and ends the announcements if it takes too long, so that no wait lasts for ever.
+    fn within_the_limit<T>(&self, work: impl FnOnce() -> T) -> T {
+        let (working, ended) = channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                if ended.recv_timeout(LONGEST_WAIT) == Err(RecvTimeoutError::Timeout) {
+                    self.announced.end();
+                }
+            });
+            let done = work();
+            drop(working);
+            done
+        })
+    }
+}
+
+/// Whether `event` says that the disk gave the file at `path` the text `now`.
+fn is_changed_by_the_disk(event: &Event, path: &str, now: &str) -> bool {
+    matches!(event, Event::FileChanged { file, author: Author::Disk, text, .. }
+        if file.as_str() == path && text.to_string() == now)
+}
+
+#[test]
+fn a_file_written_by_another_program_is_taken_in() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+
+    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+}
+
+#[test]
+fn a_file_another_program_renames_into_place_is_taken_in() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    fs::write(dir.path().join("src/new"), "fn b() {}\n").unwrap();
+    fs::rename(dir.path().join("src/new"), dir.path().join("src/a.rs")).unwrap();
+
+    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+}
+
+#[test]
+fn a_file_another_program_deletes_is_told_as_deleted() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    fs::remove_file(dir.path().join("src/a.rs")).unwrap();
+
+    watching.taken_in_until(|event| {
+        matches!(event, Event::FileDeleted { file, author: Author::Disk, .. }
+            if file.as_str() == "src/a.rs")
+    });
+}
+
+/// A path into `.git` is no `FilePath`, so no such file is ever open; the write there shows only that
+/// it stops nothing. The file under `target/` is open, so it would be taken in if it were told of.
+#[test]
+fn nothing_under_target_or_the_git_folder_is_told() {
+    let dir = repository();
+    fs::create_dir(dir.path().join("target")).unwrap();
+    fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
+    let watching = Watching::with_open(dir.path(), &["target/made.rs", "src/a.rs"]);
+
+    fs::write(dir.path().join(".git/index"), "changed").unwrap();
+    fs::write(dir.path().join("target/made.rs"), "fn b() {}\n").unwrap();
+    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+
+    let taken_in =
+        watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+    let of_another_file = |event: &&Event| !matches!(event, Event::FileChanged { file, .. } if file.as_str() == "src/a.rs");
+    assert_eq!(taken_in.iter().find(of_another_file), None);
+}
+
+/// macOS tells of a file by its own path, `/private/var/…` for one in a folder named `/var/…`.
+#[test]
+fn a_root_named_through_a_link_is_watched() {
+    let dir = repository();
+    let links = TempDir::new().unwrap();
+    let root = links.path().join("linked");
+    std::os::unix::fs::symlink(dir.path(), &root).unwrap();
+    let watching = Watching::with_open(&root, &["src/a.rs"]);
+
+    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+
+    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+}
+
+/// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took
+/// that for a change would look for ever. Here the new file, which is not open, is all that is told.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_only_read_is_not_told() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    fs::read(dir.path().join("src/a.rs")).unwrap();
+    fs::write(dir.path().join("src/new.rs"), "fn b() {}\n").unwrap();
+
+    watching.within_the_limit(|| watching.wait_to_be_told());
+    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
+}
+
+#[test]
+fn a_folder_that_is_gone_cannot_be_watched() {
+    let dir = repository();
+    let (_workspace, disk, _announced) = Workspace::real_watchable(dir.path().join("gone"));
+
+    let refused = disk.watch().map(|_| ());
+
+    assert!(refused.is_err(), "{refused:?}");
 }

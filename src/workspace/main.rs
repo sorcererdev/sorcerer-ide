@@ -3,7 +3,8 @@
 //!
 //! [`Workspace`] is the feature as its commands and queries take it, as their first argument.
 //! Each port they need is one of its fields, beside the open files, and the functions that build
-//! it say which adapter fills each port: the program's `main.rs` calls [`Workspace::real`], a
+//! it say which adapter fills each port: the program's `main.rs` calls [`Workspace::real_watchable`],
+//! the window's link, which is only a client of the core, calls [`Workspace::real`], and a
 //! test calls [`Workspace::in_memory`], or [`Workspace::in_memory_announcing`] when it listens to
 //! what the commands announce ([`Announced`]). This is the only file of the feature that names an
 //! adapter.
@@ -18,6 +19,7 @@ use crate::workspace::internals::adapters::queued_announcements::QueuedAnnouncem
 use crate::workspace::internals::adapters::queued_disk_changes::QueuedDiskChanges;
 use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
+use crate::workspace::internals::adapters::watched_folder::WatchedFolder;
 use crate::workspace::internals::domain::author::Event;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::{OpenFiles, OpenFilesCell};
@@ -31,7 +33,7 @@ use crate::workspace::internals::ports::parser::Parser;
 /// The workspace: the files under one repository's root, as its commands and queries reach them.
 pub struct Workspace {
     // The ports, each filled by `real` and `in_memory` below.
-    // (`in_memory` fills them through `in_memory_announcing`.)
+    // (`real` fills them through `real_watchable`, `in_memory` through `in_memory_announcing`.)
     pub(super) announcements: Arc<dyn Announcements>,
     // Read by the command that takes in a change on disk.
     pub(super) disk_changes: Arc<dyn DiskChanges>,
@@ -46,17 +48,28 @@ impl Workspace {
     /// core uses it: files are read from under `root` on the disk. With it comes what it
     /// announces; drop that when nobody is to listen, and nothing is kept.
     pub fn real(root: PathBuf) -> (Workspace, Announced) {
+        let (workspace, _disk, announced) = Workspace::real_watchable(root);
+        (workspace, announced)
+    }
+
+    /// As [`Workspace::real`], with the disk it is on, for the core that serves the repository: it alone
+    /// has a use for being told of changes there. Nothing is watched until [`RealDisk::watch`] is called.
+    pub fn real_watchable(root: PathBuf) -> (Workspace, RealDisk, Announced) {
         let announcements = Arc::new(QueuedAnnouncements::default());
+        let changes = queued_disk_changes(&announcements);
         let workspace = Workspace {
             // Each port's real adapter.
             announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
-            // Nothing queues a path yet: a watcher of the folder will.
-            disk_changes: queued_disk_changes(&announcements),
-            files: Arc::new(DiskFiles { root }),
+            disk_changes: Arc::clone(&changes) as Arc<dyn DiskChanges>,
+            files: Arc::new(DiskFiles { root: root.clone() }),
             parser: Arc::new(TreeSitterParser),
             open: OpenFilesCell::default(),
         };
-        (workspace, Announced(announcements))
+        (
+            workspace,
+            RealDisk { root, changes },
+            Announced(announcements),
+        )
     }
 
     /// Runs `command` on the open files, as `OpenFilesCell::change` does, and announces its events.
@@ -186,6 +199,32 @@ fn queued_disk_changes(announcements: &Arc<QueuedAnnouncements>) -> Arc<QueuedDi
     Arc::new(QueuedDiskChanges::new(Box::new(move || {
         announcements.nudge();
     })))
+}
+
+/// The folder on the real disk behind a workspace built by [`Workspace::real_watchable`], as
+/// [`TestDisk`] is the disk in memory behind a test's.
+pub struct RealDisk {
+    root: PathBuf,
+    changes: Arc<QueuedDiskChanges>,
+}
+
+impl RealDisk {
+    /// Has the workspace told of each file that changes in its folder from now on, and wakes whoever
+    /// waits on [`Announced::wait`], until what this gives is dropped. So with `src/a.rs` open,
+    /// `git checkout` of another version of it gives a `Heard` with `disk_changed`, and
+    /// `take_in_from_disk` then looks at that file.
+    ///
+    /// The error is the system's reason why the folder cannot be watched. The workspace works without:
+    /// it then sees a change on the disk when something next names the file.
+    pub fn watch(&self) -> Result<DiskWatch, String> {
+        let watched = WatchedFolder::start(&self.root, Arc::clone(&self.changes))?;
+        Ok(DiskWatch { _watched: watched })
+    }
+}
+
+/// The watch that [`RealDisk::watch`] began. It ends when this is dropped.
+pub struct DiskWatch {
+    _watched: WatchedFolder,
 }
 
 /// The in-memory disk behind a workspace built by [`Workspace::in_memory`]. A test writes the

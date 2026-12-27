@@ -41,7 +41,7 @@ use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
-use sorcerer_ide::workspace::main::{Announced, Workspace, repository_root};
+use sorcerer_ide::workspace::main::{Announced, DiskWatch, RealDisk, Workspace, repository_root};
 use sorcerer_ide::workspace::{Event, FilePath};
 
 fn main() -> ExitCode {
@@ -98,12 +98,15 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 
 /// Serves requests and agents, and passes on what changes to the windows, until a client stops the
 /// core; a failure is given in words.
+/// The disk is watched from before "serving" is printed, so what another program changes once that line
+/// is seen is not missed.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
+    let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
         // Both guards stand before the threads start: a thread that cannot be started is a panic, and
@@ -117,6 +120,18 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         scope.spawn(|| pass_events_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
+}
+
+/// Watches the repository's folder for changes made by other programs, until what this gives is dropped.
+/// A failure is reported once, and the core goes on without.
+fn watch_the_disk(disk: &RealDisk) -> Option<DiskWatch> {
+    match disk.watch() {
+        Ok(watch) => Some(watch),
+        Err(reason) => {
+            report(&disk_not_watched_text(&reason));
+            None
+        }
+    }
 }
 
 /// Ends the agents' sessions when it is dropped: once the core serves no more requests, whichever
@@ -162,7 +177,7 @@ impl Drop for EndsEventsWhenDropped<'_> {
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
 /// before any file is settled, since that parses. The look at a changed file comes last: what it
 /// announces is passed on in the next turn, before the next file is looked at. So a checkout that
-/// changes ten open files takes ten looks, and a key typed meanwhile waits for one of them at most.
+/// changes ten open files takes ten looks, and a key typed meanwhile has a chance to go between two.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(heard) = ways_in.announced.wait() {
         for event in &heard.events {
@@ -269,6 +284,13 @@ fn windows_not_closed_text() -> String {
         .to_string()
 }
 
+fn disk_not_watched_text(reason: &str) -> String {
+    format!(
+        "the core cannot watch this folder for changes made by other programs: {reason}. All else \
+         works, but an open window shows such a change only when a command next names the file."
+    )
+}
+
 fn file_not_settled_text(file: &FilePath) -> String {
     format!(
         "the core failed while it read the nodes of {file} again after a change. No edit is lost, and \
@@ -292,6 +314,8 @@ struct WaysIn {
     workspace: Arc<Workspace>,
     documents: Arc<Documents>,
     announced: Announced,
+    // What changes the open files from outside. Only a core that serves watches it.
+    disk: RealDisk,
 }
 
 impl WaysIn {
@@ -299,7 +323,7 @@ impl WaysIn {
     /// it. A client uses only the link of one of them: its workspace, agents and documents stay empty,
     /// and nothing is announced.
     fn to_the_core_at(root: &Path) -> WaysIn {
-        let (workspace, announced) = Workspace::real(root.to_path_buf());
+        let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
         let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
@@ -315,6 +339,7 @@ impl WaysIn {
             workspace,
             documents,
             announced,
+            disk,
         }
     }
 }

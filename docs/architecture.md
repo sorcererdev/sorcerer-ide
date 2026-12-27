@@ -230,7 +230,7 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files`, `Parser` and `Announcements`.
+  nothing outside does. Its ports are `Files`, `Parser`, `Announcements` and `DiskChanges`.
 - **One way to change the open files.** Every command that changes them runs in `Workspace::change`
   and gives an `Outcome`: the open files after it, its events, and its reply. A refused command may
   have files and events too: what a look at the disk took in is kept and told. So a command that finds
@@ -241,6 +241,24 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept. The one
   exception is `close_workspace`: it drops the open files for good, under the same lock, and announces
   nothing.
+- **What other programs change on the disk is taken in without anybody naming it.** The port `DiskChanges`
+  gives the paths that changed, each once, oldest first. In the program and in tests it is a queue in
+  memory. In the program the adapter `WatchedFolder` fills it, with the watcher of the system (the crate
+  `notify`, named in that file alone): it only queues paths, on a thread of its own, with no wait to see
+  whether more comes. It leaves out what is under `target/`, every path that is no `FilePath` (so all of
+  `.git/`), and what says that a file was only opened, read or closed: the core's own look opens the file,
+  so it would look for ever. The command `take_in_from_disk` drops the paths of files that are not open,
+  looks at one that is, and announces what the look took in. So the watcher only says when to look. What
+  is true is what the look finds, our own save is found to be nothing new, and a file seen half written is
+  looked at again when the rest is told. **Only a core that serves watches.** `Workspace::real_watchable`
+  gives the workspace with its `RealDisk`, and `src/main.rs` calls `RealDisk::watch` before it says that it
+  serves; what that gives is held until the core ends. The command line, the bridge for agents and the
+  window's link build a workspace too, and watch nothing. Where the folder cannot be watched, the core says
+  so once on standard error and works without. **Known limits:** when a folder is renamed or removed whole,
+  a system may tell of the folder only; and a watcher that lost count tells that everything is to be looked
+  at, which is dropped. The open files concerned are then found changed when something next names them, as
+  they all were before there was a watcher. On Linux each folder counts towards a limit of the system,
+  those under `target/` too.
 - **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names
@@ -719,8 +737,10 @@ names them.
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
   colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
-  or Apache-2.0), in `window/`. The grammars the view uses are the core's own. GPUI brings two
-  packages under MPL-2.0, which is allowed (see CONTRIBUTING.md).
+  or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`. The
+  grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
+  CONTRIBUTING.md). `notify` stays at version 8 while the core is to build with Rust 1.90: version 9 asks
+  for 1.91.
 
 ## The boundaries (planned, not built)
 

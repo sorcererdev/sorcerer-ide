@@ -79,9 +79,11 @@ another way is a finding. `edit_text` and `take_back` never parse the text they 
 with no lock held while it parses, and only a `SettledFile` gives nodes and ids. The lock of `documents`
 is taken before the one of `workspace` and never after: code that calls `documents` while it holds
 `workspace`'s command lock is a finding. Only `src/main.rs` joins the features: its one thread gives
-each event to `follow_changes`, hands what that tells to `push`, and then calls `settle`. When the first
-two end in a panic it calls `catch_up` and then `close_watching`, in that order. No reply waits for a
-client to read a push."""
+each event to `follow_changes`, hands what that tells to `push`, then calls `settle`, and then has
+`take_in_from_disk` look at one open file that changed on the disk. When the first two end in a panic it
+calls `catch_up` and then `close_watching`, in that order. The watcher of the folder only queues paths, and
+only a core that serves starts it: a watcher that reads a file or decides what a change means, or a client
+that watches, is a finding. No reply waits for a client to read a push."""
 
 [[rule]]
 id = "the-view-and-the-window"

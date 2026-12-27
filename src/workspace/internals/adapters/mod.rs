@@ -11,6 +11,7 @@ pub mod queued_disk_changes;
 pub mod repository_root;
 pub mod tidy_spans;
 pub mod tree_sitter_parser;
+pub mod watched_folder;
 pub mod yaml_guard;
 pub mod yaml_kept_lines;
 // spellbook:end files-of-a-folder

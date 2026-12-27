@@ -1,6 +1,6 @@
 //! The `file_now` query of the workspace feature: a file as it is now, open or read from the
-//! disk, for the feature's commands and other queries. It looks at the disk each time: there is
-//! no watcher.
+//! disk, for the feature's commands and other queries. It looks at the disk each time and does not
+//! rest on the watcher of the folder, which only says when a look is worth while.
 
 use crate::kernel::diff::diff;
 use crate::kernel::kept::Kept;

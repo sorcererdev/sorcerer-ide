@@ -172,9 +172,9 @@ fn our_own_save_told_as_a_change_on_disk_is_only_a_save() {
     );
 }
 
-/// The announcements are ended before the core's threads start, with two files told of and an event
-/// that waits. So the core does take a turn, in which it looks at one file, and is then to end with
-/// the other still waiting.
+/// The announcements are ended before the core's threads start, with two files told of. The core is to
+/// end all the same, and not wait until it has looked at both. How many it has looked at by then is
+/// not certain, and not checked.
 #[test]
 fn a_core_ends_while_changed_files_still_wait() {
     let (parts, disk) = parts_over_version_a();

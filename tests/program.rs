@@ -947,6 +947,35 @@ fn an_agents_replace_appears_on_a_watching_connection() {
     core.ended_well();
 }
 
+/// The one test that runs the program's own look at the disk. The new text is renamed into its place, as
+/// many editors save, so that the file is never seen half written. While all these tests start and end
+/// their cores at once, macOS has been seen to hold back what it tells of the disk for 15 seconds.
+#[test]
+fn a_file_another_program_changes_appears_on_a_watching_connection() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let block = version_a_added(&watched);
+
+    let written_beside = repository.folder.path().join("written_beside");
+    std::fs::write(&written_beside, version_a_commented()).unwrap();
+    std::fs::rename(&written_beside, repository.file()).unwrap();
+
+    let soon = Instant::now() + LONGEST_WAIT;
+    let told = next_message(&watched, Some(soon));
+    let Ok(Some(Message::Push(Push::BlockChanged { change, .. }))) = told else {
+        panic!("expected the push of a change, got {told:?}");
+    };
+    assert_eq!((change.block, change.number), (block.number, 1));
+    assert_eq!(change.author, "disk");
+    assert_eq!(
+        with_edits(&block.text, &change.edits),
+        version_a_commented()
+    );
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+}
+
 #[test]
 fn a_file_is_settled_after_it_is_typed_in() {
     let repository = Repository::with_version_a();
