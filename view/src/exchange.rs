@@ -16,8 +16,38 @@ use crate::selections::position::Position;
 pub(crate) enum Asked {
     /// These edits.
     Typed(PlannedEdits),
+    /// One undo or one redo.
+    Turned,
+    /// The files of the document, to be saved.
+    Saved,
     /// The whole document, to be read again.
     DocumentAgain,
+}
+
+/// What the action that paused a row wants of the core.
+enum Wanted {
+    /// These edits, made in `group`, or in a new one when it is `None`.
+    Edits {
+        planned: PlannedEdits,
+        group: Option<u64>,
+    },
+    Turns(Turns),
+    Save,
+}
+
+/// The way a change is turned: taken back, or made again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Undo,
+    Redo,
+}
+
+/// Undos or redos to be asked for, one after another: with 3 `times`, each is asked for once the one
+/// before is answered, and none after one that is refused. `times` is at least 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Turns {
+    way: Way,
+    times: usize,
 }
 
 /// Something that is taken in its turn, behind a row that waits and what came before it: what it does
@@ -31,14 +61,15 @@ pub(crate) enum InLine {
     Action(Action),
 }
 
-/// The exchange with the core. One request is in flight at a time, edits before a reading.
+/// The exchange with the core. One request is in flight at a time: edits before a reading, and a
+/// reading before an undo, a redo or a save.
 ///
 /// With `x` typed, its edit is to be sent and the row waits. Once it is sent its answer is awaited, and
 /// a `y` pressed then is in line. The answer lets the row go on to its end, and then the `y` is taken.
 #[derive(Default)]
 pub(crate) struct Exchange {
-    /// The edits to send.
-    to_type: Option<PlannedEdits>,
+    /// What is to be sent for the row that waits.
+    wanted: Option<Wanted>,
     tries: Tries,
     reading: Reading,
     awaited: Option<Asked>,
@@ -76,7 +107,7 @@ enum Reading {
 pub(crate) enum AfterRefusal {
     /// The same edits are asked for once more, and the row goes on waiting.
     IsAskedAgain,
-    /// The row has ended.
+    /// The row is to be ended.
     Ends,
 }
 
@@ -88,21 +119,37 @@ impl Exchange {
         if self.awaited.is_some() {
             return None;
         }
-        let (request, asked) = if let Some(planned) = self.to_type.take() {
-            (request_to_type(document, &planned), Asked::Typed(planned))
-        } else if self.reading == Reading::Needed {
-            self.reading = Reading::NotNeeded;
-            (request_to_read(document), Asked::DocumentAgain)
-        } else {
-            return None;
-        };
+        let (request, asked) = self.next_to_ask(document)?;
         self.awaited = Some(asked);
         Some(request)
     }
 
+    /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.
+    /// The rest waits for a reading that is due: only a copy in step tells which changes of an undo are
+    /// new to it.
+    fn next_to_ask(&mut self, document: &str) -> Option<(Request, Asked)> {
+        match self.wanted.take() {
+            Some(Wanted::Edits { planned, group }) => Some((
+                request_to_type(document, &planned, group),
+                Asked::Typed(planned),
+            )),
+            waits if self.reading == Reading::Needed => {
+                self.wanted = waits;
+                self.reading = Reading::NotNeeded;
+                Some((request_to_read(document), Asked::DocumentAgain))
+            }
+            Some(Wanted::Turns(turns)) => {
+                self.wanted = turns.after_one().map(Wanted::Turns);
+                Some((request_to_turn(document, turns.way), Asked::Turned))
+            }
+            Some(Wanted::Save) => Some((request_to_save(document), Asked::Saved)),
+            None => None,
+        }
+    }
+
     /// Whether nothing is to be sent and no answer is awaited.
     pub(crate) fn is_settled(&self) -> bool {
-        self.awaited.is_none() && self.to_type.is_none() && self.reading != Reading::Needed
+        self.awaited.is_none() && self.wanted.is_none() && self.reading != Reading::Needed
     }
 
     /// An answer has come: what it is to. `None` when none was awaited.
@@ -110,31 +157,35 @@ impl Exchange {
         self.awaited.take()
     }
 
-    // --- The edits of a row ---
+    // --- What a row asks for, which is to be paused then ---
 
-    /// Has `planned` sent. The row that asks for it is to be paused.
-    pub(crate) fn ask_to_type(&mut self, planned: PlannedEdits) {
-        self.to_type = Some(planned);
+    /// Has `planned` sent, to be made in `group`, or in a new one when that is `None`.
+    pub(crate) fn ask_to_type(&mut self, planned: PlannedEdits, group: Option<u64>) {
+        self.wanted = Some(Wanted::Edits { planned, group });
         self.tries = Tries::First;
+    }
+
+    /// Has as many changes as `times` says, at least 1, taken back or made again.
+    pub(crate) fn ask_to_turn(&mut self, way: Way, times: usize) {
+        self.wanted = Some(Wanted::Turns(Turns { way, times }));
+    }
+
+    /// Has the files of the document saved.
+    pub(crate) fn ask_to_save(&mut self) {
+        self.wanted = Some(Wanted::Save);
     }
 
     /// `planned` was refused. Where that is because their group was closed, by an undo or by a key in
     /// another window, they are sent once more, in a group of their own. Any other refusal, and a
-    /// second one, ends the row.
+    /// second one, is to end the row.
     pub(crate) fn refused(&mut self, planned: PlannedEdits, refusal: &WireRefusal) -> AfterRefusal {
         if refusal.reason == "group_closed" && self.tries == Tries::First {
-            self.to_type = Some(planned);
+            self.ask_to_type(planned, None);
             self.tries = Tries::Second;
             AfterRefusal::IsAskedAgain
         } else {
-            self.end_the_row();
             AfterRefusal::Ends
         }
-    }
-
-    /// Ends the row that waits: what is left of it does not run.
-    pub(crate) fn end_the_row(&mut self) {
-        self.paused = None;
     }
 
     // --- The row that waits, and what is in line behind it ---
@@ -148,6 +199,13 @@ impl Exchange {
         self.paused.is_some()
     }
 
+    /// The core has made the edits that the row which waits asked for.
+    pub(crate) fn the_paused_row_has_edited(&mut self) {
+        if let Some(row) = &mut self.paused {
+            row.has_edited();
+        }
+    }
+
     /// The row that waited, once there is nothing more for it to wait for.
     pub(crate) fn row_to_go_on_with(&mut self) -> Option<Row> {
         if self.is_settled() {
@@ -155,6 +213,13 @@ impl Exchange {
         } else {
             None
         }
+    }
+
+    /// Ends the row that waits, and gives it: what is left of it does not run, and what it still wants
+    /// of the core is not asked for.
+    pub(crate) fn end_the_row(&mut self) -> Option<Row> {
+        self.wanted = None;
+        self.paused.take()
     }
 
     /// Puts `next` behind all that is in line.
@@ -226,21 +291,38 @@ impl Exchange {
     pub(crate) fn landings_that_waited(&mut self) -> Vec<Landing> {
         std::mem::take(&mut self.landings)
     }
+}
 
-    /// The document could not be read again. A row that waited for nothing else ends.
-    pub(crate) fn reading_refused(&mut self) {
-        if self.is_settled() {
-            self.end_the_row();
-        }
+impl Turns {
+    /// Those left once one is asked for.
+    fn after_one(self) -> Option<Turns> {
+        (self.times > 1).then_some(Turns {
+            times: self.times - 1,
+            ..self
+        })
     }
 }
 
-/// The request to make the edits of `planned`. Each is an undo of its own.
-fn request_to_type(document: &str, planned: &PlannedEdits) -> Request {
+/// The request to make the edits of `planned` in `group`. With `None` they begin an undo of their own.
+fn request_to_type(document: &str, planned: &PlannedEdits, group: Option<u64>) -> Request {
     Request::TypeInBlocks {
         document: document.to_string(),
         edits: planned.edits.clone(),
-        group: None,
+        group,
+    }
+}
+
+fn request_to_turn(document: &str, way: Way) -> Request {
+    let document = document.to_string();
+    match way {
+        Way::Undo => Request::Undo { document },
+        Way::Redo => Request::Redo { document },
+    }
+}
+
+fn request_to_save(document: &str) -> Request {
+    Request::SaveDocument {
+        document: document.to_string(),
     }
 }
 

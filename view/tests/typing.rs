@@ -6,8 +6,7 @@ mod support;
 
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireEdit,
-    WireMade, WireRefusal,
+    Answer, Message, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit,
 };
 use sorcerer_ide_view::actions::edits::{PlannedEdits, Replaced};
 use sorcerer_ide_view::frame::{CursorShape, Row};
@@ -17,6 +16,8 @@ use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::Selection;
 use sorcerer_ide_view::selections::selection_set::SelectionSet;
 use sorcerer_ide_view::view::View;
+use support::by_hand::{block_after, change, pushed, refused, text_of_main, typed};
+
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
     typed_at, view_of_blocks_with_mapping,
@@ -116,68 +117,6 @@ fn give_the_reply_first(view: &mut View, messages: Vec<Message>) {
     assert_eq!(replies.len(), 1);
     for message in replies.into_iter().chain(pushes) {
         view.take(Input::FromCore(message));
-    }
-}
-
-/// The version of a text given by hand is its change's number, as [`block`] has 0 for its own.
-fn version(number: u64) -> String {
-    format!("{number:032}")
-}
-
-/// Change `number` of the file of block 1, by a person: `text` put in at the byte `at`.
-fn change(number: u64, at: usize, text: &str) -> WireBlockChange {
-    WireBlockChange {
-        block: 1,
-        number,
-        old: version(number - 1),
-        new: version(number),
-        author: "person".to_string(),
-        edits: vec![WireEdit {
-            range: (at, at),
-            text: text.to_string(),
-        }],
-        lines: (1, 1),
-    }
-}
-
-/// The reply to typing in block 1 that made the last of `changes`.
-fn typed(changes: Vec<WireBlockChange>) -> Input {
-    let number = changes.last().unwrap().number;
-    Input::FromCore(Message::Reply(Reply::Ok(Answer::Typed {
-        group: 1,
-        made: vec![WireMade { block: 1, number }],
-        changes,
-    })))
-}
-
-fn pushed(change: WireBlockChange) -> Input {
-    Input::FromCore(Message::Push(Push::BlockChanged {
-        document: "main".to_string(),
-        change,
-    }))
-}
-
-fn refused(reason: &str) -> Input {
-    Input::FromCore(Message::Reply(Reply::Refused(WireRefusal {
-        reason: reason.to_string(),
-        text: "no.".to_string(),
-        now: None,
-        files: Vec::new(),
-    })))
-}
-
-fn text_of_main() -> Request {
-    Request::DocumentText {
-        document: "main".to_string(),
-    }
-}
-
-/// Block 1 of one line, `text`, as it is after change `number`.
-fn block_after(number: u64, text: &str) -> WireBlock {
-    WireBlock {
-        version: version(number),
-        last_change: number,
-        ..block(1, text)
     }
 }
 

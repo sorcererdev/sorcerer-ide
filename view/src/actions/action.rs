@@ -102,6 +102,12 @@ pub enum Action {
     Cancel,
     /// Takes out the character before the cursor, or the line end before it at a line's start.
     DeleteBack,
+    /// Takes the newest change back, or as many as the count says.
+    Undo,
+    /// Makes the change that was undone last again, or as many as the count says.
+    Redo,
+    /// Writes every file of the document that has unsaved edits to the disk.
+    Save,
     ShowKeys,
     AskAction,
     /// Text for the prompt while it is open, and otherwise for the document. `None` until a
@@ -131,6 +137,9 @@ static PLAIN: &[(&str, Action)] = &[
     ("copy", Action::Copy),
     ("cancel", Action::Cancel),
     ("delete_back", Action::DeleteBack),
+    ("undo", Action::Undo),
+    ("redo", Action::Redo),
+    ("save", Action::Save),
     ("show_keys", Action::ShowKeys),
     ("ask_action", Action::AskAction),
     ("prompt_accept", Action::PromptAccept),
@@ -306,6 +315,9 @@ impl Action {
             | Action::Set { .. }
             | Action::Cancel
             | Action::DeleteBack
+            | Action::Undo
+            | Action::Redo
+            | Action::Save
             | Action::ShowKeys
             | Action::AskAction
             | Action::PromptAccept

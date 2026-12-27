@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
 
-use crate::selections::following::{TextAtThePlace, position_after};
+use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::text::DocumentText;
@@ -109,6 +109,26 @@ fn at_a_landing(change: &WireBlockChange, made: &[WireMade]) -> TextAtThePlace {
     } else {
         TextAtThePlace::GoesAfterIt
     }
+}
+
+/// Where the cursor goes after an undo or a redo that brought `changes`, those the view did not have, in
+/// the text they leave: the start of the first edit that a person made. Text that comes there after it
+/// goes after the cursor. `None` when no person changed any text of a block.
+///
+/// An undo takes `now` typed at 1033 out letter by letter, the `w` at 1035 first. The two letters before
+/// it then go too, and the cursor is at 1033.
+pub(crate) fn landing_of_a_turn(changes: &[WireBlockChange]) -> Option<Landing> {
+    let is_by_a_person =
+        |change: &WireBlockChange| change.author == "person" && !change.edits.is_empty();
+    let first = changes.iter().position(is_by_a_person)?;
+    let (change, later) = changes[first..].split_first()?;
+    let (edit, later_edits) = change.edits.split_first()?;
+    let start = Position {
+        block: change.block,
+        byte: byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt),
+    };
+    let after_all = position_after(start, later, TextAtThePlace::GoesAfterIt);
+    Some(Landing::at(after_all))
 }
 
 impl Landing {

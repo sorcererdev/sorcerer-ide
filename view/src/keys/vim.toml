@@ -1,6 +1,7 @@
 name = "vim"
 context.mode = ["normal", "insert", "visual", "visual_line"]
 names.q = "quit"
+names.w = "save"
 
 # Always, also while a line is typed in the prompt: how the cursor looks and rests, and the wheel.
 [[layer]]
@@ -61,6 +62,8 @@ keys."V" = ["set mode visual_line", "extend last_line_of_the_count"]
 [[layer]]
 when = "mode == normal and prompt == closed"
 keys."i" = ["set mode insert", "cancel"]
+keys."u" = "undo"
+keys."ctrl-r" = "redo"
 
 # What an operator takes, where that is not what the motion alone goes over. It takes no half
 # window: a key bound to `false` gives it up, as any key that is not bound does.

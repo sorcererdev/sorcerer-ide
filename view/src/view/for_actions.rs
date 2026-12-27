@@ -5,6 +5,7 @@ use crate::actions::edits::PlannedEdits;
 use crate::actions::row::Ran;
 use crate::context::Context;
 use crate::effect::Effect;
+use crate::exchange::Way;
 use crate::keys::mapping::Moves;
 use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
@@ -186,7 +187,26 @@ impl View {
         if planned.edits.is_empty() {
             return Ran::GoesOn;
         }
-        self.exchange.ask_to_type(planned);
+        self.exchange.ask_to_type(planned, self.changes.group());
+        Ran::Pauses
+    }
+
+    // --- Undo, redo and save ---
+
+    /// Has the newest change taken back, or the one undone last made again, as often as the count
+    /// that waits says. A change that is open closes first, also when the core then refuses.
+    pub(crate) fn turn_the_changes(&mut self, way: Way) -> Ran {
+        let times = self.use_the_count().unwrap_or(1);
+        self.drop_what_waits();
+        self.changes = std::mem::take(&mut self.changes).closed();
+        self.exchange.ask_to_turn(way, times);
+        Ran::Pauses
+    }
+
+    /// Has every file of the document that has unsaved edits written to the disk.
+    pub(crate) fn save_the_files(&mut self) -> Ran {
+        self.drop_what_waits();
+        self.exchange.ask_to_save();
         Ran::Pauses
     }
 

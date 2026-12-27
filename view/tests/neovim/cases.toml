@@ -2110,3 +2110,151 @@ text = "one\n"
 keys = "3 i x escape"
 differs = "the view drops a count before typing, and Neovim types the text as often as it says"
 gives = '1:0 n "" v "xone"'
+
+# --- u and ctrl-r ----------------------------------------------------------------------------------
+
+[[case]]
+name = "u after typing on the first line"
+text = "one two\nthree\n"
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing in the middle of the first line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing on a later line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing in a file with no text"
+text = ""
+keys = "i x y escape u"
+
+[[case]]
+name = "u from another line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x escape G u"
+
+[[case]]
+name = "u after backspace over a character that was there"
+text = "one two\n"
+start = [1, 5]
+keys = "i backspace x escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '1:4 n "" v "one two"'
+
+[[case]]
+name = "u after backspace over a line end"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i backspace escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '1:2 n "" v "one\ntwo"'
+
+[[case]]
+name = "u takes the newest of two changes"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u"
+
+[[case]]
+name = "u u"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u u"
+
+[[case]]
+name = "u u of changes on two lines"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape g g i y escape u u"
+
+[[case]]
+name = "u after i with nothing typed"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i escape u"
+
+[[case]]
+name = "u with nothing to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "u"
+
+[[case]]
+name = "3 u"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape i c escape i d escape 3 u"
+
+[[case]]
+name = "3 u on the first line"
+text = "one\ntwo\n"
+start = [1, 2]
+keys = "i a escape i b escape i c escape i d escape 3 u"
+
+[[case]]
+name = "3 u with fewer to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape 3 u"
+
+[[case]]
+name = "3 u with nothing to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "3 u"
+
+[[case]]
+name = "ctrl-r on the first line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y escape u ctrl-r"
+
+[[case]]
+name = "ctrl-r on a later line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x y escape u ctrl-r"
+
+[[case]]
+name = "ctrl-r from another line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x escape u G ctrl-r"
+
+[[case]]
+name = "ctrl-r ctrl-r"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u u ctrl-r ctrl-r"
+
+[[case]]
+name = "ctrl-r with a count"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape i c escape 3 u 2 ctrl-r"
+
+[[case]]
+name = "ctrl-r with nothing to redo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "ctrl-r"
+
+[[case]]
+name = "ctrl-r after a key typed since the undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape u i y escape ctrl-r"

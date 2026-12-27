@@ -163,6 +163,16 @@ impl DocumentCopy {
             && block.is_some_and(|block| !self.on_the_disk.contains_key(&block.file))
     }
 
+    /// Those of `changes` that are new to the copy, in their order, but for those to a block it does not
+    /// have. For a block at change 3 they are the ones from 4 on.
+    pub fn not_had(&self, changes: &[WireBlockChange]) -> Vec<WireBlockChange> {
+        let is_new = |change: &&WireBlockChange| {
+            let block = self.block(change.block);
+            block.is_some_and(|block| !holds(block, change))
+        };
+        changes.iter().filter(is_new).cloned().collect()
+    }
+
     /// The document's name, such as `main`.
     pub fn name(&self) -> &str {
         &self.name

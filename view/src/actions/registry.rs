@@ -80,6 +80,21 @@ static REGISTRY: &[Entry] = &[
         "",
         "Deletes the character before the cursor, or the line end before it.",
     ),
+    entry(
+        "undo",
+        "",
+        "Takes the newest change back, or as many as the count says.",
+    ),
+    entry(
+        "redo",
+        "",
+        "Makes the change undone last again, or as many as the count says.",
+    ),
+    entry(
+        "save",
+        "",
+        "Writes every file with unsaved edits to the disk, and says what became of each.",
+    ),
     entry("prompt_accept", "", "Runs the line in the prompt."),
     entry("prompt_cancel", "", "Closes the prompt."),
     entry(

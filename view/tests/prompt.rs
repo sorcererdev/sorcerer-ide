@@ -71,8 +71,8 @@ fn spaces_around_a_line_do_not_matter_but_one_that_is_an_argument_does() {
 fn a_line_that_is_no_action_is_said_until_the_next_key() {
     let mut view = view_of_version_a();
 
-    press(&mut view, ": w enter");
-    assert_eq!(view.status(), "no action named w");
+    press(&mut view, ": z enter");
+    assert_eq!(view.status(), "no action named z");
     assert_closed(&view);
 
     press(&mut view, "j");
@@ -158,7 +158,7 @@ fn a_count_is_used_by_the_line_or_dropped_with_it() {
     press(&mut view, &format!("3 {}", typed_line("move down")));
     assert_eq!(line_of_the_head(&view), 4);
 
-    for keys in ["3 : escape", "3 : enter", "3 : backspace", "3 : w enter"] {
+    for keys in ["3 : escape", "3 : enter", "3 : backspace", "3 : z enter"] {
         let mut view = view_of_version_a();
         press(&mut view, keys);
         assert_eq!(view.context("count"), Some("none"), "{keys}");

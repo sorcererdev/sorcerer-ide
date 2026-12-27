@@ -1,10 +1,10 @@
 //! What comes from the core: the answer to what was asked, and the changes that others make.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlockChange, WireMade, WireRefusal,
+    Answer, Push, Reply, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
 };
 
-use crate::actions::edits::{Landing, PlannedEdits, place_after};
+use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
 use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::Opening;
@@ -12,28 +12,58 @@ use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 
-/// Shown when the core answers an edit with something else than an edit, which it never does.
-const NO_ANSWER_TO_TYPING: &str = "the core did not say whether the text was changed";
+/// Shown when the core answers an edit, an undo or a redo with something else than what it changed,
+/// which it never does.
+const NO_ANSWER_ABOUT_THE_TEXT: &str = "the core did not say whether the text was changed";
+
+/// Shown when the core answers a save with something else than what was saved, which it never does.
+const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 
 impl View {
     /// Takes the answer to what was asked last, and goes on with the row that waited for it.
     pub(super) fn take_reply(&mut self, reply: &Reply) {
         match (self.exchange.answered(), reply) {
-            (Some(Asked::Typed(planned)), Reply::Ok(Answer::Typed { made, changes, .. })) => {
+            (
+                Some(Asked::Typed(planned)),
+                Reply::Ok(Answer::Typed {
+                    group,
+                    made,
+                    changes,
+                }),
+            ) => {
+                self.join_the_open_change(*group);
                 self.take_what_was_typed(&planned, made, changes);
             }
             (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
                 self.take_a_refusal_to_type(planned, refusal);
             }
-            (Some(Asked::Typed(_)), Reply::Ok(_)) => {
-                self.exchange.end_the_row();
-                self.say_that_nothing_was_typed(NO_ANSWER_TO_TYPING.to_string());
+            (
+                Some(Asked::Turned),
+                Reply::Ok(Answer::Undone { changes, .. } | Answer::Redone { changes, .. }),
+            ) => self.take_what_was_turned(changes),
+            (Some(Asked::Saved), Reply::Ok(Answer::DocumentSaved { files })) => {
+                self.take_what_was_saved(files);
+            }
+            (Some(Asked::Turned | Asked::Saved), Reply::Refused(refusal)) => {
+                self.end_the_row_saying(refusal.text.clone());
+            }
+            (Some(Asked::Typed(_) | Asked::Turned), Reply::Ok(_)) => {
+                self.end_the_row_saying(NO_ANSWER_ABOUT_THE_TEXT.to_string());
+            }
+            (Some(Asked::Saved), Reply::Ok(_)) => {
+                self.end_the_row_saying(NO_ANSWER_TO_SAVING.to_string());
             }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         if let Some(row) = self.exchange.row_to_go_on_with() {
             self.run_the_row(row);
         }
+    }
+
+    /// The row that waits has made an edit, which the core put in `group`.
+    fn join_the_open_change(&mut self, group: u64) {
+        self.changes = std::mem::take(&mut self.changes).edited(group);
+        self.exchange.the_paused_row_has_edited();
     }
 
     /// The edits of `planned` are made, in the changes that `made` numbers. `changes` may have some of
@@ -57,14 +87,45 @@ impl View {
     fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
         match self.exchange.refused(planned, refusal) {
             AfterRefusal::IsAskedAgain => {}
-            AfterRefusal::Ends => self.say_that_nothing_was_typed(refusal.text.clone()),
+            AfterRefusal::Ends => self.end_the_row_saying(refusal.text.clone()),
         }
     }
 
-    /// Says `why` the edits of a row, which has ended, were not made. Nothing is left waiting.
-    fn say_that_nothing_was_typed(&mut self, why: String) {
+    /// Ends the row that waits, as what it asked for was not done, and says `why`. Nothing is left
+    /// waiting.
+    fn end_the_row_saying(&mut self, why: String) {
+        if let Some(row) = self.exchange.end_the_row() {
+            self.take_the_end_of(&row);
+        }
         self.drop_what_waits();
         self.give_notice(why);
+    }
+
+    /// An undo or a redo has made `changes`, some of which others made and some of which the copy may
+    /// have. The cursor goes to where the person's text changed, at once or after the document has been
+    /// read, when the copy could not take a change. Where no text here changed it stays on its text.
+    fn take_what_was_turned(&mut self, changes: &[WireBlockChange]) {
+        let landings = Vec::from_iter(landing_of_a_turn(&self.document.copy().not_had(changes)));
+        match self.take_changes(changes) {
+            Left::ToReadAgain => self.exchange.read_again_and_land(landings),
+            Left::Nothing if landings.is_empty() => {}
+            Left::Nothing => self.land(&landings),
+        }
+    }
+
+    /// Says what became of each of `files`. One that was not saved ends the row, so that a window
+    /// that saves and closes stays open to say why.
+    fn take_what_was_saved(&mut self, files: &[WireSavedFile]) {
+        for saved in files {
+            if let Some(version) = &saved.version {
+                self.take_a_save(&saved.file, version);
+            }
+        }
+        if files.iter().any(|file| file.refusal.is_some()) {
+            self.end_the_row_saying(saved_text(files));
+        } else {
+            self.give_notice(saved_text(files));
+        }
     }
 
     /// Takes a reply of the opening exchange, or the document that was read again. Heads that waited
@@ -89,7 +150,10 @@ impl View {
         match reply {
             Reply::Refused(refusal) => {
                 self.status = refusal.text.clone();
-                self.exchange.reading_refused();
+                // A row that waited for nothing else ends.
+                if let Some(row) = self.exchange.row_to_go_on_with() {
+                    self.take_the_end_of(&row);
+                }
             }
             // Reading again is nobody's action: what the status says of one stays.
             Reply::Ok(_) if had_opened && !says_the_summary => {}
@@ -117,19 +181,24 @@ impl View {
     /// and the status.
     pub(super) fn take_push(&mut self, push: &Push) {
         match push {
-            Push::BlockChanged { change, .. } => self.take_changes(std::slice::from_ref(change)),
-            Push::FileSaved { file, version, .. } => {
-                self.document
-                    .take_save(file, version, self.colours.as_ref());
+            Push::BlockChanged { change, .. } => {
+                self.take_changes(std::slice::from_ref(change));
             }
+            Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
         }
     }
 
-    /// Takes the `changes` of others, as [`View::apply`] does. The document is read again when the
-    /// copy is not in step after it, and when it cannot tell whether a changed block is saved.
-    /// The second can wait a moment, so that a person who types in another window does not
-    /// have it read for every key.
-    fn take_changes(&mut self, changes: &[WireBlockChange]) {
+    fn take_a_save(&mut self, file: &str, version: &str) {
+        self.document
+            .take_save(file, version, self.colours.as_ref());
+    }
+
+    /// Takes the `changes` of others, or of an undo, as [`View::apply`] does, and gives whether the
+    /// copy is in step after them. The document
+    /// is read again when it is not, and when the copy cannot tell whether a changed block
+    /// is saved. The second can wait a moment, so that a person who types in another window does
+    /// not have it read for every key.
+    fn take_changes(&mut self, changes: &[WireBlockChange]) -> Left {
         let applied = self.apply(&[], changes);
         let copy = self.document.copy();
         if applied.left == Left::ToReadAgain {
@@ -141,6 +210,7 @@ impl View {
         {
             self.exchange.read_in_a_moment();
         }
+        applied.left
     }
 
     /// Applies `changes` to the copy, but for those it has, and has the selections and the clicks in line
@@ -199,5 +269,22 @@ impl View {
     /// Whether a block is behind its file, or a mark is in doubt.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
         self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind()
+    }
+}
+
+/// What became of each of `files`, such as `src/a.rs saved; src/b.rs: ` with the core's refusal after
+/// it. With no file there was `nothing to save`.
+fn saved_text(files: &[WireSavedFile]) -> String {
+    if files.is_empty() {
+        return "nothing to save".to_string();
+    }
+    let of_each: Vec<String> = files.iter().map(saved_file_text).collect();
+    of_each.join("; ")
+}
+
+fn saved_file_text(saved: &WireSavedFile) -> String {
+    match &saved.refusal {
+        None => format!("{} saved", saved.file),
+        Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
 }

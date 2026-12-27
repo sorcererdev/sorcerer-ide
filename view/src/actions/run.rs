@@ -3,14 +3,15 @@
 //! Six questions are asked of an action, and it has an arm in the function that answers each:
 //! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
 //! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator
-//! ([`ToAnOperator::of`]), whether it has edits to send ([`edits_the_text`]) and whether the window
-//! follows the head after it ([`is_about_the_heads`]). The work itself is elsewhere:
+//! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]) and
+//! what it is to the heads ([`to_the_heads`]). The work itself is elsewhere:
 //! an arm of [`run`] only calls it.
 
 use crate::actions::action::{Action, Object, OperatorName, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
 use crate::effect::Effect;
+use crate::exchange::Way;
 use crate::prompt::Prompt;
 use crate::register::RegisterName;
 use crate::view::View;
@@ -20,10 +21,10 @@ use crate::view::View;
 /// needs a selection that covers something, `count_digit 0` a number to go on with,
 /// `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane` with `left`.
 /// An action that wants a character and has none cannot run, nor can `place_cursor` when it is not
-/// the pointer that asks. No edit can be made while a row waits for the reply to one: only the wheel
-/// could ask for it then.
+/// the pointer that asks. Nothing can be asked of the core while a row waits for its answer: only the
+/// wheel could do so then.
 pub fn can_run(action: &Action, view: &View) -> bool {
-    let waits_its_turn = view.has_a_paused_row() && edits_the_text(action, view);
+    let waits_its_turn = view.has_a_paused_row() && asks_the_core(action, view);
     has_what_its_press_gives(action, view) && could_run(action, view) && !waits_its_turn
 }
 
@@ -44,6 +45,9 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::Undo
+        | Action::Redo
+        | Action::Save
         | Action::ShowKeys
         | Action::AskAction
         | Action::InsertText(_)
@@ -72,7 +76,13 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
-        Action::Cancel | Action::ShowKeys | Action::ScrollWithWheel | Action::Quit => true,
+        Action::Cancel
+        | Action::Undo
+        | Action::Redo
+        | Action::Save
+        | Action::ShowKeys
+        | Action::ScrollWithWheel
+        | Action::Quit => true,
         Action::AskAction => view.prompt().is_none(),
         Action::InsertText(_) => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
@@ -81,10 +91,10 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     }
 }
 
-/// Whether `action` would have edits to send, as the view is now.
-fn edits_the_text(action: &Action, view: &View) -> bool {
+/// Whether `action` would have something to ask of the core, as the view is now.
+fn asks_the_core(action: &Action, view: &View) -> bool {
     match action {
-        Action::DeleteBack => true,
+        Action::DeleteBack | Action::Undo | Action::Redo | Action::Save => true,
         Action::InsertText(_) => view.prompt().is_none(),
         Action::Move(_)
         | Action::Extend(_)
@@ -108,37 +118,54 @@ fn edits_the_text(action: &Action, view: &View) -> bool {
     }
 }
 
+/// How [`run_in_order`] leaves a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RowIs {
+    /// It waits for an answer.
+    Paused,
+    /// Nothing more of it runs.
+    AtItsEnd,
+}
+
 /// Runs the actions of `row` in order. It ends at the first that cannot run when its turn comes, and
 /// the status row names it: `move down`, `prompt_accept`, `move down` with the prompt closed moves
 /// one line and says `prompt_accept cannot run now`. Nothing is left waiting then. The row also
 /// ends at an action that only makes a waiting operator give up.
 ///
 /// After each action the heads rest where the settings now in force let them. The window follows
-/// the first head after an action that is about it, and otherwise stays where it is.
+/// the first head after an action that moves or uses the heads, and otherwise stays where it is.
 ///
-/// An action with edits to make pauses the row, and what is left of it is given back, to be run once
-/// the core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. A row that has
-/// ended gives `None`.
-pub(crate) fn run_in_order(mut row: Row, view: &mut View) -> Option<Row> {
+/// An action that asks something of the core pauses the row. What `row` has left is to be run once the
+/// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
+/// prompt's line asks for is the next one of the row.
+pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     while let Some(action) = row.take_next() {
         if !can_run(&action, view) {
             view.drop_what_waits();
             view.give_notice(cannot_run_text(&action));
-            return None;
+            return RowIs::AtItsEnd;
         }
         let ran = match view.waiting().operator() {
-            None => run(&action, view),
-            Some(operator) => run_for_an_operator(&action, operator, view)?,
+            None => Some(run(&action, view)),
+            Some(operator) => run_for_an_operator(&action, operator, view),
         };
-        if ran == Ran::Pauses {
-            return Some(row);
+        match ran {
+            None => return RowIs::AtItsEnd,
+            Some(Ran::Pauses) => return RowIs::Paused,
+            Some(Ran::GoesOnWith(next)) => row.put_next(next),
+            Some(Ran::GoesOn) => {}
         }
         view.rest_the_heads();
-        if is_about_the_heads(&action) {
-            view.show_the_head();
+        match to_the_heads(&action) {
+            ToTheHeads::MovesThem => {
+                row.has_moved_a_head();
+                view.show_the_head();
+            }
+            ToTheHeads::UsesThem => view.show_the_head(),
+            ToTheHeads::NoMatter => {}
         }
     }
-    None
+    RowIs::AtItsEnd
 }
 
 /// Runs `action` while `operator` waits, or gives `None` when it only makes the operator give up.
@@ -166,24 +193,34 @@ pub(crate) fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool
     view.waiting().operator().is_some() && matches!(first, Some(ToAnOperator::GiveUpInstead))
 }
 
-/// Whether the window follows the head after `action`: it does after one that moves a head or uses
-/// the selections. After the others the cursor may stay off the rows shown, where the wheel left
-/// it. After an edit it follows the head once the reply has said where that is, so not here.
-fn is_about_the_heads(action: &Action) -> bool {
+/// What an action is to the heads. The window follows them after one that moves or uses them. After
+/// the others the cursor may stay off the rows shown, where the wheel left it.
+enum ToTheHeads {
+    /// It is there to move them. While a person types, their next edit then begins another change.
+    MovesThem,
+    UsesThem,
+    /// After an edit or an undo the window follows the head once the reply has said where that is, so
+    /// not here.
+    NoMatter,
+}
+
+fn to_the_heads(action: &Action) -> ToTheHeads {
     match action {
         Action::Move(_)
         | Action::Extend(_)
         | Action::Select(_)
         | Action::Collapse(_)
-        | Action::Operator(_)
-        | Action::Copy
         | Action::PlaceCursor
-        | Action::DragSelection => true,
+        | Action::DragSelection => ToTheHeads::MovesThem,
+        Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
         Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::Undo
+        | Action::Redo
+        | Action::Save
         | Action::ShowKeys
         | Action::AskAction
         | Action::InsertText(_)
@@ -191,7 +228,7 @@ fn is_about_the_heads(action: &Action) -> bool {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::ScrollWithWheel
-        | Action::Quit => false,
+        | Action::Quit => ToTheHeads::NoMatter,
     }
 }
 
@@ -226,6 +263,9 @@ impl ToAnOperator<'_> {
             | Action::Copy
             | Action::Set { .. }
             | Action::DeleteBack
+            | Action::Undo
+            | Action::Redo
+            | Action::Save
             | Action::AskAction
             | Action::InsertText(_)
             | Action::PromptAccept
@@ -236,8 +276,8 @@ impl ToAnOperator<'_> {
     }
 }
 
-/// Runs one action that can run, with no operator waiting for it. One that has edits to make has them
-/// sent, and the row pauses.
+/// Runs one action that can run, with no operator waiting for it. One that asks something of the
+/// core has it sent, and the row pauses.
 fn run(action: &Action, view: &mut View) -> Ran {
     match action {
         Action::Move(target) => view.move_selections(target),
@@ -258,6 +298,9 @@ fn run(action: &Action, view: &mut View) -> Ran {
             view.drop_what_waits();
         }
         Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),
+        Action::Undo => return view.turn_the_changes(Way::Undo),
+        Action::Redo => return view.turn_the_changes(Way::Redo),
+        Action::Save => return view.save_the_files(),
         Action::ShowKeys => view.toggle_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
         Action::InsertText(text) => {
@@ -288,13 +331,14 @@ fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Pro
     view.set_prompt(prompt);
 }
 
-/// Closes the prompt, and then runs the action its line asks for, as [`View::run`] does. A line
-/// that is no action is said by the status row, and an empty one by nothing.
+/// Closes the prompt, and has the row go on with the action its line asks for. A line that is no action
+/// is said by the status row, and an empty one by nothing. After either of these nothing is left
+/// waiting.
 fn run_the_line(view: &mut View) -> Ran {
     let asked = view.action_in_the_prompt();
     view.set_prompt(None);
     match asked {
-        Ok(Some(action)) => return view.run_in_the_row(action),
+        Ok(Some(action)) => return Ran::GoesOnWith(action),
         Ok(None) => view.drop_what_waits(),
         Err(text) => {
             view.drop_what_waits();

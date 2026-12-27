@@ -69,6 +69,9 @@ fn one_of_every_action() -> Vec<Action> {
         },
         Action::Cancel,
         Action::DeleteBack,
+        Action::Undo,
+        Action::Redo,
+        Action::Save,
         Action::ShowKeys,
         Action::AskAction,
         Action::InsertText(None),
@@ -205,7 +208,7 @@ fn the_registry_has_a_sentence_for_every_action() {
             entry.name
         );
     }
-    for forbidden in ["delete", "change", "paste", "undo", "save"] {
+    for forbidden in ["delete", "change", "paste"] {
         assert!(registry().iter().all(|entry| entry.name != forbidden));
     }
 }

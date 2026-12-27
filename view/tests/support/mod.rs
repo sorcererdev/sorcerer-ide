@@ -2,6 +2,8 @@
 //! asked, and keys to press. Each test file uses some of these, so an unused one is not a fault.
 #![allow(dead_code, unused_imports)]
 
+pub mod by_hand;
+
 pub mod core;
 
 pub mod documents;

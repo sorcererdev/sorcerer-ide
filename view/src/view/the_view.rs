@@ -6,8 +6,9 @@ use std::collections::VecDeque;
 use sorcerer_ide::protocol::messages::{Message, Request, WireBlock};
 
 use crate::actions::action::Action;
-use crate::actions::row::{Ran, Row};
-use crate::actions::run::{can_run, could_run, only_gives_up_an_operator, run_in_order};
+use crate::actions::row::Row;
+use crate::actions::run::{RowIs, can_run, could_run, only_gives_up_an_operator, run_in_order};
+use crate::changes::Changes;
 use crate::colour::colours::Colours;
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
@@ -40,6 +41,8 @@ pub struct View {
     pub(super) opening: Opening,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,
+    /// The change that is open, which the next edit may join.
+    pub(super) changes: Changes,
     pub(super) status: String,
     /// Shown in place of the status until the next key.
     pub(super) notice: Option<String>,
@@ -78,6 +81,7 @@ impl View {
             selections: SelectionSet::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
             exchange: Exchange::default(),
+            changes: Changes::default(),
             status: String::new(),
             notice: None,
             colours,
@@ -165,23 +169,9 @@ impl View {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
             return self.type_and_go_on(insert, InLine::Action(action));
         }
-        self.forget_what_was_pressed();
-        self.run_the_row(Row::of(vec![action]));
-    }
-
-    /// Runs `action`, which a row asks for as it runs. The row pauses where `action` does.
-    pub(crate) fn run_in_the_row(&mut self, action: Action) -> Ran {
-        self.forget_what_was_pressed();
-        match run_in_order(Row::of(vec![action]), self) {
-            Some(_nothing_left) => Ran::Pauses,
-            None => Ran::GoesOn,
-        }
-    }
-
-    /// Forgets a sequence that has begun, and what the status row said until the next key.
-    fn forget_what_was_pressed(&mut self) {
         self.notice = None;
         self.drop_the_keys_so_far();
+        self.run_a_row_of(vec![action]);
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
@@ -283,7 +273,7 @@ impl View {
         let begun = self.keys.take_the_keys_so_far();
         let keys = KeysSoFar::after(begun, pressed, self.keys.context());
         match self.asked_for_by(&keys) {
-            AskedFor::Actions(actions) => self.run_the_row(Row::of(actions)),
+            AskedFor::Actions(actions) => self.run_a_row_of(actions),
             AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
             AskedFor::ToTypeAndGoOn(insert, last) => {
                 self.type_and_go_on(insert, InLine::Pressed(last));
@@ -296,7 +286,7 @@ impl View {
     /// it went into the document.
     fn type_and_go_on(&mut self, insert: Action, next: InLine) {
         self.drop_the_keys_so_far();
-        self.run_the_row(Row::of(vec![insert]));
+        self.run_a_row_of(vec![insert]);
         if self.has_a_paused_row() {
             self.exchange.put_first_in_line(next);
         } else {
@@ -359,14 +349,27 @@ impl View {
             }
             self.drop_the_keys_so_far();
         }
-        self.run_the_row(Row::of(actions));
+        self.run_a_row_of(actions);
+    }
+
+    /// Runs `actions` as a row of their own.
+    fn run_a_row_of(&mut self, actions: Vec<Action>) {
+        let typed_before = self.settings_in_force().typed;
+        self.run_the_row(Row::of(actions, typed_before));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.
-    pub(super) fn run_the_row(&mut self, row: Row) {
-        if let Some(left) = run_in_order(row, self) {
-            self.exchange.pause(left);
+    pub(super) fn run_the_row(&mut self, mut row: Row) {
+        match run_in_order(&mut row, self) {
+            RowIs::Paused => self.exchange.pause(row),
+            RowIs::AtItsEnd => self.take_the_end_of(&row),
         }
+    }
+
+    /// `row` has ended: the change it was part of may close with it.
+    pub(super) fn take_the_end_of(&mut self, row: &Row) {
+        let done = row.done(self.settings_in_force().typed);
+        self.changes = std::mem::take(&mut self.changes).after_a_row(&done);
     }
 
     fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
