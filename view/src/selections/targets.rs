@@ -7,7 +7,6 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 use crate::selections::whole_lines::{whole_lines, whole_lines_between};
-
 use crate::selections::words::{
     before_character, next_word_end, next_word_start, next_word_start_or_line_end,
     previous_word_start, to_character,

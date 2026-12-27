@@ -126,7 +126,8 @@ impl Exchange {
 
     /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.
     /// The rest waits for a reading that is due: only a copy in step tells which changes of an undo are
-    /// new to it.
+    /// new to it. A reading that is refused stops none of them. Where the core still answers, the next
+    /// change that does not fit the copy has the document read again.
     fn next_to_ask(&mut self, document: &str) -> Option<(Request, Asked)> {
         match self.wanted.take() {
             Some(Wanted::Edits { planned, group }) => Some((

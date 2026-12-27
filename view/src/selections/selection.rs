@@ -233,9 +233,9 @@ impl Selection {
             Covers::Between => (first, last),
             Covers::WithItsEnds => (first, text.past_the_character_at(last)?),
         };
-        text.line_at(first)?;
-        text.line_at(last)?;
-        Some(Covered {
+        // An end in a block that shows no text is on no line, and the selection covers nothing.
+        let both_are_on_a_line = text.line_at(first).is_some() && text.line_at(last).is_some();
+        both_are_on_a_line.then_some(Covered {
             start,
             end,
             whole_lines: false,

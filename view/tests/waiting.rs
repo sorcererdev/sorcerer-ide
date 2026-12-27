@@ -272,6 +272,23 @@ fn an_operator_takes_an_object() {
     }
 }
 
+/// Between brackets on lines of their own there are whole lines, each with all of its line end. Where
+/// no line is between them there is nothing to copy, and the cursor goes to the closing one.
+#[test]
+fn what_is_between_brackets_on_their_own_lines_keeps_two_byte_line_ends() {
+    for (text, taken, head_after) in [
+        ("{\r\n    x\r\n    y\r\n}\r\n", "    x\r\n    y\r\n", 3),
+        ("{\r\n}\r\n", "", 3),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, text)]);
+
+        press(&mut view, "y i {");
+
+        let copied = copied(&view).map_or(String::new(), |(text, _)| text);
+        assert_eq!((copied.as_str(), head(&view)), (taken, head_after));
+    }
+}
+
 #[test]
 fn a_doubled_operator_takes_the_line() {
     let (view, copied) = after(85, "y y");

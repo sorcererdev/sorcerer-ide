@@ -5,7 +5,7 @@ mod support;
 
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireBlockChange, WireSavedFile,
+    Answer, Request, WireBlock, WireBlockChange, WireSavedFile,
 };
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::effect::Effect;
@@ -211,6 +211,22 @@ fn the_edits_of_a_row_are_one_undo() {
     assert_text(&desk, "xyb\n", 2);
     desk.press("u");
     assert_text(&desk, "b\n", 0);
+}
+
+/// The row of `z` waits for the document, as its first reply has a gap. The wheel does not wait, and its
+/// row ends meanwhile. The second edit still goes in the first one's group.
+#[test]
+fn a_wheel_that_turns_while_a_row_waits_leaves_its_change_open() {
+    let mut view = view_of("b\n");
+    press(&mut view, "z");
+    assert_eq!(group_asked(&mut view), None);
+    view.take(typed_in_group(1, vec![change(3, 0, "x")]));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+
+    view.take(Input::Wheel { rows: 1 });
+    view.take(document(vec![block_after(3, "xb\n")]));
+
+    assert_eq!(group_asked(&mut view), Some(1));
 }
 
 #[test]
@@ -565,9 +581,10 @@ fn save_says_what_happened() {
     desk.press("i b escape");
     desk.core.disk.write(A_PATH, VERSION_A);
     desk.press(": w enter");
-    let why = refusal_to_save(&desk);
-    assert!(!why.is_empty());
-    assert_eq!(desk.view.status(), format!("{A_PATH}: {why}"));
+    assert_eq!(
+        desk.view.status(),
+        format!("{A_PATH} changed on disk since it was opened.")
+    );
     assert_eq!(desk.core.disk.read(A_PATH).as_deref(), Some(VERSION_A));
 }
 
@@ -576,17 +593,6 @@ fn header(view: &View) -> String {
     match &view.frame().rows[0] {
         Row::Header { text } => text.clone(),
         other => panic!("not a header: {other:?}"),
-    }
-}
-
-/// The core's own words when it is asked to save `main`, of the only file.
-fn refusal_to_save(desk: &Desk) -> String {
-    let save = Request::SaveDocument {
-        document: "main".to_string(),
-    };
-    match send(&desk.core.protocol, &save).unwrap() {
-        Reply::Ok(Answer::DocumentSaved { files }) => files[0].refusal.clone().unwrap().text,
-        other => panic!("nothing was refused: {other:?}"),
     }
 }
 

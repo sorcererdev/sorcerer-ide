@@ -306,7 +306,8 @@ fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Cover
 }
 
 /// The lines between the line of `open` and the line of `close`, as whole lines. With none between
-/// them, an empty range at the start of the closing line.
+/// them, an empty range at the start of the closing line: in `{\n    x\n}` it is 2 to 8, and in `{\n}`
+/// it is 2 to 2.
 fn lines_between(open: Spot, close: Spot, text: &DocumentText) -> Option<Covered> {
     let first = open.line_number() + 1;
     match close

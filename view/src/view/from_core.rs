@@ -194,9 +194,10 @@ impl View {
     }
 
     /// Takes the `changes` of others, or of an undo, as [`View::apply`] does, and gives whether the
-    /// copy is in step after them. The document
-    /// is read again when it is not, and when the copy cannot tell whether a changed block
-    /// is saved. The second can wait a moment, so that a person who types in another window does
+    /// copy is in step after them.
+    ///
+    /// The document is read again when it is not, and when the copy cannot tell whether a changed
+    /// block is saved. The second can wait a moment, so that a person who types in another window does
     /// not have it read for every key.
     fn take_changes(&mut self, changes: &[WireBlockChange]) -> Left {
         let applied = self.apply(&[], changes);
@@ -282,9 +283,11 @@ fn saved_text(files: &[WireSavedFile]) -> String {
     of_each.join("; ")
 }
 
+/// `src/a.rs saved`, or the core's refusal, with the file's name before it where it does not name it.
 fn saved_file_text(saved: &WireSavedFile) -> String {
     match &saved.refusal {
         None => format!("{} saved", saved.file),
+        Some(refusal) if refusal.text.contains(&saved.file) => refusal.text.clone(),
         Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
 }

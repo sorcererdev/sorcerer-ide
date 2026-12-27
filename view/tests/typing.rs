@@ -17,7 +17,6 @@ use sorcerer_ide_view::selections::selection::Selection;
 use sorcerer_ide_view::selections::selection_set::SelectionSet;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{block_after, change, pushed, refused, text_of_main, typed};
-
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
     typed_at, view_of_blocks_with_mapping,

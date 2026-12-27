@@ -368,6 +368,10 @@ impl View {
 
     /// `row` has ended: the change it was part of may close with it.
     pub(super) fn take_the_end_of(&mut self, row: &Row) {
+        // The change is that of the row which waits: this one, the wheel's, only ran beside it.
+        if self.has_a_paused_row() {
+            return;
+        }
         let done = row.done(self.settings_in_force().typed);
         self.changes = std::mem::take(&mut self.changes).after_a_row(&done);
     }

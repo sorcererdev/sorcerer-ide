@@ -180,6 +180,19 @@ fn a_line_may_leave_an_operator_waiting() {
     assert_eq!(anchor_and_head(&view), (1033, 1033));
 }
 
+/// The line's action is one of the row, so what comes after `prompt_accept` runs only if it can run.
+#[test]
+fn what_follows_the_line_in_its_row_waits_on_the_lines_action() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nwhen = \"prompt == open\"\nkeys.\"enter\" = [\"prompt_accept\", \"move down\"]\n"
+    );
+    for (line, line_after) in [("move down", 3), ("copy", 1)] {
+        let mut view = view_with_mapping(&toml, 20);
+        press(&mut view, &typed_line(line));
+        assert_eq!(line_of_the_head(&view), line_after, "{line}");
+    }
+}
+
 #[test]
 fn a_notice_stays_until_a_key_is_pressed() {
     let notice = "keys.toml, line 3: no action named moov";
