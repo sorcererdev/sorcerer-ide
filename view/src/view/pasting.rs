@@ -1,6 +1,7 @@
 //! `paste`: from the register at once, or from the clipboard once the window has said what that holds.
 
 use crate::actions::action::Place;
+use crate::actions::operators::copied;
 use crate::actions::pasting::Pasting;
 use crate::actions::row::Ran;
 use crate::effect::Effect;
@@ -72,8 +73,9 @@ impl View {
         }
     }
 
-    /// Has the text of `register` put in. What was selected goes in the register, and with `+` on the
-    /// clipboard, once the core has made the edit: a paste that is refused can so be made again.
+    /// Has the text of `register` put in. What was selected goes in the register once the core has
+    /// made the edit: a paste that is refused can so be made again. It never goes on the clipboard, as
+    /// `+` says where the text comes from.
     fn paste_from(&mut self, register: &Register, place: Place) -> Ran {
         let count = self.waiting().count().unwrap_or(1);
         let pasting = Pasting::in_view(self, register, count, place);
@@ -81,7 +83,7 @@ impl View {
         let Some(planned) = pasting.planned() else {
             return self.give_the_paste_up(TOO_LONG);
         };
-        let copied = self.copied_from(&covered);
+        let copied = copied(&covered, &self.text());
         self.have_made(planned.copying(copied))
     }
 

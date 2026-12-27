@@ -4,7 +4,7 @@
 use crate::actions::action::{Object, OperatorName, Target};
 use crate::actions::operators::{Taken, TakenFromAll, copied, edits_of, effect_of_copying};
 use crate::actions::row::Ran;
-use crate::register::Copied;
+use crate::register::RegisterName;
 use crate::selections::selection::Covered;
 use crate::view::View;
 
@@ -68,8 +68,7 @@ impl View {
     /// Fills the register, and has the edits made that `operator` makes of `taken`. Nothing waits then.
     fn act(&mut self, operator: OperatorName, taken: &[Taken]) -> Ran {
         let covered: Vec<Covered> = taken.iter().map(|taken| taken.covered).collect();
-        let copied = self.copied_from(&covered);
-        self.fill_the_register(copied.as_ref());
+        self.fill_the_register(&covered, self.waiting().register());
         self.drop_what_waits();
         if operator == OperatorName::Copy {
             return Ran::GoesOn;
@@ -82,21 +81,12 @@ impl View {
         self.have_made(planned)
     }
 
-    /// The text that is `covered`, to go in the register whose name waits. `None` where there is no text
-    /// in it, which leaves the register as it was.
-    pub(super) fn copied_from(&self, covered: &[Covered]) -> Option<Copied> {
-        let register = copied(covered, &self.text())?;
-        Some(Copied {
-            register,
-            name: self.waiting().register(),
-        })
-    }
-
-    /// Puts what is `copied` in the register, and on the clipboard when that is the one it was for.
-    pub(super) fn fill_the_register(&mut self, copied: Option<&Copied>) {
-        if let Some(Copied { register, name }) = copied {
-            self.effects.extend(effect_of_copying(*name, register));
-            self.register = Some(register.clone());
+    /// Puts the text that is `covered` in the register, and on the clipboard when the register `name`
+    /// is that one. Where there is no text the register stays as it was.
+    fn fill_the_register(&mut self, covered: &[Covered], name: Option<RegisterName>) {
+        if let Some(copied) = copied(covered, &self.text()) {
+            self.effects.extend(effect_of_copying(name, &copied));
+            self.register = Some(copied);
         }
     }
 }

@@ -52,13 +52,6 @@ pub enum RegisterName {
     Clipboard,
 }
 
-/// What is copied: the `register` it makes, and the `name` that waited for it, if any did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Copied {
-    pub register: Register,
-    pub name: Option<RegisterName>,
-}
-
 impl RegisterName {
     /// The register that `character` names: `+` or `"`. `None` for any other, as there are no
     /// more registers.

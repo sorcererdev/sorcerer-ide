@@ -499,7 +499,7 @@ fn the_clipboard_with_what_the_register_has_is_of_its_kind() {
     assert_eq!(desk.text(), "aa\n\nb\n");
 }
 
-/// What was selected goes in the register and on the clipboard, once the core has made the edit.
+/// What was selected goes in the register once the core has made the edit, and never on the clipboard.
 #[test]
 fn the_clipboard_pasted_over_a_selection() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
@@ -508,13 +508,12 @@ fn the_clipboard_pasted_over_a_selection() {
     view.take(clipboard("x"));
 
     assert_eq!(edit_asked(&mut view), ((0, 2), "x".to_string()));
-    assert_eq!(effects(&mut view), []);
     assert_eq!(register(&view), None);
     view.take(typed(vec![replacing(1, (0, 2), "x")]));
 
     assert_eq!(view.blocks()[0].text, "xc\n");
     assert_eq!(register(&view), Some(("ab", Characters)));
-    assert_eq!(effects(&mut view), [Effect::ToClipboard("ab".to_string())]);
+    assert_eq!(effects(&mut view), []);
 }
 
 #[test]
@@ -528,6 +527,24 @@ fn a_refused_paste_leaves_the_clipboard_as_it_was() {
 
     assert_eq!(effects(&mut view), []);
     assert_eq!(register(&view), None);
+}
+
+/// The paste leaves the clipboard alone, so that one text can take the place of several.
+#[test]
+fn the_clipboard_pasted_over_one_selection_after_another() {
+    let mut desk = Desk::on_text("one two three\n");
+    for (keys, left, replaced) in [
+        ("v i w \" + p", "X two three\n", "one"),
+        ("w v i w \" + p", "X X three\n", "two"),
+    ] {
+        desk.press(keys);
+        assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard], "{keys}");
+        give_the_clipboard(&mut desk, "X");
+
+        assert_eq!(desk.text(), left);
+        assert_eq!(register(&desk.view), Some((replaced, Characters)));
+        assert_eq!(effects(&mut desk.view), [], "{keys}");
+    }
 }
 
 /// Others take out all that was selected, or put something else in its place. What is under the cursor

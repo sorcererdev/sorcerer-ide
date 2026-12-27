@@ -33,7 +33,7 @@ impl View {
                 }),
             ) => {
                 self.join_the_open_change(*group);
-                self.fill_the_register(planned.copied.as_ref());
+                self.keep_what_was_replaced(&planned);
                 self.take_what_was_typed(&planned, made, changes);
             }
             (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
@@ -69,6 +69,14 @@ impl View {
     fn join_the_open_change(&mut self, group: u64) {
         self.changes = std::mem::take(&mut self.changes).edited(group);
         self.exchange.the_paused_row_has_edited();
+    }
+
+    /// Puts what the edits of `planned` took the place of in the register, now that they are made. The
+    /// clipboard stays as it is: a paste only reads it.
+    fn keep_what_was_replaced(&mut self, planned: &PlannedEdits) {
+        if let Some(copied) = &planned.copied {
+            self.register = Some(copied.clone());
+        }
     }
 
     /// The edits of `planned` are made, in the changes that `made` numbers. `changes` may have some of
