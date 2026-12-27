@@ -25,6 +25,7 @@ keys."o" = ["open_line below", "set mode insert"]
 keys."O" = ["open_line above", "set mode insert"]
 keys."p" = "paste after"
 keys."P" = "paste before"
+keys."." = "repeat"
 
 # Every mode but the one that types, where a character is text. The list of keys shows its first
 # lines only, so what a person needs first is first.

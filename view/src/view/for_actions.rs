@@ -2,11 +2,11 @@
 
 use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::edits::PlannedEdits;
-use crate::actions::row::Ran;
+use crate::actions::row::{Ran, Repeated, Row};
 use crate::context::Context;
 use crate::effect::Effect;
 use crate::exchange::Way;
-use crate::keys::mapping::Moves;
+use crate::keys::mapping::{Moves, Typed};
 use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
@@ -14,6 +14,9 @@ use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
+
+/// Shown when no change has been recorded yet.
+const NOTHING_TO_REPEAT: &str = "repeat cannot run now";
 
 impl View {
     /// The prompt, while it is open.
@@ -206,6 +209,50 @@ impl View {
         self.changes = std::mem::take(&mut self.changes).closed();
         self.exchange.ask_to_turn(way, times);
         Ran::Pauses
+    }
+
+    /// Has the row go on with the recorded change, with its count and register waiting. A count that
+    /// waits now takes the place of that one. A change that is open closes first, as before an undo, and
+    /// is then the one to repeat.
+    pub(crate) fn repeat(&mut self) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
+        self.changes = std::mem::take(&mut self.changes).closed();
+        let Some(record) = self.changes.recorded().cloned() else {
+            self.drop_what_waits();
+            self.give_notice(NOTHING_TO_REPEAT.to_string());
+            return Ran::GivesUp;
+        };
+        let count = self.waiting().count().or(record.count);
+        self.wait_for(Waiting::with(count, record.register));
+        Ran::Repeats(Repeated {
+            contexts_before: self.contexts_set_by(&record.actions),
+            actions: record.actions,
+        })
+    }
+
+    /// The contexts that `actions` set, each with the value it has now.
+    fn contexts_set_by(&self, actions: &[Action]) -> Vec<(String, String)> {
+        let set = actions.iter().filter_map(|action| match action {
+            Action::Set { context, .. } => Some(context),
+            _ => None,
+        });
+        set.filter_map(|name| Some((name.clone(), self.whole_context().value(name)?.to_string())))
+            .collect()
+    }
+
+    /// Has `row`, which has ended, leave nobody typing who did not type before it. Only a repeat has
+    /// anything to put back: of a change that a click closed, or one that was refused halfway, no action
+    /// has left typing.
+    pub(super) fn leave_typing_after_a_repeat(&mut self, row: &Row) {
+        if self.settings_in_force().typed != Typed::IntoTheText {
+            return;
+        }
+        for (context, value) in row.contexts_to_put_back() {
+            self.set_context(context, value);
+        }
+        self.rest_the_heads();
     }
 
     /// Has every file of the document that has unsaved edits written to the disk.

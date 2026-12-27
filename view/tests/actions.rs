@@ -94,6 +94,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::OpenLine(Side::Above),
         Action::Undo,
         Action::Redo,
+        Action::Repeat,
         Action::Save,
         Action::ShowKeys,
         Action::AskAction,

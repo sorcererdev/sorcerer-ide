@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use crate::actions::action::{Action, OperatorName};
-use crate::changes::RowDone;
+use crate::changes::{Recording, RowDone};
 use crate::keys::mapping::Typed;
 
 /// What a row does after an action.
@@ -13,6 +13,8 @@ pub(crate) enum Ran {
     GoesOn,
     /// It goes on with this action, and then with what is left of it: the prompt's line asked for it.
     GoesOnWith(Action),
+    /// It goes on with the recorded change, and then with what is left of it.
+    Repeats(Repeated),
     /// An operator took nothing out, as there is nothing between the marks of `()`, and the row
     /// goes on. The heads are where an edit would have left them, though there was none
     /// to ask for: at a line's end, say. They rest once the next action has run.
@@ -28,6 +30,23 @@ pub(crate) enum Ran {
     GivesUp,
 }
 
+/// The recorded change as a row runs it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Repeated {
+    pub actions: Vec<Action>,
+    /// The contexts that its actions set, each with the value it had before.
+    pub contexts_before: Vec<(String, String)>,
+}
+
+/// How things are when a row begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Beginning {
+    /// Where a typed character goes.
+    pub typed: Typed,
+    /// Whether some selection is not empty.
+    pub has_a_selection: bool,
+}
+
 /// The actions of a row that are still to run, the first next, and what those that ran have done.
 ///
 /// With `insert_text x` and `insert_text y` in a row, the second is left while the first waits for
@@ -35,19 +54,30 @@ pub(crate) enum Ran {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
     left: VecDeque<Action>,
+    beginning: Beginning,
+    /// What ran, for the record of the change that the row may be part of.
+    ran: Recording,
+    /// The same of the action that waits for its edit to be made. It has not run if that is refused.
+    asked: Recording,
     edited: bool,
     moved_a_head: bool,
-    typed_before: Typed,
+    went_to_the_pointer: bool,
+    /// The contexts as they were before the row ran a recorded change again, if it did.
+    contexts_before: Option<Vec<(String, String)>>,
 }
 
 impl Row {
-    /// The row of `actions`, none of which has run. `typed_before` is where a typed character goes now.
-    pub(crate) fn of(actions: Vec<Action>, typed_before: Typed) -> Row {
+    /// The row of `actions`, none of which has run.
+    pub(crate) fn of(actions: Vec<Action>, beginning: Beginning) -> Row {
         Row {
             left: actions.into(),
+            beginning,
+            ran: Recording::default(),
+            asked: Recording::default(),
             edited: false,
             moved_a_head: false,
-            typed_before,
+            went_to_the_pointer: false,
+            contexts_before: None,
         }
     }
 
@@ -67,6 +97,12 @@ impl Row {
         actions.into_iter().rev().for_each(|one| self.put_next(one));
     }
 
+    /// Puts the recorded change before all that is left.
+    pub(crate) fn repeat(&mut self, repeated: Repeated) {
+        self.put_all_next(repeated.actions);
+        self.contexts_before = Some(repeated.contexts_before);
+    }
+
     /// The next action, which stays on the row.
     pub(crate) fn next(&self) -> Option<&Action> {
         self.left.front()
@@ -77,9 +113,21 @@ impl Row {
         std::mem::take(&mut self.left).into()
     }
 
-    /// The core has made an edit that the row asked for.
+    /// `step` has run.
+    pub(crate) fn has_run(&mut self, step: Recording) {
+        self.ran = std::mem::take(&mut self.ran).followed_by(step);
+    }
+
+    /// `step` has asked for something, and the row waits for the answer.
+    pub(crate) fn has_asked(&mut self, step: Recording) {
+        self.asked = step;
+    }
+
+    /// The core has made an edit that the row asked for: the step that asked has run.
     pub(crate) fn has_edited(&mut self) {
         self.edited = true;
+        let step = std::mem::take(&mut self.asked);
+        self.has_run(step);
     }
 
     /// An action of the row that is there to move a head has run.
@@ -87,13 +135,41 @@ impl Row {
         self.moved_a_head = true;
     }
 
+    /// An action of the row that is there to have a head go to the pointer has run.
+    pub(crate) fn has_gone_to_the_pointer(&mut self) {
+        self.moved_a_head = true;
+        self.went_to_the_pointer = true;
+    }
+
+    /// Whether what is selected now was so before the row began, and is not its own doing. The key `d`
+    /// of a mapping may select a word and then delete it.
+    pub(crate) fn found_what_is_selected(&self) -> bool {
+        self.beginning.has_a_selection || !self.moved_a_head
+    }
+
+    /// The contexts that the row is to put back at its end: those that a repeat set, when it had a person
+    /// type who did not before. There are none for any other row.
+    pub(crate) fn contexts_to_put_back(&self) -> &[(String, String)] {
+        match &self.contexts_before {
+            Some(before) if self.beginning.typed != Typed::IntoTheText => before,
+            _ => &[],
+        }
+    }
+
     /// What the row did, now that it has ended and a typed character goes where `typed_after` says.
     pub(crate) fn done(&self, typed_after: Typed) -> RowDone {
         RowDone {
             edited: self.edited,
             moved_a_head: self.moved_a_head,
-            typed_before: self.typed_before,
+            went_to_the_pointer: self.went_to_the_pointer,
+            repeated: self.contexts_before.is_some(),
+            typed_before: self.beginning.typed,
             typed_after,
         }
+    }
+
+    /// What ran of it, for the record of its change.
+    pub(crate) fn into_what_ran(self) -> Recording {
+        self.ran
     }
 }

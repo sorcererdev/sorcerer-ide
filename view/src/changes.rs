@@ -1,36 +1,46 @@
-//! What is one change: the edits that are undone together, and the indents that go out with it when
-//! nobody types after them.
+//! What is one change: the edits that are undone together, the actions that are repeated together, and
+//! the indents that go out with it when nobody types after them.
 
 use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
+use crate::actions::action::Action;
 use crate::keys::mapping::Typed;
+use crate::register::RegisterName;
+
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;
 
 /// The change that is open, if one is.
 ///
-/// A change opens with its first edit. While characters go into the text it stays open, so all that is
-/// typed from `i` to `escape` is one: with `n o w` typed, one undo takes the three letters back. It
-/// closes when a row of actions ends and characters no longer go into the text, and also after a row
-/// that moves a head and edits nothing, such as a click in the middle of typing.
+/// A change opens with its first edit, or when a person begins to type. While characters go into the
+/// text it stays open, so all that is typed from `i` to `escape` is one: with `n o w` typed, one undo
+/// takes the three letters back. It closes when a row of actions ends and characters no longer go into
+/// the text, and also after a row that moves a head and edits nothing, such as a click
+/// in the middle of typing.
 ///
-/// So `i` and then `escape`, with nothing typed between, is no change.
+/// So `i` and then `escape`, with nothing typed between, is no change: it is forgotten.
+///
+/// The actions that ran in a change are kept in order, and are what `repeat` runs once it is closed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Changes {
     open: Option<OpenChange>,
     /// Those that the change gave. There are none once it is closed. A `c c` on a line of blanks gives
-    /// one with no edit, so there can be one before a change has opened.
+    /// one with no edit, so there can be one before a change has made an edit.
     given_indents: Vec<GivenIndent>,
+    /// The last change that closed and can be made again.
+    recorded: Option<Record>,
 }
 
-/// A change with an edit made that more may join.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A change that more may join: a person types, or the row that began it still runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OpenChange {
-    /// The core's number for what is undone together.
-    group: u64,
+    /// The core's number for what is undone together. `None` until the first edit is made: after `i`
+    /// a person types, and nothing has changed yet.
+    group: Option<u64>,
+    recording: Recording,
 }
 
 /// Blanks the editor put at the start of a line, while nobody has typed after them.
@@ -50,38 +60,119 @@ pub(crate) struct RowDone {
     pub edited: bool,
     /// Whether an action ran that is there to move a head, wherever that left it.
     pub moved_a_head: bool,
+    /// Whether one of those was to go to the pointer.
+    pub went_to_the_pointer: bool,
+    /// Whether it ran the recorded change again.
+    pub repeated: bool,
     /// Where a typed character went before the row, and where it goes after it.
     pub typed_before: Typed,
     pub typed_after: Typed,
 }
 
+/// A change as `repeat` runs it: never keys.
+///
+/// After `c w n o w escape` on `time` it is `operator change`, `move end_of_the_run_or_next_word_start`,
+/// `set mode insert`, `insert_text now`, `move left` and `set mode normal`, with no count and no
+/// register.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub actions: Vec<Action>,
+    /// The count that waited when the change's first edit was asked for, and below it the register.
+    pub count: Option<usize>,
+    pub register: Option<RegisterName>,
+}
+
+/// What has run of a change so far, or of a row: the record it may come to be.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Recording {
+    actions: Vec<Action>,
+    /// `None` until one of them is there to edit.
+    first_edit: Option<FirstEdit>,
+}
+
+/// How the first edit of a change was asked for: what waited then, and what it was to act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FirstEdit {
+    pub count: Option<usize>,
+    pub register: Option<RegisterName>,
+    pub on: EditOn,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditOn {
+    /// The cursor, or what the row itself had selected: that can be done again anywhere.
+    TheCursor,
+    /// What was selected before the row began.
+    AnEarlierSelection,
+}
+
 impl Changes {
     /// The group the next edit names; `None` asks for a new one.
     pub(crate) fn group(&self) -> Option<u64> {
-        self.open.as_ref().map(|change| change.group)
+        self.open.as_ref().and_then(|change| change.group)
     }
 
     /// The core has made an edit in `group`. That is another group than the open change had when a key
     /// in another window closed that one: the change goes on in the new one.
     pub(crate) fn edited(self, group: u64) -> Changes {
         Changes {
-            open: Some(OpenChange { group }),
+            open: Some(OpenChange {
+                group: Some(group),
+                ..self.open.unwrap_or_default()
+            }),
             ..self
         }
     }
 
     /// `row` has ended. The change stays open where a person goes on typing.
-    pub(crate) fn after_a_row(self, row: &RowDone) -> Changes {
-        if row.closes_the_change() {
-            self.closed()
+    pub(crate) fn after_a_row(self, row: &RowDone, ran: Recording) -> Changes {
+        if row.repeated {
+            return self.closed_unrecorded();
+        }
+        let changes = if row.is_part_of_a_change(self.open.is_some()) {
+            self.with_what_ran(ran)
         } else {
             self
+        };
+        if row.closes_the_change() {
+            changes.closed()
+        } else {
+            changes
         }
     }
 
     /// No change is open: the next edit begins one.
     pub(crate) fn closed(self) -> Changes {
-        Changes::default()
+        let closed = self.open.and_then(OpenChange::into_record);
+        Changes {
+            recorded: closed.or(self.recorded),
+            ..Changes::default()
+        }
+    }
+
+    /// The last change that was recorded, for `repeat`.
+    pub(crate) fn recorded(&self) -> Option<&Record> {
+        self.recorded.as_ref()
+    }
+
+    /// No change is open, and what is recorded is what was: the change was a repeat.
+    fn closed_unrecorded(self) -> Changes {
+        Changes {
+            recorded: self.recorded,
+            ..Changes::default()
+        }
+    }
+
+    /// With `ran` at the end of the open change, or as the beginning of one.
+    fn with_what_ran(self, ran: Recording) -> Changes {
+        let change = self.open.unwrap_or_default();
+        Changes {
+            open: Some(OpenChange {
+                recording: change.recording.followed_by(ran),
+                ..change
+            }),
+            ..self
+        }
     }
 
     /// The indents the change gave that nobody has typed after.
@@ -108,15 +199,114 @@ impl Changes {
     }
 }
 
+impl OpenChange {
+    /// The record of the change, now that nothing more joins it. `None` when no edit was made.
+    fn into_record(self) -> Option<Record> {
+        self.group?;
+        self.recording.into_record()
+    }
+}
+
 impl RowDone {
     /// Whether the open change, if there is one, closes after the row.
     pub(crate) fn closes_the_change(&self) -> bool {
-        self.typed_after != Typed::IntoTheText || self.is_a_move_while_typing()
+        self.typed_after != Typed::IntoTheText || self.is_a_move_while_typing() || self.repeated
     }
 
     fn is_a_move_while_typing(&self) -> bool {
-        self.typed_before == Typed::IntoTheText && self.moved_a_head && !self.edited
+        let still_types = [self.typed_before, self.typed_after] == [Typed::IntoTheText; 2];
+        still_types && self.moved_a_head && !self.edited
     }
+
+    /// Whether what the row ran is part of a change: it edited, or it has a person type now, or it ran
+    /// while a change `is_open`. A move that closes the change is no part of it, nor is a drag that
+    /// ends typing: a repeat has no pointer.
+    fn is_part_of_a_change(&self, is_open: bool) -> bool {
+        let only_moved = self.is_a_move_while_typing() || self.went_to_the_pointer;
+        self.edited || (!only_moved && (is_open || self.has_a_person_type()))
+    }
+
+    fn has_a_person_type(&self) -> bool {
+        self.typed_before != Typed::IntoTheText && self.typed_after == Typed::IntoTheText
+    }
+}
+
+impl Recording {
+    /// That of `actions` that make no edit.
+    pub(crate) fn of(actions: Vec<Action>) -> Recording {
+        Recording {
+            actions,
+            first_edit: None,
+        }
+    }
+
+    /// The same, with `edit` made by its actions.
+    pub(crate) fn with_the_edit(self, edit: FirstEdit) -> Recording {
+        Recording {
+            first_edit: Some(edit),
+            ..self
+        }
+    }
+
+    /// Whether one of its actions is there to edit.
+    pub(crate) fn has_an_edit(&self) -> bool {
+        self.first_edit.is_some()
+    }
+
+    /// This one and then `later`: `insert_text n` and then `insert_text o` is `insert_text no`.
+    pub(crate) fn followed_by(self, later: Recording) -> Recording {
+        Recording {
+            actions: later.actions.into_iter().fold(self.actions, joined),
+            first_edit: self.first_edit.or(later.first_edit),
+        }
+    }
+
+    /// The record of a change that made an edit. `None` where the first was on a selection that a person
+    /// had made: the record would have nothing to say what to select.
+    fn into_record(self) -> Option<Record> {
+        let first = self.first_edit?;
+        (first.on == EditOn::TheCursor).then_some(Record {
+            actions: self.actions,
+            count: first.count,
+            register: first.register,
+        })
+    }
+}
+
+/// `actions` and then `next`. Typed text joins the text typed just before it, and `delete_back` takes the
+/// last character of that away. With no such text it is an action like any other.
+///
+/// Text of one character stays, with the `delete_back` after it, until more is typed: after `o x backspace`
+/// the indent of the new line is the person's, which it is not after `o` alone.
+fn joined(mut actions: Vec<Action>, next: Action) -> Vec<Action> {
+    match (actions.as_mut_slice(), next) {
+        ([.., Action::InsertText(Some(typed))], Action::InsertText(Some(more))) => {
+            typed.push_str(&more);
+        }
+        (
+            [.., Action::InsertText(Some(typed)), Action::DeleteBack],
+            Action::InsertText(Some(more)),
+        ) if is_one_character(typed) => {
+            *typed = more;
+            actions.pop();
+        }
+        ([.., Action::InsertText(Some(typed))], Action::DeleteBack) if !is_one_character(typed) => {
+            typed.truncate(without_its_last_character(typed).len());
+        }
+        (_, next) => actions.push(next),
+    }
+    actions
+}
+
+/// `text` as `delete_back` leaves it: `\r\n` goes as one.
+fn without_its_last_character(text: &str) -> &str {
+    let mut characters = text.chars();
+    characters.next_back();
+    text.strip_suffix("\r\n").unwrap_or(characters.as_str())
+}
+
+fn is_one_character(text: &str) -> bool {
+    without_its_last_character(text).is_empty()
 }
 
 impl GivenIndent {

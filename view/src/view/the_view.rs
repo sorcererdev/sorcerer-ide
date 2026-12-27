@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use sorcerer_ide::protocol::messages::{Message, Request, WireBlock};
 
 use crate::actions::action::Action;
-use crate::actions::row::Row;
+use crate::actions::row::{Beginning, Row};
 use crate::actions::run::{RowIs, can_run, could_run, only_gives_up_an_operator, run_in_order};
-use crate::changes::Changes;
+use crate::changes::{Changes, Record};
 use crate::colour::colours::Colours;
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
@@ -237,6 +237,12 @@ impl View {
         self.register.as_ref()
     }
 
+    /// What `repeat` would make again: the last change that closed, as it was recorded. `None` before the
+    /// first. A change on a selection, an undo and a repeat leave it as it was.
+    pub fn recorded_change(&self) -> Option<&Record> {
+        self.changes.recorded()
+    }
+
     /// The next thing for the window to do, the oldest first. Taking it means it is done.
     pub fn next_effect(&mut self) -> Option<Effect> {
         self.effects.pop_front()
@@ -358,8 +364,11 @@ impl View {
 
     /// Runs `actions` as a row of their own.
     fn run_a_row_of(&mut self, actions: Vec<Action>) {
-        let typed_before = self.settings_in_force().typed;
-        self.run_the_row(Row::of(actions, typed_before));
+        let beginning = Beginning {
+            typed: self.settings_in_force().typed,
+            has_a_selection: !self.selections.are_all_empty(),
+        };
+        self.run_the_row(Row::of(actions, beginning));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.
@@ -384,6 +393,7 @@ impl View {
             return;
         }
         self.exchange.forget_the_clipboard();
+        self.leave_typing_after_a_repeat(&row);
         let done = row.done(self.settings_in_force().typed);
         let done_with = if done.closes_the_change() {
             DoneWith::All
@@ -394,7 +404,8 @@ impl View {
             row.take_all();
             self.exchange.pause(row);
         } else {
-            self.changes = std::mem::take(&mut self.changes).after_a_row(&done);
+            let changes = std::mem::take(&mut self.changes);
+            self.changes = changes.after_a_row(&done, row.into_what_ran());
         }
     }
 

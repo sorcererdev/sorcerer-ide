@@ -175,6 +175,8 @@ pub enum Action {
     Undo,
     /// Makes the change that was undone last again, or as many as the count says.
     Redo,
+    /// Makes the last change again where the cursor is, with its count or the one that waits.
+    Repeat,
     /// Writes every file of the document that has unsaved edits to the disk.
     Save,
     ShowKeys,
@@ -213,6 +215,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("break_line", Action::BreakLine),
     ("undo", Action::Undo),
     ("redo", Action::Redo),
+    ("repeat", Action::Repeat),
     ("save", Action::Save),
     ("show_keys", Action::ShowKeys),
     ("ask_action", Action::AskAction),
@@ -464,6 +467,7 @@ impl Action {
             | Action::OpenLine(_)
             | Action::Undo
             | Action::Redo
+            | Action::Repeat
             | Action::Save
             | Action::ShowKeys
             | Action::AskAction

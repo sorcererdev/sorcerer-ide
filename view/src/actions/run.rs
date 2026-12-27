@@ -1,15 +1,16 @@
 //! Running actions: which can run now, and what each does to the view.
 //!
-//! Six questions are asked of an action, and it has an arm in the function that answers each:
+//! Seven questions are asked of an action, and it has an arm in the function that answers each:
 //! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
 //! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator
-//! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]) and
-//! what it is to the heads ([`to_the_heads`]). The work itself is elsewhere:
-//! an arm of [`run`] only calls it.
+//! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]),
+//! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
+//! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
 
 use crate::actions::action::{Action, Object, OperatorName, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
+use crate::changes::{EditOn, FirstEdit, Recording};
 use crate::effect::Effect;
 use crate::exchange::Way;
 use crate::prompt::Prompt;
@@ -53,6 +54,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
+        | Action::Repeat
         | Action::Save
         | Action::ShowKeys
         | Action::AskAction
@@ -90,6 +92,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Cancel
         | Action::Undo
         | Action::Redo
+        | Action::Repeat
         | Action::Save
         | Action::ShowKeys
         | Action::ScrollWithWheel
@@ -113,6 +116,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
+        | Action::Repeat
         | Action::Save => true,
         Action::InsertText(_) => view.prompt().is_none(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
@@ -161,7 +165,10 @@ pub(crate) enum RowIs {
 /// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
 /// prompt's line asks for is the next one of the row. An `undo` with an indent to be taken out first
 /// pauses the row for that, and then runs again. So does a `paste` that must first have from the window
-/// what the clipboard holds.
+/// what the clipboard holds. A `repeat` puts the actions of the recorded change next.
+///
+/// What runs is kept with the row, for the record of the change it may be part of. An edit counts once
+/// the core has made it, and an operator that waits once it has its text.
 pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     while let Some(action) = row.take_next() {
         if !can_run(&action, view) {
@@ -169,29 +176,41 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             view.give_notice(cannot_run_text(&action));
             return RowIs::AtItsEnd;
         }
+        let step = step_of(&action, row, view);
         let ran = match view.waiting().operator().cloned() {
             None => Some(run(&action, view)),
             Some(operator) => run_for_an_operator(&action, operator, row, view),
         };
         match ran {
             None | Some(Ran::GivesUp) => return RowIs::AtItsEnd,
-            Some(Ran::Pauses) => return RowIs::Paused,
+            Some(Ran::Pauses) => {
+                row.has_asked(step);
+                return RowIs::Paused;
+            }
             Some(Ran::PausesAndRunsAgain) => {
                 row.put_next(action);
                 return RowIs::Paused;
             }
             Some(Ran::GoesOnFromALanding) => {
+                row.has_run(step);
                 row.has_moved_a_head();
                 continue;
             }
             Some(Ran::GoesOnWith(next)) => row.put_next(next),
+            Some(Ran::Repeats(repeated)) => row.repeat(repeated),
             Some(Ran::WaitsForAMotion(operator)) => have_it_wait(operator, row, view),
-            Some(Ran::GoesOn) => {}
+            // An edit that goes on without waiting made none: `delete_back` at a text's start.
+            Some(Ran::GoesOn) if step.has_an_edit() => {}
+            Some(Ran::GoesOn) => row.has_run(step),
         }
         view.rest_the_heads();
         match to_the_heads(&action) {
             ToTheHeads::MovesThem => {
                 row.has_moved_a_head();
+                view.show_the_head();
+            }
+            ToTheHeads::MovesThemToThePointer => {
+                row.has_gone_to_the_pointer();
                 view.show_the_head();
             }
             ToTheHeads::UsesThem => view.show_the_head(),
@@ -260,6 +279,8 @@ pub(crate) fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool
 enum ToTheHeads {
     /// It is there to move them. While a person types, their next edit then begins another change.
     MovesThem,
+    /// The same, to where the pointer is. A repeat has none, and so cannot do it again.
+    MovesThemToThePointer,
     UsesThem,
     /// After an edit or an undo the window follows the head once the reply has said where that is, so
     /// not here.
@@ -268,12 +289,10 @@ enum ToTheHeads {
 
 fn to_the_heads(action: &Action) -> ToTheHeads {
     match action {
-        Action::Move(_)
-        | Action::Extend(_)
-        | Action::Select(_)
-        | Action::Collapse(_)
-        | Action::PlaceCursor
-        | Action::DragSelection => ToTheHeads::MovesThem,
+        Action::Move(_) | Action::Extend(_) | Action::Select(_) | Action::Collapse(_) => {
+            ToTheHeads::MovesThem
+        }
+        Action::PlaceCursor | Action::DragSelection => ToTheHeads::MovesThemToThePointer,
         Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
         Action::Delete
         | Action::Change
@@ -287,6 +306,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
+        | Action::Repeat
         | Action::Save
         | Action::ShowKeys
         | Action::AskAction
@@ -296,6 +316,96 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptDeleteBack
         | Action::ScrollWithWheel
         | Action::Quit => ToTheHeads::NoMatter,
+    }
+}
+
+/// What an action is to the record of a change, which `repeat` runs.
+enum ToARecord {
+    /// It asks nothing of the text, or asks for what a repeat cannot give: it needs the pointer, or it
+    /// acts on a whole change.
+    NeverInOne,
+    /// It is in the record of the change it runs in.
+    IsInIt,
+    /// So is this, and it edits where the cursor is.
+    EditsAtTheCursor,
+    /// So is this, and it edits what is selected, if anything is.
+    EditsWhatIsSelected,
+}
+
+fn to_a_record(action: &Action, view: &View) -> ToARecord {
+    match action {
+        Action::Move(_)
+        | Action::Extend(_)
+        | Action::Select(_)
+        | Action::Collapse(_)
+        | Action::Operator(OperatorName::Copy)
+        | Action::Copy
+        | Action::Set { .. }
+        | Action::Cancel => ToARecord::IsInIt,
+        Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
+        Action::InsertText(_) if view.prompt().is_some() => ToARecord::NeverInOne,
+        Action::Operator(OperatorName::Delete | OperatorName::Change)
+        | Action::Delete
+        | Action::Change
+        | Action::Paste(_)
+        | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
+        Action::Register(_)
+        | Action::CountDigit(_)
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save
+        | Action::ShowKeys
+        | Action::AskAction
+        | Action::PromptAccept
+        | Action::PromptCancel
+        | Action::PromptDeleteBack
+        | Action::PlaceCursor
+        | Action::DragSelection
+        | Action::ScrollWithWheel
+        | Action::Quit => ToARecord::NeverInOne,
+    }
+}
+
+/// What is to be recorded of `action`, the next to run, once it has run. With an operator that waits,
+/// and that takes its text now, the operator is put before it: `operator change` and then `move line_end`.
+fn step_of(action: &Action, row: &Row, view: &View) -> Recording {
+    if let Some(operator) = view.waiting().operator()
+        && let ToAnOperator::Motion(_) | ToAnOperator::Object(_) = ToAnOperator::of(action)
+    {
+        let step = Recording::of(vec![Action::Operator(operator.name), action.clone()]);
+        return match operator.name {
+            OperatorName::Copy => step,
+            OperatorName::Delete | OperatorName::Change => {
+                step.with_the_edit(edit_on(EditOn::TheCursor, view))
+            }
+        };
+    }
+    let step = Recording::of(vec![action.clone()]);
+    match to_a_record(action, view) {
+        ToARecord::NeverInOne => Recording::default(),
+        ToARecord::IsInIt => step,
+        ToARecord::EditsAtTheCursor => step.with_the_edit(edit_on(EditOn::TheCursor, view)),
+        ToARecord::EditsWhatIsSelected => step.with_the_edit(edit_on(selected_by(row, view), view)),
+    }
+}
+
+/// An edit `on` this, with the count and the register that wait now.
+fn edit_on(on: EditOn, view: &View) -> FirstEdit {
+    FirstEdit {
+        count: view.waiting().count(),
+        register: view.waiting().register(),
+        on,
+    }
+}
+
+/// What an edit of what is selected is on now.
+fn selected_by(row: &Row, view: &View) -> EditOn {
+    let covers_text = view.covered().iter().any(|covered| !covered.is_empty());
+    if covers_text && row.found_what_is_selected() {
+        EditOn::AnEarlierSelection
+    } else {
+        EditOn::TheCursor
     }
 }
 
@@ -337,6 +447,7 @@ impl ToAnOperator<'_> {
             | Action::OpenLine(_)
             | Action::Undo
             | Action::Redo
+            | Action::Repeat
             | Action::Save
             | Action::AskAction
             | Action::InsertText(_)
@@ -379,6 +490,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         }
         Action::Undo => return view.turn_the_changes(Way::Undo),
         Action::Redo => return view.turn_the_changes(Way::Redo),
+        Action::Repeat => return view.repeat(),
         Action::Save => return view.save_the_files(),
         Action::ShowKeys => view.toggle_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),

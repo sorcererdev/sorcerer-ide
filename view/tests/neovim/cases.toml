@@ -5338,3 +5338,485 @@ start = [2, 1]
 keys = "y y 0 V l p k"
 differs = "the head keeps the column it is at, and Neovim one from before the paste, on the last line only"
 gives = '1:1 n " b\n" V "abc\n b"'
+
+# --- repeat ----------------------------------------------------------------------------------------
+
+[[case]]
+name = "repeat: x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x ."
+
+[[case]]
+name = "repeat: 3 x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 x ."
+
+[[case]]
+name = "repeat: x 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x 3 ."
+
+[[case]]
+name = "repeat: 3 x 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 x 2 ."
+
+[[case]]
+name = "repeat: x 1 0 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x 1 0 ."
+
+[[case]]
+name = "repeat: x $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x $ ."
+
+[[case]]
+name = "repeat: x . u"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x . u"
+
+[[case]]
+name = "repeat: x u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x u ."
+
+[[case]]
+name = "repeat: x j j $ . ."
+text = "ab\ncd\na\n"
+keys = "x j j $ . ."
+
+[[case]]
+name = "repeat: d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w ."
+
+[[case]]
+name = "repeat: 2 d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 d w ."
+
+[[case]]
+name = "repeat: d 2 w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d 2 w ."
+
+[[case]]
+name = "repeat: d w 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w 2 ."
+
+[[case]]
+name = "repeat: 2 d w 1 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 d w 1 ."
+
+[[case]]
+name = "repeat: d w 2 . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w 2 . ."
+differs = "a repeat leaves the record as it was, and Neovim keeps the new count in it"
+gives = '1:0 n "four" v "\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: d w $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w $ ."
+
+[[case]]
+name = "repeat: d w u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w u ."
+
+[[case]]
+name = "repeat: d w . u"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w . u"
+
+[[case]]
+name = "repeat: d d ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d ."
+
+[[case]]
+name = "repeat: 2 d d ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 d d ."
+
+[[case]]
+name = "repeat: d d 2 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d 2 ."
+
+[[case]]
+name = "repeat: 2 d d 1 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 d d 1 ."
+
+[[case]]
+name = "repeat: d d u ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d u ."
+
+[[case]]
+name = "repeat: d d . . . . ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d . . . . ."
+
+[[case]]
+name = "repeat: d d G ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d G ."
+
+[[case]]
+name = "repeat: c w n o w escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n o w escape w ."
+
+[[case]]
+name = "repeat: 2 c w n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 c w n escape w ."
+
+[[case]]
+name = "repeat: c w n escape w 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape w 2 ."
+
+[[case]]
+name = "repeat: c w n escape j $ . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape j $ . ."
+
+[[case]]
+name = "repeat: c w n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape u ."
+
+[[case]]
+name = "repeat: c w n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c w n escape j j ."
+
+[[case]]
+name = "repeat: c w n enter m escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c w n enter m escape j ."
+
+[[case]]
+name = "repeat: c c n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c c n escape j j j ."
+
+[[case]]
+name = "repeat: 2 c c n escape ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 c c n escape ."
+
+[[case]]
+name = "repeat: w D j ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D j ."
+
+[[case]]
+name = "repeat: w D 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D 2 ."
+
+[[case]]
+name = "repeat: w 2 D j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\none two three four\nfive six seven eight\nnine ten\n"
+keys = "w 2 D j ."
+
+[[case]]
+name = "repeat: w D u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D u ."
+
+[[case]]
+name = "repeat: D j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "D j j ."
+
+[[case]]
+name = "repeat: w C n o escape j 0 w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w C n o escape j 0 w ."
+
+[[case]]
+name = "repeat: C n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "C n escape j j ."
+differs = "an operator that finds no text leaves the register alone, and in Neovim this one empties it"
+gives = '3:0 n "  one two" v "n\nthree\nn\n    four"'
+
+[[case]]
+name = "repeat: i n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape w ."
+
+[[case]]
+name = "repeat: i n o escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n o escape . ."
+
+[[case]]
+name = "repeat: i n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "i n escape j j ."
+
+[[case]]
+name = "repeat: i n escape 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape 3 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:0 n "" v "nnone two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: i n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape u ."
+
+[[case]]
+name = "repeat: i a b backspace c escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i a b backspace c escape w ."
+
+[[case]]
+name = "repeat: w i n backspace backspace m escape $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w i n backspace backspace m escape $ ."
+
+[[case]]
+name = "repeat: i backspace n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i backspace n escape w ."
+
+[[case]]
+name = "repeat: i n enter m escape j $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n enter m escape j $ ."
+
+[[case]]
+name = "repeat: a n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape w ."
+
+[[case]]
+name = "repeat: a n o escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n o escape . ."
+
+[[case]]
+name = "repeat: a n escape $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape $ ."
+
+[[case]]
+name = "repeat: a n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "a n escape j j ."
+
+[[case]]
+name = "repeat: a n escape 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape 3 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:2 n "" v "onnne two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: a n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape u ."
+
+[[case]]
+name = "repeat: A n escape j ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape j ."
+
+[[case]]
+name = "repeat: A n escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape . ."
+
+[[case]]
+name = "repeat: A n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "A n escape j j ."
+
+[[case]]
+name = "repeat: A enter n escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "A enter n escape j ."
+
+[[case]]
+name = "repeat: A n escape 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape 2 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:19 n "" v "one two three fournn\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: A n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape u ."
+
+[[case]]
+name = "repeat: $ I n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "$ I n escape j j j ."
+
+[[case]]
+name = "repeat: o n escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape ."
+
+[[case]]
+name = "repeat: o n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape j j j ."
+
+[[case]]
+name = "repeat: o escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o escape j ."
+
+[[case]]
+name = "repeat: o n escape 2 ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape 2 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '3:2 n "" v "  one two\n  n\n  n\nthree\n\n    four"'
+
+[[case]]
+name = "repeat: o n escape u ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape u ."
+
+[[case]]
+name = "repeat: o n enter m escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n enter m escape ."
+
+[[case]]
+name = "repeat: o n backspace escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n backspace escape ."
+
+[[case]]
+name = "repeat: O n escape j j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "O n escape j j j j ."
+
+[[case]]
+name = "repeat: y y p ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p ."
+
+[[case]]
+name = "repeat: y y 2 p ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y 2 p ."
+
+[[case]]
+name = "repeat: y y p 3 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p 3 ."
+
+[[case]]
+name = "repeat: y y 2 p 1 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y 2 p 1 ."
+
+[[case]]
+name = "repeat: y y p u ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p u ."
+differs = "the view goes to where the text was put in, and Neovim to where the cursor was before the change"
+gives = '3:0 n "one\n" V "one\ntwo\none\nthree\nfour\nfive\nsix"'
+
+[[case]]
+name = "repeat: y y P j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y P j ."
+
+[[case]]
+name = "repeat: y w p . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p . ."
+
+[[case]]
+name = "repeat: y w p 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p 2 ."
+
+[[case]]
+name = "repeat: y w p j y w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p j y w ."
+
+[[case]]
+name = "repeat: x p x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x p x ."
+
+[[case]]
+name = "repeat: d t e ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d t e ."
+
+[[case]]
+name = "repeat: x d f z ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x d f z ."
+
+[[case]]
+name = "repeat: j d k j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "j d k j ."
+
+[[case]]
+name = "repeat: d k j j j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "j d k j ."
+
+[[case]]
+name = "repeat: c i ( n escape j 0 ."
+text = "f(a, b)\ng(c)\n"
+keys = "c i ( n escape j 0 ."
+
+[[case]]
+name = "repeat: d i ( j . x"
+text = "f(a, b)\ng\n"
+keys = "d i ( j . x"
+
+[[case]]
+name = "repeat: 3 . x"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 . x"
+
+[[case]]
+name = "repeat: x y y ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x y y ."
+
+[[case]]
+name = "repeat: x i escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x i escape w ."
+differs = "a change that made no edit is forgotten, and Neovim repeats it"
+gives = '1:3 n "t" v "ne wo three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: v d ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "v d ."
+differs = "a change on a selection is not recorded, and Neovim repeats it on as much text"
+gives = '1:0 n "o" v "ne two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: x v e d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x v e d w ."
+differs = "a change on a selection is not recorded, and Neovim repeats it on as much text"
+gives = '1:1 n "t" v " wo three four\nfive six seven eight\nnine ten"'

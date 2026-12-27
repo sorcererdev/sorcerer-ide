@@ -116,6 +116,11 @@ static REGISTRY: &[Entry] = &[
         "Makes the change undone last again, or as many as the count says.",
     ),
     entry(
+        "repeat",
+        "",
+        "Makes the last change again at the cursor, with its count or the one that waits.",
+    ),
+    entry(
         "save",
         "",
         "Writes every file with unsaved edits to the disk, and says what became of each.",

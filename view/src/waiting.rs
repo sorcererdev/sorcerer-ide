@@ -34,6 +34,19 @@ struct Count {
 }
 
 impl Waiting {
+    /// What waits for a change that is repeated: its `count` and its `register`. A digit after them
+    /// begins another number.
+    pub fn with(count: Option<usize>, register: Option<RegisterName>) -> Waiting {
+        Waiting {
+            count: Count {
+                finished: count,
+                being_typed: None,
+            },
+            register,
+            operator: None,
+        }
+    }
+
     /// With `digit` added to the number being typed: 3 and then 6 is 36.
     pub fn with_digit(self, digit: u8) -> Waiting {
         let tens = self.count.being_typed.unwrap_or(0).saturating_mul(10);
