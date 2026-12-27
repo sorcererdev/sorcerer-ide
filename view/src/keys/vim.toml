@@ -1,5 +1,5 @@
 name = "vim"
-context.mode = ["normal", "visual", "visual_line"]
+context.mode = ["normal", "insert", "visual", "visual_line"]
 names.q = "quit"
 
 # Always, also while a line is typed in the prompt: how the cursor looks and rests, and the wheel.
@@ -8,9 +8,10 @@ cursor = "block"
 rests = "on_a_character"
 wheel = "scroll_with_wheel"
 
-# Every mode. The list of keys shows its first lines only, so what a person needs first is first.
+# Every mode but the one that types, where a character is text. The list of keys shows its first
+# lines only, so what a person needs first is first.
 [[layer]]
-when = "prompt == closed"
+when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
 keys."h" = "move left"
 keys."j" = "move down"
@@ -47,7 +48,7 @@ keys."9" = "count_digit 9"
 
 # A 0 goes on with a number that has begun. It cannot begin one, and then the layer above has it.
 [[layer]]
-when = "prompt == closed"
+when = "mode != insert and prompt == closed"
 keys."0" = "count_digit 0"
 
 # A number before a visual mode is how much is selected.
@@ -55,6 +56,11 @@ keys."0" = "count_digit 0"
 when = "count == begun and prompt == closed"
 keys."v" = ["set mode visual", "extend last_character_of_the_count"]
 keys."V" = ["set mode visual_line", "extend last_line_of_the_count"]
+
+# What the visual modes do not have.
+[[layer]]
+when = "mode == normal and prompt == closed"
+keys."i" = ["set mode insert", "cancel"]
 
 # What an operator takes, where that is not what the motion alone goes over. It takes no half
 # window: a key bound to `false` gives it up, as any key that is not bound does.
@@ -80,7 +86,7 @@ keys."ctrl-u" = false
 # looks. The cursor may stand on a line's end, and the selection then takes the line end, unless it
 # is the last line's.
 [[layer]]
-when = "mode != normal"
+when = "mode != normal and mode != insert"
 move = "keeps_the_anchor"
 rests = "anywhere"
 
@@ -93,11 +99,11 @@ when = "mode == visual_line"
 selection = "whole_lines"
 
 # The keys of both visual modes. Leaving one also drops a count or a register that waits. The mode
-# is set before the selection collapses, which it cannot do in a document with no text. An object
+# is set before the selection collapses, which it cannot do where no text is shown. An object
 # makes a selection of characters, also from whole lines. The `y` here is for a selection with
 # nothing to copy, on an empty last line: the layers below bind it for every other.
 [[layer]]
-when = "mode != normal and prompt == closed"
+when = "mode != normal and mode != insert and prompt == closed"
 keys."escape" = ["cancel", "set mode normal", "collapse head"]
 keys."y" = ["cancel", "set mode normal", "collapse head"]
 keys."i w" = ["select inside_word", "set mode visual"]
@@ -123,6 +129,25 @@ when = "mode == visual_line and prompt == closed"
 keys."y" = ["copy", "collapse first_line", "set mode normal"]
 keys."v" = ["cancel", "set mode visual"]
 keys."V" = ["cancel", "set mode normal", "collapse head"]
+
+# Typing. Where no text is shown the cursor cannot move left, and `escape` only leaves the mode.
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."escape" = "set mode normal"
+
+[[layer]]
+when = "mode == insert"
+cursor = "bar"
+rests = "anywhere"
+typed = "into_the_text"
+
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."escape" = ["move left", "set mode normal"]
+keys."backspace" = "delete_back"
+keys."tab" = "insert_text \t"
+click = "place_cursor"
+drag = ["drag_selection", "set mode visual"]
 
 # The list of keys has the later layers first. This one is after those of every mode, so that the
 # first line says how to close the list.

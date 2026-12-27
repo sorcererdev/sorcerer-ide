@@ -2031,3 +2031,82 @@ file = "fixed_clock_a.rs.txt"
 start = [36, 13]
 keys = "V ctrl-u y"
 rows = 8
+
+# --- i and backspace -----------------------------------------------------------------------------
+
+[[case]]
+name = "i at the start of a line"
+text = "one two\nthree\n"
+start = [2, 0]
+keys = "i x y escape"
+
+[[case]]
+name = "i in the middle of a line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y space escape"
+
+[[case]]
+name = "i on the last character of a line"
+text = "one two\nthree\n"
+start = [1, 6]
+keys = "i x escape"
+
+[[case]]
+name = "i on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "i x y escape"
+
+[[case]]
+name = "i in a file with no text"
+text = ""
+keys = "i x y escape"
+
+[[case]]
+name = "i of wide characters"
+text = "one\n"
+start = [1, 1]
+keys = "i é 日 escape"
+
+[[case]]
+name = "i and escape at the line's start"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i escape"
+
+[[case]]
+name = "i and escape in the middle of a line"
+text = "one two\n"
+start = [1, 4]
+keys = "i escape"
+
+[[case]]
+name = "backspace over a character typed"
+text = "one two\n"
+start = [1, 4]
+keys = "i x y backspace escape"
+
+[[case]]
+name = "backspace over a character that was there"
+text = "one two\n"
+start = [1, 5]
+keys = "i backspace escape"
+
+[[case]]
+name = "backspace over a line end"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i backspace x escape"
+
+[[case]]
+name = "backspace at the start of the text"
+text = "one\ntwo\n"
+keys = "i backspace x escape"
+
+[[case]]
+name = "i with a count"
+text = "one\n"
+keys = "3 i x escape"
+differs = "the view drops a count before typing, and Neovim types the text as often as it says"
+gives = '1:0 n "" v "xone"'

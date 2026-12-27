@@ -88,7 +88,6 @@ fn an_action_that_cannot_run_says_why() {
         ),
         ("copy", "copy cannot run now"),
         ("prompt_accept", "prompt_accept cannot run now"),
-        ("insert_text x", "insert_text x cannot run now"),
         ("place_cursor", "place_cursor cannot run now"),
         ("scroll_with_wheel", "scroll_with_wheel cannot run now"),
     ] {

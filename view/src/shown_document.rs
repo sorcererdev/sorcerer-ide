@@ -99,7 +99,7 @@ impl ShownDocument {
         })
     }
 
-    /// The place in the text nearest to `pointer`, or `None` in a document with no text.
+    /// The place in the text nearest to `pointer`, or `None` where no text is shown.
     pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
         self.text().nearest_to_place(Place {
             row: self.scroll.top().saturating_add(pointer.row),

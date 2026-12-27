@@ -1,7 +1,8 @@
-//! The settings in force: what the active layers say of the cursor and of the selections.
+//! The settings in force: what the active layers say of the cursor, of the selections and of what is
+//! typed.
 
 use crate::frame::CursorShape;
-use crate::keys::mapping::{Covers, Layer, Moves, Rests, Settings};
+use crate::keys::mapping::{Covers, Layer, Moves, Rests, Settings, Typed};
 
 /// A value for every setting of a layer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10,6 +11,7 @@ pub struct InForce {
     pub rests: Rests,
     pub selection: Covers,
     pub moves: Moves,
+    pub typed: Typed,
 }
 
 /// The settings that `active` gives, which are the active layers, the later first. Each setting is
@@ -23,6 +25,7 @@ pub fn settings_in_force(active: &[&Layer]) -> InForce {
         rests: latest(active, |settings| settings.rests),
         selection: latest(active, |settings| settings.selection),
         moves: latest(active, |settings| settings.moves),
+        typed: latest(active, |settings| settings.typed),
     }
 }
 

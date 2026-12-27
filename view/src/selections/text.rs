@@ -1,4 +1,4 @@
-//! The text a motion moves in: the lines of every block that has text, and the columns their
+//! The text a motion moves in: the lines of every block that shows its text, and the columns their
 //! characters are drawn at. This is the one place that knows where a line starts and ends, how
 //! wide a character is drawn, and which row a line is on.
 
@@ -18,16 +18,16 @@ pub struct Place {
 }
 
 /// Where each line of a block's text starts. A last line end has no empty line after it, and an
-/// empty text has no line: `a\nb\n` gives 0 and 2.
+/// empty text has one empty line, to type in: `a\nb\n` gives 0 and 2, and no text at all gives 0.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineStarts(Vec<usize>);
 
 impl LineStarts {
     pub fn of(text: &str) -> LineStarts {
+        let after_a_line_end = text.match_indices('\n').map(|(at, _)| at + 1);
         LineStarts(
             std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-                .filter(|start| *start < text.len())
+                .chain(after_a_line_end.filter(|start| *start < text.len()))
                 .collect(),
         )
     }
@@ -199,8 +199,9 @@ pub(crate) fn column_after(column: usize, character: char) -> usize {
     }
 }
 
-/// The text of a document, as lines counted from 0 at its first block with text. A block with no
-/// text has no line, so a motion counted in lines never stops at one.
+/// The text of a document, as lines counted from 0 at its first block that shows its text. A block
+/// that shows none has no line, so a motion counted in lines never stops at one. One that is shown
+/// and empty has one empty line.
 ///
 /// With version A of `fixed_clock.rs` alone in the document, line 0 is on row 1, below the header,
 /// and `line_count()` is 38.
@@ -217,6 +218,12 @@ pub struct BlockText<'a> {
     /// Those of `text`, or none for a block that shows no text.
     pub line_starts: &'a LineStarts,
     pub first_line_in_file: usize,
+}
+
+/// A stretch of the text of one block, and where it starts.
+pub(crate) struct Piece<'a> {
+    pub(crate) at: Position,
+    pub(crate) text: &'a str,
 }
 
 /// One block, and what stands above it in the document.
@@ -270,7 +277,7 @@ impl<'a> DocumentText<'a> {
     }
 
     /// The number of the line `position` is on. `None` when there is no such position: its block is
-    /// gone or has no text, or its byte is past the text or inside a character.
+    /// gone or shows no text, or its byte is past the text or inside a character.
     pub fn number_of_line_at(&self, position: Position) -> Option<usize> {
         let block = self.block_of(position)?;
         if !block.text.is_char_boundary(position.byte) {
@@ -285,7 +292,7 @@ impl<'a> DocumentText<'a> {
         self.line(self.number_of_line_at(position)?)
     }
 
-    /// The start of the first line; `None` when no block has text.
+    /// The start of the first line; `None` when no block shows its text.
     pub fn first_position(&self) -> Option<Position> {
         self.line(0).map(|line| line.at(line.start()))
     }
@@ -321,7 +328,7 @@ impl<'a> DocumentText<'a> {
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its
     /// block: with the block cut to its first two lines, byte 1044 of version A becomes 56, the end
-    /// of line 2. `None` when the block is gone or has no text.
+    /// of line 2. `None` when the block is gone or shows no text.
     pub fn nearest(&self, position: Position) -> Option<Position> {
         if self.number_of_line_at(position).is_some() {
             return Some(position);
@@ -358,18 +365,31 @@ impl<'a> DocumentText<'a> {
     }
 
     /// The text from `start` to `end`: a piece for each block that has some of it, top first, and
-    /// none that is empty. From byte 1033 to byte 1037 of version A it is `time`.
-    pub(crate) fn texts_between(&self, start: Position, end: Position) -> Vec<&'a str> {
+    /// none that is empty. From byte 1033 to byte 1037 of version A it is `time`, at byte 1033.
+    pub(crate) fn pieces_between(&self, start: Position, end: Position) -> Vec<Piece<'a>> {
         self.blocks
             .iter()
             .enumerate()
             .filter(|(_, block)| block.line_starts.count() > 0)
             .map(|(index, block)| {
                 let bytes = self.bytes_between(start, end, index);
-                &block.text[bytes.start.min(block.text.len())..bytes.end.min(block.text.len())]
+                let from = bytes.start.min(block.text.len());
+                Piece {
+                    at: Position {
+                        block: block.number,
+                        byte: from,
+                    },
+                    text: &block.text[from..bytes.end.min(block.text.len())],
+                }
             })
-            .filter(|text| !text.is_empty())
+            .filter(|piece| !piece.text.is_empty())
             .collect()
+    }
+
+    /// What [`DocumentText::pieces_between`] gives, without where each piece is.
+    pub(crate) fn texts_between(&self, start: Position, end: Position) -> Vec<&'a str> {
+        let pieces = self.pieces_between(start, end);
+        pieces.into_iter().map(|piece| piece.text).collect()
     }
 
     /// The number in the document of line `wanted`, from 1, of the file that the block of `at`

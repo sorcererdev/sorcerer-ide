@@ -12,7 +12,7 @@ use sorcerer_ide_view::actions::action::Target;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::lookup::active_layers;
-use sorcerer_ide_view::keys::mapping::{Covers, Moves, Rests};
+use sorcerer_ide_view::keys::mapping::{Covers, Moves, Rests, Typed};
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::keys::settings_in_force::{InForce, settings_in_force};
 use sorcerer_ide_view::selections::position::Position;
@@ -633,6 +633,7 @@ fn the_latest_active_layer_that_gives_a_setting_has_it_in_force() {
             rests: Rests::OnACharacter,
             selection: Covers::WholeLines,
             moves: Moves::Collapses,
+            typed: Typed::Nowhere,
         }
     );
     assert_eq!(
@@ -642,6 +643,7 @@ fn the_latest_active_layer_that_gives_a_setting_has_it_in_force() {
             rests: Rests::Anywhere,
             selection: Covers::Between,
             moves: Moves::Collapses,
+            typed: Typed::Nowhere,
         }
     );
 }

@@ -100,9 +100,12 @@ pub enum Action {
         value: String,
     },
     Cancel,
+    /// Takes out the character before the cursor, or the line end before it at a line's start.
+    DeleteBack,
     ShowKeys,
     AskAction,
-    /// Text for the prompt. `None` until a character is given.
+    /// Text for the prompt while it is open, and otherwise for the document. `None` until a
+    /// character is given.
     InsertText(Option<String>),
     PromptAccept,
     PromptCancel,
@@ -127,6 +130,7 @@ const INSERT_TEXT: &str = "insert_text";
 static PLAIN: &[(&str, Action)] = &[
     ("copy", Action::Copy),
     ("cancel", Action::Cancel),
+    ("delete_back", Action::DeleteBack),
     ("show_keys", Action::ShowKeys),
     ("ask_action", Action::AskAction),
     ("prompt_accept", Action::PromptAccept),
@@ -301,6 +305,7 @@ impl Action {
             | Action::CountDigit(_)
             | Action::Set { .. }
             | Action::Cancel
+            | Action::DeleteBack
             | Action::ShowKeys
             | Action::AskAction
             | Action::PromptAccept

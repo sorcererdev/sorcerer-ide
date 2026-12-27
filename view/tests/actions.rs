@@ -68,6 +68,7 @@ fn one_of_every_action() -> Vec<Action> {
             value: "visual".to_string(),
         },
         Action::Cancel,
+        Action::DeleteBack,
         Action::ShowKeys,
         Action::AskAction,
         Action::InsertText(None),

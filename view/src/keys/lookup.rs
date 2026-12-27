@@ -170,7 +170,8 @@ pub fn look_up<'a>(
         .unwrap_or(Found::Nothing)
 }
 
-/// The action for a sequence that no layer binds: a first key that typed a character is
+/// The action for a sequence that no layer binds, where characters are typed into something: the
+/// prompt, or the text where a layer says so. A first key that typed a character is
 /// `insert_text` with it, and anything else is `cancel`. So `x` is `insert_text x`, while `escape`,
 /// and the `x` of a `g x` that leads nowhere, are `cancel`.
 pub fn default_action(sequence: &[Pressed]) -> Action {

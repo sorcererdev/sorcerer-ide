@@ -192,7 +192,7 @@ impl Selection {
 
     /// The empty selection where it is, or at its line's end when it is behind that: the byte after
     /// the last line end is on no line of its own.
-    fn not_past_its_line_end(self, text: &DocumentText) -> Selection {
+    pub(crate) fn not_past_its_line_end(self, text: &DocumentText) -> Selection {
         let Some(line) = text.line_at(self.head) else {
             return self;
         };
@@ -206,7 +206,7 @@ impl Selection {
 
     /// The selection in `text`, which has changed: each end where it was, or at the nearest place
     /// before it that there is. An anchor whose block is gone goes to the head. `None` when the
-    /// head's block is gone or has no text.
+    /// head's block is gone or shows no text.
     pub(crate) fn kept_in(&self, text: &DocumentText) -> Option<Selection> {
         let head = text.nearest(self.head)?;
         Some(Selection {

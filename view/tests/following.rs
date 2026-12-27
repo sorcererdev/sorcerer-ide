@@ -262,7 +262,7 @@ fn the_text_can_go_and_come_back() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "ab\n")]);
 
     view.take(pushed(change(1, (0, 3), "")));
-    assert!(view.selections().is_empty());
+    assert_eq!(anchor_and_head(&view), (0, 0));
     view.take(pushed(change(2, (0, 0), "cd\n")));
 
     assert_eq!(view.blocks()[0].text, "cd\n");

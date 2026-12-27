@@ -1,8 +1,9 @@
 //! The state of the keys: the mapping, and all that the keys pressed so far have left.
 
+use crate::actions::action::Action;
 use crate::context::Context;
-use crate::keys::lookup::{KeysSoFar, active_layers};
-use crate::keys::mapping::Mapping;
+use crate::keys::lookup::{KeysSoFar, Pressed, active_layers, default_action};
+use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::prompt::Prompt;
 use crate::waiting::Waiting;
@@ -34,6 +35,7 @@ impl KeyState {
         }
     }
 
+    /// The mapping the keys are looked up in. It is the same one from the start.
     pub fn mapping(&self) -> &Mapping {
         &self.mapping
     }
@@ -63,6 +65,17 @@ impl KeyState {
         settings_in_force(&active_layers(&self.mapping, &self.context))
     }
 
+    /// The action for a `sequence` that no layer binds, as [`default_action`] says. A typed character is
+    /// `insert_text` only where it has somewhere to go: into the line of the prompt while it is open,
+    /// or into the text where the setting `typed` says so. Elsewhere it is `cancel`, as `escape` is.
+    pub fn action_for_unbound(&self, sequence: &[Pressed]) -> Action {
+        if self.prompt.is_some() || self.settings_in_force().typed == Typed::IntoTheText {
+            default_action(sequence)
+        } else {
+            Action::Cancel
+        }
+    }
+
     /// Makes `waiting` what waits, and has the contexts say so.
     pub fn wait_for(&mut self, waiting: Waiting) {
         self.context = self.context.with_what_waits(&waiting);
@@ -76,7 +89,8 @@ impl KeyState {
     }
 
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as
-    /// it was.
+    /// it was. That is so for the editor's own, `waiting`, `count` and `prompt`: only what they tell of
+    /// changes them, and no mapping may declare one.
     pub fn set_context(&mut self, name: &str, value: &str) {
         if let Some(context) = self.context.with(name, value) {
             self.context = context;
@@ -86,5 +100,10 @@ impl KeyState {
     /// Keeps `keys` as the sequence that has begun, or forgets it with `None`.
     pub fn keep_the_keys(&mut self, keys: Option<KeysSoFar>) {
         self.keys_so_far = keys;
+    }
+
+    /// The sequence that has begun, which is forgotten: the next key starts a new one.
+    pub fn take_the_keys_so_far(&mut self) -> Option<KeysSoFar> {
+        self.keys_so_far.take()
     }
 }

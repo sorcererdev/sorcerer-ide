@@ -11,7 +11,7 @@ use crate::selections::text::DocumentText;
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// The selections there are, of which the first has the cursor that is drawn. There is none until
-/// the document has text.
+/// the document shows text.
 ///
 /// Every change gives a new set: `collapsed` of one selection from 1028 to 1031 at `End::Start` is
 /// one empty selection at 1028.
@@ -62,7 +62,7 @@ impl SelectionSet {
     }
 
     /// Those that `text`, which has changed, still has a place for. When none is left there is one,
-    /// empty, at the start of the first block that has text, or none without text.
+    /// empty, at the start of the first block that shows its text, or none where no block does.
     pub(crate) fn kept_in(&self, text: &DocumentText) -> SelectionSet {
         let kept: Vec<Selection> = self
             .0

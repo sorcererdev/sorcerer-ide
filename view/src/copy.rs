@@ -74,11 +74,10 @@ impl DocumentCopy {
     /// block they are given the oldest first.
     ///
     /// For a block at change 3 and version `v`, a change with a lower number is skipped, and so is
-    /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`:
-    /// it moves the version, the number and the lines on, even with
-    /// no edits. Any other change leaves the copy as it was, to be read again, and so does one to a
-    /// block whose text the core could not give. A change to a block that is lost, or that the copy
-    /// does not have, does nothing.
+    /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`: it moves the version,
+    /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
+    /// be read again, and so does one to a block whose text the core could not give. A change to a block
+    /// that is lost, or that the copy does not have, does nothing.
     pub fn after_changes(self, changes: &[WireBlockChange]) -> (DocumentCopy, Applied) {
         let nothing_yet = Applied {
             changes: Vec::new(),

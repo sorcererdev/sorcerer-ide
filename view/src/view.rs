@@ -3,28 +3,30 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Message, Push, Reply, Request, WireBlock, WireBlockChange};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade, WireRefusal,
+};
 
 use crate::actions::action::{Action, End, Object, OperatorName, Target};
+use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::operators::{Taken, TakenFromAll, copied, effect_of_copying};
+use crate::actions::row::{Ran, Row};
 use crate::actions::run::{can_run, could_run, only_gives_up_an_operator, run_in_order};
 use crate::colour::colours::Colours;
 use crate::context::Context;
-use crate::copy::Left;
+use crate::copy::{Applied, Left};
 use crate::effect::Effect;
+use crate::exchange::{AfterRefusal, Asked, Exchange, InLine};
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
 use crate::keys::key_state::KeyState;
-use crate::keys::lookup::{
-    Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
-};
+use crate::keys::lookup::{Found, KeysSoFar, Pressed, active_layers, look_up, with_character};
 use crate::keys::mapping::{Mapping, Moves};
 use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
-use crate::read_again::ReadAgain;
 use crate::register::Register;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -44,7 +46,8 @@ pub struct View {
     document: ShownDocument,
     selections: SelectionSet,
     opening: Opening,
-    read_again: ReadAgain,
+    /// What is asked of the core once the document is open, and what waits for the answer.
+    exchange: Exchange,
     status: String,
     /// Shown in place of the status until the next key.
     notice: Option<String>,
@@ -72,7 +75,7 @@ impl View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
             opening: Opening::Awaiting(Awaited::Document { show }),
-            read_again: ReadAgain::NotNeeded,
+            exchange: Exchange::default(),
             status: String::new(),
             notice: None,
             colours,
@@ -97,7 +100,29 @@ impl View {
     /// Takes one input. A reply from the core changes the copy and the status, and moves the
     /// opening exchange on; a refusal ends the exchange, and its text is the status. A push changes
     /// the copy, and the selections stay on their text.
+    ///
+    /// An action that edits waits for the core's reply, and the rest of its row with it. A key, a click
+    /// or a drag that comes meanwhile is taken after that row, and shows nothing until then.
     pub fn take(&mut self, input: Input) {
+        if self.has_a_paused_row() && input.waits_its_turn() {
+            self.exchange.put_in_line(InLine::Input(input));
+        } else {
+            self.take_now(input);
+            self.take_what_is_in_line();
+        }
+    }
+
+    /// Takes what is in line, until it is empty or a row pauses again.
+    fn take_what_is_in_line(&mut self) {
+        while let Some(next) = self.exchange.next_in_line() {
+            match next {
+                InLine::Input(input) => self.take_now(input),
+                InLine::Action(action) => self.run_now(action),
+            }
+        }
+    }
+
+    fn take_now(&mut self, input: Input) {
         match input {
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
@@ -113,37 +138,49 @@ impl View {
 
     /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
     /// it cannot run nothing changes, and the status row says so. A sequence of keys that has begun
-    /// is dropped.
+    /// is dropped. While a row of actions waits for the core, `action` waits behind it.
     pub fn run(&mut self, action: Action) {
+        if self.has_a_paused_row() {
+            self.exchange.put_in_line(InLine::Action(action));
+        } else {
+            self.run_now(action);
+        }
+    }
+
+    fn run_now(&mut self, action: Action) {
+        self.forget_what_was_pressed();
+        self.run_the_row(Row::of(vec![action]));
+        self.list_the_keys_anew();
+    }
+
+    /// Runs `action`, which a row asks for as it runs. The row pauses where `action` does.
+    pub(crate) fn run_in_the_row(&mut self, action: Action) -> Ran {
+        self.forget_what_was_pressed();
+        match run_in_order(Row::of(vec![action]), self) {
+            Some(_nothing_left) => Ran::Pauses,
+            None => Ran::GoesOn,
+        }
+    }
+
+    /// Forgets a sequence that has begun, and what the status row said until the next key.
+    fn forget_what_was_pressed(&mut self) {
         self.notice = None;
         self.drop_the_keys_so_far();
-        run_in_order(&[action], self);
-        self.list_the_keys_anew();
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
     /// until its reply has been taken, this gives `None`.
     pub fn next_request(&mut self) -> Option<Request> {
         if self.has_opened() {
-            self.request_to_read_again()
+            self.exchange.next_request(self.document.copy().name())
         } else {
             self.opening.next_request()
         }
     }
 
-    fn request_to_read_again(&mut self) -> Option<Request> {
-        if self.read_again != ReadAgain::Needed {
-            return None;
-        }
-        self.read_again = ReadAgain::Asked;
-        Some(Request::DocumentText {
-            document: self.document.copy().name().to_string(),
-        })
-    }
-
     /// Whether the view has nothing to send and awaits no reply.
     pub fn settled(&self) -> bool {
-        self.has_opened() && !self.read_again.is_under_way()
+        self.has_opened() && self.exchange.is_settled()
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
@@ -166,8 +203,8 @@ impl View {
         self.notice.as_deref().unwrap_or(&self.status)
     }
 
-    /// The selections: one, empty, at the first byte of the first block that has text once the
-    /// document has come. None before that, and none in a document with no text.
+    /// The selections: one, empty, at the first byte of the first block that shows its text, once the
+    /// document has come. None before that, and none where no block shows its text.
     pub fn selections(&self) -> &[Selection] {
         self.selections.as_slice()
     }
@@ -217,7 +254,53 @@ impl View {
         }
     }
 
+    /// Takes the answer to what was asked last, and goes on with the row that waited for it.
     fn take_reply(&mut self, reply: &Reply) {
+        match (self.exchange.answered(), reply) {
+            (Some(Asked::Typed(planned)), Reply::Ok(Answer::Typed { made, changes, .. })) => {
+                self.take_what_was_typed(&planned, made, changes);
+            }
+            (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
+                self.take_a_refusal_to_type(planned, refusal);
+            }
+            _ => self.take_the_document(reply),
+        }
+        if let Some(row) = self.exchange.row_to_go_on_with() {
+            self.run_the_row(row);
+        }
+    }
+
+    /// The edits of `planned` are made, in the changes that `made` numbers. `changes` may have some of
+    /// others too. The heads land, at once or after the document has been read, when the copy could not
+    /// take a change.
+    ///
+    /// Nothing is read to learn whether a block is saved: typing never costs a reading.
+    fn take_what_was_typed(
+        &mut self,
+        planned: &PlannedEdits,
+        made: &[WireMade],
+        changes: &[WireBlockChange],
+    ) {
+        let landings = planned.landings_after(made, changes);
+        match self.apply(changes).left {
+            Left::Nothing => self.land(&landings),
+            Left::ToReadAgain => self.exchange.read_again_and_land(landings),
+        }
+    }
+
+    fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
+        match self.exchange.refused(planned, refusal) {
+            AfterRefusal::IsAskedAgain => {}
+            AfterRefusal::Ends => {
+                self.drop_what_waits();
+                self.give_notice(refusal.text.clone());
+            }
+        }
+    }
+
+    /// Takes a reply of the opening exchange, or the document that was read again. Heads that waited
+    /// for the document land in it.
+    fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
         let says_the_summary = self.status == self.document.copy().summary_text();
         self.keeping_the_head_in_the_window(|view| {
@@ -228,14 +311,20 @@ impl View {
             }
             view.put_the_selections_in_the_text();
         });
-        self.read_again = self.read_again.answered();
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
+        let landings = self.exchange.landings_that_waited();
         match reply {
-            Reply::Refused(refusal) => self.status = refusal.text.clone(),
+            Reply::Refused(refusal) => {
+                self.status = refusal.text.clone();
+                self.exchange.reading_refused();
+            }
             // Reading again is nobody's action: what the status says of one stays.
             Reply::Ok(_) if had_opened && !says_the_summary => {}
             Reply::Ok(_) => self.status = self.document.copy().summary_text(),
+        }
+        if !landings.is_empty() && !matches!(reply, Reply::Refused(_)) {
+            self.land(&landings);
         }
     }
 
@@ -251,27 +340,32 @@ impl View {
         }
     }
 
-    /// Applies the `changes` of others to the copy, and has the selections stay on their text. The
-    /// document is read again when the copy is not in step after it, and when it cannot tell whether a
-    /// changed block is saved. The second can wait a moment, so that a person who types in another
-    /// window does not have it read for every key.
+    /// Takes the `changes` of others, as [`View::apply`] does. The document is read
+    /// again when the copy is not in step after it, and when it cannot
+    /// tell whether a changed block is saved. The second can wait a moment, so that a person who types
+    /// in another window does not have it read for every key.
     fn take_changes(&mut self, changes: &[WireBlockChange]) {
-        let applied = self.keeping_the_head_in_the_window(|view| {
-            let applied = view.document.take_changes(changes, view.colours.as_ref());
-            view.selections = view.selections.followed(&applied.changes, &view.text());
-            view.put_the_selections_in_the_text();
-            applied
-        });
+        let applied = self.apply(changes);
         let copy = self.document.copy();
         if applied.left == Left::ToReadAgain {
-            self.read_again = self.read_again.needed();
+            self.exchange.read_again();
         } else if applied
             .changes
             .iter()
             .any(|change| copy.is_in_doubt_after(change))
         {
-            self.read_again = self.read_again.in_a_moment();
+            self.exchange.read_in_a_moment();
         }
+    }
+
+    /// Applies `changes` to the copy, but for those it has, and has the selections stay on their text.
+    fn apply(&mut self, changes: &[WireBlockChange]) -> Applied {
+        self.keeping_the_head_in_the_window(|view| {
+            let applied = view.document.take_changes(changes, view.colours.as_ref());
+            view.selections = view.selections.followed(&applied.changes, &view.text());
+            view.put_the_selections_in_the_text();
+            applied
+        })
     }
 
     /// Has `change_the_text` do its work, and moves the window by as little as will have the first
@@ -303,13 +397,13 @@ impl View {
     /// a block whose mark is in doubt may have done.
     fn read_what_waited_a_moment(&mut self) {
         if self.has_something_to_read_in_a_moment() {
-            self.read_again = self.read_again.needed();
+            self.exchange.read_again();
         }
     }
 
     /// Whether a block is behind its file, or a mark is in doubt.
     fn has_something_to_read_in_a_moment(&self) -> bool {
-        self.read_again == ReadAgain::InAMoment || self.document.copy().has_a_block_behind()
+        self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind()
     }
 
     /// Whether the opening exchange is done.
@@ -321,11 +415,10 @@ impl View {
     /// starts like them, they are kept and the next key decides. Otherwise they are dropped.
     fn take_pressed(&mut self, pressed: Pressed) {
         self.notice = None;
-        let begun = self.keys.keys_so_far().cloned();
-        self.keys.keep_the_keys(None);
+        let begun = self.keys.take_the_keys_so_far();
         let keys = KeysSoFar::after(begun, pressed, self.keys.context());
         match self.actions_for(&keys) {
-            Some(actions) => run_in_order(&actions, self),
+            Some(actions) => self.run_the_row(Row::of(actions)),
             None => self.keys.keep_the_keys(Some(keys)),
         }
     }
@@ -342,7 +435,7 @@ impl View {
     }
 
     fn actions_for_unbound(&self, keys: &KeysSoFar) -> Vec<Action> {
-        let default = default_action(keys.sequence());
+        let default = self.keys.action_for_unbound(keys.sequence());
         if can_run(&default, self) {
             vec![default]
         } else {
@@ -358,9 +451,16 @@ impl View {
             if pointed.pointer().is_some() {
                 self.drop_the_keys_so_far();
             }
-            run_in_order(&actions, self);
+            self.run_the_row(Row::of(actions));
         }
         self.pointed = None;
+    }
+
+    /// Runs `row`, and keeps what is left of it when it pauses.
+    fn run_the_row(&mut self, row: Row) {
+        if let Some(left) = run_in_order(row, self) {
+            self.exchange.pause(left);
+        }
     }
 
     fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
@@ -442,7 +542,7 @@ impl View {
     }
 
     /// The place in the text nearest to the pointer, while an action bound to a click or a drag
-    /// runs. `None` otherwise, and in a document with no text.
+    /// runs. `None` otherwise, and where no text is shown.
     pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
         self.document.position_nearest_to(self.pointed?.pointer()?)
     }
@@ -641,6 +741,36 @@ impl View {
         }
     }
 
+    // --- Typing ---
+
+    /// Has `planned` sent to the core, for which the row that asks for it waits, or does nothing when
+    /// it has no edit. A count and a register that wait are given up.
+    pub(crate) fn have_made(&mut self, planned: PlannedEdits) -> Ran {
+        self.drop_what_waits();
+        if planned.edits.is_empty() {
+            return Ran::GoesOn;
+        }
+        self.exchange.ask_to_type(planned);
+        Ran::Pauses
+    }
+
+    /// Whether a row of actions waits for the core.
+    pub(crate) fn has_a_paused_row(&self) -> bool {
+        self.exchange.has_a_paused_row()
+    }
+
+    /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
+    fn land(&mut self, landings: &[Landing]) {
+        let text = self.text();
+        let landed: SelectionSet = landings
+            .iter()
+            .map(|landing| landing.selection_in(&text))
+            .collect();
+        self.selections = landed;
+        self.put_the_selections_in_the_text();
+        self.show_the_head();
+    }
+
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.
     fn first_head(&self) -> Option<Position> {
         self.selections.first().map(Selection::head)
@@ -654,11 +784,12 @@ impl View {
     }
 
     /// The document's text as lines, for the selections to move in.
-    fn text(&self) -> DocumentText<'_> {
+    pub(crate) fn text(&self) -> DocumentText<'_> {
         self.document.text()
     }
 
-    fn settings_in_force(&self) -> InForce {
+    /// The settings that the active layers give now.
+    pub(crate) fn settings_in_force(&self) -> InForce {
         self.keys.settings_in_force()
     }
 }

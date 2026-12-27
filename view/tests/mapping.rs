@@ -68,6 +68,7 @@ fn a_mapping_reads_its_contexts_layers_and_bindings() {
     assert_eq!(layer.settings.rests, None);
     assert_eq!(layer.settings.selection, None);
     assert_eq!(layer.settings.moves, None);
+    assert_eq!(layer.settings.typed, None);
 }
 
 #[test]
@@ -250,6 +251,15 @@ fn a_fault_of_the_wrong_type_names_its_line() {
     assert_fault("name = \"x\"\n[[layer]]\nkeys.\"a\" = []\n", 3, "binding");
     assert_fault("name = \"x\"\ncontext.mode = \"a\"\n", 2, "list");
     assert_fault("name = \"x\"\nbogus = 1\n", 2, "bogus");
+}
+
+#[test]
+fn a_typed_setting_that_is_none_names_the_two_there_are() {
+    let text = "name = \"x\"\n[[layer]]\ntyped = \"somewhere\"\n";
+
+    for word in ["somewhere", "nowhere", "into_the_text"] {
+        assert_fault(text, 3, word);
+    }
 }
 
 #[test]

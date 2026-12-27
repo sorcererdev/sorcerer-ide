@@ -195,12 +195,16 @@ fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
 }
 
 #[test]
-fn a_block_of_an_empty_file_gives_its_header_alone() {
+fn a_block_of_an_empty_file_gives_its_header_and_one_empty_line() {
     let mut empty = block("src/empty.rs", "");
     empty.lines = (0, 0);
     let view = view_of(vec![empty], 20);
 
-    assert_eq!(texts(&view.frame()), ["# src/empty.rs  lines 0-0"]);
+    let frame = view.frame();
+
+    assert_eq!(texts(&frame), ["# src/empty.rs  lines 0-0", ""]);
+    let cursor = frame.cursor.unwrap();
+    assert_eq!((cursor.row, cursor.column), (1, 0));
 }
 
 #[test]

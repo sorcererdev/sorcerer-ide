@@ -70,7 +70,16 @@ static REGISTRY: &[Entry] = &[
     ),
     entry("show_keys", "", "Opens or closes the list of keys."),
     entry("ask_action", "", "Opens the prompt for an action."),
-    entry("insert_text", "<text>", "Adds text to the prompt."),
+    entry(
+        "insert_text",
+        "<text>",
+        "Puts text at the cursor, or in the prompt while it is open.",
+    ),
+    entry(
+        "delete_back",
+        "",
+        "Deletes the character before the cursor, or the line end before it.",
+    ),
     entry("prompt_accept", "", "Runs the line in the prompt."),
     entry("prompt_cancel", "", "Closes the prompt."),
     entry(
