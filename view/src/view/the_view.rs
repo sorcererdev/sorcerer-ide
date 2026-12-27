@@ -13,14 +13,17 @@ use crate::actions::run::{
 };
 use crate::changes::{Changes, Record};
 use crate::colour::colours::Colours;
-use crate::composition::Composition;
+use crate::composition::{Composition, PressWould};
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
 use crate::frame::{Cursor, Frame, KeyLine};
 use crate::input::Input;
+use crate::keys::key::KeyPress;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
 use crate::keys::key_state::KeyState;
-use crate::keys::lookup::{Found, KeysSoFar, Pressed, active_layers, look_up, with_character};
+use crate::keys::lookup::{
+    Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
+};
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
@@ -330,6 +333,15 @@ impl View {
             .map_or(String::new(), KeysSoFar::text)
     }
 
+    /// What `press` would do if it were taken now. Nothing changes: a sequence that has begun goes on. With
+    /// `j k` bound where a person types and `j` pressed, `k` does more, and a `´` would only type.
+    pub fn press_would(&self, press: &KeyPress) -> PressWould {
+        if self.is_waiting() {
+            return PressWould::WaitItsTurn;
+        }
+        self.would_after(self.keys.keys_so_far().cloned(), Pressed::of(press))
+    }
+
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
     /// gives none. While the list of keys is open its rows are not the text's: with 12 of the
@@ -413,6 +425,22 @@ impl View {
             AskedFor::Actions(vec![default])
         } else {
             AskedFor::Actions(vec![Action::Cancel])
+        }
+    }
+
+    /// What `pressed` would do after the sequence `begun`. One that ends the sequence with nothing found is
+    /// looked up by itself, as [`View::take_pressed`] does.
+    fn would_after(&self, begun: Option<KeysSoFar>, pressed: Pressed) -> PressWould {
+        let by_default = default_action(std::slice::from_ref(&pressed));
+        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
+        match self.asked_for_by(&keys) {
+            AskedFor::ToTypeAndGoOn(_, last) => self.would_after(None, last),
+            AskedFor::Actions(actions)
+                if matches!(by_default, Action::InsertText(_)) && actions == [by_default] =>
+            {
+                PressWould::OnlyType
+            }
+            AskedFor::Actions(_) | AskedFor::TheNextKey => PressWould::DoMore,
         }
     }
 

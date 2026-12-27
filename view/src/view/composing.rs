@@ -14,6 +14,19 @@ impl View {
         self.keys.takes_characters()
     }
 
+    /// Whether the window may let the system's input method compose text now: where typed text is taken, and
+    /// also while something waits. With an `o` on its way to the core the mode is not yet the one it
+    /// sets, and an accent begun then belongs in the new line. The view holds the composition, and gives it
+    /// up if it turns out that nothing is typed there.
+    pub fn takes_composed_text(&self) -> bool {
+        self.takes_typed_text() || self.is_waiting()
+    }
+
+    /// The composition that is open, which is that of the frame.
+    pub fn composition(&self) -> Option<&Composition> {
+        self.composition.as_ref()
+    }
+
     /// The text of the line the system's input method is to compose in, and the byte in it where the
     /// composition goes.
     ///
@@ -117,7 +130,7 @@ impl View {
 
     /// Whether where typed text goes is not yet known: a row waits for the core, something is in line, or
     /// the document is on its way. A composition is held then, and judged once nothing waits.
-    fn is_waiting(&self) -> bool {
+    pub(super) fn is_waiting(&self) -> bool {
         self.exchange.has_a_line() || self.is_opening()
     }
 }

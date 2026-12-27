@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
 //! The one element of the window: it paints the view's frame, one row per line height, with the
-//! status row at the bottom, and passes the wheel, the keys and the pointer on to the window.
+//! status row at the bottom, and passes the wheel, the keys, the pointer and what the system's input
+//! method composes on to the window.
 
 use std::ops::Range;
 
@@ -8,12 +9,17 @@ use gpui::{
     App, Bounds, Element, ElementId, Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId,
     Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point, px, size,
 };
+use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 
 use crate::document_window::DocumentWindow;
-use crate::listeners::{listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel};
+use crate::listeners::{
+    listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
+};
 use crate::painted_rows::{PaintedRun, Places, placed_rows};
-use crate::shaped_rows::{LINE_HEIGHT, rows_that_fit, shaped, width_of_a_space, x_of_column};
+use crate::shaped_rows::{
+    LINE_HEIGHT, rows_that_fit, shaped, shaped_composition, width_of_a_space, x_of_column,
+};
 use crate::theme::Theme;
 
 /// The width of a cursor drawn as a bar.
@@ -33,8 +39,11 @@ pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
     pub selected: Vec<PaintedSpan>,
-    /// The cursor in the text, or while the prompt is open the one at the end of its line.
+    /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
+    /// composition open it is a bar at the end of that.
     pub cursor: Option<PaintedCursor>,
+    /// `None` when none is open, or the cursor is off the rows shown.
+    pub composition: Option<PaintedComposition>,
     pub rows: Vec<Vec<PaintedRun>>,
 }
 
@@ -63,6 +72,19 @@ pub struct PaintedSpan {
     pub to_x: Pixels,
 }
 
+/// The open composition as it was painted, underlined, over what stands after the cursor: its row
+/// from 0 at the top, how far it starts from the element's left edge, how wide it is, and its text.
+/// It is one row high.
+///
+/// With Option and `e` pressed at the start of line 1 it is a `´` on row 1 at 0, one character wide.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedComposition {
+    pub row: usize,
+    pub x: Pixels,
+    pub width: Pixels,
+    pub text: String,
+}
+
 /// The element that paints the frame of `window`'s view, and nothing else. It fills the window.
 pub struct FrameElement {
     window: Entity<DocumentWindow>,
@@ -75,12 +97,13 @@ impl FrameElement {
 }
 
 /// What prepainting worked out for paint: what is to be painted, the theme, which rows hold what,
-/// and each row shaped, in place.
+/// each row shaped, in place, and the open composition shaped.
 pub struct Prepainted {
     painted: Painted,
     theme: Theme,
     places: Places,
     lines: Vec<PlacedLine>,
+    composition_line: Option<ShapedLine>,
 }
 
 /// A shaped row and the number of the row it is painted on, from 0 at the top.
@@ -135,8 +158,8 @@ impl Element for FrameElement {
         prepainted_of(frame, theme, rows, window)
     }
 
-    /// Paints what is behind the rows and then the rows, listens to the wheel, the keys and the
-    /// pointer, and tells the window what it painted.
+    /// Paints what is behind the rows, the rows and the open composition, listens to the wheel, the keys, the
+    /// pointer and the input method, and tells the window what it painted.
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
@@ -149,9 +172,11 @@ impl Element for FrameElement {
     ) {
         paint_behind_the_rows(prepainted, bounds, window);
         paint_lines(&prepainted.lines, bounds, window, cx);
+        paint_the_composition(prepainted, bounds, window, cx);
         listen_to_the_wheel(&self.window, bounds, window);
         listen_to_the_keys(&self.window, window);
         listen_to_the_pointer(&self.window, bounds, window);
+        listen_to_the_input_method(&self.window, bounds, window, cx);
         let painted = prepainted.painted.clone();
         self.window
             .update(cx, |document, _| document.has_painted(painted));
@@ -170,17 +195,52 @@ fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Pr
         })
         .collect();
     let space = width_of_a_space(window);
+    let cursor = painted_cursor(&frame, &places, &lines, space);
+    let composition_line = line_of_the_composition(&frame, theme, window);
+    let composition = painted_composition(cursor.as_ref(), composition_line.as_ref());
     Prepainted {
         painted: Painted {
             background: theme.background(),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
-            cursor: painted_cursor(&frame, &places, &lines, space),
+            cursor: composition.as_ref().map(cursor_after).or(cursor),
+            composition,
             rows: placed.into_iter().map(|placed| placed.runs).collect(),
             frame,
         },
         theme,
         places,
         lines,
+        composition_line,
+    }
+}
+
+fn line_of_the_composition(frame: &Frame, theme: Theme, window: &Window) -> Option<ShapedLine> {
+    let open = frame.composition.as_ref()?;
+    let colour = theme.colour(Colour::Plain);
+    Some(shaped_composition(&open.text, colour, window))
+}
+
+/// The composition goes where the cursor would be without it, and nowhere when that is not shown.
+fn painted_composition(
+    cursor: Option<&PaintedCursor>,
+    line: Option<&ShapedLine>,
+) -> Option<PaintedComposition> {
+    let (cursor, line) = (cursor?, line?);
+    Some(PaintedComposition {
+        row: cursor.row,
+        x: cursor.x,
+        width: line.width(),
+        text: line.text.to_string(),
+    })
+}
+
+/// The bar at the end of the composition, where its next letter goes.
+fn cursor_after(composition: &PaintedComposition) -> PaintedCursor {
+    PaintedCursor {
+        row: composition.row,
+        x: composition.x + composition.width,
+        width: BAR_WIDTH,
+        shape: CursorShape::Bar,
     }
 }
 
@@ -277,7 +337,12 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
 }
 
 /// The part of row `row` from `x` on, `width` wide, in an element at `bounds`.
-fn on_row(row: usize, x: Pixels, width: Pixels, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+pub(crate) fn on_row(
+    row: usize,
+    x: Pixels,
+    width: Pixels,
+    bounds: Bounds<Pixels>,
+) -> Bounds<Pixels> {
     let origin = point(
         bounds.origin.x + x,
         bounds.origin.y + LINE_HEIGHT * row as f32,
@@ -285,16 +350,49 @@ fn on_row(row: usize, x: Pixels, width: Pixels, bounds: Bounds<Pixels>) -> Bound
     Bounds::new(origin, size(width, LINE_HEIGHT))
 }
 
+/// Paints the open composition over the text after the cursor. That is hidden and not moved, as the
+/// composition is not in the text yet.
+fn paint_the_composition(
+    prepainted: &Prepainted,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let (Some(composition), Some(line)) = (
+        &prepainted.painted.composition,
+        &prepainted.composition_line,
+    ) {
+        let covered = on_row(composition.row, composition.x, composition.width, bounds);
+        window.paint_quad(fill(covered, prepainted.painted.background));
+        paint_line(line, composition.row, covered, window, cx);
+    }
+}
+
 fn paint_lines(lines: &[PlacedLine], bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     for placed in lines {
-        let origin = on_row(placed.row, px(0.), bounds.size.width, bounds).origin;
-        if let Err(error) =
-            placed
-                .line
-                .paint(origin, LINE_HEIGHT, TextAlign::Left, None, window, cx)
-        {
-            log::warn!("{}", unpainted_row_text(placed.row, &error));
-        }
+        let covered = on_row(placed.row, px(0.), bounds.size.width, bounds);
+        paint_line(&placed.line, placed.row, covered, window, cx);
+    }
+}
+
+/// Paints `line`, which goes on row `row`, from the left edge of `covered` on.
+fn paint_line(
+    line: &ShapedLine,
+    row: usize,
+    covered: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let painted = line.paint(
+        covered.origin,
+        LINE_HEIGHT,
+        TextAlign::Left,
+        None,
+        window,
+        cx,
+    );
+    if let Err(error) = painted {
+        log::warn!("{}", unpainted_row_text(row, &error));
     }
 }
 

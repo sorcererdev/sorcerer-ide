@@ -2,17 +2,24 @@
 //! The window of one document: it holds the view, passes it what the window sees, and follows the
 //! system's light or dark setting.
 
+use std::rc::Rc;
+use std::sync::Arc;
+
+use async_channel::Receiver;
 use gpui::{
     ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render, ScrollDelta,
-    Subscription, Window, WindowAppearance,
+    Subscription, Task, Window, WindowAppearance,
 };
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
 
 use crate::frame_element::{FrameElement, Painted};
+use crate::messages::{Arrivals, Asked};
 use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::Theme;
 
@@ -22,15 +29,24 @@ pub fn title_of(repository: &str) -> String {
     format!("{repository} — Sorcerer IDE")
 }
 
-/// The root of the window: the view of the document, the rows it was last told it has, the part of
-/// a row the wheel has turned, where the pointer drags, the focus its element holds, the last key
-/// pressed, the theme, and what was painted last. The last key and what was painted are kept
-/// here for the tests.
+/// The root of the window: the view of the document, the link to the core and what comes from it, the
+/// input method's text, the rows the view was last told it has, the part of a row the wheel
+/// has turned, where the pointer drags, the focus its element holds, the last key pressed, the
+/// theme, and what was painted last. The last key and what was painted are kept here for the
+/// tests.
 ///
 /// Over version A of `fixed_clock.rs` in a window 400 pixels high, the view is told it has 19 rows
 /// of text, and the window paints the header, lines 1 to 18 and the status row.
 pub struct DocumentWindow {
-    view: View,
+    pub(crate) view: View,
+    /// The connection to ask on. `None` while the core is gone.
+    pub(crate) link: Option<Arc<dyn CoreLink>>,
+    pub(crate) arrivals: Rc<Arrivals>,
+    /// The moment that the view wants, while it passes.
+    pub(crate) moment: Option<Task<()>>,
+    /// The text the system's input method holds as marked, as it last said. The view can have given up
+    /// the composition of it since.
+    pub(crate) marked_by_the_system: Option<String>,
     rows_told: Option<usize>,
     wheel: Wheel,
     /// Where the view was last told the pointer is, while the left button is held and went down on
@@ -41,14 +57,21 @@ pub struct DocumentWindow {
     theme: Theme,
     painted: Option<Painted>,
     _follows_the_system: Subscription,
+    /// The task that takes what the core tells. It ends with the window.
+    _listens: Task<()>,
 }
 
 impl DocumentWindow {
     /// The window over `view`, a view already settled, titled for `repository` and in the theme of
     /// the system's setting, which it follows as it changes. It takes the focus, so that keys
     /// reach it from the start.
+    ///
+    /// The view was settled on `link`, and it asks on that until `messages`, which is what the reading of
+    /// the link tells, says that it has closed.
     pub fn new(
         view: View,
+        link: Arc<dyn CoreLink>,
+        messages: Receiver<FromTheLink>,
         repository: &str,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
@@ -59,8 +82,14 @@ impl DocumentWindow {
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let arrivals = Rc::new(Arrivals::of(messages));
+        let listens = DocumentWindow::listen(Rc::clone(&arrivals), window, cx);
         DocumentWindow {
             view,
+            link: Some(link),
+            arrivals,
+            moment: None,
+            marked_by_the_system: None,
             rows_told: None,
             wheel: Wheel::default(),
             held_at: None,
@@ -69,6 +98,7 @@ impl DocumentWindow {
             theme: Theme::of_appearance(window.appearance()),
             painted: None,
             _follows_the_system: follows_the_system,
+            _listens: listens,
         }
     }
 
@@ -111,7 +141,8 @@ impl DocumentWindow {
         cx: &mut Context<DocumentWindow>,
     ) -> (Frame, Theme) {
         if self.rows_told != Some(rows) {
-            self.take(Input::Resize { rows }, window, cx);
+            // It is painted at once, so there is no other frame to ask for.
+            self.give(Input::Resize { rows }, window, cx);
             self.rows_told = Some(rows);
         }
         self.frame_now()
@@ -139,7 +170,6 @@ impl DocumentWindow {
         let press = press_of(keystroke);
         self.last_key = Some(press.clone());
         self.take(Input::Key(press), window, cx);
-        cx.notify();
     }
 
     /// The wheel turned by `delta`. The view moves by the whole rows turned, and the part of a row
@@ -155,7 +185,6 @@ impl DocumentWindow {
         self.wheel = wheel;
         if rows != 0 {
             self.take(Input::Wheel { rows }, window, cx);
-            cx.notify();
         }
     }
 
@@ -170,7 +199,6 @@ impl DocumentWindow {
         self.held_at = pointer;
         if let Some(pointer) = pointer {
             self.take(Input::Click(pointer), window, cx);
-            cx.notify();
         }
     }
 
@@ -186,7 +214,6 @@ impl DocumentWindow {
         if self.held_at.is_some_and(|before| before != pointer) {
             self.held_at = Some(pointer);
             self.take(Input::Drag(pointer), window, cx);
-            cx.notify();
         }
     }
 
@@ -195,12 +222,47 @@ impl DocumentWindow {
         self.held_at = None;
     }
 
-    /// Has the view take `input`, and then does all that the view asks of the window. Every input
-    /// goes this way.
-    fn take(&mut self, input: Input, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+    /// Takes what a person did: the view takes `input`, what it then asks goes to the core, and the reply is
+    /// waited for a little, so that the next frame shows what was typed.
+    pub(crate) fn take(
+        &mut self,
+        input: Input,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        self.give(input, window, cx);
+        if self.ask_what_the_view_asks() == Asked::Something {
+            self.wait_for_the_echo(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Gives the view `input`, and then does all that the view asks of the window. It asks the core for
+    /// nothing. Every input goes this way.
+    pub(crate) fn give(
+        &mut self,
+        input: Input,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
         self.view.take(input);
         while let Some(effect) = self.view.next_effect() {
-            carry_out(effect, window, cx);
+            self.carry_out(effect, window, cx);
+        }
+        self.begin_a_moment(window, cx);
+    }
+
+    /// Does one thing the view asks of the window. Closing it ends the program, as closing it by hand
+    /// does: it is the last window. A paste waits for what the clipboard holds, so that is always answered,
+    /// also when it is no text.
+    fn carry_out(&mut self, effect: Effect, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        match effect {
+            Effect::ToClipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            Effect::ReadClipboard => {
+                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                self.view.take(Input::Clipboard(text));
+            }
+            Effect::CloseWindow => window.remove_window(),
         }
     }
 }
@@ -215,20 +277,9 @@ impl Render for DocumentWindow {
     }
 }
 
-/// Does one thing the view asks of the window. Closing it ends the program, as closing it by hand
-/// does: it is the last window.
-fn carry_out(effect: Effect, window: &mut Window, cx: &mut Context<DocumentWindow>) {
-    match effect {
-        Effect::ToClipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-        // No text is given back yet, so a paste from the clipboard waits.
-        Effect::ReadClipboard => {}
-        Effect::CloseWindow => window.remove_window(),
-    }
-}
-
 /// The view's press for a key as GPUI reports it. The `g` key with Shift is named `g` and types
 /// `G`.
-fn press_of(keystroke: &Keystroke) -> KeyPress {
+pub(crate) fn press_of(keystroke: &Keystroke) -> KeyPress {
     let held = keystroke.modifiers;
     KeyPress {
         name: keystroke.key.clone(),

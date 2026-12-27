@@ -8,3 +8,15 @@
 pub struct Composition {
     pub text: String,
 }
+
+/// What a press would do if it came now. It is for the window: a key that would only type its character may
+/// go to the system's input method, which knows whether an accent is to be composed with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PressWould {
+    /// It would type its character, and nothing else: `´` where a person types and no binding names it.
+    OnlyType,
+    /// It is bound, or it types nothing here: `j` with `j k` bound, or any key where keys are commands.
+    DoMore,
+    /// Something waits for the core, so what the press does is known only when its turn comes.
+    WaitItsTurn,
+}

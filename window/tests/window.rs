@@ -2,34 +2,50 @@
 //! in memory, its disk holding version A of `fixed_clock.rs`, and then makes the window over it.
 #![cfg(target_os = "macos")]
 
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::future::Future;
+use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{self, Wake};
+use std::time::{Duration, Instant, SystemTime};
 
+use async_channel::{Receiver, Sender};
 use gpui::{
-    Entity, InputEvent, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
+    Bounds, ClipboardItem, Context, Entity, EntityInputHandler, InputEvent, KeyDownEvent,
+    Keystroke, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, Window, WindowAppearance, point, px, size,
 };
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
+use sorcerer_ide_view::link::reading::{FromTheLink, read_for_ever};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::sorcerer_ide::agents::main::Agents;
 use sorcerer_ide_view::sorcerer_ide::documents::main::Documents;
+use sorcerer_ide_view::sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide_view::sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide_view::sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide_view::sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide_view::sorcerer_ide::protocol::messages::{Reply, Request};
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Message, Reply, Request};
+use sorcerer_ide_view::sorcerer_ide::workspace::commands::replace_node::{
+    ReplaceNodeRequest, replace_node,
+};
 use sorcerer_ide_view::sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide_view::sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide_view::sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use sorcerer_ide_view::view::View;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
+use sorcerer_ide_window::messages::{Arrivals, tell_the_window};
 use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
+use sorcerer_ide_window::text_input::{byte_range_of, utf16_range_of};
 use sorcerer_ide_window::theme::Theme;
 
 /// The 1,046 bytes of version A, whose version starts `5613ed51`.
@@ -41,6 +57,12 @@ const A_PATH: &str = "src/platform/adapters/fixed_clock.rs";
 /// How long a test waits for any one reply before it fails: far longer than an answer in memory
 /// takes, so it never decides a test that passes.
 const WAIT: Duration = Duration::from_secs(10);
+
+/// The first line of the function `now` of version A.
+const NOW: &str = "fn now(&self) -> SystemTime {";
+
+/// The status row while the core is gone.
+const GONE: &str = "the core is not answering; trying again";
 
 #[gpui::test]
 fn a_drawn_window_shows_the_header_then_line_1_in_the_rows_that_fit(cx: &mut TestAppContext) {
@@ -136,9 +158,9 @@ fn the_system_dark_paints_the_dark_theme_and_light_the_light(cx: &mut TestAppCon
 fn a_refusal_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let refusal = core.refusal_of_the_file("src/nothing.rs");
-    let view = core.settled_view("src/nothing.rs");
-    assert_eq!(view.status(), refusal);
-    let (window, cx) = window_over(view, cx);
+    let settled = core.settled_view("src/nothing.rs");
+    assert_eq!(settled.view.status(), refusal);
+    let (window, cx) = window_over(settled, cx);
 
     let painted = last_painted(&window, cx);
 
@@ -576,20 +598,514 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
     }
 }
 
+// --- Typing, and what the core tells ---------------------------------------------------------------
+
+/// The frame painted next after a key already holds what the key typed.
+#[gpui::test]
+fn a_key_is_in_the_next_frame(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    let painted = cx.update(|system, cx| {
+        for keystroke in ["i->i", "x->x"] {
+            system.dispatch_event(key_down(keystroke).to_platform_input(), cx);
+        }
+        system.draw(cx).clear(cx);
+        window.read(cx).painted().cloned().unwrap()
+    });
+
+    assert_eq!(text_of(&painted.rows[1]), "xone");
+}
+
+#[gpui::test]
+fn every_key_typed_is_shown_and_sent_once(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("i a j k space");
+
+    assert_eq!(row_painted(1, &window, cx), "ajk one");
+    assert_eq!(link.texts_typed(), ["a", "j", "k", " "]);
+}
+
+/// The keys of a sequence come to the view as keys, and never as text of the input method.
+#[gpui::test]
+fn a_sequence_bound_where_a_person_types_works(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let own = r#"
+name = "mine"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+"#;
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(own.to_string())));
+    let (window, cx) = window_of_20_rows(core.settled(view), cx);
+
+    cx.simulate_keystrokes("i a j k");
+
+    assert_eq!(row_painted(1, &window, cx), "aone");
+    let cursor = cursor_painted(&window, cx);
+    assert_eq!((cursor.shape, cursor.x), (CursorShape::Block, px(0.)));
+}
+
+#[gpui::test]
+fn an_agent_s_change_is_painted_with_no_key(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_over(settled, cx);
+    cx.simulate_resize(size(px(800.), LINE_HEIGHT * 60.));
+
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+    link.bring_a_message();
+    cx.run_until_parked();
+
+    assert!(all_rows_painted(&window, cx).contains("// by an agent"));
+}
+
+/// With a core that does not answer, the key returns and the window paints what it has. The reply is
+/// shown when it comes, with no key pressed.
+#[gpui::test]
+fn a_late_reply_does_not_hold_the_window(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    link.answers(Answers::WhenBrought);
+
+    cx.simulate_keystrokes("i x y");
+    assert_eq!(row_painted(1, &window, cx), "one");
+    assert_eq!(link.texts_typed(), ["x"], "the `y` waits in the view");
+
+    link.bring_the_reply();
+    cx.run_until_parked();
+    assert_eq!(row_painted(1, &window, cx), "xone");
+    assert_eq!(link.texts_typed(), ["x", "y"]);
+
+    link.bring_the_reply();
+    cx.run_until_parked();
+    assert_eq!(row_painted(1, &window, cx), "xyone");
+}
+
+#[gpui::test]
+fn the_clipboard_is_pasted(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("x\n".to_string()));
+
+    cx.simulate_keystrokes("\" + p");
+
+    assert_eq!(row_painted(1, &window, cx), "one");
+    assert_eq!(row_painted(2, &window, cx), "x");
+}
+
+/// A clipboard that is empty, or holds a picture, is answered too, or every later key would wait.
+#[gpui::test]
+fn a_clipboard_with_no_text_holds_nothing_up(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("\" + p i x");
+
+    assert_eq!(row_painted(1, &window, cx), "xone");
+}
+
+/// The document is read again 250 ms after the first change that leaves it in doubt whether the text is
+/// saved, although others follow in the meantime.
+#[gpui::test]
+fn a_moment_is_not_begun_again_by_each_push(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.change_now(Author::Person, "unsaved from the start");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (_window, cx) = window_over(settled, cx);
+
+    for (comment, readings_after_100_ms) in [("a", 0), ("b", 0), ("c", 1)] {
+        core.change_now(Author::Person, comment);
+        link.bring_a_message();
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(link.readings(), readings_after_100_ms, "after `{comment}`");
+    }
+}
+
+#[gpui::test]
+fn another_link_takes_the_place_of_a_closed_one(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let first = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    first.tell(FromTheLink::Closed);
+    cx.run_until_parked();
+    assert_eq!(text_of_the_last_row(&last_painted(&window, cx)), GONE);
+    cx.simulate_keystrokes("x");
+    assert_eq!(row_painted(1, &window, cx), "one");
+
+    let watching = InProcessCoreLink::watching(&core.core, "main").unwrap();
+    let second = Arc::new(TestLink::of(watching, first.messages.clone()));
+    second.tell(FromTheLink::TryingAgain);
+    second.tell(FromTheLink::Opened(second.clone()));
+    second.bring_the_reply();
+    cx.run_until_parked();
+    cx.simulate_keystrokes("i y");
+
+    assert_eq!(row_painted(1, &window, cx), "yone");
+    assert_eq!(
+        text_of_the_last_row(&last_painted(&window, cx)),
+        "main  1 block"
+    );
+    assert_eq!(second.texts_typed(), ["y"]);
+    assert!(first.texts_typed().is_empty());
+}
+
+/// The request is lost, and the reading tells of the close right after.
+#[gpui::test]
+fn a_request_that_fails_is_no_fault(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    link.answers(Answers::Never);
+
+    cx.simulate_keystrokes("i x");
+    assert_eq!(row_painted(1, &window, cx), "one");
+    link.tell(FromTheLink::Closed);
+    cx.run_until_parked();
+
+    assert!(text_of_the_last_row(&last_painted(&window, cx)).starts_with(GONE));
+}
+
+/// The thread reads the core itself here. It ends with the first thing it has to tell once the window is
+/// closed.
+#[gpui::test]
+fn the_reading_ends_once_the_window_is_closed(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let core = TestCore::with_version_a();
+    let Settled { view, link, .. } = core.settled_view(A_PATH);
+    let (messages, for_the_window) = async_channel::unbounded();
+    let (has_ended, reading_ends) = std::sync::mpsc::channel();
+    let read = Arc::clone(&link);
+    std::thread::spawn(move || {
+        let never = || Err(LinkError::NoCore);
+        read_for_ever(read, never, Duration::ZERO, tell_the_window(messages));
+        has_ended.send(()).unwrap();
+    });
+    let settled = Settled {
+        view,
+        link,
+        messages: for_the_window,
+    };
+    let (window, cx) = window_over(settled, cx);
+
+    drop(window);
+    cx.simulate_keystrokes(": q enter");
+    cx.run_until_parked();
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+
+    assert_eq!(reading_ends.recv_timeout(WAIT), Ok(()));
+}
+
+/// While the wait for the echo lasts a message wakes that and not the listening task. After it the task is
+/// woken, to wait for the next one.
+#[test]
+fn a_message_wakes_the_one_that_waited_last() {
+    let (messages, arrived) = async_channel::unbounded();
+    let arrivals = Arrivals::of(arrived);
+    let (listener, echo) = (Arc::<Wakes>::default(), Arc::<Wakes>::default());
+    let (for_the_listener, for_the_echo) = (listener.clone().into(), echo.clone().into());
+    let mut listener_polled = task::Context::from_waker(&for_the_listener);
+    let mut echo_polled = task::Context::from_waker(&for_the_echo);
+
+    let mut listening = pin!(arrivals.next());
+    assert!(listening.as_mut().poll(&mut listener_polled).is_pending());
+    let mut waiting = pin!(arrivals.next_before_the_listener());
+    assert!(waiting.as_mut().poll(&mut echo_polled).is_pending());
+    messages.try_send(FromTheLink::TryingAgain).unwrap();
+    assert_eq!((listener.so_far(), echo.so_far()), (0, 1));
+    assert!(waiting.as_mut().poll(&mut echo_polled).is_ready());
+
+    arrivals.wake_the_listener();
+    assert_eq!(listener.so_far(), 1);
+    assert!(listening.as_mut().poll(&mut listener_polled).is_pending());
+    messages.try_send(FromTheLink::TryingAgain).unwrap();
+    assert_eq!((listener.so_far(), echo.so_far()), (2, 1));
+    assert!(listening.as_mut().poll(&mut listener_polled).is_ready());
+}
+
+// --- The system's input method ---------------------------------------------------------------------
+
+#[gpui::test]
+fn a_composition_reaches_the_view_as_one_text(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.simulate_keystrokes("i");
+
+    compose(&window, cx, "´");
+    assert!(link.texts_typed().is_empty());
+    end_with(&window, cx, "é");
+
+    assert_eq!(link.texts_typed(), ["é"]);
+    assert_eq!(row_painted(1, &window, cx), "éone");
+    assert_eq!(last_painted(&window, cx).composition, None);
+}
+
+#[gpui::test]
+fn a_composition_is_painted_at_the_cursor_which_goes_after_it(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+    cx.simulate_keystrokes("l i");
+
+    compose(&window, cx, "ab");
+
+    let painted = last_painted(&window, cx);
+    let (composition, cursor) = (painted.composition.unwrap(), painted.cursor.unwrap());
+    assert_eq!((composition.row, composition.text.as_str()), (1, "ab"));
+    assert!(is_near(composition.x, width));
+    assert!(is_near(composition.width, width * 2.));
+    assert_eq!((cursor.row, cursor.shape), (1, CursorShape::Bar));
+    assert!(is_near(cursor.x, width * 3.));
+    assert_eq!(text_of(&painted.rows[1]), "one", "it is not in the text");
+}
+
+#[gpui::test]
+fn a_composition_in_the_prompt_is_painted_at_its_end(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+    cx.simulate_keystrokes(": a");
+
+    compose(&window, cx, "´");
+
+    let composition = last_painted(&window, cx).composition.unwrap();
+    assert_eq!(composition.row, 19);
+    assert!(is_near(composition.x, width * 2.));
+}
+
+#[test]
+fn utf16_ranges_are_bytes() {
+    let line = "a€𝄞b";
+    for (units, bytes) in [
+        (0..1, 0..1),
+        (1..2, 1..4),
+        (2..4, 4..8),
+        (4..5, 8..9),
+        (5..5, 9..9),
+    ] {
+        assert_eq!(byte_range_of(line, units.clone()), bytes);
+        assert_eq!(utf16_range_of(line, bytes), units);
+    }
+    assert_eq!(byte_range_of(line, 2..3), 4..4, "within a character");
+    assert_eq!(byte_range_of(line, 4..90), 8..9, "past the end");
+}
+
+/// The line is `a€b` with the head on the `b`, and `𝄞` is being composed there.
+#[gpui::test]
+fn the_input_method_is_told_of_the_line_with_the_composition_in_it(cx: &mut TestAppContext) {
+    let core = TestCore::holding("a€b\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+    cx.simulate_keystrokes("l l i");
+    compose(&window, cx, "𝄞");
+    let composition = last_painted(&window, cx).composition.unwrap();
+
+    by_the_input_method(&window, cx, |document, window, cx| {
+        assert_eq!(document.marked_text_range(window, cx), Some(2..4));
+        let selected = document.selected_text_range(false, window, cx).unwrap();
+        assert_eq!(selected.range, 4..4);
+
+        let mut adjusted = None;
+        let text = document.text_for_range(1..90, &mut adjusted, window, cx);
+        assert_eq!((text.as_deref(), adjusted), (Some("€𝄞b"), Some(1..5)));
+
+        let element = Bounds::new(point(px(10.), px(0.)), size(px(800.), px(400.)));
+        for (range, x) in [
+            (2..4, composition.x),
+            (4..4, composition.x + composition.width),
+        ] {
+            let bounds = document
+                .bounds_for_range(range, element, window, cx)
+                .unwrap();
+            assert!(is_near(bounds.origin.x, x + px(10.)));
+            assert_eq!(bounds.origin.y, LINE_HEIGHT);
+        }
+    });
+    assert!(composition.x > width);
+}
+
+#[gpui::test]
+fn an_input_method_gets_no_command_keys(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let takes_text = |cx: &mut VisualTestContext| {
+        by_the_input_method(&window, cx, |document, window, cx| {
+            let selected = document.selected_text_range(false, window, cx);
+            let accepts = document.accepts_text_input(window, cx);
+            assert_eq!(selected.is_some(), accepts);
+            accepts
+        })
+    };
+
+    assert!(!takes_text(cx));
+    cx.simulate_keystrokes("i");
+    assert!(takes_text(cx));
+    cx.simulate_keystrokes("escape");
+    assert!(!takes_text(cx));
+}
+
+/// GPUI reports a dead key as one that types its accent. The system must have it, or no letter would ever
+/// get that accent.
+#[gpui::test]
+fn a_dead_key_goes_on_to_the_input_method_where_a_person_types(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    assert!(!goes_on(cx, key_down("alt-e->´")), "a command key stays");
+
+    cx.simulate_keystrokes("i");
+    for (keystroke, goes) in [
+        ("alt-e->´", true),
+        ("alt-f->ƒ", true),
+        ("'->'", true),
+        ("a->a", false),
+        ("escape", false),
+    ] {
+        assert_eq!(goes_on(cx, key_down(keystroke)), goes, "{keystroke}");
+    }
+    assert_eq!(link.texts_typed(), ["a"], "the view got no other");
+    assert_eq!(row_painted(1, &window, cx), "aone");
+
+    link.answers(Answers::WhenBrought);
+    cx.simulate_keystrokes("o");
+    assert!(goes_on(cx, key_down("alt-e->´")), "while the `o` waits");
+    assert!(!goes_on(cx, key_down("\"->\"")), "it may be a command");
+}
+
+/// The system gives a key back as text when it is no dead key.
+#[gpui::test]
+fn a_character_typed_with_option_is_typed_once(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("i alt-f->ƒ '->'");
+
+    assert_eq!(row_painted(1, &window, cx), "ƒ'one");
+    assert_eq!(link.texts_typed(), ["ƒ", "'"]);
+}
+
+/// The system would offer the accents of a letter that is held down.
+#[gpui::test]
+fn a_key_held_down_does_not_go_on(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("i");
+
+    for keystroke in ["e->e", "alt-f->ƒ"] {
+        let held = KeyDownEvent {
+            is_held: true,
+            ..key_down(keystroke)
+        };
+        assert!(!goes_on(cx, held));
+    }
+
+    assert_eq!(row_painted(1, &window, cx), "eƒone");
+}
+
+#[gpui::test]
+fn a_composition_that_the_system_unmarks_is_typed(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("i");
+    compose(&window, cx, "´");
+
+    by_the_input_method(&window, cx, |document, window, cx| {
+        document.unmark_text(window, cx);
+        document.unmark_text(window, cx);
+    });
+
+    assert_eq!(row_painted(1, &window, cx), "´one");
+}
+
+/// The view gives a composition up on a click, say. The system may not know, and
+/// may give the marked text back later.
+#[gpui::test]
+fn a_composition_the_view_gave_up_is_marked_no_more_and_not_typed(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\ntwo\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.simulate_keystrokes("i");
+    compose(&window, cx, "´");
+
+    click(cx, on_row(2, px(1.)));
+    let marked = by_the_input_method(&window, cx, |document, window, cx| {
+        document.marked_text_range(window, cx)
+    });
+    assert_eq!(marked, None);
+    end_with(&window, cx, "´");
+    assert!(link.texts_typed().is_empty());
+
+    end_with(&window, cx, "´");
+    assert_eq!(link.texts_typed(), ["´"], "typed anew it is text again");
+}
+
+/// A correction of a word that was typed before, say. Put in at the cursor it would stand beside that word.
+#[gpui::test]
+fn text_for_another_place_than_the_cursor_is_left_out(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.simulate_keystrokes("i");
+
+    by_the_input_method(&window, cx, |document, window, cx| {
+        document.replace_text_in_range(Some(1..2), "x", window, cx);
+        document.replace_and_mark_text_in_range(None, "´", None, window, cx);
+        document.replace_and_mark_text_in_range(Some(1..3), "x", None, window, cx);
+    });
+    assert!(link.texts_typed().is_empty());
+    assert_eq!(last_painted(&window, cx).composition, None);
+
+    by_the_input_method(&window, cx, |document, window, cx| {
+        document.replace_and_mark_text_in_range(None, "´", None, window, cx);
+        document.replace_text_in_range(Some(0..1), "é", window, cx);
+    });
+    assert_eq!(link.texts_typed(), ["é"], "that is the composition's place");
+}
+
 /// A window made over `view`, for a repository folder named `sorcerer-ide`, drawn once.
 fn window_over(
-    view: View,
+    settled: Settled,
     cx: &mut TestAppContext,
 ) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
-    cx.add_window_view(|window, cx| DocumentWindow::new(view, "sorcerer-ide", window, cx))
+    // The wait for the echo looks once at what has come, and takes no time.
+    cx.executor().set_block_on_ticks(1..=1);
+    let Settled {
+        view,
+        link,
+        messages,
+    } = settled;
+    cx.add_window_view(|window, cx| {
+        DocumentWindow::new(view, link, messages, "sorcerer-ide", window, cx)
+    })
 }
 
 /// The same in a window of 20 rows: 19 of text and the status row.
 fn window_of_20_rows(
-    view: View,
+    settled: Settled,
     cx: &mut TestAppContext,
 ) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
-    let (window, cx) = window_over(view, cx);
+    let (window, cx) = window_over(settled, cx);
     cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
     cx.run_until_parked();
     (window, cx)
@@ -684,6 +1200,51 @@ fn text_of(row: &[PaintedRun]) -> String {
     row.iter().map(|run| run.text.as_str()).collect()
 }
 
+/// The text painted on row `row`; row 1 is the first line of the document.
+fn row_painted(row: usize, window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> String {
+    text_of(&last_painted(window, cx).rows[row])
+}
+
+fn all_rows_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> String {
+    let rows = last_painted(window, cx).rows;
+    let texts: Vec<String> = rows.iter().map(|row| text_of(row)).collect();
+    texts.join("\n")
+}
+
+/// Has the system's input method do `what` to the window, and lets the window paint.
+fn by_the_input_method<Given>(
+    window: &Entity<DocumentWindow>,
+    cx: &mut VisualTestContext,
+    what: impl FnOnce(&mut DocumentWindow, &mut Window, &mut Context<DocumentWindow>) -> Given,
+) -> Given {
+    let given =
+        cx.update(|system, cx| window.update(cx, |document, cx| what(document, system, cx)));
+    cx.run_until_parked();
+    given
+}
+
+/// The input method marks `text`: that is the open composition from now on.
+fn compose(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext, text: &str) {
+    by_the_input_method(window, cx, |document, window, cx| {
+        document.replace_and_mark_text_in_range(None, text, None, window, cx);
+    });
+}
+
+/// The input method ends the composition with `text`.
+fn end_with(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext, text: &str) {
+    by_the_input_method(window, cx, |document, window, cx| {
+        document.replace_text_in_range(None, text, window, cx);
+    });
+}
+
+/// Whether the system gets the key after the window has seen it.
+fn goes_on(cx: &mut VisualTestContext, event: KeyDownEvent) -> bool {
+    let event = event.to_platform_input();
+    let result = cx.update(|window, cx| window.dispatch_event(event, cx));
+    cx.run_until_parked();
+    result.propagate
+}
+
 /// Whether two distances are the same, but for the rounding of adding up widths.
 fn is_near(one: Pixels, other: Pixels) -> bool {
     (one - other).abs() < px(0.01)
@@ -731,6 +1292,125 @@ fn move_with_the_button_held(cx: &mut VisualTestContext, to: Point<Pixels>) {
 struct TestCore {
     core: InProcessCore,
     protocol: Arc<Protocol>,
+    workspace: Arc<Workspace>,
+}
+
+/// A settled view, the link it settled on, and what the window is to be told of that link.
+struct Settled {
+    view: View,
+    link: Arc<TestLink>,
+    messages: Receiver<FromTheLink>,
+}
+
+/// What a link does with a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    /// The reply is there for the window before `ask` returns.
+    AtOnce,
+    /// The core has the request, and the window gets the reply when the test brings it.
+    WhenBrought,
+    /// The request fails, as on a connection that is closing.
+    Never,
+}
+
+/// A link to the core that no thread reads: the test itself brings the messages to the window, so that it
+/// decides when each comes. It records what is asked on it.
+struct TestLink {
+    link: InProcessCoreLink,
+    messages: Sender<FromTheLink>,
+    answers: Mutex<Answers>,
+    asked: Mutex<Vec<Request>>,
+}
+
+impl TestLink {
+    fn of(link: InProcessCoreLink, messages: Sender<FromTheLink>) -> TestLink {
+        TestLink {
+            link,
+            messages,
+            answers: Mutex::new(Answers::AtOnce),
+            asked: Mutex::default(),
+        }
+    }
+
+    fn answers(&self, answers: Answers) {
+        *self.answers.lock().unwrap() = answers;
+    }
+
+    /// The window is told this, as the reading thread would tell it.
+    fn tell(&self, told: FromTheLink) {
+        self.messages.try_send(told).expect("the window is there");
+    }
+
+    /// Brings the messages up to the next reply, with the pushes before it.
+    fn bring_the_reply(&self) {
+        while !self.bring_a_message() {}
+    }
+
+    /// Brings one message, and says whether it is a reply.
+    fn bring_a_message(&self) -> bool {
+        let until = Some(Instant::now() + WAIT);
+        let message = self.link.next(until).unwrap().expect("a message comes");
+        let is_a_reply = matches!(message, Message::Reply(_));
+        self.tell(FromTheLink::Message(message));
+        is_a_reply
+    }
+
+    /// The text of each edit asked for on this link.
+    fn texts_typed(&self) -> Vec<String> {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter_map(|request| match request {
+                Request::TypeInBlocks { edits, .. } => Some(edits),
+                _ => None,
+            })
+            .map(|edits| edits.iter().map(|edit| edit.text.as_str()).collect())
+            .collect()
+    }
+
+    /// How often the document was read again.
+    fn readings(&self) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter(|request| matches!(request, Request::DocumentText { .. }))
+            .count()
+    }
+}
+
+impl CoreLink for TestLink {
+    fn ask(&self, request: &Request) -> Result<(), LinkError> {
+        let answers = *self.answers.lock().unwrap();
+        if answers == Answers::Never {
+            return Err(LinkError::NoCore);
+        }
+        self.asked.lock().unwrap().push(request.clone());
+        self.link.ask(request)?;
+        if answers == Answers::AtOnce {
+            self.bring_the_reply();
+        }
+        Ok(())
+    }
+
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        self.link.next(until)
+    }
+}
+
+/// How often a task was woken.
+#[derive(Default)]
+struct Wakes(AtomicUsize);
+
+impl Wakes {
+    fn so_far(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Wake for Wakes {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 impl TestCore {
@@ -753,17 +1433,21 @@ impl TestCore {
         ));
         let core = InProcessCore::serving(InProcessParts {
             protocol: Arc::clone(&protocol),
-            workspace,
+            workspace: Arc::clone(&workspace),
             documents,
             announced,
         })
         .unwrap();
-        TestCore { core, protocol }
+        TestCore {
+            core,
+            protocol,
+            workspace,
+        }
     }
 
     /// A view of `main` that has settled, with `show` to add at the top, coloured as the window
     /// colours it.
-    fn settled_view(&self, show: &str) -> View {
+    fn settled_view(&self, show: &str) -> Settled {
         self.settled(View::opening(
             Some(show.to_string()),
             Box::new(GrammarColours::new()),
@@ -772,10 +1456,42 @@ impl TestCore {
     }
 
     /// `view`, which is about to open on `main`, once it has settled.
-    fn settled(&self, mut view: View) -> View {
+    fn settled(&self, mut view: View) -> Settled {
         let link = InProcessCoreLink::watching(&self.core, "main").unwrap();
         settle(&mut view, &link, WAIT).unwrap();
-        view
+        let (messages, for_the_window) = async_channel::unbounded();
+        Settled {
+            view,
+            link: Arc::new(TestLink::of(link, messages)),
+            messages: for_the_window,
+        }
+    }
+
+    /// Has `author` put a comment in the function `now` of version A. The push of it is on its way to every
+    /// link that watches when this returns.
+    fn change_now(&self, author: Author, comment: &str) {
+        let file = FilePath::new(A_PATH).unwrap();
+        let every_node = NodesRequest {
+            file: file.clone(),
+            kind: None,
+            lines: None,
+        };
+        let now = nodes(&self.workspace, &every_node)
+            .unwrap()
+            .into_iter()
+            .find(|node| node.first_line == NOW)
+            .expect("version A holds `now`");
+        let request = ReplaceNodeRequest {
+            node: HeldNode {
+                position: now.id.position,
+                version: HexStart::parse(&now.id.version.to_string()).unwrap(),
+                hash: HexStart::parse(&now.id.hash.to_string()).unwrap(),
+            },
+            file,
+            text: format!("{NOW}\n        // {comment}\n        self.time\n    }}"),
+            author,
+        };
+        replace_node(&self.workspace, &request).unwrap();
     }
 
     /// The core's own text when asked for the file's own node of `file`, as the view asks it.

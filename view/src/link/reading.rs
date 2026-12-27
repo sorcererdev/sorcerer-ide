@@ -1,11 +1,14 @@
 //! Reading the link for as long as a window runs, and connecting again when the core closes it.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sorcerer_ide::protocol::messages::{LinkError, Message, Reply};
 
 use crate::link::core_link::CoreLink;
+
+/// How long a new connection may take to give its document.
+const FIRST_ANSWER_WAIT: Duration = Duration::from_secs(5);
 
 /// What the reading of a link tells.
 pub enum FromTheLink {
@@ -38,7 +41,7 @@ pub enum Reading {
 ///
 /// It is for a thread of its own. It waits for the core as long as the core is silent, and `tell` can end
 /// it only when there is something to tell. While there is no core that is after every try. A core that
-/// takes a connection and then says nothing holds that try until it speaks or ends: there is no limit.
+/// takes a connection and then says nothing for 5 seconds is as one that is not there.
 pub fn read_for_ever(
     link: Arc<dyn CoreLink>,
     connect: impl Fn() -> Result<Arc<dyn CoreLink>, LinkError>,
@@ -104,9 +107,10 @@ fn connect_again(
 
 impl Watching {
     /// `link` with the first thing it gives. `None` when that is no document: it has closed, or the core
-    /// failed and refuses.
+    /// failed and refuses, or it says nothing for 5 seconds.
     fn of(link: Arc<dyn CoreLink>) -> Option<Watching> {
-        let document = link.next(None).ok().flatten()?;
+        let until = Instant::now() + FIRST_ANSWER_WAIT;
+        let document = link.next(Some(until)).ok().flatten()?;
         let is_refused = matches!(document, Message::Reply(Reply::Refused(_)));
         (!is_refused).then_some(Watching { link, document })
     }

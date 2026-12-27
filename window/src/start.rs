@@ -2,8 +2,9 @@
 //! The program: it finds the core serving the repository it was started in, settles a view of
 //! `main` on it, and opens one window over that view until the window is closed.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -14,6 +15,7 @@ use gpui_platform::application;
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
 use sorcerer_ide_view::link::own_mapping::own_mapping_text;
 use sorcerer_ide_view::link::settle::settle;
@@ -23,6 +25,7 @@ use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 use sorcerer_ide_view::view::View;
 
 use crate::document_window::{DocumentWindow, title_of};
+use crate::messages::read_on_a_thread;
 use crate::stderr_log;
 
 /// The document the window shows.
@@ -47,9 +50,8 @@ pub fn start(typed: Option<String>) -> ExitCode {
     };
     let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
     match settled_view(&standing, show) {
-        // The link stays open while the window runs, so the core keeps the connection.
-        Ok((view, _link)) => {
-            run_the_window(view, standing.repository);
+        Ok((view, link)) => {
+            run_the_window(view, link, standing);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -73,11 +75,16 @@ fn standing_here() -> Option<(Standing, PathBuf)> {
 fn settled_view(
     standing: &Standing,
     show: Option<String>,
-) -> Result<(View, SocketCoreLink), LinkError> {
-    let link = SocketCoreLink::watching(&standing.root, DOCUMENT)?;
+) -> Result<(View, Arc<dyn CoreLink>), LinkError> {
+    let link = watching_main(&standing.root)?;
     let mut view = view_with_the_mapping(show, own_mapping_text());
-    settle(&mut view, &link, REPLY_WAIT)?;
+    settle(&mut view, link.as_ref(), REPLY_WAIT)?;
     Ok((view, link))
+}
+
+/// A new connection to the core serving the repository at `root`, which watches `main`.
+fn watching_main(root: &Path) -> Result<Arc<dyn CoreLink>, LinkError> {
+    Ok(Arc::new(SocketCoreLink::watching(root, DOCUMENT)?))
 }
 
 /// A view that is about to open, with `show` to add. Its keys do what `own`, the person's own file,
@@ -99,14 +106,16 @@ pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, St
 
 /// Opens the window over `view` and runs until it is closed: the program ends with its last
 /// window.
-fn run_the_window(view: View, repository: String) {
+fn run_the_window(view: View, link: Arc<dyn CoreLink>, standing: Standing) {
+    let Standing { root, repository } = standing;
+    let messages = read_on_a_thread(Arc::clone(&link), move || watching_main(&root));
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             let options = window_options(&repository, cx);
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
-                cx.new(|cx| DocumentWindow::new(view, &repository, window, cx))
+                cx.new(|cx| DocumentWindow::new(view, link, messages, &repository, window, cx))
             })
             .detach_and_log_err(cx);
             cx.activate(true);

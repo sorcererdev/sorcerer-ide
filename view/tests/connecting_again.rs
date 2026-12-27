@@ -902,6 +902,36 @@ fn a_connection_with_no_document_is_tried_again() {
     );
 }
 
+/// A link to a core that takes the connection and never says a word. It is no use to wait for that without
+/// a limit, so a wait with none fails the test.
+struct Silent;
+
+impl CoreLink for Silent {
+    fn ask(&self, _: &Request) -> Result<(), LinkError> {
+        Ok(())
+    }
+
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        assert!(until.is_some(), "the reading waits for ever");
+        Ok(None)
+    }
+}
+
+/// A core that hangs counts as one that is not there, so that the next try can find one that answers.
+#[test]
+fn a_core_that_takes_the_connection_and_says_nothing_is_tried_again() {
+    let connect = |before: usize| -> Result<Arc<dyn CoreLink>, LinkError> {
+        match before {
+            0 => Ok(Arc::new(Silent)),
+            _ => Ok(ByHand::giving(vec![the_document()])),
+        }
+    };
+
+    let told = told_until(("document", 1), ByHand::giving(vec![]), connect, |_| {});
+
+    assert_eq!(told, ["closed", "trying again", "opened", "document"]);
+}
+
 #[test]
 fn reading_ends_when_it_is_told_to() {
     let two = || ByHand::giving(vec![the_document(), the_document()]);
