@@ -29,17 +29,21 @@ pub(crate) fn listen_to_the_wheel(
 
 /// Passes on each key pressed while the element holds the focus.
 ///
-/// The key goes no further, or macOS would take it too: it would offer the accents of a letter that
+/// A key the view takes goes no further, or macOS would take it too: it would offer the accents of a letter that
 /// is held down in place of repeating it, and beep at the others. A key pressed with Command does
 /// go on, to the program's menu. There is no menu yet, so `cmd-q` and `cmd-w`, which are items of
 /// one, do nothing.
 ///
-/// A key that may be a dead key goes on too, and the window does nothing with it: the system's input
-/// method makes the accent or the character of it, and gives that back as text.
+/// A key that would only type goes on too, and the window does nothing with it: the system's input method
+/// makes text of it, with caps lock and the dead keys of the layout, and gives that back.
 pub(crate) fn listen_to_the_keys(document: &Entity<DocumentWindow>, window: &mut Window) {
     let document = document.clone();
     window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
-        if phase != DispatchPhase::Bubble || document.read(cx).is_for_the_input_method(event) {
+        if phase != DispatchPhase::Bubble
+            || document
+                .read(cx)
+                .is_for_the_system(event, window.capslock())
+        {
             return;
         }
         document.update(cx, |document, cx| {

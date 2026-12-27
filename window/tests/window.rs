@@ -64,6 +64,15 @@ const NOW: &str = "fn now(&self) -> SystemTime {";
 /// The status row while the core is gone.
 const GONE: &str = "the core is not answering; trying again";
 
+/// A person's own mapping, with a sequence of two letters bound where they type.
+const J_K: &str = r#"
+name = "mine"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+"#;
+
 #[gpui::test]
 fn a_drawn_window_shows_the_header_then_line_1_in_the_rows_that_fit(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
@@ -607,8 +616,8 @@ fn a_key_is_in_the_next_frame(cx: &mut TestAppContext) {
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
     let painted = cx.update(|system, cx| {
-        for keystroke in ["i->i", "x->x"] {
-            system.dispatch_event(key_down(keystroke).to_platform_input(), cx);
+        for keystroke in ["i", "x"] {
+            system.dispatch_keystroke(Keystroke::parse(keystroke).unwrap(), cx);
         }
         system.draw(cx).clear(cx);
         window.read(cx).painted().cloned().unwrap()
@@ -634,14 +643,7 @@ fn every_key_typed_is_shown_and_sent_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_sequence_bound_where_a_person_types_works(cx: &mut TestAppContext) {
     let core = TestCore::holding("one\n");
-    let own = r#"
-name = "mine"
-parent = "vim"
-[[layer]]
-when = "mode == insert and prompt == closed"
-keys."j k" = ["move left", "set mode normal"]
-"#;
-    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(own.to_string())));
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(J_K.to_string())));
     let (window, cx) = window_of_20_rows(core.settled(view), cx);
 
     cx.simulate_keystrokes("i a j k");
@@ -961,13 +963,14 @@ fn an_input_method_gets_no_command_keys(cx: &mut TestAppContext) {
 }
 
 /// GPUI reports a dead key as one that types its accent. The system must have it, or no letter would ever
-/// get that accent.
+/// get that accent. GPUI does not say which keys are dead, so every key that would only type goes there.
 #[gpui::test]
-fn a_dead_key_goes_on_to_the_input_method_where_a_person_types(cx: &mut TestAppContext) {
+fn a_key_that_only_types_goes_on_to_the_system(cx: &mut TestAppContext) {
     let core = TestCore::holding("one\n");
-    let settled = core.settled_view(A_PATH);
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(J_K.to_string())));
+    let settled = core.settled(view);
     let link = Arc::clone(&settled.link);
-    let (window, cx) = window_of_20_rows(settled, cx);
+    let (_window, cx) = window_of_20_rows(settled, cx);
     assert!(!goes_on(cx, key_down("alt-e->´")), "a command key stays");
 
     cx.simulate_keystrokes("i");
@@ -975,32 +978,38 @@ fn a_dead_key_goes_on_to_the_input_method_where_a_person_types(cx: &mut TestAppC
         ("alt-e->´", true),
         ("alt-f->ƒ", true),
         ("'->'", true),
-        ("a->a", false),
-        ("escape", false),
+        ("a->a", true),
+        // The dead key of the Greek layout.
+        (";->\u{384}", true),
+        ("enter->\n", false),
+        ("j->j", false),
     ] {
         assert_eq!(goes_on(cx, key_down(keystroke)), goes, "{keystroke}");
     }
-    assert_eq!(link.texts_typed(), ["a"], "the view got no other");
-    assert_eq!(row_painted(1, &window, cx), "aone");
+    assert_eq!(link.texts_typed().concat(), "\n", "the view got no other");
 
+    cx.simulate_keystrokes("escape");
     link.answers(Answers::WhenBrought);
     cx.simulate_keystrokes("o");
     assert!(goes_on(cx, key_down("alt-e->´")), "while the `o` waits");
-    assert!(!goes_on(cx, key_down("\"->\"")), "it may be a command");
+    for keystroke in ["\"->\"", "a->a"] {
+        let stays = !goes_on(cx, key_down(keystroke));
+        assert!(stays, "{keystroke} may be a command");
+    }
 }
 
-/// The system gives a key back as text when it is no dead key.
+/// The system gives back as text every key that makes no accent.
 #[gpui::test]
-fn a_character_typed_with_option_is_typed_once(cx: &mut TestAppContext) {
+fn a_key_that_goes_to_the_system_is_typed_once(cx: &mut TestAppContext) {
     let core = TestCore::holding("one\n");
     let settled = core.settled_view(A_PATH);
     let link = Arc::clone(&settled.link);
     let (window, cx) = window_of_20_rows(settled, cx);
 
-    cx.simulate_keystrokes("i alt-f->ƒ '->'");
+    cx.simulate_keystrokes("i alt-f->ƒ '->' a");
 
-    assert_eq!(row_painted(1, &window, cx), "ƒ'one");
-    assert_eq!(link.texts_typed(), ["ƒ", "'"]);
+    assert_eq!(row_painted(1, &window, cx), "ƒ'aone");
+    assert_eq!(link.texts_typed(), ["ƒ", "'", "a"]);
 }
 
 /// The system would offer the accents of a letter that is held down.
@@ -1011,14 +1020,110 @@ fn a_key_held_down_does_not_go_on(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("i");
 
     for keystroke in ["e->e", "alt-f->ƒ"] {
-        let held = KeyDownEvent {
-            is_held: true,
-            ..key_down(keystroke)
-        };
-        assert!(!goes_on(cx, held));
+        assert!(!goes_on(cx, held_down(keystroke)));
     }
 
     assert_eq!(row_painted(1, &window, cx), "eƒone");
+}
+
+/// The view knows the key by its name, and the system would make a no-break space of the one with Option.
+#[gpui::test]
+fn a_space_is_a_plain_one_with_option_too(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("i");
+
+    for keystroke in ["space-> ", "alt-space->\u{a0}"] {
+        assert!(!goes_on(cx, key_down(keystroke)), "{keystroke}");
+    }
+
+    assert_eq!(row_painted(1, &window, cx), "  one");
+}
+
+/// Some keys of Indian and Arabic layouts type two characters or more. No binding names such a key, so the
+/// system has it whatever the view does, and gives the text back whole.
+#[gpui::test]
+fn a_key_that_types_several_characters_types_them_all(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("k->லா i k->லா");
+    assert_eq!(row_painted(1, &window, cx), "லாone");
+
+    link.answers(Answers::WhenBrought);
+    cx.simulate_keystrokes("a k->லா");
+    link.bring_the_reply();
+    link.answers(Answers::AtOnce);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("b");
+    assert_eq!(row_painted(1, &window, cx), "லாaலாbone");
+}
+
+/// GPUI reports the letter without caps lock. One that goes to the system comes back raised, and one that
+/// stays is raised here.
+#[gpui::test]
+fn caps_lock_raises_the_letters_that_stay(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\ntwo\n");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.simulate_capslock_change(true);
+
+    // A command: `G`, which goes to the last line, and not the first `g` of `g g`.
+    cx.simulate_keystrokes("g->g");
+    assert_eq!(cursor_painted(&window, cx).row, 2);
+    assert_eq!(last_key(&window, cx).unwrap().typed, Some('G'));
+    press_as_reported(cx, "shift-g->G");
+    assert_eq!(last_key(&window, cx).unwrap().typed, Some('G'));
+
+    // Where a person types: one held down, and one that waits its turn.
+    cx.simulate_keystrokes("i");
+    assert!(goes_on(cx, key_down("a->a")), "the system raises it");
+    assert!(!goes_on(cx, held_down("a->a")));
+    assert_eq!(row_painted(2, &window, cx), "Atwo");
+    link.answers(Answers::WhenBrought);
+    end_with(&window, cx, "B");
+    assert!(!goes_on(cx, key_down("é->é")), "it waits its turn");
+    cx.simulate_capslock_change(false);
+    assert!(!goes_on(cx, key_down("c->c")));
+    link.answers(Answers::AtOnce);
+    link.bring_the_reply();
+    cx.run_until_parked();
+    assert_eq!(row_painted(2, &window, cx), "ABÉctwo");
+}
+
+/// `a` goes by the system, and while its reply is awaited `b` and `j` stay keys, `é` is composed, and `c`
+/// is a key again.
+#[gpui::test]
+fn letters_keep_their_order_whichever_way_each_one_comes(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(J_K.to_string())));
+    let settled = core.settled(view);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("i x j y j j z");
+    assert_eq!(row_painted(1, &window, cx), "xjyjjzone");
+
+    link.answers(Answers::WhenBrought);
+    assert!(goes_on(cx, key_down("a->a")));
+    end_with(&window, cx, "a");
+    for stays in ["b->b", "j->j"] {
+        assert!(!goes_on(cx, key_down(stays)), "{stays}");
+    }
+    assert!(goes_on(cx, key_down("alt-e->´")));
+    compose(&window, cx, "´");
+    end_with(&window, cx, "é");
+    assert!(!goes_on(cx, key_down("c->c")));
+
+    link.answers(Answers::AtOnce);
+    link.bring_the_reply();
+    cx.run_until_parked();
+    cx.simulate_keystrokes("d j k");
+    assert_eq!(row_painted(1, &window, cx), "xjyjjzabjécdone");
+    assert_eq!(cursor_painted(&window, cx).shape, CursorShape::Block);
 }
 
 #[gpui::test]
@@ -1171,6 +1276,14 @@ fn key_down(keystroke: &'static str) -> KeyDownEvent {
         keystroke: Keystroke::parse(keystroke).unwrap(),
         is_held: false,
         prefer_character_input: false,
+    }
+}
+
+/// The event of that key as it repeats, held down.
+fn held_down(keystroke: &'static str) -> KeyDownEvent {
+    KeyDownEvent {
+        is_held: true,
+        ..key_down(keystroke)
     }
 }
 

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use async_channel::Receiver;
 use gpui::{
-    ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render, ScrollDelta,
-    Subscription, Task, Window, WindowAppearance,
+    Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
+    ScrollDelta, Subscription, Task, Window, WindowAppearance,
 };
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Frame;
@@ -167,7 +167,7 @@ impl DocumentWindow {
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        let press = press_of(keystroke);
+        let press = press_of(keystroke, window.capslock());
         self.last_key = Some(press.clone());
         self.take(Input::Key(press), window, cx);
     }
@@ -278,8 +278,8 @@ impl Render for DocumentWindow {
 }
 
 /// The view's press for a key as GPUI reports it. The `g` key with Shift is named `g` and types
-/// `G`.
-pub(crate) fn press_of(keystroke: &Keystroke) -> KeyPress {
+/// `G`. With caps lock on the same key types `G` with no Shift.
+pub(crate) fn press_of(keystroke: &Keystroke, capslock: Capslock) -> KeyPress {
     let held = keystroke.modifiers;
     KeyPress {
         name: keystroke.key.clone(),
@@ -289,18 +289,38 @@ pub(crate) fn press_of(keystroke: &Keystroke) -> KeyPress {
             shift: held.shift,
             command: held.platform,
         },
-        typed: character_typed(keystroke),
+        typed: character_typed(keystroke, capslock),
     }
 }
 
 /// The character the press puts in a text, if any. GPUI gives `enter` and `tab` a line end and a
-/// tab, and `ctrl-space` a space: none of those is typed.
-fn character_typed(keystroke: &Keystroke) -> Option<char> {
-    if keystroke.modifiers.control || keystroke.modifiers.platform {
-        return None;
+/// tab, and `ctrl-space` a space: none of those is typed. The space bar types a plain space with Option
+/// too. GPUI leaves caps lock out, so a letter is raised here while that is on, unless Shift is held: that
+/// one comes as a capital.
+fn character_typed(keystroke: &Keystroke, capslock: Capslock) -> Option<char> {
+    let first = text_typed(keystroke)?.chars().next()?;
+    match keystroke.key.as_str() {
+        "space" => Some(' '),
+        _ if capslock.on && !keystroke.modifiers.shift => Some(raised(first)),
+        _ => Some(first),
     }
-    let first = keystroke.key_char.as_ref()?.chars().next()?;
-    (!first.is_control()).then_some(first)
+}
+
+/// All that the press puts in a text, as GPUI reports it. A key of some layouts types two characters or
+/// more at once: `லா` on a Tamil one.
+pub(crate) fn text_typed(keystroke: &Keystroke) -> Option<&str> {
+    let types_nothing = keystroke.modifiers.control || keystroke.modifiers.platform;
+    let text = keystroke.key_char.as_deref()?;
+    (!types_nothing && !text.contains(char::is_control)).then_some(text)
+}
+
+/// The capital of `letter` where that is one character, and else `letter`: `É` for `é`, and `ß` for `ß`.
+fn raised(letter: char) -> char {
+    let mut capital = letter.to_uppercase();
+    match (capital.next(), capital.next()) {
+        (Some(capital), None) => capital,
+        _ => letter,
+    }
 }
 
 /// The part of a row the wheel has turned down the text and the view has not yet moved, in pixels.

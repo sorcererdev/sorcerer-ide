@@ -5,17 +5,20 @@
 use std::ops::Range;
 
 use gpui::{
-    Bounds, Context, EntityInputHandler, KeyDownEvent, Pixels, Point, UTF16Selection, Window,
+    Bounds, Capslock, Context, EntityInputHandler, KeyDownEvent, Pixels, Point, UTF16Selection,
+    Window,
 };
 use sorcerer_ide_view::composition::PressWould;
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::key::KeyPress;
 
-use crate::document_window::{DocumentWindow, press_of};
+use crate::document_window::{DocumentWindow, press_of, text_typed};
 use crate::frame_element::on_row;
 use crate::shaped_rows::width_of;
 
 /// The characters a dead key is reported with. GPUI does not say that a key is dead: Option and `e`, which
-/// waits for the letter that gets the `´`, comes as a key that types `´`.
+/// waits for the letter that gets the `´`, comes as a key that types `´`. It is needed only while something
+/// waits for the core, and holds the accents of the usual Western layouts.
 const ACCENTS: &str = "´`ˆ^¨˜~'\"¸ˇ˘˙˚¯˝˛";
 
 /// The line the input method composes in: the head's, with the open composition put in at the head.
@@ -26,26 +29,32 @@ struct ComposedLine {
 }
 
 impl DocumentWindow {
-    /// Whether a key goes to the system in place of the view, because it may be a dead key. The system
-    /// gives back what it makes of it: an accent that waits for its letter, or the character as text.
+    /// Whether a key goes to the system in place of the view. The system gives back as text what it
+    /// makes of it: `A` with caps lock on, or an accent that waits for its letter.
     ///
-    /// It is a key that would only type its character, and that is an accent or was typed with Option.
-    /// While something waits for the core nobody knows yet what the key does, so an accent that can also be
-    /// a command, such as `"`, stays a key. So does a key held down, or the system would offer the
-    /// accents of its letter.
-    pub(crate) fn is_for_the_input_method(&self, event: &KeyDownEvent) -> bool {
-        let press = press_of(&event.keystroke);
-        let Some(typed) = press.typed else {
+    /// It is a key that would only type. GPUI reports it without caps lock, and does not say that it is
+    /// dead: only the system knows the text of it. `j` with `j k` bound does more, and stays with the view.
+    ///
+    /// While something waits for the core nobody knows yet what a key does, and only an accent goes: it
+    /// is composed, and the view holds the composition. Any other stays a key and waits its turn.
+    ///
+    /// A key held down stays, or the system would offer the accents of its letter. So does the space bar,
+    /// which the system would have type a no-break space with Option. A key that types several characters
+    /// at once always goes: no binding names it, and the view takes one character of a key.
+    pub(crate) fn is_for_the_system(&self, event: &KeyDownEvent, capslock: Capslock) -> bool {
+        let keystroke = &event.keystroke;
+        if text_typed(keystroke).is_some_and(|text| text.chars().nth(1).is_some()) {
+            return true;
+        }
+        let press = press_of(keystroke, capslock);
+        if event.is_held || press.name == "space" {
             return false;
-        };
-        let has_option = press.modifiers.option;
-        let is_an_accent = ACCENTS.contains(typed);
-        !event.is_held
-            && match self.view.press_would(&press) {
-                PressWould::OnlyType => has_option || is_an_accent,
-                PressWould::WaitItsTurn => is_an_accent && (has_option || !typed.is_ascii()),
-                PressWould::DoMore => false,
-            }
+        }
+        match self.view.press_would(&press) {
+            PressWould::OnlyType => true,
+            PressWould::WaitItsTurn => is_an_accent_and_no_command(&press),
+            PressWould::DoMore => false,
+        }
     }
 
     fn composed_line(&self) -> ComposedLine {
@@ -72,6 +81,14 @@ impl DocumentWindow {
             self.take(Input::Composing(String::new()), window, cx);
         }
     }
+}
+
+/// Whether a key that waits its turn is a dead key all the same: it types an accent, and one that needs
+/// Option or is beyond ASCII. Another, such as `"`, may be a command when its turn comes.
+fn is_an_accent_and_no_command(press: &KeyPress) -> bool {
+    press.typed.is_some_and(|typed| {
+        ACCENTS.contains(typed) && (press.modifiers.option || !typed.is_ascii())
+    })
 }
 
 /// What the system asks and tells while text is composed. All ranges are within the head's line.
