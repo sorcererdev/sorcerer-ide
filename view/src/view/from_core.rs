@@ -1,9 +1,9 @@
 //! What comes from the core: the answer to what was asked, and the changes that others make.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
@@ -14,6 +14,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
+use crate::view::the_view::LastTyped;
 
 /// Shown when the core answers an edit, an undo or a redo with something else than what it changed,
 /// which it never does.
@@ -25,18 +26,19 @@ const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
-/// Shown with it, and until the next key, when nobody can say whether the last edit was made.
-const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
-
 impl View {
     // --- The connection ---
 
     /// The connection has closed. Nothing that was asked for is asked again, as the core may have done it:
     /// the row that waits ends, and what is in line behind it is dropped. The copy stays, to move in.
     ///
-    /// With the edit of an `a` in flight the status row says so, and asks to look at what was typed.
+    /// With the edit of an `a` in flight, or an `a` in line, the status row also asks to look at what was
+    /// typed, until the first key after the document has come again. A notice that nobody has pressed a
+    /// key since is put away until then.
     pub(super) fn take_the_close_of_the_link(&mut self) {
-        let is_in_doubt = self.exchange.has_an_edit_in_doubt() || self.asks_to_look();
+        if self.exchange.has_typing_in_doubt() {
+            self.last_typed = LastTyped::IsInDoubt;
+        }
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
@@ -44,22 +46,14 @@ impl View {
         }
         self.opening = Opening::Closed;
         self.status = CORE_IS_GONE.to_string();
-        self.notice = is_in_doubt.then(|| format!("{CORE_IS_GONE}. {LOOK_AT_WHAT_WAS_TYPED}"));
+        let before = self.notice_before_the_close.take();
+        self.notice_before_the_close = self.notice.take().or(before);
     }
 
     /// There is another connection. The document is awaited as at the start, with the same file to show.
     pub(super) fn open_again(&mut self) {
         let show = self.show.clone();
         self.opening = Opening::Awaiting(Awaited::Document { show });
-        if self.asks_to_look() {
-            self.give_notice(LOOK_AT_WHAT_WAS_TYPED.to_string());
-        }
-    }
-
-    /// Whether the status row asks to look at what was typed, and no key was pressed since.
-    fn asks_to_look(&self) -> bool {
-        let notice = self.notice.as_deref();
-        notice.is_some_and(|notice| notice.ends_with(LOOK_AT_WHAT_WAS_TYPED))
     }
 
     /// Ends the row that waits, and closes the open change after it: what is typed next is another one. An
@@ -208,20 +202,30 @@ impl View {
     /// for the document land in it.
     fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
+        let is_of_another_connection = self.opening.awaits_the_document();
         let says_the_summary = self.status == self.document.copy().summary_text();
         let indents = self.indents_and_the_text_up_to_them();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
+            let of_before = view.blocks_of_before();
             // Until the exchange is done a block may still go in above, and the cursor starts there.
             if !had_opened {
-                view.selections = view.selections.in_blocks(|block| view.had_the_block(block));
+                view.selections = view
+                    .selections
+                    .in_blocks(|block| of_before.contains(&block));
             }
             view.put_the_selections_in_the_text();
-            view.move_the_clicks_in_line(|at| at);
+            view.move_the_clicks_in_line(|at| {
+                let is_there = !is_of_another_connection || of_before.contains(&at.block);
+                is_there.then_some(at)
+            });
         });
         self.keep_the_indents_still_there(indents);
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
+        if self.has_opened() {
+            self.show_the_notice_from_before_the_close();
+        }
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
@@ -242,12 +246,20 @@ impl View {
         }
     }
 
-    /// Whether the document had `block`, of the same file, when the last connection closed. In a view that
-    /// opens for the first time it is so for none.
-    fn had_the_block(&self, block: u64) -> bool {
-        let mut blocks = self.blocks().iter();
-        let now = blocks.find(|one| one.number == block);
-        now.is_some_and(|now| self.files_before.get(&block) == Some(&now.file))
+    /// The blocks that the document had, of the same file, when the last connection closed, too. In a
+    /// view that opens for the first time there are none.
+    fn blocks_of_before(&self) -> BTreeSet<u64> {
+        let same_file =
+            |block: &&WireBlock| self.files_before.get(&block.number) == Some(&block.file);
+        let blocks = self.blocks().iter().filter(same_file);
+        blocks.map(|block| block.number).collect()
+    }
+
+    /// The opening exchange is over. A notice that the close of a connection put away is shown again, as
+    /// nobody has pressed a key since.
+    fn show_the_notice_from_before_the_close(&mut self) {
+        let before = self.notice_before_the_close.take();
+        self.notice = self.notice.take().or(before);
     }
 
     /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
@@ -309,18 +321,18 @@ impl View {
             view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
-            view.move_the_clicks_in_line(|at| place_after(at, made, &applied.changes));
+            view.move_the_clicks_in_line(|at| Some(place_after(at, made, &applied.changes)));
             view.changes = std::mem::take(&mut view.changes).followed(&applied.changes);
             applied
         })
     }
 
     /// Has each click and drag in line go where `followed` says, or to the nearest place before that
-    /// the text, which has changed, still has.
-    fn move_the_clicks_in_line(&mut self, followed: impl Fn(Position) -> Position) {
+    /// the text, which has changed, still has. Where that is `None` it has no place any more.
+    fn move_the_clicks_in_line(&mut self, followed: impl Fn(Position) -> Option<Position>) {
         let text = self.document.text();
         self.exchange.move_the_places_in_line(|at| {
-            let nearest = Selection::empty_at(text.nearest(followed(at))?);
+            let nearest = Selection::empty_at(text.nearest(followed(at)?)?);
             Some(nearest.not_past_its_line_end(&text).head())
         });
     }

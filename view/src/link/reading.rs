@@ -13,8 +13,8 @@ pub enum FromTheLink {
     Message(Message),
     /// The core has closed the connection. Nothing more comes from it.
     Closed,
-    /// A try to connect again came to nothing, and the next is about to be made. There is nothing to do
-    /// about it but to say whether the reading goes on.
+    /// A try to connect again came to nothing, and after a pause there is to be another. There is nothing to
+    /// do about it but to say whether the reading goes on.
     TryingAgain,
     /// There is another link, to ask on from now on.
     Opened(Arc<dyn CoreLink>),
@@ -28,23 +28,36 @@ pub enum Reading {
 }
 
 /// Reads `link` until `tell` says that the reading ends. When the core closes the connection it tells
-/// `Closed`, and then calls `connect` until that gives a link, `pause` between two tries.
+/// `Closed`, and then calls `connect` until that gives a link. It waits for `pause` before every try, the
+/// first after a close too, so that a core which gives the document and closes at once, again and again,
+/// is not connected to without end.
 ///
 /// With a core that is started again after two tries it tells `Closed`, `TryingAgain` twice, `Opened`, and
 /// then the document. A core that closes the new connection before it has given the document, or refuses to
 /// give it, counts as one that is not there: that try has failed too.
 ///
 /// It is for a thread of its own. It waits for the core as long as the core is silent, and `tell` can end
-/// it only when there is something to tell. While there is no core that is at every try.
+/// it only when there is something to tell. While there is no core that is after every try. A core that
+/// takes a connection and then says nothing holds that try until it speaks or ends: there is no limit.
 pub fn read_for_ever(
     link: Arc<dyn CoreLink>,
     connect: impl Fn() -> Result<Arc<dyn CoreLink>, LinkError>,
     pause: Duration,
     tell: impl Fn(FromTheLink) -> Reading,
 ) {
+    read_with_pauses(link, connect, || std::thread::sleep(pause), tell);
+}
+
+/// What [`read_for_ever`] does, with `pause` called where it is to pause. A test sees there when that is.
+pub fn read_with_pauses(
+    link: Arc<dyn CoreLink>,
+    connect: impl Fn() -> Result<Arc<dyn CoreLink>, LinkError>,
+    pause: impl Fn(),
+    tell: impl Fn(FromTheLink) -> Reading,
+) {
     let mut reading = read_until_it_closes(link, &tell);
     while reading == Reading::GoesOn {
-        reading = match connect_again(&connect, pause, &tell) {
+        reading = match connect_again(&connect, &pause, &tell) {
             Some(watching) => read_from_the_document_on(watching, &tell),
             None => Reading::Ends,
         };
@@ -71,17 +84,18 @@ struct Watching {
     document: Message,
 }
 
-/// Tries until there is a link that gives the document. `None` when `tell` has ended the reading.
+/// Tries until there is a link that gives the document, with a pause before each try. `None` when `tell`
+/// has ended the reading.
 fn connect_again(
     connect: &impl Fn() -> Result<Arc<dyn CoreLink>, LinkError>,
-    pause: Duration,
+    pause: &impl Fn(),
     tell: &impl Fn(FromTheLink) -> Reading,
 ) -> Option<Watching> {
     loop {
+        pause();
         if let Some(watching) = connect().ok().and_then(Watching::of) {
             return Some(watching);
         }
-        std::thread::sleep(pause);
         if tell(FromTheLink::TryingAgain) == Reading::Ends {
             return None;
         }

@@ -2,7 +2,7 @@
 //!
 //! Seven questions are asked of an action, and it has an arm in the function that answers each:
 //! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
-//! ([`has_what_it_needs`]), what it does ([`run`]), what it is to a waiting operator
+//! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator
 //! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]),
 //! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
 //! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
@@ -28,6 +28,13 @@ use crate::waiting::WaitingOperator;
 /// its answer, or before the document has come: only the wheel could do so then. Nor can anything be
 /// while the core is gone.
 pub fn can_run(action: &Action, view: &View) -> bool {
+    could_run_with_a_core(action, view) && !needs_the_core_that_is_gone(action, view)
+}
+
+/// Whether `action` can run now, or could but that the core is gone. Keys are looked up by this, so that
+/// they mean the same with no core as with one: `c` on a selection is `change`, which says that the core is
+/// gone, and not what a lower layer has for `c`.
+pub(crate) fn could_run_with_a_core(action: &Action, view: &View) -> bool {
     let something_waits = view.has_a_paused_row() || view.is_opening();
     let waits_its_turn = something_waits && asks_the_core(action, view);
     has_what_its_press_gives(action, view) && could_run(action, view) && !waits_its_turn
@@ -69,22 +76,23 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
     }
 }
 
-/// Whether `action` could run if its keys were pressed now, whatever they then give it. The list of
-/// keys asks this: `move to_character` could run where there is a cursor, and so could
-/// `place_cursor`. Nothing that asks the core for something can run while there is no connection to it.
-pub(crate) fn could_run(action: &Action, view: &View) -> bool {
-    has_what_it_needs(action, view) && !needs_the_core_that_is_gone(action, view)
-}
-
 /// Whether `action` has something to ask of the core while there is no connection to it. Of `x` and `j`
 /// that is so for `x`.
 fn needs_the_core_that_is_gone(action: &Action, view: &View) -> bool {
     view.core_is_gone() && asks_the_core(action, view)
 }
 
-/// Whether what `action` needs of the view is there: a cursor for `move down`, and an open prompt for
-/// `prompt_accept`.
-fn has_what_it_needs(action: &Action, view: &View) -> bool {
+/// Whether `actions`, which the list of keys has found, would do what they are there for: no operator that
+/// waits is only given up for them, and the first does not need a core that is gone.
+pub(crate) fn is_of_use(actions: &[Action], view: &View) -> bool {
+    let needs_the_core = |first| needs_the_core_that_is_gone(first, view);
+    !only_gives_up_an_operator(actions, view) && !actions.first().is_some_and(needs_the_core)
+}
+
+/// Whether `action` could run if its keys were pressed now, whatever they then give it. The list of
+/// keys asks this: `move to_character` could run where there is a cursor, and so could
+/// `place_cursor`. Whether there is a core to ask is left out: [`is_of_use`] says that.
+pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     let has_a_cursor = !view.selections().is_empty();
     match action {
         Action::Move(_)
@@ -287,7 +295,7 @@ fn run_for_an_operator(
 
 /// Whether an operator waits and running `actions` would do nothing but give it up. After `y` it is
 /// so for `ask_action`, and not for `cancel`, which is there to give it up.
-pub(crate) fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
+fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
     let first = actions.first().map(ToAnOperator::of);
     view.waiting().operator().is_some() && matches!(first, Some(ToAnOperator::GiveUpInstead))
 }

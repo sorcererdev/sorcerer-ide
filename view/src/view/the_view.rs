@@ -1,13 +1,16 @@
 //! What the view holds, what it shows of it, and the input it takes: what is in line, and what a key
 //! says.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 
 use sorcerer_ide::protocol::messages::{Message, Request, WireBlock};
 
 use crate::actions::action::Action;
 use crate::actions::row::{Beginning, Row};
-use crate::actions::run::{RowIs, can_run, could_run, only_gives_up_an_operator, run_in_order};
+use crate::actions::run::{
+    RowIs, can_run, could_run, could_run_with_a_core, is_of_use, run_in_order,
+};
 use crate::changes::{Changes, Record};
 use crate::colour::colours::Colours;
 use crate::effect::Effect;
@@ -28,6 +31,9 @@ use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
 use crate::view::given_indents::DoneWith;
+
+/// Shown when nobody can say whether what was typed last has arrived.
+const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
 
 /// The view of one document: the document as the window shows it, the status row, the selections,
 /// the exchange that opens it, and the mapping its keys are looked up in.
@@ -52,6 +58,11 @@ pub struct View {
     pub(super) status: String,
     /// Shown in place of the status until the next key.
     pub(super) notice: Option<String>,
+    /// The notice that was shown when the connection closed. It is shown again once the document has come,
+    /// if no key was pressed.
+    pub(super) notice_before_the_close: Option<String>,
+    /// Said behind the notice or the status.
+    pub(super) last_typed: LastTyped,
     pub(super) colours: Box<dyn Colours>,
     /// The mapping, the contexts, what waits, the keys so far and the prompt.
     pub(super) keys: KeyState,
@@ -77,6 +88,15 @@ enum AskedFor {
     ToTypeAndGoOn(Action, Pressed),
 }
 
+/// Whether a person is to look at what they typed last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LastTyped {
+    /// The core has said what became of it, or is still to say so.
+    HasAnAnswer,
+    /// The connection closed before the core had said so, or before it was asked at all.
+    IsInDoubt,
+}
+
 impl View {
     /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
     /// is a file to add at the top when the document has no block of it. `mapping` says what each
@@ -92,6 +112,8 @@ impl View {
             changes: Changes::default(),
             status: String::new(),
             notice: None,
+            notice_before_the_close: None,
+            last_typed: LastTyped::HasAnAnswer,
             colours,
             keys: KeyState::at_the_start(mapping),
             register: None,
@@ -152,13 +174,19 @@ impl View {
     /// Takes `next` now, or puts it in line when there is one, or when the document is still on its way.
     ///
     /// A key or an action that is taken now takes the notice away. One from the line does not: with `a b`
-    /// typed and the `a` refused, the `b` was pressed before anybody could read why.
+    /// typed and the `a` refused, the `b` was pressed before anybody could read why. That what was typed is in
+    /// doubt is said until the first key pressed in a document that has come, in line or not.
     fn take_in_turn(&mut self, next: InLine) {
+        let is_a_key = !matches!(next, InLine::Pointed(_));
+        if is_a_key && self.has_opened() {
+            self.last_typed = LastTyped::HasAnAnswer;
+        }
         if self.is_opening() || self.exchange.has_a_line() {
             return self.exchange.put_in_line(next);
         }
-        if !matches!(next, InLine::Pointed(_)) {
+        if is_a_key {
             self.notice = None;
+            self.notice_before_the_close = None;
         }
         self.take_now(next);
     }
@@ -235,8 +263,15 @@ impl View {
     /// The status row: the core's text for the last refusal, or else the document's name and its
     /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
     /// that could not run is named in its place until the next key, and while the core is gone it says so.
-    pub fn status(&self) -> &str {
-        self.notice.as_deref().unwrap_or(&self.status)
+    ///
+    /// Where the close of a connection left what was typed in doubt, that is said behind it:
+    /// `main  1 block. Look at the last thing you typed`.
+    pub fn status(&self) -> Cow<'_, str> {
+        let said = self.notice.as_deref().unwrap_or(&self.status);
+        match self.last_typed {
+            LastTyped::HasAnAnswer => Cow::Borrowed(said),
+            LastTyped::IsInDoubt => Cow::Owned(with_the_doubt(said)),
+        }
     }
 
     /// The selections: one, empty, at the first byte of the first block that shows its text, once the
@@ -342,7 +377,9 @@ impl View {
     /// What `keys` ask for, each action with the character it wants.
     fn asked_for_by(&self, keys: &KeysSoFar) -> AskedFor {
         let layers = keys.layers(self.keys.mapping());
-        match look_up(&layers, keys.sequence(), &|action| can_run(action, self)) {
+        match look_up(&layers, keys.sequence(), &|action| {
+            could_run_with_a_core(action, self)
+        }) {
             Found::Run(actions, character) => AskedFor::Actions(with_character(actions, character)),
             Found::WaitForMore => AskedFor::TheNextKey,
             Found::Nothing => self.asked_for_by_unbound(keys),
@@ -447,7 +484,7 @@ impl View {
     fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
         let layers = active_layers(self.keys.mapping(), self.keys.context());
         match look_up(&layers, &[pointed.pressed()], &|action| {
-            can_run(action, self)
+            could_run_with_a_core(action, self)
         }) {
             Found::Run(actions, _) => Some(actions.to_vec()),
             Found::WaitForMore | Found::Nothing => None,
@@ -468,7 +505,7 @@ impl View {
             begun,
             &layers,
             &|action| could_run(action, self),
-            &|actions| !only_gives_up_an_operator(actions, self),
+            &|actions| is_of_use(actions, self),
         )
     }
 
@@ -521,4 +558,10 @@ impl View {
     pub(crate) fn settings_in_force(&self) -> InForce {
         self.keys.settings_in_force()
     }
+}
+
+/// `main  1 block. Look at the last thing you typed`. A text of the core ends with a full stop already.
+fn with_the_doubt(said: &str) -> String {
+    let sentence = said.trim_end_matches('.');
+    format!("{sentence}. {LOOK_AT_WHAT_WAS_TYPED}")
 }

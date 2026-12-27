@@ -62,6 +62,11 @@ impl Opening {
         }
     }
 
+    /// Whether the next reply is the document of a connection that has just opened.
+    pub(crate) fn awaits_the_document(&self) -> bool {
+        matches!(self, Opening::Awaiting(Awaited::Document { .. }))
+    }
+
     /// The request to send now, if there is one. Taking it means it is sent: its reply is awaited
     /// from then on.
     pub(crate) fn next_request(&mut self) -> Option<Request> {

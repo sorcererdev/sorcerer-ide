@@ -187,10 +187,13 @@ impl Exchange {
     }
 
     /// Whether an edit, an undo or a redo was asked for and no answer has come, so that nobody here can say
-    /// whether it was made. The blanks of an indent that nobody typed after do not count.
-    pub(crate) fn has_an_edit_in_doubt(&self) -> bool {
-        matches!(self.awaited, Some(Asked::Typed(_) | Asked::Turned))
-            || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)))
+    /// whether it was made, or a key is in line, which would be lost now. The blanks of an indent that nobody
+    /// typed after do not count, nor does a click.
+    pub(crate) fn has_typing_in_doubt(&self) -> bool {
+        let has_an_edit = matches!(self.awaited, Some(Asked::Typed(_) | Asked::Turned))
+            || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
+        let mut in_line = self.in_line.iter();
+        has_an_edit || in_line.any(|next| !matches!(next, InLine::Pointed(_)))
     }
 
     /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
