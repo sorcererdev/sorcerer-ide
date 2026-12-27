@@ -37,7 +37,8 @@ impl Typing<'_> {
     /// is then empty, after its text.
     ///
     /// With `time` of version A of `fixed_clock.rs` selected, `now` is one edit, `now` for 1033..1037,
-    /// and the head goes to 1036. Of a selection across two blocks the text goes in the first.
+    /// and the head goes to 1036. Of a selection across two blocks the text goes in the first. A line end in
+    /// the text becomes that of the line it goes into.
     pub(crate) fn insert(&self, text: &str) -> PlannedEdits {
         let covered: Vec<Covered> = self.selections.iter().map(|one| self.taken(one)).collect();
         let replaced = covered
@@ -64,7 +65,7 @@ impl Typing<'_> {
     /// `text` at the start of `covered`, and nothing in place of each piece of what is there.
     fn replaced(&self, covered: &Covered, text: &str) -> Vec<Replaced> {
         let put_in = Replaced {
-            text: text.to_string(),
+            text: self.with_the_line_ends_at(covered.start, text),
             ..Replaced::by_nothing(covered.start, 0)
         };
         let pieces = self.text.pieces_between(covered.start, covered.end);
@@ -72,6 +73,12 @@ impl Typing<'_> {
             .into_iter()
             .map(|piece| Replaced::by_nothing(piece.at, piece.text.len()));
         std::iter::once(put_in).chain(taken_out).collect()
+    }
+
+    /// `text` with each line end in it as the line of `start` ends: `a\nb` is `a\r\nb` where that is `\r\n`.
+    fn with_the_line_ends_at(&self, start: Position, text: &str) -> String {
+        let one_line_end = text.replace("\r\n", "\n").replace('\r', "\n");
+        one_line_end.replace('\n', self.text.line_end_like_that_at(start))
     }
 
     /// Takes out the character before each head, or at a line's start the line end before it, `\n` or

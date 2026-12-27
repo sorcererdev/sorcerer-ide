@@ -68,10 +68,10 @@ impl View {
     }
 
     /// The text of an ended composition has its turn: it is one `insert_text` where typed text goes now,
-    /// and nothing where it goes nowhere. Line ends in it are those of the file, or none in the prompt.
+    /// and nothing where it goes nowhere.
     pub(super) fn type_what_was_composed(&mut self, text: String) {
         if self.takes_typed_text() {
-            let text = self.with_the_line_ends_of_the_file(&text);
+            let text = self.as_it_can_be_typed(text);
             self.run_now(Action::InsertText(Some(text)));
         }
     }
@@ -100,17 +100,14 @@ impl View {
         has_a_place && self.takes_typed_text()
     }
 
-    /// `text` with each line end in it as the line the head is on ends (`a\nb` is `a\r\nb` in a file of
-    /// `\r\n`), or with none in the prompt, which holds one line.
-    fn with_the_line_ends_of_the_file(&self, text: &str) -> String {
-        let one_line_end = text.replace("\r\n", "\n").replace('\r', "\n");
+    /// `text` with no line end in it where it goes into the prompt, which holds one line: `m\no` is `mo`.
+    /// Elsewhere it goes on as it was given: each line it goes into has it with its own line end.
+    fn as_it_can_be_typed(&self, text: String) -> String {
         if self.prompt().is_some() {
-            return one_line_end.replace('\n', "");
+            text.replace(['\r', '\n'], "")
+        } else {
+            text
         }
-        let Some(head) = self.first_head() else {
-            return one_line_end;
-        };
-        one_line_end.replace('\n', self.text().line_end_like_that_at(head))
     }
 
     fn take_in_what_the_keys_so_far_typed(&mut self) {

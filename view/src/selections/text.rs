@@ -367,11 +367,9 @@ impl<'a> DocumentText<'a> {
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its
     /// block: with the block cut to its first two lines, byte 1044 of version A becomes 56, the end
-    /// of line 2. `None` when the block is gone or shows no text.
+    /// of line 2. No place lies inside a character or a line end, or behind that of the last line: in
+    /// `ab\r\nx` byte 3 becomes 2. `None` when the block is gone or shows no text.
     pub fn nearest(&self, position: Position) -> Option<Position> {
-        if self.number_of_line_at(position).is_some() {
-            return Some(position);
-        }
         let block = self.block_of(position)?;
         let byte = block.text.floor_char_boundary(position.byte);
         let line = self.line_at(Position { byte, ..position })?;

@@ -562,6 +562,51 @@ fn a_selection_stays_selected() {
     assert_eq!(view.context("mode"), Some("visual"));
 }
 
+/// Selections of `abcdef\r\nxyz\r\n` of which one end is at byte 3, which the text has as another when it
+/// is read again: the keys that make one, the text then, and the anchor and the head in it.
+const ENDS_WITH_NO_PLACE: [(&str, &str, (usize, usize)); 3] = [
+    // Byte 3 is between the `\r` and the `\n`.
+    ("3 l v l", "ab\r\nxyz\r\n", (2, 4)),
+    ("4 l v h", "ab\r\nxyz\r\n", (4, 2)),
+    // Byte 3 is inside the `é`.
+    ("3 l v 2 l", "abéxyz\r\n", (2, 5)),
+];
+
+/// Another window took `cdef` out meanwhile. A line end and a character stay whole: `d` takes the whole of
+/// one, and leaves no half of it.
+#[test]
+fn a_selection_never_ends_inside_a_line_end_or_a_character() {
+    for (keys, text, ends) in ENDS_WITH_NO_PLACE {
+        let mut view = view_of(vec![block(1, "abcdef\r\nxyz\r\n")]);
+        press(&mut view, keys);
+        view.take(Input::LinkClosed);
+        opened_with(&mut view, vec![block_after(7, text)]);
+        assert_eq!(anchor_and_head(&view), ends, "{keys}");
+    }
+
+    let mut view = view_of(vec![block(1, "abcdef\r\nxyz\r\n")]);
+    press(&mut view, "3 l v l");
+    view.take(Input::LinkClosed);
+    opened_with(&mut view, vec![block_after(7, "ab\r\nxyz\r\n")]);
+    press(&mut view, "d");
+    let ((start, end), text, _) = edit_and_group_asked(&mut view);
+    assert_eq!((start, end, text.as_str()), (2, 5, ""));
+    assert_eq!(view.register().unwrap().text, "\r\nx");
+}
+
+/// The same with no close: a push that leaves a gap in the numbers has the document read again.
+#[test]
+fn nor_when_the_document_is_read_again() {
+    for (keys, text, ends) in ENDS_WITH_NO_PLACE {
+        let mut view = view_of(vec![block(1, "abcdef\r\nxyz\r\n")]);
+        press(&mut view, keys);
+        view.take(pushed(change(3, 0, "z")));
+        assert_eq!(view.next_request(), Some(text_of_main()), "{keys}");
+        view.take(document(vec![block_after(3, text)]));
+        assert_eq!(anchor_and_head(&view), ends, "{keys}");
+    }
+}
+
 /// A core that was started again numbers its blocks anew: the number alone says nothing.
 #[test]
 fn a_selection_stays_only_in_the_block_it_was_in() {

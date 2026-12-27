@@ -5,6 +5,7 @@
 mod support;
 
 use sorcerer_ide::protocol::messages::WireBlock;
+use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use support::by_hand::{change, pushed, text_of_main};
@@ -234,6 +235,29 @@ fn line_ends_in_composed_text_are_those_of_the_file() {
     composed(&mut desk, "x\ny");
     desk.let_the_reply_come();
     assert_eq!(desk.text(), "x\r\nya\r\nb\r\n");
+}
+
+/// The record keeps the text as it was given, so `.` in a line that ends another way does right there. The
+/// same holds for text that an action brings.
+#[test]
+fn a_line_end_in_typed_text_is_that_of_the_line_it_goes_into() {
+    let mut desk = Desk::on_text("a\r\nb\nc\n");
+    desk.press("i");
+    composed(&mut desk, "x\ny");
+    desk.let_the_reply_come();
+    desk.press("escape");
+    assert_eq!(desk.text(), "x\r\nya\r\nb\nc\n");
+    let record = desk.view.recorded_change().unwrap();
+    let as_given = Action::InsertText(Some("x\ny".to_string()));
+    assert!(record.actions.contains(&as_given), "{record:?}");
+
+    desk.press("j .");
+    assert_eq!(desk.text(), "x\r\nya\r\nx\nyb\nc\n");
+
+    let mut desk = Desk::on_text("a\r\nb\n");
+    desk.view.run(as_given);
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "x\r\nya\r\nb\n");
 }
 
 #[test]
