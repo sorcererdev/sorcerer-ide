@@ -99,12 +99,26 @@ text = """
 A key, a click, the drag and the wheel find their action in a mapping (`view/src/keys/vim.toml`
 is the built-in one; a person's own file is read at start). Code in `view/src/` or `window/src/`
 that tests for a particular key, button or gesture, or that does what a key means without an
-action of the registry, is a finding. The one default is a typed character that no mapping binds,
-which is `insert_text` (any other unbound key is `cancel`). The editor's code names no mode
+action of the registry, is a finding. The one default is a typed character that no mapping binds:
+it is `insert_text` with the prompt open or with the setting `typed = "into_the_text"` in force, and
+`cancel` otherwise, as any other unbound key is. The editor's code names no mode
 (`normal`, `visual`, `insert`): a mode is a context a mapping declares, and what it changes is a
-setting of a layer (`cursor`, `rests`, `selection`, `move`). Only `view/src/keys/built_in.rs` says
-"Vim", to name the built-in file; `spellbook check` finds the name, and a mode's name or a key
-handled in code under another name is for this rule."""
+setting of a layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only
+`view/src/keys/built_in.rs` says "Vim", to name the built-in file; `spellbook check` finds the name,
+and a mode's name or a key handled in code under another name is for this rule. Which keys the window
+leaves to the system's input method is no meaning of a key: it asks the view what a press would do
+(`press_would`), and may look at the space bar, a held key and the accents by themselves."""
+
+[[rule]]
+id = "only-the-core-s-text-is-shown"
+text = """
+The view shows text that the core has confirmed, and no other: a key that types asks for an edit, and
+the copy changes when the reply or a push says so. The one exception is a composition that is still
+open, which is drawn at the cursor and is no part of the rows. Code that changes the copy's text by
+itself is a finding. One request is in flight at a time, and what is pressed while a row of actions
+waits is taken in its turn. An edit that was in flight when the connection closed is never sent again.
+The window reads its link on a thread and writes it on another; code on the window's own thread that
+waits for the core for longer than the 4 ms of the echo is a finding."""
 
 [[rule]]
 id = "tests-at-the-service-level"

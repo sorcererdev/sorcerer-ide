@@ -91,7 +91,7 @@ Run them all before you open a pull request.
 ## Running the window
 
 The window shows a file of the repository, in colour, with a cursor, selections, the keys of the
-Vim mapping and the wheel. It copies and moves; it does not change text yet. It runs on macOS
+Vim mapping and the wheel. It moves, copies and changes text, undoes and saves. It runs on macOS
 only, and it needs a core serving. In the repository:
 
 ```sh
@@ -105,8 +105,17 @@ The window is titled with the repository's name. A file you name is put at the t
 document `main`, unless a block of it is there already; with no file the window shows `main` as it
 is. With no core serving it says so and opens nothing; it never starts one. A file the core
 refuses (one that is not there, say) still opens the window, and the refusal is in its status
-row. `sorcerer-ide document` prints the same document in the terminal. The window reads from the
-core only when it starts, so a change made afterwards is shown when it is started again.
+row. `sorcerer-ide document` prints the same document in the terminal.
+
+What you type goes to the core, and the window shows the text once the core has it. Changes that others
+make, an agent say, are shown as they are made. A change that reaches the disk by another way, such as
+`git checkout` or `cargo fmt`, is shown only when a command next looks at that file: there is no file
+watcher yet. When the core ends, the window stays open, says that it is not answering, and connects
+again once a core serves; look then at the last thing you typed, as it may not have arrived. Nothing is on
+the disk until you save (`:w`).
+
+The core and the window have to be of the same version. After you pull, install both again, and stop the
+core and serve again.
 
 ## Keys, and recording the Neovim files
 
@@ -122,13 +131,28 @@ Begin your file with `parent = "vim"` to keep the built-in layers and add your o
 parent = "vim"
 
 [[layer]]
-when = "prompt == closed"
+when = "mode == normal and prompt == closed"
 keys."H" = "move first_non_blank"
+
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+
 ```
 
-Give a layer of keys the condition `prompt == closed`, as here. A layer with no `when` holds while
-a line is typed after `:` too, and your layers come after the built-in ones, so it takes its keys
-from the prompt: with `q` bound in one, `:q` could not be typed.
+The second layer leaves typing with `j k`, as `escape` does. There is no time limit: a `j` that you type
+shows at the next key, whatever that is, since only then is it known that it does not begin `j k`. So
+`j a` gives `ja`, and a `j` you stop at is not lost, only not seen yet. With an input method on that
+composes letters itself, such as a Japanese one, the letters never come as keys and `j k` does not work.
+
+Give each layer of keys the mode it is for and `prompt == closed`, as here. A layer with
+`prompt == closed` alone holds while you type into the text too, and your layers come after the built-in
+ones, so it would take its keys from typing: with `H` bound in one, no `H` could be typed. A layer with
+no `when` holds after `:` as well: with `q` bound in one, `:q` could not be typed.
+
+A layer can also have settings, which say how the cursor and the selections behave: `cursor`, `rests`,
+`selection`, `move` and `typed`. `typed = "into_the_text"` has a typed character that no layer binds go
+into the text; without it such a key does nothing.
 
 The built-in mapping is measured against Neovim. `view/tests/neovim/cases.toml` is written by hand:
 each case is a name, a text or a fixture, where the cursor starts and the keys. `record.lua` plays
@@ -141,10 +165,14 @@ cargo test -p sorcerer-ide-view --test neovim
 ```
 
 Do not write `expected.json` by hand, and read what changed in it before you commit. The test
-needs no Neovim: it plays each case in the view and compares the cursor, the mode, the register
-and the text. Where the view is meant to differ, the case has a `differs` with the reason and a
+needs no Neovim: it plays each case in the view and compares the text, the cursor, the mode and the
+register. Where the view is meant to differ, the case has a `differs` with the reason and a
 `gives` with what the view gives; the test fails if either stops being true. The header of
 `cases.toml` says the rest.
+
+A key in a case is a character, or one of the names that the script knows: `backspace`, `ctrl-d`,
+`ctrl-r`, `ctrl-u`, `enter`, `escape`, `space` and `tab`. Another one is added to the table `NAMED_KEYS`
+of `record.lua`. A case that types ends with `escape`.
 
 ## Tests
 

@@ -56,6 +56,10 @@
 # - That no key is handled outside the mapping (a test for a particular key, button or gesture in
 #   `view/src/` or `window/src/`, but the one default of `insert_text`) is no match either: it is
 #   scry's `no-key-outside-the-mapping`. A gap to close in spellbook, not with a script beside it.
+# - That the view shows only the core's text (scry's `only-the-core-s-text-is-shown`): that nothing but
+#   a reply, a push or a document changes the copy's text, that one request is in flight at a time, that
+#   an edit is not sent again after the connection closed, and that the window's own thread never waits
+#   for the core for longer than 4 ms. They are about which function calls which, and when.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.
