@@ -110,7 +110,8 @@ impl View {
     ///
     /// An action that edits waits for the core's reply, and the rest of its row with it. A key, a click
     /// or a drag that comes meanwhile is taken after that row, and shows nothing until then. The place
-    /// in the text that a click or a drag was at is followed through what changes before its turn.
+    /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
+    /// from the clipboard waits for the window in the same way.
     pub fn take(&mut self, input: Input) {
         match input {
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
@@ -126,6 +127,7 @@ impl View {
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
+            Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
         }
         self.list_the_keys_anew();
@@ -185,7 +187,8 @@ impl View {
         }
     }
 
-    /// Whether the view has nothing to send and awaits no reply.
+    /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
+    /// the clipboard.
     pub fn settled(&self) -> bool {
         self.has_opened() && self.exchange.is_settled()
     }
@@ -380,6 +383,7 @@ impl View {
         if self.has_a_paused_row() {
             return;
         }
+        self.exchange.forget_the_clipboard();
         let done = row.done(self.settings_in_force().typed);
         let done_with = if done.closes_the_change() {
             DoneWith::All

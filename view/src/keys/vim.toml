@@ -9,8 +9,8 @@ cursor = "block"
 rests = "on_a_character"
 wheel = "scroll_with_wheel"
 
-# What takes text out, and the ways to type other than `i`. It is before the layer below so that the
-# list of keys has it after that one's.
+# What takes text out or puts it in, and the ways to type other than `i`. It is before the layer
+# below so that the list of keys has it after that one's.
 [[layer]]
 when = "mode == normal and prompt == closed"
 keys."d" = "operator delete"
@@ -23,6 +23,8 @@ keys."I" = ["set mode insert", "cancel", "move first_non_blank_or_line_end"]
 keys."A" = ["set mode insert", "cancel", "move line_end"]
 keys."o" = ["open_line below", "set mode insert"]
 keys."O" = ["open_line above", "set mode insert"]
+keys."p" = "paste after"
+keys."P" = "paste before"
 
 # Every mode but the one that types, where a character is text. The list of keys shows its first
 # lines only, so what a person needs first is first.
@@ -154,6 +156,8 @@ keys."y" = ["cancel", "set mode normal", "collapse head"]
 keys."d" = ["cancel", "set mode normal", "collapse head"]
 keys."x" = ["cancel", "set mode normal", "collapse head"]
 keys."c" = ["cancel", "set mode insert", "collapse head"]
+keys."p" = ["paste after", "set mode normal"]
+keys."P" = ["paste after", "set mode normal"]
 keys."i w" = ["select inside_word", "set mode visual"]
 keys."a w" = ["select around_word", "set mode visual"]
 keys."i (" = ["select inside (", "set mode visual"]

@@ -220,6 +220,8 @@ impl Render for DocumentWindow {
 fn carry_out(effect: Effect, window: &mut Window, cx: &mut Context<DocumentWindow>) {
     match effect {
         Effect::ToClipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+        // No text is given back yet, so a paste from the clipboard waits.
+        Effect::ReadClipboard => {}
         Effect::CloseWindow => window.remove_window(),
     }
 }

@@ -19,7 +19,8 @@ use crate::waiting::WaitingOperator;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
-/// needs a selection that covers something, `count_digit 0` a number to go on with,
+/// needs a selection that covers something, `paste` a register that holds text, `count_digit 0` a
+/// number to go on with,
 /// `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane` with `left`.
 /// An action that wants a character and has none cannot run, nor can `place_cursor` when it is not
 /// the pointer that asks. Nothing can be asked of the core while a row waits for its answer: only the
@@ -43,6 +44,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Copy
         | Action::Delete
         | Action::Change
+        | Action::Paste(_)
         | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
@@ -82,6 +84,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Copy | Action::Delete | Action::Change => {
             view.covered().iter().any(|covered| !covered.is_empty())
         }
+        Action::Paste(_) => has_a_cursor && view.has_something_to_paste(),
         Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
@@ -105,6 +108,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
     match action {
         Action::Delete
         | Action::Change
+        | Action::Paste(_)
         | Action::DeleteBack
         | Action::BreakLine
         | Action::OpenLine(_)
@@ -157,7 +161,8 @@ pub(crate) enum RowIs {
 /// An action that asks something of the core pauses the row. What `row` has left is to be run once the
 /// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
 /// prompt's line asks for is the next one of the row. An `undo` with an indent to be taken out first
-/// pauses the row for that, and then runs again.
+/// pauses the row for that, and then runs again. So does a `paste` that must first have from the window
+/// what the clipboard holds.
 pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     while let Some(action) = row.take_next() {
         if !can_run(&action, view) {
@@ -170,7 +175,7 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             Some(operator) => run_for_an_operator(&action, operator, row, view),
         };
         match ran {
-            None => return RowIs::AtItsEnd,
+            None | Some(Ran::GivesUp) => return RowIs::AtItsEnd,
             Some(Ran::Pauses) => return RowIs::Paused,
             Some(Ran::PausesAndRunsAgain) => {
                 row.put_next(action);
@@ -273,6 +278,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
         Action::Delete
         | Action::Change
+        | Action::Paste(_)
         | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
@@ -325,6 +331,7 @@ impl ToAnOperator<'_> {
             | Action::Copy
             | Action::Delete
             | Action::Change
+            | Action::Paste(_)
             | Action::Set { .. }
             | Action::DeleteBack
             | Action::BreakLine
@@ -354,6 +361,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Copy => return view.act_on_the_selections(OperatorName::Copy),
         Action::Delete => return view.act_on_the_selections(OperatorName::Delete),
         Action::Change => return view.act_on_the_selections(OperatorName::Change),
+        Action::Paste(place) => return view.paste(*place),
         Action::Register(name) => {
             if let Some(name) = name.and_then(RegisterName::of) {
                 view.wait_for(view.waiting().clone().with_register(name));

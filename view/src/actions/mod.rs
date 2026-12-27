@@ -4,6 +4,7 @@ pub mod action;
 pub mod edits;
 pub mod last_line;
 pub mod operators;
+pub mod pasting;
 pub mod registry;
 pub mod row;
 pub mod run;

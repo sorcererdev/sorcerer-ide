@@ -19,6 +19,9 @@ use crate::selections::position::Position;
 ///
 /// Where `delete` takes a last line end out, none is put in its place, as more of the file may follow
 /// the block: `b\n` deleted from `a\nb\n` leaves `a\n`. After `change` it is `a\n\n`, to type on.
+///
+/// What is pasted needs nothing here. A register that ends in a line end puts just that there, and no
+/// empty line after it: `x\n` as characters, pasted after the `b` of `a\nb`, leaves `a\nbx\n`.
 pub(crate) struct LastLine {
     /// The start of the last edit in the block.
     start: Position,
@@ -53,7 +56,10 @@ impl LastLine {
         let has_a_last_line_end = block.text.ends_with('\n');
         let replaced = match last.made_of {
             MadeOf::DeletedCharacters | MadeOf::WholeLines if has_a_last_line_end => return None,
-            MadeOf::Characters | MadeOf::DeletedCharacters => a_line_end_after(last, &above)?,
+            MadeOf::PastedOver => return None,
+            MadeOf::Characters | MadeOf::ANewLine | MadeOf::DeletedCharacters => {
+                a_line_end_after(last, &above)?
+            }
             MadeOf::WholeLines => the_line_end_before(start, &above)?,
         };
         Some(LastLine { start, replaced })
@@ -76,8 +82,11 @@ pub(crate) fn landing_on(last_lines: &[LastLine], landing: Landing) -> Landing {
 /// The line end for the last line, after the edit `last`, or `None` where that line has text or is the
 /// only one. `above` is what the text then has before the edit.
 fn a_line_end_after(last: &Replaced, above: &str) -> Option<Replaced> {
-    let without_an_indent = last.text.trim_end_matches([' ', '\t']);
-    let line_end = line_end_of(without_an_indent).or_else(|| {
+    let up_to_an_indent = match last.made_of {
+        MadeOf::ANewLine => last.text.trim_end_matches([' ', '\t']),
+        _ => &last.text,
+    };
+    let line_end = line_end_of(up_to_an_indent).or_else(|| {
         let is_empty = last.text.is_empty();
         line_end_of(above).filter(|_| is_empty)
     })?;
@@ -116,7 +125,7 @@ fn text_after(edits: &[&Replaced], text: &str) -> String {
 }
 
 /// The line end that `text` ends with, one byte or two.
-fn line_end_of(text: &str) -> Option<&'static str> {
+pub(crate) fn line_end_of(text: &str) -> Option<&'static str> {
     ["\r\n", "\n"]
         .into_iter()
         .find(|line_end| text.ends_with(line_end))

@@ -81,6 +81,7 @@ pub(crate) struct Exchange {
     tries: Tries,
     reading: Reading,
     awaited: Option<Asked>,
+    clipboard: Clipboard,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
     paused: Option<Row>,
@@ -108,6 +109,17 @@ enum Reading {
     InAMoment,
     /// It is asked for once nothing else is awaited.
     Needed,
+}
+
+/// What has become of asking the window for what the clipboard holds. This is apart from what is awaited
+/// of the core, so that a document can be read again meanwhile, and no reply is taken for the clipboard.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Clipboard {
+    #[default]
+    NotAskedFor,
+    Awaited,
+    /// The window has answered: `None` when there is no text.
+    HasCome(Option<String>),
 }
 
 /// What becomes of a row whose edits were refused.
@@ -227,7 +239,7 @@ impl Exchange {
 
     /// The row that waited, once there is nothing more for it to wait for.
     pub(crate) fn row_to_go_on_with(&mut self) -> Option<Row> {
-        if self.is_settled() {
+        if self.is_settled() && self.clipboard != Clipboard::Awaited {
             self.paused.take()
         } else {
             None
@@ -264,6 +276,38 @@ impl Exchange {
     /// Whether what comes now goes in line: a row waits, or something is in line before it.
     pub(crate) fn has_a_line(&self) -> bool {
         self.has_a_paused_row() || !self.in_line.is_empty()
+    }
+
+    /// The window is asked for what the clipboard holds. The row that is to be paused waits for that, and
+    /// nothing is awaited of the core.
+    pub(crate) fn await_the_clipboard(&mut self) {
+        self.clipboard = Clipboard::Awaited;
+    }
+
+    /// The window has said what the clipboard holds, `None` for no text. Without a row that waits for
+    /// it, it is not kept.
+    pub(crate) fn clipboard_has_come(&mut self, text: Option<String>) {
+        if self.clipboard == Clipboard::Awaited {
+            self.clipboard = Clipboard::HasCome(text);
+        }
+    }
+
+    pub(crate) fn has_the_clipboard(&self) -> bool {
+        matches!(self.clipboard, Clipboard::HasCome(_))
+    }
+
+    /// What the clipboard held, for the row that waited for it. `None` when the window has not said, and
+    /// from then on: another paste is to ask again.
+    pub(crate) fn use_the_clipboard(&mut self) -> Option<Option<String>> {
+        match std::mem::take(&mut self.clipboard) {
+            Clipboard::HasCome(text) => Some(text),
+            Clipboard::NotAskedFor | Clipboard::Awaited => None,
+        }
+    }
+
+    /// The row that asked for the clipboard has ended: what comes, or has come, is for nobody.
+    pub(crate) fn forget_the_clipboard(&mut self) {
+        self.clipboard = Clipboard::NotAskedFor;
     }
 
     /// Has the place of each click and drag in line go where `moved` says: the text has changed.

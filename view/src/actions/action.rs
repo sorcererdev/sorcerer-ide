@@ -132,6 +132,14 @@ pub enum Side {
     Above,
 }
 
+/// Where text is pasted at a cursor: characters after or before the one it is on, and lines below or
+/// above its line. Over a selection it makes no difference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    After,
+    Before,
+}
+
 /// One thing the editor can be asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -146,7 +154,9 @@ pub enum Action {
     /// Takes out what the selections cover, but of whole lines leaves one to type on. It never waits for
     /// a motion.
     Change,
-    /// The register the next copy, delete or change uses. `None` until a character is given.
+    /// Puts the text of the register beside each cursor, or in place of what is selected.
+    Paste(Place),
+    /// The register the next copy, delete, change or paste uses. `None` until a character is given.
     Register(Option<char>),
     CountDigit(u8),
     /// Sets a context the mapping declared: `set prompt open`.
@@ -187,6 +197,7 @@ const SELECT: &str = "select";
 const COLLAPSE: &str = "collapse";
 const OPERATOR: &str = "operator";
 const OPEN_LINE: &str = "open_line";
+const PASTE: &str = "paste";
 const REGISTER: &str = "register";
 const COUNT_DIGIT: &str = "count_digit";
 const SET: &str = "set";
@@ -326,6 +337,8 @@ const ENDS: &[(&str, End)] = &[
 
 const SIDES: &[(&str, Side)] = &[("below", Side::Below), ("above", Side::Above)];
 
+const PLACES: &[(&str, Place)] = &[("after", Place::After), ("before", Place::Before)];
+
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[
     ("copy", OperatorName::Copy),
@@ -370,6 +383,9 @@ impl Action {
             OPEN_LINE => one_word(name, "a side", &words)
                 .and_then(|word| value_of(SIDES, "side", word))
                 .map(Action::OpenLine),
+            PASTE => one_word(name, "a place", &words)
+                .and_then(|word| value_of(PLACES, "place", word))
+                .map(Action::Paste),
             REGISTER => optional_character(name, rest).map(Action::Register),
             COUNT_DIGIT => one_word(name, "a digit", &words)
                 .and_then(digit)
@@ -392,6 +408,7 @@ impl Action {
             Action::Collapse(end) => format!("{COLLAPSE} {}", word_of(ENDS, end)),
             Action::Operator(name) => format!("{OPERATOR} {}", word_of(OPERATORS, name)),
             Action::OpenLine(side) => format!("{OPEN_LINE} {}", word_of(SIDES, side)),
+            Action::Paste(place) => format!("{PASTE} {}", word_of(PLACES, place)),
             Action::Register(character) => {
                 format!(
                     "{REGISTER}{}",
@@ -438,6 +455,7 @@ impl Action {
             | Action::Copy
             | Action::Delete
             | Action::Change
+            | Action::Paste(_)
             | Action::CountDigit(_)
             | Action::Set { .. }
             | Action::Cancel

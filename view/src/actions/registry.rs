@@ -59,9 +59,14 @@ static REGISTRY: &[Entry] = &[
         "Puts the selected text in the register and takes it out, but of whole lines leaves one to type on.",
     ),
     entry(
+        "paste",
+        "<place>",
+        "Puts the register's text after or before the cursor, or in place of what is selected, as often as the count says.",
+    ),
+    entry(
         "register",
         "<character>",
-        "Names the register the next copy, delete or change uses.",
+        "Names the register the next copy, delete, change or paste uses.",
     ),
     entry(
         "count_digit",

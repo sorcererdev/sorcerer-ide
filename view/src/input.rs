@@ -19,6 +19,11 @@ pub enum Input {
     Wheel { rows: i32 },
     /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
+    /// What the clipboard holds, once the view has asked for it ([`Effect::ReadClipboard`]): `None` when
+    /// that is no text.
+    ///
+    /// [`Effect::ReadClipboard`]: crate::effect::Effect::ReadClipboard
+    Clipboard(Option<String>),
     /// A moment has passed since the view asked for one (`View::wants_a_moment`).
     AMomentPassed,
 }

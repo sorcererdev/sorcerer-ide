@@ -3,7 +3,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Side;
-use crate::actions::edits::{Landing, PlannedEdits, Replaced};
+use crate::actions::edits::{Landing, MadeOf, PlannedEdits, Replaced};
 use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
 use crate::selections::position::Position;
@@ -116,6 +116,7 @@ impl Typing<'_> {
         let indent = line.blanks_before(taken.end);
         let replaced = Replaced {
             text: format!("{}{indent}", self.text.line_end_like_that_at(head)),
+            made_of: MadeOf::ANewLine,
             ..Replaced::by_nothing(start, end - start.byte)
         };
         let landing = Landing {
@@ -150,6 +151,7 @@ impl Typing<'_> {
         };
         let replaced = Replaced {
             text,
+            made_of: MadeOf::ANewLine,
             ..Replaced::by_nothing(line.at(at), 0)
         };
         let landing = Landing {

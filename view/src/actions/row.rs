@@ -24,6 +24,8 @@ pub(crate) enum Ran {
     /// It waits for an answer first, and then runs this action again: before an undo, an indent that
     /// nobody typed after goes out.
     PausesAndRunsAgain,
+    /// The action could not do what it is there for, and has said why. Nothing more of the row runs.
+    GivesUp,
 }
 
 /// The actions of a row that are still to run, the first next, and what those that ran have done.

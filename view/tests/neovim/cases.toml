@@ -4905,3 +4905,436 @@ keys = "d o x"
 name = "y O"
 text = "a b\nc\n"
 keys = "y O x"
+
+# --- p and P ---------------------------------------------------------------------------------------
+
+[[case]]
+name = "p with an empty register"
+text = "abc\n"
+start = [1, 1]
+keys = "p"
+
+[[case]]
+name = "p with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "P with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l P"
+
+[[case]]
+name = "3 p with a character"
+text = "abc\n"
+keys = "y l 3 p"
+
+[[case]]
+name = "3 P with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l 3 P"
+
+[[case]]
+name = "p with a word"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "y i w p"
+
+[[case]]
+name = "P with a word"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "y i w P"
+
+[[case]]
+name = "p with a wide character"
+text = "héé\n"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "2 p with a wide character"
+text = "éa\n"
+keys = "y l 2 p"
+
+[[case]]
+name = "p on an empty line"
+text = "a\n\nb\n"
+keys = "y l j p"
+
+[[case]]
+name = "P on an empty line"
+text = "a\n\nb\n"
+keys = "y l j P"
+
+[[case]]
+name = "p on a last line with no line end"
+text = "ab"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "p with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y k p"
+
+[[case]]
+name = "P with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y k P"
+
+[[case]]
+name = "2 p with a line"
+text = "a\nb\n"
+keys = "y y 2 p"
+
+[[case]]
+name = "2 P with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y 2 P"
+
+[[case]]
+name = "p with a line of blanks"
+text = "ab\n   \n"
+start = [2, 1]
+keys = "y y k p"
+
+[[case]]
+name = "p with an empty line"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "y y k p"
+
+[[case]]
+name = "p with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j p"
+
+[[case]]
+name = "p with a line on the last line, with a line end"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "y y j p"
+
+[[case]]
+name = "P with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j P"
+
+[[case]]
+name = "2 p with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j 2 p"
+
+[[case]]
+name = "p with an empty line on the last line"
+text = "a\n\ncd"
+start = [2, 0]
+keys = "y y j p"
+
+[[case]]
+name = "d d p"
+text = "a\nb\nc\n"
+keys = "d d p"
+
+[[case]]
+name = "d d p with two lines"
+text = "a\nb"
+keys = "d d p"
+
+[[case]]
+name = "d d P on the last line"
+text = "a\nb"
+start = [2, 0]
+keys = "d d P"
+
+[[case]]
+name = "x p"
+text = "abc\n"
+keys = "x p"
+
+[[case]]
+name = "p with a line, and j"
+text = "  ab\ncd\n  ef\n"
+start = [1, 3]
+keys = "y y j p j"
+
+[[case]]
+name = "p with a line after $, and k"
+text = "abcdef\nab\nabcdef\n"
+keys = "y y $ j p k"
+
+[[case]]
+name = "p with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y p"
+
+[[case]]
+name = "P with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y P"
+
+[[case]]
+name = "2 p with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y 2 p"
+
+[[case]]
+name = "2 P with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y 2 P"
+
+[[case]]
+name = "p with a line end as characters"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k p"
+
+[[case]]
+name = "P with a line end as characters"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k P"
+
+[[case]]
+name = "p with a line end as characters at a line's end"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k $ p"
+
+[[case]]
+name = "p with characters and their line end"
+text = "ab\ncd\n"
+keys = "v $ y j p"
+
+[[case]]
+name = "p with characters and their line end on an empty last line"
+text = "ab\n\n"
+keys = "v $ y j p"
+
+[[case]]
+name = "p with characters and their line end on a last line with none"
+text = "ab\ncd"
+keys = "v $ y j $ p"
+differs = "a paste that ends in a line end gets no other at the text's end, and Neovim has an empty line below it"
+gives = '2:2 n "ab\n" v "ab\ncdab"'
+
+[[case]]
+name = "p over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l p"
+
+[[case]]
+name = "P over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:2 n "de" v "abc\nabcf\nghi"'
+
+[[case]]
+name = "2 p over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l 2 p"
+
+[[case]]
+name = "p over a line's end with a character"
+text = "abc\ndef\nghi\n"
+keys = "y l j v $ p"
+
+[[case]]
+name = "p over characters of two lines with a character"
+text = "abc\ndef\nghi\n"
+keys = "y l j v j p"
+
+[[case]]
+name = "p over a character with characters of two lines"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "v j y j v p"
+
+[[case]]
+name = "p over characters with a line"
+text = "abc\ndef\n"
+keys = "y y j v i w p"
+
+[[case]]
+name = "p over a character with a line"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "y y j v p"
+
+[[case]]
+name = "2 p over characters with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j v l 2 p"
+
+[[case]]
+name = "p over a line's end with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j v $ p"
+
+[[case]]
+name = "p over the line that was copied, as characters"
+text = "abc\n"
+keys = "y y v $ p"
+
+[[case]]
+name = "p over the characters of a last line with no line end, with a line"
+text = "ab\ncd"
+keys = "y y j v $ p"
+differs = "a paste that ends in a line end gets no other at the text's end, and Neovim has an empty line below it"
+gives = '3:0 n "cd" v "ab\n\nab"'
+
+[[case]]
+name = "p over an empty line with a character"
+text = "ab\n\ncd\n"
+keys = "y l j v p"
+
+[[case]]
+name = "p over an empty line with a line"
+text = "ab\n\ncd\n"
+keys = "y y j v p"
+
+[[case]]
+name = "p over an empty last line with a line"
+text = "abc\n\n"
+keys = "y y j v p"
+
+[[case]]
+name = "p over an empty last line with a character"
+text = "abc\n\n"
+keys = "y l j v p"
+
+[[case]]
+name = "p over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V p"
+
+[[case]]
+name = "P over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:0 n "def\n" V "abc\nabc"'
+
+[[case]]
+name = "2 p over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V 2 p"
+
+[[case]]
+name = "p over whole lines with blanks and characters"
+text = "  xy\nabc\ndef\n"
+keys = "v $ h y j V p"
+
+[[case]]
+name = "p over whole lines with characters and their line end"
+text = "  xy\nabc\ndef\n"
+keys = "v $ y j V p"
+
+[[case]]
+name = "p over whole lines with characters of two lines"
+text = "  xy\nabc\ndef\n"
+start = [1, 1]
+keys = "v j y j V p"
+
+[[case]]
+name = "p over whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V p"
+
+[[case]]
+name = "P over whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:0 n "def\n" V "abc\nabc\nghi"'
+
+[[case]]
+name = "p over two whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V j p"
+
+[[case]]
+name = "2 p over whole lines with an indented line"
+text = "  abc\ndef\nghi\n"
+keys = "y y j V 2 p"
+
+[[case]]
+name = "p over the last line with a line"
+text = "abc\ndef"
+keys = "y y j V p"
+
+[[case]]
+name = "p over the last line with an empty line"
+text = "a\n\ncd"
+start = [2, 0]
+keys = "y y j V p"
+
+[[case]]
+name = "p over the last line with characters"
+text = "abc\ndef"
+keys = "y i w j V p"
+
+[[case]]
+name = "p over the last line with characters and their line end"
+text = "ab\ncd"
+keys = "v $ y j V p"
+
+[[case]]
+name = "p over the only line with itself"
+text = "abc\n"
+keys = "y y V p"
+
+[[case]]
+name = "p over one word after another"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v i w p j v i w p"
+
+[[case]]
+name = "p with a line and u"
+text = "abc\ndef\n"
+start = [1, 1]
+keys = "y y p u"
+differs = "the view goes to where the text was put in, and Neovim to where the cursor was before the change"
+gives = '2:0 n "abc\n" V "abc\ndef"'
+
+[[case]]
+name = "p over characters and u"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "y y v j p u"
+
+[[case]]
+name = "d p"
+text = "abc\ndef\n"
+keys = "y l d p x"
+
+[[case]]
+name = "p over a selection with an empty register"
+text = "abc\n"
+start = [1, 1]
+keys = "v l p"
+differs = "with nothing to paste the key does nothing, and Neovim takes the selection out"
+gives = '1:2 v "" v "abc"'
+
+[[case]]
+name = "p over the last line with a line, and k"
+text = "abc\n b"
+start = [2, 1]
+keys = "y y 0 V l p k"
+differs = "the head keeps the column it is at, and Neovim one from before the paste, on the last line only"
+gives = '1:1 n " b\n" V "abc\n b"'

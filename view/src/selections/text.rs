@@ -328,14 +328,14 @@ impl<'a> DocumentText<'a> {
     /// The line end that a line made from the one `position` is on gets: that line's own, or where it has
     /// none that of the line above it in its block. It is `\n` in a block of one line with none.
     pub(crate) fn line_end_like_that_at(&self, position: Position) -> &'static str {
-        let up_to_the_line_end = self
-            .block_of(position)
-            .zip(self.line_at(position))
-            .map_or("", |(block, line)| &block.text[..line.past_the_line_end()]);
-        match up_to_the_line_end.rsplit_once('\n') {
-            Some((above, _)) if above.ends_with('\r') => "\r\n",
-            _ => "\n",
-        }
+        self.line_end_known_at(position).unwrap_or("\n")
+    }
+
+    /// The same, or `None` where neither that line nor one above it in its block has a line end.
+    pub(crate) fn line_end_known_at(&self, position: Position) -> Option<&'static str> {
+        let (block, line) = self.block_of(position).zip(self.line_at(position))?;
+        let (above, _) = block.text[..line.past_the_line_end()].rsplit_once('\n')?;
+        Some(if above.ends_with('\r') { "\r\n" } else { "\n" })
     }
 
     /// The place of the character before `position`, or `position` itself at its block's start: an edit

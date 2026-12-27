@@ -1,6 +1,8 @@
 //! Actions: the text form reads back, mistakes are named, and the registry has every action.
 
-use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Side, Target};
+use sorcerer_ide_view::actions::action::{
+    Action, End, Object, OperatorName, Pair, Place, Side, Target,
+};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
 const PLAIN_TARGETS: [Target; 29] = [
@@ -106,6 +108,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::ScrollWithWheel,
         Action::Quit,
     ];
+    actions.extend([Place::After, Place::Before].map(Action::Paste));
     actions.extend(every_target().into_iter().map(Action::Move));
     actions.extend(every_target().into_iter().map(Action::Extend));
     actions.extend(every_object().into_iter().map(Action::Select));
@@ -229,5 +232,4 @@ fn the_registry_has_a_sentence_for_every_action() {
             entry.name
         );
     }
-    assert!(registry().iter().all(|entry| entry.name != "paste"));
 }

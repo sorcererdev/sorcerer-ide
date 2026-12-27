@@ -66,6 +66,11 @@ pub enum MadeOf {
     /// the text goes on in the block below.
     DeletedCharacters,
     WholeLines,
+    /// Any text, that a new line takes the place of: a line end and the indent after it.
+    ANewLine,
+    /// Any text, that pasted text takes the place of. That is all there is to put in: it has what the
+    /// block's last line needs already.
+    PastedOver,
 }
 
 impl PlannedEdits {
