@@ -78,14 +78,22 @@ impl Typing<'_> {
     /// `\r\n`. At a block's start there is nothing to take, and with no other head there is no edit.
     pub(crate) fn delete_back(&self) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
-        let (replaced, landings) = heads
-            .map(|head| {
-                let start = self.text.one_back_in_its_block(head);
-                let bytes = head.byte - start.byte;
-                (Replaced::by_nothing(start, bytes), Landing::at(start))
-            })
-            .unzip();
+        let (replaced, landings) = heads.map(|head| self.taken_before(head)).unzip();
         PlannedEdits::of(replaced, landings, self.blocks)
+    }
+
+    /// Nothing in place of what goes before `head`. What that leaves of an indent that nobody typed after
+    /// is still the editor's: of four blanks, three are given then.
+    fn taken_before(&self, head: Position) -> (Replaced, Landing) {
+        let start = self.text.one_back_in_its_block(head);
+        let left_of_an_indent = self
+            .indent_given_at(head)
+            .map_or(0, |given| start.byte.saturating_sub(given.bytes.start));
+        let landing = Landing {
+            indent: left_of_an_indent,
+            ..Landing::at(start)
+        };
+        (Replaced::by_nothing(start, head.byte - start.byte), landing)
     }
 
     /// Ends the line at each head, and begins one below it with the same indent and line end. The head
@@ -101,7 +109,7 @@ impl Typing<'_> {
     /// goes to the new line, so `  a` with `enter` twice at its end has an empty line below it.
     fn broken_at(&self, head: Position) -> Option<(Replaced, Landing)> {
         let line = self.text.line_at(head)?;
-        let given = self.given_indents.iter().find(|given| given.holds(head));
+        let given = self.indent_given_at(head);
         let taken = given.map_or(head.byte..head.byte, |given| given.bytes.clone());
         let start = line.at(taken.start);
         let end = line.past_the_blanks_at(taken.end);
@@ -115,6 +123,11 @@ impl Typing<'_> {
             ..Landing::at(start)
         };
         Some((replaced, landing))
+    }
+
+    /// The indent `head` is in or at an end of, which nobody has typed after.
+    fn indent_given_at(&self, head: Position) -> Option<&GivenIndent> {
+        self.given_indents.iter().find(|given| given.holds(head))
     }
 
     /// Makes a line on the `side` of each head's line, which holds only the indent of that line, with

@@ -102,6 +102,11 @@ impl SelectionSet {
         self.each(|selection| selection.with_head(position, None))
     }
 
+    /// Each where it is, with its head wanting the column it is at and none it wanted before.
+    pub(crate) fn wanting_the_columns_they_are_at(&self) -> SelectionSet {
+        self.each(|selection| selection.with_head(selection.head(), None))
+    }
+
     /// Each made to cover the `object` at its head, `count` being the count typed before it. One
     /// with no such object, or with one that covers nothing, as the inside of `()`, stays as it is.
     pub(crate) fn selecting(

@@ -12,7 +12,7 @@ use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 
 use super::core::{A_PATH, TestCore, VERSION_A};
-use super::documents::put_the_head_at;
+use super::documents::{head, put_the_head_at};
 use super::recording_link::{RecordingLink, WAIT};
 
 /// The rows of text of a desk's window.
@@ -173,6 +173,24 @@ impl Desk {
     fn settle(&mut self) {
         settle(&mut self.view, &self.link, WAIT).unwrap();
     }
+}
+
+/// The text, the head and the mode are these, and nothing waits for another key.
+pub fn assert_typed(desk: &Desk, text: &str, at: usize, mode: &str) {
+    assert_eq!(desk.text(), text);
+    assert_eq!(head(&desk.view), at, "{text}");
+    assert_eq!(desk.view.context("mode"), Some(mode), "{text}");
+    assert_eq!(desk.view.keys_so_far(), "", "{text}");
+    assert!(desk.view.settled(), "{text}");
+}
+
+/// `at` of version A renamed to `at_time`, 5 bytes longer, by an agent.
+pub fn agent_renames_at(desk: &Desk) {
+    desk.core.agent_replaces(
+        A_PATH,
+        "pub fn at(time: SystemTime) -> Self {",
+        "pub fn at_time(time: SystemTime) -> Self {\n        Self { time }\n    }",
+    );
 }
 
 /// Presses each of `keys` in turn. They are in the mapping's spelling with a space between two:

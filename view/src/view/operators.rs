@@ -29,7 +29,8 @@ impl View {
     }
 
     /// Has the `operator` that waited act on what lies between each head and `target`, or gives `None`
-    /// when no head has such a target.
+    /// when no head has such a target. With none to the left or to the right, as on an empty line, the
+    /// heads no longer want a column they had before.
     pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) -> Option<Ran> {
         let ground = self
             .document
@@ -37,6 +38,9 @@ impl View {
         let taken = TakenFromAll::by(&self.selections, &ground.text, |selection| {
             Taken::up_to(target, selection, &ground)
         });
+        if taken.is_none() && matches!(target, Target::Left | Target::Right) {
+            self.selections = self.selections.wanting_the_columns_they_are_at();
+        }
         taken.map(|taken| self.act_on_what_is_taken(operator, taken))
     }
 

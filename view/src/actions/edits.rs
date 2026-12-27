@@ -33,7 +33,8 @@ pub struct Landing {
     pub back: usize,
     pub then: OnItsLine,
     /// How many of the bytes before the head are an indent that the edit gives its line, for a person
-    /// to type after: 2 for `enter` at the end of `  a`. It is 0 for an edit that gives none.
+    /// to type after: 2 for `enter` at the end of `  a`, and 1 for `backspace` after it. It is 0 for an
+    /// edit that gives none.
     pub indent: usize,
 }
 

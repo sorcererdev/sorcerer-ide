@@ -4807,6 +4807,77 @@ start = [3, 4]
 keys = "c i ( escape"
 
 [[case]]
+name = "o, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "o backspace escape"
+
+[[case]]
+name = "O, backspace and escape on a line indented by a tab and a blank"
+text = "\t a\nb\n"
+keys = "O backspace escape"
+differs = "what backspace leaves of an indent goes too, as nobody typed it, and Neovim keeps it"
+gives = '1:0 n "" v "\n\t a\nb"'
+
+[[case]]
+name = "o, a letter, backspace and escape on a line with four blanks"
+text = "    a\nb\n"
+keys = "o x backspace escape"
+
+[[case]]
+name = "A, enter, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "A enter backspace escape"
+
+[[case]]
+name = "c c, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "c c backspace escape"
+
+[[case]]
+name = "o, escape, x and j"
+text = "  a\nbcde\n"
+keys = "o escape x j"
+
+[[case]]
+name = "o, escape, i, escape and j"
+text = "  a\nbcde\n"
+keys = "o escape i escape j"
+
+[[case]]
+name = "o, escape, a, escape and j"
+text = "  a\nbcde\n"
+keys = "o escape a escape j"
+
+[[case]]
+name = "o, escape, h and j"
+text = "  a\nbcde\n"
+keys = "o escape h j"
+
+[[case]]
+name = "x on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j x k"
+
+[[case]]
+name = "i and escape on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j i escape k"
+
+[[case]]
+name = "h on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j h k"
+
+[[case]]
+name = "d f with no such character below a long line, and k"
+text = "abcde\nab\n"
+start = [1, 3]
+keys = "j d f z k"
+
+[[case]]
 name = "C, enter and escape on an indented line"
 text = "  a\nb\n"
 start = [1, 2]
