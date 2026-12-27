@@ -1,0 +1,197 @@
+//! What actions ask of the view and have it do, but for the operators.
+
+use crate::actions::action::{Action, End, Object, Target};
+use crate::actions::edits::PlannedEdits;
+use crate::actions::row::Ran;
+use crate::context::Context;
+use crate::effect::Effect;
+use crate::keys::mapping::Moves;
+use crate::keys::settings_in_force::InForce;
+use crate::prompt::Prompt;
+use crate::selections::position::Position;
+use crate::selections::selection_set::SelectionSet;
+use crate::view::View;
+use crate::waiting::Waiting;
+
+impl View {
+    /// The prompt, while it is open.
+    pub(crate) fn prompt(&self) -> Option<&Prompt> {
+        self.keys.prompt()
+    }
+
+    /// Opens the prompt, changes its line, or closes it, and has the context say so.
+    pub(crate) fn set_prompt(&mut self, prompt: Option<Prompt>) {
+        self.keys.set_prompt(prompt);
+    }
+
+    /// The action the prompt's line asks for, as [`Prompt::action`] says.
+    pub(crate) fn action_in_the_prompt(&self) -> Result<Option<Action>, String> {
+        self.keys
+            .prompt()
+            .map_or(Ok(None), |prompt| prompt.action(self.keys.mapping()))
+    }
+
+    /// Leaves `effect` for the window, after those it has not taken yet.
+    pub(crate) fn ask_the_window(&mut self, effect: Effect) {
+        self.effects.push_back(effect);
+    }
+
+    /// The place in the text nearest to the pointer, while an action bound to a click or a drag
+    /// runs. `None` otherwise, and where no text is shown.
+    pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
+        self.document.position_nearest_to(self.pointed?.pointer()?)
+    }
+
+    /// The rows the wheel turned, while an action bound to it runs.
+    pub(crate) fn rows_turned(&self) -> Option<i32> {
+        self.pointed?.rows_turned()
+    }
+
+    /// Leaves one selection, empty, at the pointer.
+    pub(crate) fn place_the_cursor(&mut self) {
+        if let Some(position) = self.position_at_the_pointer() {
+            self.selections = SelectionSet::empty_at(position);
+        }
+    }
+
+    /// Moves every head to the pointer and keeps the anchors.
+    pub(crate) fn drag_the_selections(&mut self) {
+        if let Some(position) = self.position_at_the_pointer() {
+            self.selections = self.selections.extended_to(position);
+        }
+    }
+
+    /// Moves the window by the rows the wheel turned, and no head.
+    pub(crate) fn scroll_with_the_wheel(&mut self) {
+        self.document
+            .move_the_window(self.rows_turned().unwrap_or(0));
+    }
+
+    /// The value of every context, for an action to ask what can be set.
+    pub(crate) fn whole_context(&self) -> &Context {
+        self.keys.context()
+    }
+
+    /// Sets the mapping's context `name` to `value`. `can_run` has asked whether it can be set;
+    /// where it cannot, the context stays as it was.
+    pub(crate) fn set_context(&mut self, name: &str, value: &str) {
+        self.keys.set_context(name, value);
+    }
+
+    /// Forgets a sequence that has begun, so the next key starts a new one.
+    pub(crate) fn drop_the_keys_so_far(&mut self) {
+        self.keys.keep_the_keys(None);
+    }
+
+    /// Shows `text` in the status row until the next key is pressed or the next action is run by
+    /// name.
+    pub(crate) fn give_notice(&mut self, text: String) {
+        self.notice = Some(text);
+    }
+
+    /// Moves the head of every selection to `target`; the anchor follows it, unless the settings in
+    /// force say that a move keeps it.
+    pub(crate) fn move_selections(&mut self, target: &Target) {
+        self.send_the_heads_to(target, self.settings_in_force().moves);
+    }
+
+    /// Moves the head of every selection to `target` and keeps the anchor.
+    pub(crate) fn extend_selections(&mut self, target: &Target) {
+        self.send_the_heads_to(target, Moves::KeepsTheAnchor);
+    }
+
+    /// Makes every selection the `object` at its head, as the settings in force let a selection
+    /// cover it.
+    pub(crate) fn select_objects(&mut self, object: &Object) {
+        let count = self.use_the_count();
+        let covers = self.settings_in_force().selection;
+        self.selections = self
+            .selections
+            .selecting(object, count, covers, &self.text());
+    }
+
+    /// Whether some selection has an `object` at its head that it can cover: one that is not
+    /// empty. While an operator waits an empty one will do: the operator takes nothing from it, and
+    /// the cursor goes into it.
+    pub(crate) fn has_an_object_to_select(&self, object: &Object) -> bool {
+        let (count, text) = (self.keys.waiting().count(), self.text());
+        if self.keys.waiting().operator().is_some() {
+            return self.selections.have_an_object(object, count, &text);
+        }
+        let covers = self.settings_in_force().selection;
+        self.selections
+            .have_an_object_to_cover(object, count, covers, &text)
+    }
+
+    /// Moves every head to `target`, and the window with it for a half-window target.
+    fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
+        let count = self.use_the_count();
+        let settings = InForce {
+            moves,
+            ..self.settings_in_force()
+        };
+        let ground = self.document.ground_for(target, count);
+        self.selections = self.selections.moved(target, &ground, &settings);
+        self.document.move_the_window_with(target, count);
+    }
+
+    /// The count that waits, which waits no more.
+    fn use_the_count(&mut self) -> Option<usize> {
+        let count = self.keys.waiting().count();
+        self.wait_for(self.keys.waiting().without_the_count());
+        count
+    }
+
+    /// What waits for a later action.
+    pub(crate) fn waiting(&self) -> &Waiting {
+        self.keys.waiting()
+    }
+
+    /// Makes `waiting` what waits, and has the contexts say so.
+    pub(crate) fn wait_for(&mut self, waiting: Waiting) {
+        self.keys.wait_for(waiting);
+    }
+
+    /// Forgets the count, the register and the operator that wait.
+    pub(crate) fn drop_what_waits(&mut self) {
+        self.wait_for(Waiting::default());
+    }
+
+    /// Makes every selection empty, at the end of it that `end` names.
+    pub(crate) fn collapse_selections(&mut self, end: End) {
+        self.selections = self.selections.collapsed(end, &self.text());
+    }
+
+    /// Pulls every head back to where the settings in force let it rest.
+    pub(crate) fn rest_the_heads(&mut self) {
+        self.selections = self
+            .selections
+            .rested(&self.settings_in_force(), &self.text());
+    }
+
+    /// Moves the window by as little as will show the first head. On a block's first line the
+    /// header above it is shown too, when there is room.
+    pub(crate) fn show_the_head(&mut self) {
+        if let Some(selection) = self.selections.first() {
+            self.document.show(selection.head());
+        }
+    }
+
+    // --- Typing ---
+
+    /// Has `planned` sent to the core, for which the row that asks for it waits, or does nothing when
+    /// it has no edit. A count and a register that wait are given up.
+    pub(crate) fn have_made(&mut self, planned: PlannedEdits) -> Ran {
+        self.drop_what_waits();
+        if planned.edits.is_empty() {
+            return Ran::GoesOn;
+        }
+        self.exchange.ask_to_type(planned);
+        Ran::Pauses
+    }
+
+    /// Whether a row of actions waits for the core.
+    pub(crate) fn has_a_paused_row(&self) -> bool {
+        self.exchange.has_a_paused_row()
+    }
+}
