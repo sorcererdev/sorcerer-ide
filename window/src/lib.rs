@@ -2,6 +2,7 @@
 pub mod document_window;
 pub mod frame_element;
 pub mod listeners;
+pub mod measuring;
 pub mod messages;
 pub mod painted_rows;
 pub mod shaped_rows;

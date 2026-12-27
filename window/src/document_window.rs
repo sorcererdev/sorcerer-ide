@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use async_channel::Receiver;
+use async_channel::{Receiver, Sender};
 use gpui::{
     Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
     ScrollDelta, Subscription, Task, Window, WindowAppearance,
@@ -19,6 +19,7 @@ use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
 
 use crate::frame_element::{FrameElement, Painted};
+use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Arrivals, Asked};
 use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::Theme;
@@ -56,6 +57,8 @@ pub struct DocumentWindow {
     last_key: Option<KeyPress>,
     theme: Theme,
     painted: Option<Painted>,
+    /// Who is told of each paint, while typing is measured. `None` in ordinary use.
+    pub(crate) tells_of_paints: Option<Sender<Paint>>,
     _follows_the_system: Subscription,
     /// The task that takes what the core tells. It ends with the window.
     _listens: Task<()>,
@@ -97,6 +100,7 @@ impl DocumentWindow {
             last_key: None,
             theme: Theme::of_appearance(window.appearance()),
             painted: None,
+            tells_of_paints: None,
             _follows_the_system: follows_the_system,
             _listens: listens,
         }
@@ -156,6 +160,9 @@ impl DocumentWindow {
 
     /// Keeps what the element painted, for [`DocumentWindow::painted`].
     pub(crate) fn has_painted(&mut self, painted: Painted) {
+        if let Some(told) = &self.tells_of_paints {
+            tell_of_the_paint(told, &painted);
+        }
         self.painted = Some(painted);
     }
 

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Bounds, QuitMode, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px,
-    size,
+    App, AppContext, Bounds, Entity, QuitMode, TaskExt, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, px, size,
 };
 use gpui_platform::application;
 use sorcerer_ide_view::colour::GrammarColours;
@@ -26,6 +26,7 @@ use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 use sorcerer_ide_view::view::View;
 
 use crate::document_window::{DocumentWindow, title_of};
+use crate::measuring::{MEASURE_TYPING, Measuring};
 use crate::messages::read_on_a_thread;
 use crate::stderr_log;
 
@@ -35,6 +36,15 @@ const DOCUMENT: &str = "main";
 /// How long each reply of the opening exchange is awaited.
 const REPLY_WAIT: Duration = Duration::from_secs(5);
 
+/// Runs the program with the `arguments` of its command line, and gives its exit code. They are the file
+/// to show, if any, or the hidden [`MEASURE_TYPING`] and what to measure.
+pub fn run(arguments: &[String]) -> ExitCode {
+    match arguments {
+        [asked, what @ ..] if asked == MEASURE_TYPING => measure_typing(what),
+        _ => start(arguments.first().cloned()),
+    }
+}
+
 /// Runs the program with `typed`, the file named on its command line, if any, and gives its exit
 /// code.
 ///
@@ -43,16 +53,44 @@ const REPLY_WAIT: Duration = Duration::from_secs(5);
 /// ends with 0 once the window is closed. Outside a repository it ends with 2; with no core serving
 /// it says so, opens no window and ends with 1. A file the core refuses still opens the window,
 /// with the refusal in the status row.
-pub fn start(typed: Option<String>) -> ExitCode {
+fn start(typed: Option<String>) -> ExitCode {
+    open_with(typed, own_mapping_text(), |_, _, _| {})
+}
+
+/// Measures typing, as `arguments` say, in the repository the program was started in. It ends with 2 where
+/// the arguments are no good, and anywhere but in the system's temporary folder: it types into a file.
+fn measure_typing(arguments: &[String]) -> ExitCode {
+    let in_a_scratch_folder =
+        standing_here().is_some_and(|(standing, _)| Measuring::may_type_in(&standing.root));
+    match Measuring::of_arguments(arguments) {
+        Some(measuring) if in_a_scratch_folder => {
+            let file = measuring.file.clone();
+            open_with(Some(file), None, |document, window, cx| {
+                measuring.begin(document, window, cx)
+            })
+        }
+        _ => {
+            eprintln!("{}", cannot_measure_text());
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Opens the window with the file `typed`, and with the keys of `own`, and gives it to `once_open`.
+fn open_with(
+    typed: Option<String>,
+    own: Option<Result<String, String>>,
+    once_open: impl FnOnce(Entity<DocumentWindow>, &Window, &mut App) + 'static,
+) -> ExitCode {
     stderr_log::install();
     let Some((standing, here)) = standing_here() else {
         eprintln!("{}", not_in_a_repository_text());
         return ExitCode::from(2);
     };
     let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
-    match settled_view(&standing, show) {
+    match settled_view(&standing, show, own) {
         Ok((view, link)) => {
-            run_the_window(view, link, standing);
+            run_the_window(view, link, standing, once_open);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -76,9 +114,10 @@ fn standing_here() -> Option<(Standing, PathBuf)> {
 fn settled_view(
     standing: &Standing,
     show: Option<String>,
+    own: Option<Result<String, String>>,
 ) -> Result<(View, Arc<dyn CoreLink>), LinkError> {
     let link = watching_main(&standing.root)?;
-    let mut view = view_with_the_mapping(show, own_mapping_text());
+    let mut view = view_with_the_mapping(show, own);
     settle(&mut view, link.as_ref(), REPLY_WAIT)?;
     Ok((view, link))
 }
@@ -108,8 +147,13 @@ pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, St
 }
 
 /// Opens the window over `view` and runs until it is closed: the program ends with its last
-/// window.
-fn run_the_window(view: View, link: Arc<dyn CoreLink>, standing: Standing) {
+/// window. `once_open` is given the document's window as soon as it is there.
+fn run_the_window(
+    view: View,
+    link: Arc<dyn CoreLink>,
+    standing: Standing,
+    once_open: impl FnOnce(Entity<DocumentWindow>, &Window, &mut App) + 'static,
+) {
     let Standing { root, repository } = standing;
     let messages = read_on_a_thread(Arc::clone(&link), move || watching_main(&root));
     application()
@@ -118,7 +162,10 @@ fn run_the_window(view: View, link: Arc<dyn CoreLink>, standing: Standing) {
             let options = window_options(&repository, cx);
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
-                cx.new(|cx| DocumentWindow::new(view, link, messages, &repository, window, cx))
+                let document =
+                    cx.new(|cx| DocumentWindow::new(view, link, messages, &repository, window, cx));
+                once_open(document.clone(), window, cx);
+                document
             })
             .detach_and_log_err(cx);
             cx.activate(true);
@@ -145,6 +192,11 @@ fn window_options(repository: &str, cx: &App) -> WindowOptions {
         inactive_frame_interval: None,
         ..WindowOptions::default()
     }
+}
+
+fn cannot_measure_text() -> &'static str {
+    "the measurement takes a file, the keys to the place and the keys to the next line, in a \
+     repository in the system's temporary folder"
 }
 
 fn not_in_a_repository_text() -> &'static str {
