@@ -18,7 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::following::{TextAtThePlace, byte_after};
 use sorcerer_ide_view::view::View;
-use support::recording_link::WAIT;
+use support::recording_link::{RecordingLink, WAIT};
 use support::{
     A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, lost_block, press,
     run, typed_at, view_of_blocks_with_mapping,
@@ -365,6 +365,95 @@ fn only_what_was_applied_is_told() {
     assert_eq!(applied.left, Left::Nothing);
 }
 
+/// Reading takes in a move of the disk without keeping it, and gives it the next number. The disk is
+/// moved back then, and the core gives that number to another change.
+#[test]
+fn a_number_given_twice_is_read_again() {
+    let core = Desk::on_version_a().core;
+    agent_renames_at(&core);
+    saved_elsewhere(&core);
+    let saved_text = block_now(&core).text;
+    core.disk.write(A_PATH, "// another branch\n");
+    let link = core.watching_main();
+    let mut view = view_settled_on(&link);
+    assert_eq!(view.blocks()[0].text, "// another branch\n");
+    assert_eq!(view.blocks()[0].last_change, 2);
+
+    core.disk.write(A_PATH, &saved_text);
+    core.agent_replaces(
+        A_PATH,
+        "fn now(&self) -> SystemTime {",
+        "fn now(&self) -> SystemTime {\n        self.time // set\n    }",
+    );
+    take_pushes_up_to(2, &mut view, &link);
+    assert!(!view.settled());
+    settle(&mut view, &link, WAIT).unwrap();
+
+    assert_eq!(view.blocks(), [block_now(&core)]);
+    assert!(view.blocks()[0].text.contains("// set"));
+    assert!(!view.wants_a_moment());
+}
+
+#[test]
+fn the_edits_of_one_change_are_made_in_order() {
+    let several = WireBlockChange {
+        edits: vec![
+            WireEdit {
+                range: (0, 3),
+                text: "1".to_string(),
+            },
+            WireEdit {
+                range: (2, 5),
+                text: "é2".to_string(),
+            },
+            WireEdit {
+                range: (5, 5),
+                text: "!".to_string(),
+            },
+        ],
+        ..change(1, (0, 0), "")
+    };
+
+    let (copy, applied) = copy_of(vec![block(1, "one two\n")]).after_changes(&[several]);
+
+    assert_eq!(copy.blocks()[0].text, "1 é2!\n");
+    assert_eq!(applied.left, Left::Nothing);
+}
+
+#[test]
+fn a_line_end_of_two_bytes_is_text_like_any_other() {
+    let copy = copy_of(vec![block(1, "a\r\nb\r\n")]);
+
+    let (copy, _) = copy.after_changes(&[change(1, (1, 3), "\r\nx\r\n"), change(2, (4, 6), "")]);
+
+    assert_eq!(copy.blocks()[0].text, "a\r\nxb\r\n");
+}
+
+#[test]
+fn each_block_of_a_file_follows_its_own_changes() {
+    let below = WireBlock {
+        lines: (2, 2),
+        ..block(2, "two\n")
+    };
+    let copy = copy_of(vec![block(1, "one\n"), below]);
+    let first = change(1, (0, 0), "x\n");
+    let second = WireBlockChange {
+        block: 2,
+        edits: Vec::new(),
+        lines: (3, 3),
+        ..first.clone()
+    };
+
+    let (copy, applied) = copy.after_changes(&[first, second]);
+
+    let blocks = copy.blocks();
+    assert_eq!((&*blocks[0].text, &*blocks[1].text), ("x\none\n", "two\n"));
+    assert_eq!(blocks[1].lines, (3, 3));
+    assert!(blocks.iter().all(|block| block.last_change == 1));
+    assert!(blocks.iter().all(|block| block.version == version(1)));
+    assert_eq!(applied.changes.len(), 2);
+}
+
 #[test]
 fn a_lost_block_and_one_that_is_not_there_change_nothing() {
     let blocks = vec![lost_block(1), block(2, "two\n")];
@@ -429,23 +518,37 @@ fn an_undo_is_read_again_where_the_saved_text_is_not_known() {
     let first = Desk::on_version_a();
     typed_elsewhere(&first.core, 1037, "(");
     let link = first.core.watching_main();
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
-    settle(&mut view, &link, WAIT).unwrap();
+    let mut view = view_settled_on(&link);
     assert!(view.blocks()[0].unsaved);
 
     undone_elsewhere(&first.core);
-    while !link.has_told_of_change(2, &[1]) {
-        view.take(Input::FromCore(link.next_soon()));
-    }
+    take_pushes_up_to(2, &mut view, &link);
     assert_eq!(view.blocks()[0].text, VERSION_A);
     assert!(view.blocks()[0].unsaved, "it cannot be told yet");
+    assert_eq!(view.next_request(), None);
+    assert!(view.wants_a_moment());
+    view.take(Input::AMomentPassed);
     settle(&mut view, &link, WAIT).unwrap();
 
     assert!(!view.blocks()[0].unsaved);
+    assert!(!view.wants_a_moment());
+}
+
+fn view_settled_on(link: &RecordingLink) -> View {
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    settle(&mut view, link, WAIT).unwrap();
+    view
+}
+
+/// Gives `view` the pushes on `link`, up to the one that tells block 1 of change `number`.
+fn take_pushes_up_to(number: u64, view: &mut View, link: &RecordingLink) {
+    while !link.has_told_of_change(number, &[1]) {
+        view.take(Input::FromCore(link.next_soon()));
+    }
 }
 
 #[test]
-fn a_change_from_the_disk_leaves_the_mark_and_is_read_again() {
+fn a_change_from_the_disk_is_the_saved_text() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "a\n")]);
     let from_the_disk = WireBlockChange {
         author: "disk".to_string(),
@@ -453,10 +556,73 @@ fn a_change_from_the_disk_leaves_the_mark_and_is_read_again() {
     };
 
     view.take(pushed(from_the_disk));
-
     assert_eq!(view.blocks()[0].text, "b\n");
     assert!(!view.blocks()[0].unsaved);
+
+    view.take(pushed(change(2, (0, 1), "c")));
+    assert!(view.blocks()[0].unsaved);
+    let back = WireBlockChange {
+        new: version(1),
+        ..change(3, (0, 1), "b")
+    };
+    view.take(pushed(back));
+    assert!(!view.blocks()[0].unsaved);
+
+    assert_eq!(view.next_request(), None);
+    assert!(!view.wants_a_moment());
+}
+
+/// `one two` with the cursor on `two`, already unsaved when the view read it.
+fn unsaved_when_it_was_read() -> View {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![unsaved_block()]);
+    press(&mut view, "w");
+    assert_eq!(head(&view), 4);
+    view
+}
+
+fn unsaved_block() -> WireBlock {
+    WireBlock {
+        unsaved: true,
+        ..block(1, "one two\n")
+    }
+}
+
+#[test]
+fn an_agents_changes_to_an_unsaved_file_ask_for_nothing() {
+    let mut view = unsaved_when_it_was_read();
+
+    for number in 1..=10 {
+        view.take(pushed(WireBlockChange {
+            author: "session 1".to_string(),
+            ..change(number, (0, 0), "ab ")
+        }));
+        assert_eq!(view.next_request(), None);
+        assert!(!view.wants_a_moment());
+        assert_eq!(head(&view), 4 + 3 * number as usize, "the head is on `two`");
+    }
+
+    assert!(view.blocks()[0].unsaved);
+}
+
+#[test]
+fn many_changes_by_a_person_to_an_unsaved_file_make_one_reading() {
+    let mut view = unsaved_when_it_was_read();
+
+    for number in 1..=10 {
+        view.take(pushed(change(number, (0, 0), "ab ")));
+        assert_eq!(view.next_request(), None);
+        assert!(view.settled() && view.wants_a_moment());
+        assert!(view.blocks()[0].unsaved);
+    }
+    view.take(Input::AMomentPassed);
     assert_eq!(view.next_request(), Some(text_of_main()));
+    assert_eq!(view.next_request(), None);
+
+    // It is unsaved still, and that is no reason to ask once more.
+    view.take(document(vec![unsaved_block()]));
+    assert!(view.settled() && !view.wants_a_moment());
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), None);
 }
 
 #[test]

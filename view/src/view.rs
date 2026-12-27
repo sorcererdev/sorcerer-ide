@@ -24,6 +24,7 @@ use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
+use crate::read_again::ReadAgain;
 use crate::register::Register;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -105,7 +106,7 @@ impl View {
             Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
-            Input::AMomentPassed => self.look_at_the_blocks_behind(),
+            Input::AMomentPassed => self.read_what_waited_a_moment(),
         }
         self.list_the_keys_anew();
     }
@@ -142,14 +143,15 @@ impl View {
 
     /// Whether the view has nothing to send and awaits no reply.
     pub fn settled(&self) -> bool {
-        self.has_opened() && self.read_again == ReadAgain::NotNeeded
+        self.has_opened() && !self.read_again.is_under_way()
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
-    /// the core may tell of nothing when it has caught up. It is `false` while a request is to be sent
-    /// or a reply is awaited.
+    /// the core may tell of nothing when it has caught up; or a person's change elsewhere has left it
+    /// in doubt whether a block is saved. It is `false` while a request is to be sent or a reply is
+    /// awaited.
     pub fn wants_a_moment(&self) -> bool {
-        self.settled() && self.document.copy().has_a_block_behind()
+        self.settled() && self.has_something_to_read_in_a_moment()
     }
 
     /// The copy: the document's blocks, top first.
@@ -251,7 +253,8 @@ impl View {
 
     /// Applies the `changes` of others to the copy, and has the selections stay on their text. The
     /// document is read again when the copy is not in step after it, and when it cannot tell whether a
-    /// changed block is saved: an undo in another window may have come back to the saved text.
+    /// changed block is saved. The second can wait a moment, so that a person who types in another
+    /// window does not have it read for every key.
     fn take_changes(&mut self, changes: &[WireBlockChange]) {
         let applied = self.keeping_the_head_in_the_window(|view| {
             let applied = view.document.take_changes(changes, view.colours.as_ref());
@@ -260,10 +263,14 @@ impl View {
             applied
         });
         let copy = self.document.copy();
-        let is_marked_for_certain =
-            |change: &WireBlockChange| copy.knows_the_saved_version(change.block);
-        if applied.left == Left::ToReadAgain || !applied.changes.iter().all(is_marked_for_certain) {
+        if applied.left == Left::ToReadAgain {
             self.read_again = self.read_again.needed();
+        } else if applied
+            .changes
+            .iter()
+            .any(|change| copy.is_in_doubt_after(change))
+        {
+            self.read_again = self.read_again.in_a_moment();
         }
     }
 
@@ -292,11 +299,17 @@ impl View {
         self.rest_the_heads();
     }
 
-    /// A moment has passed: a block that is behind may have its text by now.
-    fn look_at_the_blocks_behind(&mut self) {
-        if self.document.copy().has_a_block_behind() {
+    /// A moment has passed: a block that is behind may have its text by now, and whoever was changing
+    /// a block whose mark is in doubt may have done.
+    fn read_what_waited_a_moment(&mut self) {
+        if self.has_something_to_read_in_a_moment() {
             self.read_again = self.read_again.needed();
         }
+    }
+
+    /// Whether a block is behind its file, or a mark is in doubt.
+    fn has_something_to_read_in_a_moment(&self) -> bool {
+        self.read_again == ReadAgain::InAMoment || self.document.copy().has_a_block_behind()
     }
 
     /// Whether the opening exchange is done.
@@ -647,34 +660,5 @@ impl View {
 
     fn settings_in_force(&self) -> InForce {
         self.keys.settings_in_force()
-    }
-}
-
-/// Whether the document is to be read again, which is asked for once at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReadAgain {
-    NotNeeded,
-    /// It is asked for once nothing else is awaited.
-    Needed,
-    /// Its reply is awaited.
-    Asked,
-}
-
-impl ReadAgain {
-    /// Something has shown that the copy is not in step. A reply on its way will do: what was told
-    /// before it came is in it.
-    fn needed(self) -> ReadAgain {
-        match self {
-            ReadAgain::NotNeeded => ReadAgain::Needed,
-            needed_or_asked => needed_or_asked,
-        }
-    }
-
-    /// A reply has come: the one that was awaited, if one was.
-    fn answered(self) -> ReadAgain {
-        match self {
-            ReadAgain::Asked => ReadAgain::NotNeeded,
-            not_asked => not_asked,
-        }
     }
 }

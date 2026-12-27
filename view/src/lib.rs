@@ -8,6 +8,7 @@ pub mod layout;
 pub mod opening;
 pub mod pointed;
 pub mod prompt;
+pub mod read_again;
 pub mod register;
 pub mod scroll;
 pub mod shown_document;

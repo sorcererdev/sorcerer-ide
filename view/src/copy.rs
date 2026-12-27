@@ -73,8 +73,9 @@ impl DocumentCopy {
     /// The copy with `changes` applied, in the order of their numbers, and what was applied. For each
     /// block they are given the oldest first.
     ///
-    /// For a block at change 3 and version `v`, a change numbered 3 or less is skipped, and number 4
-    /// is applied when its `old` is `v`. It moves the version, the number and the lines on, even with
+    /// For a block at change 3 and version `v`, a change with a lower number is skipped, and so is
+    /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`:
+    /// it moves the version, the number and the lines on, even with
     /// no edits. Any other change leaves the copy as it was, to be read again, and so does one to a
     /// block whose text the core could not give. A change to a block that is lost, or that the copy
     /// does not have, does nothing.
@@ -100,7 +101,7 @@ impl DocumentCopy {
         };
         match block.state.as_str() {
             "lost" => Step::Nothing,
-            "shown" if change.number <= block.last_change => Step::Nothing,
+            "shown" if holds(block, change) => Step::Nothing,
             "shown" => block_after(block, change)
                 .map_or(Step::ToReadAgain, |after| Step::To(Box::new(after))),
             _ => Step::ToReadAgain,
@@ -109,15 +110,20 @@ impl DocumentCopy {
 
     /// This copy with `block`, which `change` has made, in place of the one with its number.
     ///
-    /// Where the version on the disk is not known the block counts as not saved. A change that the
-    /// core took in from the disk leaves the mark as it is, and the version on the disk not known.
+    /// Where the version on the disk is not known the mark stays as it is. A change by `disk` gives it:
+    /// the core takes a text in from the disk only where nothing is unsaved, so its version is then the
+    /// one on the disk.
+    ///
+    /// Not covered: `discard` in another window takes the disk's text in too, and is told as a person's
+    /// change. If the disk had moved under the edits, the version kept here is an old one until the next
+    /// save or reading: the text on the disk is marked as unsaved, and an undo back to the old one is not.
     fn moved_on(mut self, block: WireBlock, change: &WireBlockChange) -> DocumentCopy {
-        let unsaved = if change.author == "disk" {
-            self.on_the_disk.remove(&block.file);
-            block.unsaved
-        } else {
-            self.on_the_disk.get(&block.file) != Some(&block.version)
-        };
+        if change.author == "disk" {
+            self.on_the_disk
+                .insert(block.file.clone(), block.version.clone());
+        }
+        let saved_version = self.on_the_disk.get(&block.file);
+        let unsaved = saved_version.map_or(block.unsaved, |saved| *saved != block.version);
         for old in &mut self.blocks {
             if old.number == block.number {
                 *old = WireBlock {
@@ -149,11 +155,13 @@ impl DocumentCopy {
         self
     }
 
-    /// Whether the copy can tell which text of the file of block `number` is saved. Where it cannot,
-    /// an undo may have come back to that text with the block still marked as not saved.
-    pub fn knows_the_saved_version(&self, number: u64) -> bool {
-        self.block(number)
-            .is_some_and(|block| self.on_the_disk.contains_key(&block.file))
+    /// Whether `change`, which was applied, has left it in doubt if the block is saved, with its mark not
+    /// changed. It is where the version on the disk is not known and a person made the change: that may
+    /// have been an undo, back to the saved text. An agent has no undo.
+    pub fn is_in_doubt_after(&self, change: &WireBlockChange) -> bool {
+        let block = self.block(change.block);
+        change.author == "person"
+            && block.is_some_and(|block| !self.on_the_disk.contains_key(&block.file))
     }
 
     /// The document's name, such as `main`.
@@ -213,6 +221,16 @@ fn saved_version(block: &WireBlock) -> Option<(String, String)> {
 
 fn is_saved(block: &WireBlock) -> bool {
     block.state == "shown" && !block.unsaved
+}
+
+/// Whether the text of `block` has `change` in it already.
+///
+/// The last number the block had can be given to another change: a reading takes in a move of the disk
+/// without keeping it, and numbers it. So the block has a change of that number only if it is at the
+/// version the change made.
+fn holds(block: &WireBlock, change: &WireBlockChange) -> bool {
+    change.number < block.last_change
+        || (change.number == block.last_change && change.new == block.version)
 }
 
 /// `block` after `change`, or `None` when the change does not go on from its text.
