@@ -13,9 +13,5 @@ pub trait DiskChanges: Send + Sync {
     ///
     /// After `src/a.rs` and then `src/b.rs` changed, the first call gives `src/a.rs`, the second
     /// `src/b.rs`, and the third `None`.
-    #[expect(
-        dead_code,
-        reason = "the command that takes in a change on disk, in the next task, calls it"
-    )]
     fn next_changed(&self) -> Option<FilePath>;
 }

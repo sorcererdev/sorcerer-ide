@@ -33,11 +33,7 @@ pub struct Workspace {
     // The ports, each filled by `real` and `in_memory` below.
     // (`in_memory` fills them through `in_memory_announcing`.)
     pub(super) announcements: Arc<dyn Announcements>,
-    // Read by the command that takes in a change on disk, which comes next.
-    #[expect(
-        dead_code,
-        reason = "the command that takes paths from it comes in the next task"
-    )]
+    // Read by the command that takes in a change on disk.
     pub(super) disk_changes: Arc<dyn DiskChanges>,
     pub(super) files: Arc<dyn Files>,
     pub(super) parser: Arc<dyn Parser>,

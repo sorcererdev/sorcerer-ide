@@ -1,8 +1,21 @@
 //! What the workspace hears of changes on the disk: one wait for events and for paths told.
 
+mod support;
+
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::open_lines::open_lines;
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
+use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{Author, Event, FilePath};
+use sorcerer_ide::workspace::{TextEdit, TimeOfTheVersion};
+use support::{A_PATH, VERSION_A, VERSION_D, held};
 
 #[test]
 fn a_path_told_wakes_the_wait() {
@@ -42,4 +55,199 @@ fn events_and_a_path_come_in_one_wait() {
     let heard = announced.wait().unwrap();
     assert_eq!(heard.events, created.events);
     assert!(heard.disk_changed);
+}
+
+fn file(path: &str) -> FilePath {
+    FilePath::new(path).unwrap()
+}
+
+/// Opens the file at `path`, as a window does: nodes first, then the lines of its first node.
+fn open(workspace: &Workspace, path: &str) {
+    let request = NodesRequest {
+        file: file(path),
+        kind: None,
+        lines: None,
+    };
+    let first = nodes(workspace, &request).unwrap()[0].id;
+    let request = WholeLinesRequest {
+        file: file(path),
+        node: held(first),
+    };
+    open_lines(workspace, &request).unwrap();
+}
+
+/// A person types `text` at the very start of the file at `path`, version `version`.
+fn type_at_the_start(workspace: &Workspace, path: &str, version: &str, text: &str) {
+    let edit = TextEdit {
+        file: file(path),
+        version: HexStart::parse(version).unwrap(),
+        time: TimeOfTheVersion::Latest,
+        range: 0..0,
+        text: text.to_string(),
+    };
+    let request = EditTextRequest {
+        edits: vec![edit],
+        author: Author::Person,
+    };
+    edit_text(workspace, &request).unwrap();
+}
+
+fn version_start(text: &str) -> String {
+    Text::new(text).version().to_string()[..8].to_string()
+}
+
+/// Whether `events` is exactly one change of `path` by the disk, to the text `text`.
+fn is_one_change_by_the_disk(events: &[Event], path: &str, text: &str) -> bool {
+    matches!(
+        events,
+        [Event::FileChanged { file: changed, author: Author::Disk, new, .. }]
+            if *changed == file(path) && *new == Text::new(text).version()
+    )
+}
+
+#[test]
+fn a_change_on_disk_is_taken_in_and_announced_once() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_changed(A_PATH);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        A_PATH,
+        &VERSION_D
+    ));
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+    assert_eq!(announced.take(), []);
+}
+
+#[test]
+fn a_file_that_is_not_open_is_dropped() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write("src/closed.rs", "fn a() {}\n");
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_changed("src/closed.rs");
+    disk.tell_changed(A_PATH);
+
+    // The path of the closed file is passed over, in the same call that looks at the open one.
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        A_PATH,
+        &VERSION_D
+    ));
+
+    disk.tell_changed("src/closed.rs");
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+    assert_eq!(announced.take(), []);
+}
+
+#[test]
+fn ten_files_are_ten_commands() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    let paths: Vec<String> = (0..10).map(|number| format!("src/f{number}.rs")).collect();
+    for path in &paths {
+        disk.write(path, "fn a() {}\n");
+        open(&workspace, path);
+    }
+    for path in &paths {
+        disk.write(path, "fn b() {}\n");
+        disk.tell_changed(path);
+    }
+
+    for path in &paths {
+        assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+        assert!(is_one_change_by_the_disk(
+            &announced.take(),
+            path,
+            "fn b() {}\n"
+        ));
+    }
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+}
+
+#[test]
+fn a_path_told_twice_before_a_call_is_looked_at_once() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_changed(A_PATH);
+    disk.tell_changed(A_PATH);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        A_PATH,
+        &VERSION_D
+    ));
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+}
+
+#[test]
+fn unsaved_edits_are_kept() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "(");
+    announced.take();
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_changed(A_PATH);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+
+    assert_eq!(announced.take(), []);
+    let unsaved = UnsavedFile {
+        file: file(A_PATH),
+        disk_moved: true,
+    };
+    assert_eq!(unsaved_files(&workspace).unwrap(), [unsaved]);
+}
+
+#[test]
+fn our_own_save_takes_nothing_in() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "// note\n");
+    let request = SaveFileRequest {
+        file: Some(file(A_PATH)),
+        author: Author::Person,
+    };
+    save_file(&workspace, &request).unwrap();
+    announced.take();
+    disk.tell_changed(A_PATH);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+
+    assert_eq!(announced.take(), []);
+    assert_eq!(unsaved_files(&workspace).unwrap(), []);
+}
+
+#[test]
+fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    for path in ["src/one.rs", "src/two.rs"] {
+        disk.write(path, "fn a() {}\n");
+        open(&workspace, path);
+    }
+    disk.write_bytes("src/one.rs", &[0xff, 0xfe, 0x00]);
+    disk.write("src/two.rs", "fn b() {}\n");
+    disk.tell_changed("src/one.rs");
+    disk.tell_changed("src/two.rs");
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert_eq!(announced.take(), []);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        "src/two.rs",
+        "fn b() {}\n"
+    ));
 }
