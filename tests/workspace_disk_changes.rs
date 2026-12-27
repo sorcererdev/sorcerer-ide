@@ -2,16 +2,19 @@
 
 mod support;
 
+use sorcerer_ide::kernel::hash::Version;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, Edited, edit_text};
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
-use sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
@@ -132,6 +135,70 @@ fn create(workspace: &Workspace, path: &str, text: &str) -> Result<Created, Refu
         author: Author::Person,
     };
     create_file(workspace, &request)
+}
+
+/// Tells the core of the change of `path` on the disk, as its watcher does.
+fn told_of(disk: &TestDisk, path: &str) {
+    disk.tell_changed(path);
+}
+
+/// Has the core take in all that it was told of, and gives what was announced since the last time.
+fn taken_in(workspace: &Workspace, announced: &Announced) -> Vec<Event> {
+    while take_in_from_disk(workspace) == Ok(MoreWaits::Yes) {}
+    announced.take()
+}
+
+/// Version A at its path, open.
+fn over_version_a() -> (Workspace, TestDisk, Announced) {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    open(&workspace, A_PATH);
+    (workspace, disk, announced)
+}
+
+/// Version A, open, once its file went from the disk and the core was told.
+fn version_a_gone() -> (Workspace, TestDisk, Announced) {
+    let (workspace, disk, announced) = over_version_a();
+    disk.delete(A_PATH);
+    told_of(&disk, A_PATH);
+    let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(taken_in(&workspace, &announced), gone);
+    (workspace, disk, announced)
+}
+
+/// Puts `text` at the path of version A, and tells the core.
+fn back_with(disk: &TestDisk, text: &str) {
+    disk.write(A_PATH, text);
+    told_of(disk, A_PATH);
+}
+
+/// What each of `events` says of the text at a path, such as `change 1 by Disk: 5613ed51 to 9ae981a5`
+/// or `gone by Disk: 5613ed51`.
+fn in_short(events: &[Event]) -> Vec<String> {
+    let start = |version: Version| version.to_string()[..8].to_string();
+    let said = events.iter().map(|event| match event {
+        Event::FileChanged {
+            old,
+            new,
+            author,
+            number,
+            ..
+        } => {
+            let (number, old, new) = (number.get(), start(*old), start(*new));
+            format!("change {number} by {author:?}: {old} to {new}")
+        }
+        Event::FileDeleted {
+            version, author, ..
+        } => format!("gone by {author:?}: {}", start(*version)),
+        other => panic!("not of a text: {other:?}"),
+    });
+    said.collect()
+}
+
+/// The change `number` by the disk, from the text `old` to the text `new`, as `in_short` says it.
+fn change_by_the_disk(number: u64, old: &str, new: &str) -> String {
+    let (old, new) = (version_start(old), version_start(new));
+    format!("change {number} by Disk: {old} to {new}")
 }
 
 #[test]
@@ -294,19 +361,16 @@ fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
 
 #[test]
 fn a_file_gone_is_announced_as_deleted_by_the_disk() {
-    let (workspace, disk, announced) = Workspace::in_memory_announcing();
-    disk.write(A_PATH, VERSION_A);
-    open(&workspace, A_PATH);
+    let (workspace, disk, announced) = over_version_a();
     disk.delete(A_PATH);
-    disk.tell_changed(A_PATH);
+    told_of(&disk, A_PATH);
 
-    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
-    assert_eq!(announced.take(), [gone_from_the_disk(A_PATH, VERSION_A)]);
+    let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(taken_in(&workspace, &announced), gone);
 
-    // Told again: the file is closed, so its path is dropped and nothing more is announced.
-    disk.tell_changed(A_PATH);
-    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
-    assert_eq!(announced.take(), []);
+    // Told again: the file is still not there, so nothing more is announced.
+    told_of(&disk, A_PATH);
+    assert_eq!(taken_in(&workspace, &announced), []);
 }
 
 #[test]
@@ -421,4 +485,207 @@ fn a_discard_that_finds_its_file_gone_announces_it() {
         let held = format!("{typed}{VERSION_A}");
         assert_eq!(announced.take(), [gone_from_the_disk(A_PATH, &held)]);
     }
+}
+
+// --- A file that comes back ------------------------------------------------------------------------
+
+#[test]
+fn a_file_back_with_the_same_text_is_one_change_with_no_edits() {
+    let (workspace, disk, announced) = version_a_gone();
+    back_with(&disk, VERSION_A);
+
+    let events = taken_in(&workspace, &announced);
+
+    let back = change_by_the_disk(1, VERSION_A, VERSION_A);
+    assert_eq!(in_short(&events), [back]);
+    assert!(matches!(&events[0], Event::FileChanged { edits, .. } if edits.is_empty()));
+    assert_eq!(unsaved_files(&workspace).unwrap(), []);
+}
+
+#[test]
+fn a_file_back_with_another_text_is_one_change_from_the_text_that_went() {
+    let (workspace, disk, announced) = over_version_a();
+    back_with(&disk, &VERSION_D);
+    let first = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [first]);
+    disk.delete(A_PATH);
+    told_of(&disk, A_PATH);
+    let gone = [gone_from_the_disk(A_PATH, &VERSION_D)];
+    assert_eq!(taken_in(&workspace, &announced), gone);
+
+    back_with(&disk, VERSION_A);
+    let events = taken_in(&workspace, &announced);
+
+    let second = change_by_the_disk(2, &VERSION_D, VERSION_A);
+    assert_eq!(in_short(&events), [second]);
+    assert!(matches!(&events[0], Event::FileChanged { edits, .. } if !edits.is_empty()));
+}
+
+#[test]
+fn a_file_that_went_is_refused_as_no_such_file_and_told_again_announces_nothing() {
+    let (workspace, disk, announced) = version_a_gone();
+
+    let typed = try_to_type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "x");
+    let read = file_text(&workspace, &file(A_PATH));
+    told_of(&disk, A_PATH);
+
+    assert_eq!(typed, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
+    assert_eq!(read, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
+    assert_eq!(taken_in(&workspace, &announced), []);
+}
+
+#[test]
+fn a_command_that_finds_the_file_back_announces_the_disks_change_before_its_own() {
+    let (workspace, disk, announced) = version_a_gone();
+    disk.write(A_PATH, VERSION_A);
+
+    type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "// note\n");
+
+    let typed = format!("// note\n{VERSION_A}");
+    let (old, new) = (version_start(VERSION_A), version_start(&typed));
+    let both = [
+        change_by_the_disk(1, VERSION_A, VERSION_A),
+        format!("change 2 by Person: {old} to {new}"),
+    ];
+    assert_eq!(in_short(&announced.take()), both);
+}
+
+#[test]
+fn a_query_that_finds_the_file_back_keeps_nothing_and_the_look_announces_once() {
+    let (workspace, disk, announced) = version_a_gone();
+    disk.write(A_PATH, &VERSION_D);
+
+    for _ in 0..2 {
+        let read = file_text(&workspace, &file(A_PATH)).unwrap();
+        assert_eq!(read.text, *VERSION_D);
+        assert_eq!(read.last_change.number_or_zero(), 1);
+    }
+    assert_eq!(announced.take(), []);
+
+    told_of(&disk, A_PATH);
+    let back = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
+    told_of(&disk, A_PATH);
+    assert_eq!(taken_in(&workspace, &announced), []);
+}
+
+#[test]
+fn gone_back_and_gone_again_goes_on_from_each_text() {
+    let (workspace, disk, announced) = version_a_gone();
+
+    back_with(&disk, &VERSION_D);
+    let first = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [first]);
+    disk.delete(A_PATH);
+    told_of(&disk, A_PATH);
+    let gone = [gone_from_the_disk(A_PATH, &VERSION_D)];
+    assert_eq!(taken_in(&workspace, &announced), gone);
+    back_with(&disk, VERSION_A);
+
+    let second = change_by_the_disk(2, &VERSION_D, VERSION_A);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [second]);
+}
+
+#[test]
+fn a_folder_where_a_file_was_is_a_file_gone_and_the_file_again_is_a_change() {
+    let (workspace, disk, announced) = over_version_a();
+    let inside = format!("{A_PATH}/inside.rs");
+    disk.delete(A_PATH);
+    disk.write(&inside, "fn a() {}\n");
+
+    let refused = try_to_type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "x");
+
+    assert_eq!(refused, Err(Refusal::a_folder(&file(A_PATH))));
+    let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(announced.take(), gone);
+    told_of(&disk, A_PATH);
+    assert_eq!(taken_in(&workspace, &announced), []);
+
+    disk.delete(&inside);
+    back_with(&disk, &VERSION_D);
+    let back = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
+}
+
+#[test]
+fn a_file_deleted_here_and_made_by_another_program_is_one_change_by_the_disk() {
+    let (workspace, disk, announced) = over_version_a();
+    let every_node = NodesRequest {
+        file: file(A_PATH),
+        kind: None,
+        lines: None,
+    };
+    let request = DeleteFileRequest {
+        file: file(A_PATH),
+        node: held(nodes(&workspace, &every_node).unwrap()[0].id),
+        author: Author::Person,
+    };
+    delete_file(&workspace, &request).unwrap();
+    let gone = format!("gone by Person: {}", version_start(VERSION_A));
+    assert_eq!(in_short(&announced.take()), [gone]);
+
+    back_with(&disk, &VERSION_D);
+
+    let back = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
+}
+
+/// The file made here is another one: once it is dropped, what another program puts at the path is a
+/// change from its text, and not from version A.
+#[test]
+fn a_file_made_here_where_one_went_drops_what_was_set_aside() {
+    let (workspace, disk, announced) = version_a_gone();
+    create(&workspace, A_PATH, "fn a() {}\n").unwrap();
+    let request = DiscardEditsRequest {
+        file: file(A_PATH),
+        author: Author::Person,
+    };
+    discard_edits(&workspace, &request).unwrap();
+    announced.take();
+
+    back_with(&disk, &VERSION_D);
+
+    let back = change_by_the_disk(1, "fn a() {}\n", &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
+}
+
+/// The renamed file was not open, and is not after the rename. So nothing is held at its new path.
+#[test]
+fn a_file_renamed_to_where_one_went_drops_what_was_set_aside() {
+    let (workspace, disk, announced) = version_a_gone();
+    disk.write("src/one.rs", "fn a() {}\n");
+    let request = RenameFileRequest {
+        file: file("src/one.rs"),
+        to: file(A_PATH),
+        author: Author::Person,
+    };
+    rename_file(&workspace, &request).unwrap();
+    announced.take();
+
+    told_of(&disk, A_PATH);
+
+    assert_eq!(taken_in(&workspace, &announced), []);
+}
+
+#[test]
+fn an_id_read_before_the_file_went_is_good_when_the_same_text_is_back() {
+    let (workspace, disk, announced) = over_version_a();
+    let functions = NodesRequest {
+        file: file(A_PATH),
+        kind: Some("function_item".to_string()),
+        lines: None,
+    };
+    let read_before = nodes(&workspace, &functions).unwrap()[0].id;
+    disk.delete(A_PATH);
+    told_of(&disk, A_PATH);
+    taken_in(&workspace, &announced);
+    back_with(&disk, VERSION_A);
+    taken_in(&workspace, &announced);
+
+    let request = WholeLinesRequest {
+        file: file(A_PATH),
+        node: held(read_before),
+    };
+
+    assert!(open_lines(&workspace, &request).is_ok());
 }

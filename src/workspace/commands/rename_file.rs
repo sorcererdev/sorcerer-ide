@@ -134,7 +134,7 @@ fn open_under_the_new_path(
         .changes
         .under_a_path_that_had(open.last_change(&request.to));
     if open.get(&request.file).is_none() {
-        return open.remembering(&request.to, changes.last_change());
+        return open.with_a_closed_file_at(&request.to, changes.last_change());
     }
     let renamed = under_the_new_name(workspace, file, changes, request);
     open.without(&request.file).with(&request.to, renamed)
