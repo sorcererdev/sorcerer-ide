@@ -26,6 +26,11 @@ pub enum Input {
     Clipboard(Option<String>),
     /// A moment has passed since the view asked for one (`View::wants_a_moment`).
     AMomentPassed,
+    /// The core has closed the connection. Nothing that was asked for on it is answered any more.
+    LinkClosed,
+    /// There is another connection, which watches the same document. What comes from the core next is that
+    /// document.
+    LinkOpened,
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.

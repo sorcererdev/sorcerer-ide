@@ -14,6 +14,9 @@ pub(crate) enum Opening {
     Awaiting(Awaited),
     /// Nothing is to be sent or awaited.
     Done,
+    /// The connection has closed. Nothing is sent, and nothing that still comes is taken, until there is
+    /// another.
+    Closed,
 }
 
 /// The reply the opening exchange awaits.

@@ -77,6 +77,33 @@ impl SelectionSet {
         }
     }
 
+    /// Those whose head is in a block that `is_the_same` in a document read from another connection. An
+    /// anchor in one that is not goes to its head.
+    pub(crate) fn in_blocks(&self, is_the_same: impl Fn(u64) -> bool) -> SelectionSet {
+        let with_a_head = self.0.iter().filter(|one| is_the_same(one.head().block));
+        with_a_head
+            .map(|one| {
+                if is_the_same(one.anchor().block) {
+                    *one
+                } else {
+                    one.with_its_anchor_at_the_head()
+                }
+            })
+            .collect()
+    }
+
+    /// Each cursor where it is, or at its line's end when it is behind that: what is typed goes in where
+    /// it is drawn.
+    pub(crate) fn not_past_their_line_ends(&self, text: &DocumentText) -> SelectionSet {
+        self.each(|selection| {
+            if selection.is_empty() {
+                selection.not_past_its_line_end(text)
+            } else {
+                *selection
+            }
+        })
+    }
+
     /// One for each place: of those that are the same, the first. Two cursors at 1037 would type every
     /// character twice there.
     pub fn without_repeats(&self) -> SelectionSet {

@@ -1,5 +1,7 @@
 //! What comes from the core: the answer to what was asked, and the changes that others make.
 
+use std::collections::BTreeMap;
+
 use sorcerer_ide::protocol::messages::{
     Answer, Push, Reply, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
 };
@@ -7,7 +9,7 @@ use sorcerer_ide::protocol::messages::{
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
 use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
-use crate::opening::Opening;
+use crate::opening::{Awaited, Opening};
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
@@ -20,7 +22,68 @@ const NO_ANSWER_ABOUT_THE_TEXT: &str = "the core did not say whether the text wa
 /// Shown when the core answers a save with something else than what was saved, which it never does.
 const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 
+/// Shown while there is no connection, whatever keys are pressed.
+const CORE_IS_GONE: &str = "the core is not answering; trying again";
+
+/// Shown with it, and until the next key, when nobody can say whether the last edit was made.
+const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
+
 impl View {
+    // --- The connection ---
+
+    /// The connection has closed. Nothing that was asked for is asked again, as the core may have done it:
+    /// the row that waits ends, and what is in line behind it is dropped. The copy stays, to move in.
+    ///
+    /// With the edit of an `a` in flight the status row says so, and asks to look at what was typed.
+    pub(super) fn take_the_close_of_the_link(&mut self) {
+        let is_in_doubt = self.exchange.has_an_edit_in_doubt() || self.asks_to_look();
+        self.end_what_waits_for_the_core();
+        // Where the document had not come, the selections are those of the one before it.
+        if self.has_opened() {
+            self.files_before = self.files_of_the_blocks();
+        }
+        self.opening = Opening::Closed;
+        self.status = CORE_IS_GONE.to_string();
+        self.notice = is_in_doubt.then(|| format!("{CORE_IS_GONE}. {LOOK_AT_WHAT_WAS_TYPED}"));
+    }
+
+    /// There is another connection. The document is awaited as at the start, with the same file to show.
+    pub(super) fn open_again(&mut self) {
+        let show = self.show.clone();
+        self.opening = Opening::Awaiting(Awaited::Document { show });
+        if self.asks_to_look() {
+            self.give_notice(LOOK_AT_WHAT_WAS_TYPED.to_string());
+        }
+    }
+
+    /// Whether the status row asks to look at what was typed, and no key was pressed since.
+    fn asks_to_look(&self) -> bool {
+        let notice = self.notice.as_deref();
+        notice.is_some_and(|notice| notice.ends_with(LOOK_AT_WHAT_WAS_TYPED))
+    }
+
+    /// Ends the row that waits, and closes the open change after it: what is typed next is another one. An
+    /// operator, a count and a sequence of keys that wait with no row for the next key go on waiting.
+    fn end_what_waits_for_the_core(&mut self) {
+        // The blanks of a given indent stay, as nobody can be asked to take them out.
+        self.set_the_given_indents(Vec::new());
+        if let Some(row) = std::mem::take(&mut self.exchange).into_the_paused_row() {
+            self.take_the_end_of(row);
+            self.drop_what_waits();
+        }
+        self.changes = std::mem::take(&mut self.changes).closed();
+    }
+
+    /// The file of each block, by the block's number.
+    fn files_of_the_blocks(&self) -> BTreeMap<u64, String> {
+        let blocks = self.blocks().iter();
+        blocks
+            .map(|block| (block.number, block.file.clone()))
+            .collect()
+    }
+
+    // --- Replies ---
+
     /// Takes the answer to what was asked last, and goes on with the row that waited for it.
     pub(super) fn take_reply(&mut self, reply: &Reply) {
         match (self.exchange.answered(), reply) {
@@ -151,7 +214,7 @@ impl View {
             view.document.take_reply(reply, view.colours.as_ref());
             // Until the exchange is done a block may still go in above, and the cursor starts there.
             if !had_opened {
-                view.selections = SelectionSet::default();
+                view.selections = view.selections.in_blocks(|block| view.had_the_block(block));
             }
             view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| at);
@@ -177,6 +240,14 @@ impl View {
         if !landings.is_empty() && !matches!(reply, Reply::Refused(_)) {
             self.land(&landings);
         }
+    }
+
+    /// Whether the document had `block`, of the same file, when the last connection closed. In a view that
+    /// opens for the first time it is so for none.
+    fn had_the_block(&self, block: u64) -> bool {
+        let mut blocks = self.blocks().iter();
+        let now = blocks.find(|one| one.number == block);
+        now.is_some_and(|now| self.files_before.get(&block) == Some(&now.file))
     }
 
     /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
@@ -275,7 +346,11 @@ impl View {
     /// Brings every selection to a place that the text, which has changed, still has, and where the
     /// settings in force let its head rest.
     fn put_the_selections_in_the_text(&mut self) {
-        self.selections = self.selections.kept_in(&self.text());
+        let text = self.text();
+        self.selections = self
+            .selections
+            .kept_in(&text)
+            .not_past_their_line_ends(&text);
         self.rest_the_heads();
     }
 
@@ -289,7 +364,9 @@ impl View {
 
     /// Whether a block is behind its file, or a mark is in doubt.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
-        self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind()
+        let is_in_doubt =
+            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind();
+        self.has_opened() && is_in_doubt()
     }
 }
 

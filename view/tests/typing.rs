@@ -723,6 +723,22 @@ fn a_refusal_is_shown_until_the_next_key() {
     assert_eq!(desk.view.status(), "main  1 block");
 }
 
+/// The keys in line behind the lost one do not take its text away: they were pressed before it was shown.
+#[test]
+fn a_refusal_is_shown_after_the_keys_in_line() {
+    let mut desk = Desk::on_text("x\n");
+    desk.press("i");
+    press(&mut desk.view, "a b c");
+    desk.refuse_what_is_asked("no_such_block", "no.");
+    desk.let_the_reply_come();
+
+    assert_eq!(desk.text(), "bcx\n");
+    assert_eq!(desk.view.status(), "no.");
+
+    desk.press("d");
+    assert_eq!(desk.view.status(), "main  1 block");
+}
+
 #[test]
 fn a_closed_group_is_asked_again() {
     let mut desk = Desk::with_mapping(TWO_EDITS, "b\n");

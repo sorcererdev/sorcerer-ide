@@ -1,0 +1,758 @@
+//! A window outlives its core: what the view does once the core has closed the connection, until there is
+//! another and after that, and how a link is read for as long as the window runs.
+
+mod support;
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use sorcerer_ide::protocol::commands::close_watching::close_watching;
+use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Request, WireBlock};
+use sorcerer_ide_view::effect::Effect;
+use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
+use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever};
+use sorcerer_ide_view::view::View;
+use support::asked::{edit_and_group_asked, edits_sent};
+use support::by_hand::{block_after, change, pushed, refusal, refused, text_of_main, typed};
+use support::keys::assert_typed;
+use support::{
+    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
+    view_of_blocks_with_mapping,
+};
+
+const GONE: &str = "the core is not answering; trying again";
+const GONE_WITH_AN_EDIT: &str =
+    "the core is not answering; trying again. Look at the last thing you typed";
+const LOOK: &str = "Look at the last thing you typed";
+
+const VIM: &str = "name = \"test\"\nparent = \"vim\"\n";
+
+// --- What a test does ------------------------------------------------------------------------------
+
+/// A view of `blocks` by hand, settled, with the built-in mapping. It was opened with no file.
+fn view_of(blocks: Vec<WireBlock>) -> View {
+    view_of_blocks_with_mapping(VIM, blocks)
+}
+
+/// The same block, of the file `file`.
+fn in_file(file: &str, block: WireBlock) -> WireBlock {
+    WireBlock {
+        file: file.to_string(),
+        ..block
+    }
+}
+
+/// Another connection opens, and the document it gives has `blocks`.
+fn opened_with(view: &mut View, blocks: Vec<WireBlock>) {
+    view.take(Input::LinkOpened);
+    view.take(document(blocks));
+}
+
+/// Nothing is to be sent, and nothing waits: the next key is taken at once.
+fn assert_nothing_waits(view: &mut View) {
+    assert_eq!(view.next_request(), None);
+    assert!(view.settled());
+    assert!(!view.wants_a_moment());
+}
+
+// --- What was in flight ----------------------------------------------------------------------------
+
+#[test]
+fn an_edit_in_flight_is_not_sent_again() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a");
+    desk.wait_until_the_core_has_answered();
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE_WITH_AN_EDIT);
+    assert_eq!(
+        desk.text(),
+        "one\n",
+        "the view does not know that it was made"
+    );
+    assert_nothing_waits(&mut desk.view);
+
+    desk.connect_again();
+    assert_typed(&desk, "aone\n", 0, "insert");
+    assert!(edits_sent(&desk).is_empty(), "nothing is sent again");
+    assert_eq!(desk.view.status(), LOOK);
+
+    desk.press("escape i b escape");
+    assert_typed(&desk, "baone\n", 0, "normal");
+    assert_eq!(edits_sent(&desk).len(), 1);
+    assert_eq!(desk.view.status(), "main  1 block");
+}
+
+#[test]
+fn an_edit_that_the_core_never_took() {
+    let mut desk = Desk::on_text("one\n");
+    press(&mut desk.view, "i a");
+    assert!(desk.view.next_request().is_some(), "it is lost on its way");
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE_WITH_AN_EDIT);
+
+    desk.connect_again();
+    assert_typed(&desk, "one\n", 0, "insert");
+    assert!(edits_sent(&desk).is_empty());
+
+    desk.press("b escape");
+    assert_typed(&desk, "bone\n", 0, "normal");
+}
+
+/// An undo may have been made too, and it is about the last thing typed.
+#[test]
+fn an_undo_in_flight_is_not_sent_again() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("x x");
+    desk.press_with_the_reply_held("2 u");
+    desk.wait_until_the_core_has_answered();
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE_WITH_AN_EDIT);
+
+    desk.connect_again();
+    assert_eq!(desk.text(), "ne\n");
+    assert_eq!(desk.link.requests_seen().len(), 1, "only the `Watch`");
+
+    desk.press("u");
+    assert_eq!(desk.text(), "one\n");
+}
+
+/// What a row still had to do goes with it, and so do the keys behind it.
+#[test]
+fn the_rest_of_the_row_and_the_line_are_dropped() {
+    let mut desk = Desk::on_text("one two\n");
+    desk.press_with_the_reply_held("c w a b : q enter");
+    desk.view.take(Input::Click(Pointer { row: 1, column: 5 }));
+    desk.wait_until_the_core_has_answered();
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.context("mode"), Some("normal"));
+    assert_nothing_waits(&mut desk.view);
+
+    desk.connect_again();
+    assert_typed(&desk, " two\n", 0, "normal");
+    assert_eq!(desk.view.next_effect(), None, "`q` was in line");
+    assert!(edits_sent(&desk).is_empty());
+}
+
+#[test]
+fn a_save_in_flight_is_not_an_edit() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("x");
+    desk.press_with_the_reply_held(": w enter");
+    desk.wait_until_the_core_has_answered();
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE);
+
+    desk.connect_again();
+    assert!(!desk.view.blocks()[0].unsaved);
+    assert_eq!(desk.view.status(), "main  1 block");
+}
+
+/// The row ends with the connection. What the window then says of the clipboard is for nobody.
+#[test]
+fn a_paste_that_waits_for_the_clipboard() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("y l \" + p x");
+    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE);
+    assert_eq!(desk.view.context("count"), Some("none"));
+    desk.view.take(Input::Clipboard(Some("late".to_string())));
+    assert_nothing_waits(&mut desk.view);
+
+    desk.connect_again();
+    desk.view.take(Input::Clipboard(Some("late".to_string())));
+    assert_typed(&desk, "one\n", 0, "normal");
+    desk.press("p");
+    assert_eq!(desk.text(), "oone\n");
+}
+
+/// The text it took out is in the register only once the core has said that it made the edit.
+#[test]
+fn a_paste_in_flight_leaves_the_register() {
+    let mut desk = Desk::on_text("one two\n");
+    desk.press("y l w v e");
+    desk.press_with_the_reply_held("p");
+    desk.wait_until_the_core_has_answered();
+
+    desk.lose_the_connection();
+    desk.connect_again();
+
+    assert_eq!(desk.text(), "one o\n");
+    assert_eq!(desk.view.register().unwrap().text, "o");
+}
+
+// --- While there is no core ------------------------------------------------------------------------
+
+#[test]
+fn moving_works_while_the_core_is_gone() {
+    let mut desk = Desk::on_text("one two\nthree\n");
+    desk.lose_the_connection();
+    assert_eq!(desk.view.status(), GONE);
+
+    desk.press("j");
+    assert_eq!(head(&desk.view), 8);
+
+    for keys in [
+        "x",
+        "d d",
+        "o",
+        "i a escape",
+        "p",
+        "u",
+        "ctrl-r",
+        ".",
+        ": w enter",
+        "\" + p",
+        "v d escape",
+    ] {
+        press(&mut desk.view, keys);
+        assert_eq!(desk.view.status(), GONE, "{keys}");
+        assert_nothing_waits(&mut desk.view);
+        assert_eq!(desk.view.context("mode"), Some("normal"), "{keys}");
+        assert_eq!(desk.view.context("waiting"), Some("nothing"), "{keys}");
+        assert_eq!(desk.text(), "one two\nthree\n");
+    }
+    assert_eq!(desk.view.next_effect(), None);
+
+    press(&mut desk.view, "k w y i w");
+    assert_eq!(desk.view.register().unwrap().text, "two");
+    desk.view.take(Input::Click(Pointer { row: 1, column: 1 }));
+    assert_eq!(head(&desk.view), 1);
+    press(&mut desk.view, ": q enter");
+    assert_eq!(desk.view.next_effect(), Some(Effect::CloseWindow));
+}
+
+/// By name it is said in the same words.
+#[test]
+fn an_action_asked_for_by_name_while_the_core_is_gone() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    view.take(Input::LinkClosed);
+
+    for action in ["delete_back", "insert_text a", "undo", "save", "repeat"] {
+        run(&mut view, action);
+        assert_eq!(view.status(), GONE, "{action}");
+        assert_nothing_waits(&mut view);
+    }
+    run(&mut view, "prompt_accept");
+    assert_eq!(view.status(), "prompt_accept cannot run now");
+}
+
+/// The list says what can be pressed, and there is no use in `x` now.
+#[test]
+fn the_list_of_keys_while_the_core_is_gone() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    press(&mut view, "f1");
+    let lists = |view: &View, keys: &str| {
+        let lines = view.frame().keys.unwrap();
+        lines.iter().any(|line| line.keys == keys)
+    };
+    assert!(lists(&view, "x") && lists(&view, "y"));
+
+    view.take(Input::LinkClosed);
+    assert!(!lists(&view, "x") && lists(&view, "y"));
+
+    opened_with(&mut view, vec![block(1, "one\n")]);
+    assert!(lists(&view, "x"));
+}
+
+/// A message that was read before the close, and a moment asked for before it, come too late.
+#[test]
+fn what_comes_late_changes_nothing() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    press(&mut view, "i a");
+    assert!(view.next_request().is_some());
+    view.take(Input::LinkClosed);
+
+    view.take(typed(vec![change(1, 0, "a")]));
+    view.take(pushed(change(3, 0, "z")));
+    view.take(refused("no_such_block"));
+    view.take(Input::AMomentPassed);
+
+    assert_eq!(view.blocks()[0].text, "one\n");
+    assert_eq!(view.status(), GONE_WITH_AN_EDIT);
+    assert_nothing_waits(&mut view);
+}
+
+/// A block that is behind has the document read again in a moment, but not from a core that is gone.
+#[test]
+fn a_block_behind_is_not_asked_for_while_the_core_is_gone() {
+    let behind = WireBlock {
+        state: "behind".to_string(),
+        ..block(2, "")
+    };
+    let mut view = view_of(vec![block(1, "one\n"), behind.clone()]);
+    assert!(view.wants_a_moment());
+
+    view.take(Input::LinkClosed);
+    assert_nothing_waits(&mut view);
+
+    opened_with(&mut view, vec![block(1, "one\n"), behind]);
+    assert!(view.wants_a_moment());
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+}
+
+/// The blanks that `o` gave stay when the connection closes: they were given in a change that has closed.
+#[test]
+fn a_given_indent_when_the_connection_closes() {
+    let mut desk = Desk::on_text("  a\n");
+    desk.press("o");
+    desk.lose_the_connection();
+
+    press(&mut desk.view, "escape");
+    assert_nothing_waits(&mut desk.view);
+
+    desk.connect_again();
+    assert_typed(&desk, "  a\n  \n", 5, "normal");
+}
+
+// --- Keys that began before ------------------------------------------------------------------------
+
+#[test]
+fn a_sequence_that_has_begun_goes_on() {
+    let mut desk = Desk::on_text("one\ntwo\n").at(4);
+    desk.press("g");
+
+    desk.lose_the_connection();
+    assert_eq!(desk.view.keys_so_far(), "g");
+    desk.connect_again();
+    desk.press("g");
+
+    assert_eq!(head(&desk.view), 0);
+}
+
+/// Were the operator given up without a word, `i w` would type a `w`.
+#[test]
+fn an_operator_that_waits_goes_on() {
+    let mut desk = Desk::on_text("one two\n");
+    desk.press("d i");
+    desk.lose_the_connection();
+    desk.connect_again();
+    desk.press("w");
+    assert_typed(&desk, " two\n", 0, "normal");
+
+    desk.press("d");
+    desk.lose_the_connection();
+    press(&mut desk.view, "w");
+    assert_eq!(desk.view.status(), GONE);
+    assert_eq!(desk.view.context("waiting"), Some("nothing"));
+    assert_eq!(head(&desk.view), 0);
+    assert_nothing_waits(&mut desk.view);
+
+    press(&mut desk.view, "y w");
+    assert_eq!(desk.view.register().unwrap().text, " ");
+}
+
+// --- Once there is a connection again --------------------------------------------------------------
+
+/// With a core that has no document yet, the block of the file is added as at the start.
+#[test]
+fn a_core_started_again_gets_the_file_again() {
+    let mut desk = Desk::on_version_a();
+    desk.press("x");
+    desk.lose_the_connection();
+    desk.start_the_core_again();
+    desk.connect_again();
+
+    assert_typed(&desk, VERSION_A, 0, "normal");
+    assert_eq!(desk.view.blocks()[0].file, A_PATH);
+    assert_eq!(desk.view.status(), "main  1 block");
+    let asked = desk.link.requests_seen();
+    assert!(
+        matches!(
+            asked.as_slice(),
+            [
+                Request::Watch { .. },
+                Request::Nodes { .. },
+                Request::AddBlock { .. }
+            ]
+        ),
+        "{asked:?}"
+    );
+
+    desk.press("u");
+    assert_eq!(desk.view.status(), "nothing to undo.");
+    desk.press("i b escape u");
+    assert_eq!(desk.text(), VERSION_A);
+}
+
+/// The change that was open closes with the connection, and is the one to repeat.
+#[test]
+fn the_open_change_is_closed_and_the_record_kept() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i a");
+    desk.lose_the_connection();
+    let recorded: Vec<String> = {
+        let record = desk.view.recorded_change().unwrap();
+        record.actions.iter().map(|action| action.text()).collect()
+    };
+    assert_eq!(recorded, ["set mode insert", "cancel", "insert_text a"]);
+    desk.connect_again();
+
+    press(&mut desk.view, "b");
+    let (_, text, group) = edit_and_group_asked(&mut desk.view);
+    assert_eq!((text.as_str(), group), ("b", None));
+}
+
+#[test]
+fn what_was_typed_before_and_after_are_two_undos() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i a");
+    desk.lose_the_connection();
+    desk.connect_again();
+
+    desk.press("b escape");
+    assert_eq!(desk.text(), "abone\n");
+    desk.press("u");
+    assert_eq!(desk.text(), "aone\n");
+    desk.press("u");
+    assert_eq!(desk.text(), "one\n");
+}
+
+/// The text is another by now. The cursor is at the nearest place, and what is typed goes in there.
+#[test]
+fn the_first_key_lands_where_the_cursor_is_shown() {
+    let mut view = view_of(vec![block(1, "one\ntwo three\n")]);
+    press(&mut view, "j 4 l i");
+    assert_eq!(head(&view), 8);
+    view.take(Input::LinkClosed);
+
+    // Byte 8 is now behind the last line end, and is drawn at the end of `two`.
+    opened_with(&mut view, vec![block_after(7, "one\ntwo\n")]);
+    assert_eq!(anchor_and_head(&view), (7, 7));
+
+    press(&mut view, "a");
+    let ((start, end), text, _) = edit_and_group_asked(&mut view);
+    assert_eq!((start, end, text.as_str()), (7, 7, "a"));
+}
+
+#[test]
+fn a_selection_stays_selected() {
+    let mut view = view_of(vec![block(1, "one\ntwo three\n")]);
+    press(&mut view, "j v e");
+    view.take(Input::LinkClosed);
+    press(&mut view, "l");
+
+    opened_with(&mut view, vec![block_after(7, "one\ntwo four\n")]);
+
+    assert_eq!(anchor_and_head(&view), (4, 7));
+    assert_eq!(view.context("mode"), Some("visual"));
+}
+
+/// A core that was started again numbers its blocks anew: the number alone says nothing.
+#[test]
+fn a_selection_stays_only_in_the_block_it_was_in() {
+    let both = || vec![block(1, "one\n"), in_file("src/b.rs", block(2, "two\n"))];
+    let in_the_second = || {
+        let mut view = view_of(both());
+        press(&mut view, "j l");
+        view.take(Input::LinkClosed);
+        view
+    };
+    let place = |view: &View| {
+        let at = view.selections()[0].head();
+        (at.block, at.byte)
+    };
+
+    let mut view = in_the_second();
+    opened_with(&mut view, both());
+    assert_eq!(place(&view), (2, 1));
+
+    let mut view = in_the_second();
+    opened_with(
+        &mut view,
+        vec![block(1, "one\n"), in_file("src/c.rs", block(2, "two\n"))],
+    );
+    assert_eq!(place(&view), (1, 0));
+
+    let mut view = in_the_second();
+    opened_with(&mut view, vec![in_file("src/b.rs", block(5, "two\n"))]);
+    assert_eq!(place(&view), (5, 0));
+}
+
+/// They are taken once the document has come, in its text.
+#[test]
+fn keys_pressed_before_the_document_has_come() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    view.take(Input::LinkClosed);
+    view.take(Input::LinkOpened);
+    assert!(!view.settled());
+
+    press(&mut view, "l x");
+    assert_eq!(view.next_request(), None);
+    assert_eq!(head(&view), 0);
+
+    view.take(document(vec![block_after(4, "two\n")]));
+    let ((start, end), text, _) = edit_and_group_asked(&mut view);
+    assert_eq!((start, end, text.as_str()), (1, 2, ""));
+}
+
+/// It says so again, still asks to look at what was typed, and keeps no key for later.
+#[test]
+fn the_new_connection_closes_before_the_document_has_come() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    press(&mut view, "l i a");
+    assert!(view.next_request().is_some());
+    view.take(Input::LinkClosed);
+    view.take(Input::LinkOpened);
+    assert_eq!(view.status(), LOOK);
+
+    press(&mut view, "b");
+    view.take(Input::LinkClosed);
+    assert_eq!(view.status(), GONE_WITH_AN_EDIT);
+    assert_nothing_waits(&mut view);
+
+    opened_with(&mut view, vec![block(1, "one\n")]);
+    assert_eq!(head(&view), 1);
+    assert_eq!(view.status(), LOOK);
+    assert_nothing_waits(&mut view);
+    press(&mut view, "escape");
+    assert_eq!(view.status(), "main  1 block");
+}
+
+/// The wheel waits for nothing, so where it is bound to an edit it makes none in a text that is about to go.
+#[test]
+fn a_wheel_that_edits_before_the_document_has_come() {
+    let toml = "name = \"test\"\nparent = \"vim\"\n[[layer]]\nwheel = \"insert_text w\"\n";
+    let mut view = view_of_blocks_with_mapping(toml, vec![block(1, "one\n")]);
+    view.take(Input::LinkClosed);
+    view.take(Input::Wheel { rows: 1 });
+    view.take(Input::LinkOpened);
+    view.take(Input::Wheel { rows: 1 });
+
+    view.take(document(vec![block(1, "one\n")]));
+    assert_nothing_waits(&mut view);
+
+    view.take(Input::Wheel { rows: 1 });
+    assert_eq!(edit_and_group_asked(&mut view).1, "w");
+}
+
+#[test]
+fn a_file_that_the_core_refuses_when_connecting_again() {
+    let mut desk = Desk::on_version_a();
+    desk.lose_the_connection();
+    desk.start_the_core_again();
+    desk.core
+        .disk
+        .write_bytes(A_PATH, &[0x66, 0x6e, 0xff, 0xfe]);
+    let refused = desk.core.refusal_of_the_file(A_PATH);
+
+    desk.connect_again();
+
+    assert_eq!(desk.view.status(), refused.text);
+    assert!(desk.view.blocks().is_empty());
+    press(&mut desk.view, "x");
+    assert_nothing_waits(&mut desk.view);
+}
+
+/// The connection closes after each key of some rows of keys, with what that key asked for done by the core
+/// or lost on its way. Nothing is left waiting, the text is the core's, and one key types one character
+/// where the cursor is.
+#[test]
+fn the_connection_closes_at_any_key() {
+    let rows_of_keys = [
+        "d i w . u ctrl-r",
+        "2 c w a enter b backspace escape j .",
+        "o x escape O escape u u",
+        "y w \" + p l",
+        "v e y V p d d 3 P",
+        "g g f t d t r : w enter",
+        "\" + 2 x \" + . : u n d o enter",
+    ];
+    for keys in rows_of_keys {
+        let keys: Vec<&str> = keys.split(' ').collect();
+        for last in 0..keys.len() {
+            for is_done in [true, false] {
+                let case = format!("{} done: {is_done}", keys[..=last].join(" "));
+                let mut desk = Desk::on_text("  one two\n(three four)\nfive\n");
+                keys[..last].iter().for_each(|key| desk.press(key));
+                if is_done {
+                    desk.press_with_the_reply_held(keys[last]);
+                    desk.wait_until_the_core_has_answered();
+                } else {
+                    press(&mut desk.view, keys[last]);
+                    desk.view.next_request();
+                }
+
+                desk.lose_the_connection();
+                assert_nothing_waits(&mut desk.view);
+                desk.connect_again();
+                assert!(edits_sent(&desk).is_empty(), "{case}");
+                assert!(desk.view.settled(), "{case}");
+
+                desk.press("escape escape i");
+                let (before, at) = (desk.text(), head(&desk.view));
+                desk.press("Z");
+                let after = format!("{}Z{}", &before[..at], &before[at..]);
+                assert_typed(&desk, &after, at + 1, "insert");
+            }
+        }
+    }
+}
+
+// --- Reading for as long as the window runs --------------------------------------------------------
+
+/// A link that gives what it was made with and is then closed. It takes any request.
+struct ByHand(Mutex<VecDeque<Message>>);
+
+impl ByHand {
+    fn giving(messages: Vec<Message>) -> Arc<dyn CoreLink> {
+        Arc::new(ByHand(Mutex::new(messages.into())))
+    }
+}
+
+impl CoreLink for ByHand {
+    fn ask(&self, _: &Request) -> Result<(), LinkError> {
+        Ok(())
+    }
+
+    fn next(&self, _: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        let next = self.0.lock().unwrap().pop_front();
+        next.map(Some).ok_or(LinkError::NoCore)
+    }
+}
+
+fn the_document() -> Message {
+    match document(vec![block(1, "one\n")]) {
+        Input::FromCore(message) => message,
+        other => panic!("not from the core: {other:?}"),
+    }
+}
+
+/// What was told, in a word or two.
+fn in_words(told: &FromTheLink) -> &'static str {
+    match told {
+        FromTheLink::Message(Message::Reply(Reply::Ok(Answer::Document(_)))) => "document",
+        FromTheLink::Message(Message::Reply(_)) => "another reply",
+        FromTheLink::Message(Message::Push(_)) => "push",
+        FromTheLink::Closed => "closed",
+        FromTheLink::TryingAgain => "trying again",
+        FromTheLink::Opened(_) => "opened",
+    }
+}
+
+/// What reading `link` tells until it has told `last` for the `times`th time, when it is told to end.
+/// `connect` is given how often it was called before.
+fn told_until(
+    (last, times): (&str, usize),
+    link: Arc<dyn CoreLink>,
+    connect: impl Fn(usize) -> Result<Arc<dyn CoreLink>, LinkError>,
+    when_told: impl Fn(&str),
+) -> Vec<&'static str> {
+    let told = RefCell::new(Vec::new());
+    let tries = Cell::new(0);
+    let connect = || {
+        tries.set(tries.get() + 1);
+        connect(tries.get() - 1)
+    };
+    read_for_ever(link, connect, Duration::ZERO, |from_the_link| {
+        let words = in_words(&from_the_link);
+        told.borrow_mut().push(words);
+        when_told(words);
+        let so_often = told.borrow().iter().filter(|one| **one == last).count();
+        if so_often == times {
+            Reading::Ends
+        } else {
+            Reading::GoesOn
+        }
+    });
+    told.into_inner()
+}
+
+fn never_connects(_: usize) -> Result<Arc<dyn CoreLink>, LinkError> {
+    panic!("the reading was to end")
+}
+
+#[test]
+fn reading_tells_in_order() {
+    let core = TestCore::with_version_a();
+    let watching = || -> Result<Arc<dyn CoreLink>, LinkError> {
+        Ok(Arc::new(InProcessCoreLink::watching(&core.core, "main")?))
+    };
+    let on_the_third_try = |before: usize| match before {
+        0 | 1 => Err(LinkError::NoCore),
+        _ => watching(),
+    };
+    let closed_once = Cell::new(false);
+    let close_after_the_document = |told: &str| {
+        if told == "document" && !closed_once.replace(true) {
+            close_watching(&core.protocol);
+        }
+    };
+
+    let told = told_until(
+        ("document", 2),
+        watching().unwrap(),
+        on_the_third_try,
+        close_after_the_document,
+    );
+
+    assert_eq!(
+        told,
+        [
+            "document",
+            "closed",
+            "trying again",
+            "trying again",
+            "opened",
+            "document"
+        ]
+    );
+}
+
+/// The core can close a connection before it has given the document, and refuse to give it when it has
+/// failed at the time. Neither is told as a connection.
+#[test]
+fn a_connection_with_no_document_is_tried_again() {
+    let fault = Reply::Refused(refusal("core_fault", "the core failed."));
+    let connect = |before: usize| match before {
+        0 => Ok(ByHand::giving(vec![])),
+        1 => Ok(ByHand::giving(vec![Message::Reply(fault.clone())])),
+        _ => Ok(ByHand::giving(vec![the_document()])),
+    };
+
+    let told = told_until(("document", 1), ByHand::giving(vec![]), connect, |_| {});
+
+    assert_eq!(
+        told,
+        [
+            "closed",
+            "trying again",
+            "trying again",
+            "opened",
+            "document"
+        ]
+    );
+}
+
+#[test]
+fn reading_ends_when_it_is_told_to() {
+    let two = || ByHand::giving(vec![the_document(), the_document()]);
+
+    let told = told_until(("document", 1), two(), never_connects, |_| {});
+    assert_eq!(told, ["document"]);
+
+    let told = told_until(("closed", 1), two(), never_connects, |_| {});
+    assert_eq!(told, ["document", "document", "closed"]);
+
+    let no_core = |_| Err(LinkError::NoCore);
+    let told = told_until(("trying again", 3), two(), no_core, |_| {});
+    assert_eq!(
+        told[2..],
+        ["closed", "trying again", "trying again", "trying again"]
+    );
+
+    let told = told_until(("opened", 1), ByHand::giving(vec![]), |_| Ok(two()), |_| {});
+    assert_eq!(told, ["closed", "opened"]);
+}

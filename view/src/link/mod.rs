@@ -6,6 +6,7 @@ pub mod find_core;
 pub mod in_process_core;
 pub mod in_process_core_link;
 pub mod own_mapping;
+pub mod reading;
 pub mod settle;
 pub mod socket_core_link;
 // spellbook:end view-files-of-a-folder

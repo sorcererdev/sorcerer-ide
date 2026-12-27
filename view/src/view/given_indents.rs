@@ -28,7 +28,7 @@ impl View {
         self.changes.given_indents()
     }
 
-    fn set_the_given_indents(&mut self, given_indents: Vec<GivenIndent>) {
+    pub(super) fn set_the_given_indents(&mut self, given_indents: Vec<GivenIndent>) {
         self.changes = std::mem::take(&mut self.changes).with_given_indents(given_indents);
     }
 

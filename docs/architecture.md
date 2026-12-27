@@ -600,6 +600,13 @@ names them.
   The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
   the core's document first. A refusal is shown with its text in the status row, and the window
   still opens.
+
+  When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
+  sends nothing again, and says in the status row that the core is not answering. Until there is
+  another connection (`Input::LinkOpened`) only what needs nothing of the core runs. Then the opening
+  exchange is made again. `link/reading.rs` reads a link for as long as a window runs, and connects
+  again; the window does not use it yet.
+
 - **`sorcerer-ide-window`.** The only code that names GPUI, on macOS (elsewhere the program says
   it runs on macOS only and ends with 2). `start.rs` finds the repository and the core, makes the
   opening exchange before the window opens (5 seconds for each reply), reads the person's mapping

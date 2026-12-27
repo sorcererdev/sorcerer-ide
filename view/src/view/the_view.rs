@@ -1,7 +1,7 @@
 //! What the view holds, what it shows of it, and the input it takes: what is in line, and what a key
 //! says.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use sorcerer_ide::protocol::messages::{Message, Request, WireBlock};
 
@@ -40,6 +40,11 @@ pub struct View {
     pub(super) document: ShownDocument,
     pub(super) selections: SelectionSet,
     pub(super) opening: Opening,
+    /// The file the window was opened with, which each new connection is to show too.
+    pub(super) show: Option<String>,
+    /// The file of each block when the last connection closed, by the block's number: a core that was
+    /// started again gives the numbers anew. Empty before that.
+    pub(super) files_before: BTreeMap<u64, String>,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,
     /// The change that is open, which the next edit may join.
@@ -80,7 +85,9 @@ impl View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
+            show: show.clone(),
             opening: Opening::Awaiting(Awaited::Document { show }),
+            files_before: BTreeMap::new(),
             exchange: Exchange::default(),
             changes: Changes::default(),
             status: String::new(),
@@ -112,8 +119,14 @@ impl View {
     /// or a drag that comes meanwhile is taken after that row, and shows nothing until then. The place
     /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
     /// from the clipboard waits for the window in the same way.
+    ///
+    /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
+    /// person can go on moving in the copy. With another connection the document is read as at the start,
+    /// and what is pressed before it has come waits for it.
     pub fn take(&mut self, input: Input) {
         match input {
+            // It was read before the connection closed, and what it answers was given up.
+            Input::FromCore(_) if self.core_is_gone() => {}
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Pressed::of(&press))),
@@ -129,26 +142,40 @@ impl View {
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
+            Input::LinkClosed => self.take_the_close_of_the_link(),
+            Input::LinkOpened => self.open_again(),
         }
         self.list_the_keys_anew();
         self.take_what_is_in_line();
     }
 
-    /// Takes `next` now, or puts it in line when there is one.
+    /// Takes `next` now, or puts it in line when there is one, or when the document is still on its way.
+    ///
+    /// A key or an action that is taken now takes the notice away. One from the line does not: with `a b`
+    /// typed and the `a` refused, the `b` was pressed before anybody could read why.
     fn take_in_turn(&mut self, next: InLine) {
-        if self.exchange.has_a_line() {
-            self.exchange.put_in_line(next);
-        } else {
-            self.take_now(next);
+        if self.is_opening() || self.exchange.has_a_line() {
+            return self.exchange.put_in_line(next);
         }
+        if !matches!(next, InLine::Pointed(_)) {
+            self.notice = None;
+        }
+        self.take_now(next);
     }
 
     /// Takes what is in line, until it is empty, a row pauses again or the document is to be read.
     fn take_what_is_in_line(&mut self) {
-        while let Some(next) = self.exchange.next_in_line() {
+        while let Some(next) = self.next_in_line() {
             self.take_now(next);
             self.list_the_keys_anew();
         }
+    }
+
+    fn next_in_line(&mut self) -> Option<InLine> {
+        if self.is_opening() {
+            return None;
+        }
+        self.exchange.next_in_line()
     }
 
     fn take_now(&mut self, next: InLine) {
@@ -172,7 +199,6 @@ impl View {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
             return self.type_and_go_on(insert, InLine::Action(action));
         }
-        self.notice = None;
         self.drop_the_keys_so_far();
         self.run_a_row_of(vec![action]);
     }
@@ -188,9 +214,9 @@ impl View {
     }
 
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
-    /// the clipboard.
+    /// the clipboard. It is so too while the core is gone, as nothing is asked of it then.
     pub fn settled(&self) -> bool {
-        self.has_opened() && self.exchange.is_settled()
+        !self.is_opening() && self.exchange.is_settled()
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
@@ -208,7 +234,7 @@ impl View {
 
     /// The status row: the core's text for the last refusal, or else the document's name and its
     /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
-    /// that could not run is named in its place until the next key.
+    /// that could not run is named in its place until the next key, and while the core is gone it says so.
     pub fn status(&self) -> &str {
         self.notice.as_deref().unwrap_or(&self.status)
     }
@@ -275,11 +301,20 @@ impl View {
         matches!(self.opening, Opening::Done)
     }
 
+    /// Whether the connection has closed and there is no other yet.
+    pub(crate) fn core_is_gone(&self) -> bool {
+        matches!(self.opening, Opening::Closed)
+    }
+
+    /// Whether the document is still on its way, the first or that of another connection.
+    pub(crate) fn is_opening(&self) -> bool {
+        !self.has_opened() && !self.core_is_gone()
+    }
+
     /// Adds `pressed` to the keys so far, and does what they ask for. When a longer sequence starts like
     /// them, they are kept and the next key decides. With `j k` bound where a person types, `j` waits,
     /// and an `a` after it types the `j` and is then looked up by itself.
     fn take_pressed(&mut self, pressed: Pressed) {
-        self.notice = None;
         let begun = self.keys.take_the_keys_so_far();
         let keys = KeysSoFar::after(begun, pressed, self.keys.context());
         match self.asked_for_by(&keys) {

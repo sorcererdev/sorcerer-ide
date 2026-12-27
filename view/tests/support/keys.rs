@@ -1,5 +1,8 @@
 //! Pressing keys in a test, written as a mapping spells them, and the desk they are pressed at.
 
+use std::time::Instant;
+
+use sorcerer_ide::protocol::commands::close_watching::close_watching;
 use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireRefusal};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
@@ -163,6 +166,35 @@ impl Desk {
         });
         self.view.take(Input::FromCore(Message::Reply(refused)));
         request
+    }
+
+    /// Waits until the core has done all that was asked on the desk's link. Its replies wait there.
+    pub fn wait_until_the_core_has_answered(&self) {
+        // The core takes one request at a time: with this reply come, it has answered all before it.
+        self.core.watching_main().next_soon();
+    }
+
+    /// Has the core close the connection, as it does when it could not tell of a change, and tells the
+    /// view. What was still in line on the link is lost, a reply that was held back too.
+    pub fn lose_the_connection(&mut self) {
+        close_watching(&self.core.protocol);
+        while let Ok(lost) = self.link.next(Some(Instant::now() + WAIT)) {
+            lost.expect("the core did not close the connection in 10 seconds");
+        }
+        self.view.take(Input::LinkClosed);
+    }
+
+    /// Opens another connection to the desk's core, and settles the exchange.
+    pub fn connect_again(&mut self) {
+        self.link = self.core.watching_main();
+        self.view.take(Input::LinkOpened);
+        self.settle();
+    }
+
+    /// Puts a core that has just started in the place of the desk's. Its disk has version A, and it has no
+    /// document yet.
+    pub fn start_the_core_again(&mut self) {
+        self.core = TestCore::with_version_a();
     }
 
     /// The text of the first block, as the view has it.

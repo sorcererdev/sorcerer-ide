@@ -2,7 +2,7 @@
 //!
 //! Seven questions are asked of an action, and it has an arm in the function that answers each:
 //! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
-//! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator
+//! ([`has_what_it_needs`]), what it does ([`run`]), what it is to a waiting operator
 //! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]),
 //! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
 //! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
@@ -25,9 +25,11 @@ use crate::waiting::WaitingOperator;
 /// number to go on with, `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane`
 /// with `left`. An action that wants a character and has none cannot run, nor can `place_cursor`
 /// when it is not the pointer that asks. Nothing can be asked of the core while a row waits for
-/// its answer: only the wheel could do so then.
+/// its answer, or before the document has come: only the wheel could do so then. Nor can anything be
+/// while the core is gone.
 pub fn can_run(action: &Action, view: &View) -> bool {
-    let waits_its_turn = view.has_a_paused_row() && asks_the_core(action, view);
+    let something_waits = view.has_a_paused_row() || view.is_opening();
+    let waits_its_turn = something_waits && asks_the_core(action, view);
     has_what_its_press_gives(action, view) && could_run(action, view) && !waits_its_turn
 }
 
@@ -69,8 +71,20 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
 
 /// Whether `action` could run if its keys were pressed now, whatever they then give it. The list of
 /// keys asks this: `move to_character` could run where there is a cursor, and so could
-/// `place_cursor`.
+/// `place_cursor`. Nothing that asks the core for something can run while there is no connection to it.
 pub(crate) fn could_run(action: &Action, view: &View) -> bool {
+    has_what_it_needs(action, view) && !needs_the_core_that_is_gone(action, view)
+}
+
+/// Whether `action` has something to ask of the core while there is no connection to it. Of `x` and `j`
+/// that is so for `x`.
+fn needs_the_core_that_is_gone(action: &Action, view: &View) -> bool {
+    view.core_is_gone() && asks_the_core(action, view)
+}
+
+/// Whether what `action` needs of the view is there: a cursor for `move down`, and an open prompt for
+/// `prompt_accept`.
+fn has_what_it_needs(action: &Action, view: &View) -> bool {
     let has_a_cursor = !view.selections().is_empty();
     match action {
         Action::Move(_)
@@ -106,7 +120,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     }
 }
 
-/// Whether `action` would have something to ask of the core, as the view is now.
+/// Whether `action` would have something to ask of the core, as the view is now. A motion does while a
+/// `delete` or a `change` waits for it.
 fn asks_the_core(action: &Action, view: &View) -> bool {
     match action {
         Action::Delete
@@ -121,10 +136,11 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Save => true,
         Action::InsertText(_) => view.prompt().is_none(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
-        Action::Move(_)
-        | Action::Extend(_)
-        | Action::Select(_)
-        | Action::Collapse(_)
+        Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
+            let operator = view.waiting().operator();
+            operator.is_some_and(|operator| operator.name != OperatorName::Copy)
+        }
+        Action::Collapse(_)
         | Action::Copy
         | Action::Register(_)
         | Action::CountDigit(_)
@@ -153,7 +169,8 @@ pub(crate) enum RowIs {
 
 /// Runs the actions of `row` in order. It ends at the first that cannot run when its turn comes, and
 /// the status row names it: `move down`, `prompt_accept`, `move down` with the prompt closed moves
-/// one line and says `prompt_accept cannot run now`. Nothing is left waiting then. The row also
+/// one line and says `prompt_accept cannot run now`. Where that is because the core is gone, the
+/// status row says so already. Nothing is left waiting then. The row also
 /// ends at an action that only makes a waiting operator give up, and at a motion that finds it no text.
 ///
 /// After each action the heads rest where the settings now in force let them. The window follows
@@ -173,8 +190,8 @@ pub(crate) enum RowIs {
 pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     while let Some(action) = row.take_next() {
         if !can_run(&action, view) {
+            say_it_cannot_run(&action, view);
             view.drop_what_waits();
-            view.give_notice(cannot_run_text(&action));
             return RowIs::AtItsEnd;
         }
         let step = step_of(&action, row, view);
@@ -553,6 +570,14 @@ fn run_the_line(view: &mut View) -> Ran {
         }
     }
     Ran::GoesOn
+}
+
+/// Has the status row name `action`, which cannot run. Where that is because the core is gone, it says
+/// that already.
+fn say_it_cannot_run(action: &Action, view: &mut View) {
+    if !needs_the_core_that_is_gone(action, view) {
+        view.give_notice(cannot_run_text(action));
+    }
 }
 
 pub(crate) fn cannot_run_text(action: &Action) -> String {
