@@ -111,4 +111,12 @@ impl KeyState {
     pub fn take_the_keys_so_far(&mut self) -> Option<KeysSoFar> {
         self.keys_so_far.take()
     }
+
+    /// Gives up all that the keys pressed so far have left: the contexts the mapping declares go back to
+    /// where they start, nothing waits, and no sequence has begun. An open prompt stays open.
+    pub fn go_back_to_the_start(&mut self) {
+        self.context = Context::at_the_start(&self.mapping).with_the_prompt(self.prompt.as_ref());
+        self.waiting = Waiting::default();
+        self.keys_so_far = None;
+    }
 }

@@ -779,14 +779,19 @@ fn a_deleted_file_loses_each_of_its_blocks() {
     );
 }
 
-/// A block left behind (its file changed on the disk) is lost with the rest.
+/// A block left behind (its file went and came back as another text, which nobody held) is lost with
+/// the rest.
 #[test]
 fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
     let core = Core::over_version_a();
+    let read_in_a = core.held_at(A_PATH, NOW);
     core.add("main", A_PATH, NOW);
-    core.add("main", A_PATH, AT);
-    core.follow();
+    core.disk.delete(A_PATH);
+    core.try_to_replace(read_in_a, "fn now() {}").unwrap_err();
     core.disk.write(A_PATH, &VERSION_D);
+    core.type_in(A_PATH, &[(0..0, "\n")]);
+    core.follow();
+    assert_eq!(core.block().state, BlockState::Behind);
     let request = DeleteFileRequest {
         file: file(A_PATH),
         node: core.held_at(A_PATH, WHOLE_FILE),
@@ -796,10 +801,12 @@ fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
     delete_file(&core.workspace, &request).unwrap();
     let events = core.follow();
 
-    let lost = events.iter().filter(|event| {
-        matches!(event, DocumentEvent::BlockLost { document, .. } if *document == name("main"))
-    });
-    assert_eq!(lost.count(), 2);
+    let lost = DocumentEvent::BlockLost {
+        document: name("main"),
+        block: 1,
+    };
+    assert_eq!(events, [lost]);
+    assert_eq!(core.block().state, BlockState::Lost);
 }
 
 /// The file of the property: `b` is the block of its middle lines, and `c` touches it.

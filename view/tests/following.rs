@@ -6,13 +6,13 @@ mod support;
 
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireEdit, WireNode,
-    WirePlace, WireRefusal,
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireEdit, WireMade,
+    WireNode, WirePlace, WireRefusal,
 };
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::copy::{DocumentCopy, Left};
 use sorcerer_ide_view::frame::Row;
-use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
@@ -511,8 +511,8 @@ fn a_block_lost_that_the_copy_does_not_have_changes_nothing() {
     assert_eq!(view.blocks(), blocks);
 }
 
-/// The cursor is in the block that is lost: it goes, as when a document is read with the block lost,
-/// and a key pressed after it is no more than that key with no text.
+/// The only block is lost, with the cursor in it: no block shows text, so there is no cursor, and a key
+/// pressed after it is no more than that key with no text.
 #[test]
 fn a_cursor_in_a_block_that_is_lost_goes_and_a_key_after_it_is_sound() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\n")]);
@@ -555,6 +555,185 @@ fn an_edit_in_flight_when_its_block_is_lost_is_refused_without_harm() {
 
     assert_eq!(view.blocks()[0].state, "lost");
     assert!(view.selections().is_empty());
+}
+
+// --- A block lost with the cursor in it, and another file shown ------------------------------------
+
+/// Two blocks of two files, the cursor in the second at the start of the text, and the first one's
+/// text as it was kept.
+const FIRST_TEXT: &str = "one\n";
+
+fn two_files_with_the_cursor_in_the_second() -> View {
+    let second = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "two\n")
+    };
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, FIRST_TEXT), second]);
+    run(&mut view, "move down");
+    assert_eq!(view.selections()[0].head().block, 2);
+    view
+}
+
+/// What a letter meant for the lost file must never do to the other: nothing is sent, and its text and
+/// the view's mode are those of a view that has gone back to the start.
+fn assert_nothing_went_to_the_first_file(view: &mut View) {
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[0].text, FIRST_TEXT);
+    assert_eq!(view.context("mode"), Some("normal"));
+    assert_eq!(view.selections()[0].head().block, 1);
+}
+
+#[test]
+fn typing_meant_for_a_lost_block_does_not_go_into_another_file() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "i");
+
+    view.take(lost(2));
+    press(&mut view, "q");
+
+    assert_nothing_went_to_the_first_file(&mut view);
+}
+
+#[test]
+fn an_operator_that_waits_does_not_act_on_another_file_when_its_block_is_lost() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "d");
+
+    view.take(lost(2));
+    press(&mut view, "w");
+
+    assert_nothing_went_to_the_first_file(&mut view);
+}
+
+#[test]
+fn a_selection_in_a_lost_block_is_not_deleted_in_another_file() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "v");
+
+    view.take(lost(2));
+    press(&mut view, "d");
+
+    assert_eq!(view.selections()[0].head().block, 1);
+    assert!(view.selections()[0].is_empty());
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[0].text, FIRST_TEXT);
+}
+
+#[test]
+fn keys_in_line_behind_an_edit_in_flight_do_not_run_when_its_block_is_lost() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "i");
+    press(&mut view, "x");
+    assert!(view.next_request().is_some(), "the edit is in flight");
+    press(&mut view, "y");
+    press(&mut view, "z");
+
+    view.take(lost(2));
+    view.take(Input::FromCore(Message::Reply(Reply::Refused(refusal()))));
+
+    assert_nothing_went_to_the_first_file(&mut view);
+}
+
+#[test]
+fn a_composition_open_in_a_lost_block_types_nothing_in_another_file() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "i");
+    view.take(Input::Composing("´".to_string()));
+    assert!(view.frame().composition.is_some());
+
+    view.take(lost(2));
+    assert!(view.frame().composition.is_none());
+    view.take(Input::Composed("é".to_string()));
+
+    assert_nothing_went_to_the_first_file(&mut view);
+}
+
+#[test]
+fn a_begun_sequence_of_keys_ends_with_its_lost_block() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "g");
+
+    view.take(lost(2));
+    press(&mut view, "g");
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[0].text, FIRST_TEXT);
+}
+
+/// The cursor is in the first block: typing there goes on, as the second block is lost.
+#[test]
+fn typing_in_another_block_goes_on_when_a_block_is_lost() {
+    let second = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "two\n")
+    };
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, FIRST_TEXT), second]);
+    press(&mut view, "i");
+
+    view.take(lost(2));
+    press(&mut view, "q");
+
+    assert!(
+        matches!(view.next_request(), Some(Request::TypeInBlocks { .. })),
+        "what is typed in the first block is sent"
+    );
+    assert_eq!(view.context("mode"), Some("insert"));
+}
+
+/// A click was made on the lost block while an edit was in flight: it runs once the edit is answered,
+/// and finds no place, so the cursor stays on its text.
+#[test]
+fn a_click_in_line_on_a_lost_block_finds_no_place() {
+    let second = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "two\n")
+    };
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, FIRST_TEXT), second]);
+    press(&mut view, "i");
+    press(&mut view, "x");
+    assert!(view.next_request().is_some(), "the edit is in flight");
+    view.take(Input::Click(Pointer { row: 3, column: 0 }));
+
+    view.take(lost(2));
+    view.take(Input::FromCore(Message::Reply(Reply::Refused(refusal()))));
+
+    assert_eq!(view.selections()[0].head().block, 1);
+    assert_eq!(view.next_request(), None);
+}
+
+/// A reply to an edit made in the block before it was lost, and a change told of it after, bring no
+/// text back.
+#[test]
+fn a_reply_and_a_change_after_the_loss_bring_no_text_back() {
+    let mut view = two_files_with_the_cursor_in_the_second();
+    press(&mut view, "i");
+    press(&mut view, "x");
+    assert!(view.next_request().is_some(), "the edit is in flight");
+    let in_the_second = WireBlockChange {
+        block: 2,
+        ..change(1, (0, 0), "x")
+    };
+
+    view.take(lost(2));
+    view.take(Input::FromCore(Message::Reply(Reply::Ok(Answer::Typed {
+        group: 1,
+        made: vec![WireMade {
+            block: 2,
+            number: 1,
+        }],
+        changes: vec![in_the_second.clone()],
+    }))));
+    view.take(pushed(WireBlockChange {
+        number: 2,
+        old: version(1),
+        new: version(2),
+        ..in_the_second
+    }));
+    view.take(Input::AMomentPassed);
+
+    assert_eq!(view.blocks()[1].state, "lost");
+    assert_eq!(view.blocks()[1].text, "");
+    assert_eq!(view.next_request(), None);
 }
 
 fn copy_of(blocks: Vec<WireBlock>) -> DocumentCopy {

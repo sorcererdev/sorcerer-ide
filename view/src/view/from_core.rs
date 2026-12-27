@@ -288,13 +288,36 @@ impl View {
         }
     }
 
-    /// Shows block number `block` as lost, and has the selections, an operator that waits and a
-    /// composition stay where the text still has them, as for a document read with that block lost.
+    /// Shows block number `block` as lost. Where the cursor was in it, what was begun there ends (see
+    /// `give_up_what_began_in_the_lost_block`); clicks and drags in line on it find no place.
     fn take_a_loss(&mut self, block: u64) {
+        let had_the_cursor = self.has_a_selection_in(block);
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_loss(block, view.colours.as_ref());
+            if had_the_cursor {
+                view.give_up_what_began_in_the_lost_block();
+            }
             view.put_the_selections_in_the_text();
+            view.move_the_clicks_in_line(|at| (at.block != block).then_some(at));
         });
+    }
+
+    /// Whether the anchor or the head of some selection is in block number `block`.
+    fn has_a_selection_in(&self, block: u64) -> bool {
+        let selections = self.selections.as_slice().iter();
+        let mut ends = selections.flat_map(|one| [one.anchor(), one.head()]);
+        ends.any(|end| end.block == block)
+    }
+
+    /// The block that the cursor was in is lost, so what was begun there ends with it: the keys in line,
+    /// a sequence of keys that began, an operator, a count or a register that waits, the mode, and an
+    /// open composition. A letter meant for one file must never change another. An edit in flight is
+    /// still answered, and the cursor goes to the first block that shows text, as when a document is
+    /// read with the block lost.
+    fn give_up_what_began_in_the_lost_block(&mut self) {
+        self.exchange.drop_what_is_in_line();
+        self.keys.go_back_to_the_start();
+        self.give_up_the_composition();
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

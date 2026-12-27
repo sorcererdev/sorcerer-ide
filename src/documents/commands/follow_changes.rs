@@ -15,7 +15,8 @@ use crate::workspace::{ChangeMade, Event};
 /// - A `FileSaved` gives one `FileSaved` for each document with a block of the file.
 /// - A `FileDeleted`, whoever its author, gives one `BlockLost` for each block of the file, in each
 ///   document with one, in the document's order and also for a block that was left behind. The
-///   groups with an edit in the file are forgotten first, as for any file made, deleted or renamed./// - A file made or renamed gives nothing. The numbers of a path's changes never begin
+///   groups with an edit in the file are forgotten first, as for any file made, deleted or renamed.
+/// - A file made or renamed gives nothing. The numbers of a path's changes never begin
 ///   again, so a block has nothing to forget. The groups with an edit in the file are forgotten:
 ///   the workspace no longer keeps those edits under that path, and an undo of them would only be
 ///   refused.

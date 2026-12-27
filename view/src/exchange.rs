@@ -285,6 +285,11 @@ impl Exchange {
         self.in_line.push_back(next);
     }
 
+    /// Gives up all that is in line. A row that waits, and the request in flight, are left as they are.
+    pub(crate) fn drop_what_is_in_line(&mut self) {
+        self.in_line.clear();
+    }
+
     /// Puts `next` before all that is in line, as it was pressed before them.
     pub(crate) fn put_first_in_line(&mut self, next: InLine) {
         self.in_line.push_front(next);

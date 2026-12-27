@@ -535,7 +535,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
   (`{"push":"block_lost","document":"main","block":1}`). The view shows a lost block as it shows one
-  read as lost: its header ends `  lost`, it has no lines, and a cursor in it goes.
+  read as lost: its header ends `  lost`, and it has no lines. A cursor in it goes to the start of
+  the first block that shows text, and what was begun there ends with it: the keys in line, a
+  sequence of keys begun, an operator or count that waits, an open composition, and the mode, which
+  goes back to where the mapping starts. An edit in flight is still answered. A cursor in another
+  block is not touched.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
