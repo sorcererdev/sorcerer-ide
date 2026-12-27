@@ -18,7 +18,10 @@ real program. All was run on macOS only.
    overrule:* one file, the adapter, written on each system's own interface.
 2. **Version 8 of it, not 9.** Version 9 asks for Rust 1.91, and the core promises 1.90. *Cost to change:*
    small, once the core may ask for more.
-3. **The hand run** is at the end. It is best done before the merge: what a checkout looks like in the window
+3. **Is it enough that macOS loses changes while a build runs?** A checkout made then may not show until
+   something names the file, as before this work. Nothing was built against it. One way would be to look at the
+   open files again from time to time; that is a wait on the clock, which the design leaves out.
+4. **The hand run** is at the end. It is best done before the merge: what a checkout looks like in the window
    is not tested.
 
 ## What was built
@@ -36,9 +39,11 @@ as one change by `disk`. With unsaved edits the edits stay, the file is marked, 
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,813 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own
-and wait to be told, with a limit of 30 seconds. One runs on Linux only: that a file which is only read is not
-told of.
+**Tests:** 1,813 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+Since macOS can lose a change made just after the start, each makes its change again every tenth of a second
+until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
+the same one, and a longer pause only makes a test slower. One test runs on Linux only: that a file which is
+only read is not told of.
 
 ## Calls made on the way
 
@@ -58,16 +63,58 @@ told of.
 6. **Links are not followed.** What a link leads to inside the repository is watched where it is. *If wrong:*
    nothing, as a file is only ever open under its own path.
 
+## What was measured
+
+On one Mac, whose service for file events was busy all the time, also with nothing of ours running. So the times are
+likely longer than usual, and a system that tells sooner could catch a file away more often.
+
+**Is a block lost by a checkout?** The real program served repositories made for this, with 200 other files that
+differ between the two branches. A connection watched a block of one file, which was changed there and back 216 times
+in each row (36 times in each of six repositories at once). *Busy processor* is one endless loop for each of the 18
+processors.
+
+| How the file was changed | Load | `block_lost` pushed | Block ended `lost` | Not told in 20 s | Told after, half / nine in ten |
+|---|---|---|---|---|---|
+| `git checkout` | none | 0 | 0 | 0 | 0.4 to 1.6 s / 6 to 8 s |
+| `git checkout` | busy processor | 0 | 0 | 1 | 0.5 s / 6 s |
+| Removed and written anew | none | 0 | 0 | 0 | 1.4 s / 7 s |
+| Removed and written anew | busy processor | 0 | 0 | 0 | 1.0 s / 2 to 3 s |
+| Written beside and renamed | none | 0 | 0 | 0 | 1.3 s / 3 s |
+| Written beside and renamed | busy processor | 0 | 0 | 0 | 1.0 s / 6 s |
+| For comparison: removed, 0.1 s later written anew | none | 13 | 13 | 0 | 1.4 s / 6 s |
+| `git checkout` | busy processor, and files made and removed without end | 0 | 0 | 214 | |
+
+The comparison shows that the loss can happen and that the count finds it. None of its 13 lost blocks was `lost` any
+more when the document was read again. The last row says nothing about lost blocks, as hardly any change was told.
+
+**Are changes told while the disk is busy?** `notify` alone, without our code, on one file written each second:
+
+| Meanwhile | Written | Never told | Told late |
+|---|---|---|---|
+| 8,000 small files made and removed in another folder, over and over | 40 | 39 | |
+| `cargo build` of this repository's core from nothing, over and over | 40 | 12 | 16 of them after 10 s or more, the slowest after 82 s |
+| Nothing, before and after those loads | 40 | 0 | up to 19 s |
+
+In no case did the system say that it had lost something.
+
 ## Known limits
 
 **What the watcher does not tell.** In each of these the file is found changed when something next names it, as
 all files were before.
 
 - **A folder renamed or removed whole** may be told as the folder only, and not as the files in it.
-- **A watcher that lost count** says that everything is to be looked at. That is dropped.
+- **On macOS changes are lost for good while the disk is busy,** also with work in another folder, such as a
+  build. The system tells neither of the change nor that it lost one. The same holds for the first seconds of a
+  watch that starts just after such work: in the review's trial, in 10 of 10 starts, up to the first 13 seconds
+  were lost. The numbers are under "What was measured".
+- **A watcher that lost count** says on Linux, and at times on macOS, that everything is to be looked at, and that
+  is dropped. On Windows it says nothing at all.
 - **On Linux each folder counts towards a limit of the system** (`fs.inotify.max_user_watches`), those under
-  `target/` too. Over the limit at the start, the core says that it cannot watch; a folder made later is
-  missed without a word. The first files put into a new folder can be missed as well.
+  `target/` and `.git/` too, as they are left out only once they are told of. A folder made when the limit is
+  reached is missed without a word. The first files put into a new folder can be missed as well.
+- **On Linux one folder can keep the watch from starting:** one that may not be read, one that goes while the
+  folders are gone through, as under `target/` during a build, or one over the limit. The core then says so
+  once and has no watch until it is started again.
 - **A disk on a network** may tell nothing.
 
 **What the window shows**
@@ -77,6 +124,9 @@ all files were before.
   were the file's, until the document is read again.
 - **A lost block whose file returns stays `lost`** until the document is read again. Part 4 decides what it
   should do.
+- **A file that is away for a moment can lose its blocks.** `git checkout` and some editors remove a file and then
+  write it anew. A look between the two closes the file, and its block is `lost` as above. The numbers are
+  under "What was measured": it was not seen on macOS. Linux tells sooner, so it is likelier there.
 - **A block of a part of a file can be `behind` for good.** The window then has the document read again every
   250 ms, without end. That is older than this work, but likelier now.
 
@@ -87,8 +137,7 @@ all files were before.
 - **A key waits while a changed file is looked at.** The lock is not given out in turn, so it may wait for more
   than one, but the core does other work between two files.
 - **On macOS the start can take a moment,** when many files were just made: 1 to 2 ms as a rule, and up to 3
-  seconds was seen. `serving` is printed after it. With some twenty cores started at once, by the tests, what
-  the system tells was held back for up to 15 seconds.
+  seconds was seen. `serving` is printed after it.
 
 **Not run:** the tests on Linux and Windows; CI will show them. The code was checked for both, without the C
 parts, and the core was built and its program tested with Rust 1.90.
@@ -115,5 +164,5 @@ Begin with nothing unsaved and `git status` clean.
 | 4 | With nothing unsaved, delete the open file (`rm`) | The block says `lost` and keeps its text; a key that types is refused, with the reason | |
 | 5 | Put the file back (`git checkout -- src/platform/adapters/fixed_clock.rs`), then close the window and open it again | It may say `lost` until it is opened again; then it is as before | |
 | 6 | Have an agent change files and run `cargo build` meanwhile, and type in the window | No letter is slow or lost; the agent's changes show | |
-| 7 | Do 1 again while the agent and the build go on | As 1; the core's terminal says nothing | |
+| 7 | Do 1 again while the agent and the build go on | As 1, but the new text may come a minute late or not at all (see the known limits); the core's terminal says nothing | |
 | 8 | Leave all alone for a minute and look at the core in Activity Monitor | It uses no processor time | |

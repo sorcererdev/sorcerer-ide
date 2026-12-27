@@ -36,8 +36,9 @@ use support::{
 };
 use tempfile::TempDir;
 
-/// The longest any one wait may take. No passing test comes near it.
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// The longest any one wait may take. A passing test comes near it only on a busy disk under macOS, where
+/// all the tests of this file together were seen to take 25 seconds.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 /// A repository in a temporary folder, with version A in it, and a socket folder of its own so
 /// that no other test or program shares the socket.
@@ -948,8 +949,9 @@ fn an_agents_replace_appears_on_a_watching_connection() {
 }
 
 /// The one test that runs the program's own look at the disk. The new text is renamed into its place, as
-/// many editors save, so that the file is never seen half written. While all these tests start and end
-/// their cores at once, macOS has been seen to hold back what it tells of the disk for 15 seconds.
+/// many editors save, so that the file is never seen half written. While the disk is busy, or was just
+/// before the core started, macOS may never tell of a change, so the change is
+/// made again until it is told.
 #[test]
 fn a_file_another_program_changes_appears_on_a_watching_connection() {
     let repository = Repository::with_version_a();
@@ -957,13 +959,13 @@ fn a_file_another_program_changes_appears_on_a_watching_connection() {
     let watched = repository.watching_main();
     let block = version_a_added(&watched);
 
-    let written_beside = repository.folder.path().join("written_beside");
-    std::fs::write(&written_beside, version_a_commented()).unwrap();
-    std::fs::rename(&written_beside, repository.file()).unwrap();
+    let told = told_while_repeating(&watched, || {
+        let written_beside = repository.folder.path().join("written_beside");
+        std::fs::write(&written_beside, version_a_commented()).unwrap();
+        std::fs::rename(&written_beside, repository.file()).unwrap();
+    });
 
-    let soon = Instant::now() + LONGEST_WAIT;
-    let told = next_message(&watched, Some(soon));
-    let Ok(Some(Message::Push(Push::BlockChanged { change, .. }))) = told else {
+    let Message::Push(Push::BlockChanged { change, .. }) = told else {
         panic!("expected the push of a change, got {told:?}");
     };
     assert_eq!((change.block, change.number), (block.number, 1));
@@ -974,6 +976,20 @@ fn a_file_another_program_changes_appears_on_a_watching_connection() {
     );
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     core.ended_well();
+}
+
+/// The first message on `watched` while `change` is made, and made again each time nothing has come for a
+/// tenth of a second. No outcome rests on that time: a longer one only makes the test slower.
+fn told_while_repeating(watched: &Watched, change: impl Fn()) -> Message {
+    let latest = Instant::now() + LONGEST_WAIT;
+    while Instant::now() < latest {
+        change();
+        let soon = Instant::now() + Duration::from_millis(100);
+        if let Some(message) = next_message(watched, Some(soon)).unwrap() {
+            return message;
+        }
+    }
+    panic!("nothing was told in {LONGEST_WAIT:?}");
 }
 
 #[test]

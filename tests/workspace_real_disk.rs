@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -924,8 +924,13 @@ fn a_rename_the_disk_refuses_changes_nothing() {
     }
 }
 
-/// The longest a test waits to be told of a change on the disk. No passing test comes near it.
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// The longest a test waits to be told of a change on the disk, while the change is made again and
+/// again. After much work on the disk macOS has been seen to tell nothing for 15 seconds.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+/// How long a change is left before it is made again. No outcome rests on it: a longer one only makes a
+/// test slower where the first change is not told.
+const BETWEEN_TWO_CHANGES: Duration = Duration::from_millis(100);
 
 /// A workspace whose folder is watched, for as long as this is held.
 struct Watching {
@@ -953,10 +958,15 @@ impl Watching {
         }
     }
 
-    /// What is taken in from the disk until an event is the one `awaited`, that event included. A
-    /// system may first tell of other things: of a folder, or of files made just before the watch.
-    fn taken_in_until(&self, awaited: impl Fn(&Event) -> bool) -> Vec<Event> {
-        self.within_the_limit(|| {
+    /// What is taken in from the disk while another program makes `change` again and again, until an
+    /// event is the one `awaited`, that event included. A system may first tell of other things: of a
+    /// folder, or of files made just before the watch.
+    fn taken_in_while_repeating(
+        &self,
+        change: impl Fn() + Send,
+        awaited: impl Fn(&Event) -> bool,
+    ) -> Vec<Event> {
+        self.while_repeating(change, || {
             let mut taken_in = Vec::new();
             while !taken_in.iter().any(&awaited) {
                 self.wait_to_be_told();
@@ -972,19 +982,35 @@ impl Watching {
         assert!(heard.is_some(), "nothing more was told of the disk");
     }
 
-    /// Does `work`, and ends the announcements if it takes too long, so that no wait lasts for ever.
-    fn within_the_limit<T>(&self, work: impl FnOnce() -> T) -> T {
-        let (working, ended) = channel::<()>();
+    /// Does `work` while another thread makes `change`, and makes it again until the work is done: macOS
+    /// may never tell of a change when the disk is busy, or was just before the watch. Nothing is awaited
+    /// once the changes end, so that work which takes too long fails and does not wait for ever.
+    fn while_repeating<T>(&self, change: impl Fn() + Send, work: impl FnOnce() -> T) -> T {
+        let (working, done) = channel::<()>();
         std::thread::scope(|scope| {
             scope.spawn(move || {
-                if ended.recv_timeout(LONGEST_WAIT) == Err(RecvTimeoutError::Timeout) {
-                    self.announced.end();
+                let _nothing_is_awaited = EndedAtTheEnd(&self.announced);
+                let latest = Instant::now() + LONGEST_WAIT;
+                change();
+                while done.recv_timeout(BETWEEN_TWO_CHANGES) == Err(RecvTimeoutError::Timeout)
+                    && Instant::now() < latest
+                {
+                    change();
                 }
             });
-            let done = work();
+            let outcome = work();
             drop(working);
-            done
+            outcome
         })
+    }
+}
+
+/// Ends the announcements when it is dropped, also by a change that panics.
+struct EndedAtTheEnd<'a>(&'a Announced);
+
+impl Drop for EndedAtTheEnd<'_> {
+    fn drop(&mut self) {
+        self.0.end();
     }
 }
 
@@ -999,9 +1025,10 @@ fn a_file_written_by_another_program_is_taken_in() {
     let dir = repository();
     let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
 
-    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
-
-    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+    watching.taken_in_while_repeating(
+        || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap(),
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
 }
 
 #[test]
@@ -1009,10 +1036,13 @@ fn a_file_another_program_renames_into_place_is_taken_in() {
     let dir = repository();
     let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
 
-    fs::write(dir.path().join("src/new"), "fn b() {}\n").unwrap();
-    fs::rename(dir.path().join("src/new"), dir.path().join("src/a.rs")).unwrap();
-
-    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+    watching.taken_in_while_repeating(
+        || {
+            fs::write(dir.path().join("src/new"), "fn b() {}\n").unwrap();
+            fs::rename(dir.path().join("src/new"), dir.path().join("src/a.rs")).unwrap();
+        },
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
 }
 
 #[test]
@@ -1020,9 +1050,13 @@ fn a_file_another_program_deletes_is_told_as_deleted() {
     let dir = repository();
     let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
 
-    fs::remove_file(dir.path().join("src/a.rs")).unwrap();
+    // Put back each time, or there is nothing to delete the next.
+    let put_back_and_delete = || {
+        fs::write(dir.path().join("src/a.rs"), "fn a() {}\n").unwrap();
+        fs::remove_file(dir.path().join("src/a.rs")).unwrap();
+    };
 
-    watching.taken_in_until(|event| {
+    watching.taken_in_while_repeating(put_back_and_delete, |event| {
         matches!(event, Event::FileDeleted { file, author: Author::Disk, .. }
             if file.as_str() == "src/a.rs")
     });
@@ -1037,12 +1071,15 @@ fn nothing_under_target_or_the_git_folder_is_told() {
     fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
     let watching = Watching::with_open(dir.path(), &["target/made.rs", "src/a.rs"]);
 
-    fs::write(dir.path().join(".git/index"), "changed").unwrap();
-    fs::write(dir.path().join("target/made.rs"), "fn b() {}\n").unwrap();
-    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+    let taken_in = watching.taken_in_while_repeating(
+        || {
+            fs::write(dir.path().join(".git/index"), "changed").unwrap();
+            fs::write(dir.path().join("target/made.rs"), "fn b() {}\n").unwrap();
+            fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+        },
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
 
-    let taken_in =
-        watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
     let of_another_file = |event: &&Event| !matches!(event, Event::FileChanged { file, .. } if file.as_str() == "src/a.rs");
     assert_eq!(taken_in.iter().find(of_another_file), None);
 }
@@ -1056,9 +1093,10 @@ fn a_root_named_through_a_link_is_watched() {
     std::os::unix::fs::symlink(dir.path(), &root).unwrap();
     let watching = Watching::with_open(&root, &["src/a.rs"]);
 
-    fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
-
-    watching.taken_in_until(|event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"));
+    watching.taken_in_while_repeating(
+        || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap(),
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
 }
 
 /// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took
@@ -1069,10 +1107,12 @@ fn a_file_that_is_only_read_is_not_told() {
     let dir = repository();
     let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
 
-    fs::read(dir.path().join("src/a.rs")).unwrap();
-    fs::write(dir.path().join("src/new.rs"), "fn b() {}\n").unwrap();
+    let read_one_and_write_another = || {
+        fs::read(dir.path().join("src/a.rs")).unwrap();
+        fs::write(dir.path().join("src/new.rs"), "fn b() {}\n").unwrap();
+    };
 
-    watching.within_the_limit(|| watching.wait_to_be_told());
+    watching.while_repeating(read_one_and_write_another, || watching.wait_to_be_told());
     assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
 }
 

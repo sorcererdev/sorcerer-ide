@@ -254,11 +254,17 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   gives the workspace with its `RealDisk`, and `src/main.rs` calls `RealDisk::watch` before it says that it
   serves; what that gives is held until the core ends. The command line, the bridge for agents and the
   window's link build a workspace too, and watch nothing. Where the folder cannot be watched, the core says
-  so once on standard error and works without. **Known limits:** when a folder is renamed or removed whole,
-  a system may tell of the folder only; and a watcher that lost count tells that everything is to be looked
-  at, which is dropped. The open files concerned are then found changed when something next names them, as
-  they all were before there was a watcher. On Linux each folder counts towards a limit of the system,
-  those under `target/` too.
+  so once on standard error and works without. **Known limits:** some changes are never told of, and the
+  open files concerned are then found changed when something next names them, as they all were before there
+  was a watcher. On macOS changes are lost without a word while many files are made or removed anywhere on
+  the disk, as by a build, and in the first seconds of a watch that starts just after
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers). When a folder is renamed or removed
+  whole, a system may tell of the folder only. A watcher that lost count says on Linux, and at times on
+  macOS, that everything is to be looked at, which is dropped, and on Windows it says nothing. On Linux
+  each folder counts towards a limit of the system, those under `target/` and `.git/` too, and one folder
+  that cannot be read, or that goes while the watch starts, leaves the core without a watch until it is
+  started again. A file that is away for a moment when it is looked at, as when a program removes it and
+  writes it anew, is closed and its blocks are `lost`.
 - **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names

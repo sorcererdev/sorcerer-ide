@@ -99,7 +99,8 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// Serves requests and agents, and passes on what changes to the windows, until a client stops the
 /// core; a failure is given in words.
 /// The disk is watched from before "serving" is printed, so what another program changes once that line
-/// is seen is not missed.
+/// is seen is watched for. That is no promise that it is told of: while the disk is busy, macOS loses
+/// changes without a word.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
