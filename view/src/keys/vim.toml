@@ -15,7 +15,7 @@ when = "mode == normal and prompt == closed"
 keys."d" = "operator delete"
 keys."c" = ["operator change", "set mode insert"]
 keys."x" = ["operator delete", "move right"]
-keys."D" = ["operator delete", "move line_end_or_blank_lines"]
+keys."D" = ["operator delete", "move line_end_or_lines_left_blank"]
 keys."C" = ["operator change", "move line_end", "set mode insert"]
 
 # Every mode but the one that types, where a character is text. The list of keys shows its first
@@ -101,22 +101,23 @@ keys."y" = "select line"
 [[layer]]
 when = "waiting == delete and prompt == closed"
 keys."d" = "select line"
-keys."w" = "move next_word_start_or_blank_lines"
-keys."b" = "move previous_word_start_or_blank_lines"
-keys."e" = "move next_word_end_or_blank_lines"
-keys."$" = "move line_end_or_blank_lines"
-keys."i w" = "select inside_word_or_blank_lines"
-keys."a w" = "select around_word_or_blank_lines"
-keys."a (" = "select around_or_blank_lines ("
-keys."a [" = "select around_or_blank_lines ["
-keys."a {" = "select around_or_blank_lines {"
+keys."w" = "move next_word_start_or_lines_left_blank"
+keys."b" = "move previous_word_start_or_lines_left_blank"
+keys."e" = "move next_word_end_or_lines_left_blank"
+keys."$" = "move line_end_or_lines_left_blank"
+keys."i w" = "select inside_word_or_lines_left_blank"
+keys."a w" = "select around_word_or_lines_left_blank"
+keys."a (" = "select around_or_lines_left_blank ("
+keys."a [" = "select around_or_lines_left_blank ["
+keys."a {" = "select around_or_lines_left_blank {"
 
 # A change of a word leaves the blanks after it. At a line's start, and on an empty line, there is
 # nothing to take to the left or to the right, and what is typed goes in there all the same.
 [[layer]]
 when = "waiting == change and prompt == closed"
 keys."c" = "select line"
-keys."w" = "move end_of_the_run"
+keys."w" = "move end_of_the_run_or_next_word_start"
+keys."e" = "move next_word_end_or_stay"
 keys."h" = "move left_or_stay"
 keys."l" = "move right_or_stay"
 

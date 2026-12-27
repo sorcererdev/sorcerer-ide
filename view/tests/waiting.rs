@@ -190,9 +190,19 @@ fn each_target_says_its_reach() {
         assert_eq!(reach_of(&target), Reach::UpTo, "{target:?}");
     }
     for (target, reach) in [
-        (Target::EndOfTheRun, Reach::ThroughOrUpToAWord),
-        (Target::LineEndOrBlankLines, Reach::ThroughOrBlankLines),
-        (Target::NextWordStartOrBlankLines, Reach::UpToOrBlankLines),
+        (Target::EndOfTheRun, Reach::Through),
+        (
+            Target::EndOfTheRunOrNextWordStart,
+            Reach::ThroughOrUpToAWord,
+        ),
+        (
+            Target::LineEndOrLinesLeftBlank,
+            Reach::ThroughOrLinesLeftBlank,
+        ),
+        (
+            Target::NextWordStartOrLinesLeftBlank,
+            Reach::UpToOrLinesLeftBlank,
+        ),
     ] {
         assert_eq!(reach_of(&target), reach, "{target:?}");
     }

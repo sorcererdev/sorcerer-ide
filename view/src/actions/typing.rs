@@ -59,9 +59,8 @@ impl Typing<'_> {
     /// `text` at the start of `covered`, and nothing in place of each piece of what is there.
     fn replaced(&self, covered: &Covered, text: &str) -> Vec<Replaced> {
         let put_in = Replaced {
-            block: covered.start.block,
-            bytes: covered.start.byte..covered.start.byte,
             text: text.to_string(),
+            ..Replaced::by_nothing(covered.start, 0)
         };
         let pieces = self.text.pieces_between(covered.start, covered.end);
         let taken_out = pieces

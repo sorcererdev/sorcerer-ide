@@ -21,28 +21,33 @@ pub enum Target {
     NextWordStartOrLineEnd,
     /// As `NextWordStartOrLineEnd`. An operator takes the whole lines where it goes over more than one
     /// and would leave no more than blanks on them.
-    NextWordStartOrBlankLines,
+    NextWordStartOrLinesLeftBlank,
     PreviousWordStart,
     /// The start of the word before. An operator takes whole lines where it comes from the start
     /// of a line and only blanks are before that word.
     PreviousWordStartOrWholeLines,
     /// As `PreviousWordStartOrWholeLines`, but an operator also takes the whole lines where it goes over
     /// more than one and would leave no more than blanks on them.
-    PreviousWordStartOrBlankLines,
+    PreviousWordStartOrLinesLeftBlank,
     NextWordEnd,
+    /// As `NextWordEnd`, but at the document's end it is where the head is.
+    NextWordEndOrStay,
     /// As `NextWordEnd`. An operator takes the whole lines where it goes over more than one and would
     /// leave no more than blanks on them.
-    NextWordEndOrBlankLines,
+    NextWordEndOrLinesLeftBlank,
     /// The last character of the run the head is in, of a word, of other marks, or of the blanks on its
     /// line. With a count it is the end of the last of so many words. On an empty line the head stays.
-    /// From blanks and from an empty line an operator takes what lies before the next word.
     EndOfTheRun,
+    /// As `EndOfTheRun` from a word or a mark. From a blank or an empty line as `NextWordStartOrLineEnd`,
+    /// but where the document ends the head stays. In `one   two`, from the `o` it is the `e`, and an
+    /// operator takes that too; from the first blank it is the `t`, and an operator takes the blanks.
+    EndOfTheRunOrNextWordStart,
     LineStart,
     FirstNonBlank,
     LineEnd,
     /// As `LineEnd`. An operator takes the whole lines where it goes over more than one and would leave
     /// no more than blanks on them.
-    LineEndOrBlankLines,
+    LineEndOrLinesLeftBlank,
     FirstLine,
     Line,
     /// The last of as many characters as the count says, the head's own the first: with 3, two to
@@ -78,11 +83,11 @@ pub enum Object {
     InsideWordOrWholeLines,
     /// As `InsideWordOrWholeLines`, but also the whole lines where it goes over more than one and would
     /// leave no more than blanks on them.
-    InsideWordOrBlankLines,
+    InsideWordOrLinesLeftBlank,
     AroundWord,
     /// As `AroundWord`, but the whole lines where it goes over more than one and would leave no more
     /// than blanks on them.
-    AroundWordOrBlankLines,
+    AroundWordOrLinesLeftBlank,
     Inside(Pair),
     /// What is inside the pair, less a line end that is its last character: in `(a` with `)` on the
     /// line below it is `a`. Whole lines keep theirs.
@@ -90,7 +95,7 @@ pub enum Object {
     Around(Pair),
     /// As `Around`, but the whole lines where it goes over more than one and would leave no more than
     /// blanks on them.
-    AroundOrBlankLines(Pair),
+    AroundOrLinesLeftBlank(Pair),
 }
 
 /// An end of a selection. `collapse start` makes each selection empty at its start.
@@ -209,8 +214,8 @@ const TARGETS: &[(&str, Target)] = &[
         Target::NextWordStartOrLineEnd,
     ),
     (
-        "next_word_start_or_blank_lines",
-        Target::NextWordStartOrBlankLines,
+        "next_word_start_or_lines_left_blank",
+        Target::NextWordStartOrLinesLeftBlank,
     ),
     ("previous_word_start", Target::PreviousWordStart),
     (
@@ -218,19 +223,27 @@ const TARGETS: &[(&str, Target)] = &[
         Target::PreviousWordStartOrWholeLines,
     ),
     (
-        "previous_word_start_or_blank_lines",
-        Target::PreviousWordStartOrBlankLines,
+        "previous_word_start_or_lines_left_blank",
+        Target::PreviousWordStartOrLinesLeftBlank,
     ),
     ("next_word_end", Target::NextWordEnd),
+    ("next_word_end_or_stay", Target::NextWordEndOrStay),
     (
-        "next_word_end_or_blank_lines",
-        Target::NextWordEndOrBlankLines,
+        "next_word_end_or_lines_left_blank",
+        Target::NextWordEndOrLinesLeftBlank,
     ),
     ("end_of_the_run", Target::EndOfTheRun),
+    (
+        "end_of_the_run_or_next_word_start",
+        Target::EndOfTheRunOrNextWordStart,
+    ),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
     ("line_end", Target::LineEnd),
-    ("line_end_or_blank_lines", Target::LineEndOrBlankLines),
+    (
+        "line_end_or_lines_left_blank",
+        Target::LineEndOrLinesLeftBlank,
+    ),
     ("first_line", Target::FirstLine),
     ("line", Target::Line),
     (
@@ -247,15 +260,21 @@ const OBJECTS: &[(&str, Object)] = &[
     ("line", Object::Line),
     ("inside_word", Object::InsideWord),
     ("inside_word_or_whole_lines", Object::InsideWordOrWholeLines),
-    ("inside_word_or_blank_lines", Object::InsideWordOrBlankLines),
+    (
+        "inside_word_or_lines_left_blank",
+        Object::InsideWordOrLinesLeftBlank,
+    ),
     ("around_word", Object::AroundWord),
-    ("around_word_or_blank_lines", Object::AroundWordOrBlankLines),
+    (
+        "around_word_or_lines_left_blank",
+        Object::AroundWordOrLinesLeftBlank,
+    ),
 ];
 
 const INSIDE: &str = "inside";
 const INSIDE_BEFORE_LINE_END: &str = "inside_before_line_end";
 const AROUND: &str = "around";
-const AROUND_OR_BLANK_LINES: &str = "around_or_blank_lines";
+const AROUND_OR_LINES_LEFT_BLANK: &str = "around_or_lines_left_blank";
 
 /// Makes an object of its pair: `Object::Inside` is one.
 type ObjectOfAPair = fn(Pair) -> Object;
@@ -265,7 +284,7 @@ const OBJECTS_OF_A_PAIR: &[(&str, ObjectOfAPair)] = &[
     (INSIDE, Object::Inside),
     (INSIDE_BEFORE_LINE_END, Object::InsideBeforeLineEnd),
     (AROUND, Object::Around),
-    (AROUND_OR_BLANK_LINES, Object::AroundOrBlankLines),
+    (AROUND_OR_LINES_LEFT_BLANK, Object::AroundOrLinesLeftBlank),
 ];
 
 /// The pairs, each by its opening mark.
@@ -467,7 +486,7 @@ impl Object {
             Object::Inside(pair) => with_pair(INSIDE, pair),
             Object::InsideBeforeLineEnd(pair) => with_pair(INSIDE_BEFORE_LINE_END, pair),
             Object::Around(pair) => with_pair(AROUND, pair),
-            Object::AroundOrBlankLines(pair) => with_pair(AROUND_OR_BLANK_LINES, pair),
+            Object::AroundOrLinesLeftBlank(pair) => with_pair(AROUND_OR_LINES_LEFT_BLANK, pair),
             plain => word_of(OBJECTS, plain).to_string(),
         }
     }

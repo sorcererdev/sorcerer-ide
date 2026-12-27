@@ -4206,6 +4206,154 @@ text = "one two\n  three four\nfive six\nseven\n"
 start = [1, 4]
 keys = "d y"
 
+# --- A last line that has no line end -------------------------------------------------------------
+
+[[case]]
+name = "c c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "c c X escape"
+
+[[case]]
+name = "C on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "C X escape"
+
+[[case]]
+name = "c w on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "c w X escape"
+
+[[case]]
+name = "V and c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "V c X escape"
+
+[[case]]
+name = "v and c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "v c X escape"
+
+[[case]]
+name = "c j to a last line with no line end"
+text = "a\nb\nc"
+start = [2, 0]
+keys = "c j X escape"
+
+[[case]]
+name = "c c on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "c c X escape"
+
+[[case]]
+name = "D and i on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "D i X escape"
+
+[[case]]
+name = "x and i on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "x i X escape"
+
+[[case]]
+name = "backspace of all that is on a last line with no line end"
+text = "a\nbc"
+start = [2, 1]
+keys = "C backspace X escape"
+
+[[case]]
+name = "backspace twice from a last line with no line end"
+text = "a\nbc"
+start = [2, 1]
+keys = "C backspace backspace X escape"
+
+[[case]]
+name = "d d on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on a last line with no line end below a line of blanks"
+text = "a\n  \nb"
+start = [3, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on the second line with no line end below an empty line"
+text = "\nb"
+start = [2, 0]
+keys = "d d"
+
+[[case]]
+name = "d j to a last line with no line end below an empty line"
+text = "a\n\nb\nc"
+start = [3, 0]
+keys = "d j"
+
+[[case]]
+name = "d G to a last line with no line end below an empty line"
+text = "a\n\nb\nc\nd"
+start = [3, 0]
+keys = "d G"
+
+[[case]]
+name = "d d with a count to a last line with no line end below an empty line"
+text = "a\n\nb\nc"
+start = [3, 0]
+keys = "2 d d"
+
+[[case]]
+name = "V and d on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "V d"
+
+[[case]]
+name = "d k from a last line with no line end over an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "d k"
+
+# --- c e on an empty last line, and d a ( and d a [ on lines of their own ---------------------------
+
+[[case]]
+name = "c e on an empty last line"
+text = " .\n\n"
+start = [2, 0]
+keys = "c e X escape"
+
+[[case]]
+name = "c e on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c e X escape"
+
+[[case]]
+name = "d a ( over two lines alone on them"
+text = "x\n(\n)\ny\n"
+start = [2, 0]
+keys = "d a ("
+
+[[case]]
+name = "d a [ over two lines alone on them"
+text = "x\n[a,\nb]\ny\n"
+start = [2, 1]
+keys = "d a ["
+
 [[case]]
 name = "ctrl-r from another line"
 text = "one\ntwo three\nfour\n"

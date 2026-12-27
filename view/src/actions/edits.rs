@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
 
+use crate::actions::last_line::{LastLine, landing_on};
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::{Selection, WantedColumn};
@@ -48,6 +49,15 @@ pub struct Replaced {
     pub block: u64,
     pub bytes: Range<usize>,
     pub text: String,
+    pub made_of: MadeOf,
+}
+
+/// What a stretch that is replaced is made of. Where characters go, the line they were on stays, though
+/// it may have nothing on it. Where whole lines go, no line is left of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MadeOf {
+    Characters,
+    WholeLines,
 }
 
 impl PlannedEdits {
@@ -57,12 +67,24 @@ impl PlannedEdits {
     /// The core refuses edits that overlap, so those that overlap or touch are made one: `x` for
     /// 1..3 and `y` for 3..5 is `xy` for 1..5. The landings at both are then after `xy`. What takes
     /// nothing out and puts nothing in is left out.
+    ///
+    /// Every edit the view makes is planned here, so this is where a block keeps a last line to type on:
+    /// see [`LastLine`]. A landing there is before the line end that the line gets.
     pub fn of(
         replaced: Vec<Replaced>,
         landings: Vec<Landing>,
         blocks: &[WireBlock],
     ) -> PlannedEdits {
-        let edits = joined(replaced)
+        let apart = joined(replaced);
+        let last_lines = LastLine::of_each(blocks, &apart);
+        let landings = landings
+            .into_iter()
+            .map(|landing| landing_on(&last_lines, landing))
+            .collect();
+        let with_the_last_lines = apart
+            .into_iter()
+            .chain(last_lines.into_iter().map(|last_line| last_line.replaced));
+        let edits = joined(with_the_last_lines.collect())
             .into_iter()
             .filter_map(|replaced| replaced.edit_in(blocks))
             .collect();
@@ -179,6 +201,15 @@ impl Replaced {
             block: start.block,
             bytes: start.byte..start.byte + count,
             text: String::new(),
+            made_of: MadeOf::Characters,
+        }
+    }
+
+    /// As `by_nothing`, for `count` bytes that are whole lines: no line is to be left where they were.
+    pub(crate) fn lines_by_nothing(start: Position, count: usize) -> Replaced {
+        Replaced {
+            made_of: MadeOf::WholeLines,
+            ..Replaced::by_nothing(start, count)
         }
     }
 
@@ -190,6 +221,7 @@ impl Replaced {
     fn take_in(&mut self, next: Replaced) {
         self.bytes.end = self.bytes.end.max(next.bytes.end);
         self.text.push_str(&next.text);
+        self.made_of = next.made_of;
     }
 
     /// The edit as the core takes it, or `None` when its block is not among `blocks`.

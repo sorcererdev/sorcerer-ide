@@ -3,7 +3,7 @@
 use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 25] = [
+const PLAIN_TARGETS: [Target; 27] = [
     Target::Left,
     Target::Right,
     Target::LeftOrStay,
@@ -12,17 +12,19 @@ const PLAIN_TARGETS: [Target; 25] = [
     Target::Down,
     Target::NextWordStart,
     Target::NextWordStartOrLineEnd,
-    Target::NextWordStartOrBlankLines,
+    Target::NextWordStartOrLinesLeftBlank,
     Target::PreviousWordStart,
     Target::PreviousWordStartOrWholeLines,
-    Target::PreviousWordStartOrBlankLines,
+    Target::PreviousWordStartOrLinesLeftBlank,
     Target::NextWordEnd,
-    Target::NextWordEndOrBlankLines,
+    Target::NextWordEndOrStay,
+    Target::NextWordEndOrLinesLeftBlank,
     Target::EndOfTheRun,
+    Target::EndOfTheRunOrNextWordStart,
     Target::LineStart,
     Target::FirstNonBlank,
     Target::LineEnd,
-    Target::LineEndOrBlankLines,
+    Target::LineEndOrLinesLeftBlank,
     Target::FirstLine,
     Target::Line,
     Target::LastCharacterOfTheCount,
@@ -48,15 +50,15 @@ fn every_object() -> Vec<Object> {
         Object::Line,
         Object::InsideWord,
         Object::InsideWordOrWholeLines,
-        Object::InsideWordOrBlankLines,
+        Object::InsideWordOrLinesLeftBlank,
         Object::AroundWord,
-        Object::AroundWordOrBlankLines,
+        Object::AroundWordOrLinesLeftBlank,
     ];
     for pair in pairs {
         objects.push(Object::Inside(pair));
         objects.push(Object::InsideBeforeLineEnd(pair));
         objects.push(Object::Around(pair));
-        objects.push(Object::AroundOrBlankLines(pair));
+        objects.push(Object::AroundOrLinesLeftBlank(pair));
     }
     objects
 }

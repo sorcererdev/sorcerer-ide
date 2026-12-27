@@ -7,7 +7,7 @@ use crate::selections::selection::Covered;
 use crate::selections::spots::{Class, Spot};
 use crate::selections::targets::up_to_or_whole_lines;
 use crate::selections::text::DocumentText;
-use crate::selections::whole_lines::{or_blank_lines, whole_lines};
+use crate::selections::whole_lines::{or_lines_left_blank, whole_lines};
 
 /// What `object` covers at `at`, `times` over: `times` lines, words or enclosing pairs. In version
 /// A of `fixed_clock.rs`, `inside_word` at byte 1034 covers 1033 to 1037 and `line` at 1030 covers
@@ -29,12 +29,14 @@ pub fn range_of(
             inside_pair(pair, at, times, text).map(|covered| before_its_line_end(covered, text))
         }
         Object::Around(pair) => around_pair(pair, at, times, text),
-        Object::InsideWordOrBlankLines => {
-            or_blank_lines(inside_words_or_whole_lines(at, times, text)?, text)
+        Object::InsideWordOrLinesLeftBlank => {
+            or_lines_left_blank(inside_words_or_whole_lines(at, times, text)?, text)
         }
-        Object::AroundWordOrBlankLines => or_blank_lines(around_words(at, times, text)?, text),
-        Object::AroundOrBlankLines(pair) => {
-            or_blank_lines(around_pair(pair, at, times, text)?, text)
+        Object::AroundWordOrLinesLeftBlank => {
+            or_lines_left_blank(around_words(at, times, text)?, text)
+        }
+        Object::AroundOrLinesLeftBlank(pair) => {
+            or_lines_left_blank(around_pair(pair, at, times, text)?, text)
         }
     }
 }

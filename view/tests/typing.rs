@@ -8,7 +8,7 @@ use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit,
 };
-use sorcerer_ide_view::actions::edits::{PlannedEdits, Replaced};
+use sorcerer_ide_view::actions::edits::{MadeOf, PlannedEdits, Replaced};
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -192,6 +192,24 @@ fn backspace_takes_a_character_or_a_line_end() {
     assert_eq!(desk.view.status(), "main  1 block");
 }
 
+/// The last line has no line end, and with no character either it would be no line to type on.
+#[test]
+fn a_backspace_that_empties_the_last_line_leaves_it_there() {
+    for line_end in ["\n", "\r\n"] {
+        let above = format!("a{line_end}");
+        let mut desk = Desk::on_text(&format!("{above}bc")).at(above.len() + 1);
+
+        desk.press("i backspace escape i");
+        run(&mut desk.view, "move right");
+        desk.press("backspace");
+        let left = (desk.text(), head(&desk.view));
+        assert_eq!(left, (format!("{above}{line_end}"), above.len()));
+
+        desk.press("x");
+        assert_eq!(desk.text(), format!("{above}x{line_end}"));
+    }
+}
+
 #[test]
 fn backspace_stops_at_the_start_of_a_block() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "a\n"), block(2, "b\n")]);
@@ -279,6 +297,7 @@ fn edits_that_overlap_or_touch_are_made_one() {
         block,
         bytes,
         text: text.to_string(),
+        made_of: MadeOf::Characters,
     };
     let blocks = [block(1, "abcdefgh\n"), block(2, "ij\n")];
 

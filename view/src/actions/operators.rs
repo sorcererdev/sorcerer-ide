@@ -13,7 +13,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::targets::{Ground, covered_to, goes_to_a_line_start};
-use crate::selections::text::{DocumentText, Piece};
+use crate::selections::text::DocumentText;
 
 /// The text an operator takes from one selection, and where the cursor is afterwards.
 ///
@@ -61,7 +61,7 @@ impl Taken {
         let covered = range_of(object, head, times, text)?;
         let is_a_word = matches!(
             object,
-            Object::InsideWordOrWholeLines | Object::InsideWordOrBlankLines
+            Object::InsideWordOrWholeLines | Object::InsideWordOrLinesLeftBlank
         );
         let cursor = match object {
             Object::Line => head,
@@ -184,25 +184,14 @@ fn characters_taken_out(covered: &Covered, text: &DocumentText) -> (Vec<Replaced
 /// line left above them.
 fn lines_taken_out(taken: &Taken, text: &DocumentText) -> (Vec<Replaced>, Landing) {
     let pieces = text.pieces_between(taken.covered.start, taken.covered.end);
-    let replaced = pieces.iter().map(|piece| without_its_lines(piece, text));
+    let replaced = pieces
+        .iter()
+        .map(|piece| Replaced::lines_by_nothing(piece.at, piece.text.len()));
     let landing = Landing {
         then: taken.once_lines_are_gone,
         ..Landing::at(taken.covered.start)
     };
     (replaced.collect(), landing)
-}
-
-/// Nothing in place of the lines of `piece`, which are whole. When the last has no line end, that of
-/// the line above them goes with them, so that no empty line is left: of `a\r\nb` and line 2 it is
-/// 1..4.
-fn without_its_lines(piece: &Piece, text: &DocumentText) -> Replaced {
-    let end = piece.at.byte + piece.text.len();
-    let start = if piece.text.ends_with('\n') {
-        piece.at
-    } else {
-        text.one_back_in_its_block(piece.at)
-    };
-    Replaced::by_nothing(start, end - start.byte)
 }
 
 /// Nothing in place of what is in the whole lines of `covered`, but for the first one's indent and the
@@ -219,7 +208,7 @@ fn lines_changed(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Land
             let end = piece.at.byte + without_its_line_end(piece.text).len();
             Replaced::by_nothing(after_the_indent, end - after_the_indent.byte)
         } else {
-            without_its_lines(piece, text)
+            Replaced::lines_by_nothing(piece.at, piece.text.len())
         }
     });
     (replaced.collect(), Landing::at(after_the_indent))

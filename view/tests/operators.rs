@@ -359,6 +359,46 @@ fn a_text_with_nothing_left_can_be_typed_in() {
     assert_eq!(desk.text(), "x");
 }
 
+/// A last line that is emptied and has no line end would be no line here, and what is typed next would
+/// go into the line above. So it gets the line end that the line above has.
+#[test]
+fn a_last_line_that_is_emptied_gets_a_line_end() {
+    for keys in [
+        "c c", "c l", "c w", "C", "V c", "v c", "d l", "x", "D", "v d",
+    ] {
+        for line_end in ["\n", "\r\n"] {
+            let above = format!("a{line_end}");
+            let desk = after(&format!("{above}b"), above.len(), keys);
+            assert_eq!(desk.text(), format!("{above}{line_end}"), "{keys}");
+            assert_eq!(head(&desk.view), above.len(), "{keys}");
+        }
+    }
+
+    let typed = after("a\nb", 2, "c c X escape");
+    assert_eq!((typed.text().as_str(), head(&typed.view)), ("a\nX\n", 2));
+    let undone = after("a\nb", 2, "D u");
+    assert_eq!((undone.text().as_str(), head(&undone.view)), ("a\nb", 2));
+    assert_eq!(after("b", 0, "c c").text(), "");
+}
+
+/// The line end before the lines goes with them only where the line above has text. An empty line has
+/// nothing but its line end.
+#[test]
+fn an_empty_line_above_the_last_lines_stays() {
+    for (text, byte, keys, left, head_after) in [
+        ("a\r\n\r\nb", 5, "d d", "a\r\n\r\n", 3),
+        ("a\r\n\r\nb\r\nc", 5, "d j", "a\r\n\r\n", 3),
+        ("a\n\nb\nc", 3, "d G", "a\n\n", 2),
+        ("a\n\nb", 3, "V d", "a\n\n", 2),
+        ("\nb", 1, "d d", "\n", 0),
+        ("a\n\nb", 2, "d j", "a", 0),
+    ] {
+        let desk = after(text, byte, keys);
+        assert_eq!(desk.text(), left, "{keys} on {text:?}");
+        assert_eq!(head(&desk.view), head_after, "{keys} on {text:?}");
+    }
+}
+
 /// There is nothing to take out of a line of blanks that is changed, but it is in the register, and the
 /// cursor goes behind them.
 #[test]
@@ -448,15 +488,24 @@ fn a_visual_mode_with_nothing_selected_is_left_by_them() {
 fn a_selection_across_two_blocks() {
     let two_blocks = || vec![block(1, "one\ntwo"), block(2, "three\nfour\n")];
     for (keys, edits) in [
-        ("j v j d", [(1, (4, 7)), (2, (0, 1))]),
-        ("j V j d", [(1, (3, 7)), (2, (0, 6))]),
-        ("j V j c", [(1, (4, 7)), (2, (0, 6))]),
+        ("j v j d", [(1, (4, 7), "\n"), (2, (0, 1), "")]),
+        ("j V j d", [(1, (3, 7), ""), (2, (0, 6), "")]),
+        ("j V j c", [(1, (4, 7), "\n"), (2, (0, 6), "")]),
     ] {
         let mut view = view_of_blocks(two_blocks());
         press(&mut view, keys);
-        let asked = edits.map(|(block, range)| (block, range, String::new()));
+        let asked = edits.map(|(block, range, text)| (block, range, text.to_string()));
         assert_eq!(edits_asked(&mut view), asked, "{keys}");
     }
+}
+
+/// The last line of a block goes with its line end where another block is below it, and what is typed
+/// next goes on a line of its own all the same.
+#[test]
+fn a_change_of_the_last_line_of_a_block_that_is_not_the_last() {
+    let mut view = view_of_blocks(vec![block(1, "one\ntwo\n"), block(2, "three\n")]);
+    press(&mut view, "j v $ c");
+    assert_eq!(edits_asked(&mut view), [(1, (4, 8), "\n".to_string())]);
 }
 
 /// Of `abcdef` the first two of them touch, so their edits are made one.
@@ -488,6 +537,43 @@ fn characters_taken(start: usize, end: usize) -> Taken {
         },
         cursor: at(start),
         once_lines_are_gone: OnItsLine::Stays,
+    }
+}
+
+/// The last line goes with the line end before it where the line above has text, or would have it but
+/// for the other lines that go.
+#[test]
+fn lines_of_several_selections() {
+    for (text, lines, edits) in [
+        ("a\n\nb", [(2, 3), (3, 4)], vec![((1, 4), "")]),
+        (
+            "a\nb\nc",
+            [(0, 2), (4, 5)],
+            vec![((0, 2), ""), ((3, 5), "")],
+        ),
+        (
+            "a\nb\n\nc",
+            [(2, 4), (5, 6)],
+            vec![((2, 4), ""), ((5, 6), "")],
+        ),
+    ] {
+        let blocks = [block(1, text)];
+        let line_starts = LineStarts::of(text);
+        let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
+        let taken = lines.map(|(start, end)| {
+            let mut taken = characters_taken(start, end);
+            taken.covered.whole_lines = true;
+            taken
+        });
+
+        let planned = edits_of(OperatorName::Delete, &taken, &document, &blocks);
+
+        let asked: Vec<_> = planned
+            .edits
+            .iter()
+            .map(|edit| (edit.range, edit.text.as_str()))
+            .collect();
+        assert_eq!(asked, edits, "{text:?}");
     }
 }
 
@@ -544,5 +630,28 @@ fn the_end_of_the_run() {
             head_after,
             "{count}z at {byte} of {text:?}"
         );
+    }
+}
+
+/// From blanks and from an empty line the target goes to the next word, and an operator takes just what a
+/// selection that goes there covers.
+#[test]
+fn the_end_of_the_run_or_the_next_word() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nselection = \"between\"\nkeys.\"z\" = \"move end_of_the_run_or_next_word_start\"\nkeys.\"q\" = [\"operator delete\", \"move end_of_the_run_or_next_word_start\"]\nkeys.\"s\" = [\"extend end_of_the_run_or_next_word_start\", \"delete\"]\n"
+    );
+    for (text, byte, count, gone_to, left) in [
+        ("one   two three\n", 3, "", 6, "onetwo three\n"),
+        ("one   two three\n", 3, "2 ", 10, "onethree\n"),
+        ("one\n\ntwo\n", 4, "", 5, "one\ntwo\n"),
+    ] {
+        let after = |key: &str| {
+            let mut desk = Desk::with_mapping(&toml, text).at(byte);
+            desk.press(&format!("{count}{key}"));
+            desk
+        };
+        assert_eq!(head(&after("z").view), gone_to, "{count}z on {text:?}");
+        assert_eq!(after("q").text(), left, "{count}q on {text:?}");
+        assert_eq!(after("s").text(), left, "{count}s on {text:?}");
     }
 }
