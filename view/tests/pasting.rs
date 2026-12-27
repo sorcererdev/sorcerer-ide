@@ -303,26 +303,135 @@ fn characters_with_a_line_end_pasted_at_the_end_of_a_text() {
 
 #[test]
 fn no_line_is_left_with_half_a_line_end() {
-    let texts = [
-        "a\r\nb\r\n",
-        "a\r\nb",
-        "a\r\n\r\n",
-        "\r\n",
-        "a\r\n\tb\r\n  ",
-    ];
     let copies = ["y y", "y l", "v $ y", "v j y", "y j", "j y y", "G y y"];
-    let pastes = [
-        "p", "P", "2 p", "j p", "G p", "$ p", "G v p", "V p", "v $ p", "G V p", "v j p",
-    ];
-    for text in texts {
-        for copy in copies {
-            for paste in pastes {
-                let left = after(text, 0, &format!("{copy} {paste}")).text();
-                let is_whole = left.replace("\r\n", "").find('\r').is_none();
-                assert!(is_whole, "{copy} {paste} in {text:?} leaves {left:?}");
+    let keys = copies.map(|copy| BEFORE_THE_KEY.map(|before| format!("{copy} {before}")));
+    for text in WITH_BOTH_BYTES {
+        for keys in keys.as_flattened() {
+            for paste in ["p", "P"] {
+                let left = after(text, 0, &format!("{keys}{paste}")).text();
+                assert!(
+                    has_only_whole_line_ends(&left),
+                    "{keys}{paste} in {text:?} leaves {left:?}"
+                );
             }
         }
     }
+}
+
+/// Files whose lines end in `\r\n`.
+const WITH_BOTH_BYTES: [&str; 5] = [
+    "a\r\nb\r\n",
+    "a\r\nb",
+    "a\r\n\r\n",
+    "\r\n",
+    "a\r\n\tb\r\n  ",
+];
+
+/// Moves, counts and selections to paste after.
+const BEFORE_THE_KEY: [&str; 10] = [
+    "", "2 ", "j ", "G ", "$ ", "G v ", "V ", "v $ ", "G V ", "v j ",
+];
+
+/// Whether every line of `text` ends in `\r\n`, and there is no `\r` or `\n` besides.
+fn has_only_whole_line_ends(text: &str) -> bool {
+    !text.replace("\r\n", "").contains(['\r', '\n'])
+}
+
+/// Other programs put `\n` on the clipboard, and also the two together.
+#[test]
+fn the_clipboard_brings_no_line_ends_of_its_own() {
+    for text in WITH_BOTH_BYTES {
+        for held in ["x\n", "x\ny", "x\r\ny\n", "\n", "\nx"] {
+            for before in BEFORE_THE_KEY {
+                let mut desk = after(text, 0, &format!("{before}\" + p"));
+                give_the_clipboard(&mut desk, held);
+                let left = desk.text();
+                assert!(
+                    has_only_whole_line_ends(&left),
+                    "{held:?} pasted after {before:?} in {text:?} leaves {left:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Every line end in it becomes the one of the line it is pasted at, or where that has none the one of
+/// the line above. The head is counted in the text as it goes in.
+#[test]
+fn pasted_text_takes_the_line_ends_of_the_line_it_is_pasted_at() {
+    for (text, keys, held, left, at) in [
+        // Whole lines beside the cursor, also with a count and at a last line with no line end.
+        ("a\r\nb", "\" + p", "x\ny\n", "a\r\nx\r\ny\r\nb", 3),
+        ("a\nb", "\" + p", "x\r\ny\r\n", "a\nx\ny\nb", 2),
+        ("a\r\nb", "\" + p", "\t x\ny\n", "a\r\n\t x\r\ny\r\nb", 5),
+        ("a\r\nb", "2 \" + p", "x\n", "a\r\nx\r\nx\r\nb", 3),
+        ("a\nb", "2 \" + P", "x\r\n", "x\nx\na\nb", 0),
+        ("a\r\nb", "j \" + p", "x\ny\n", "a\r\nb\r\nx\r\ny", 6),
+        ("a\nb", "j \" + P", "x\r\ny\r\n", "a\nx\ny\nb", 2),
+        // Characters.
+        ("ab\r\n", "\" + p", "x\ny", "ax\r\nyb\r\n", 1),
+        ("ab\n", "\" + P", "x\r\ny", "x\nyab\n", 0),
+        ("ab\r\n", "2 \" + p", "x\ny", "ax\r\nyx\r\nyb\r\n", 1),
+        // Over a selection: characters, then whole lines, by each kind of text.
+        ("abc\r\n", "v l \" + p", "x\ny", "x\r\nyc\r\n", 0),
+        ("abc\r\n", "l v \" + p", "x\ny\n", "a\r\nx\r\ny\r\nc\r\n", 3),
+        ("abc\n", "l v \" + p", "x\r\n", "a\nx\nc\n", 2),
+        ("a\r\nb\r\nc", "j V \" + p", "x\ny", "a\r\nx\r\ny\r\nc", 3),
+        ("a\nb\nc", "j V 2 \" + p", "x\r\n", "a\nx\nx\nc", 2),
+        ("a\r\nb", "j V \" + p", "x\ny\n", "a\r\nx\r\ny", 3),
+        // Where there is no line end the text stays as it is.
+        ("a", "\" + p", "x\r\ny\r\n", "a\r\nx\r\ny", 3),
+        ("a", "\" + p", "x\ny\n", "a\nx\ny", 2),
+        // A `\r` alone is no line end.
+        ("a\r\nb", "\" + p", "x\ry\n", "a\r\nx\ry\r\nb", 3),
+        ("a\nb", "\" + p", "x\ry\r\n", "a\nx\ry\nb", 2),
+    ] {
+        let mut desk = after(text, 0, keys);
+        give_the_clipboard(&mut desk, held);
+
+        assert_eq!(desk.text(), left, "{held:?} pasted with {keys} in {text:?}");
+        assert_eq!(
+            head(&desk.view),
+            at,
+            "{held:?} pasted with {keys} in {text:?}"
+        );
+    }
+}
+
+/// The register keeps the line ends that were copied. So the clipboard still has the same text, and is
+/// pasted as the characters it was copied as.
+#[test]
+fn lines_copied_in_one_block_take_the_line_ends_of_another() {
+    let (first, second) = ("a\nb\n", "x\r\ny\r\n");
+    let (lines, view) = pasted_in_two_blocks(first, second, "y j j j p");
+    assert_eq!(lines, [edit(2, (3, 3), "a\r\nb\r\n")]);
+    assert_eq!(register(&view), Some(("a\nb\n", Lines)));
+    let (lines, _) = pasted_in_two_blocks(second, first, "y y j j p");
+    assert_eq!(lines, [edit(2, (2, 2), "x\n")]);
+
+    let blocks = vec![block(1, first), block(2, second)];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+    press(&mut view, "v $ y j j \" + p");
+    view.take(clipboard("a\n"));
+    assert_eq!(edit_asked(&mut view), ((1, 1), "a\r\n".to_string()));
+    assert_eq!(register(&view), Some(("a\n", Characters)));
+}
+
+/// `\n` is one byte on the clipboard and two in the text, and what goes in is what is counted.
+#[test]
+fn the_longest_paste_is_counted_with_the_line_ends_it_gets() {
+    let held = "\n".repeat(1024 * 1024);
+    let into = |text: &str| {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, text)]);
+        press(&mut view, "\" + p");
+        view.take(clipboard(&held));
+        view
+    };
+
+    assert_eq!(edit_asked(&mut into("a\nb\n")).1, held);
+    let mut view = into("a\r\nb\r\n");
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.status(), "the text to paste is too long");
 }
 
 /// What a mapping types with a line end and blanks is no new line with an indent: it is all there.

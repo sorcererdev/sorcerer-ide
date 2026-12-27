@@ -420,12 +420,6 @@ impl<'a> DocumentText<'a> {
             .collect()
     }
 
-    /// What [`DocumentText::pieces_between`] gives, without where each piece is.
-    pub(crate) fn texts_between(&self, start: Position, end: Position) -> Vec<&'a str> {
-        let pieces = self.pieces_between(start, end);
-        pieces.into_iter().map(|piece| piece.text).collect()
-    }
-
     /// The number in the document of line `wanted`, from 1, of the file that the block of `at`
     /// shows, or of the nearest line the block has. In a block of lines 10 to 12 with two lines
     /// above it in the document, line 11 is 3, and line 40 is 4. `None` when the block has no line.

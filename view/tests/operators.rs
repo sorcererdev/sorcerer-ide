@@ -338,12 +338,12 @@ fn a_change_and_what_is_typed_after_it_are_one_undo_whatever_the_wheel_does() {
 fn whole_lines_with_their_line_ends() {
     for (text, byte, keys, left, taken, head_after) in [
         ("a\r\nb\r\nc", 3, "d d", "a\r\nc", "b\r\n", 3),
-        ("a\r\nb\r\nc", 6, "d d", "a\r\nb", "c\n", 3),
-        ("a\r\nb\r\nc", 3, "d j", "a", "b\r\nc\n", 0),
+        ("a\r\nb\r\nc", 6, "d d", "a\r\nb", "c\r\n", 3),
+        ("a\r\nb\r\nc", 3, "d j", "a", "b\r\nc\r\n", 0),
         ("a\nb\nc\n", 4, "d d", "a\nb\n", "c\n", 2),
         ("only", 1, "d d", "", "only\n", 0),
         ("a\r\n  b\r\nc", 5, "c c", "a\r\n  \r\nc", "  b\r\n", 5),
-        ("a\r\n  b\r\nc", 5, "c j", "a\r\n  ", "  b\r\nc\n", 5),
+        ("a\r\n  b\r\nc", 5, "c j", "a\r\n  ", "  b\r\nc\r\n", 5),
         ("a\r\nb\r\nc", 0, "V j c", "\r\nc", "a\r\nb\r\n", 0),
         ("a\r\nb\r\nc", 0, "v $ d", "b\r\nc", "a\r\n", 0),
     ] {
@@ -357,6 +357,26 @@ fn whole_lines_with_their_line_ends() {
         assert_eq!(register(&desk.view), Some((taken, kind)), "{keys}");
         assert_eq!(head(&desk.view), head_after, "{keys} on {text:?}");
         assert!(desk.view.frame().cursor.is_some(), "{keys} on {text:?}");
+    }
+}
+
+/// A last line that has no line end is copied with the one of the line above it in its own block, and
+/// with `\n` where that block has none.
+#[test]
+fn a_copied_last_line_gets_the_line_end_of_its_block() {
+    for (first, second, keys, taken) in [
+        ("a\r\nb", "c\nd", "V G y", "a\r\nb\r\nc\nd\n"),
+        ("a\nb", "c\r\nd", "V G y", "a\nb\nc\r\nd\r\n"),
+        ("a\r\nb", "c\nd", "v G y", "a\r\nb\r\nc\nd"),
+        ("a", "b\r\nc", "V G y", "a\nb\r\nc\r\n"),
+        ("a\r\nb", "c", "V G y", "a\r\nb\r\nc\n"),
+        ("a\r\nb", "c", "j y y", "b\r\n"),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, first), block(2, second)]);
+        press(&mut view, keys);
+
+        let copied = register(&view).map(|(text, _)| text);
+        assert_eq!(copied, Some(taken), "{keys} on {first:?} and {second:?}");
     }
 }
 

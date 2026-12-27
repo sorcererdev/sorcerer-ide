@@ -13,7 +13,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::targets::{Ground, covered_to, goes_to_a_line_start};
-use crate::selections::text::DocumentText;
+use crate::selections::text::{DocumentText, Piece};
 
 /// The text an operator takes from one selection, and where the cursor is afterwards.
 ///
@@ -238,23 +238,26 @@ fn without_its_line_end(text: &str) -> &str {
 
 /// The register once `covered` is copied or taken out, or `None` when that covers nothing. Each text
 /// begins a line of its own below the one before, and whole lines end in a line end where the document
-/// has none: line 2 of `a\nb` is `b\n`.
+/// has none: line 2 of `a\nb` is `b\n`, and line 2 of `a\r\nb` is `b\r\n`, as the line above it.
 pub fn copied(covered: &[Covered], text: &DocumentText) -> Option<Register> {
-    let texts: Vec<&str> = covered
+    let pieces: Vec<Piece> = covered
         .iter()
-        .flat_map(|covered| text.texts_between(covered.start, covered.end))
+        .flat_map(|covered| text.pieces_between(covered.start, covered.end))
         .collect();
-    let (last, above) = texts.split_last()?;
-    let above: String = above.iter().map(|text| with_a_line_end(text)).collect();
+    let (last, above) = pieces.split_last()?;
+    let above: String = above
+        .iter()
+        .map(|piece| with_a_line_end(piece, text))
+        .collect();
     let is_lines = covered.iter().any(|covered| covered.whole_lines);
     Some(if is_lines {
         Register {
-            text: above + &with_a_line_end(last),
+            text: above + &with_a_line_end(last, text),
             kind: RegisterKind::Lines,
         }
     } else {
         Register {
-            text: above + last,
+            text: above + last.text,
             kind: RegisterKind::Characters,
         }
     })
@@ -266,10 +269,14 @@ pub fn effect_of_copying(name: Option<RegisterName>, copied: &Register) -> Optio
     (name == Some(RegisterName::Clipboard)).then(|| Effect::ToClipboard(copied.text.clone()))
 }
 
-fn with_a_line_end(text: &str) -> String {
-    if text.ends_with('\n') {
-        text.to_string()
-    } else {
-        format!("{text}\n")
+/// The text of `piece`, a stretch of `text`, with a line end where it has none.
+fn with_a_line_end(piece: &Piece, text: &DocumentText) -> String {
+    if piece.text.ends_with('\n') {
+        return piece.text.to_string();
     }
+    let end = Position {
+        byte: piece.at.byte + piece.text.len(),
+        ..piece.at
+    };
+    format!("{}{}", piece.text, text.line_end_like_that_at(end))
 }

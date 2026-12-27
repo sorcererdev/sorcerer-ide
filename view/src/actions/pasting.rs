@@ -70,31 +70,53 @@ impl Pasting<'_> {
     /// character pasted. The line `x\n` pasted there is `x\n` below the line, and the head goes to the
     /// first character of the first line pasted that is no blank.
     pub(crate) fn planned(&self) -> Option<PlannedEdits> {
-        self.is_short_enough().then(|| {
+        let registers: Vec<Register> = self
+            .selections
+            .iter()
+            .map(|selection| self.register_for(selection))
+            .collect();
+        self.are_short_enough(&registers).then(|| {
             let (replaced, landings): (Vec<Vec<Replaced>>, Vec<Landing>) = self
                 .selections
                 .iter()
-                .filter_map(|selection| self.pasted_at(selection))
+                .zip(&registers)
+                .filter_map(|(selection, register)| self.pasted_at(selection, register))
                 .unzip();
             PlannedEdits::of(replaced.concat(), landings, self.blocks)
         })
     }
 
-    /// Whether all there is to put in, with a line end more for each time, is at most
-    /// [`LONGEST_PASTE`]. The count can be any number.
-    fn is_short_enough(&self) -> bool {
-        (self.register.text.len() + "\r\n".len())
-            .checked_mul(self.count)
-            .and_then(|length| length.checked_mul(self.selections.len()))
-            .is_some_and(|length| length <= LONGEST_PASTE)
+    /// The register with the line ends of the line that it is pasted at, or of the line above in the block
+    /// where that line has none. Where there is no line end at all it is as it was copied.
+    fn register_for(&self, selection: &Selection) -> Register {
+        let start = self.covered_by(selection).start;
+        match self.text.line_end_known_at(start) {
+            Some(line_end) => self.register.with_line_ends(line_end),
+            None => self.register.clone(),
+        }
     }
 
-    fn pasted_at(&self, selection: &Selection) -> Option<(Vec<Replaced>, Landing)> {
+    /// Whether the `registers` to put in, one for each selection, each as often as the count says and
+    /// with a line end more for each time, are at most [`LONGEST_PASTE`]. The count can be any number.
+    fn are_short_enough(&self, registers: &[Register]) -> bool {
+        let length = registers.iter().try_fold(0_usize, |above, register| {
+            (register.text.len() + "\r\n".len())
+                .checked_mul(self.count)?
+                .checked_add(above)
+        });
+        length.is_some_and(|length| length <= LONGEST_PASTE)
+    }
+
+    fn pasted_at(
+        &self,
+        selection: &Selection,
+        register: &Register,
+    ) -> Option<(Vec<Replaced>, Landing)> {
         let is_a_cursor = selection.is_empty() && self.covers == Covers::Between;
         if is_a_cursor {
-            self.beside(selection.head())
+            self.beside(selection.head(), register)
         } else {
-            Some(self.over(&self.covered_by(selection)))
+            Some(self.over(&self.covered_by(selection), register))
         }
     }
 
@@ -103,21 +125,23 @@ impl Pasting<'_> {
     }
 
     /// The text after or before the character at `head`, or below or above its line.
-    fn beside(&self, head: Position) -> Option<(Vec<Replaced>, Landing)> {
+    fn beside(&self, head: Position, register: &Register) -> Option<(Vec<Replaced>, Landing)> {
         let line = self.text.line_at(head)?;
         let has_a_line_end = line.past_the_line_end() > line.end();
-        let (byte, pasted) = match (self.register.kind, self.place) {
-            (RegisterKind::Characters, Place::Before) => (head.byte, self.characters()),
+        let repeated = register.text.repeat(self.count);
+        let (byte, pasted) = match (register.kind, self.place) {
+            (RegisterKind::Characters, Place::Before) => (head.byte, Pasted::characters(repeated)),
             (RegisterKind::Characters, Place::After) => {
                 let past_it = line.forward(head.byte, 1).unwrap_or(head.byte);
-                (past_it, self.characters())
+                (past_it, Pasted::characters(repeated))
             }
-            (RegisterKind::Lines, Place::Before) => (line.start(), self.lines()),
+            (RegisterKind::Lines, Place::Before) => (line.start(), Pasted::lines(repeated)),
             (RegisterKind::Lines, Place::After) if has_a_line_end => {
-                (line.past_the_line_end(), self.lines())
+                (line.past_the_line_end(), Pasted::lines(repeated))
             }
             (RegisterKind::Lines, Place::After) => {
-                let below_it = self.lines().after_a_line_end(self.line_end_at(head));
+                let line_end = self.line_end_at(head, register);
+                let below_it = Pasted::lines(repeated).after_a_line_end(line_end);
                 (line.end(), below_it.without_the_last_line_end())
             }
         };
@@ -128,13 +152,13 @@ impl Pasting<'_> {
     /// The text in place of what is `covered`, and nothing in place of what that has in the blocks below
     /// the first. Lines in place of characters get a line of their own, and so do characters in place of
     /// whole lines. A last line that had no line end has none after it.
-    fn over(&self, covered: &Covered) -> (Vec<Replaced>, Landing) {
+    fn over(&self, covered: &Covered, register: &Register) -> (Vec<Replaced>, Landing) {
         let pieces = self.text.pieces_between(covered.start, covered.end);
         let (there, below): (Vec<_>, Vec<_>) = pieces
             .into_iter()
             .partition(|piece| piece.at.block == covered.start.block);
         let taken = there.first().map_or("", |piece| piece.text);
-        let pasted = self.pasted_over(covered);
+        let pasted = self.pasted_over(covered, register);
         let pasted = if covered.whole_lines && line_end_of(taken).is_none() {
             pasted.without_the_last_line_end()
         } else {
@@ -154,31 +178,24 @@ impl Pasting<'_> {
         )
     }
 
-    fn pasted_over(&self, covered: &Covered) -> Pasted {
-        let line_end = self.line_end_at(covered.start);
-        match (covered.whole_lines, self.register.kind) {
-            (false, RegisterKind::Characters) => self.characters(),
-            (false, RegisterKind::Lines) => self.lines().after_a_line_end(line_end),
+    fn pasted_over(&self, covered: &Covered, register: &Register) -> Pasted {
+        let line_end = self.line_end_at(covered.start, register);
+        let repeated = register.text.repeat(self.count);
+        match (covered.whole_lines, register.kind) {
+            (false, RegisterKind::Characters) => Pasted::characters(repeated),
+            (false, RegisterKind::Lines) => Pasted::lines(repeated).after_a_line_end(line_end),
             (true, RegisterKind::Characters) => {
-                Pasted::lines(format!("{}{line_end}", self.register.text).repeat(self.count))
+                Pasted::lines(format!("{}{line_end}", register.text).repeat(self.count))
             }
-            (true, RegisterKind::Lines) => self.lines(),
+            (true, RegisterKind::Lines) => Pasted::lines(repeated),
         }
     }
 
-    fn characters(&self) -> Pasted {
-        Pasted::characters(self.register.text.repeat(self.count))
-    }
-
-    fn lines(&self) -> Pasted {
-        Pasted::lines(self.register.text.repeat(self.count))
-    }
-
     /// The line end for a line made at `position`: one like those there, or else like the register's.
-    fn line_end_at(&self, position: Position) -> &'static str {
+    fn line_end_at(&self, position: Position, register: &Register) -> &'static str {
         self.text
             .line_end_known_at(position)
-            .or_else(|| line_end_of(&self.register.text))
+            .or_else(|| line_end_of(&register.text))
             .unwrap_or("\n")
     }
 }

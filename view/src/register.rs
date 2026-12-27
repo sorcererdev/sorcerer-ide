@@ -32,6 +32,15 @@ impl Register {
         };
         Register { text, kind }
     }
+
+    /// The same with `line_end` for every line end in it: `a\nb\r\n` with `\r\n` is `a\r\nb\r\n`. A `\r`
+    /// that has no `\n` after it is no line end, and stays.
+    pub(crate) fn with_line_ends(&self, line_end: &str) -> Register {
+        Register {
+            text: self.text.replace("\r\n", "\n").replace('\n', line_end),
+            kind: self.kind,
+        }
+    }
 }
 
 /// The register a copy or a paste may name. The view holds one register, and each copy goes there.
