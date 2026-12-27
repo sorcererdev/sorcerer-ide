@@ -24,9 +24,9 @@ and has no keyboard and no input method.
    overrule:* small, one step in `pasting.rs`.
 4. **`d w`, then `2 .`, then `.` deletes one word at the last `.`.** Neovim keeps the 2. *Cost to overrule:*
    small, the record takes the count.
-5. **`j k` has no time limit.** A `j` you type shows only at the next key. Neovim shows it after a second. *Cost
-   of a limit:* the view would need a moment of its own for it, as it has for the unsaved mark. *Recommended:*
-   type with it for a day, then decide.
+5. **`j k` has no time limit.** A `j` you type shows only at the next key. Neovim shows it after a second, which
+   is what its `timeoutlen` is unless you set it. *Cost of a limit:* the view would need a moment of its own for
+   it, as it has for the unsaved mark. *Recommended:* type with it for a day, then decide.
 6. **A key in a very long file takes 9 ms of work** (5,839 lines), and 4 ms in 1,238 lines. Is that good enough
    for now? The likely cause is that a block's colours are worked out again for each letter. This was not looked
    into.
@@ -46,7 +46,7 @@ and has no keyboard and no input method.
 The text on the screen is the core's, always. A key asks for the edit and the letter shows once the core has
 made it. While it is awaited, further keys wait in line.
 
-**Tests:** 1,718 pass and none fail, on macOS (1,309 before this part). Linux and Windows were not run; CI
+**Tests:** 1,721 pass and none fail, on macOS (1,309 before this part). Linux and Windows were not run; CI
 will show them. **Neovim:** 993 recorded cases, 36 of them marked as meant to differ (339 and 5 before this
 half).
 
@@ -66,7 +66,7 @@ This is work only. It leaves out the wait for the display's next frame, so it is
 |---|---|
 | 1. A second `u` goes past a group that cannot be undone | Stands. The maintainer agreed before it was built. |
 | 2. A gap in the numbers is closed by reading the document again | Stands. A change with the right number but another version is also read again. |
-| 3. `c w` ends at the end of the run | Stands. On blanks it goes to the next word, as Neovim does. |
+| 3. `c w` ends at the end of the run | Stands. On blanks it takes the blanks alone, as Neovim does. |
 | 4. `escape` moves left first, then leaves typing | Stands. |
 | 5. Rows that begin typing set the mode first | Stands. |
 | 6. An operator is recorded for `.` when it acts | Stands. |
@@ -92,43 +92,57 @@ notice.
    GPUI does not tell which keys are dead. *If wrong:* a letter is lost or typed twice; the hand run looks for it.
 4. **While something waits for the core, only accents in a short list go to the system.** *If wrong:* an accent
    that is not in the list, typed while the core is slow, comes out as a plain character.
-5. **An indent the editor gave goes out again when nobody typed after it.** If the core refuses that, nothing
+5. **A composition is held while something waits, and judged once nothing does.** It is then given up where
+   typed text goes nowhere. *If wrong:* one shows for a moment in a mode where nothing is typed.
+6. **The window lets the system compose also while something waits,** so that a dead key right after `o` goes
+   into the new line. *If wrong:* an accent begun where nothing is typed shows, and is dropped.
+7. **Text that is typed or composed takes the line ends of the line it goes into,** as pasted text does, and
+   `.` does it anew in its place. *If wrong:* a line end other than the one that was given.
+8. **An indent the editor gave goes out again when nobody typed after it.** If the core refuses that, nothing
    is said. A backspace inside it leaves the rest given. *If wrong:* a line of blanks stays, or goes.
 
 **Deleting and pasting**
 
-6. **The cursor stays in its block after `d d` on the block's last line.** *If wrong:* one more `j` to press.
-7. **A line end is put in when a last line is emptied, and none when a `delete` takes the block's last one.**
-   *If wrong:* a file ends with one line end too many or too few; `git diff` shows it.
-8. **`d d` in a file with no text leaves the register alone, and `p` over a selection with an empty register
-   does nothing.** *If wrong:* one undo.
-9. **One paste is at most 2 MiB**, and a larger one is refused with a notice. *If wrong:* a constant.
-10. **A paste over a selection fills the register once the edit is made.** `"+p` over one leaves the clipboard
+9. **The cursor stays in its block after `d d` on the block's last line.** *If wrong:* one more `j` to press.
+10. **A line end is put in when a last line is emptied, and none when a `delete` takes the block's last one.**
+    *If wrong:* a file ends with one line end too many or too few; `git diff` shows it.
+11. **`d d` on a last line with no line end takes the one before it only where the line above has text.** *If
+    wrong:* an empty line stays that should have gone.
+12. **`d d` in a file with no text leaves the register alone, and `p` over a selection with an empty register
+    does nothing.** *If wrong:* one undo.
+13. **One paste is at most 2 MiB**, and a larger one is refused with a notice. *If wrong:* a constant.
+14. **A paste over a selection fills the register once the edit is made.** `"+p` over one leaves the clipboard
     alone. *If wrong:* the wrong text at the next `p`.
-11. **`I` on a line of blanks goes to its end.** *If wrong:* the letter is some columns off.
+15. **`I` on a line of blanks goes to its end.** *If wrong:* the letter is some columns off.
 
 **Undo and repeat**
 
-12. **The cursor after an undo goes to where the text changed**, also when another window typed it. *If
+16. **The cursor after an undo goes to where the text changed**, also when another window typed it. *If
     wrong:* the view jumps.
-13. **A register typed before `.` takes the place of the recorded one.** *If wrong:* a text in another register.
+17. **A register typed before `.` takes the place of the recorded one.** *If wrong:* a text in another register.
 
 **Saving and the connection**
 
-14. **The unsaved mark can be 250 ms late.** After some changes only the core knows whether the text is the
-    saved one, so the document is read again a moment later. *If wrong:* a late mark.
-15. **A save that leaves a file unsaved ends its row**, so a key bound to `["save", "quit"]` does not close
-    the window then. A refusal is shown alone, without the name of the action. *If wrong:* a window that stays
-    open.
-16. **Requests are written on a thread of their own,** so that a core that does not read holds up no key. One
+18. **The unsaved mark can be 250 ms late.** After some changes only the core knows whether the text is the
+    saved one, so the document is read again a moment later. After an agent's change it is not. *If wrong:* a
+    late mark, or one that stays when an agent writes the saved text back.
+19. **A change that came from the disk has nothing read again,** as its text is the saved one. *If wrong:* a
+    file that is not saved has no mark, should the core ever say `disk` of other text.
+20. **A save that leaves a file unsaved ends its row**, so a key bound to `["save", "quit"]` does not close
+    the window then. A refusal whose text names the file is shown alone, and any other after the file's name.
+    *If wrong:* a window that stays open.
+21. **Requests are written on a thread of their own,** so that a core that does not read holds up no key. One
     that cannot be written ends the connection. *If wrong:* a connection made again without need.
-17. **The window waits 4 ms at most for a reply, and takes in messages for 4 ms at a time.** *If wrong:* a
+22. **The window waits 4 ms at most for a reply, and takes in messages for 4 ms at a time.** *If wrong:* a
     letter one frame late, or an agent's changes a little behind.
-18. **A core that gives no document within 5 seconds is tried again.** *If wrong:* one that always needs
+23. **A core that gives no document within 5 seconds is tried again.** *If wrong:* one that always needs
     longer is tried for ever.
+24. **After a panic in its event thread the core skips a file that it cannot read.** *If wrong:* a block that
+    keeps its old text.
 
 **In the code:** the file `view.rs` became the folder `view/src/view/`, and the window's tests are in four
-files.
+files. Which file an event asks to settle is said by the core's `Event`. The wait for the clipboard has a
+field of its own, as no reply of the core is awaited then.
 
 ## Where the keys differ from Neovim
 
@@ -161,14 +175,22 @@ very last line differ too.
   the same reason.
 - **A dead key given up without a letter stays pending in the system,** and joins the next letter there.
 - **Characters typed with Option cannot be bound.** On a German keyboard `d i {` cannot be typed.
-- **A letter typed at the instant the window closes may be lost.**
+- **A letter typed at the instant the window closes may be lost.** With `j k` bound, a `j` typed last is lost
+  whenever the window closes before the next key.
 - **`["open_line below", "save"]` in one row saves the blanks of the given indent.**
+- **`d d p` in a file of one line leaves the file with no last line end:** `a\n` becomes `\na`, where Neovim has
+  `\na\n`. `git diff` shows it.
+- **A block of a part of a file that has lost its last line end is taken for the end of the file.** To empty
+  that line puts in a line end too many, and `d d` joins what follows to the line above.
 - **One selection only,** and a long composition runs past the window's edge.
 
 **With others**
 
 - **Two windows on one document share the undo.** `u` takes back the newest typed change, whoever typed it. A key
   in the other window also ends the change being typed.
+- **A cursor can be off by the length of what an agent changed above it,** where the document has to be read
+  again before an edit's reply can be used, and the change came in that moment. Keys and clicks in line then
+  land there. It is rare.
 - **There is no file watcher.** A `git checkout` or a `cargo fmt` shows only when a command next looks at that
   file.
 - **An agent cannot mend or delete a file that was typed broken and saved.** A person has to.
@@ -180,10 +202,6 @@ very last line differ too.
 - **One message can hold the window for longer than 4 ms.** With an agent in the file of 5,839 lines the slowest
   key took 28 ms.
 - **In a fourth run a few single keys took up to 18 ms.** Nothing says why.
-
-**In the tests:** `close_ends_a_read_and_a_write_that_wait` in `tests/core_sockets.rs` failed once in a full
-run, then passed ten times in a row and in the next full run. The connection can be closed before the test's
-client has it. The test came with the core's half of this part and is not mended.
 
 ## Left for part 4, and for later
 

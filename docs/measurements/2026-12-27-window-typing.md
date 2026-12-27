@@ -75,9 +75,9 @@ be in the first frame. That is to be seen.
   `fixed_clock.rs` and 0.16 ms in `kept.rs` ([measured the day before](2026-12-26-typed-edit.md)), against
   0.7 to 0.9 and 4.0 to 4.2 ms here. The colours of a block are worked out for the whole block at each
   version, which is the likely reason. It was not looked into.
-- **In 5,839 lines a key takes 9 ms, more than half of a frame at 60 Hz.** With an agent in the same file one
-  key in ten was not in the first paint, and the slowest took 28 ms. The limit of 4 ms is on the wait for the
-  reply: a message that has come is taken in to its end, and in that file that alone can take longer.
+- **In 5,839 lines a key is 9 ms of work.** With an agent in the same file one key in ten was not in the first
+  paint, and the slowest took 28 ms. The limit of 4 ms is on the wait for the reply: a message that has come is
+  taken in to its end, and in that file that alone can take longer.
 
 A fourth run, made to try the command below, had the same p50 and p99 within a tenth, or lower ones. But a few
 single keys were slower than any in the table: 4.1 ms in `fixed_clock.rs`, 18.3 ms in `kept.rs` and 17.6 ms in

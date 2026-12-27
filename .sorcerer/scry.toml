@@ -118,7 +118,7 @@ open, which is drawn at the cursor and is no part of the rows. Code that changes
 itself is a finding. One request is in flight at a time, and what is pressed while a row of actions
 waits is taken in its turn. An edit that was in flight when the connection closed is never sent again.
 The window reads its link on a thread and writes it on another; code on the window's own thread that
-waits for the core for longer than the 4 ms of the echo is a finding."""
+waits for the core for longer than the 4 ms of the echo, once the window is open, is a finding."""
 
 [[rule]]
 id = "tests-at-the-service-level"

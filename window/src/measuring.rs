@@ -56,9 +56,13 @@ impl Measuring {
         })
     }
 
-    /// Whether the repository at `root` is one to type in: only one in the system's temporary folder.
+    /// Whether the repository at `root` is one to type in: only one in the system's temporary folder, wherever
+    /// a link or a `..` in the path says that it is.
     pub fn may_type_in(root: &Path) -> bool {
-        std::fs::canonicalize(std::env::temp_dir()).is_ok_and(|scratch| root.starts_with(scratch))
+        let without_links = |path: &Path| std::fs::canonicalize(path).ok();
+        without_links(root)
+            .zip(without_links(&std::env::temp_dir()))
+            .is_some_and(|(root, scratch)| root.starts_with(scratch))
     }
 
     /// Begins the run in `document`. It prints a line for each key and then the summary, and closes the

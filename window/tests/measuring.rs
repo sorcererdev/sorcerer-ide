@@ -23,8 +23,11 @@ fn it_takes_a_file_and_two_rows_of_keys() {
 /// It types into a file, so it never runs in a repository that somebody works in.
 #[test]
 fn it_types_only_in_the_temporary_folder() {
-    let scratch = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let scratch = std::env::temp_dir();
 
-    assert!(Measuring::may_type_in(&scratch.join("a-repository")));
-    assert!(!Measuring::may_type_in(Path::new("/a-repository")));
+    assert!(Measuring::may_type_in(&scratch));
+    assert!(!Measuring::may_type_in(Path::new("/usr")));
+    // Both start with the path of the temporary folder, and neither is in it.
+    assert!(!Measuring::may_type_in(&scratch.join("..")));
+    assert!(!Measuring::may_type_in(&scratch.join("no-such-repository")));
 }
