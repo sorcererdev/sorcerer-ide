@@ -123,9 +123,19 @@ impl KeysSoFar {
     /// `ctrl-w j`.
     pub fn typed_before_the_last(&self) -> Option<(String, &Pressed)> {
         let (last, before) = self.sequence.split_last()?;
-        let text: String = before.iter().map(Pressed::typed).collect::<Option<_>>()?;
-        (!text.is_empty()).then_some((text, last))
+        Some((text_typed_by(before)?, last))
     }
+
+    /// The characters its keys typed, as one text. `None` when one of them typed none.
+    pub fn typed(&self) -> Option<String> {
+        text_typed_by(&self.sequence)
+    }
+}
+
+/// The text of `keys` that each typed a character, or `None` when one did not, or there is none.
+fn text_typed_by(keys: &[Pressed]) -> Option<String> {
+    let text: String = keys.iter().map(Pressed::typed).collect::<Option<_>>()?;
+    (!text.is_empty()).then_some(text)
 }
 
 /// The layers of `mapping` whose conditions hold in `context`, the later first, which is the

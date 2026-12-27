@@ -104,59 +104,69 @@ impl View {
     /// the copy, and the selections stay on their text.
     ///
     /// An action that edits waits for the core's reply, and the rest of its row with it. A key, a click
-    /// or a drag that comes meanwhile is taken after that row, and shows nothing until then.
+    /// or a drag that comes meanwhile is taken after that row, and shows nothing until then. The place
+    /// in the text that a click or a drag was at is followed through what changes before its turn.
     pub fn take(&mut self, input: Input) {
-        if self.exchange.has_a_line() && input.waits_its_turn() {
-            self.exchange.put_in_line(InLine::Input(input));
+        match input {
+            Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
+            Input::FromCore(Message::Push(push)) => self.take_push(&push),
+            Input::Key(press) => self.take_in_turn(InLine::Pressed(Pressed::of(&press))),
+            Input::Click(pointer) => {
+                let place = self.document.position_nearest_to(pointer);
+                self.take_in_turn(InLine::Pointed(Pointed::Click(place)));
+            }
+            Input::Drag(pointer) => {
+                let place = self.document.position_nearest_to(pointer);
+                self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
+            }
+            Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
+            Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
+            Input::AMomentPassed => self.read_what_waited_a_moment(),
+        }
+        self.list_the_keys_anew();
+        self.take_what_is_in_line();
+    }
+
+    /// Takes `next` now, or puts it in line when there is one.
+    fn take_in_turn(&mut self, next: InLine) {
+        if self.exchange.has_a_line() {
+            self.exchange.put_in_line(next);
         } else {
-            self.take_now(input);
-            self.take_what_is_in_line();
+            self.take_now(next);
         }
     }
 
     /// Takes what is in line, until it is empty, a row pauses again or the document is to be read.
     fn take_what_is_in_line(&mut self) {
         while let Some(next) = self.exchange.next_in_line() {
-            match next {
-                InLine::Input(input) => self.take_now(input),
-                InLine::Action(action) => self.run_now(action),
-                InLine::LastKey(pressed) => {
-                    self.take_pressed(pressed);
-                    self.list_the_keys_anew();
-                }
-            }
+            self.take_now(next);
+            self.list_the_keys_anew();
         }
     }
 
-    fn take_now(&mut self, input: Input) {
-        match input {
-            Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
-            Input::FromCore(Message::Push(push)) => self.take_push(&push),
-            Input::Key(press) => self.take_pressed(Pressed::of(&press)),
-            Input::Click(pointer) => self.take_pointed(Pointed::Click(pointer)),
-            Input::Drag(pointer) => self.take_pointed(Pointed::Drag(pointer)),
-            Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
-            Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
-            Input::AMomentPassed => self.read_what_waited_a_moment(),
+    fn take_now(&mut self, next: InLine) {
+        match next {
+            InLine::Pressed(pressed) => self.take_pressed(pressed),
+            InLine::Pointed(pointed) => self.take_pointed(pointed),
+            InLine::Action(action) => self.run_now(action),
         }
-        self.list_the_keys_anew();
     }
 
     /// Runs one action as a key bound to it would: `move down` moves the cursor a line down. When
     /// it cannot run nothing changes, and the status row says so. A sequence of keys that has begun
-    /// is dropped. While a row of actions waits for the core, `action` waits behind it.
+    /// ends: what it typed goes into the text or the prompt first, where characters do. While a row of
+    /// actions waits for the core, `action` waits behind it.
     pub fn run(&mut self, action: Action) {
-        if self.exchange.has_a_line() {
-            self.exchange.put_in_line(InLine::Action(action));
-        } else {
-            self.run_now(action);
-        }
+        self.take_in_turn(InLine::Action(action));
+        self.list_the_keys_anew();
     }
 
     fn run_now(&mut self, action: Action) {
+        if let Some(insert) = self.insert_of_the_keys_so_far() {
+            return self.type_and_go_on(insert, InLine::Action(action));
+        }
         self.forget_what_was_pressed();
         self.run_the_row(Row::of(vec![action]));
-        self.list_the_keys_anew();
     }
 
     /// Runs `action`, which a row asks for as it runs. The row pauses where `action` does.
@@ -275,18 +285,22 @@ impl View {
         match self.asked_for_by(&keys) {
             AskedFor::Actions(actions) => self.run_the_row(Row::of(actions)),
             AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
-            AskedFor::ToTypeAndGoOn(insert, last) => self.type_and_go_on(insert, last),
+            AskedFor::ToTypeAndGoOn(insert, last) => {
+                self.type_and_go_on(insert, InLine::Pressed(last));
+            }
         }
     }
 
-    /// Runs `insert`, and then takes the key `last` as a first one: at once when the text went into the
-    /// prompt, and after the core's reply when it went into the document.
-    fn type_and_go_on(&mut self, insert: Action, last: Pressed) {
+    /// Runs `insert`, which types what a sequence would lose, and ends that sequence. Then it takes what
+    /// ended it, `next`: at once when the text went into the prompt, and after the core's reply when
+    /// it went into the document.
+    fn type_and_go_on(&mut self, insert: Action, next: InLine) {
+        self.drop_the_keys_so_far();
         self.run_the_row(Row::of(vec![insert]));
         if self.has_a_paused_row() {
-            self.exchange.put_first_in_line(InLine::LastKey(last));
+            self.exchange.put_first_in_line(next);
         } else {
-            self.take_pressed(last);
+            self.take_now(next);
         }
     }
 
@@ -303,14 +317,10 @@ impl View {
     /// What keys ask for that are not bound: the default action if it can run, or `cancel`. Where
     /// characters are typed into something, a sequence loses none of those before its last key.
     fn asked_for_by_unbound(&self, keys: &KeysSoFar) -> AskedFor {
-        let typed_before = keys
-            .typed_before_the_last()
-            .filter(|_| self.keys.takes_characters());
-        if let Some((text, last)) = typed_before {
-            let insert = Action::InsertText(Some(text));
-            if can_run(&insert, self) {
-                return AskedFor::ToTypeAndGoOn(insert, last.clone());
-            }
+        if let Some((text, last)) = keys.typed_before_the_last()
+            && let Some(insert) = self.insert_of(text)
+        {
+            return AskedFor::ToTypeAndGoOn(insert, last.clone());
         }
         let default = self.keys.action_for_unbound(keys.sequence());
         if can_run(&default, self) {
@@ -320,17 +330,36 @@ impl View {
         }
     }
 
+    /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
+    /// no sequence has begun, one of its keys typed no character, or characters go nowhere.
+    fn insert_of_the_keys_so_far(&self) -> Option<Action> {
+        self.insert_of(self.keys.keys_so_far()?.typed()?)
+    }
+
+    fn insert_of(&self, text: String) -> Option<Action> {
+        let insert = Action::InsertText(Some(text));
+        (self.keys.takes_characters() && can_run(&insert, self)).then_some(insert)
+    }
+
     /// Runs what a click, a drag or the wheel is bound to, which is a sequence of its own. A click
-    /// or a drag that is bound also drops the keys so far. One that is not bound does nothing.
+    /// or a drag that is bound also ends a sequence that has begun: what that typed goes into the text
+    /// or the prompt first, where characters do. One that is not bound does nothing.
     fn take_pointed(&mut self, pointed: Pointed) {
         self.pointed = Some(pointed);
         if let Some(actions) = self.actions_for_the_pointer(pointed) {
-            if pointed.pointer().is_some() {
-                self.drop_the_keys_so_far();
-            }
-            self.run_the_row(Row::of(actions));
+            self.run_for_the_pointer(pointed, actions);
         }
         self.pointed = None;
+    }
+
+    fn run_for_the_pointer(&mut self, pointed: Pointed, actions: Vec<Action>) {
+        if pointed.ends_a_sequence() {
+            if let Some(insert) = self.insert_of_the_keys_so_far() {
+                return self.type_and_go_on(insert, InLine::Pointed(pointed));
+            }
+            self.drop_the_keys_so_far();
+        }
+        self.run_the_row(Row::of(actions));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.

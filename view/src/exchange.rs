@@ -8,8 +8,9 @@ use sorcerer_ide::protocol::messages::{Request, WireRefusal};
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::row::Row;
-use crate::input::Input;
 use crate::keys::lookup::Pressed;
+use crate::pointed::Pointed;
+use crate::selections::position::Position;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -19,13 +20,15 @@ pub(crate) enum Asked {
     DocumentAgain,
 }
 
-/// Something that came while a row waited, or behind such a thing. It is taken in its turn.
+/// Something that is taken in its turn, behind a row that waits and what came before it: what it does
+/// depends on what they leave.
 pub(crate) enum InLine {
-    Input(Input),
+    /// A key.
+    Pressed(Pressed),
+    /// A click or a drag. The wheel does not wait.
+    Pointed(Pointed),
     /// An action asked for by name.
     Action(Action),
-    /// The last key of a sequence that came to nothing, to be looked up as a first one.
-    LastKey(Pressed),
 }
 
 /// The exchange with the core. One request is in flight at a time, edits before a reading.
@@ -177,6 +180,15 @@ impl Exchange {
     /// Whether what comes now goes in line: a row waits, or something is in line before it.
     pub(crate) fn has_a_line(&self) -> bool {
         self.has_a_paused_row() || !self.in_line.is_empty()
+    }
+
+    /// Has the place of each click and drag in line go where `moved` says: the text has changed.
+    pub(crate) fn move_the_places_in_line(&mut self, moved: impl Fn(Position) -> Option<Position>) {
+        for next in &mut self.in_line {
+            if let InLine::Pointed(pointed) = next {
+                *pointed = pointed.with_its_place(&moved);
+            }
+        }
     }
 
     // --- Reading the document again ---

@@ -4,10 +4,11 @@ use sorcerer_ide::protocol::messages::{
     Answer, Push, Reply, WireBlockChange, WireMade, WireRefusal,
 };
 
-use crate::actions::edits::{Landing, PlannedEdits};
+use crate::actions::edits::{Landing, PlannedEdits, place_after};
 use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::Opening;
+use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 
@@ -47,7 +48,7 @@ impl View {
         changes: &[WireBlockChange],
     ) {
         let landings = planned.landings_after(made, changes);
-        match self.apply(changes).left {
+        match self.apply(made, changes).left {
             Left::Nothing => self.land(&landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
         }
@@ -78,6 +79,7 @@ impl View {
                 view.selections = SelectionSet::default();
             }
             view.put_the_selections_in_the_text();
+            view.move_the_clicks_in_line(|at| at);
         });
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
@@ -128,7 +130,7 @@ impl View {
     /// The second can wait a moment, so that a person who types in another window does not
     /// have it read for every key.
     fn take_changes(&mut self, changes: &[WireBlockChange]) {
-        let applied = self.apply(changes);
+        let applied = self.apply(&[], changes);
         let copy = self.document.copy();
         if applied.left == Left::ToReadAgain {
             self.exchange.read_again();
@@ -141,14 +143,24 @@ impl View {
         }
     }
 
-    /// Applies `changes` to the copy, but for those it has, and has the selections stay on their text.
-    fn apply(&mut self, changes: &[WireBlockChange]) -> Applied {
+    /// Applies `changes` to the copy, but for those it has, and has the selections and the clicks in line
+    /// stay on their text. `made` numbers those that are the view's own edits.
+    fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
             let applied = view.document.take_changes(changes, view.colours.as_ref());
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
+            view.move_the_clicks_in_line(|at| place_after(at, made, &applied.changes));
             applied
         })
+    }
+
+    /// Has each click and drag in line go where `followed` says, or to the nearest place before that
+    /// the text, which has changed, still has.
+    fn move_the_clicks_in_line(&mut self, followed: impl Fn(Position) -> Position) {
+        let text = self.document.text();
+        self.exchange
+            .move_the_places_in_line(|at| text.nearest(followed(at)));
     }
 
     /// Has `change_the_text` do its work, and moves the window by as little as will have the first

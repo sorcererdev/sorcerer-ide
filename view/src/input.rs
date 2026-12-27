@@ -23,20 +23,6 @@ pub enum Input {
     AMomentPassed,
 }
 
-impl Input {
-    /// Whether it waits its turn behind a row of actions that waits for the core, as a key does: what
-    /// it does depends on what the row leaves. The wheel, and what nobody pressed, do not wait.
-    pub(crate) fn waits_its_turn(&self) -> bool {
-        match self {
-            Input::Key(_) | Input::Click(_) | Input::Drag(_) => true,
-            Input::FromCore(_)
-            | Input::Wheel { .. }
-            | Input::Resize { .. }
-            | Input::AMomentPassed => false,
-        }
-    }
-}
-
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
 /// With version A of `fixed_clock.rs` shown from its header, line 36 is row 36 and its `self`
 /// starts at column 8.

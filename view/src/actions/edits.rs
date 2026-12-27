@@ -77,19 +77,26 @@ impl PlannedEdits {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) -> Vec<Landing> {
-        let followed = |at| {
-            changes.iter().fold(at, |at, change| {
-                position_after(at, std::slice::from_ref(change), at_a_landing(change, made))
-            })
-        };
         self.landings
             .iter()
             .map(|landing| Landing {
-                at: followed(landing.at),
+                at: place_after(landing.at, made, changes),
                 ..*landing
             })
             .collect()
     }
+}
+
+/// The place `at` after `changes`, of which the view's own edits are those that `made` numbers. Text
+/// that others put exactly at it later goes after it, and any other text there before it.
+pub(crate) fn place_after(
+    at: Position,
+    made: &[WireMade],
+    changes: &[WireBlockChange],
+) -> Position {
+    changes.iter().fold(at, |at, change| {
+        position_after(at, std::slice::from_ref(change), at_a_landing(change, made))
+    })
 }
 
 /// On which side of a landing `change` puts its text.

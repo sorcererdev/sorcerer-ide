@@ -624,6 +624,102 @@ fn a_click_waits_too() {
     assert_eq!(desk.text(), "aone\ntbwo\n");
 }
 
+/// It is a place in the text that was shown when it was made, and not one in the window.
+#[test]
+fn a_click_that_waits_stays_on_its_text() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "bcd\n")]);
+    press(&mut view, "i a");
+    edit_asked(&mut view);
+    view.take(on_the_first_line(2));
+
+    view.take(pushed(change(1, 0, "oo")));
+    view.take(typed(vec![change(2, 2, "a")]));
+
+    assert_eq!(view.blocks()[0].text, "ooabcd\n");
+    assert_eq!(head(&view), "ooabc".len());
+}
+
+/// With `j k` bound the `j` of `i a j` waits. A click takes it into the text, where it was typed,
+/// and then puts the cursor on what was clicked.
+#[test]
+fn a_click_in_a_begun_sequence_loses_nothing_it_typed() {
+    for (clicked, at) in [
+        (on_the_first_line(2), "ajb".len()),
+        // Where the cursor is, the text it typed goes before it.
+        (on_the_first_line(1), "aj".len()),
+        (
+            Input::Click(Pointer { row: 2, column: 1 }),
+            "ajbcd\ne".len(),
+        ),
+    ] {
+        let mut desk = Desk::with_mapping(SEQUENCES, "bcd\nefg\n");
+        desk.press("i a j");
+        desk.view.take(clicked);
+        desk.let_the_reply_come();
+        assert_typed(&desk, "ajbcd\nefg\n", at, "insert");
+    }
+}
+
+#[test]
+fn a_click_in_a_begun_sequence_loses_nothing_while_a_reply_is_held() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "bcd\nefg\n");
+
+    desk.press_with_the_reply_held("i a j");
+    // The window still shows `bcd`, so this is the `d`.
+    desk.view.take(on_the_first_line(2));
+    assert_eq!(edits_sent(&desk).len(), 1);
+    desk.let_the_reply_come();
+
+    assert_typed(&desk, "ajbcd\nefg\n", "ajbc".len(), "insert");
+}
+
+#[test]
+fn a_drag_in_a_begun_sequence_loses_nothing_it_typed() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "bcd\nefg\n");
+    desk.press("i a j");
+
+    desk.view.take(Input::Drag(Pointer { row: 1, column: 3 }));
+    desk.let_the_reply_come();
+
+    assert_eq!(desk.text(), "ajbcd\nefg\n");
+    assert_eq!(anchor_and_head(&desk.view), ("aj".len(), "ajbc".len()));
+    assert_eq!(desk.view.context("mode"), Some("visual"));
+}
+
+#[test]
+fn an_action_run_by_name_in_a_begun_sequence_loses_nothing_it_typed() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "bcd\n");
+    desk.press("i a j");
+    run(&mut desk.view, "insert_text x");
+    desk.let_the_reply_come();
+    assert_typed(&desk, "ajxbcd\n", "ajx".len(), "insert");
+
+    desk.press("escape : a j");
+    run(&mut desk.view, "insert_text x");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("ajx"));
+}
+
+/// The normal mode types nothing, and the wheel and the window's size leave a sequence begun.
+#[test]
+fn a_begun_sequence_is_dropped_or_kept_as_before_elsewhere() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "bcd\n");
+    desk.press("g");
+    desk.view.take(on_the_first_line(2));
+    assert_typed(&desk, "bcd\n", 2, "normal");
+
+    desk.press("i j");
+    desk.view.take(Input::Wheel { rows: 1 });
+    desk.view.take(Input::Resize { rows: 9 });
+    assert_eq!(desk.view.keys_so_far(), "j");
+    desk.press("k");
+    assert_typed(&desk, "bcd\n", 1, "normal");
+}
+
+/// A click on the first line of text, which is below the header.
+fn on_the_first_line(column: usize) -> Input {
+    Input::Click(Pointer { row: 1, column })
+}
+
 #[test]
 fn the_wheel_does_not_wait() {
     let mut desk = Desk::on_version_a();

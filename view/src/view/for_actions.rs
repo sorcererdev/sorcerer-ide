@@ -39,7 +39,7 @@ impl View {
     /// The place in the text nearest to the pointer, while an action bound to a click or a drag
     /// runs. `None` otherwise, and where no text is shown.
     pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
-        self.document.position_nearest_to(self.pointed?.pointer()?)
+        self.pointed?.position()
     }
 
     /// The rows the wheel turned, while an action bound to it runs.
