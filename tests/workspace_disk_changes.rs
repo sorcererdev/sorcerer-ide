@@ -13,8 +13,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
-use sorcerer_ide::workspace::{Author, Event, FilePath};
-use sorcerer_ide::workspace::{TextEdit, TimeOfTheVersion};
+use sorcerer_ide::workspace::{Author, Event, FilePath, TextEdit, TimeOfTheVersion};
 use support::{A_PATH, VERSION_A, VERSION_D, held};
 
 #[test]
@@ -119,6 +118,11 @@ fn a_change_on_disk_is_taken_in_and_announced_once() {
         A_PATH,
         &VERSION_D
     ));
+
+    // Told again with nothing written: the change was kept, so there is nothing to announce.
+    disk.tell_changed(A_PATH);
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert_eq!(announced.take(), []);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
     assert_eq!(announced.take(), []);
@@ -232,14 +236,20 @@ fn our_own_save_takes_nothing_in() {
 #[test]
 fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
-    for path in ["src/one.rs", "src/two.rs"] {
+    for path in ["src/one.rs", "src/two.rs", "src/three.rs"] {
         disk.write(path, "fn a() {}\n");
         open(&workspace, path);
     }
     disk.write_bytes("src/one.rs", &[0xff, 0xfe, 0x00]);
-    disk.write("src/two.rs", "fn b() {}\n");
+    disk.delete("src/two.rs");
+    disk.write("src/two.rs/inner.rs", "fn a() {}\n");
+    disk.write("src/three.rs", "fn b() {}\n");
     disk.tell_changed("src/one.rs");
     disk.tell_changed("src/two.rs");
+    disk.tell_changed("src/three.rs");
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert_eq!(announced.take(), []);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert_eq!(announced.take(), []);
@@ -247,7 +257,7 @@ fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert!(is_one_change_by_the_disk(
         &announced.take(),
-        "src/two.rs",
+        "src/three.rs",
         "fn b() {}\n"
     ));
 }

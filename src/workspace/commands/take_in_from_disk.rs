@@ -33,8 +33,8 @@ pub enum MoreWaits {
 /// `FileChanged` by the disk and answers `Yes`; the second finds nothing and answers `No`. A file
 /// with unsaved edits is kept as it is and announces nothing, and our own save, told as a change on
 /// disk, finds the disk as last seen and announces nothing. A file the look refuses, such as one
-/// whose bytes are no longer UTF-8, is not the command's refusal: it answers `Ok`. It is refused
-/// only when the workspace is closed.
+/// whose bytes are no longer UTF-8, is not the command's refusal: it answers `Ok`. A file found gone
+/// is closed, with no event yet. The command is refused only when the workspace is closed.
 pub fn take_in_from_disk(workspace: &Workspace) -> Result<MoreWaits, Refusal> {
     workspace.change(|open| {
         let Some(path) = next_open_path(workspace, open) else {
