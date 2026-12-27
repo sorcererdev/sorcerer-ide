@@ -3,7 +3,6 @@
 use std::ops::Range;
 
 use crate::colour::colours::Colour;
-
 use crate::composition::Composition;
 
 /// A stretch of one line with one colour. Its text has tabs already turned into spaces.

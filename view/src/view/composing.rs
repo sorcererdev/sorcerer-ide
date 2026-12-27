@@ -1,7 +1,6 @@
 //! A composition in the view: what it does to the keys, and how it ends.
 
 use crate::actions::action::Action;
-use crate::actions::run::can_run;
 use crate::composition::Composition;
 use crate::exchange::InLine;
 
@@ -9,7 +8,8 @@ use crate::view::View;
 
 impl View {
     /// Whether a typed character goes into the text or the prompt now: only then may one be composed. It
-    /// is what the mapping says: `true` while typing and in the prompt, `false` in the normal mode.
+    /// is what the mapping says in the context now: `true` while typing and in the prompt, `false` in the
+    /// normal mode. A row that waits may change it when its reply comes.
     pub fn takes_typed_text(&self) -> bool {
         self.keys.takes_characters()
     }
@@ -33,11 +33,11 @@ impl View {
         Some((line.text().to_string(), byte.min(line.text().len())))
     }
 
-    /// A composition is open, or has changed: `text` is all of it. Empty text gives it up. The first of a
-    /// composition takes in what a begun sequence of keys typed, as a click does, so that it comes before
-    /// what is composed.
+    /// A composition is open, or has changed: `text` is all of it. Empty text, or no place to type it, gives
+    /// it up. It may be open while a row waits for the core. The first of a composition takes in what a
+    /// begun sequence of keys typed, as a click does, so that it comes before what is composed.
     pub(super) fn take_the_composing(&mut self, text: String) {
-        if text.is_empty() || !self.is_ready_to_compose() {
+        if text.is_empty() || !self.typed_text_goes_somewhere() {
             return self.give_up_the_composition();
         }
         if self.composition.is_none() {
@@ -46,11 +46,29 @@ impl View {
         self.composition = Some(Composition { text });
     }
 
-    /// The composition has ended with `text`: it is one `insert_text`, taken in turn as a key is.
+    /// The composition has ended with `text`. It is typed in its turn, as a key is, and not before.
     pub(super) fn take_the_composed(&mut self, text: String) {
         self.give_up_the_composition();
-        if !text.is_empty() && self.takes_typed_text() {
-            self.take_in_turn(InLine::Action(Action::InsertText(Some(text))));
+        if !text.is_empty() {
+            self.take_in_turn(InLine::Composed(text));
+        }
+    }
+
+    /// The text of an ended composition has its turn: it is one `insert_text` where typed text goes now,
+    /// and nothing where it goes nowhere. Line ends in it are those of the file, or none in the prompt.
+    pub(super) fn type_what_was_composed(&mut self, text: String) {
+        if self.takes_typed_text() {
+            let text = self.with_the_line_ends_of_the_file(&text);
+            self.run_now(Action::InsertText(Some(text)));
+        }
+    }
+
+    /// Gives up a composition that outlived its place: typed text goes nowhere now (a row changed the
+    /// mode), or the head is gone, so that nothing could be typed. Keys are dropped while one is open, so
+    /// it never stays for ever.
+    pub(super) fn give_up_a_composition_with_no_place(&mut self) {
+        if self.composition.is_some() && !self.typed_text_goes_somewhere() {
+            self.give_up_the_composition();
         }
     }
 
@@ -58,11 +76,28 @@ impl View {
         self.composition = None;
     }
 
-    /// Whether text could be typed now, and so composed: the document has come, and the prompt is open or
-    /// the head is in text that is shown.
-    fn is_ready_to_compose(&self) -> bool {
-        let insert = Action::InsertText(Some(String::new()));
-        self.has_opened() && self.takes_typed_text() && can_run(&insert, self)
+    /// Whether text typed now would go somewhere: into the prompt, which needs no core, or into the text
+    /// of a document that has come, at a head that is there.
+    fn typed_text_goes_somewhere(&self) -> bool {
+        let has_a_place = if self.prompt().is_some() {
+            !self.is_opening()
+        } else {
+            self.has_opened() && self.first_head().is_some()
+        };
+        has_a_place && self.takes_typed_text()
+    }
+
+    /// `text` with each line end in it as the line the head is on ends (`a\nb` is `a\r\nb` in a file of
+    /// `\r\n`), or with none in the prompt, which holds one line.
+    fn with_the_line_ends_of_the_file(&self, text: &str) -> String {
+        let one_line_end = text.replace("\r\n", "\n").replace('\r', "\n");
+        if self.prompt().is_some() {
+            return one_line_end.replace('\n', "");
+        }
+        let Some(head) = self.first_head() else {
+            return one_line_end;
+        };
+        one_line_end.replace('\n', self.text().line_end_like_that_at(head))
     }
 
     fn take_in_what_the_keys_so_far_typed(&mut self) {

@@ -1,0 +1,257 @@
+//! A composition and a row that waits for the core: the composition may be open meanwhile, and the text it
+//! ends with is judged in its turn, as a key is. Each case is run with the reply held back and with it
+//! taken at once.
+
+mod support;
+
+use sorcerer_ide::protocol::messages::WireBlock;
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::link::core_link::CoreLink;
+use support::by_hand::{change, pushed, text_of_main};
+use support::keys::assert_typed;
+use support::{Desk, block, document, lost_block, press, view_of_blocks_with_mapping};
+
+/// `j k` is bound where a person types, as the maintainer has it.
+const SEQUENCES: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+"#;
+
+const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
+
+/// Where a reply is held back or taken at once.
+#[derive(Clone, Copy, Debug)]
+enum Reply {
+    Held,
+    AtOnce,
+}
+
+const BOTH: [Reply; 2] = [Reply::Held, Reply::AtOnce];
+
+/// Presses `keys`; with the reply held, the first of them is sent and not answered.
+fn press_keys(desk: &mut Desk, keys: &str, reply: Reply) {
+    match reply {
+        Reply::Held => desk.press_with_the_reply_held(keys),
+        Reply::AtOnce => desk.press(keys),
+    }
+}
+
+fn composing(desk: &mut Desk, text: &str) {
+    desk.view.take(Input::Composing(text.to_string()));
+}
+
+fn composed(desk: &mut Desk, text: &str) {
+    desk.view.take(Input::Composed(text.to_string()));
+}
+
+fn shown(desk: &Desk) -> Option<String> {
+    desk.view.frame().composition.map(|shown| shown.text)
+}
+
+// --- Composed is judged in its turn ----------------------------------------------------------------
+
+/// `o` sets the typing mode only after its reply, and the `é` is typed in it, before the `x`.
+#[test]
+fn text_composed_after_o_is_typed_when_its_turn_comes() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one\n");
+        press_keys(&mut desk, "o", reply);
+        composed(&mut desk, "é");
+        press_keys(&mut desk, "x", reply);
+        desk.let_the_reply_come();
+        assert_eq!(desk.text(), "one\néx\n", "{reply:?}");
+    }
+}
+
+#[test]
+fn text_composed_after_c_w_is_typed_when_its_turn_comes() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one two\n");
+        press_keys(&mut desk, "c w", reply);
+        composed(&mut desk, "é");
+        press_keys(&mut desk, "x", reply);
+        desk.let_the_reply_come();
+        assert_eq!(desk.text(), "éx two\n", "{reply:?}");
+    }
+}
+
+#[test]
+fn text_composed_after_x_i_is_typed_when_its_turn_comes() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one\n");
+        press_keys(&mut desk, "x i", reply);
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+        assert_eq!(desk.text(), "éne\n", "{reply:?}");
+    }
+}
+
+/// An `escape` in line leaves the typing mode before the `é` has its turn: it types nothing.
+#[test]
+fn text_composed_after_an_escape_in_line_types_nothing() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one\n");
+        desk.press("i");
+        press_keys(&mut desk, "a escape", reply);
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+        assert_typed(&desk, "aone\n", 0, "normal");
+        assert!(desk.view.frame().composition.is_none());
+    }
+}
+
+// --- A composition is open while a row waits -------------------------------------------------------
+
+#[test]
+fn a_composition_is_open_while_a_letter_waits_for_its_reply() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one\n");
+        desk.press("i");
+        press_keys(&mut desk, "a", reply);
+        composing(&mut desk, "´");
+        assert_eq!(shown(&desk).as_deref(), Some("´"), "{reply:?}");
+
+        press_keys(&mut desk, "e", reply);
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+        assert_eq!(desk.text(), "aéone\n", "{reply:?}");
+        assert_eq!(shown(&desk), None);
+    }
+}
+
+#[test]
+fn a_second_update_before_the_reply_to_a_begun_sequence_keeps_it_open() {
+    for reply in BOTH {
+        let mut desk = Desk::with_mapping(SEQUENCES, "bcd\n");
+        desk.press("i j");
+        composing(&mut desk, "´");
+        if let Reply::AtOnce = reply {
+            desk.let_the_reply_come();
+        } else if let Some(request) = desk.view.next_request() {
+            desk.link.ask(&request).unwrap();
+        }
+        composing(&mut desk, "´e");
+        assert_eq!(shown(&desk).as_deref(), Some("´e"), "{reply:?}");
+
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+        assert_typed(&desk, "jébcd\n", "jé".len(), "insert");
+    }
+}
+
+/// The `escape` came before the composition and leaves the typing mode: there is no place for it then.
+#[test]
+fn a_composition_is_given_up_when_a_row_takes_the_place_away() {
+    for reply in BOTH {
+        let mut desk = Desk::on_text("one\n");
+        desk.press("i");
+        press_keys(&mut desk, "a escape", reply);
+        composing(&mut desk, "´");
+        desk.let_the_reply_come();
+
+        assert_eq!(shown(&desk), None, "{reply:?}");
+        assert_typed(&desk, "aone\n", 0, "normal");
+        desk.press("x");
+        assert_eq!(desk.text(), "one\n", "keys are taken again");
+    }
+}
+
+#[test]
+fn a_composition_is_given_up_when_the_mode_is_set_by_name() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    composing(&mut desk, "´");
+    desk.view
+        .run(sorcerer_ide_view::actions::action::Action::Set {
+            context: "mode".to_string(),
+            value: "normal".to_string(),
+        });
+    assert_eq!(shown(&desk), None);
+}
+
+fn an_unsaved_block() -> WireBlock {
+    WireBlock {
+        unsaved: true,
+        ..block(1, "one\n")
+    }
+}
+
+/// A document read again brings the block back as lost: there is no cursor, and `escape` works again.
+#[test]
+fn a_composition_is_given_up_when_the_block_is_lost() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![an_unsaved_block()]);
+    press(&mut view, "i");
+    view.take(Input::Composing("´".to_string()));
+    assert!(view.frame().composition.is_some());
+
+    view.take(pushed(change(1, 0, "x")));
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document(vec![lost_block(1)]));
+
+    assert!(view.selections().is_empty());
+    assert!(view.frame().composition.is_none());
+    press(&mut view, "escape");
+    assert_eq!(view.context("mode"), Some("normal"));
+}
+
+// --- The connection is gone ------------------------------------------------------------------------
+
+/// The prompt needs no core, so a composition in it goes on.
+#[test]
+fn a_composition_in_the_prompt_goes_on_with_the_core_gone() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press(":");
+    composing(&mut desk, "´");
+    desk.lose_the_connection();
+    assert_eq!(shown(&desk).as_deref(), Some("´"));
+
+    composing(&mut desk, "´e");
+    assert_eq!(shown(&desk).as_deref(), Some("´e"));
+    composed(&mut desk, "é");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("é"));
+}
+
+#[test]
+fn text_composed_in_the_text_with_the_core_gone_says_so() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.lose_the_connection();
+    composed(&mut desk, "é");
+    assert!(desk.view.status().contains("not answering"));
+    assert_eq!(desk.text(), "one\n");
+}
+
+// --- Line ends and a mapping with no modes ---------------------------------------------------------
+
+#[test]
+fn line_ends_in_composed_text_are_those_of_the_file() {
+    let mut desk = Desk::on_text("a\r\nb\r\n");
+    desk.press("i");
+    composed(&mut desk, "x\ny");
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "x\r\nya\r\nb\r\n");
+}
+
+#[test]
+fn line_ends_in_composed_text_are_left_out_of_the_prompt() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press(":");
+    composed(&mut desk, "m\no");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("mo"));
+}
+
+#[test]
+fn a_mapping_with_no_modes_types_composed_text() {
+    let plain = "name = \"plain\"\n[[layer]]\ntyped = \"into_the_text\"\n";
+    let mut desk = Desk::with_mapping(plain, "one\n");
+    assert!(desk.view.takes_typed_text());
+    composing(&mut desk, "´");
+    assert_eq!(shown(&desk).as_deref(), Some("´"));
+    composed(&mut desk, "é");
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "éone\n");
+}

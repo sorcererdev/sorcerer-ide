@@ -178,6 +178,7 @@ impl View {
         }
         self.list_the_keys_anew();
         self.take_what_is_in_line();
+        self.give_up_a_composition_with_no_place();
     }
 
     /// Takes `next` now, or puts it in line when there is one, or when the document is still on its way.
@@ -220,6 +221,7 @@ impl View {
             InLine::Pressed(pressed) => self.take_pressed(pressed),
             InLine::Pointed(pointed) => self.take_pointed(pointed),
             InLine::Action(action) => self.run_now(action),
+            InLine::Composed(text) => self.type_what_was_composed(text),
         }
     }
 
@@ -230,9 +232,10 @@ impl View {
     pub fn run(&mut self, action: Action) {
         self.take_in_turn(InLine::Action(action));
         self.list_the_keys_anew();
+        self.give_up_a_composition_with_no_place();
     }
 
-    fn run_now(&mut self, action: Action) {
+    pub(super) fn run_now(&mut self, action: Action) {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
             return self.type_and_go_on(insert, InLine::Action(action));
         }

@@ -68,6 +68,8 @@ pub(crate) enum InLine {
     Pointed(Pointed),
     /// An action asked for by name.
     Action(Action),
+    /// The text of a composition that has ended. Whether it is typed is judged in its turn, as for a key.
+    Composed(String),
 }
 
 /// The exchange with the core. One request is in flight at a time: edits before a reading, and a
