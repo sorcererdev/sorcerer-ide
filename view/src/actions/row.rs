@@ -21,6 +21,9 @@ pub(crate) enum Ran {
     WaitsForAMotion(OperatorName),
     /// It waits for an answer first.
     Pauses,
+    /// It waits for an answer first, and then runs this action again: before an undo, an indent that
+    /// nobody typed after goes out.
+    PausesAndRunsAgain,
 }
 
 /// The actions of a row that are still to run, the first next, and what those that ran have done.

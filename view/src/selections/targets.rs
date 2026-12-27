@@ -52,7 +52,9 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
     let on_line_of_the_file = |wanted| on_line(text.line_of_the_file(head, wanted)?);
     match target {
         Target::Left => line.back(head.byte, times).map(|byte| line.at(byte)),
-        Target::Right => line.forward(head.byte, times).map(|byte| line.at(byte)),
+        Target::Right | Target::PastTheCharacter => {
+            line.forward(head.byte, times).map(|byte| line.at(byte))
+        }
         Target::LeftOrStay => Some(line.at(line.back(head.byte, times).unwrap_or(head.byte))),
         Target::RightOrStay => Some(line.at(line.forward(head.byte, times).unwrap_or(head.byte))),
         Target::LastCharacterOfTheCount => line
@@ -60,6 +62,7 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
             .map(|byte| line.at(byte)),
         Target::LineStart => Some(line.at(line.start())),
         Target::FirstNonBlank => Some(line.at(line.on_a_character(line.first_non_blank()))),
+        Target::FirstNonBlankOrLineEnd => Some(line.at(line.first_non_blank())),
         Target::LineEnd | Target::LineEndOrLinesLeftBlank if number == last && times > 1 => None,
         Target::LineEnd | Target::LineEndOrLinesLeftBlank => {
             let below = number.saturating_add(times.saturating_sub(1));
@@ -198,10 +201,12 @@ pub fn reach_of(target: &Target) -> Reach {
         | Target::Right
         | Target::LeftOrStay
         | Target::RightOrStay
+        | Target::PastTheCharacter
         | Target::NextWordStart
         | Target::PreviousWordStart
         | Target::LineStart
-        | Target::FirstNonBlank => Reach::UpTo,
+        | Target::FirstNonBlank
+        | Target::FirstNonBlankOrLineEnd => Reach::UpTo,
     }
 }
 
@@ -322,8 +327,10 @@ fn column_wanted_after(
         | Target::Right
         | Target::LeftOrStay
         | Target::RightOrStay
+        | Target::PastTheCharacter
         | Target::LineStart
         | Target::FirstNonBlank
+        | Target::FirstNonBlankOrLineEnd
         | Target::LastCharacterOfTheCount
         | Target::NextWordStart
         | Target::NextWordStartOrLineEnd

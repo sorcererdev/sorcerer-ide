@@ -107,6 +107,19 @@ impl Line<'_> {
             .map_or(self.end(), |at| self.start + at)
     }
 
+    /// The blanks at the line's start, but no more than those before `byte`: four of them for byte 1024
+    /// on line 36 of version A, and all eight for any byte from 1028 on.
+    pub(crate) fn blanks_before(&self, byte: usize) -> &str {
+        &self.text[..self.within(byte.min(self.first_non_blank()))]
+    }
+
+    /// `byte`, or the first character after it that is no blank, or the line's end.
+    pub(crate) fn past_the_blanks_at(&self, byte: usize) -> usize {
+        self.characters()
+            .find(|(at, character)| *at >= byte && !matches!(character, ' ' | '\t'))
+            .map_or(self.end(), |(at, _)| at)
+    }
+
     /// `count` characters before `byte`, or the line's start when it is nearer. `None` at the
     /// line's start. `byte` must be at a character boundary of the block's text: inside a
     /// character, this panics.
@@ -309,6 +322,19 @@ impl<'a> DocumentText<'a> {
         } else {
             let above = self.line(self.number_of_line_at(position)?.checked_sub(1)?)?;
             Some(above.at(above.end()))
+        }
+    }
+
+    /// The line end that a line made from the one `position` is on gets: that line's own, or where it has
+    /// none that of the line above it in its block. It is `\n` in a block of one line with none.
+    pub(crate) fn line_end_like_that_at(&self, position: Position) -> &'static str {
+        let up_to_the_line_end = self
+            .block_of(position)
+            .zip(self.line_at(position))
+            .map_or("", |(block, line)| &block.text[..line.past_the_line_end()]);
+        match up_to_the_line_end.rsplit_once('\n') {
+            Some((above, _)) if above.ends_with('\r') => "\r\n",
+            _ => "\n",
         }
     }
 

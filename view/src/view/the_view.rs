@@ -27,6 +27,7 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::view::given_indents::DoneWith;
 
 /// The view of one document: the document as the window shows it, the status row, the selections,
 /// the exchange that opens it, and the mapping its keys are looked up in.
@@ -364,19 +365,33 @@ impl View {
             RowIs::Paused => self.exchange.pause(row),
             RowIs::AtItsEnd => {
                 self.rest_the_heads();
-                self.take_the_end_of(&row);
+                self.take_the_end_of(row);
             }
         }
     }
 
-    /// `row` has ended: the change it was part of may close with it.
-    pub(super) fn take_the_end_of(&mut self, row: &Row) {
+    /// `row` has ended, and nothing more of it runs: the change it was part of may close with it.
+    ///
+    /// Before that, an indent the change gave goes out again where nobody has typed after it: all of them
+    /// when the change is to close, and otherwise those on lines that the heads have left. The row then
+    /// waits for the answer, with no action left, and ends here once more.
+    pub(super) fn take_the_end_of(&mut self, mut row: Row) {
         // The change is that of the row which waits: this one, the wheel's, only ran beside it.
         if self.has_a_paused_row() {
             return;
         }
         let done = row.done(self.settings_in_force().typed);
-        self.changes = std::mem::take(&mut self.changes).after_a_row(&done);
+        let done_with = if done.closes_the_change() {
+            DoneWith::All
+        } else {
+            DoneWith::ThoseNoHeadIsOn
+        };
+        if self.take_out_the_indents(done_with) {
+            row.take_all();
+            self.exchange.pause(row);
+        } else {
+            self.changes = std::mem::take(&mut self.changes).after_a_row(&done);
+        }
     }
 
     fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {

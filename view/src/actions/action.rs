@@ -14,6 +14,8 @@ pub enum Target {
     LeftOrStay,
     /// As `Right`, but on an empty line it is where the head is.
     RightOrStay,
+    /// After the character the head is on, to type there. An empty line has none, and the head stays.
+    PastTheCharacter,
     Up,
     Down,
     NextWordStart,
@@ -44,6 +46,8 @@ pub enum Target {
     EndOfTheRunOrNextWordStart,
     LineStart,
     FirstNonBlank,
+    /// As `FirstNonBlank`, but on a line of blanks it is after them, to type there.
+    FirstNonBlankOrLineEnd,
     LineEnd,
     /// As `LineEnd`. An operator takes the whole lines where it goes over more than one and would leave
     /// no more than blanks on them.
@@ -121,6 +125,13 @@ pub enum OperatorName {
     Change,
 }
 
+/// A side of a line. `open_line above` makes a line above the cursor's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Below,
+    Above,
+}
+
 /// One thing the editor can be asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -146,6 +157,10 @@ pub enum Action {
     Cancel,
     /// Takes out the character before the cursor, or the line end before it at a line's start.
     DeleteBack,
+    /// Ends the line at the cursor and goes on typing on a new one, with the same indent.
+    BreakLine,
+    /// Makes an empty line on this side of the cursor's, with the same indent, and goes to it.
+    OpenLine(Side),
     /// Takes the newest change back, or as many as the count says.
     Undo,
     /// Makes the change that was undone last again, or as many as the count says.
@@ -171,6 +186,7 @@ const EXTEND: &str = "extend";
 const SELECT: &str = "select";
 const COLLAPSE: &str = "collapse";
 const OPERATOR: &str = "operator";
+const OPEN_LINE: &str = "open_line";
 const REGISTER: &str = "register";
 const COUNT_DIGIT: &str = "count_digit";
 const SET: &str = "set";
@@ -183,6 +199,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("change", Action::Change),
     ("cancel", Action::Cancel),
     ("delete_back", Action::DeleteBack),
+    ("break_line", Action::BreakLine),
     ("undo", Action::Undo),
     ("redo", Action::Redo),
     ("save", Action::Save),
@@ -206,6 +223,7 @@ const TARGETS: &[(&str, Target)] = &[
     ("right", Target::Right),
     ("left_or_stay", Target::LeftOrStay),
     ("right_or_stay", Target::RightOrStay),
+    ("past_the_character", Target::PastTheCharacter),
     ("up", Target::Up),
     ("down", Target::Down),
     ("next_word_start", Target::NextWordStart),
@@ -239,6 +257,10 @@ const TARGETS: &[(&str, Target)] = &[
     ),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
+    (
+        "first_non_blank_or_line_end",
+        Target::FirstNonBlankOrLineEnd,
+    ),
     ("line_end", Target::LineEnd),
     (
         "line_end_or_lines_left_blank",
@@ -302,6 +324,8 @@ const ENDS: &[(&str, End)] = &[
     ("first_line", End::FirstLine),
 ];
 
+const SIDES: &[(&str, Side)] = &[("below", Side::Below), ("above", Side::Above)];
+
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[
     ("copy", OperatorName::Copy),
@@ -343,6 +367,9 @@ impl Action {
             OPERATOR => one_word(name, "an operator", &words)
                 .and_then(|word| value_of(OPERATORS, "operator", word))
                 .map(Action::Operator),
+            OPEN_LINE => one_word(name, "a side", &words)
+                .and_then(|word| value_of(SIDES, "side", word))
+                .map(Action::OpenLine),
             REGISTER => optional_character(name, rest).map(Action::Register),
             COUNT_DIGIT => one_word(name, "a digit", &words)
                 .and_then(digit)
@@ -364,6 +391,7 @@ impl Action {
             Action::Select(object) => format!("{SELECT} {}", object.text()),
             Action::Collapse(end) => format!("{COLLAPSE} {}", word_of(ENDS, end)),
             Action::Operator(name) => format!("{OPERATOR} {}", word_of(OPERATORS, name)),
+            Action::OpenLine(side) => format!("{OPEN_LINE} {}", word_of(SIDES, side)),
             Action::Register(character) => {
                 format!(
                     "{REGISTER}{}",
@@ -414,6 +442,8 @@ impl Action {
             | Action::Set { .. }
             | Action::Cancel
             | Action::DeleteBack
+            | Action::BreakLine
+            | Action::OpenLine(_)
             | Action::Undo
             | Action::Redo
             | Action::Save

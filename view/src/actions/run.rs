@@ -48,6 +48,8 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
         | Action::Save
@@ -72,6 +74,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Collapse(_)
         | Action::Operator(_)
         | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
         | Action::PlaceCursor
         | Action::DragSelection => has_a_cursor,
         Action::Select(object) => has_a_cursor && view.has_an_object_to_select(object),
@@ -102,6 +106,8 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         Action::Delete
         | Action::Change
         | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
         | Action::Save => true,
@@ -150,7 +156,8 @@ pub(crate) enum RowIs {
 ///
 /// An action that asks something of the core pauses the row. What `row` has left is to be run once the
 /// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
-/// prompt's line asks for is the next one of the row.
+/// prompt's line asks for is the next one of the row. An `undo` with an indent to be taken out first
+/// pauses the row for that, and then runs again.
 pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
     while let Some(action) = row.take_next() {
         if !can_run(&action, view) {
@@ -165,6 +172,10 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
         match ran {
             None => return RowIs::AtItsEnd,
             Some(Ran::Pauses) => return RowIs::Paused,
+            Some(Ran::PausesAndRunsAgain) => {
+                row.put_next(action);
+                return RowIs::Paused;
+            }
             Some(Ran::GoesOnFromALanding) => {
                 row.has_moved_a_head();
                 continue;
@@ -267,6 +278,8 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
         | Action::Undo
         | Action::Redo
         | Action::Save
@@ -314,6 +327,8 @@ impl ToAnOperator<'_> {
             | Action::Change
             | Action::Set { .. }
             | Action::DeleteBack
+            | Action::BreakLine
+            | Action::OpenLine(_)
             | Action::Undo
             | Action::Redo
             | Action::Save
@@ -351,6 +366,10 @@ fn run(action: &Action, view: &mut View) -> Ran {
             view.drop_what_waits();
         }
         Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),
+        Action::BreakLine => return view.have_made(Typing::in_view(view).break_line()),
+        Action::OpenLine(side) => {
+            return view.have_made(Typing::in_view(view).open_line(*side));
+        }
         Action::Undo => return view.turn_the_changes(Way::Undo),
         Action::Redo => return view.turn_the_changes(Way::Redo),
         Action::Save => return view.save_the_files(),

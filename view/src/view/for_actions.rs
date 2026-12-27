@@ -12,6 +12,7 @@ use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
+use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
 
 impl View {
@@ -194,8 +195,12 @@ impl View {
     // --- Undo, redo and save ---
 
     /// Has the newest change taken back, or the one undone last made again, as often as the count
-    /// that waits says. A change that is open closes first, also when the core then refuses.
+    /// that waits says. A change that is open closes first, also when the core then refuses. An indent
+    /// that nobody typed after goes out before that, in the change's own group, and this then runs again.
     pub(crate) fn turn_the_changes(&mut self, way: Way) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
         let times = self.use_the_count().unwrap_or(1);
         self.drop_what_waits();
         self.changes = std::mem::take(&mut self.changes).closed();

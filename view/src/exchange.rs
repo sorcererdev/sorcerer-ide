@@ -16,6 +16,8 @@ use crate::selections::position::Position;
 pub(crate) enum Asked {
     /// These edits.
     Typed(PlannedEdits),
+    /// The edits that take indents out which nobody typed after.
+    IndentsOut,
     /// One undo or one redo.
     Turned,
     /// The files of the document, to be saved.
@@ -28,6 +30,12 @@ pub(crate) enum Asked {
 enum Wanted {
     /// These edits, made in `group`, or in a new one when it is `None`.
     Edits {
+        planned: PlannedEdits,
+        group: Option<u64>,
+    },
+    /// The same for the edits that take indents out which nobody typed after. No action asks for
+    /// them: they come at the end of a row, or before an undo.
+    IndentsOut {
         planned: PlannedEdits,
         group: Option<u64>,
     },
@@ -134,6 +142,10 @@ impl Exchange {
                 request_to_type(document, &planned, group),
                 Asked::Typed(planned),
             )),
+            Some(Wanted::IndentsOut { planned, group }) => Some((
+                request_to_type(document, &planned, group),
+                Asked::IndentsOut,
+            )),
             waits if self.reading == Reading::Needed => {
                 self.wanted = waits;
                 self.reading = Reading::NotNeeded;
@@ -174,6 +186,12 @@ impl Exchange {
     /// Has the files of the document saved.
     pub(crate) fn ask_to_save(&mut self) {
         self.wanted = Some(Wanted::Save);
+    }
+
+    /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
+    /// that is refused nothing is sent again.
+    pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
+        self.wanted = Some(Wanted::IndentsOut { planned, group });
     }
 
     /// `planned` was refused. Where that is because their group was closed, by an undo or by a key in

@@ -222,7 +222,11 @@ fn lines_changed(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Land
             Replaced::lines_by_nothing(piece.at, piece.text.len())
         }
     });
-    (replaced.collect(), Landing::at(after_the_indent))
+    let landing = Landing {
+        indent: after_the_indent.byte - first_line.start(),
+        ..Landing::at(after_the_indent)
+    };
+    (replaced.collect(), landing)
 }
 
 /// `text` less the line end it ends with, one byte or two.

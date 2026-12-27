@@ -9,6 +9,7 @@ use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::Opening;
 use crate::selections::position::Position;
+use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 
@@ -53,6 +54,7 @@ impl View {
             (Some(Asked::Saved), Reply::Ok(_)) => {
                 self.end_the_row_saying(NO_ANSWER_TO_SAVING.to_string());
             }
+            (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -97,7 +99,7 @@ impl View {
     /// waiting.
     fn end_the_row_saying(&mut self, why: String) {
         if let Some(row) = self.exchange.end_the_row() {
-            self.take_the_end_of(&row);
+            self.take_the_end_of(row);
         }
         self.drop_what_waits();
         self.give_notice(why);
@@ -135,6 +137,7 @@ impl View {
     fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
         let says_the_summary = self.status == self.document.copy().summary_text();
+        let indents = self.indents_and_the_text_up_to_them();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
             // Until the exchange is done a block may still go in above, and the cursor starts there.
@@ -144,6 +147,7 @@ impl View {
             view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| at);
         });
+        self.keep_the_indents_still_there(indents);
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
         // They are places in the text as it was at the reply that brought them. Where an agent changed
@@ -154,7 +158,7 @@ impl View {
                 self.status = refusal.text.clone();
                 // A row that waited for nothing else ends.
                 if let Some(row) = self.exchange.row_to_go_on_with() {
-                    self.take_the_end_of(&row);
+                    self.take_the_end_of(row);
                 }
             }
             // Reading again is nobody's action: what the status says of one stays.
@@ -176,6 +180,7 @@ impl View {
             .map(|landing| landing.selection_in(&text))
             .collect();
         self.selections = landed.kept_in(&text).without_repeats();
+        self.take_the_indents_given_at(landings);
         self.show_the_head();
     }
 
@@ -218,12 +223,13 @@ impl View {
 
     /// Applies `changes` to the copy, but for those it has, and has the selections and the clicks in line
     /// stay on their text. `made` numbers those that are the view's own edits.
-    fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
+    pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
             let applied = view.document.take_changes(changes, view.colours.as_ref());
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| place_after(at, made, &applied.changes));
+            view.changes = std::mem::take(&mut view.changes).followed(&applied.changes);
             applied
         })
     }
@@ -232,8 +238,10 @@ impl View {
     /// the text, which has changed, still has.
     fn move_the_clicks_in_line(&mut self, followed: impl Fn(Position) -> Position) {
         let text = self.document.text();
-        self.exchange
-            .move_the_places_in_line(|at| text.nearest(followed(at)));
+        self.exchange.move_the_places_in_line(|at| {
+            let nearest = Selection::empty_at(text.nearest(followed(at))?);
+            Some(nearest.not_past_its_line_end(&text).head())
+        });
     }
 
     /// Has `change_the_text` do its work, and moves the window by as little as will have the first

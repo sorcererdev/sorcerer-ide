@@ -91,6 +91,16 @@ static REGISTRY: &[Entry] = &[
         "Deletes the character before the cursor, or the line end before it.",
     ),
     entry(
+        "break_line",
+        "",
+        "Ends the line at the cursor and begins a new one with the same indent.",
+    ),
+    entry(
+        "open_line",
+        "<side>",
+        "Makes an empty line below or above the cursor's, with the same indent, and goes to it.",
+    ),
+    entry(
         "undo",
         "",
         "Takes the newest change back, or as many as the count says.",

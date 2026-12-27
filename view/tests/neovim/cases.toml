@@ -4383,3 +4383,454 @@ name = "ctrl-r after a key typed since the undo"
 text = "one\ntwo\n"
 start = [2, 1]
 keys = "i x escape u i y escape ctrl-r"
+
+# --- the other keys that begin typing: a, I, A, o and O ---------------------------------------------
+
+[[case]]
+name = "a on the first line"
+text = "ab\ncd\n"
+keys = "a X escape"
+
+[[case]]
+name = "a on a line's last character"
+text = "ab\ncd"
+start = [2, 1]
+keys = "a X escape"
+
+[[case]]
+name = "a on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "a X escape"
+
+[[case]]
+name = "a in an indent"
+text = "  ab\n"
+start = [1, 1]
+keys = "a X escape"
+
+[[case]]
+name = "a on a wide character"
+text = "é世\n"
+start = [1, 2]
+keys = "a X escape"
+
+[[case]]
+name = "a and escape on a line's last character"
+text = "ab\n"
+start = [1, 1]
+keys = "a escape"
+
+[[case]]
+name = "I on the first line"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "I X escape"
+
+[[case]]
+name = "I on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "I X escape"
+
+[[case]]
+name = "I on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "I X escape"
+
+[[case]]
+name = "I on an indented line"
+text = "\t ab\n"
+start = [1, 3]
+keys = "I X escape"
+
+[[case]]
+name = "I on a line of blanks"
+text = "a\n   \nb\n"
+start = [2, 0]
+keys = "I X escape"
+
+[[case]]
+name = "I and escape on a line of blanks"
+text = "a\n   \nb\n"
+start = [2, 0]
+keys = "I escape"
+
+[[case]]
+name = "A on the first line"
+text = "ab\ncd\n"
+keys = "A X escape"
+
+[[case]]
+name = "A on the last line"
+text = "ab\ncd"
+start = [2, 0]
+keys = "A X escape"
+
+[[case]]
+name = "A on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "A X escape"
+
+[[case]]
+name = "A on an indented line"
+text = "  ab\n"
+keys = "A X escape"
+
+[[case]]
+name = "A and escape, then down"
+text = "abc\nd\nefgh\n"
+keys = "A escape j j"
+
+[[case]]
+name = "A with a count"
+text = "a b\n"
+keys = "3 A x escape"
+differs = "a count before typing is dropped here, as the design says"
+gives = '1:3 n "" v "a bx"'
+
+[[case]]
+name = "o on the first line"
+text = "ab\ncd\n"
+keys = "o X escape"
+
+[[case]]
+name = "o on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "o X escape"
+
+[[case]]
+name = "o and escape on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented last line"
+text = "ab\n  cd"
+start = [2, 3]
+keys = "o escape"
+
+[[case]]
+name = "o on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "o X escape"
+
+[[case]]
+name = "o in an empty file"
+text = ""
+keys = "o X escape"
+
+[[case]]
+name = "o and escape in an empty file"
+text = ""
+keys = "o escape"
+
+[[case]]
+name = "o on an indented line"
+text = "\t ab\ncd\n"
+start = [1, 3]
+keys = "o X escape"
+
+[[case]]
+name = "o on a line of blanks"
+text = "   \nb\n"
+keys = "o X escape"
+
+[[case]]
+name = "o and escape on a line of blanks"
+text = "   \nb\n"
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented line"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented line, then down and x"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape j x"
+
+[[case]]
+name = "o and escape on an indented line, then u"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape u"
+
+[[case]]
+name = "o and escape on an indented line, then u and ctrl-r"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape u ctrl-r"
+
+[[case]]
+name = "o, a blank and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "o space escape"
+
+[[case]]
+name = "o, a letter, backspace and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "o x backspace escape"
+
+[[case]]
+name = "O on the first line"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "O X escape"
+
+[[case]]
+name = "O on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "O X escape"
+
+[[case]]
+name = "O on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "O X escape"
+
+[[case]]
+name = "O in an empty file"
+text = ""
+keys = "O escape"
+
+[[case]]
+name = "O on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O X escape"
+
+[[case]]
+name = "O and escape on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O escape"
+
+[[case]]
+name = "O, enter and a letter on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O enter X escape"
+
+# --- enter -----------------------------------------------------------------------------------------
+
+[[case]]
+name = "enter at the start of the first line"
+text = "ab\ncd\n"
+keys = "i enter X escape"
+
+[[case]]
+name = "enter at the end of the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter and escape at the end of the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in an empty file"
+text = ""
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in the middle of an indented line"
+text = "  ab"
+start = [1, 3]
+keys = "i enter escape"
+
+[[case]]
+name = "enter twice in the middle of an indented line"
+text = "  ab\n"
+start = [1, 3]
+keys = "i enter enter X escape"
+
+[[case]]
+name = "enter before the blanks between two words"
+text = "  a   b\n"
+start = [1, 3]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter among the blanks between two words"
+text = "  a   b\n"
+start = [1, 4]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter before the blanks at a line's end"
+text = "  a \nb\n"
+start = [1, 3]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter after the blanks at a line's end"
+text = "  a \nb\n"
+start = [1, 3]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter at the start of an indented line"
+text = "  ab\n"
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in an indent"
+text = "  ab\n"
+start = [1, 1]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter after an indent"
+text = "  ab\n"
+start = [1, 2]
+keys = "I enter X escape"
+
+[[case]]
+name = "enter at the end of an indented line"
+text = "\ta\nb\n"
+start = [1, 1]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter and escape at the end of an indented line"
+text = "\ta\nb\n"
+start = [1, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter twice at the end of an indented line"
+text = "  a\n"
+start = [1, 2]
+keys = "A enter enter X escape"
+
+[[case]]
+name = "enter three times and escape"
+text = "  a"
+start = [1, 2]
+keys = "A enter enter enter escape"
+
+[[case]]
+name = "enter between two letters on lines of their own"
+text = "  a\n"
+start = [1, 2]
+keys = "A enter X enter enter Y escape"
+
+[[case]]
+name = "enter on a line of blanks"
+text = "  \nb\n"
+start = [1, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter twice and u"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "A enter enter X escape u"
+
+# --- the indent that a change of lines keeps -------------------------------------------------------
+
+[[case]]
+name = "c c and escape on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on an indented last line"
+text = "a\n  b"
+start = [2, 2]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on a line of blanks"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on a line of blanks, then u"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '2:0 n "  \n" V "a\n  \nc"'
+
+[[case]]
+name = "c c and a letter on a line of blanks"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c X escape"
+
+[[case]]
+name = "c c and enter on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "c c enter X escape"
+
+[[case]]
+name = "c j and escape on an indented line"
+text = "  a\n  b\nc\n"
+start = [1, 2]
+keys = "c j escape"
+
+[[case]]
+name = "V c and escape on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "V c escape"
+
+[[case]]
+name = "c i ( and escape over whole lines"
+text = "x\n  (\n    a\n  )\n"
+start = [3, 4]
+keys = "c i ( escape"
+
+[[case]]
+name = "C, enter and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "C enter escape"
+
+# --- an operator that these keys only give up ------------------------------------------------------
+
+[[case]]
+name = "d A"
+text = "a b\nc\n"
+keys = "d A x"
+
+[[case]]
+name = "d I"
+text = "a b\nc\n"
+start = [1, 2]
+keys = "d I x"
+
+[[case]]
+name = "d o"
+text = "a b\nc\n"
+keys = "d o x"
+
+[[case]]
+name = "y O"
+text = "a b\nc\n"
+keys = "y O x"

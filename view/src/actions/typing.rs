@@ -1,20 +1,24 @@
-//! The edits of the actions that type: `insert_text` and `delete_back`.
+//! The edits of the actions that type: `insert_text`, `delete_back`, `break_line` and `open_line`.
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
+use crate::actions::action::Side;
 use crate::actions::edits::{Landing, PlannedEdits, Replaced};
+use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
+use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::text::DocumentText;
 use crate::view::View;
 
 /// Where something is typed: at each of the `selections`, which cover text as `covers` says, in the
-/// `text` of `blocks`.
+/// `text` of `blocks`. Nobody has typed after the `given_indents`.
 pub(crate) struct Typing<'a> {
     selections: &'a [Selection],
     covers: Covers,
     text: DocumentText<'a>,
     blocks: &'a [WireBlock],
+    given_indents: &'a [GivenIndent],
 }
 
 impl Typing<'_> {
@@ -25,6 +29,7 @@ impl Typing<'_> {
             covers: view.settings_in_force().selection,
             text: view.text(),
             blocks: view.blocks(),
+            given_indents: view.given_indents(),
         }
     }
 
@@ -81,5 +86,64 @@ impl Typing<'_> {
             })
             .unzip();
         PlannedEdits::of(replaced, landings, self.blocks)
+    }
+
+    /// Ends the line at each head, and begins one below it with the same indent and line end. The head
+    /// is after that indent.
+    pub(crate) fn break_line(&self) -> PlannedEdits {
+        let heads = self.selections.iter().map(Selection::head);
+        let (replaced, landings) = heads.filter_map(|head| self.broken_at(head)).unzip();
+        PlannedEdits::of(replaced, landings, self.blocks)
+    }
+
+    /// What the line `head` is on becomes when it is broken there. Blanks after the head go, as the new
+    /// line has its own: `  a b` broken after the `a` is `  a` and `  b`. An indent that nobody typed after
+    /// goes to the new line, so `  a` with `enter` twice at its end has an empty line below it.
+    fn broken_at(&self, head: Position) -> Option<(Replaced, Landing)> {
+        let line = self.text.line_at(head)?;
+        let given = self.given_indents.iter().find(|given| given.holds(head));
+        let taken = given.map_or(head.byte..head.byte, |given| given.bytes.clone());
+        let start = line.at(taken.start);
+        let end = line.past_the_blanks_at(taken.end);
+        let indent = line.blanks_before(taken.end);
+        let replaced = Replaced {
+            text: format!("{}{indent}", self.text.line_end_like_that_at(head)),
+            ..Replaced::by_nothing(start, end - start.byte)
+        };
+        let landing = Landing {
+            indent: indent.len(),
+            ..Landing::at(start)
+        };
+        Some((replaced, landing))
+    }
+
+    /// Makes a line on the `side` of each head's line, which holds only the indent of that line, with
+    /// the head after it.
+    pub(crate) fn open_line(&self, side: Side) -> PlannedEdits {
+        let heads = self.selections.iter().map(Selection::head);
+        let (replaced, landings) = heads
+            .filter_map(|head| self.opened_beside(head, side))
+            .unzip();
+        PlannedEdits::of(replaced, landings, self.blocks)
+    }
+
+    fn opened_beside(&self, head: Position, side: Side) -> Option<(Replaced, Landing)> {
+        let line = self.text.line_at(head)?;
+        let indent = line.blanks_before(line.end());
+        let line_end = self.text.line_end_like_that_at(head);
+        let (at, text, back) = match side {
+            Side::Below => (line.end(), format!("{line_end}{indent}"), 0),
+            Side::Above => (line.start(), format!("{indent}{line_end}"), line_end.len()),
+        };
+        let replaced = Replaced {
+            text,
+            ..Replaced::by_nothing(line.at(at), 0)
+        };
+        let landing = Landing {
+            back,
+            indent: indent.len(),
+            ..Landing::at(line.at(at))
+        };
+        Some((replaced, landing))
     }
 }

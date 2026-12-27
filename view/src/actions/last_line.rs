@@ -14,6 +14,9 @@ use crate::selections::position::Position;
 /// goes too: the line `b` taken out of `a\nb` leaves `a`. That of an empty line stays, as it is all
 /// there is of that line: the line `b` taken out of `a\n\nb` leaves `a\n\n`.
 ///
+/// A new line has its line end from the start, also where it begins with an indent: `enter` at the end of
+/// `  a` leaves `  a\n  \n`.
+///
 /// Where `delete` takes a last line end out, none is put in its place, as more of the file may follow
 /// the block: `b\n` deleted from `a\nb\n` leaves `a\n`. After `change` it is `a\n\n`, to type on.
 pub(crate) struct LastLine {
@@ -73,7 +76,8 @@ pub(crate) fn landing_on(last_lines: &[LastLine], landing: Landing) -> Landing {
 /// The line end for the last line, after the edit `last`, or `None` where that line has text or is the
 /// only one. `above` is what the text then has before the edit.
 fn a_line_end_after(last: &Replaced, above: &str) -> Option<Replaced> {
-    let line_end = line_end_of(&last.text).or_else(|| {
+    let without_an_indent = last.text.trim_end_matches([' ', '\t']);
+    let line_end = line_end_of(without_an_indent).or_else(|| {
         let is_empty = last.text.is_empty();
         line_end_of(above).filter(|_| is_empty)
     })?;

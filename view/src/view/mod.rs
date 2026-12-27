@@ -3,6 +3,7 @@
 // spellbook:region view-files-of-a-folder (from view/src/view/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod for_actions;
 pub mod from_core;
+pub mod given_indents;
 pub mod operators;
 pub mod the_view;
 // spellbook:end view-files-of-a-folder

@@ -1,13 +1,14 @@
 //! Actions: the text form reads back, mistakes are named, and the registry has every action.
 
-use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
+use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Side, Target};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 27] = [
+const PLAIN_TARGETS: [Target; 29] = [
     Target::Left,
     Target::Right,
     Target::LeftOrStay,
     Target::RightOrStay,
+    Target::PastTheCharacter,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
@@ -23,6 +24,7 @@ const PLAIN_TARGETS: [Target; 27] = [
     Target::EndOfTheRunOrNextWordStart,
     Target::LineStart,
     Target::FirstNonBlank,
+    Target::FirstNonBlankOrLineEnd,
     Target::LineEnd,
     Target::LineEndOrLinesLeftBlank,
     Target::FirstLine,
@@ -85,6 +87,9 @@ fn one_of_every_action() -> Vec<Action> {
         },
         Action::Cancel,
         Action::DeleteBack,
+        Action::BreakLine,
+        Action::OpenLine(Side::Below),
+        Action::OpenLine(Side::Above),
         Action::Undo,
         Action::Redo,
         Action::Save,
