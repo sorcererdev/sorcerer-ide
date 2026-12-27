@@ -15,6 +15,7 @@ use gpui_platform::application;
 use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
+use sorcerer_ide_view::link::asked_on_a_thread::AskedOnAThread;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
 use sorcerer_ide_view::link::own_mapping::own_mapping_text;
@@ -82,9 +83,11 @@ fn settled_view(
     Ok((view, link))
 }
 
-/// A new connection to the core serving the repository at `root`, which watches `main`.
+/// A new connection to the core serving the repository at `root`, which watches `main`. What is asked on it
+/// is written on a thread of its own, so that a core that does not read holds up no key.
 fn watching_main(root: &Path) -> Result<Arc<dyn CoreLink>, LinkError> {
-    Ok(Arc::new(SocketCoreLink::watching(root, DOCUMENT)?))
+    let socket = SocketCoreLink::watching(root, DOCUMENT)?;
+    Ok(Arc::new(AskedOnAThread::over(Arc::new(socket))))
 }
 
 /// A view that is about to open, with `show` to add. Its keys do what `own`, the person's own file,

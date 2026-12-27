@@ -60,6 +60,10 @@ pub trait Watching: Send + Sync {
     /// two of them. `Ok(None)` when none came by `until`; `None` for `until` waits for ever.
     /// `Err(NoCore)` once the core has closed the connection.
     fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError>;
+
+    /// Closes the connection from this end, at once and from any thread: a `next` that waits gets
+    /// `Err(NoCore)`, an `ask` that waits for the core to read fails, and so does every later one.
+    fn close(&self);
 }
 
 /// The core's end of the link while it listens. Dropping it ends the listening.

@@ -787,6 +787,8 @@ impl CoreLink for ByHand {
         let next = self.0.lock().unwrap().pop_front();
         next.map(Some).ok_or(LinkError::NoCore)
     }
+
+    fn close(&self) {}
 }
 
 fn the_document() -> Message {
@@ -915,6 +917,8 @@ impl CoreLink for Silent {
         assert!(until.is_some(), "the reading waits for ever");
         Ok(None)
     }
+
+    fn close(&self) {}
 }
 
 /// A core that hangs counts as one that is not there, so that the next try can find one that answers.

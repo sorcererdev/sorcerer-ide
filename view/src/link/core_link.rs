@@ -22,4 +22,9 @@ pub trait CoreLink: Send + Sync {
     /// It waits until `until` at most, or for ever when that is `None`. `Ok(None)` means no message
     /// came by then; `Err(LinkError::NoCore)` means the core has closed the connection.
     fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError>;
+
+    /// Closes the connection at once, from any thread: a `next` that waits on another gets
+    /// `Err(LinkError::NoCore)`, and an `ask` that waits for the core to read fails. So does every later
+    /// `ask`. The core goes on serving.
+    fn close(&self);
 }

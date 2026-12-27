@@ -108,4 +108,8 @@ impl CoreLink for RecordingLink {
             .extend(message.clone());
         Ok(message)
     }
+
+    fn close(&self) {
+        self.link.close();
+    }
 }

@@ -277,6 +277,15 @@ impl Render for DocumentWindow {
     }
 }
 
+impl Drop for DocumentWindow {
+    /// The threads that read and write the link hold it too, and end once it is closed.
+    fn drop(&mut self) {
+        if let Some(link) = &self.link {
+            link.close();
+        }
+    }
+}
+
 /// The view's press for a key as GPUI reports it. The `g` key with Shift is named `g` and types
 /// `G`. With caps lock on the same key types `G` with no Shift.
 pub(crate) fn press_of(keystroke: &Keystroke, capslock: Capslock) -> KeyPress {

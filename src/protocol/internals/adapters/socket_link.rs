@@ -193,6 +193,11 @@ impl Watching for SocketWatching {
             Err(error) => Err(LinkError::Broken(error.to_string())),
         }
     }
+
+    /// Closes the socket and touches nothing else: a `next` that waits holds the lock on `messages`.
+    fn close(&self) {
+        self.connection.close();
+    }
 }
 
 /// The core's socket for requests, bound, and the connections on it that watch a document.

@@ -275,9 +275,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
   in order, one reply each, with no limit on the time between them. The client's side is the
   commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
-  it, the core closes them all (`close_watching`: what was in line can still be read) or the core
-  stops; the platform's `Listener::stop` ends the core's wait on it, so `serve` still returns. A line
-  of 16 MiB with no line end closes that connection only.
+  it or closes it (`close_watched`, also while other threads wait on it), the core closes them all
+  (`close_watching`: what was in line can still be read) or the core stops; the platform's
+  `Listener::stop` ends the core's wait on it, so `serve` still returns. A line of 16 MiB with no
+  line end closes that connection only.
 - **Pushes between replies.** `push` tells what became of a document to every connection that
   watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
   socket a second thread, the only one that writes to it, so `push` waits for no client. While a
@@ -605,7 +606,8 @@ names them.
   sends nothing again, and says in the status row that the core is not answering. Until there is
   another connection (`Input::LinkOpened`) only what needs nothing of the core runs. Then the opening
   exchange is made again. `link/reading.rs` reads a link for as long as a window runs, and connects
-  again; the window does not use it yet.
+  again. `link/asked_on_a_thread.rs` writes what is asked on a thread of its own, so that a core that
+  does not read holds up no key; a request it cannot write closes the link, as if the core had.
 
 - **`sorcerer-ide-window`.** The only code that names GPUI, on macOS (elsewhere the program says
   it runs on macOS only and ends with 2). `start.rs` finds the repository and the core, makes the

@@ -154,6 +154,9 @@ struct InMemoryConnection {
 
 impl Watching for InMemoryConnection {
     fn ask(&self, request: &Request) -> Result<(), LinkError> {
+        if self.messages.takes_no_more() {
+            return Err(LinkError::NoCore);
+        }
         let ask = Call::Ask {
             connection: self.number,
             request: request.clone(),
@@ -166,14 +169,20 @@ impl Watching for InMemoryConnection {
     fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
         self.messages.next(until).map_err(|Ended| LinkError::NoCore)
     }
-}
 
-impl Drop for InMemoryConnection {
-    fn drop(&mut self) {
+    /// Ends the queue, and tells the core to forget the connection.
+    fn close(&self) {
+        self.messages.close();
         // A core that has gone needs no telling.
         let _ = self.calls.send(Call::Close {
             connection: self.number,
         });
+    }
+}
+
+impl Drop for InMemoryConnection {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
