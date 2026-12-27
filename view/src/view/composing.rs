@@ -37,7 +37,7 @@ impl View {
     /// it up. It may be open while a row waits for the core. The first of a composition takes in what a
     /// begun sequence of keys typed, as a click does, so that it comes before what is composed.
     pub(super) fn take_the_composing(&mut self, text: String) {
-        if text.is_empty() || !self.typed_text_goes_somewhere() {
+        if text.is_empty() || (!self.is_waiting() && !self.typed_text_goes_somewhere()) {
             return self.give_up_the_composition();
         }
         if self.composition.is_none() {
@@ -67,7 +67,7 @@ impl View {
     /// mode), or the head is gone, so that nothing could be typed. Keys are dropped while one is open, so
     /// it never stays for ever.
     pub(super) fn give_up_a_composition_with_no_place(&mut self) {
-        if self.composition.is_some() && !self.typed_text_goes_somewhere() {
+        if self.composition.is_some() && !self.is_waiting() && !self.typed_text_goes_somewhere() {
             self.give_up_the_composition();
         }
     }
@@ -101,9 +101,23 @@ impl View {
     }
 
     fn take_in_what_the_keys_so_far_typed(&mut self) {
+        if self.exchange.has_a_line() {
+            return self.exchange.put_in_line(InLine::CompositionBegun);
+        }
+        self.type_what_the_keys_so_far_typed();
+    }
+
+    /// Types what a begun sequence of keys typed, and ends that sequence.
+    pub(super) fn type_what_the_keys_so_far_typed(&mut self) {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
             self.drop_the_keys_so_far();
             self.run_a_row_of(vec![insert]);
         }
+    }
+
+    /// Whether where typed text goes is not yet known: a row waits for the core, something is in line, or
+    /// the document is on its way. A composition is held then, and judged once nothing waits.
+    fn is_waiting(&self) -> bool {
+        self.exchange.has_a_line() || self.is_opening()
     }
 }

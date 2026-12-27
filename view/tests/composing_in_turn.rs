@@ -255,3 +255,136 @@ fn a_mapping_with_no_modes_types_composed_text() {
     desk.let_the_reply_come();
     assert_eq!(desk.text(), "éone\n");
 }
+
+// --- A composition is held while something waits, and judged once nothing does --------------------
+
+/// `ctrl-t` leaves the typing mode, types a `T` and goes back: the place is gone only in the middle.
+const A_ROW_THAT_LEAVES_AND_RETURNS: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."ctrl-t" = ["set mode normal", "insert_text T", "set mode insert"]
+"#;
+
+/// The row sets the typing mode only after its reply: a composition opened meanwhile is held, the key
+/// `e` is dropped, and the `é` is typed in its turn.
+#[test]
+fn a_composition_opened_while_a_row_into_typing_waits_is_held() {
+    for (keys, text) in [
+        ("o", "one two\né\n"),
+        ("O", "é\none two\n"),
+        ("c w", "é two\n"),
+        ("x i", "éne two\n"),
+    ] {
+        let mut desk = Desk::on_text("one two\n");
+        desk.press_with_the_reply_held(keys);
+        composing(&mut desk, "´");
+        assert_eq!(shown(&desk).as_deref(), Some("´"), "{keys}");
+        desk.press_with_the_reply_held("e");
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+
+        assert_eq!(desk.text(), text, "{keys}");
+        assert_eq!(shown(&desk), None);
+    }
+}
+
+#[test]
+fn a_composition_is_held_over_an_escape_and_an_o_in_line() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a escape o");
+    composing(&mut desk, "´");
+    assert_eq!(shown(&desk).as_deref(), Some("´"));
+    composed(&mut desk, "é");
+    desk.let_the_reply_come();
+
+    assert_eq!(desk.text(), "aone\né\n");
+}
+
+/// The place is gone in the middle of a row and back at its end: the composition stays open.
+#[test]
+fn a_row_that_leaves_the_typing_mode_and_returns_keeps_it_open() {
+    for keys in ["ctrl-t", "a ctrl-t"] {
+        let mut desk = Desk::with_mapping(A_ROW_THAT_LEAVES_AND_RETURNS, "one\n");
+        desk.press("i");
+        desk.press_with_the_reply_held(keys);
+        composing(&mut desk, "´");
+        desk.let_the_reply_come();
+
+        assert_eq!(shown(&desk).as_deref(), Some("´"), "{keys}");
+        composed(&mut desk, "é");
+        desk.let_the_reply_come();
+        let typed = if keys == "ctrl-t" {
+            "Téone\n"
+        } else {
+            "aTéone\n"
+        };
+        assert_eq!(desk.text(), typed, "{keys}");
+    }
+}
+
+/// With an `escape` in line it is held while the line runs, and given up when it is empty and the place
+/// is gone. The next key works.
+#[test]
+fn a_composition_is_held_until_the_line_is_empty_and_then_judged() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a escape");
+    composing(&mut desk, "´");
+    assert_eq!(shown(&desk).as_deref(), Some("´"));
+
+    desk.let_the_reply_come();
+    assert_eq!(shown(&desk), None);
+    assert_typed(&desk, "aone\n", 0, "normal");
+    desk.press("x");
+    assert_eq!(desk.text(), "one\n");
+}
+
+/// A prompt's composition is held while the document of the next connection comes, and stays.
+#[test]
+fn a_composition_in_the_prompt_stays_over_the_next_connection() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press(":");
+    composing(&mut desk, "´");
+    desk.lose_the_connection();
+    desk.connect_again();
+    assert_eq!(shown(&desk).as_deref(), Some("´"));
+
+    desk.press("e");
+    composed(&mut desk, "é");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("é"));
+}
+
+/// With `j k` bound, a `j` in line behind a reply is typed when the composition has opened, as it would
+/// be if the reply had come at once: a `k` after it is a letter.
+#[test]
+fn a_key_in_line_is_taken_in_when_a_composition_opens_behind_it() {
+    let mut desk = Desk::with_mapping(SEQUENCES, "bcd\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a j");
+    composing(&mut desk, "´");
+    composing(&mut desk, "");
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "ajbcd\n");
+
+    desk.press("k");
+    assert_typed(&desk, "ajkbcd\n", "ajk".len(), "insert");
+}
+
+/// What is in line when the connection closes is typing in doubt, whatever it is.
+#[test]
+fn text_composed_and_in_line_when_the_connection_closes_is_in_doubt() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a");
+    composed(&mut desk, "é");
+    desk.lose_the_connection();
+    assert!(
+        desk.view
+            .status()
+            .contains("Look at the last thing you typed")
+    );
+    assert_eq!(desk.text(), "one\n");
+}

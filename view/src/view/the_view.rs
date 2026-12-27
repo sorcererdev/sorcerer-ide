@@ -222,6 +222,7 @@ impl View {
             InLine::Pointed(pointed) => self.take_pointed(pointed),
             InLine::Action(action) => self.run_now(action),
             InLine::Composed(text) => self.type_what_was_composed(text),
+            InLine::CompositionBegun => self.type_what_the_keys_so_far_typed(),
         }
     }
 

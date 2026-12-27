@@ -70,6 +70,10 @@ pub(crate) enum InLine {
     Action(Action),
     /// The text of a composition that has ended. Whether it is typed is judged in its turn, as for a key.
     Composed(String),
+    /// A composition was opened behind what is in line: once that has run, what a begun sequence of keys
+    /// typed goes into the text, as it would have if the composition had opened at once. It types nothing
+    /// of its own.
+    CompositionBegun,
 }
 
 /// The exchange with the core. One request is in flight at a time: edits before a reading, and a
@@ -195,7 +199,8 @@ impl Exchange {
         let has_an_edit = matches!(self.awaited, Some(Asked::Typed(_) | Asked::Turned))
             || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
         let mut in_line = self.in_line.iter();
-        has_an_edit || in_line.any(|next| !matches!(next, InLine::Pointed(_)))
+        has_an_edit
+            || in_line.any(|next| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
     }
 
     /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
