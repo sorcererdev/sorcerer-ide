@@ -340,6 +340,20 @@ fn caps_lock_raises_the_letters_that_stay(cx: &mut TestAppContext) {
     assert_eq!(row_painted(2, &window, cx), "ABÉctwo");
 }
 
+/// Option and `m` type `µ` on a US keyboard, with caps lock on too. Its capital in Unicode is a Greek
+/// letter that no key types.
+#[gpui::test]
+fn caps_lock_leaves_what_option_types(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("i");
+    cx.simulate_capslock_change(true);
+
+    assert!(!goes_on(cx, held_down("alt-m->µ")));
+
+    assert_eq!(row_painted(1, &window, cx), "µone");
+}
+
 /// `a` goes by the system, and while its reply is awaited `b` and `j` stay keys, `é` is composed, and `c`
 /// is a key again.
 #[gpui::test]

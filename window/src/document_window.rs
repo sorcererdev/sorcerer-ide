@@ -305,12 +305,13 @@ pub(crate) fn press_of(keystroke: &Keystroke, capslock: Capslock) -> KeyPress {
 /// The character the press puts in a text, if any. GPUI gives `enter` and `tab` a line end and a
 /// tab, and `ctrl-space` a space: none of those is typed. The space bar types a plain space with Option
 /// too. GPUI leaves caps lock out, so a letter is raised here while that is on, unless Shift is held: that
-/// one comes as a capital.
+/// one comes as a capital. What a key types with Option is left as it is: no key types the capital of `µ`.
 fn character_typed(keystroke: &Keystroke, capslock: Capslock) -> Option<char> {
     let first = text_typed(keystroke)?.chars().next()?;
+    let held = keystroke.modifiers;
     match keystroke.key.as_str() {
         "space" => Some(' '),
-        _ if capslock.on && !keystroke.modifiers.shift => Some(raised(first)),
+        _ if capslock.on && !held.shift && !held.alt => Some(raised(first)),
         _ => Some(first),
     }
 }

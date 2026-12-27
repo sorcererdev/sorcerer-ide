@@ -216,3 +216,16 @@ fn a_request_that_cannot_be_written_closes_the_link() {
     drop(link);
     assert_eq!(told_until_dropped(&tells), ["first"]);
 }
+
+/// Nothing was asked, so the thread is in no write that could fail. It ends at the close all the same.
+#[test]
+fn a_closed_link_that_was_idle_refuses_what_is_asked_later() {
+    let (by_hand, tells) = LinkByHand::whose_writes(Writes::Wait);
+    let link = AskedOnAThread::over(by_hand);
+
+    link.close();
+
+    assert_eq!(link.ask(&document_text("late")), Err(LinkError::NoCore));
+    drop(link);
+    assert!(told_until_dropped(&tells).is_empty());
+}
