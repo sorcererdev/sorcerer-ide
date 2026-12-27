@@ -284,7 +284,17 @@ impl View {
                 self.take_changes(std::slice::from_ref(change));
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
+            Push::BlockLost { block, .. } => self.take_a_loss(*block),
         }
+    }
+
+    /// Shows block number `block` as lost, and has the selections, an operator that waits and a
+    /// composition stay where the text still has them, as for a document read with that block lost.
+    fn take_a_loss(&mut self, block: u64) {
+        self.keeping_the_head_in_the_window(|view| {
+            view.document.take_loss(block, view.colours.as_ref());
+            view.put_the_selections_in_the_text();
+        });
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

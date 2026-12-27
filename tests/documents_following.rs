@@ -738,11 +738,68 @@ fn a_file_deleted_and_there_again_is_followed_once_more() {
     core.type_in(A_PATH, &[(0..0, "// one\n")]);
     let changes = core.follow_in_main();
 
-    assert_eq!(told_of_the_delete, []);
+    assert_eq!(
+        told_of_the_delete,
+        [DocumentEvent::BlockLost {
+            document: name("main"),
+            block: 1
+        }]
+    );
     assert_eq!(lost.state, BlockState::Lost);
     assert_eq!(changes.len(), 1);
     assert_eq!(core.block().state, BlockState::Shown);
     assert_eq!(core.block().text, VERSION_A[LINES_OF_NOW]);
+}
+
+/// A file deleted, by whoever, loses each of its blocks, in the document's order, and the other
+/// file's blocks are not told of.
+#[test]
+fn a_deleted_file_loses_each_of_its_blocks() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.add("main", A_PATH, AT);
+    core.add("beside", A_PATH, WHOLE_FILE);
+    core.follow();
+    let request = DeleteFileRequest {
+        file: file(A_PATH),
+        node: core.held_at(A_PATH, WHOLE_FILE),
+        author: AGENT,
+    };
+
+    delete_file(&core.workspace, &request).unwrap();
+    let events = core.follow();
+
+    let lost = |document: &str, block: u64| DocumentEvent::BlockLost {
+        document: name(document),
+        block,
+    };
+    assert_eq!(
+        events,
+        [lost("beside", 1), lost("main", 1), lost("main", 2)]
+    );
+}
+
+/// A block left behind (its file changed on the disk) is lost with the rest.
+#[test]
+fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.add("main", A_PATH, AT);
+    core.follow();
+    core.disk.write(A_PATH, &VERSION_D);
+    let request = DeleteFileRequest {
+        file: file(A_PATH),
+        node: core.held_at(A_PATH, WHOLE_FILE),
+        author: AGENT,
+    };
+
+    delete_file(&core.workspace, &request).unwrap();
+    let events = core.follow();
+
+    let lost = events.iter().filter(|event| {
+        matches!(event, DocumentEvent::BlockLost { document, .. } if *document == name("main"))
+    });
+    assert_eq!(lost.count(), 2);
 }
 
 /// The file of the property: `b` is the block of its middle lines, and `c` touches it.

@@ -13,7 +13,9 @@ use crate::workspace::{ChangeMade, Event};
 ///   does not move again; what the change did to it is told once (see `Block::follow`). A block
 ///   measured in another version than the change starts from is left behind, with nothing told.
 /// - A `FileSaved` gives one `FileSaved` for each document with a block of the file.
-/// - A file made, deleted or renamed gives nothing. The numbers of a path's changes never begin
+/// - A `FileDeleted`, whoever its author, gives one `BlockLost` for each block of the file, in each
+///   document with one, in the document's order and also for a block that was left behind. The
+///   groups with an edit in the file are forgotten first, as for any file made, deleted or renamed./// - A file made or renamed gives nothing. The numbers of a path's changes never begin
 ///   again, so a block has nothing to forget. The groups with an edit in the file are forgotten:
 ///   the workspace no longer keeps those edits under that path, and an undo of them would only be
 ///   refused.
@@ -62,9 +64,13 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
             });
             saved.collect()
         }
-        Event::FileCreated { file, .. } | Event::FileDeleted { file, .. } => {
+        Event::FileCreated { file, .. } => {
             documents.held.forget_edits_in(file);
             Vec::new()
+        }
+        Event::FileDeleted { file, .. } => {
+            documents.held.forget_edits_in(file);
+            documents.held.losing(file)
         }
         Event::FileRenamed { from, to, .. } => {
             documents.held.forget_edits_in(from);

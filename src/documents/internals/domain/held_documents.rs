@@ -132,6 +132,21 @@ impl HeldDocuments {
             .collect()
     }
 
+    /// What is told when `file` is gone from the disk: each block of it, in every document, is lost.
+    /// By document in name order, and in each by the document's order.
+    pub fn losing(&self, file: &FilePath) -> Vec<DocumentEvent> {
+        let held = self.locked();
+        held.iter()
+            .flat_map(|(name, document)| {
+                let numbers = document.numbers_of_blocks_of(file);
+                numbers.into_iter().map(|number| DocumentEvent::BlockLost {
+                    document: name.clone(),
+                    block: number.0,
+                })
+            })
+            .collect()
+    }
+
     /// The documents that have a block of `file`, in name order.
     pub fn with_a_block_of(&self, file: &FilePath) -> Vec<DocumentName> {
         self.locked()

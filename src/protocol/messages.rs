@@ -400,13 +400,18 @@ pub enum Push {
         version: String,
         author: String,
     },
+    /// The file of one of the document's blocks was deleted, whoever deleted it, so the block is
+    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these.
+    BlockLost { document: String, block: u64 },
 }
 
 impl Push {
     /// The document it is about: only the connections that watch that one are told.
     pub fn document(&self) -> &str {
         match self {
-            Push::BlockChanged { document, .. } | Push::FileSaved { document, .. } => document,
+            Push::BlockChanged { document, .. }
+            | Push::FileSaved { document, .. }
+            | Push::BlockLost { document, .. } => document,
         }
     }
 }

@@ -470,6 +470,93 @@ fn a_lost_block_and_one_that_is_not_there_change_nothing() {
     assert_eq!(view.next_request(), None);
 }
 
+fn lost(block: u64) -> Input {
+    Input::FromCore(Message::Push(Push::BlockLost {
+        document: "main".to_string(),
+        block,
+    }))
+}
+
+#[test]
+fn a_lost_block_shows_its_header_and_no_lines() {
+    let blocks = vec![block(1, "one\n"), block(2, "two\n")];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+
+    view.take(lost(2));
+
+    let headers: Vec<String> = view
+        .frame()
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Header { text } => Some(text.clone()),
+            Row::Line { .. } => None,
+        })
+        .collect();
+    let lines = view.frame().rows.len() - headers.len();
+    assert!(headers[1].ends_with("  lost"), "{headers:?}");
+    assert_eq!(lines, 1);
+    assert_eq!(view.blocks()[1].state, "lost");
+    assert_eq!(view.blocks()[1].text, "");
+    assert_eq!(view.next_request(), None);
+}
+
+#[test]
+fn a_block_lost_that_the_copy_does_not_have_changes_nothing() {
+    let blocks = vec![block(1, "one\n")];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
+
+    view.take(lost(9));
+
+    assert_eq!(view.blocks(), blocks);
+}
+
+/// The cursor is in the block that is lost: it goes, as when a document is read with the block lost,
+/// and a key pressed after it is no more than that key with no text.
+#[test]
+fn a_cursor_in_a_block_that_is_lost_goes_and_a_key_after_it_is_sound() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\n")]);
+    assert!(!view.selections().is_empty());
+
+    view.take(lost(1));
+    press(&mut view, "j");
+    press(&mut view, "l");
+
+    assert!(view.selections().is_empty());
+    assert_eq!(view.context("mode"), Some("normal"));
+    assert_eq!(view.next_request(), None);
+}
+
+/// An operator that waits when its block is lost goes on waiting for no text: the next key ends it.
+#[test]
+fn an_operator_that_waits_is_sound_when_its_block_is_lost() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\n")]);
+    press(&mut view, "d");
+
+    view.take(lost(1));
+    press(&mut view, "w");
+    press(&mut view, "escape");
+
+    assert!(view.selections().is_empty());
+    assert_eq!(view.next_request(), None);
+}
+
+/// A block lost while an edit made in it is in flight: the core refuses the edit, and the view shows
+/// the block as lost, with no cursor.
+#[test]
+fn an_edit_in_flight_when_its_block_is_lost_is_refused_without_harm() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
+    press(&mut view, "i");
+    press(&mut view, "x");
+    assert!(view.next_request().is_some());
+
+    view.take(lost(1));
+    view.take(Input::FromCore(Message::Reply(Reply::Refused(refusal()))));
+
+    assert_eq!(view.blocks()[0].state, "lost");
+    assert!(view.selections().is_empty());
+}
+
 fn copy_of(blocks: Vec<WireBlock>) -> DocumentCopy {
     let document = sorcerer_ide::protocol::messages::WireDocument {
         name: "main".to_string(),

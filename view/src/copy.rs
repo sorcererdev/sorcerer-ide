@@ -94,6 +94,19 @@ impl DocumentCopy {
             })
     }
 
+    /// This copy once the core told that block number `block` is lost: the block has no text and
+    /// is marked `lost`, as the core gives a block that is lost when the document is read. A block that
+    /// the copy does not have is not added.
+    pub fn after_a_loss(mut self, block: u64) -> DocumentCopy {
+        for lost in self.blocks.iter_mut().filter(|held| held.number == block) {
+            lost.state = "lost".to_string();
+            lost.reason = None;
+            lost.text = String::new();
+            lost.unsaved = false;
+        }
+        self
+    }
+
     fn step_of(&self, change: &WireBlockChange) -> Step {
         let Some(block) = self.block(change.block) else {
             return Step::Nothing;

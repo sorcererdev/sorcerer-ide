@@ -471,7 +471,9 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
   its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
-  changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
+  changed, and a `FileSaved` for each document with a block of a saved file. A `FileDeleted`,
+  whoever its author, gives a `BlockLost` for each block of the file, in the document's order, also
+  for one that was left behind. A block keeps the
   number of the last change it followed and the last it told of, so no change moves it twice or is
   told twice, and its bytes in the last 256 versions.
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
@@ -531,7 +533,9 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   which changes the core's state and so is the person's.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
-  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`.
+  yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
+  (`{"push":"block_lost","document":"main","block":1}`). The view shows a lost block as it shows one
+  read as lost: its header ends `  lost`, it has no lines, and a cursor in it goes.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
