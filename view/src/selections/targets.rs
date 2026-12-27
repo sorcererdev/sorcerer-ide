@@ -269,7 +269,7 @@ fn through(first: Position, last: Position, text: &DocumentText) -> Option<Cover
     Some(characters(first, line.at(past_the_last)))
 }
 
-/// What [`Reach::ThroughOrUpToAWord`] says of the text from the head of `from`, which goes to `reached`.
+/// What [`Reach::ThroughOrUpToAWord`] says of the text from `head`, which goes to `reached`.
 fn through_or_up_to_a_word(
     head: Position,
     reached: Position,

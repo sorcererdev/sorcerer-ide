@@ -13,6 +13,9 @@ use crate::selections::position::Position;
 /// end of the text. Where whole lines go that end the text with no line end, the line end before them
 /// goes too: the line `b` taken out of `a\nb` leaves `a`. That of an empty line stays, as it is all
 /// there is of that line: the line `b` taken out of `a\n\nb` leaves `a\n\n`.
+///
+/// Where `delete` takes a last line end out, none is put in its place, as more of the file may follow
+/// the block: `b\n` deleted from `a\nb\n` leaves `a\n`. After `change` it is `a\n\n`, to type on.
 pub(crate) struct LastLine {
     /// The start of the last edit in the block.
     start: Position,
@@ -44,9 +47,10 @@ impl LastLine {
             byte: last.bytes.start,
         };
         let above = text_after(earlier, &block.text[..start.byte]);
+        let has_a_last_line_end = block.text.ends_with('\n');
         let replaced = match last.made_of {
-            MadeOf::Characters => a_line_end_after(last, &above)?,
-            MadeOf::WholeLines if block.text.ends_with('\n') => return None,
+            MadeOf::DeletedCharacters | MadeOf::WholeLines if has_a_last_line_end => return None,
+            MadeOf::Characters | MadeOf::DeletedCharacters => a_line_end_after(last, &above)?,
             MadeOf::WholeLines => the_line_end_before(start, &above)?,
         };
         Some(LastLine { start, replaced })

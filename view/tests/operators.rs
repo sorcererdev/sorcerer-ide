@@ -4,20 +4,27 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Request, WireBlock, WireBlockEdit};
+use sorcerer_ide::protocol::commands::send::send;
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, Request, WireBlock, WireBlockEdit, WirePlace,
+};
 use sorcerer_ide_view::actions::action::OperatorName;
-use sorcerer_ide_view::actions::edits::OnItsLine;
+use sorcerer_ide_view::actions::edits::{OnItsLine, PlannedEdits};
 use sorcerer_ide_view::actions::operators::{Taken, edits_of};
+use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::built_in;
+use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::register::RegisterKind::{self, Characters, Lines};
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::Covered;
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
 use support::by_hand::{replacing, typed};
+use support::recording_link::WAIT;
 use support::{
-    A_PATH, Desk, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
+    A_PATH, Desk, TestCore, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
     view_of_blocks_with_mapping, whole_file,
 };
 
@@ -508,6 +515,78 @@ fn a_change_of_the_last_line_of_a_block_that_is_not_the_last() {
     assert_eq!(edits_asked(&mut view), [(1, (4, 8), "\n".to_string())]);
 }
 
+/// Where the last line end of a block is deleted, none is put in its place: the text goes on in the
+/// block below, and an empty line between them would be a line that nobody asked for.
+#[test]
+fn a_delete_at_the_end_of_a_block_leaves_no_line_that_was_not_there() {
+    for (keys, edits) in [
+        ("j v $ d", vec![(1, (2, 4))]),
+        ("j v j d", vec![(1, (2, 4)), (2, (0, 1))]),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, "a\nb\n"), block(2, "c\nd\n")]);
+        press(&mut view, keys);
+        let asked = edits
+            .into_iter()
+            .map(|(at, range)| (at, range, String::new()));
+        assert_eq!(edits_asked(&mut view), asked.collect::<Vec<_>>(), "{keys}");
+    }
+    let mut view = view_of_blocks(vec![block(1, "a\r\nb\r\n"), block(2, "c\r\nd\r\n")]);
+    press(&mut view, "j v $ d");
+    assert_eq!(edits_asked(&mut view), [(1, (3, 6), String::new())]);
+}
+
+/// The same in a core, where the two blocks are the two tables of one file.
+#[test]
+fn a_delete_at_the_end_of_a_block_in_the_middle_of_a_file() {
+    for (keys, left) in [
+        ("j v $ d", "[a]\n[c]\nd = 1\n"),
+        ("j v j d", "[a]\nc]\nd = 1\n"),
+    ] {
+        for line_end in ["\n", "\r\n"] {
+            let with_line_ends = |text: &str| text.replace('\n', line_end);
+            let mut desk = desk_on_two_tables(&with_line_ends("[a]\nb = 1\n[c]\nd = 1\n"));
+
+            desk.press(keys);
+
+            let blocks = desk.view.blocks().iter();
+            let text: String = blocks.map(|block| block.text.as_str()).collect();
+            assert_eq!(text, with_line_ends(left), "{keys}, {line_end:?}");
+        }
+    }
+}
+
+/// A desk on the two tables of a file that holds `text`, each a block of its own.
+fn desk_on_two_tables(text: &str) -> Desk {
+    let core = TestCore::with_version_a();
+    core.disk.write("two.toml", text);
+    let asked = |request| match send(&core.protocol, &request).unwrap() {
+        Reply::Ok(answer) => answer,
+        Reply::Refused(refusal) => panic!("refused: {}", refusal.text),
+    };
+    let tables = asked(Request::Nodes {
+        file: "two.toml".to_string(),
+        kind: Some("table".to_string()),
+        lines: None,
+    });
+    let Answer::Nodes(tables) = tables else {
+        panic!("not nodes: {tables:?}");
+    };
+    for table in tables {
+        asked(Request::AddBlock {
+            document: "main".to_string(),
+            file: "two.toml".to_string(),
+            node: table.node,
+            place: WirePlace::Bottom,
+        });
+    }
+    let link = core.watching_main();
+    let mapping = built_in("vim").unwrap();
+    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    settle(&mut view, &link, WAIT).unwrap();
+    view.take(Input::Resize { rows: 20 });
+    Desk { view, link, core }
+}
+
 /// Of `abcdef` the first two of them touch, so their edits are made one.
 #[test]
 fn three_selections_are_one_request() {
@@ -557,24 +636,95 @@ fn lines_of_several_selections() {
             vec![((2, 4), ""), ((5, 6), "")],
         ),
     ] {
-        let blocks = [block(1, text)];
-        let line_starts = LineStarts::of(text);
-        let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
-        let taken = lines.map(|(start, end)| {
-            let mut taken = characters_taken(start, end);
-            taken.covered.whole_lines = true;
-            taken
-        });
-
-        let planned = edits_of(OperatorName::Delete, &taken, &document, &blocks);
-
-        let asked: Vec<_> = planned
-            .edits
-            .iter()
-            .map(|edit| (edit.range, edit.text.as_str()))
-            .collect();
-        assert_eq!(asked, edits, "{text:?}");
+        let planned = planned_deletes(text, &lines.map(|(start, end)| lines_taken(start, end)));
+        assert_eq!(edits_planned(&planned), edits, "{text:?}");
     }
+}
+
+/// Characters and whole lines that go in one step. Each landing is its place in the text before the
+/// edits, and how many bytes it then goes back, past the line end that the last line got.
+#[test]
+fn characters_and_lines_of_several_selections() {
+    let characters = characters_taken;
+    let lines = lines_taken;
+    for (text, taken, edits, landings) in [
+        // The line above the last is emptied, so its line end stays.
+        (
+            "a\nb\nc",
+            [characters(2, 3), lines(4, 5)],
+            vec![((2, 3), ""), ((4, 5), "")],
+            [(2, 0), (4, 0)],
+        ),
+        // The last line is emptied, and stays: both heads are on it, or only its own.
+        (
+            "a\nb\nc",
+            [lines(2, 4), characters(4, 5)],
+            vec![((2, 5), "\n")],
+            [(2, 1), (4, 1)],
+        ),
+        (
+            "a\nb\nc\nd",
+            [lines(2, 4), characters(6, 7)],
+            vec![((2, 4), ""), ((6, 7), "\n")],
+            [(2, 0), (6, 1)],
+        ),
+        // The text ends in a line end, which goes, and none is put in its place.
+        (
+            "a\nb\nc\n",
+            [lines(2, 4), characters(4, 6)],
+            vec![((2, 6), "")],
+            [(2, 0), (4, 0)],
+        ),
+        // The characters are in the last line, which goes: none is left of it.
+        (
+            "a\nbcd",
+            [lines(2, 5), characters(3, 4)],
+            vec![((1, 5), "")],
+            [(2, 0), (3, 0)],
+        ),
+        (
+            "a\nbcd",
+            [lines(2, 5), characters(4, 5)],
+            vec![((1, 5), "")],
+            [(2, 0), (4, 0)],
+        ),
+        (
+            "a\nb",
+            [characters(2, 3), lines(2, 3)],
+            vec![((1, 3), "")],
+            [(2, 0), (2, 0)],
+        ),
+    ] {
+        let planned = planned_deletes(text, &taken);
+
+        let heads: Vec<(usize, usize)> = planned
+            .landings
+            .iter()
+            .map(|landing| (landing.at.byte, landing.back))
+            .collect();
+        assert_eq!(edits_planned(&planned), edits, "{text:?}, {taken:?}");
+        assert_eq!(heads, landings, "{text:?}, {taken:?}");
+    }
+}
+
+/// The whole lines from byte `start` of block 1 up to byte `end`.
+fn lines_taken(start: usize, end: usize) -> Taken {
+    let mut taken = characters_taken(start, end);
+    taken.covered.whole_lines = true;
+    taken
+}
+
+/// What `delete` of `taken` does to `text`, which is block 1.
+fn planned_deletes(text: &str, taken: &[Taken]) -> PlannedEdits {
+    let line_starts = LineStarts::of(text);
+    let document = DocumentText::of([whole_file(1, text, &line_starts)].into_iter());
+    edits_of(OperatorName::Delete, taken, &document, &[block(1, text)])
+}
+
+/// The bytes that each edit of `planned` replaces, and its text.
+fn edits_planned(planned: &PlannedEdits) -> Vec<((usize, usize), &str)> {
+    let edits = planned.edits.iter();
+    edits.map(|edit| (edit.range, edit.text.as_str())).collect()
 }
 
 /// The wheel is not kept waiting, so what it asks of the core meanwhile is not done.

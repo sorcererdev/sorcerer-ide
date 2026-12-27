@@ -56,7 +56,11 @@ pub struct Replaced {
 /// it may have nothing on it. Where whole lines go, no line is left of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeOf {
+    /// Characters that others take the place of, now or typed next.
     Characters,
+    /// Characters that go for good. Where they have the last line end of a block, their line goes too:
+    /// the text goes on in the block below.
+    DeletedCharacters,
     WholeLines,
 }
 
@@ -218,10 +222,16 @@ impl Replaced {
         self.block == next.block && next.bytes.start <= self.bytes.end
     }
 
+    /// Makes this and `next` one. What is left at its end is as the one that ends last says. Where both
+    /// end at one place, whole lines leave no line, whatever goes from inside them.
     fn take_in(&mut self, next: Replaced) {
+        let ends_later = next.bytes.end > self.bytes.end;
+        let ends_there_too = next.bytes.end == self.bytes.end;
+        if ends_later || (ends_there_too && next.made_of == MadeOf::WholeLines) {
+            self.made_of = next.made_of;
+        }
         self.bytes.end = self.bytes.end.max(next.bytes.end);
         self.text.push_str(&next.text);
-        self.made_of = next.made_of;
     }
 
     /// The edit as the core takes it, or `None` when its block is not among `blocks`.

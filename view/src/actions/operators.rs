@@ -4,7 +4,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::{Object, OperatorName, Target};
-use crate::actions::edits::{Landing, OnItsLine, PlannedEdits, Replaced};
+use crate::actions::edits::{Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
 use crate::effect::Effect;
 use crate::keys::mapping::Covers;
 use crate::register::{Register, RegisterKind, RegisterName};
@@ -161,22 +161,33 @@ pub fn edits_of(
 ) -> PlannedEdits {
     let (replaced, landings): (Vec<Vec<Replaced>>, Vec<Landing>) = taken
         .iter()
-        .map(|one| match operator {
-            OperatorName::Copy => (Vec::new(), Landing::at(one.cursor)),
-            _ if !one.covered.whole_lines => characters_taken_out(&one.covered, text),
-            OperatorName::Delete => lines_taken_out(one, text),
-            OperatorName::Change => lines_changed(&one.covered, text),
+        .map(|one| match (operator, one.covered.whole_lines) {
+            (OperatorName::Copy, _) => (Vec::new(), Landing::at(one.cursor)),
+            (OperatorName::Delete, false) => {
+                characters_taken_out(&one.covered, MadeOf::DeletedCharacters, text)
+            }
+            (OperatorName::Delete, true) => lines_taken_out(one, text),
+            (OperatorName::Change, false) => {
+                characters_taken_out(&one.covered, MadeOf::Characters, text)
+            }
+            (OperatorName::Change, true) => lines_changed(&one.covered, text),
         })
         .unzip();
     PlannedEdits::of(replaced.concat(), landings, blocks)
 }
 
-/// Nothing in place of the characters of `covered`, and the head where they were.
-fn characters_taken_out(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Landing) {
+/// Nothing in place of the characters of `covered`, which are `made_of` one kind or the other, and the
+/// head where they were.
+fn characters_taken_out(
+    covered: &Covered,
+    made_of: MadeOf,
+    text: &DocumentText,
+) -> (Vec<Replaced>, Landing) {
     let pieces = text.pieces_between(covered.start, covered.end);
-    let replaced = pieces
-        .iter()
-        .map(|piece| Replaced::by_nothing(piece.at, piece.text.len()));
+    let replaced = pieces.iter().map(|piece| Replaced {
+        made_of,
+        ..Replaced::by_nothing(piece.at, piece.text.len())
+    });
     (replaced.collect(), Landing::at(covered.start))
 }
 
