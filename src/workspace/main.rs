@@ -150,6 +150,13 @@ impl Announced {
         })
     }
 
+    /// Has the next `wait` return with `disk_changed`, as when a path changes on disk. Whoever looks at
+    /// one changed file in each turn calls it when more may wait, so that the next turn comes. Once
+    /// `end` was called it does nothing.
+    pub fn nudge(&self) {
+        self.0.nudge();
+    }
+
     /// Ends the announcements, from any thread. A `wait` that blocks returns. What waits already
     /// is still given, and nothing announced later is kept.
     pub fn end(&self) {

@@ -544,9 +544,13 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
-  of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
-  file: the core says on standard error what it means for an open window, and goes on with the next.
-  A guard ends the announcements once the core serves no more requests, which ends the thread.
+  of later changes, never the reply to a key. Last, if a file changed on the disk, it calls
+  `take_in_from_disk` once, which looks at one open file, and has itself woken again if more may
+  wait. So what one file's look announced is passed on before the next file is looked at, and a
+  checkout of many files does not hold up the pushes of a key. A panic ends the work on that one
+  event, or on that one file: the core says on standard error what it means for an open window, and
+  goes on with the next. A guard ends the announcements once the core serves no more requests, which
+  ends the thread, also while changed files still wait.
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
   the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
@@ -623,8 +627,9 @@ names them.
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
-    two threads: one serves, and one follows, pushes and settles as `src/main.rs` does), and
-    `find_core` and `settle` find the repository's socket and make the opening exchange.
+    two threads: one serves, and one follows, pushes, settles and looks at changed files as
+    `src/main.rs` does), and `find_core` and `settle` find the repository's socket and make the
+    opening exchange.
     `own_mapping.rs` finds a person's mapping file (`keys.toml` in the folder `sorcerer-ide` of
     `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
     from text is pure.

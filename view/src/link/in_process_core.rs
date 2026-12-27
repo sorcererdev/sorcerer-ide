@@ -10,7 +10,8 @@ use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, s
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::workspace::commands::settle::settle;
-use sorcerer_ide::workspace::main::{Announced, Heard, Workspace};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::{Announced, Workspace};
 use sorcerer_ide::workspace::{Event, FilePath};
 
 /// What a core is served from. The `protocol` is built over the same `workspace` and `documents`,
@@ -76,23 +77,42 @@ impl Drop for InProcessCore {
 }
 
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended.
-/// It takes the three steps of the core's own program, in the same order: the documents follow the
-/// changes, the links that watch are told, and the files are settled.
+/// It takes the four steps of the core's own program, in the same order: the documents follow the
+/// changes, the links that watch are told, the files are settled, and the workspace looks at one file
+/// that changed on the disk, if any did.
 ///
 /// With `(` typed on one link, every link that watches is told of it, the one that typed after its
-/// reply. The program also goes on after a panic, which here ends the thread.
+/// reply. With two files changed on the disk, the links are told of the first before the second is
+/// looked at. The program also goes on after a panic, which here ends the thread.
 fn pass_events_on(parts: &InProcessParts) {
-    while let Some(Heard { events, .. }) = parts.announced.wait() {
-        for event in &events {
+    while let Some(heard) = parts.announced.wait() {
+        for event in &heard.events {
             let told = follow_changes(&parts.documents, std::slice::from_ref(event));
             push(&parts.protocol, told);
         }
-        let files_to_settle: BTreeSet<&FilePath> =
-            events.iter().filter_map(Event::file_to_settle).collect();
-        for file in files_to_settle {
-            // No answer is a fault: a text that does not parse waits for the next edit, and one that
-            // has moved on is announced again.
-            let _ = settle(&parts.workspace, file);
+        settle_the_files_of(parts, &heard.events);
+        if heard.disk_changed {
+            look_at_one_changed_file(parts);
         }
+    }
+}
+
+/// Settles each file that `events` changed or renamed, once.
+fn settle_the_files_of(parts: &InProcessParts, events: &[Event]) {
+    let files_to_settle: BTreeSet<&FilePath> =
+        events.iter().filter_map(Event::file_to_settle).collect();
+    for file in files_to_settle {
+        // No answer is a fault: a text that does not parse waits for the next edit, and one that
+        // has moved on is announced again.
+        let _ = settle(&parts.workspace, file);
+    }
+}
+
+/// Has the workspace look at one open file that changed on the disk, and sees to it that the next
+/// turn looks at another if one may wait. A workspace that refuses is closed, and has nothing more to
+/// look at.
+fn look_at_one_changed_file(parts: &InProcessParts) {
+    if take_in_from_disk(&parts.workspace) == Ok(MoreWaits::Yes) {
+        parts.announced.nudge();
     }
 }

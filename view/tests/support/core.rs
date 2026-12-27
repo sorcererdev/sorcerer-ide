@@ -45,27 +45,11 @@ impl TestCore {
     /// A core whose disk holds version A at [`A_PATH`] and the system clock at
     /// [`SYSTEM_CLOCK_PATH`], with no document yet.
     pub fn with_version_a() -> TestCore {
-        let (workspace, disk, announced) = Workspace::in_memory_announcing();
-        disk.write(A_PATH, VERSION_A);
-        disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
-        let workspace = Arc::new(workspace);
-        let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
-        let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
-        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-        let protocol = Arc::new(Protocol::in_memory(
-            Arc::clone(&workspace),
-            agents,
-            Arc::clone(&documents),
-        ));
-        let core = InProcessCore::serving(InProcessParts {
-            protocol: Arc::clone(&protocol),
-            workspace: Arc::clone(&workspace),
-            documents,
-            announced,
-        })
-        .unwrap();
+        let (parts, disk) = parts_over_version_a();
+        let protocol = Arc::clone(&parts.protocol);
+        let workspace = Arc::clone(&parts.workspace);
         TestCore {
-            core,
+            core: InProcessCore::serving(parts).unwrap(),
             protocol,
             workspace,
             disk,
@@ -140,6 +124,30 @@ impl TestCore {
             Reply::Ok(answer) => panic!("expected a refusal, got {answer:?}"),
         }
     }
+}
+
+/// What a [`TestCore`] is served from, for a test that does something to it before it is served: the
+/// disk holds version A at [`A_PATH`] and the system clock at [`SYSTEM_CLOCK_PATH`].
+pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
+    let workspace = Arc::new(workspace);
+    let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
+    let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let protocol = Arc::new(Protocol::in_memory(
+        Arc::clone(&workspace),
+        agents,
+        Arc::clone(&documents),
+    ));
+    let parts = InProcessParts {
+        protocol,
+        workspace,
+        documents,
+        announced,
+    };
+    (parts, disk)
 }
 
 /// The blocks of `file` that `document`, the reply to a `Watch`, shows: those that are told of a change.
