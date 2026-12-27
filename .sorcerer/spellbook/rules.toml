@@ -36,7 +36,8 @@
 #   changes the open files only in `Workspace::change` (all but `close_workspace`, which ends the
 #   workspace and announces nothing), that `edit_text` and `take_back` never parse
 #   the text they wrote, that `documents`' lock is taken before `workspace`'s,
-#   and that the thread of `src/main.rs` follows, pushes and settles in that order. They are about
+#   and that the thread of `src/main.rs` follows, pushes and settles in that order, and after a panic
+#   catches the documents up before it closes the connections that watch them. They are about
 #   which function calls which, and in what order, which a match on one piece of syntax cannot see.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
@@ -55,6 +56,10 @@
 # - That no key is handled outside the mapping (a test for a particular key, button or gesture in
 #   `view/src/` or `window/src/`, but the one default of `insert_text`) is no match either: it is
 #   scry's `no-key-outside-the-mapping`. A gap to close in spellbook, not with a script beside it.
+# - That the view shows only the core's text (scry's `only-the-core-s-text-is-shown`): that nothing but
+#   a reply, a push or a document changes the copy's text, that one request is in flight at a time, that
+#   an edit is not sent again after the connection closed, and that the window's own thread never waits
+#   for the core for longer than 4 ms. They are about which function calls which, and when.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.

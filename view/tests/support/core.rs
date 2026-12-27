@@ -1,17 +1,21 @@
 //! A core for the view's tests: built in memory, its disk holding version A of `fixed_clock.rs`,
-//! and served on a thread of its own until it is dropped.
+//! and served on threads of its own until it is dropped.
 
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Reply, Request, WireRefusal};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request, WireRefusal};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide_view::link::in_process_core::InProcessCore;
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, SessionNumber};
+use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 
 use super::recording_link::RecordingLink;
 
@@ -28,10 +32,12 @@ pub const SYSTEM_CLOCK: &str = include_str!("../../../tests/fixtures/system_cloc
 pub const SYSTEM_CLOCK_PATH: &str = "src/platform/adapters/system_clock.rs";
 
 /// A core serving in memory, with what a test needs beside it: the protocol, to ask the core's
-/// own answer to a request, and the disk, to put files on it.
+/// own answer to a request, the workspace, to change files as an agent does, and the disk, to put
+/// files on it.
 pub struct TestCore {
     pub core: InProcessCore,
     pub protocol: Arc<Protocol>,
+    pub workspace: Arc<Workspace>,
     pub disk: TestDisk,
 }
 
@@ -39,18 +45,29 @@ impl TestCore {
     /// A core whose disk holds version A at [`A_PATH`] and the system clock at
     /// [`SYSTEM_CLOCK_PATH`], with no document yet.
     pub fn with_version_a() -> TestCore {
-        let (workspace, disk) = Workspace::in_memory();
+        let (workspace, disk, announced) = Workspace::in_memory_announcing();
         disk.write(A_PATH, VERSION_A);
         disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
         let workspace = Arc::new(workspace);
         let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
         let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-        let protocol = Arc::new(Protocol::in_memory(workspace, agents, documents));
-        let core = InProcessCore::serving(Arc::clone(&protocol)).unwrap();
+        let protocol = Arc::new(Protocol::in_memory(
+            Arc::clone(&workspace),
+            agents,
+            Arc::clone(&documents),
+        ));
+        let core = InProcessCore::serving(InProcessParts {
+            protocol: Arc::clone(&protocol),
+            workspace: Arc::clone(&workspace),
+            documents,
+            announced,
+        })
+        .unwrap();
         TestCore {
             core,
             protocol,
+            workspace,
             disk,
         }
     }
@@ -58,6 +75,57 @@ impl TestCore {
     /// A link watching `main`, which records each request the core sees on it.
     pub fn watching_main(&self) -> RecordingLink {
         RecordingLink::watching(&self.core, "main").unwrap()
+    }
+
+    /// Has an agent, `session 1`, put `text` in place of the node of `file` that starts with the line
+    /// `first_line`: the outermost, when several do. With `pub fn at(time: SystemTime) -> Self {` it
+    /// is the whole function `at` of version A, without its doc comment.
+    ///
+    /// It keeps its place among the other messages, whichever thread is faster. It comes after the
+    /// reply to what a link asked before, held or not; and when this returns, the push of it is in
+    /// line on every link that watches `main`, before the reply to what is asked next.
+    ///
+    /// The core refuses an agent while the text does not parse, and that fails the test. So with `(` typed
+    /// into version A, the agent has to act before the `(` is sent.
+    pub fn agent_replaces(&self, file: &str, first_line: &str, text: &str) {
+        let watching = self.watching_main();
+        // The core takes one request at a time: with this reply come, it has answered all before it.
+        let document = watching.next_soon();
+        let number = self.replaced_by_an_agent(file, first_line, text);
+        // It tells every link that watches in one step: what this one is told, all have in line.
+        let blocks = shown_blocks_of(file, &document);
+        while !watching.has_told_of_change(number, &blocks) {
+            watching.next_soon();
+        }
+    }
+
+    /// Makes the agent's change, and gives its number.
+    fn replaced_by_an_agent(&self, file: &str, first_line: &str, text: &str) -> u64 {
+        let file = FilePath::new(file).unwrap();
+        let request = ReplaceNodeRequest {
+            node: held(&self.node_starting_with(&file, first_line)),
+            file,
+            text: text.to_string(),
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        let replaced = replace_node(&self.workspace, &request).unwrap();
+        match replaced.events.last() {
+            Some(Event::FileChanged { number, .. }) => number.get(),
+            other => panic!("a replace ends with the change it made, not with {other:?}"),
+        }
+    }
+
+    fn node_starting_with(&self, file: &FilePath, first_line: &str) -> NodeLine {
+        let every_node = NodesRequest {
+            file: file.clone(),
+            kind: None,
+            lines: None,
+        };
+        nodes(&self.workspace, &every_node)
+            .unwrap()
+            .into_iter()
+            .find(|node| node.first_line == first_line)
+            .unwrap_or_else(|| panic!("no node of {file} starts with `{first_line}`"))
     }
 
     /// The core's own refusal when asked for the file's own node of `file`, as the view asks it.
@@ -71,5 +139,28 @@ impl TestCore {
             Reply::Refused(refusal) => refusal,
             Reply::Ok(answer) => panic!("expected a refusal, got {answer:?}"),
         }
+    }
+}
+
+/// The blocks of `file` that `document`, the reply to a `Watch`, shows: those that are told of a change.
+fn shown_blocks_of(file: &str, document: &Message) -> Vec<u64> {
+    let Message::Reply(Reply::Ok(Answer::Document(document))) = document else {
+        panic!("not a document: {document:?}");
+    };
+    document
+        .blocks
+        .iter()
+        .filter(|block| block.file == file && block.state == "shown")
+        .map(|block| block.number)
+        .collect()
+}
+
+/// The node's id as an author holds it after reading it.
+fn held(node: &NodeLine) -> HeldNode {
+    let start = |digits: String| HexStart::parse(&digits).unwrap();
+    HeldNode {
+        position: node.id.position,
+        version: start(node.id.version.to_string()),
+        hash: start(node.id.hash.to_string()),
     }
 }

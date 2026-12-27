@@ -149,7 +149,7 @@ fn the_wheel_leaves_what_has_begun_and_what_waits() {
     press(&mut view, "\" + y i");
     view.take(Input::Wheel { rows: -3 });
     assert_eq!(view.keys_so_far(), "i");
-    assert_eq!(view.context("waiting"), Some("operator"));
+    assert_eq!(view.context("waiting"), Some("copy"));
     press(&mut view, "w");
     assert_eq!(view.register().unwrap().text, "time");
     assert!(view.next_effect().is_some());
@@ -243,7 +243,7 @@ fn only_what_moves_a_head_or_uses_a_selection_brings_it_into_view() {
         ("f1", false),
         (":", false),
         (": x backspace escape", false),
-        ("x", false),
+        ("z", false),
         ("g", false),
         ("j", true),
         ("k", true),

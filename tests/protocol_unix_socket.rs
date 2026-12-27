@@ -33,8 +33,9 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Request, WireNode};
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{
-    WatchedCore, all_until_closed, assert_each_reply_came_before_its_push, changes_of_1_kib, next,
-    next_ones, read_while_typing_200_edits, summary, typed_at,
+    WatchedCore, all_until_closed, assert_a_client_can_close_its_connection,
+    assert_closed_watchers_can_watch_again, assert_each_reply_came_before_its_push,
+    changes_of_1_kib, next, next_ones, read_while_typing_200_edits, summary, typed_at,
 };
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
@@ -573,6 +574,18 @@ fn a_watcher_that_never_reads_is_closed_and_the_others_are_not() {
     let in_order = (1..=read.len()).map(|number| format!("pushed {number}"));
     assert!(read.iter().map(summary).eq(in_order));
     assert!(matches!(answered, Ok(Reply::Ok(Answer::Document(_)))));
+}
+
+#[test]
+fn closed_watchers_can_watch_again_over_the_socket() {
+    let dir = repository();
+    assert_closed_watchers_can_watch_again(&watched_core_on(&dir));
+}
+
+#[test]
+fn a_client_can_close_its_connection_over_the_socket() {
+    let dir = repository();
+    assert_a_client_can_close_its_connection(&watched_core_on(&dir));
 }
 
 #[test]

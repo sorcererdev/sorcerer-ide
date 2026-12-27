@@ -123,7 +123,7 @@ fn an_operator_waits_for_a_motion() {
     let mut view = view_at(1033);
 
     press(&mut view, "y");
-    assert_eq!(view.context("waiting"), Some("operator"));
+    assert_eq!(view.context("waiting"), Some("copy"));
     assert!(view.register().is_none());
 
     press(&mut view, "i w");
@@ -188,6 +188,23 @@ fn each_target_says_its_reach() {
     }
     for target in [Target::Left, Target::NextWordStart, Target::LineStart] {
         assert_eq!(reach_of(&target), Reach::UpTo, "{target:?}");
+    }
+    for (target, reach) in [
+        (Target::EndOfTheRun, Reach::Through),
+        (
+            Target::EndOfTheRunOrNextWordStart,
+            Reach::ThroughOrUpToAWord,
+        ),
+        (
+            Target::LineEndOrLinesLeftBlank,
+            Reach::ThroughOrLinesLeftBlank,
+        ),
+        (
+            Target::NextWordStartOrLinesLeftBlank,
+            Reach::UpToOrLinesLeftBlank,
+        ),
+    ] {
+        assert_eq!(reach_of(&target), reach, "{target:?}");
     }
 }
 
@@ -272,6 +289,23 @@ fn an_operator_takes_an_object() {
     }
 }
 
+/// Between brackets on lines of their own there are whole lines, each with all of its line end. Where
+/// no line is between them there is nothing to copy, and the cursor goes to the closing one.
+#[test]
+fn what_is_between_brackets_on_their_own_lines_keeps_two_byte_line_ends() {
+    for (text, taken, head_after) in [
+        ("{\r\n    x\r\n    y\r\n}\r\n", "    x\r\n    y\r\n", 3),
+        ("{\r\n}\r\n", "", 3),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, text)]);
+
+        press(&mut view, "y i {");
+
+        let copied = copied(&view).map_or(String::new(), |(text, _)| text);
+        assert_eq!((copied.as_str(), head(&view)), (taken, head_after));
+    }
+}
+
 #[test]
 fn a_doubled_operator_takes_the_line() {
     let (view, copied) = after(85, "y y");
@@ -334,6 +368,23 @@ fn in_a_visual_mode_a_count_repeats_and_the_line_end_can_be_taken() {
         assert_eq!(after(1028, keys).1, characters(text), "{keys}");
     }
     assert_eq!(after(1028, "V 2 k y").1, lines(34, 36));
+}
+
+/// `v $` covers the line end, whether it is one byte or two, and on the last line, which may have
+/// none, it covers the line.
+#[test]
+fn a_selection_to_the_line_end_takes_the_line_end() {
+    for (text, keys, taken) in [
+        ("one\ntwo\n", "v $ y", "one\n"),
+        ("one\r\ntwo\r\n", "v $ y", "one\r\n"),
+        ("one\ntwo", "j v $ y", "two"),
+    ] {
+        let mut view = view_of_blocks(vec![block(1, text)]);
+
+        press(&mut view, keys);
+
+        assert_eq!(copied(&view), characters(taken), "{text:?} {keys}");
+    }
 }
 
 /// As in `nvim --clean`: at the start of the first line, or where the head is when it went up.
@@ -487,9 +538,10 @@ fn giving_up_leaves_nothing_waiting() {
         "y 3 escape",
         "y i escape",
         "y x",
-        "3 x",
-        "\" + x",
-        "y i x",
+        "y z",
+        "3 z",
+        "\" + z",
+        "y i z",
         "y f z",
         "3 v 2 escape",
         "3 v 2 v",

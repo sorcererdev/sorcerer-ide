@@ -1,0 +1,116 @@
+//! The window a test makes over a settled view, what it has painted, and a click on it.
+
+use std::sync::Arc;
+
+use async_channel::Receiver;
+use gpui::{Entity, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+use sorcerer_ide_view::keys::key::KeyPress;
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::reading::FromTheLink;
+use sorcerer_ide_view::view::View;
+use sorcerer_ide_window::document_window::DocumentWindow;
+use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
+use sorcerer_ide_window::painted_rows::PaintedRun;
+use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
+
+use super::core::Settled;
+
+/// A window made over `view`, for a repository folder named `sorcerer-ide`, drawn once.
+pub fn window_over(
+    settled: Settled,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    let Settled {
+        view,
+        link,
+        messages,
+    } = settled;
+    window_on(view, link, messages, cx)
+}
+
+/// The same for a view settled on any `link`.
+pub fn window_on(
+    view: View,
+    link: Arc<dyn CoreLink>,
+    messages: Receiver<FromTheLink>,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    // The wait for the echo looks once at what has come, and takes no time.
+    cx.executor().set_block_on_ticks(1..=1);
+    cx.add_window_view(|window, cx| {
+        DocumentWindow::new(view, link, messages, "sorcerer-ide", window, cx)
+    })
+}
+
+/// The same in a window of 20 rows: 19 of text and the status row.
+pub fn window_of_20_rows(
+    settled: Settled,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    let (window, cx) = window_over(settled, cx);
+    cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
+    cx.run_until_parked();
+    (window, cx)
+}
+
+pub fn last_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Painted {
+    window.read_with(cx, |window, _| {
+        window
+            .painted()
+            .cloned()
+            .expect("the window has painted a frame")
+    })
+}
+
+pub fn last_key(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<KeyPress> {
+    window.read_with(cx, |window, _| window.last_key().cloned())
+}
+
+pub fn text_of_the_last_row(painted: &Painted) -> String {
+    text_of(painted.rows.last().expect("the status row was painted"))
+}
+
+pub fn text_of(row: &[PaintedRun]) -> String {
+    row.iter().map(|run| run.text.as_str()).collect()
+}
+
+/// The text painted on row `row`; row 1 is the first line of the document.
+pub fn row_painted(
+    row: usize,
+    window: &Entity<DocumentWindow>,
+    cx: &mut VisualTestContext,
+) -> String {
+    text_of(&last_painted(window, cx).rows[row])
+}
+
+pub fn all_rows_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> String {
+    let rows = last_painted(window, cx).rows;
+    let texts: Vec<String> = rows.iter().map(|row| text_of(row)).collect();
+    texts.join("\n")
+}
+
+/// Whether two distances are the same, but for the rounding of adding up widths.
+pub fn is_near(one: Pixels, other: Pixels) -> bool {
+    (one - other).abs() < px(0.01)
+}
+
+/// The width of one ordinary character: that of the block cursor on the first one.
+pub fn character_width(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Pixels {
+    cursor_painted(window, cx).width
+}
+
+pub fn cursor_painted(
+    window: &Entity<DocumentWindow>,
+    cx: &mut VisualTestContext,
+) -> PaintedCursor {
+    last_painted(window, cx).cursor.expect("a cursor to see")
+}
+
+/// The point `x` from the left, half way down row `row`.
+pub fn on_row(row: usize, x: Pixels) -> Point<Pixels> {
+    point(x, LINE_HEIGHT * (row as f32 + 0.5))
+}
+
+pub fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_click(at, gpui::Modifiers::default());
+}

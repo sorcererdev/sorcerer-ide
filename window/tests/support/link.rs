@@ -1,0 +1,111 @@
+//! A link to the core whose messages the test itself brings to the window.
+
+use std::sync::Mutex;
+use std::time::Instant;
+
+use async_channel::Sender;
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
+use sorcerer_ide_view::link::reading::FromTheLink;
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Message, Request};
+
+use super::core::WAIT;
+
+/// What a link does with a request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Answers {
+    /// The reply is there for the window before `ask` returns.
+    AtOnce,
+    /// The core has the request, and the window gets the reply when the test brings it.
+    WhenBrought,
+    /// The request fails, as on a connection that is closing.
+    Never,
+}
+
+/// A link to the core that no thread reads: the test itself brings the messages to the window, so that it
+/// decides when each comes. It records what is asked on it.
+pub struct TestLink {
+    link: InProcessCoreLink,
+    pub messages: Sender<FromTheLink>,
+    answers: Mutex<Answers>,
+    asked: Mutex<Vec<Request>>,
+}
+
+impl TestLink {
+    pub fn of(link: InProcessCoreLink, messages: Sender<FromTheLink>) -> TestLink {
+        TestLink {
+            link,
+            messages,
+            answers: Mutex::new(Answers::AtOnce),
+            asked: Mutex::default(),
+        }
+    }
+
+    pub fn answers(&self, answers: Answers) {
+        *self.answers.lock().unwrap() = answers;
+    }
+
+    /// The window is told this, as the reading thread would tell it.
+    pub fn tell(&self, told: FromTheLink) {
+        self.messages.try_send(told).expect("the window is there");
+    }
+
+    /// Brings the messages up to the next reply, with the pushes before it.
+    pub fn bring_the_reply(&self) {
+        while !self.bring_a_message() {}
+    }
+
+    /// Brings one message, and says whether it is a reply.
+    pub fn bring_a_message(&self) -> bool {
+        let until = Some(Instant::now() + WAIT);
+        let message = self.link.next(until).unwrap().expect("a message comes");
+        let is_a_reply = matches!(message, Message::Reply(_));
+        self.tell(FromTheLink::Message(message));
+        is_a_reply
+    }
+
+    /// The text of each edit asked for on this link.
+    pub fn texts_typed(&self) -> Vec<String> {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter_map(|request| match request {
+                Request::TypeInBlocks { edits, .. } => Some(edits),
+                _ => None,
+            })
+            .map(|edits| edits.iter().map(|edit| edit.text.as_str()).collect())
+            .collect()
+    }
+
+    /// How often the document was read again.
+    pub fn readings(&self) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter(|request| matches!(request, Request::DocumentText { .. }))
+            .count()
+    }
+}
+
+impl CoreLink for TestLink {
+    fn ask(&self, request: &Request) -> Result<(), LinkError> {
+        let answers = *self.answers.lock().unwrap();
+        if answers == Answers::Never {
+            return Err(LinkError::NoCore);
+        }
+        self.asked.lock().unwrap().push(request.clone());
+        self.link.ask(request)?;
+        if answers == Answers::AtOnce {
+            self.bring_the_reply();
+        }
+        Ok(())
+    }
+
+    fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
+        self.link.next(until)
+    }
+
+    fn close(&self) {
+        self.link.close();
+    }
+}

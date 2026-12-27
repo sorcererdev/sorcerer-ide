@@ -41,9 +41,14 @@ pub struct Undone {
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.
 ///
 /// Refused, it changes no text, and once the text is changed nothing is refused. A group with an edit
-/// in the way of another author's change stays the newest, and is refused as `Workspace(ChangedSince)`
-/// until that change is gone. One that can never be undone is forgotten as it is refused, so the next
-/// undo goes on to the group before it (see `Groups::after_the_refusal`).
+/// in the way of another author's change is refused as `Workspace(ChangedSince)` and stays the newest.
+/// If nothing was typed since, the next undo tries it once more. If it is refused so again, that undo
+/// forgets it and tries the group before it, once: a refusal of that one is given, and it stays in its
+/// turn. A group that can never be undone is forgotten as it is refused, so the next undo goes on
+/// (see `Groups::after_the_refusal`).
+///
+/// With groups 1 and 2 typed, and an agent's change in the way of 2, the first undo is refused, the
+/// second takes group 1 back, and group 2 can no longer be undone.
 pub fn undo(
     documents: &Documents,
     document: &DocumentName,
@@ -75,7 +80,9 @@ struct Turning {
     taken_back: TakenBack,
 }
 
-/// Takes the newest group back in the files. From here on nothing can be refused.
+/// Takes the newest group back in the files, or the one before it when the newest is refused as
+/// `ChangedSince` for the second time in a row. It goes on once at most: the group before was not
+/// refused yet, so its own refusal is given. Once a group is taken back nothing can be refused.
 fn taken_back(
     documents: &Documents,
     document: &Document,
@@ -104,7 +111,14 @@ fn taken_back(
             way,
             taken_back,
         }),
-        Err(refusal) => Err(refused(document, way, refusal)),
+        Err(refusal) if document.groups().refused_again(way, &refusal) => {
+            let without_it = after_the_refusal(document, way, &refusal);
+            taken_back(documents, &without_it, author, way)
+        }
+        Err(refusal) => Err(Refused {
+            document: Box::new(after_the_refusal(document, way, &refusal)),
+            refusal: refusal.into(),
+        }),
     }
 }
 
@@ -123,15 +137,11 @@ fn last_changes_followed(document: &Document, group: &Group) -> LastChanges {
         .collect()
 }
 
-/// The document after its newest group was refused, and the refusal.
-fn refused(document: &Document, way: Way, refusal: Refusal) -> Refused {
-    let document = document
+/// The document after its newest group was refused.
+fn after_the_refusal(document: &Document, way: Way, refusal: &Refusal) -> Document {
+    document
         .clone()
-        .with_groups(|groups| groups.after_the_refusal(way, &refusal));
-    Refused {
-        document: Box::new(document),
-        refusal: refusal.into(),
-    }
+        .with_groups(|groups| groups.after_the_refusal(way, refusal))
 }
 
 /// The document with its newest group turned, and the reply.

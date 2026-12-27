@@ -11,6 +11,8 @@ use sorcerer_ide::documents::{BlockChange, BlockEdit, BlockNumber, DocumentEvent
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::ask::ask;
+use sorcerer_ide::protocol::commands::close_watched::close_watched;
+use sorcerer_ide::protocol::commands::close_watching::close_watching;
 use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::next_message::next_message;
 use sorcerer_ide::protocol::commands::push::push;
@@ -250,6 +252,50 @@ pub fn assert_each_reply_came_before_its_push(read: &[String]) {
             "the push of change {number} came before its reply"
         );
     }
+}
+
+/// Has the core close its watchers with one push in line, watches again, and checks that the first
+/// connection gives that push and then the end, and that the second is told of what comes after.
+pub fn assert_closed_watchers_can_watch_again(core: &WatchedCore) {
+    let (from_the_closed, again) = core.while_serving(|| {
+        let closed = core.watching("main");
+        let block = core.add_version_a("main");
+        send(&core.protocol, &typed_at(&block, 1037, "(")).unwrap();
+        core.pass_on();
+        close_watching(&core.protocol);
+        let from_the_closed = all_until_closed(&closed);
+
+        let again = core.watching("main");
+        send(&core.protocol, &typed_at(&block, 1037, ")")).unwrap();
+        core.pass_on();
+        (from_the_closed, next(&again))
+    });
+
+    let from_the_closed: Vec<_> = from_the_closed.iter().map(summary).collect();
+    assert_eq!(from_the_closed, ["pushed 1"]);
+    assert_eq!(summary(&again), "pushed 2");
+}
+
+/// Has a client close its own connection while another of its threads waits for a message there, and
+/// checks that the thread gets the end, that nothing more can be asked, and that the core still answers.
+pub fn assert_a_client_can_close_its_connection(core: &WatchedCore) {
+    let (waited, asked, again) = core.while_serving(|| {
+        let closed = core.watching("main");
+        let waited = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| next_message(&closed, None));
+            close_watched(&closed);
+            waiting.join().unwrap()
+        });
+        let document_text = Request::DocumentText {
+            document: "main".to_string(),
+        };
+        let asked = ask(&closed, &document_text);
+        (waited, asked, send(&core.protocol, &document_text))
+    });
+
+    assert_eq!(waited, Err(LinkError::NoCore));
+    assert_eq!(asked, Err(LinkError::NoCore));
+    assert!(matches!(again, Ok(Reply::Ok(Answer::Document(_)))));
 }
 
 /// `count` events for the document `main`, each a change of block 1 with 1 KiB of text, with the

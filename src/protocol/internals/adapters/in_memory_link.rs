@@ -33,6 +33,8 @@ enum Call {
     Close { connection: ConnectionNumber },
     /// Something to tell the connections that watch its document.
     Push(Push),
+    /// Every connection that watches a document is to be closed.
+    CloseTheWatching,
 }
 
 /// A link that keeps everything in memory, so a test that uses it is fast, deterministic and
@@ -98,10 +100,11 @@ impl Link for InMemoryLink {
     }
 
     fn push(&self, push: &Push) {
-        if let Some(calls) = self.calls() {
-            // A core that has stopped has nobody left to tell.
-            let _ = calls.send(Call::Push(push.clone()));
-        }
+        self.call_if_a_core_listens(Call::Push(push.clone()));
+    }
+
+    fn close_the_watching(&self) {
+        self.call_if_a_core_listens(Call::CloseTheWatching);
     }
 }
 
@@ -124,6 +127,13 @@ impl InMemoryLink {
         })
     }
 
+    /// Puts `call` on the line. A core that has stopped has nobody left to tell.
+    fn call_if_a_core_listens(&self, call: Call) {
+        if let Some(calls) = self.calls() {
+            let _ = calls.send(call);
+        }
+    }
+
     /// Where to put a call, while a core listens.
     fn calls(&self) -> Option<Sender<Call>> {
         match &*self.line.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -144,6 +154,9 @@ struct InMemoryConnection {
 
 impl Watching for InMemoryConnection {
     fn ask(&self, request: &Request) -> Result<(), LinkError> {
+        if self.messages.takes_no_more() {
+            return Err(LinkError::NoCore);
+        }
         let ask = Call::Ask {
             connection: self.number,
             request: request.clone(),
@@ -156,14 +169,20 @@ impl Watching for InMemoryConnection {
     fn next(&self, until: Option<Instant>) -> Result<Option<Message>, LinkError> {
         self.messages.next(until).map_err(|Ended| LinkError::NoCore)
     }
-}
 
-impl Drop for InMemoryConnection {
-    fn drop(&mut self) {
+    /// Ends the queue, and tells the core to forget the connection.
+    fn close(&self) {
+        self.messages.close();
         // A core that has gone needs no telling.
         let _ = self.calls.send(Call::Close {
             connection: self.number,
         });
+    }
+}
+
+impl Drop for InMemoryConnection {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -243,6 +262,10 @@ impl InMemoryListener {
                 watchers.tell(&push);
                 Serving::GoesOn
             }
+            Call::CloseTheWatching => {
+                watchers.close_all();
+                Serving::GoesOn
+            }
         }
     }
 
@@ -306,6 +329,12 @@ impl KeptOpen {
             .values()
             .filter(|watcher| watcher.document == push.document())
             .for_each(|watcher| watcher.replies.0.push(push.clone()));
-        self.0.retain(|_, watcher| !watcher.replies.0.is_closed());
+        self.0
+            .retain(|_, watcher| !watcher.replies.0.takes_no_more());
+    }
+
+    /// Drops the core's end of each connection, which closes it.
+    fn close_all(&mut self) {
+        self.0.clear();
     }
 }

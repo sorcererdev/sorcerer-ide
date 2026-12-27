@@ -1,0 +1,438 @@
+//! The exchange with the core once the document is open: what is to be sent, what is awaited, the row of
+//! actions that waits for it, and what was pressed meanwhile.
+
+use std::collections::VecDeque;
+
+use sorcerer_ide::protocol::messages::{Request, WireBlockChange, WireRefusal};
+
+use crate::actions::action::Action;
+use crate::actions::edits::{Landing, PlannedEdits};
+use crate::actions::row::Row;
+use crate::keys::lookup::Pressed;
+use crate::pointed::Pointed;
+use crate::selections::position::Position;
+use crate::selections::selection::Covered;
+
+/// What the answer awaited is to.
+pub(crate) enum Asked {
+    /// These edits.
+    Typed(PlannedEdits),
+    /// The edits that take indents out which nobody typed after.
+    IndentsOut,
+    /// One undo or one redo.
+    Turned,
+    /// The files of the document, to be saved.
+    Saved,
+    /// The whole document, to be read again.
+    DocumentAgain,
+}
+
+/// What the action that paused a row wants of the core.
+enum Wanted {
+    /// These edits, made in `group`, or in a new one when it is `None`.
+    Edits {
+        planned: PlannedEdits,
+        group: Option<u64>,
+    },
+    /// The same for the edits that take indents out which nobody typed after. No action asks for
+    /// them: they come at the end of a row, or before an undo.
+    IndentsOut {
+        planned: PlannedEdits,
+        group: Option<u64>,
+    },
+    Turns(Turns),
+    Save,
+}
+
+/// The way a change is turned: taken back, or made again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Undo,
+    Redo,
+}
+
+/// Undos or redos to be asked for, one after another: with 3 `times`, each is asked for once the one
+/// before is answered, and none after one that is refused. `times` is at least 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Turns {
+    way: Way,
+    times: usize,
+}
+
+/// Something that is taken in its turn, behind a row that waits and what came before it: what it does
+/// depends on what they leave.
+pub(crate) enum InLine {
+    /// A key.
+    Pressed(Pressed),
+    /// A click or a drag. The wheel does not wait.
+    Pointed(Pointed),
+    /// An action asked for by name.
+    Action(Action),
+    /// The text of a composition that has ended. Whether it is typed is judged in its turn, as for a key.
+    Composed(String),
+    /// A composition was opened behind what is in line: once that has run, what a begun sequence of keys
+    /// typed goes into the text, as it would have if the composition had opened at once. It types nothing
+    /// of its own.
+    CompositionBegun,
+}
+
+/// The exchange with the core. One request is in flight at a time: edits before a reading, and a
+/// reading before an undo, a redo or a save.
+///
+/// With `x` typed, its edit is to be sent and the row waits. Once it is sent its answer is awaited, and
+/// a `y` pressed then is in line. The answer lets the row go on to its end, and then the `y` is taken.
+#[derive(Default)]
+pub(crate) struct Exchange {
+    /// What is to be sent for the row that waits.
+    wanted: Option<Wanted>,
+    tries: Tries,
+    reading: Reading,
+    awaited: Option<Asked>,
+    clipboard: Clipboard,
+    /// What was selected when the clipboard was asked for, on its text as others change that. `None` for
+    /// one of which nothing is left.
+    to_paste_over: Vec<Option<Covered>>,
+    /// Where the heads go once the document has been read again.
+    landings: Vec<Landing>,
+    paused: Option<Row>,
+    /// The oldest first.
+    in_line: VecDeque<InLine>,
+}
+
+/// How often the edits asked for last are asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Tries {
+    #[default]
+    First,
+    /// Once more, after the core had closed the group they were to go in.
+    Second,
+}
+
+/// Whether the document is to be read again, which is asked for once at a time. Only a change that
+/// does not fit the copy, or a moment that has passed, begins a reading. The document that comes never
+/// does, so none leads to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Reading {
+    #[default]
+    NotNeeded,
+    /// It is asked for once a moment has passed, so that many changes make one reading.
+    InAMoment,
+    /// It is asked for once nothing else is awaited.
+    Needed,
+}
+
+/// What has become of asking the window for what the clipboard holds. This is apart from what is awaited
+/// of the core, so that a document can be read again meanwhile, and no reply is taken for the clipboard.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Clipboard {
+    #[default]
+    NotAskedFor,
+    Awaited,
+    /// The window has answered: `None` when there is no text.
+    HasCome(Option<String>),
+}
+
+/// What becomes of a row whose edits were refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AfterRefusal {
+    /// The same edits are asked for once more, and the row goes on waiting.
+    IsAskedAgain,
+    /// The row is to be ended.
+    Ends,
+}
+
+impl Exchange {
+    // --- What is sent and awaited ---
+
+    /// The next request about `document`, when no answer is awaited. Taking it means it is sent.
+    pub(crate) fn next_request(&mut self, document: &str) -> Option<Request> {
+        if self.awaited.is_some() {
+            return None;
+        }
+        let (request, asked) = self.next_to_ask(document)?;
+        self.awaited = Some(asked);
+        Some(request)
+    }
+
+    /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.
+    /// The rest waits for a reading that is due: only a copy in step tells which changes of an undo are
+    /// new to it. A reading that is refused stops none of them. Where the core still answers, the next
+    /// change that does not fit the copy has the document read again.
+    fn next_to_ask(&mut self, document: &str) -> Option<(Request, Asked)> {
+        match self.wanted.take() {
+            Some(Wanted::Edits { planned, group }) => Some((
+                request_to_type(document, &planned, group),
+                Asked::Typed(planned),
+            )),
+            Some(Wanted::IndentsOut { planned, group }) => Some((
+                request_to_type(document, &planned, group),
+                Asked::IndentsOut,
+            )),
+            waits if self.reading == Reading::Needed => {
+                self.wanted = waits;
+                self.reading = Reading::NotNeeded;
+                Some((request_to_read(document), Asked::DocumentAgain))
+            }
+            Some(Wanted::Turns(turns)) => {
+                self.wanted = turns.after_one().map(Wanted::Turns);
+                Some((request_to_turn(document, turns.way), Asked::Turned))
+            }
+            Some(Wanted::Save) => Some((request_to_save(document), Asked::Saved)),
+            None => None,
+        }
+    }
+
+    /// Whether nothing is to be sent and no answer is awaited.
+    pub(crate) fn is_settled(&self) -> bool {
+        self.awaited.is_none() && self.wanted.is_none() && self.reading != Reading::Needed
+    }
+
+    /// An answer has come: what it is to. `None` when none was awaited.
+    pub(crate) fn answered(&mut self) -> Option<Asked> {
+        self.awaited.take()
+    }
+
+    /// Whether an edit, an undo or a redo was asked for and no answer has come, so that nobody here can say
+    /// whether it was made, or a key is in line, which would be lost now. The blanks of an indent that nobody
+    /// typed after do not count, nor does a click.
+    pub(crate) fn has_typing_in_doubt(&self) -> bool {
+        let has_an_edit = matches!(self.awaited, Some(Asked::Typed(_) | Asked::Turned))
+            || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
+        let mut in_line = self.in_line.iter();
+        has_an_edit
+            || in_line.any(|next| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
+    }
+
+    /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
+    /// that waited is given, for its end to be taken.
+    pub(crate) fn into_the_paused_row(self) -> Option<Row> {
+        self.paused
+    }
+
+    // --- What a row asks for, which is to be paused then ---
+
+    /// Has `planned` sent, to be made in `group`, or in a new one when that is `None`.
+    pub(crate) fn ask_to_type(&mut self, planned: PlannedEdits, group: Option<u64>) {
+        self.wanted = Some(Wanted::Edits { planned, group });
+        self.tries = Tries::First;
+    }
+
+    /// Has as many changes as `times` says, at least 1, taken back or made again.
+    pub(crate) fn ask_to_turn(&mut self, way: Way, times: usize) {
+        self.wanted = Some(Wanted::Turns(Turns { way, times }));
+    }
+
+    /// Has the files of the document saved.
+    pub(crate) fn ask_to_save(&mut self) {
+        self.wanted = Some(Wanted::Save);
+    }
+
+    /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
+    /// that is refused nothing is sent again.
+    pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
+        self.wanted = Some(Wanted::IndentsOut { planned, group });
+    }
+
+    /// `planned` was refused. Where that is because their group was closed, by an undo or by a key in
+    /// another window, they are sent once more, in a group of their own. Any other refusal, and a
+    /// second one, is to end the row.
+    pub(crate) fn refused(&mut self, planned: PlannedEdits, refusal: &WireRefusal) -> AfterRefusal {
+        if refusal.reason == "group_closed" && self.tries == Tries::First {
+            self.ask_to_type(planned, None);
+            self.tries = Tries::Second;
+            AfterRefusal::IsAskedAgain
+        } else {
+            AfterRefusal::Ends
+        }
+    }
+
+    // --- The row that waits, and what is in line behind it ---
+
+    /// Keeps `row`, which goes on once the exchange is settled.
+    pub(crate) fn pause(&mut self, row: Row) {
+        self.paused = Some(row);
+    }
+
+    pub(crate) fn has_a_paused_row(&self) -> bool {
+        self.paused.is_some()
+    }
+
+    /// The core has made the edits that the row which waits asked for.
+    pub(crate) fn the_paused_row_has_edited(&mut self) {
+        if let Some(row) = &mut self.paused {
+            row.has_edited();
+        }
+    }
+
+    /// The row that waited, once there is nothing more for it to wait for.
+    pub(crate) fn row_to_go_on_with(&mut self) -> Option<Row> {
+        if self.is_settled() && self.clipboard != Clipboard::Awaited {
+            self.paused.take()
+        } else {
+            None
+        }
+    }
+
+    /// Ends the row that waits, and gives it: what is left of it does not run, and what it still wants
+    /// of the core is not asked for.
+    pub(crate) fn end_the_row(&mut self) -> Option<Row> {
+        self.wanted = None;
+        self.paused.take()
+    }
+
+    /// Puts `next` behind all that is in line.
+    pub(crate) fn put_in_line(&mut self, next: InLine) {
+        self.in_line.push_back(next);
+    }
+
+    /// Puts `next` before all that is in line, as it was pressed before them.
+    pub(crate) fn put_first_in_line(&mut self, next: InLine) {
+        self.in_line.push_front(next);
+    }
+
+    /// The first in line, once no row is paused and the exchange is settled. With a reading due the
+    /// text is out of step, and an edit planned in it could be refused.
+    pub(crate) fn next_in_line(&mut self) -> Option<InLine> {
+        if self.has_a_paused_row() || !self.is_settled() {
+            None
+        } else {
+            self.in_line.pop_front()
+        }
+    }
+
+    /// Whether what comes now goes in line: a row waits, or something is in line before it.
+    pub(crate) fn has_a_line(&self) -> bool {
+        self.has_a_paused_row() || !self.in_line.is_empty()
+    }
+
+    /// The window is asked for what the clipboard holds. The row that is to be paused waits for that, and
+    /// nothing is awaited of the core. `to_paste_over` is what is selected, none of it empty.
+    pub(crate) fn await_the_clipboard(&mut self, to_paste_over: Vec<Covered>) {
+        self.clipboard = Clipboard::Awaited;
+        self.to_paste_over = to_paste_over.into_iter().map(Some).collect();
+    }
+
+    /// The window has said what the clipboard holds, `None` for no text. Without a row that waits for
+    /// it, it is not kept.
+    pub(crate) fn clipboard_has_come(&mut self, text: Option<String>) {
+        if self.clipboard == Clipboard::Awaited {
+            self.clipboard = Clipboard::HasCome(text);
+        }
+    }
+
+    pub(crate) fn has_the_clipboard(&self) -> bool {
+        matches!(self.clipboard, Clipboard::HasCome(_))
+    }
+
+    /// What the clipboard held, for the row that waited for it. `None` when the window has not said, and
+    /// from then on: another paste is to ask again.
+    pub(crate) fn use_the_clipboard(&mut self) -> Option<Option<String>> {
+        self.to_paste_over.clear();
+        match std::mem::take(&mut self.clipboard) {
+            Clipboard::HasCome(text) => Some(text),
+            Clipboard::NotAskedFor | Clipboard::Awaited => None,
+        }
+    }
+
+    /// The row that asked for the clipboard has ended: what comes, or has come, is for nobody.
+    pub(crate) fn forget_the_clipboard(&mut self) {
+        self.clipboard = Clipboard::NotAskedFor;
+        self.to_paste_over.clear();
+    }
+
+    /// Others have made `changes` while the clipboard is awaited.
+    pub(crate) fn follow_what_to_paste_over(&mut self, changes: &[WireBlockChange]) {
+        for covered in &mut self.to_paste_over {
+            *covered = covered.and_then(|covered| covered.left_after(changes));
+        }
+    }
+
+    /// Whether the clipboard was to be pasted over a text of which nothing is left.
+    pub(crate) fn has_lost_what_to_paste_over(&self) -> bool {
+        self.to_paste_over.contains(&None)
+    }
+
+    /// Has the place of each click and drag in line go where `moved` says: the text has changed.
+    pub(crate) fn move_the_places_in_line(&mut self, moved: impl Fn(Position) -> Option<Position>) {
+        for next in &mut self.in_line {
+            if let InLine::Pointed(pointed) = next {
+                *pointed = pointed.with_its_place(&moved);
+            }
+        }
+    }
+
+    // --- Reading the document again ---
+
+    /// Something has shown that the copy is not in step. A document on its way will do: what was told
+    /// before it came is in it.
+    pub(crate) fn read_again(&mut self) {
+        if !self.awaits_the_document() {
+            self.reading = Reading::Needed;
+        }
+    }
+
+    /// Something in the copy is in doubt, and can wait a moment. A reading that comes sooner will do.
+    pub(crate) fn read_in_a_moment(&mut self) {
+        if !self.awaits_the_document() && self.reading == Reading::NotNeeded {
+            self.reading = Reading::InAMoment;
+        }
+    }
+
+    pub(crate) fn is_to_read_in_a_moment(&self) -> bool {
+        self.reading == Reading::InAMoment
+    }
+
+    fn awaits_the_document(&self) -> bool {
+        matches!(self.awaited, Some(Asked::DocumentAgain))
+    }
+
+    /// Has the document read again, and keeps `landings`, which are places in the text it will have.
+    pub(crate) fn read_again_and_land(&mut self, landings: Vec<Landing>) {
+        self.landings = landings;
+        self.read_again();
+    }
+
+    /// The landings that waited for the document, which wait no more. Mostly there are none.
+    pub(crate) fn landings_that_waited(&mut self) -> Vec<Landing> {
+        std::mem::take(&mut self.landings)
+    }
+}
+
+impl Turns {
+    /// Those left once one is asked for.
+    fn after_one(self) -> Option<Turns> {
+        (self.times > 1).then_some(Turns {
+            times: self.times - 1,
+            ..self
+        })
+    }
+}
+
+/// The request to make the edits of `planned` in `group`. With `None` they begin an undo of their own.
+fn request_to_type(document: &str, planned: &PlannedEdits, group: Option<u64>) -> Request {
+    Request::TypeInBlocks {
+        document: document.to_string(),
+        edits: planned.edits.clone(),
+        group,
+    }
+}
+
+fn request_to_turn(document: &str, way: Way) -> Request {
+    let document = document.to_string();
+    match way {
+        Way::Undo => Request::Undo { document },
+        Way::Redo => Request::Redo { document },
+    }
+}
+
+fn request_to_save(document: &str) -> Request {
+    Request::SaveDocument {
+        document: document.to_string(),
+    }
+}
+
+fn request_to_read(document: &str) -> Request {
+    Request::DocumentText {
+        document: document.to_string(),
+    }
+}

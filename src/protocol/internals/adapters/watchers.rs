@@ -27,6 +27,14 @@ impl Watchers {
             .for_each(|watcher| watcher.queue.push(push.clone()));
     }
 
+    /// Finishes the queue of each connection, and returns. The thread that writes to a connection closes
+    /// it once it has written what was in line, and then the connection leaves the watchers.
+    pub fn close_all(&self) {
+        self.locked()
+            .iter()
+            .for_each(|watcher| watcher.queue.finish());
+    }
+
     /// Counts a connection among those that watch `document`, until what it gives is dropped. From
     /// now on every push about the document goes in its queue, behind the first reply.
     pub fn add(&self, document: &str) -> AmongTheWatchers<'_> {

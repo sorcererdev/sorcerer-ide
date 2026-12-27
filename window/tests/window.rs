@@ -2,45 +2,25 @@
 //! in memory, its disk holding version A of `fixed_clock.rs`, and then makes the window over it.
 #![cfg(target_os = "macos")]
 
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+mod support;
 
 use gpui::{
-    Entity, InputEvent, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
+    Entity, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta,
+    ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
 };
-use sorcerer_ide_view::colour::GrammarColours;
 use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Row};
-use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
-use sorcerer_ide_view::link::in_process_core::InProcessCore;
-use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
-use sorcerer_ide_view::link::settle::settle;
-use sorcerer_ide_view::sorcerer_ide::agents::main::Agents;
-use sorcerer_ide_view::sorcerer_ide::documents::main::Documents;
-use sorcerer_ide_view::sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
-use sorcerer_ide_view::sorcerer_ide::protocol::commands::answer::answer;
-use sorcerer_ide_view::sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide_view::sorcerer_ide::protocol::messages::{Reply, Request};
-use sorcerer_ide_view::sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide_view::view::View;
 use sorcerer_ide_window::document_window::DocumentWindow;
-use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
-use sorcerer_ide_window::painted_rows::PaintedRun;
+use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
 use sorcerer_ide_window::theme::Theme;
-
-/// The 1,046 bytes of version A, whose version starts `5613ed51`.
-const VERSION_A: &str = include_str!("../../tests/fixtures/fixed_clock_a.rs.txt");
-
-/// The path of version A from the repository's root.
-const A_PATH: &str = "src/platform/adapters/fixed_clock.rs";
-
-/// How long a test waits for any one reply before it fails: far longer than an answer in memory
-/// takes, so it never decides a test that passes.
-const WAIT: Duration = Duration::from_secs(10);
+use support::{
+    A_PATH, TestCore, VERSION_A, character_width, click, cursor_painted, is_near, key_down,
+    last_key, last_painted, on_row, press_as_reported, text_of, text_of_the_last_row,
+    window_of_20_rows, window_over,
+};
 
 #[gpui::test]
 fn a_drawn_window_shows_the_header_then_line_1_in_the_rows_that_fit(cx: &mut TestAppContext) {
@@ -136,9 +116,9 @@ fn the_system_dark_paints_the_dark_theme_and_light_the_light(cx: &mut TestAppCon
 fn a_refusal_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let refusal = core.refusal_of_the_file("src/nothing.rs");
-    let view = core.settled_view("src/nothing.rs");
-    assert_eq!(view.status(), refusal);
-    let (window, cx) = window_over(view, cx);
+    let settled = core.settled_view("src/nothing.rs");
+    assert_eq!(settled.view.status(), refusal);
+    let (window, cx) = window_over(settled, cx);
 
     let painted = last_painted(&window, cx);
 
@@ -576,40 +556,10 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
     }
 }
 
-/// A window made over `view`, for a repository folder named `sorcerer-ide`, drawn once.
-fn window_over(
-    view: View,
-    cx: &mut TestAppContext,
-) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
-    cx.add_window_view(|window, cx| DocumentWindow::new(view, "sorcerer-ide", window, cx))
-}
-
-/// The same in a window of 20 rows: 19 of text and the status row.
-fn window_of_20_rows(
-    view: View,
-    cx: &mut TestAppContext,
-) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
-    let (window, cx) = window_over(view, cx);
-    cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
-    cx.run_until_parked();
-    (window, cx)
-}
-
-fn last_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Painted {
-    window.read_with(cx, |window, _| {
-        window
-            .painted()
-            .cloned()
-            .expect("the window has painted a frame")
-    })
-}
+// --- What a test does and reads --------------------------------------------------------------------
 
 fn rows_asked(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> usize {
     window.read_with(cx, |window, _| window.rows_asked())
-}
-
-fn last_key(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<KeyPress> {
-    window.read_with(cx, |window, _| window.last_key().cloned())
 }
 
 /// The number of the first line in the last painted frame, if it has one.
@@ -643,21 +593,6 @@ fn pixels_down(distance: Pixels) -> ScrollDelta {
     ScrollDelta::Pixels(point(px(0.), -distance))
 }
 
-/// Presses a key as the system reports it, written as GPUI's tests write one: `shift-g->G` is the
-/// `g` key with Shift, typing `G`. Nothing is filled in for a key written without what it types.
-fn press_as_reported(cx: &mut VisualTestContext, keystroke: &'static str) {
-    cx.simulate_event(key_down(keystroke));
-}
-
-/// The event of that press, as the key goes down.
-fn key_down(keystroke: &'static str) -> KeyDownEvent {
-    KeyDownEvent {
-        keystroke: Keystroke::parse(keystroke).unwrap(),
-        is_held: false,
-        prefer_character_input: false,
-    }
-}
-
 /// The colour the first `Keyword` run of the frame was painted in.
 fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
     let (row, run) = painted
@@ -674,37 +609,6 @@ fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
         })
         .expect("the frame holds a keyword");
     painted.rows[row][run].colour
-}
-
-fn text_of_the_last_row(painted: &Painted) -> String {
-    text_of(painted.rows.last().expect("the status row was painted"))
-}
-
-fn text_of(row: &[PaintedRun]) -> String {
-    row.iter().map(|run| run.text.as_str()).collect()
-}
-
-/// Whether two distances are the same, but for the rounding of adding up widths.
-fn is_near(one: Pixels, other: Pixels) -> bool {
-    (one - other).abs() < px(0.01)
-}
-
-/// The width of one ordinary character: that of the block cursor on the first one.
-fn character_width(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Pixels {
-    cursor_painted(window, cx).width
-}
-
-fn cursor_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> PaintedCursor {
-    last_painted(window, cx).cursor.expect("a cursor to see")
-}
-
-/// The point `x` from the left, half way down row `row`.
-fn on_row(row: usize, x: Pixels) -> Point<Pixels> {
-    point(x, LINE_HEIGHT * (row as f32 + 0.5))
-}
-
-fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {
-    cx.simulate_click(at, gpui::Modifiers::default());
 }
 
 fn press_the_button(cx: &mut VisualTestContext, at: Point<Pixels>) {
@@ -724,60 +628,4 @@ fn button_down(position: Point<Pixels>) -> MouseDownEvent {
 
 fn move_with_the_button_held(cx: &mut VisualTestContext, to: Point<Pixels>) {
     cx.simulate_mouse_move(to, MouseButton::Left, gpui::Modifiers::default());
-}
-
-/// A core serving in memory on a thread of its own, its disk holding version A at [`A_PATH`],
-/// with the protocol beside it to ask the core's own answer to a request.
-struct TestCore {
-    core: InProcessCore,
-    protocol: Arc<Protocol>,
-}
-
-impl TestCore {
-    fn with_version_a() -> TestCore {
-        TestCore::holding(VERSION_A)
-    }
-
-    /// The same with `text` in place of version A.
-    fn holding(text: &str) -> TestCore {
-        let (workspace, disk) = Workspace::in_memory();
-        disk.write(A_PATH, text);
-        let workspace = Arc::new(workspace);
-        let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
-        let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
-        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-        let protocol = Arc::new(Protocol::in_memory(workspace, agents, documents));
-        let core = InProcessCore::serving(Arc::clone(&protocol)).unwrap();
-        TestCore { core, protocol }
-    }
-
-    /// A view of `main` that has settled, with `show` to add at the top, coloured as the window
-    /// colours it.
-    fn settled_view(&self, show: &str) -> View {
-        self.settled(View::opening(
-            Some(show.to_string()),
-            Box::new(GrammarColours::new()),
-            default_mapping(),
-        ))
-    }
-
-    /// `view`, which is about to open on `main`, once it has settled.
-    fn settled(&self, mut view: View) -> View {
-        let link = InProcessCoreLink::watching(&self.core, "main").unwrap();
-        settle(&mut view, &link, WAIT).unwrap();
-        view
-    }
-
-    /// The core's own text when asked for the file's own node of `file`, as the view asks it.
-    fn refusal_of_the_file(&self, file: &str) -> String {
-        let request = Request::Nodes {
-            file: file.to_string(),
-            kind: Some("file".to_string()),
-            lines: None,
-        };
-        match answer(&self.protocol, request) {
-            Reply::Refused(refusal) => refusal.text,
-            Reply::Ok(answer) => panic!("expected a refusal, got {answer:?}"),
-        }
-    }
 }

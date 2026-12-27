@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::colour::colours::Colour;
+use crate::composition::Composition;
 
 /// A stretch of one line with one colour. Its text has tabs already turned into spaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,9 @@ pub struct Frame {
     pub keys: Option<Vec<KeyLine>>,
     /// The line typed so far while the prompt is open, without the `:` before it.
     pub prompt: Option<String>,
+    /// The composition that is open, to draw at the cursor, or in the prompt's line while that is open. It
+    /// is no part of the rows: copying text never takes it.
+    pub composition: Option<Composition>,
 }
 
 /// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`

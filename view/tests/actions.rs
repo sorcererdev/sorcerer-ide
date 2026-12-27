@@ -1,21 +1,34 @@
 //! Actions: the text form reads back, mistakes are named, and the registry has every action.
 
-use sorcerer_ide_view::actions::action::{Action, End, Object, OperatorName, Pair, Target};
+use sorcerer_ide_view::actions::action::{
+    Action, End, Object, OperatorName, Pair, Place, Side, Target,
+};
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 18] = [
+const PLAIN_TARGETS: [Target; 29] = [
     Target::Left,
     Target::Right,
+    Target::LeftOrStay,
+    Target::RightOrStay,
+    Target::PastTheCharacter,
     Target::Up,
     Target::Down,
     Target::NextWordStart,
     Target::NextWordStartOrLineEnd,
+    Target::NextWordStartOrLinesLeftBlank,
     Target::PreviousWordStart,
     Target::PreviousWordStartOrWholeLines,
+    Target::PreviousWordStartOrLinesLeftBlank,
     Target::NextWordEnd,
+    Target::NextWordEndOrStay,
+    Target::NextWordEndOrLinesLeftBlank,
+    Target::EndOfTheRun,
+    Target::EndOfTheRunOrNextWordStart,
     Target::LineStart,
     Target::FirstNonBlank,
+    Target::FirstNonBlankOrLineEnd,
     Target::LineEnd,
+    Target::LineEndOrLinesLeftBlank,
     Target::FirstLine,
     Target::Line,
     Target::LastCharacterOfTheCount,
@@ -41,12 +54,15 @@ fn every_object() -> Vec<Object> {
         Object::Line,
         Object::InsideWord,
         Object::InsideWordOrWholeLines,
+        Object::InsideWordOrLinesLeftBlank,
         Object::AroundWord,
+        Object::AroundWordOrLinesLeftBlank,
     ];
     for pair in pairs {
         objects.push(Object::Inside(pair));
         objects.push(Object::InsideBeforeLineEnd(pair));
         objects.push(Object::Around(pair));
+        objects.push(Object::AroundOrLinesLeftBlank(pair));
     }
     objects
 }
@@ -58,7 +74,11 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Collapse(End::Head),
         Action::Collapse(End::FirstLine),
         Action::Operator(OperatorName::Copy),
+        Action::Operator(OperatorName::Delete),
+        Action::Operator(OperatorName::Change),
         Action::Copy,
+        Action::Delete,
+        Action::Change,
         Action::Register(None),
         Action::Register(Some('+')),
         Action::CountDigit(0),
@@ -68,6 +88,14 @@ fn one_of_every_action() -> Vec<Action> {
             value: "visual".to_string(),
         },
         Action::Cancel,
+        Action::DeleteBack,
+        Action::BreakLine,
+        Action::OpenLine(Side::Below),
+        Action::OpenLine(Side::Above),
+        Action::Undo,
+        Action::Redo,
+        Action::Repeat,
+        Action::Save,
         Action::ShowKeys,
         Action::AskAction,
         Action::InsertText(None),
@@ -81,6 +109,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::ScrollWithWheel,
         Action::Quit,
     ];
+    actions.extend([Place::After, Place::Before].map(Action::Paste));
     actions.extend(every_target().into_iter().map(Action::Move));
     actions.extend(every_target().into_iter().map(Action::Extend));
     actions.extend(every_object().into_iter().map(Action::Select));
@@ -203,8 +232,5 @@ fn the_registry_has_a_sentence_for_every_action() {
             "{} is not an action",
             entry.name
         );
-    }
-    for forbidden in ["delete", "change", "paste", "undo", "save"] {
-        assert!(registry().iter().all(|entry| entry.name != forbidden));
     }
 }

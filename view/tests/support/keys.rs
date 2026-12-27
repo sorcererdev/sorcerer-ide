@@ -1,21 +1,229 @@
-//! Pressing keys in a test, written as a mapping spells them.
+//! Pressing keys in a test, written as a mapping spells them, and the desk they are pressed at.
 
-use std::time::Duration;
+use std::time::Instant;
 
+use sorcerer_ide::protocol::commands::close_watching::close_watching;
+use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireRefusal};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
 use sorcerer_ide_view::keys::mapping::Mapping;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 
-use super::core::{A_PATH, TestCore};
+use super::core::{A_PATH, TestCore, VERSION_A};
+use super::documents::{head, put_the_head_at};
+use super::recording_link::{RecordingLink, WAIT};
 
-/// How long any one reply is awaited: far longer than an answer in memory takes, so it never
-/// decides a test that passes.
-const WAIT: Duration = Duration::from_secs(10);
+/// The rows of text of a desk's window.
+const ROWS: usize = 20;
+
+/// The file that holds a desk's text, when that is not version A.
+const TEXT_PATH: &str = "src/text.txt";
+
+/// A view with its core and its link: each key is pressed and the exchange settled after it.
+///
+/// `Desk::on_version_a().at(1033)` has the cursor on `time` in line 36, in a window of 20 rows. The
+/// file is the only block of `main`.
+pub struct Desk {
+    pub view: View,
+    pub link: RecordingLink,
+    pub core: TestCore,
+}
+
+impl Desk {
+    /// A desk with the built-in mapping on version A of `fixed_clock.rs`, at [`A_PATH`].
+    pub fn on_version_a() -> Desk {
+        Desk::on_text(VERSION_A)
+    }
+
+    /// A desk with the built-in mapping on a file that holds `text`. Version A is shown from its own
+    /// path, [`A_PATH`], so that an agent finds its functions there to replace. Any other text is in
+    /// `src/text.txt`, a file of no language, which is one node.
+    pub fn on_text(text: &str) -> Desk {
+        Desk::with(built_in("vim").unwrap(), text)
+    }
+
+    /// A desk on a file that holds `text`, at the path that [`Desk::on_text`] says, its mapping read
+    /// from `toml`, which may name a built-in one as its parent.
+    pub fn with_mapping(toml: &str, text: &str) -> Desk {
+        Desk::with(mapping_of(toml), text)
+    }
+
+    fn with(mapping: Mapping, text: &str) -> Desk {
+        let core = TestCore::with_version_a();
+        if text == VERSION_A {
+            return Desk::showing(A_PATH, core, mapping, ROWS);
+        }
+        core.disk.write(TEXT_PATH, text);
+        Desk::showing(TEXT_PATH, core, mapping, ROWS)
+    }
+
+    /// A desk settled on `file` of `core`, with `rows` rows of text.
+    fn showing(file: &str, core: TestCore, mapping: Mapping, rows: usize) -> Desk {
+        let link = core.watching_main();
+        let mut view = View::opening(Some(file.to_string()), Box::new(NoColours), mapping);
+        settle(&mut view, &link, WAIT).unwrap();
+        view.take(Input::Resize { rows });
+        Desk { view, link, core }
+    }
+
+    /// The desk with the cursor at `byte` of the first block, by moves from its first line.
+    pub fn at(mut self, byte: usize) -> Desk {
+        put_the_head_at(&mut self.view, byte);
+        self
+    }
+
+    /// Presses each of `keys` in turn, as [`press`] does, and settles the exchange after each.
+    pub fn press(&mut self, keys: &str) {
+        for spelling in keys.split(' ') {
+            press(&mut self.view, spelling);
+            self.settle();
+        }
+    }
+
+    /// Gives the view the pushes that have come, up to change `number` of the first block's file: until
+    /// each block of that file has been told of it. It waits for one that is still on its way, and for
+    /// none that came before, as with a reply.
+    ///
+    /// A reply cannot be passed over, as messages keep their order: with one held back, let it come
+    /// first.
+    pub fn take_pushes_up_to(&mut self, number: u64) {
+        let blocks = self.blocks_of_the_first_file();
+        while !self.link.has_told_of_change(number, &blocks) {
+            self.take_the_next_push();
+        }
+    }
+
+    /// Gives the view the pushes that have come, up to the one that says the first block's file was
+    /// saved for the `count`th time since the link was opened: 1 for the first save. A save has no
+    /// number of its own. It waits as [`Desk::take_pushes_up_to`] does.
+    pub fn take_pushes_up_to_save(&mut self, count: usize) {
+        let file = self.view.blocks()[0].file.clone();
+        while self.link.saves_told_of(&file) < count {
+            self.take_the_next_push();
+        }
+    }
+
+    fn take_the_next_push(&mut self) {
+        match self.link.next_soon() {
+            Message::Reply(reply) => panic!("a reply is before the push: {reply:?}"),
+            push => self.view.take(Input::FromCore(push)),
+        }
+    }
+
+    /// The numbers of the blocks of the first block's file, that one included.
+    fn blocks_of_the_first_file(&self) -> Vec<u64> {
+        let blocks = self.view.blocks();
+        blocks
+            .iter()
+            .filter(|block| block.file == blocks[0].file)
+            .map(|block| block.number)
+            .collect()
+    }
+
+    /// Presses keys and sends what the view asks, without taking a reply. The replies wait on the link
+    /// until [`Desk::let_the_reply_come`]. The core does what is asked: for a refusal by hand see
+    /// [`Desk::refuse_what_is_asked`].
+    pub fn press_with_the_reply_held(&mut self, keys: &str) {
+        for spelling in keys.split(' ') {
+            press(&mut self.view, spelling);
+            if let Some(request) = self.view.next_request() {
+                self.link.ask(&request).unwrap();
+            }
+        }
+    }
+
+    /// Gives the view the reply that was held back, and settles the exchange: what the view asks next is
+    /// sent and answered too.
+    pub fn let_the_reply_come(&mut self) {
+        self.settle();
+    }
+
+    /// Refuses what the view asks now, with `reason` and `text`, and gives the request back. The core
+    /// never sees it, so it changes nothing and no reply of its own is left on the link.
+    ///
+    /// The keys before it are pressed with [`press`], which sends nothing, and so are those that are to
+    /// wait behind the request:
+    ///
+    /// ```text
+    /// press(&mut desk.view, "z i q");
+    /// desk.refuse_what_is_asked("no_such_block", "no.");
+    /// desk.let_the_reply_come();
+    /// ```
+    ///
+    /// The last line settles what the view asks after the refusal.
+    pub fn refuse_what_is_asked(&mut self, reason: &str, text: &str) -> Request {
+        let request = self.view.next_request().expect("the view asks nothing now");
+        let refused = Reply::Refused(WireRefusal {
+            reason: reason.to_string(),
+            text: text.to_string(),
+            now: None,
+            files: Vec::new(),
+        });
+        self.view.take(Input::FromCore(Message::Reply(refused)));
+        request
+    }
+
+    /// Waits until the core has done all that was asked on the desk's link. Its replies wait there.
+    pub fn wait_until_the_core_has_answered(&self) {
+        // The core takes one request at a time: with this reply come, it has answered all before it.
+        self.core.watching_main().next_soon();
+    }
+
+    /// Has the core close the connection, as it does when it could not tell of a change, and tells the
+    /// view. What was still in line on the link is lost, a reply that was held back too.
+    pub fn lose_the_connection(&mut self) {
+        close_watching(&self.core.protocol);
+        while let Ok(lost) = self.link.next(Some(Instant::now() + WAIT)) {
+            lost.expect("the core did not close the connection in 10 seconds");
+        }
+        self.view.take(Input::LinkClosed);
+    }
+
+    /// Opens another connection to the desk's core, and settles the exchange.
+    pub fn connect_again(&mut self) {
+        self.link = self.core.watching_main();
+        self.view.take(Input::LinkOpened);
+        self.settle();
+    }
+
+    /// Puts a core that has just started in the place of the desk's. Its disk has version A, and it has no
+    /// document yet.
+    pub fn start_the_core_again(&mut self) {
+        self.core = TestCore::with_version_a();
+    }
+
+    /// The text of the first block, as the view has it.
+    pub fn text(&self) -> String {
+        self.view.blocks()[0].text.clone()
+    }
+
+    fn settle(&mut self) {
+        settle(&mut self.view, &self.link, WAIT).unwrap();
+    }
+}
+
+/// The text, the head and the mode are these, and nothing waits for another key.
+pub fn assert_typed(desk: &Desk, text: &str, at: usize, mode: &str) {
+    assert_eq!(desk.text(), text);
+    assert_eq!(head(&desk.view), at, "{text}");
+    assert_eq!(desk.view.context("mode"), Some(mode), "{text}");
+    assert_eq!(desk.view.keys_so_far(), "", "{text}");
+    assert!(desk.view.settled(), "{text}");
+}
+
+/// `at` of version A renamed to `at_time`, 5 bytes longer, by an agent.
+pub fn agent_renames_at(desk: &Desk) {
+    desk.core.agent_replaces(
+        A_PATH,
+        "pub fn at(time: SystemTime) -> Self {",
+        "pub fn at_time(time: SystemTime) -> Self {\n        Self { time }\n    }",
+    );
+}
 
 /// Presses each of `keys` in turn. They are in the mapping's spelling with a space between two:
 /// `"3 6 G"` presses three keys, and `"ctrl-d"` one.
@@ -26,25 +234,13 @@ pub fn press(view: &mut View, keys: &str) {
 }
 
 /// A view settled on version A with `rows` rows of text, its mapping read from `toml`. The
-/// mapping may name a built-in one as its parent.
+/// mapping may name a built-in one as its parent. Its core is gone: a test that edits keeps a [`Desk`].
 pub fn view_with_mapping(toml: &str, rows: usize) -> View {
-    let mapping = read_mapping(toml, &|name| built_in(name)).unwrap();
-    settled_view(&TestCore::with_version_a(), A_PATH, mapping, rows)
+    Desk::showing(A_PATH, TestCore::with_version_a(), mapping_of(toml), rows).view
 }
 
-/// A view with the built-in mapping and `rows` rows of text, settled on a file that holds `text`.
-pub fn view_of_text(text: &str, rows: usize) -> View {
-    const PATH: &str = "src/text.txt";
-    let core = TestCore::with_version_a();
-    core.disk.write(PATH, text);
-    settled_view(&core, PATH, built_in("vim").unwrap(), rows)
-}
-
-fn settled_view(core: &TestCore, file: &str, mapping: Mapping, rows: usize) -> View {
-    let mut view = View::opening(Some(file.to_string()), Box::new(NoColours), mapping);
-    settle(&mut view, &core.watching_main(), WAIT).unwrap();
-    view.take(Input::Resize { rows });
-    view
+fn mapping_of(toml: &str) -> Mapping {
+    read_mapping(toml, &|name| built_in(name)).unwrap()
 }
 
 /// The press a keyboard makes for `spelling`. `G` is a press that types `G`, `space` one that

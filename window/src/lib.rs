@@ -2,10 +2,13 @@
 pub mod document_window;
 pub mod frame_element;
 pub mod listeners;
+pub mod measuring;
+pub mod messages;
 pub mod painted_rows;
 pub mod shaped_rows;
 pub mod start;
 pub mod stderr_log;
+pub mod text_input;
 pub mod theme;
 // spellbook:end window-top-level-files
 // spellbook:region window-top-level-folders (from window/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

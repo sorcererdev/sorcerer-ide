@@ -7,6 +7,7 @@ use crate::selections::selection::Covered;
 use crate::selections::spots::{Class, Spot};
 use crate::selections::targets::up_to_or_whole_lines;
 use crate::selections::text::DocumentText;
+use crate::selections::whole_lines::{or_lines_left_blank, whole_lines};
 
 /// What `object` covers at `at`, `times` over: `times` lines, words or enclosing pairs. In version
 /// A of `fixed_clock.rs`, `inside_word` at byte 1034 covers 1033 to 1037 and `line` at 1030 covers
@@ -28,6 +29,15 @@ pub fn range_of(
             inside_pair(pair, at, times, text).map(|covered| before_its_line_end(covered, text))
         }
         Object::Around(pair) => around_pair(pair, at, times, text),
+        Object::InsideWordOrLinesLeftBlank => {
+            or_lines_left_blank(inside_words_or_whole_lines(at, times, text)?, text)
+        }
+        Object::AroundWordOrLinesLeftBlank => {
+            or_lines_left_blank(around_words(at, times, text)?, text)
+        }
+        Object::AroundOrLinesLeftBlank(pair) => {
+            or_lines_left_blank(around_pair(pair, at, times, text)?, text)
+        }
     }
 }
 
@@ -42,12 +52,7 @@ fn lines(at: Position, times: usize, text: &DocumentText) -> Option<Covered> {
     let last = first
         .saturating_add(times.saturating_sub(1))
         .min(last_of_all);
-    let (first_line, last_line) = (text.line(first)?, text.line(last)?);
-    Some(Covered {
-        start: first_line.at(first_line.start()),
-        end: last_line.at(last_line.past_the_line_end()),
-        whole_lines: true,
-    })
+    whole_lines(first, last, text)
 }
 
 /// The run `at` is in, and the `times - 1` runs after it. Blanks between words are runs, so in

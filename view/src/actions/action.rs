@@ -10,19 +10,48 @@
 pub enum Target {
     Left,
     Right,
+    /// As `Left`, but at a line's start it is where the head is.
+    LeftOrStay,
+    /// As `Right`, but on an empty line it is where the head is.
+    RightOrStay,
+    /// After the character the head is on, to type there. An empty line has none, and the head stays.
+    PastTheCharacter,
     Up,
     Down,
     NextWordStart,
     /// The start of the next word, but no further than the end of the line the last word is on.
     NextWordStartOrLineEnd,
+    /// As `NextWordStartOrLineEnd`. An operator takes the whole lines where it goes over more than one
+    /// and would leave no more than blanks on them.
+    NextWordStartOrLinesLeftBlank,
     PreviousWordStart,
     /// The start of the word before. An operator takes whole lines where it comes from the start
     /// of a line and only blanks are before that word.
     PreviousWordStartOrWholeLines,
+    /// As `PreviousWordStartOrWholeLines`, but an operator also takes the whole lines where it goes over
+    /// more than one and would leave no more than blanks on them.
+    PreviousWordStartOrLinesLeftBlank,
     NextWordEnd,
+    /// As `NextWordEnd`, but at the document's end it is where the head is.
+    NextWordEndOrStay,
+    /// As `NextWordEnd`. An operator takes the whole lines where it goes over more than one and would
+    /// leave no more than blanks on them.
+    NextWordEndOrLinesLeftBlank,
+    /// The last character of the run the head is in, of a word, of other marks, or of the blanks on its
+    /// line. With a count it is the end of the last of so many words. On an empty line the head stays.
+    EndOfTheRun,
+    /// As `EndOfTheRun` from a word or a mark. From a blank or an empty line as `NextWordStartOrLineEnd`,
+    /// but where the document ends the head stays. In `one   two`, from the `o` it is the `e`, and an
+    /// operator takes that too; from the first blank it is the `t`, and an operator takes the blanks.
+    EndOfTheRunOrNextWordStart,
     LineStart,
     FirstNonBlank,
+    /// As `FirstNonBlank`, but on a line of blanks it is after them, to type there.
+    FirstNonBlankOrLineEnd,
     LineEnd,
+    /// As `LineEnd`. An operator takes the whole lines where it goes over more than one and would leave
+    /// no more than blanks on them.
+    LineEndOrLinesLeftBlank,
     FirstLine,
     Line,
     /// The last of as many characters as the count says, the head's own the first: with 3, two to
@@ -56,12 +85,21 @@ pub enum Object {
     /// The word as an operator takes it. An empty line gives no text, and with a count that ends on one
     /// it is whole lines when only blanks are before the first word.
     InsideWordOrWholeLines,
+    /// As `InsideWordOrWholeLines`, but also the whole lines where it goes over more than one and would
+    /// leave no more than blanks on them.
+    InsideWordOrLinesLeftBlank,
     AroundWord,
+    /// As `AroundWord`, but the whole lines where it goes over more than one and would leave no more
+    /// than blanks on them.
+    AroundWordOrLinesLeftBlank,
     Inside(Pair),
     /// What is inside the pair, less a line end that is its last character: in `(a` with `)` on the
     /// line below it is `a`. Whole lines keep theirs.
     InsideBeforeLineEnd(Pair),
     Around(Pair),
+    /// As `Around`, but the whole lines where it goes over more than one and would leave no more than
+    /// blanks on them.
+    AroundOrLinesLeftBlank(Pair),
 }
 
 /// An end of a selection. `collapse start` makes each selection empty at its start.
@@ -76,10 +114,30 @@ pub enum End {
     FirstLine,
 }
 
-/// What an operator does. Only `copy` exists in this part.
+/// What an operator does with the text it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorName {
+    /// Puts it in the register.
     Copy,
+    /// Puts it in the register and takes it out. Whole lines go with their line ends.
+    Delete,
+    /// As `Delete`, but whole lines leave one line to type on, which has the indent of the first.
+    Change,
+}
+
+/// A side of a line. `open_line above` makes a line above the cursor's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Below,
+    Above,
+}
+
+/// Where text is pasted at a cursor: characters after or before the one it is on, and lines below or
+/// above its line. Over a selection it makes no difference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    After,
+    Before,
 }
 
 /// One thing the editor can be asked to do.
@@ -91,7 +149,14 @@ pub enum Action {
     Collapse(End),
     Operator(OperatorName),
     Copy,
-    /// The register the next copy uses. `None` until a character is given.
+    /// Takes out what the selections cover, and never waits for a motion.
+    Delete,
+    /// Takes out what the selections cover, but of whole lines leaves one to type on. It never waits for
+    /// a motion.
+    Change,
+    /// Puts the text of the register beside each cursor, or in place of what is selected.
+    Paste(Place),
+    /// The register the next copy, delete, change or paste uses. `None` until a character is given.
     Register(Option<char>),
     CountDigit(u8),
     /// Sets a context the mapping declared: `set prompt open`.
@@ -100,9 +165,24 @@ pub enum Action {
         value: String,
     },
     Cancel,
+    /// Takes out the character before the cursor, or the line end before it at a line's start.
+    DeleteBack,
+    /// Ends the line at the cursor and goes on typing on a new one, with the same indent.
+    BreakLine,
+    /// Makes an empty line on this side of the cursor's, with the same indent, and goes to it.
+    OpenLine(Side),
+    /// Takes the newest change back, or as many as the count says.
+    Undo,
+    /// Makes the change that was undone last again, or as many as the count says.
+    Redo,
+    /// Makes the last change again where the cursor is, with its count or the one that waits.
+    Repeat,
+    /// Writes every file of the document that has unsaved edits to the disk.
+    Save,
     ShowKeys,
     AskAction,
-    /// Text for the prompt. `None` until a character is given.
+    /// Text for the prompt while it is open, and otherwise for the document. `None` until a
+    /// character is given.
     InsertText(Option<String>),
     PromptAccept,
     PromptCancel,
@@ -118,6 +198,8 @@ const EXTEND: &str = "extend";
 const SELECT: &str = "select";
 const COLLAPSE: &str = "collapse";
 const OPERATOR: &str = "operator";
+const OPEN_LINE: &str = "open_line";
+const PASTE: &str = "paste";
 const REGISTER: &str = "register";
 const COUNT_DIGIT: &str = "count_digit";
 const SET: &str = "set";
@@ -126,7 +208,15 @@ const INSERT_TEXT: &str = "insert_text";
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
     ("copy", Action::Copy),
+    ("delete", Action::Delete),
+    ("change", Action::Change),
     ("cancel", Action::Cancel),
+    ("delete_back", Action::DeleteBack),
+    ("break_line", Action::BreakLine),
+    ("undo", Action::Undo),
+    ("redo", Action::Redo),
+    ("repeat", Action::Repeat),
+    ("save", Action::Save),
     ("show_keys", Action::ShowKeys),
     ("ask_action", Action::AskAction),
     ("prompt_accept", Action::PromptAccept),
@@ -145,6 +235,9 @@ const BEFORE_CHARACTER: &str = "before_character";
 const TARGETS: &[(&str, Target)] = &[
     ("left", Target::Left),
     ("right", Target::Right),
+    ("left_or_stay", Target::LeftOrStay),
+    ("right_or_stay", Target::RightOrStay),
+    ("past_the_character", Target::PastTheCharacter),
     ("up", Target::Up),
     ("down", Target::Down),
     ("next_word_start", Target::NextWordStart),
@@ -152,15 +245,41 @@ const TARGETS: &[(&str, Target)] = &[
         "next_word_start_or_line_end",
         Target::NextWordStartOrLineEnd,
     ),
+    (
+        "next_word_start_or_lines_left_blank",
+        Target::NextWordStartOrLinesLeftBlank,
+    ),
     ("previous_word_start", Target::PreviousWordStart),
     (
         "previous_word_start_or_whole_lines",
         Target::PreviousWordStartOrWholeLines,
     ),
+    (
+        "previous_word_start_or_lines_left_blank",
+        Target::PreviousWordStartOrLinesLeftBlank,
+    ),
     ("next_word_end", Target::NextWordEnd),
+    ("next_word_end_or_stay", Target::NextWordEndOrStay),
+    (
+        "next_word_end_or_lines_left_blank",
+        Target::NextWordEndOrLinesLeftBlank,
+    ),
+    ("end_of_the_run", Target::EndOfTheRun),
+    (
+        "end_of_the_run_or_next_word_start",
+        Target::EndOfTheRunOrNextWordStart,
+    ),
     ("line_start", Target::LineStart),
     ("first_non_blank", Target::FirstNonBlank),
+    (
+        "first_non_blank_or_line_end",
+        Target::FirstNonBlankOrLineEnd,
+    ),
     ("line_end", Target::LineEnd),
+    (
+        "line_end_or_lines_left_blank",
+        Target::LineEndOrLinesLeftBlank,
+    ),
     ("first_line", Target::FirstLine),
     ("line", Target::Line),
     (
@@ -177,12 +296,21 @@ const OBJECTS: &[(&str, Object)] = &[
     ("line", Object::Line),
     ("inside_word", Object::InsideWord),
     ("inside_word_or_whole_lines", Object::InsideWordOrWholeLines),
+    (
+        "inside_word_or_lines_left_blank",
+        Object::InsideWordOrLinesLeftBlank,
+    ),
     ("around_word", Object::AroundWord),
+    (
+        "around_word_or_lines_left_blank",
+        Object::AroundWordOrLinesLeftBlank,
+    ),
 ];
 
 const INSIDE: &str = "inside";
 const INSIDE_BEFORE_LINE_END: &str = "inside_before_line_end";
 const AROUND: &str = "around";
+const AROUND_OR_LINES_LEFT_BLANK: &str = "around_or_lines_left_blank";
 
 /// Makes an object of its pair: `Object::Inside` is one.
 type ObjectOfAPair = fn(Pair) -> Object;
@@ -192,6 +320,7 @@ const OBJECTS_OF_A_PAIR: &[(&str, ObjectOfAPair)] = &[
     (INSIDE, Object::Inside),
     (INSIDE_BEFORE_LINE_END, Object::InsideBeforeLineEnd),
     (AROUND, Object::Around),
+    (AROUND_OR_LINES_LEFT_BLANK, Object::AroundOrLinesLeftBlank),
 ];
 
 /// The pairs, each by its opening mark.
@@ -209,7 +338,28 @@ const ENDS: &[(&str, End)] = &[
     ("first_line", End::FirstLine),
 ];
 
-const OPERATORS: &[(&str, OperatorName)] = &[("copy", OperatorName::Copy)];
+const SIDES: &[(&str, Side)] = &[("below", Side::Below), ("above", Side::Above)];
+
+const PLACES: &[(&str, Place)] = &[("after", Place::After), ("before", Place::Before)];
+
+/// The operators, each by its word, which is also the value of the context `waiting` while it waits.
+const OPERATORS: &[(&str, OperatorName)] = &[
+    ("copy", OperatorName::Copy),
+    ("delete", OperatorName::Delete),
+    ("change", OperatorName::Change),
+];
+
+impl OperatorName {
+    /// The operator's word: `delete`.
+    pub(crate) fn word(self) -> &'static str {
+        word_of(OPERATORS, &self)
+    }
+
+    /// The words of all of them, `copy` first.
+    pub(crate) fn words() -> impl Iterator<Item = &'static str> {
+        OPERATORS.iter().map(|(word, _)| *word)
+    }
+}
 
 impl Action {
     /// Reads an action from its text form.
@@ -233,6 +383,12 @@ impl Action {
             OPERATOR => one_word(name, "an operator", &words)
                 .and_then(|word| value_of(OPERATORS, "operator", word))
                 .map(Action::Operator),
+            OPEN_LINE => one_word(name, "a side", &words)
+                .and_then(|word| value_of(SIDES, "side", word))
+                .map(Action::OpenLine),
+            PASTE => one_word(name, "a place", &words)
+                .and_then(|word| value_of(PLACES, "place", word))
+                .map(Action::Paste),
             REGISTER => optional_character(name, rest).map(Action::Register),
             COUNT_DIGIT => one_word(name, "a digit", &words)
                 .and_then(digit)
@@ -254,6 +410,8 @@ impl Action {
             Action::Select(object) => format!("{SELECT} {}", object.text()),
             Action::Collapse(end) => format!("{COLLAPSE} {}", word_of(ENDS, end)),
             Action::Operator(name) => format!("{OPERATOR} {}", word_of(OPERATORS, name)),
+            Action::OpenLine(side) => format!("{OPEN_LINE} {}", word_of(SIDES, side)),
+            Action::Paste(place) => format!("{PASTE} {}", word_of(PLACES, place)),
             Action::Register(character) => {
                 format!(
                     "{REGISTER}{}",
@@ -298,9 +456,19 @@ impl Action {
             | Action::Collapse(_)
             | Action::Operator(_)
             | Action::Copy
+            | Action::Delete
+            | Action::Change
+            | Action::Paste(_)
             | Action::CountDigit(_)
             | Action::Set { .. }
             | Action::Cancel
+            | Action::DeleteBack
+            | Action::BreakLine
+            | Action::OpenLine(_)
+            | Action::Undo
+            | Action::Redo
+            | Action::Repeat
+            | Action::Save
             | Action::ShowKeys
             | Action::AskAction
             | Action::PromptAccept
@@ -370,6 +538,7 @@ impl Object {
             Object::Inside(pair) => with_pair(INSIDE, pair),
             Object::InsideBeforeLineEnd(pair) => with_pair(INSIDE_BEFORE_LINE_END, pair),
             Object::Around(pair) => with_pair(AROUND, pair),
+            Object::AroundOrLinesLeftBlank(pair) => with_pair(AROUND_OR_LINES_LEFT_BLANK, pair),
             plain => word_of(OBJECTS, plain).to_string(),
         }
     }

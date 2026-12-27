@@ -50,6 +50,23 @@ pub fn next_word_end(from: Position, times: usize, text: &DocumentText) -> Optio
     moved_by_words(from, times, text, end_of_the_next_word)
 }
 
+/// The last character of the run `from` is in: of a word, of other marks, or of the blanks on its line.
+/// With `times` above 1 it then goes on as `next_word_end` does. In `one two`, from the second `e` it
+/// stays, and twice from there it is the `o` of `two`. On an empty line it stays too.
+pub fn end_of_the_run(from: Position, times: usize, text: &DocumentText) -> Option<Position> {
+    let start = Spot::of(from, text)?;
+    let in_the_run = |spot: &Spot| {
+        spot.line_number() == start.line_number()
+            && spot.character(text).is_some()
+            && spot.class(text) == start.class(text)
+    };
+    let end = std::iter::successors(Some(start), |spot| spot.next(text).filter(in_the_run))
+        .last()
+        .unwrap_or(start);
+    let more = times.saturating_sub(1);
+    Some(stepped(end, more, text, end_of_the_next_word).position())
+}
+
 /// The start of the word before `from`, `times` over; an empty line is a word. In `foo bar`, from
 /// the `r` it is the `b`, and from there the `f`. `None` at the start of the document.
 pub fn previous_word_start(from: Position, times: usize, text: &DocumentText) -> Option<Position> {

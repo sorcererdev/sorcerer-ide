@@ -9,11 +9,13 @@
 # - `name`: its own, and no other case's.
 # - `text`, the document, or `file`, the name of a file in `tests/fixtures/`.
 # - `start`: the cursor's line, from 1, and its byte in that line, from 0. `[1, 0]` when left out.
-# - `keys`: as the mapping spells them, with a space between two.
+# - `keys`: as the mapping spells them, with a space between two. A case that begins typing ends with
+#   `escape`: the script leaves typing by itself at the end, and the view does not.
 # - `rows`: the rows of text in the window, for `ctrl-d` and `ctrl-u`.
 # - `differs`: why the view is meant to give something else. The test fails if it does not.
 # - `gives`: with `differs`, what the view gives: the cursor's line and byte, the mode, the
-#   register's text and its kind, as in `2:4 n "one" v`. The test fails if it gives something else.
+#   register's text and its kind, and the document's text without its last line end, as in
+#   `2:4 n "one" v "one\ntwo one"`. The test fails if it gives something else.
 #
 # The script reads only this much of TOML: `[[case]]`, and on one line each a string in double or
 # single quotes, a whole number, or a list of whole numbers.
@@ -228,7 +230,7 @@ name = "j from a tab"
 text = "\tab\nabcdefghij\n"
 keys = "j"
 differs = "the view keeps the tab's first drawn column, and Neovim its last"
-gives = '2:0 n "" v'
+gives = '2:0 n "" v "\tab\nabcdefghij"'
 
 [[case]]
 name = "j from wide characters"
@@ -236,7 +238,7 @@ text = "日本語\nabcdef\n"
 start = [1, 6]
 keys = "j"
 differs = "the view counts each character as one column, and Neovim a wide one as two"
-gives = '2:2 n "" v'
+gives = '2:2 n "" v "日本語\nabcdef"'
 
 [[case]]
 name = "k"
@@ -349,7 +351,7 @@ name = "w over a word of two scripts"
 text = "日本カタ ok\n"
 keys = "w"
 differs = "the view counts every letter alike, and Neovim ends a word where the script changes"
-gives = '1:13 n "" v'
+gives = '1:13 n "" v "日本カタ ok"'
 
 [[case]]
 name = "w from an empty line to an empty last line"
@@ -1293,7 +1295,7 @@ text = "print(\"a) b\", c)\n"
 start = [1, 14]
 keys = "y i ("
 differs = "the view leaves out the bracket in the string and finds the pair, and Neovim finds none"
-gives = '1:6 n "\"a) b\", c" v'
+gives = '1:6 n "\"a) b\", c" v "print(\"a) b\", c)"'
 
 [[case]]
 name = "y i ["
@@ -1726,7 +1728,7 @@ name = "v i w after a motion"
 text = "one two three four\n"
 keys = "v w i w y"
 differs = "`select` makes a selection the object, and Neovim makes a selection longer by it"
-gives = '1:4 n "two" v'
+gives = '1:4 n "two" v "one two three four"'
 
 [[case]]
 name = "v i ( y"
@@ -2029,3 +2031,3809 @@ file = "fixed_clock_a.rs.txt"
 start = [36, 13]
 keys = "V ctrl-u y"
 rows = 8
+
+# --- i and backspace -----------------------------------------------------------------------------
+
+[[case]]
+name = "i at the start of a line"
+text = "one two\nthree\n"
+start = [2, 0]
+keys = "i x y escape"
+
+[[case]]
+name = "i in the middle of a line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y space escape"
+
+[[case]]
+name = "i on the last character of a line"
+text = "one two\nthree\n"
+start = [1, 6]
+keys = "i x escape"
+
+[[case]]
+name = "i on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "i x y escape"
+
+[[case]]
+name = "i in a file with no text"
+text = ""
+keys = "i x y escape"
+
+[[case]]
+name = "i of wide characters"
+text = "one\n"
+start = [1, 1]
+keys = "i é 日 escape"
+
+[[case]]
+name = "i and escape at the line's start"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i escape"
+
+[[case]]
+name = "i and escape in the middle of a line"
+text = "one two\n"
+start = [1, 4]
+keys = "i escape"
+
+[[case]]
+name = "backspace over a character typed"
+text = "one two\n"
+start = [1, 4]
+keys = "i x y backspace escape"
+
+[[case]]
+name = "backspace over a character that was there"
+text = "one two\n"
+start = [1, 5]
+keys = "i backspace escape"
+
+[[case]]
+name = "backspace over a line end"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i backspace x escape"
+
+[[case]]
+name = "backspace at the start of the text"
+text = "one\ntwo\n"
+keys = "i backspace x escape"
+
+[[case]]
+name = "i with a count"
+text = "one\n"
+keys = "3 i x escape"
+differs = "the view drops a count before typing, and Neovim types the text as often as it says"
+gives = '1:0 n "" v "xone"'
+
+# --- u and ctrl-r ----------------------------------------------------------------------------------
+
+[[case]]
+name = "u after typing on the first line"
+text = "one two\nthree\n"
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing in the middle of the first line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing on a later line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "i x y escape u"
+
+[[case]]
+name = "u after typing in a file with no text"
+text = ""
+keys = "i x y escape u"
+
+[[case]]
+name = "u from another line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x escape G u"
+
+[[case]]
+name = "u after backspace over a character that was there"
+text = "one two\n"
+start = [1, 5]
+keys = "i backspace x escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '1:4 n "" v "one two"'
+
+[[case]]
+name = "u after backspace over a line end"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "i backspace escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '1:2 n "" v "one\ntwo"'
+
+[[case]]
+name = "u takes the newest of two changes"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u"
+
+[[case]]
+name = "u u"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u u"
+
+[[case]]
+name = "u u of changes on two lines"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape g g i y escape u u"
+
+[[case]]
+name = "u after i with nothing typed"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i escape u"
+
+[[case]]
+name = "u with nothing to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "u"
+
+[[case]]
+name = "3 u"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape i c escape i d escape 3 u"
+
+[[case]]
+name = "3 u on the first line"
+text = "one\ntwo\n"
+start = [1, 2]
+keys = "i a escape i b escape i c escape i d escape 3 u"
+
+[[case]]
+name = "3 u with fewer to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape 3 u"
+
+[[case]]
+name = "3 u with nothing to undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "3 u"
+
+[[case]]
+name = "ctrl-r on the first line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "i x y escape u ctrl-r"
+
+[[case]]
+name = "ctrl-r on a later line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x y escape u ctrl-r"
+
+# --- d d and c c, by the line they are on --------------------------------------------------------
+
+# --- c with a motion: what is typed says that it types ---------------------------------------------
+
+# --- d with a motion -----------------------------------------------------------------------------
+
+[[case]]
+name = "d h"
+text = "one two\n"
+start = [1, 4]
+keys = "d h"
+
+[[case]]
+name = "d h at a line start"
+text = "one two\n"
+keys = "d h"
+
+[[case]]
+name = "d with a count and h"
+text = "one two\n"
+start = [1, 4]
+keys = "d 3 h"
+
+[[case]]
+name = "d l"
+text = "one two\n"
+start = [1, 4]
+keys = "d l"
+
+[[case]]
+name = "d l on the last character of a line"
+text = "one\ntwo\n"
+start = [1, 2]
+keys = "d l"
+
+[[case]]
+name = "d l on a character that is not ASCII"
+text = "日本\n"
+keys = "d l"
+
+[[case]]
+name = "a count and d l"
+text = "one two\n"
+start = [1, 1]
+keys = "3 d l"
+
+[[case]]
+name = "d j"
+text = "one two\nthree\nfour\n"
+start = [1, 5]
+keys = "d j"
+
+[[case]]
+name = "d j on the last line"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "d j"
+
+[[case]]
+name = "d with counts on both sides"
+text = "1\n2\n3\n4\n5\n6\n7\n8\n"
+keys = "2 d 3 j"
+
+[[case]]
+name = "d k"
+text = "one\nthree four\nfive\n"
+start = [2, 8]
+keys = "d k"
+
+[[case]]
+name = "d k on the first line"
+text = "one\ntwo\n"
+start = [1, 1]
+keys = "d k"
+
+[[case]]
+name = "d w"
+text = "one  two three\n"
+keys = "d w"
+
+[[case]]
+name = "d w before punctuation"
+text = "foo.bar\n"
+keys = "d w"
+
+[[case]]
+name = "d w on punctuation"
+text = "foo.bar\n"
+start = [1, 3]
+keys = "d w"
+
+[[case]]
+name = "d w on the last word of a line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "d w"
+
+[[case]]
+name = "d w on the last word of the document"
+text = "one two\n"
+start = [1, 4]
+keys = "d w"
+
+[[case]]
+name = "d w on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "d w"
+
+[[case]]
+name = "d w with a count over a line end"
+text = "one two\nthree four\n"
+start = [1, 4]
+keys = "d 2 w"
+
+[[case]]
+name = "d w on letters that are not ASCII"
+text = "naïve ça\n"
+keys = "d w"
+
+[[case]]
+name = "d b"
+text = "one two three\n"
+start = [1, 8]
+keys = "d b"
+
+[[case]]
+name = "d b at a line start"
+text = "one two\nthree\n"
+start = [2, 0]
+keys = "d b"
+
+[[case]]
+name = "d b with a count past the start"
+text = "one two\n"
+start = [1, 4]
+keys = "d 3 b"
+
+[[case]]
+name = "d e"
+text = "one two three\n"
+keys = "d e"
+
+[[case]]
+name = "d e with a count"
+text = "one two three\n"
+keys = "d 2 e"
+
+[[case]]
+name = "d e on the last character of the document"
+text = "one two\n"
+start = [1, 6]
+keys = "d e"
+
+[[case]]
+name = "d e over a line end"
+text = "one\n  two\n"
+start = [1, 2]
+keys = "d e"
+
+[[case]]
+name = "d 0"
+text = "  one two\n"
+start = [1, 6]
+keys = "d 0"
+
+[[case]]
+name = "d ^"
+text = "  one two\n"
+start = [1, 6]
+keys = "d ^"
+
+[[case]]
+name = "d ^ from the indent"
+text = "  one two\n"
+keys = "d ^"
+
+[[case]]
+name = "d $"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "d $"
+
+[[case]]
+name = "d $ with a count"
+text = "one two\nthree\nfour\n"
+start = [1, 4]
+keys = "d 2 $"
+
+[[case]]
+name = "d $ on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "d $"
+
+[[case]]
+name = "d g g"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "d g g"
+
+[[case]]
+name = "d G"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "d G"
+
+[[case]]
+name = "d with a line's number and G"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "d 3 4 G"
+
+[[case]]
+name = "d f"
+file = "fixed_clock_a.rs.txt"
+start = [36, 8]
+keys = "d f ."
+
+[[case]]
+name = "d t"
+file = "fixed_clock_a.rs.txt"
+start = [36, 8]
+keys = "d t ."
+
+[[case]]
+name = "d t with a count"
+text = "a.b.c.d\n"
+keys = "2 d t ."
+
+[[case]]
+name = "d f finds nothing"
+text = "one two\n"
+start = [1, 1]
+keys = "d f z"
+
+[[case]]
+name = "d d"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "d d"
+
+[[case]]
+name = "d d with a count"
+text = "one\ntwo\nthree\nfour\n"
+start = [2, 1]
+keys = "2 d d"
+
+[[case]]
+name = "d d with a count between"
+text = "one\ntwo\nthree\nfour\n"
+start = [2, 1]
+keys = "d 2 d"
+
+[[case]]
+name = "d d with a count past the last line"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "9 d d"
+
+[[case]]
+name = "d d on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on the last line"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "d d"
+
+[[case]]
+name = "d ctrl-d takes nothing"
+file = "fixed_clock_a.rs.txt"
+start = [5, 4]
+keys = "d ctrl-d"
+rows = 20
+
+[[case]]
+name = "d ctrl-u takes nothing"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "d ctrl-u"
+rows = 20
+
+# --- d with an object ----------------------------------------------------------------------------
+
+[[case]]
+name = "d i w"
+text = "one two three\n"
+start = [1, 5]
+keys = "d i w"
+
+[[case]]
+name = "d i w on punctuation"
+text = "a == b\n"
+start = [1, 3]
+keys = "d i w"
+
+[[case]]
+name = "d i w on a blank"
+text = "one   two\n"
+start = [1, 4]
+keys = "d i w"
+
+[[case]]
+name = "d i w with a count"
+text = "one two three\n"
+keys = "d 3 i w"
+
+[[case]]
+name = "d i w on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "d i w"
+
+[[case]]
+name = "d i w with a count to an empty line"
+text = "one two\n\nthree\n"
+start = [1, 4]
+keys = "d 2 i w"
+
+[[case]]
+name = "d i w on letters that are not ASCII"
+text = "un café noir\n"
+start = [1, 5]
+keys = "d i w"
+
+[[case]]
+name = "d a w"
+text = "one two three\n"
+start = [1, 5]
+keys = "d a w"
+
+[[case]]
+name = "d a w on the last word of a line"
+text = "one two\nthree\n"
+start = [1, 5]
+keys = "d a w"
+
+[[case]]
+name = "d a w before punctuation"
+text = "one two, three\n"
+start = [1, 5]
+keys = "d a w"
+
+[[case]]
+name = "d a w with a count"
+text = "one two three\n"
+keys = "d 2 a w"
+
+[[case]]
+name = "d a w on an empty line"
+text = "one\n\ntwo three\n"
+start = [2, 0]
+keys = "d a w"
+
+[[case]]
+name = "d i ( from inside"
+text = "foo(bar, baz) + 1\n"
+start = [1, 6]
+keys = "d i ("
+
+[[case]]
+name = "d i ( on the opening bracket"
+text = "foo(bar, baz) + 1\n"
+start = [1, 3]
+keys = "d i ("
+
+[[case]]
+name = "d i ( on the closing bracket"
+text = "foo(bar, baz) + 1\n"
+start = [1, 12]
+keys = "d i ("
+
+[[case]]
+name = "d i ( before the brackets"
+text = "foo(bar, baz) + 1\n"
+keys = "d i ("
+
+[[case]]
+name = "d i ( after the brackets"
+text = "foo(bar, baz) + 1\n"
+start = [1, 16]
+keys = "d i ("
+
+[[case]]
+name = "d i ( in brackets inside brackets"
+text = "f(a, (b), c)\n"
+start = [1, 6]
+keys = "d 2 i ("
+
+[[case]]
+name = "d i ( on empty brackets"
+text = "let a = now();\n"
+start = [1, 11]
+keys = "d i ("
+
+[[case]]
+name = "d i ( before empty brackets"
+text = "let a = now();\n"
+start = [1, 8]
+keys = "d i ("
+
+[[case]]
+name = "d i ( over lines, the brackets on lines of their own"
+text = "f(\n    a,\n    b,\n)\n"
+start = [2, 4]
+keys = "d i ("
+
+[[case]]
+name = "d i ( over lines, text after the opening bracket"
+text = "f(a,\n    b\n)\n"
+start = [2, 4]
+keys = "d i ("
+
+[[case]]
+name = "d i ( over lines, text before the closing bracket"
+text = "f(\n    a,\n    b)\n"
+start = [2, 4]
+keys = "d i ("
+
+[[case]]
+name = "d i ( over lines, text beside both brackets"
+text = "f(a,\n    b)\n"
+start = [2, 4]
+keys = "d i ("
+
+[[case]]
+name = "d a ("
+text = "foo(bar, baz) + 1\n"
+start = [1, 6]
+keys = "d a ("
+
+[[case]]
+name = "d a ( on empty brackets"
+text = "let a = now();\n"
+start = [1, 11]
+keys = "d a ("
+
+[[case]]
+name = "d a ( over lines"
+text = "f(\n    a,\n)\n"
+start = [2, 4]
+keys = "d a ("
+
+[[case]]
+name = "d a ( after a string that holds an opening bracket"
+text = "x \"(\" (a) y\n"
+start = [1, 7]
+keys = "d a ("
+
+[[case]]
+name = "d i ( after a string that holds a closing bracket"
+text = "print(\"a) b\", c)\n"
+start = [1, 14]
+keys = "d i ("
+differs = "the view leaves out the bracket in the string and finds the pair, and Neovim finds none"
+gives = '1:6 n "\"a) b\", c" v "print()"'
+
+[[case]]
+name = "d i ["
+text = "let a = [1, 2];\n"
+start = [1, 10]
+keys = "d i ["
+
+[[case]]
+name = "d a ["
+text = "let a = [1, 2];\n"
+start = [1, 8]
+keys = "d a ["
+
+[[case]]
+name = "d i [ outside"
+text = "let a = 1;\n"
+start = [1, 4]
+keys = "d i ["
+
+[[case]]
+name = "d i { in a function"
+file = "fixed_clock_a.rs.txt"
+start = [30, 8]
+keys = "d i {"
+
+[[case]]
+name = "d i { on the closing bracket"
+file = "fixed_clock_a.rs.txt"
+start = [38, 0]
+keys = "d i {"
+
+[[case]]
+name = "d i { on one line"
+file = "fixed_clock_a.rs.txt"
+start = [30, 16]
+keys = "d i {"
+
+[[case]]
+name = "d a {"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "d a {"
+
+[[case]]
+name = "d a { with a count"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "d 2 a {"
+
+[[case]]
+name = "d i a quote"
+text = "say(\"one two\", 3);\n"
+start = [1, 7]
+keys = 'd i "'
+
+[[case]]
+name = "d i a quote on the opening quote"
+text = "say(\"one two\", 3);\n"
+start = [1, 4]
+keys = 'd i "'
+
+[[case]]
+name = "d i a quote before the string"
+text = "say(\"one two\", 3);\n"
+keys = 'd i "'
+
+[[case]]
+name = "d i a quote after the string"
+text = "say(\"one two\", 3);\n"
+start = [1, 15]
+keys = 'd i "'
+
+[[case]]
+name = "d i a quote on an empty string"
+text = "say(\"\", 3);\n"
+start = [1, 4]
+keys = 'd i "'
+
+[[case]]
+name = "d a a quote"
+text = "say \"one two\" now\n"
+start = [1, 7]
+keys = 'd a "'
+
+[[case]]
+name = "d a a quote at a line's end"
+text = "say \"one two\"\n"
+start = [1, 7]
+keys = 'd a "'
+
+[[case]]
+name = "d i w with a count over empty lines"
+text = "a\n\n\nb\n"
+start = [2, 0]
+keys = "d 2 i w"
+
+[[case]]
+name = "d i w with a count from a word at a line start to an empty line"
+text = "a\n\n\nb\n"
+keys = "d 2 i w"
+
+[[case]]
+name = "d i w with a count over empty lines to a word"
+text = "a\n\n\nb\n"
+keys = "d 3 i w"
+
+[[case]]
+name = "d i w with a count over empty lines and words"
+text = "\n\nb c\n\nd\n"
+keys = "d 5 i w"
+
+[[case]]
+name = "d i w with a count to an empty last line"
+text = "a\n\n\n"
+start = [2, 0]
+keys = "d 2 i w"
+
+[[case]]
+name = "d i w with a count from the middle of a line to an empty line"
+text = "one two\n\n\nb\n"
+start = [1, 4]
+keys = "d 2 i w"
+
+[[case]]
+name = "d i w with a count from an indented word to an empty line"
+text = "  one\n\nb\n"
+start = [1, 3]
+keys = "d 2 i w"
+
+[[case]]
+name = "d a ( before the brackets"
+text = "foo(bar, baz) + 1\n"
+keys = "d a ("
+
+[[case]]
+name = "d a ( after the brackets"
+text = "foo(bar, baz) + 1\n"
+start = [1, 16]
+keys = "d a ("
+
+[[case]]
+name = "d i [ on the opening bracket"
+text = "let a = [1, 2];\n"
+start = [1, 8]
+keys = "d i ["
+
+[[case]]
+name = "d i [ on the closing bracket"
+text = "let a = [1, 2];\n"
+start = [1, 13]
+keys = "d i ["
+
+[[case]]
+name = "d i [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "d i ["
+
+[[case]]
+name = "d a [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "d a ["
+
+[[case]]
+name = "d a [ after the brackets"
+text = "let a = [1, 2];\n"
+start = [1, 14]
+keys = "d a ["
+
+[[case]]
+name = "d i { before the brackets"
+text = "if x { y; } z\n"
+keys = "d i {"
+
+[[case]]
+name = "d i { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "d i {"
+
+[[case]]
+name = "d a { before the brackets"
+text = "if x { y; } z\n"
+keys = "d a {"
+
+[[case]]
+name = "d a { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "d a {"
+
+[[case]]
+name = "d a a quote before the string"
+text = "say(\"one two\", 3);\n"
+keys = 'd a "'
+
+[[case]]
+name = "d a a quote after the string"
+text = "say(\"one two\", 3);\n"
+start = [1, 15]
+keys = 'd a "'
+
+[[case]]
+name = "c h"
+text = "one two\n"
+start = [1, 4]
+keys = "c h X escape"
+
+[[case]]
+name = "c h at a line start"
+text = "one two\n"
+keys = "c h X escape"
+
+[[case]]
+name = "c with a count and h"
+text = "one two\n"
+start = [1, 4]
+keys = "c 3 h X escape"
+
+[[case]]
+name = "c l"
+text = "one two\n"
+start = [1, 4]
+keys = "c l X escape"
+
+[[case]]
+name = "c l on the last character of a line"
+text = "one\ntwo\n"
+start = [1, 2]
+keys = "c l X escape"
+
+[[case]]
+name = "c l on a character that is not ASCII"
+text = "日本\n"
+keys = "c l X escape"
+
+[[case]]
+name = "a count and c l"
+text = "one two\n"
+start = [1, 1]
+keys = "3 c l X escape"
+
+[[case]]
+name = "c j"
+text = "one two\nthree\nfour\n"
+start = [1, 5]
+keys = "c j X escape"
+
+[[case]]
+name = "c j on the last line"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "c j escape"
+
+[[case]]
+name = "c with counts on both sides"
+text = "1\n2\n3\n4\n5\n6\n7\n8\n"
+keys = "2 c 3 j X escape"
+
+[[case]]
+name = "c k"
+text = "one\nthree four\nfive\n"
+start = [2, 8]
+keys = "c k X escape"
+
+[[case]]
+name = "c k on the first line"
+text = "one\ntwo\n"
+start = [1, 1]
+keys = "c k escape"
+
+[[case]]
+name = "c w"
+text = "one  two three\n"
+keys = "c w X escape"
+
+[[case]]
+name = "c w before punctuation"
+text = "foo.bar\n"
+keys = "c w X escape"
+
+[[case]]
+name = "c w on punctuation"
+text = "foo.bar\n"
+start = [1, 3]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on the last word of a line"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on the last word of the document"
+text = "one two\n"
+start = [1, 4]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c w X escape"
+
+[[case]]
+name = "c w with a count over a line end"
+text = "one two\nthree four\n"
+start = [1, 4]
+keys = "c 2 w X escape"
+
+[[case]]
+name = "c w on letters that are not ASCII"
+text = "naïve ça\n"
+keys = "c w X escape"
+
+[[case]]
+name = "c b"
+text = "one two three\n"
+start = [1, 8]
+keys = "c b X escape"
+
+[[case]]
+name = "c b at a line start"
+text = "one two\nthree\n"
+start = [2, 0]
+keys = "c b X escape"
+
+[[case]]
+name = "c b with a count past the start"
+text = "one two\n"
+start = [1, 4]
+keys = "c 3 b X escape"
+
+[[case]]
+name = "c e"
+text = "one two three\n"
+keys = "c e X escape"
+
+[[case]]
+name = "c e with a count"
+text = "one two three\n"
+keys = "c 2 e X escape"
+
+[[case]]
+name = "c e on the last character of the document"
+text = "one two\n"
+start = [1, 6]
+keys = "c e X escape"
+
+[[case]]
+name = "c e over a line end"
+text = "one\n  two\n"
+start = [1, 2]
+keys = "c e X escape"
+
+[[case]]
+name = "c 0"
+text = "  one two\n"
+start = [1, 6]
+keys = "c 0 X escape"
+
+[[case]]
+name = "c ^"
+text = "  one two\n"
+start = [1, 6]
+keys = "c ^ X escape"
+
+[[case]]
+name = "c ^ from the indent"
+text = "  one two\n"
+keys = "c ^ X escape"
+
+[[case]]
+name = "c $"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "c $ X escape"
+
+[[case]]
+name = "c $ with a count"
+text = "one two\nthree\nfour\n"
+start = [1, 4]
+keys = "c 2 $ X escape"
+
+[[case]]
+name = "c $ on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c $ X escape"
+
+[[case]]
+name = "c g g"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "c g g X escape"
+
+[[case]]
+name = "c G"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "c G X escape"
+
+[[case]]
+name = "c with a line's number and G"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "c 3 4 G X escape"
+
+[[case]]
+name = "c f"
+file = "fixed_clock_a.rs.txt"
+start = [36, 8]
+keys = "c f . X escape"
+
+[[case]]
+name = "c t"
+file = "fixed_clock_a.rs.txt"
+start = [36, 8]
+keys = "c t . X escape"
+
+[[case]]
+name = "c t with a count"
+text = "a.b.c.d\n"
+keys = "2 c t . X escape"
+
+[[case]]
+name = "c f finds nothing"
+text = "one two\n"
+start = [1, 1]
+keys = "c f z escape"
+
+[[case]]
+name = "c c"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "c c X escape"
+
+[[case]]
+name = "c c with a count"
+text = "one\ntwo\nthree\nfour\n"
+start = [2, 1]
+keys = "2 c c X escape"
+
+[[case]]
+name = "c c with a count between"
+text = "one\ntwo\nthree\nfour\n"
+start = [2, 1]
+keys = "c 2 c X escape"
+
+[[case]]
+name = "c c with a count past the last line"
+text = "one\ntwo\nthree\n"
+start = [2, 1]
+keys = "9 c c X escape"
+
+[[case]]
+name = "c c on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c c X escape"
+
+[[case]]
+name = "c c on the last line"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "c c X escape"
+
+[[case]]
+name = "c ctrl-d takes nothing"
+file = "fixed_clock_a.rs.txt"
+start = [5, 4]
+keys = "c ctrl-d escape"
+rows = 20
+
+[[case]]
+name = "c ctrl-u takes nothing"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "c ctrl-u escape"
+rows = 20
+
+# --- c with an object ----------------------------------------------------------------------------
+
+[[case]]
+name = "c i w"
+text = "one two three\n"
+start = [1, 5]
+keys = "c i w X escape"
+
+[[case]]
+name = "c i w on punctuation"
+text = "a == b\n"
+start = [1, 3]
+keys = "c i w X escape"
+
+[[case]]
+name = "c i w on a blank"
+text = "one   two\n"
+start = [1, 4]
+keys = "c i w X escape"
+
+[[case]]
+name = "c i w with a count"
+text = "one two three\n"
+keys = "c 3 i w X escape"
+
+[[case]]
+name = "c i w on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c i w X escape"
+
+[[case]]
+name = "c i w with a count to an empty line"
+text = "one two\n\nthree\n"
+start = [1, 4]
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c i w on letters that are not ASCII"
+text = "un café noir\n"
+start = [1, 5]
+keys = "c i w X escape"
+
+[[case]]
+name = "c a w"
+text = "one two three\n"
+start = [1, 5]
+keys = "c a w X escape"
+
+[[case]]
+name = "c a w on the last word of a line"
+text = "one two\nthree\n"
+start = [1, 5]
+keys = "c a w X escape"
+
+[[case]]
+name = "c a w before punctuation"
+text = "one two, three\n"
+start = [1, 5]
+keys = "c a w X escape"
+
+[[case]]
+name = "c a w with a count"
+text = "one two three\n"
+keys = "c 2 a w X escape"
+
+[[case]]
+name = "c a w on an empty line"
+text = "one\n\ntwo three\n"
+start = [2, 0]
+keys = "c a w X escape"
+
+[[case]]
+name = "c i ( from inside"
+text = "foo(bar, baz) + 1\n"
+start = [1, 6]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( on the opening bracket"
+text = "foo(bar, baz) + 1\n"
+start = [1, 3]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( on the closing bracket"
+text = "foo(bar, baz) + 1\n"
+start = [1, 12]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( before the brackets"
+text = "foo(bar, baz) + 1\n"
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( after the brackets"
+text = "foo(bar, baz) + 1\n"
+start = [1, 16]
+keys = "c i ( escape"
+
+[[case]]
+name = "c i ( in brackets inside brackets"
+text = "f(a, (b), c)\n"
+start = [1, 6]
+keys = "c 2 i ( X escape"
+
+[[case]]
+name = "c i ( on empty brackets"
+text = "let a = now();\n"
+start = [1, 11]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( before empty brackets"
+text = "let a = now();\n"
+start = [1, 8]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( over lines, the brackets on lines of their own"
+text = "f(\n    a,\n    b,\n)\n"
+start = [2, 4]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( over lines, text after the opening bracket"
+text = "f(a,\n    b\n)\n"
+start = [2, 4]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( over lines, text before the closing bracket"
+text = "f(\n    a,\n    b)\n"
+start = [2, 4]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c i ( over lines, text beside both brackets"
+text = "f(a,\n    b)\n"
+start = [2, 4]
+keys = "c i ( X escape"
+
+[[case]]
+name = "c a ("
+text = "foo(bar, baz) + 1\n"
+start = [1, 6]
+keys = "c a ( X escape"
+
+[[case]]
+name = "c a ( on empty brackets"
+text = "let a = now();\n"
+start = [1, 11]
+keys = "c a ( X escape"
+
+[[case]]
+name = "c a ( over lines"
+text = "f(\n    a,\n)\n"
+start = [2, 4]
+keys = "c a ( X escape"
+
+[[case]]
+name = "c a ( after a string that holds an opening bracket"
+text = "x \"(\" (a) y\n"
+start = [1, 7]
+keys = "c a ( X escape"
+
+[[case]]
+name = "c i ( after a string that holds a closing bracket"
+text = "print(\"a) b\", c)\n"
+start = [1, 14]
+keys = "c i ( escape"
+differs = "the view leaves out the bracket in the string and finds the pair, and Neovim finds none"
+gives = '1:5 n "\"a) b\", c" v "print()"'
+
+[[case]]
+name = "c i ["
+text = "let a = [1, 2];\n"
+start = [1, 10]
+keys = "c i [ X escape"
+
+[[case]]
+name = "c a ["
+text = "let a = [1, 2];\n"
+start = [1, 8]
+keys = "c a [ X escape"
+
+[[case]]
+name = "c i [ outside"
+text = "let a = 1;\n"
+start = [1, 4]
+keys = "c i [ escape"
+
+[[case]]
+name = "c i { in a function"
+file = "fixed_clock_a.rs.txt"
+start = [30, 8]
+keys = "c i { X escape"
+
+[[case]]
+name = "c i { on the closing bracket"
+file = "fixed_clock_a.rs.txt"
+start = [38, 0]
+keys = "c i { X escape"
+
+[[case]]
+name = "c i { on one line"
+file = "fixed_clock_a.rs.txt"
+start = [30, 16]
+keys = "c i { X escape"
+
+[[case]]
+name = "c a {"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "c a { X escape"
+
+[[case]]
+name = "c a { with a count"
+file = "fixed_clock_a.rs.txt"
+start = [36, 13]
+keys = "c 2 a { X escape"
+
+[[case]]
+name = "c i a quote"
+text = "say(\"one two\", 3);\n"
+start = [1, 7]
+keys = 'c i " X escape'
+
+[[case]]
+name = "c i a quote on the opening quote"
+text = "say(\"one two\", 3);\n"
+start = [1, 4]
+keys = 'c i " X escape'
+
+[[case]]
+name = "c i a quote before the string"
+text = "say(\"one two\", 3);\n"
+keys = 'c i " X escape'
+
+[[case]]
+name = "c i a quote after the string"
+text = "say(\"one two\", 3);\n"
+start = [1, 15]
+keys = 'c i " escape'
+
+[[case]]
+name = "c i a quote on an empty string"
+text = "say(\"\", 3);\n"
+start = [1, 4]
+keys = 'c i " X escape'
+
+[[case]]
+name = "c a a quote"
+text = "say \"one two\" now\n"
+start = [1, 7]
+keys = 'c a " X escape'
+
+[[case]]
+name = "c a a quote at a line's end"
+text = "say \"one two\"\n"
+start = [1, 7]
+keys = 'c a " X escape'
+
+[[case]]
+name = "c i w with a count over empty lines"
+text = "a\n\n\nb\n"
+start = [2, 0]
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c i w with a count from a word at a line start to an empty line"
+text = "a\n\n\nb\n"
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c i w with a count over empty lines to a word"
+text = "a\n\n\nb\n"
+keys = "c 3 i w X escape"
+
+[[case]]
+name = "c i w with a count over empty lines and words"
+text = "\n\nb c\n\nd\n"
+keys = "c 5 i w X escape"
+
+[[case]]
+name = "c i w with a count to an empty last line"
+text = "a\n\n\n"
+start = [2, 0]
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c i w with a count from the middle of a line to an empty line"
+text = "one two\n\n\nb\n"
+start = [1, 4]
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c i w with a count from an indented word to an empty line"
+text = "  one\n\nb\n"
+start = [1, 3]
+keys = "c 2 i w X escape"
+
+[[case]]
+name = "c a ( before the brackets"
+text = "foo(bar, baz) + 1\n"
+keys = "c a ( X escape"
+
+[[case]]
+name = "c a ( after the brackets"
+text = "foo(bar, baz) + 1\n"
+start = [1, 16]
+keys = "c a ( escape"
+
+[[case]]
+name = "c i [ on the opening bracket"
+text = "let a = [1, 2];\n"
+start = [1, 8]
+keys = "c i [ X escape"
+
+[[case]]
+name = "c i [ on the closing bracket"
+text = "let a = [1, 2];\n"
+start = [1, 13]
+keys = "c i [ X escape"
+
+[[case]]
+name = "c i [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "c i [ X escape"
+
+[[case]]
+name = "c a [ before the brackets"
+text = "let a = [1, 2];\n"
+keys = "c a [ X escape"
+
+[[case]]
+name = "c a [ after the brackets"
+text = "let a = [1, 2];\n"
+start = [1, 14]
+keys = "c a [ escape"
+
+[[case]]
+name = "c i { before the brackets"
+text = "if x { y; } z\n"
+keys = "c i { X escape"
+
+[[case]]
+name = "c i { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "c i { escape"
+
+[[case]]
+name = "c a { before the brackets"
+text = "if x { y; } z\n"
+keys = "c a { X escape"
+
+[[case]]
+name = "c a { after the brackets"
+text = "if x { y; } z\n"
+start = [1, 12]
+keys = "c a { escape"
+
+[[case]]
+name = "c a a quote before the string"
+text = "say(\"one two\", 3);\n"
+keys = 'c a " X escape'
+
+[[case]]
+name = "c a a quote after the string"
+text = "say(\"one two\", 3);\n"
+start = [1, 15]
+keys = 'c a " escape'
+
+[[case]]
+name = "d d on the first line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d d"
+
+[[case]]
+name = "d d on a middle line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "d d"
+
+[[case]]
+name = "d d on the only line"
+text = "one two\n"
+start = [1, 4]
+keys = "d d"
+
+[[case]]
+name = "d d wanting the line end"
+text = "one\ntwo three\nfour five six\n"
+start = [2, 1]
+keys = "$ d d"
+
+[[case]]
+name = "d d then j"
+text = "one two\nab\nthree four\n"
+start = [1, 5]
+keys = "d d j"
+
+[[case]]
+name = "d d with a count on the first line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "3 d d"
+
+[[case]]
+name = "d d with a count on a middle line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "d 2 d"
+
+[[case]]
+name = "d d with too high a count"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "9 d d"
+
+[[case]]
+name = "d d with a count on the last line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 3]
+keys = "2 d d"
+
+[[case]]
+name = "c c on the first line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "c c X escape"
+
+[[case]]
+name = "c c on a middle line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "c c X escape"
+
+[[case]]
+name = "c c on the only line"
+text = "one two\n"
+start = [1, 4]
+keys = "c c X escape"
+
+[[case]]
+name = "c c on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "c c X escape"
+
+[[case]]
+name = "c c on a line of blanks"
+text = "one\n    \ntwo\n"
+start = [2, 2]
+keys = "c c X escape"
+
+[[case]]
+name = "c c with a count from an indented line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "c 3 c X escape"
+
+[[case]]
+name = "c c with too high a count"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [3, 2]
+keys = "9 c c X escape"
+
+[[case]]
+name = "c c with a count on the last line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 3]
+keys = "2 c c escape"
+
+# --- x, D and C ----------------------------------------------------------------------------------
+
+[[case]]
+name = "x in a line"
+text = "abc\n"
+start = [1, 1]
+keys = "x"
+
+[[case]]
+name = "x on the last character"
+text = "abc\n"
+start = [1, 2]
+keys = "x"
+
+[[case]]
+name = "x on the only character"
+text = "a\n\n"
+keys = "x"
+
+[[case]]
+name = "x on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "x"
+
+[[case]]
+name = "x with a count"
+text = "abcdef\n"
+start = [1, 1]
+keys = "3 x"
+
+[[case]]
+name = "x with too high a count"
+text = "abcdef\nx\n"
+start = [1, 3]
+keys = "9 x"
+
+[[case]]
+name = "x on a character of two bytes"
+text = "aéb\n"
+start = [1, 1]
+keys = "x"
+
+[[case]]
+name = "x and x"
+text = "abcd\n"
+start = [1, 1]
+keys = "x x"
+
+[[case]]
+name = "x with a register"
+text = "one two\n"
+start = [1, 4]
+keys = '" + x'
+
+[[case]]
+name = "D in a line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 3]
+keys = "D"
+
+[[case]]
+name = "D on the last character"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 6]
+keys = "D"
+
+[[case]]
+name = "D at the start of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "D"
+
+[[case]]
+name = "D on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "D"
+
+[[case]]
+name = "D with a count from the middle of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "2 D"
+
+[[case]]
+name = "D with a count from the start of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "2 D"
+
+[[case]]
+name = "D with a count from an indent"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 1]
+keys = "2 D"
+
+[[case]]
+name = "D with too high a count"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [3, 5]
+keys = "9 D"
+
+[[case]]
+name = "D with a count on the last line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 2]
+keys = "2 D"
+
+[[case]]
+name = "C in a line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 3]
+keys = "C X escape"
+
+[[case]]
+name = "C on the last character"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 6]
+keys = "C X escape"
+
+[[case]]
+name = "C at the start of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "C X escape"
+
+[[case]]
+name = "C on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "C X escape"
+
+[[case]]
+name = "C on an empty line after a copy"
+text = "one\n\n"
+keys = "y l j C X escape"
+differs = "an operator that finds no text leaves the register alone, and in Neovim this one empties it"
+gives = '2:0 n "o" v "one\nX"'
+
+[[case]]
+name = "C with a count from the middle of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "2 C X escape"
+
+[[case]]
+name = "C with a count from the start of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "2 C X escape"
+
+[[case]]
+name = "C with a count on the last line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 2]
+keys = "2 C escape"
+
+# --- c w, which is not d w ------------------------------------------------------------------------
+
+[[case]]
+name = "c w on the last character of a word"
+text = "one two\n"
+start = [1, 2]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on blanks"
+text = "one   two\n"
+start = [1, 3]
+keys = "c w X escape"
+
+[[case]]
+name = "c w in the middle of blanks"
+text = "one   two\n"
+start = [1, 4]
+keys = "c w X escape"
+
+[[case]]
+name = "c w with a count before it"
+text = "one two three\n"
+keys = "2 c w X escape"
+
+[[case]]
+name = "c w with a count after it"
+text = "one two three\n"
+start = [1, 1]
+keys = "c 3 w X escape"
+
+[[case]]
+name = "c w with too high a count"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "9 c w X escape"
+
+[[case]]
+name = "c w with a count on blanks"
+text = "one   two three\n"
+start = [1, 3]
+keys = "2 c w X escape"
+
+[[case]]
+name = "c w on blanks at the end of a line"
+text = "one  \ntwo\n"
+start = [1, 3]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on marks"
+text = "a == b\n"
+start = [1, 2]
+keys = "c w X escape"
+
+[[case]]
+name = "c w from a word to a mark"
+text = "one.two\n"
+keys = "2 c w X escape"
+
+[[case]]
+name = "c w on an empty line above another"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c w X escape"
+
+[[case]]
+name = "c w on an empty last line"
+text = "one\n\n"
+start = [2, 0]
+keys = "c w X escape"
+
+# --- c with a motion that has nowhere to go -------------------------------------------------------
+
+[[case]]
+name = "c l on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c l X escape"
+
+[[case]]
+name = "c 0 at the start of a line"
+text = "one\ntwo\n"
+start = [2, 0]
+keys = "c 0 X escape"
+
+[[case]]
+name = "c b at the start of the document"
+text = "one two\n"
+keys = "c b escape"
+
+# --- d of characters that would leave only blanks, and d of whole lines ---------------------------
+
+[[case]]
+name = "d $ with a count from an indent"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 2]
+keys = "d 2 $"
+
+[[case]]
+name = "d e with a count to the end of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "d 4 e"
+
+[[case]]
+name = "d e with a count from the middle of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d 3 e"
+
+[[case]]
+name = "d w with a count to the end of a line"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "d 4 w"
+
+[[case]]
+name = "d w with a count to blanks at the end of a line"
+text = "one\ntwo  \nthree\n"
+keys = "d 2 w"
+
+[[case]]
+name = "d b with a count from blanks at the end of a line"
+text = "a\n b  \nc\n"
+start = [2, 3]
+keys = "d 2 b"
+
+[[case]]
+name = "d a { with its marks on lines of their own"
+text = "x\n  {\n    a\n  }\ny\n"
+start = [3, 4]
+keys = "d a {"
+
+[[case]]
+name = "d a ( with a word before it"
+text = "x\nf(\n  a\n)\ny\n"
+start = [3, 2]
+keys = "d a ("
+
+[[case]]
+name = "d a w on an empty line above a word"
+text = "one\n\ntwo\nthree\n"
+start = [2, 0]
+keys = "d a w"
+
+[[case]]
+name = "d w on an empty line above an indent"
+text = "one\n\n    two\n"
+start = [2, 0]
+keys = "d w"
+
+[[case]]
+name = "d b from the start of a line"
+text = "  one\n  two\n"
+start = [2, 0]
+keys = "d b"
+
+[[case]]
+name = "d j to a shorter line"
+text = "one two\nthree\nab\n"
+start = [1, 5]
+keys = "d j"
+
+# --- d, x and c in the visual modes ---------------------------------------------------------------
+
+[[case]]
+name = "v and d"
+text = "one two\nthree\n"
+start = [1, 1]
+keys = "v e d"
+
+[[case]]
+name = "v and x"
+text = "one two\nthree\n"
+start = [1, 1]
+keys = "v e x"
+
+[[case]]
+name = "v and c"
+text = "one two\nthree\n"
+start = [1, 1]
+keys = "v e c X escape"
+
+[[case]]
+name = "v and d back over a line end"
+text = "one two\nthree\n"
+start = [2, 1]
+keys = "v b b d"
+
+[[case]]
+name = "v and d on one character"
+text = "one\n"
+start = [1, 2]
+keys = "v d"
+
+[[case]]
+name = "v $ and d"
+text = "one\ntwo\n"
+keys = "v $ d"
+
+[[case]]
+name = "v $ and d from the middle of a line"
+text = "one\ntwo\n"
+start = [1, 1]
+keys = "v $ d"
+
+[[case]]
+name = "v $ and d on the last line"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "v $ d"
+
+[[case]]
+name = "v $ and c"
+text = "one\ntwo\nthree\n"
+start = [1, 1]
+keys = "v $ c X escape"
+
+[[case]]
+name = "v and d over whole lines"
+text = "one\ntwo\nthree\n"
+keys = "v j $ d"
+
+[[case]]
+name = "v and d on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "v d"
+
+[[case]]
+name = "v and c on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "v c X escape"
+
+[[case]]
+name = "v i { and d"
+text = "f {\n    a\n    b\n}\n"
+start = [2, 4]
+keys = "v i { d"
+
+[[case]]
+name = "V and d"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "V d"
+
+[[case]]
+name = "V and x"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "V x"
+
+[[case]]
+name = "V and c"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "V c X escape"
+
+[[case]]
+name = "V j and d"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 5]
+keys = "V j d"
+
+[[case]]
+name = "V j and c"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "V j c X escape"
+
+[[case]]
+name = "V k and d"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [3, 5]
+keys = "V k d"
+
+[[case]]
+name = "V and d on the last line"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 2]
+keys = "V d"
+
+[[case]]
+name = "V k and d on the last lines"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 2]
+keys = "V k d"
+
+[[case]]
+name = "V and d on the only line"
+text = "one two\n"
+start = [1, 2]
+keys = "V d"
+
+[[case]]
+name = "V $ and d"
+text = "one two\n  three four\nfive six\nseven\n"
+keys = "V $ d"
+
+# --- u after the operators ------------------------------------------------------------------------
+
+[[case]]
+name = "c w and u"
+text = "one two three\n"
+start = [1, 5]
+keys = "c w n o w escape u"
+
+[[case]]
+name = "c w, u and ctrl-r"
+text = "one two three\n"
+start = [1, 5]
+keys = "c w n o w escape u ctrl-r"
+
+[[case]]
+name = "d d and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "d d u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '2:0 n "  three four\n" V "one two\n  three four\nfive six\nseven"'
+
+[[case]]
+name = "d d, u and ctrl-r"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "d d u ctrl-r"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '2:0 n "  three four\n" V "one two\nfive six\nseven"'
+
+[[case]]
+name = "d d on the last line and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [4, 3]
+keys = "d d u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '4:0 n "seven\n" V "one two\n  three four\nfive six\nseven"'
+
+[[case]]
+name = "c c and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [2, 8]
+keys = "c c X escape u"
+
+[[case]]
+name = "x x and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 1]
+keys = "x x u"
+
+[[case]]
+name = "x x and u u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 1]
+keys = "x x u u"
+
+[[case]]
+name = "d w and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d w u"
+
+[[case]]
+name = "v and d and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 5]
+keys = "v e d u"
+
+[[case]]
+name = "C and u"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 3]
+keys = "C X escape u"
+
+# --- d and c that are given up ---------------------------------------------------------------------
+
+[[case]]
+name = "d waits"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d"
+
+[[case]]
+name = "d and escape"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d escape"
+
+[[case]]
+name = "c d"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "c d"
+
+[[case]]
+name = "d c"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d c"
+
+[[case]]
+name = "d y"
+text = "one two\n  three four\nfive six\nseven\n"
+start = [1, 4]
+keys = "d y"
+
+# --- A last line that has no line end -------------------------------------------------------------
+
+[[case]]
+name = "c c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "c c X escape"
+
+[[case]]
+name = "C on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "C X escape"
+
+[[case]]
+name = "c w on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "c w X escape"
+
+[[case]]
+name = "V and c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "V c X escape"
+
+[[case]]
+name = "v and c on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "v c X escape"
+
+[[case]]
+name = "c j to a last line with no line end"
+text = "a\nb\nc"
+start = [2, 0]
+keys = "c j X escape"
+
+[[case]]
+name = "c c on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "c c X escape"
+
+[[case]]
+name = "D and i on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "D i X escape"
+
+[[case]]
+name = "x and i on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "x i X escape"
+
+[[case]]
+name = "backspace of all that is on a last line with no line end"
+text = "a\nbc"
+start = [2, 1]
+keys = "C backspace X escape"
+
+[[case]]
+name = "backspace twice from a last line with no line end"
+text = "a\nbc"
+start = [2, 1]
+keys = "C backspace backspace X escape"
+
+[[case]]
+name = "d d on a last line with no line end"
+text = "a\nb"
+start = [2, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on a last line with no line end below a line of blanks"
+text = "a\n  \nb"
+start = [3, 0]
+keys = "d d"
+
+[[case]]
+name = "d d on the second line with no line end below an empty line"
+text = "\nb"
+start = [2, 0]
+keys = "d d"
+
+[[case]]
+name = "d j to a last line with no line end below an empty line"
+text = "a\n\nb\nc"
+start = [3, 0]
+keys = "d j"
+
+[[case]]
+name = "d G to a last line with no line end below an empty line"
+text = "a\n\nb\nc\nd"
+start = [3, 0]
+keys = "d G"
+
+[[case]]
+name = "d d with a count to a last line with no line end below an empty line"
+text = "a\n\nb\nc"
+start = [3, 0]
+keys = "2 d d"
+
+[[case]]
+name = "V and d on a last line with no line end below an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "V d"
+
+[[case]]
+name = "d k from a last line with no line end over an empty line"
+text = "a\n\nb"
+start = [3, 0]
+keys = "d k"
+
+# --- c e on an empty last line, and d a ( and d a [ on lines of their own ---------------------------
+
+[[case]]
+name = "c e on an empty last line"
+text = " .\n\n"
+start = [2, 0]
+keys = "c e X escape"
+
+[[case]]
+name = "c e on an empty line"
+text = "one\n\ntwo\n"
+start = [2, 0]
+keys = "c e X escape"
+
+[[case]]
+name = "d a ( over two lines alone on them"
+text = "x\n(\n)\ny\n"
+start = [2, 0]
+keys = "d a ("
+
+[[case]]
+name = "d a [ over two lines alone on them"
+text = "x\n[a,\nb]\ny\n"
+start = [2, 1]
+keys = "d a ["
+
+[[case]]
+name = "ctrl-r from another line"
+text = "one\ntwo three\nfour\n"
+start = [2, 4]
+keys = "i x escape u G ctrl-r"
+
+[[case]]
+name = "ctrl-r ctrl-r"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape i y escape u u ctrl-r ctrl-r"
+
+[[case]]
+name = "ctrl-r with a count"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i a escape i b escape i c escape 3 u 2 ctrl-r"
+
+[[case]]
+name = "ctrl-r with nothing to redo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "ctrl-r"
+
+[[case]]
+name = "ctrl-r after a key typed since the undo"
+text = "one\ntwo\n"
+start = [2, 1]
+keys = "i x escape u i y escape ctrl-r"
+
+# --- the other keys that begin typing: a, I, A, o and O ---------------------------------------------
+
+[[case]]
+name = "a on the first line"
+text = "ab\ncd\n"
+keys = "a X escape"
+
+[[case]]
+name = "a on a line's last character"
+text = "ab\ncd"
+start = [2, 1]
+keys = "a X escape"
+
+[[case]]
+name = "a on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "a X escape"
+
+[[case]]
+name = "a in an indent"
+text = "  ab\n"
+start = [1, 1]
+keys = "a X escape"
+
+[[case]]
+name = "a on a wide character"
+text = "é世\n"
+start = [1, 2]
+keys = "a X escape"
+
+[[case]]
+name = "a and escape on a line's last character"
+text = "ab\n"
+start = [1, 1]
+keys = "a escape"
+
+[[case]]
+name = "I on the first line"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "I X escape"
+
+[[case]]
+name = "I on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "I X escape"
+
+[[case]]
+name = "I on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "I X escape"
+
+[[case]]
+name = "I on an indented line"
+text = "\t ab\n"
+start = [1, 3]
+keys = "I X escape"
+
+[[case]]
+name = "I on a line of blanks"
+text = "a\n   \nb\n"
+start = [2, 0]
+keys = "I X escape"
+
+[[case]]
+name = "I and escape on a line of blanks"
+text = "a\n   \nb\n"
+start = [2, 0]
+keys = "I escape"
+
+[[case]]
+name = "A on the first line"
+text = "ab\ncd\n"
+keys = "A X escape"
+
+[[case]]
+name = "A on the last line"
+text = "ab\ncd"
+start = [2, 0]
+keys = "A X escape"
+
+[[case]]
+name = "A on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "A X escape"
+
+[[case]]
+name = "A on an indented line"
+text = "  ab\n"
+keys = "A X escape"
+
+[[case]]
+name = "A and escape, then down"
+text = "abc\nd\nefgh\n"
+keys = "A escape j j"
+
+[[case]]
+name = "A with a count"
+text = "a b\n"
+keys = "3 A x escape"
+differs = "a count before typing is dropped here, as the design says"
+gives = '1:3 n "" v "a bx"'
+
+[[case]]
+name = "o on the first line"
+text = "ab\ncd\n"
+keys = "o X escape"
+
+[[case]]
+name = "o on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "o X escape"
+
+[[case]]
+name = "o and escape on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented last line"
+text = "ab\n  cd"
+start = [2, 3]
+keys = "o escape"
+
+[[case]]
+name = "o on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "o X escape"
+
+[[case]]
+name = "o in an empty file"
+text = ""
+keys = "o X escape"
+
+[[case]]
+name = "o and escape in an empty file"
+text = ""
+keys = "o escape"
+
+[[case]]
+name = "o on an indented line"
+text = "\t ab\ncd\n"
+start = [1, 3]
+keys = "o X escape"
+
+[[case]]
+name = "o on a line of blanks"
+text = "   \nb\n"
+keys = "o X escape"
+
+[[case]]
+name = "o and escape on a line of blanks"
+text = "   \nb\n"
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented line"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape"
+
+[[case]]
+name = "o and escape on an indented line, then down and x"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape j x"
+
+[[case]]
+name = "o and escape on an indented line, then u"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape u"
+
+[[case]]
+name = "o and escape on an indented line, then u and ctrl-r"
+text = "  a\nbcd\n"
+start = [1, 2]
+keys = "o escape u ctrl-r"
+
+[[case]]
+name = "o, a blank and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "o space escape"
+
+[[case]]
+name = "o, a letter, backspace and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "o x backspace escape"
+
+[[case]]
+name = "O on the first line"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "O X escape"
+
+[[case]]
+name = "O on the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "O X escape"
+
+[[case]]
+name = "O on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "O X escape"
+
+[[case]]
+name = "O in an empty file"
+text = ""
+keys = "O escape"
+
+[[case]]
+name = "O on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O X escape"
+
+[[case]]
+name = "O and escape on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O escape"
+
+[[case]]
+name = "O, enter and a letter on an indented line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "O enter X escape"
+
+# --- enter -----------------------------------------------------------------------------------------
+
+[[case]]
+name = "enter at the start of the first line"
+text = "ab\ncd\n"
+keys = "i enter X escape"
+
+[[case]]
+name = "enter at the end of the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter and escape at the end of the last line"
+text = "ab\ncd"
+start = [2, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter on an empty line"
+text = "a\n\nb\n"
+start = [2, 0]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in an empty file"
+text = ""
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in the middle of an indented line"
+text = "  ab"
+start = [1, 3]
+keys = "i enter escape"
+
+[[case]]
+name = "enter twice in the middle of an indented line"
+text = "  ab\n"
+start = [1, 3]
+keys = "i enter enter X escape"
+
+[[case]]
+name = "enter before the blanks between two words"
+text = "  a   b\n"
+start = [1, 3]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter among the blanks between two words"
+text = "  a   b\n"
+start = [1, 4]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter before the blanks at a line's end"
+text = "  a \nb\n"
+start = [1, 3]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter after the blanks at a line's end"
+text = "  a \nb\n"
+start = [1, 3]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter at the start of an indented line"
+text = "  ab\n"
+keys = "i enter X escape"
+
+[[case]]
+name = "enter in an indent"
+text = "  ab\n"
+start = [1, 1]
+keys = "i enter X escape"
+
+[[case]]
+name = "enter after an indent"
+text = "  ab\n"
+start = [1, 2]
+keys = "I enter X escape"
+
+[[case]]
+name = "enter at the end of an indented line"
+text = "\ta\nb\n"
+start = [1, 1]
+keys = "A enter X escape"
+
+[[case]]
+name = "enter and escape at the end of an indented line"
+text = "\ta\nb\n"
+start = [1, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter twice at the end of an indented line"
+text = "  a\n"
+start = [1, 2]
+keys = "A enter enter X escape"
+
+[[case]]
+name = "enter three times and escape"
+text = "  a"
+start = [1, 2]
+keys = "A enter enter enter escape"
+
+[[case]]
+name = "enter between two letters on lines of their own"
+text = "  a\n"
+start = [1, 2]
+keys = "A enter X enter enter Y escape"
+
+[[case]]
+name = "enter on a line of blanks"
+text = "  \nb\n"
+start = [1, 1]
+keys = "A enter escape"
+
+[[case]]
+name = "enter twice and u"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "A enter enter X escape u"
+
+# --- the indent that a change of lines keeps -------------------------------------------------------
+
+[[case]]
+name = "c c and escape on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on an indented last line"
+text = "a\n  b"
+start = [2, 2]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on a line of blanks"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c escape"
+
+[[case]]
+name = "c c and escape on a line of blanks, then u"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c escape u"
+differs = "the view goes to where the text came back, and Neovim to where the cursor was before the change"
+gives = '2:0 n "  \n" V "a\n  \nc"'
+
+[[case]]
+name = "c c and a letter on a line of blanks"
+text = "a\n  \nc\n"
+start = [2, 1]
+keys = "c c X escape"
+
+[[case]]
+name = "c c and enter on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "c c enter X escape"
+
+[[case]]
+name = "c j and escape on an indented line"
+text = "  a\n  b\nc\n"
+start = [1, 2]
+keys = "c j escape"
+
+[[case]]
+name = "V c and escape on an indented line"
+text = "a\n  b\nc\n"
+start = [2, 2]
+keys = "V c escape"
+
+[[case]]
+name = "c i ( and escape over whole lines"
+text = "x\n  (\n    a\n  )\n"
+start = [3, 4]
+keys = "c i ( escape"
+
+[[case]]
+name = "o, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "o backspace escape"
+
+[[case]]
+name = "O, backspace and escape on a line indented by a tab and a blank"
+text = "\t a\nb\n"
+keys = "O backspace escape"
+differs = "what backspace leaves of an indent goes too, as nobody typed it, and Neovim keeps it"
+gives = '1:0 n "" v "\n\t a\nb"'
+
+[[case]]
+name = "o, a letter, backspace and escape on a line with four blanks"
+text = "    a\nb\n"
+keys = "o x backspace escape"
+
+[[case]]
+name = "A, enter, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "A enter backspace escape"
+
+[[case]]
+name = "c c, backspace and escape on an indented line"
+text = "    a\nb\n"
+keys = "c c backspace escape"
+
+[[case]]
+name = "o, escape, x and j"
+text = "  a\nbcde\n"
+keys = "o escape x j"
+
+[[case]]
+name = "o, escape, i, escape and j"
+text = "  a\nbcde\n"
+keys = "o escape i escape j"
+
+[[case]]
+name = "o, escape, a, escape and j"
+text = "  a\nbcde\n"
+keys = "o escape a escape j"
+
+[[case]]
+name = "o, escape, h and j"
+text = "  a\nbcde\n"
+keys = "o escape h j"
+
+[[case]]
+name = "x on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j x k"
+
+[[case]]
+name = "i and escape on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j i escape k"
+
+[[case]]
+name = "h on an empty line below a long one, and k"
+text = "abcde\n\nabcde\n"
+start = [1, 3]
+keys = "j h k"
+
+[[case]]
+name = "d f with no such character below a long line, and k"
+text = "abcde\nab\n"
+start = [1, 3]
+keys = "j d f z k"
+
+[[case]]
+name = "C, enter and escape on an indented line"
+text = "  a\nb\n"
+start = [1, 2]
+keys = "C enter escape"
+
+# --- an operator that these keys only give up ------------------------------------------------------
+
+[[case]]
+name = "d A"
+text = "a b\nc\n"
+keys = "d A x"
+
+[[case]]
+name = "d I"
+text = "a b\nc\n"
+start = [1, 2]
+keys = "d I x"
+
+[[case]]
+name = "d o"
+text = "a b\nc\n"
+keys = "d o x"
+
+[[case]]
+name = "y O"
+text = "a b\nc\n"
+keys = "y O x"
+
+# --- p and P ---------------------------------------------------------------------------------------
+
+[[case]]
+name = "p with an empty register"
+text = "abc\n"
+start = [1, 1]
+keys = "p"
+
+[[case]]
+name = "p with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "P with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l P"
+
+[[case]]
+name = "3 p with a character"
+text = "abc\n"
+keys = "y l 3 p"
+
+[[case]]
+name = "3 P with a character"
+text = "abc\n"
+start = [1, 1]
+keys = "y l 3 P"
+
+[[case]]
+name = "p with a word"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "y i w p"
+
+[[case]]
+name = "P with a word"
+text = "one two\nthree\n"
+start = [1, 4]
+keys = "y i w P"
+
+[[case]]
+name = "p with a wide character"
+text = "héé\n"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "2 p with a wide character"
+text = "éa\n"
+keys = "y l 2 p"
+
+[[case]]
+name = "p on an empty line"
+text = "a\n\nb\n"
+keys = "y l j p"
+
+[[case]]
+name = "P on an empty line"
+text = "a\n\nb\n"
+keys = "y l j P"
+
+[[case]]
+name = "p on a last line with no line end"
+text = "ab"
+start = [1, 1]
+keys = "y l p"
+
+[[case]]
+name = "p with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y k p"
+
+[[case]]
+name = "P with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y k P"
+
+[[case]]
+name = "2 p with a line"
+text = "a\nb\n"
+keys = "y y 2 p"
+
+[[case]]
+name = "2 P with a line"
+text = "a\n  b\n"
+start = [2, 2]
+keys = "y y 2 P"
+
+[[case]]
+name = "p with a line of blanks"
+text = "ab\n   \n"
+start = [2, 1]
+keys = "y y k p"
+
+[[case]]
+name = "p with an empty line"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "y y k p"
+
+[[case]]
+name = "p with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j p"
+
+[[case]]
+name = "p with a line on the last line, with a line end"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "y y j p"
+
+[[case]]
+name = "P with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j P"
+
+[[case]]
+name = "2 p with a line on the last line"
+text = "ab\ncd"
+start = [1, 1]
+keys = "y y j 2 p"
+
+[[case]]
+name = "p with an empty line on the last line"
+text = "a\n\ncd"
+start = [2, 0]
+keys = "y y j p"
+
+[[case]]
+name = "d d p"
+text = "a\nb\nc\n"
+keys = "d d p"
+
+[[case]]
+name = "d d p with two lines"
+text = "a\nb"
+keys = "d d p"
+
+[[case]]
+name = "d d P on the last line"
+text = "a\nb"
+start = [2, 0]
+keys = "d d P"
+
+[[case]]
+name = "x p"
+text = "abc\n"
+keys = "x p"
+
+[[case]]
+name = "p with a line, and j"
+text = "  ab\ncd\n  ef\n"
+start = [1, 3]
+keys = "y y j p j"
+
+[[case]]
+name = "p with a line after $, and k"
+text = "abcdef\nab\nabcdef\n"
+keys = "y y $ j p k"
+
+[[case]]
+name = "p with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y p"
+
+[[case]]
+name = "P with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y P"
+
+[[case]]
+name = "2 p with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y 2 p"
+
+[[case]]
+name = "2 P with characters of two lines"
+text = "ab\ncd\n"
+start = [1, 1]
+keys = "v j y 2 P"
+
+[[case]]
+name = "p with a line end as characters"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k p"
+
+[[case]]
+name = "P with a line end as characters"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k P"
+
+[[case]]
+name = "p with a line end as characters at a line's end"
+text = "ab\n\ncd\n"
+start = [2, 0]
+keys = "v y k $ p"
+
+[[case]]
+name = "p with characters and their line end"
+text = "ab\ncd\n"
+keys = "v $ y j p"
+
+[[case]]
+name = "p with characters and their line end on an empty last line"
+text = "ab\n\n"
+keys = "v $ y j p"
+
+[[case]]
+name = "p with characters and their line end on a last line with none"
+text = "ab\ncd"
+keys = "v $ y j $ p"
+differs = "a paste that ends in a line end gets no other at the text's end, and Neovim has an empty line below it"
+gives = '2:2 n "ab\n" v "ab\ncdab"'
+
+[[case]]
+name = "p over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l p"
+
+[[case]]
+name = "P over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:2 n "de" v "abc\nabcf\nghi"'
+
+[[case]]
+name = "2 p over characters with characters"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v l 2 p"
+
+[[case]]
+name = "p over a line's end with a character"
+text = "abc\ndef\nghi\n"
+keys = "y l j v $ p"
+
+[[case]]
+name = "p over characters of two lines with a character"
+text = "abc\ndef\nghi\n"
+keys = "y l j v j p"
+
+[[case]]
+name = "p over a character with characters of two lines"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "v j y j v p"
+
+[[case]]
+name = "p over characters with a line"
+text = "abc\ndef\n"
+keys = "y y j v i w p"
+
+[[case]]
+name = "p over a character with a line"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "y y j v p"
+
+[[case]]
+name = "2 p over characters with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j v l 2 p"
+
+[[case]]
+name = "p over a line's end with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j v $ p"
+
+[[case]]
+name = "p over the line that was copied, as characters"
+text = "abc\n"
+keys = "y y v $ p"
+
+[[case]]
+name = "p over the characters of a last line with no line end, with a line"
+text = "ab\ncd"
+keys = "y y j v $ p"
+differs = "a paste that ends in a line end gets no other at the text's end, and Neovim has an empty line below it"
+gives = '3:0 n "cd" v "ab\n\nab"'
+
+[[case]]
+name = "p over an empty line with a character"
+text = "ab\n\ncd\n"
+keys = "y l j v p"
+
+[[case]]
+name = "p over an empty line with a line"
+text = "ab\n\ncd\n"
+keys = "y y j v p"
+
+[[case]]
+name = "p over an empty last line with a line"
+text = "abc\n\n"
+keys = "y y j v p"
+
+[[case]]
+name = "p over an empty last line with a character"
+text = "abc\n\n"
+keys = "y l j v p"
+
+[[case]]
+name = "p over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V p"
+
+[[case]]
+name = "P over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:0 n "def\n" V "abc\nabc"'
+
+[[case]]
+name = "2 p over whole lines with characters"
+text = "abc\ndef\n"
+keys = "y i w j V 2 p"
+
+[[case]]
+name = "p over whole lines with blanks and characters"
+text = "  xy\nabc\ndef\n"
+keys = "v $ h y j V p"
+
+[[case]]
+name = "p over whole lines with characters and their line end"
+text = "  xy\nabc\ndef\n"
+keys = "v $ y j V p"
+
+[[case]]
+name = "p over whole lines with characters of two lines"
+text = "  xy\nabc\ndef\n"
+start = [1, 1]
+keys = "v j y j V p"
+
+[[case]]
+name = "p over whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V p"
+
+[[case]]
+name = "P over whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V P"
+differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
+gives = '2:0 n "def\n" V "abc\nabc\nghi"'
+
+[[case]]
+name = "p over two whole lines with a line"
+text = "abc\ndef\nghi\n"
+keys = "y y j V j p"
+
+[[case]]
+name = "2 p over whole lines with an indented line"
+text = "  abc\ndef\nghi\n"
+keys = "y y j V 2 p"
+
+[[case]]
+name = "p over the last line with a line"
+text = "abc\ndef"
+keys = "y y j V p"
+
+[[case]]
+name = "p over the last line with an empty line"
+text = "a\n\ncd"
+start = [2, 0]
+keys = "y y j V p"
+
+[[case]]
+name = "p over the last line with characters"
+text = "abc\ndef"
+keys = "y i w j V p"
+
+[[case]]
+name = "p over the last line with characters and their line end"
+text = "ab\ncd"
+keys = "v $ y j V p"
+
+[[case]]
+name = "p over the only line with itself"
+text = "abc\n"
+keys = "y y V p"
+
+[[case]]
+name = "p over one word after another"
+text = "abc\ndef\nghi\n"
+keys = "y i w j v i w p j v i w p"
+
+[[case]]
+name = "p with a line and u"
+text = "abc\ndef\n"
+start = [1, 1]
+keys = "y y p u"
+differs = "the view goes to where the text was put in, and Neovim to where the cursor was before the change"
+gives = '2:0 n "abc\n" V "abc\ndef"'
+
+[[case]]
+name = "p over characters and u"
+text = "abc\ndef\nghi\n"
+start = [1, 1]
+keys = "y y v j p u"
+
+[[case]]
+name = "d p"
+text = "abc\ndef\n"
+keys = "y l d p x"
+
+[[case]]
+name = "p over a selection with an empty register"
+text = "abc\n"
+start = [1, 1]
+keys = "v l p"
+differs = "with nothing to paste the key does nothing, and Neovim takes the selection out"
+gives = '1:2 v "" v "abc"'
+
+[[case]]
+name = "p over the last line with a line, and k"
+text = "abc\n b"
+start = [2, 1]
+keys = "y y 0 V l p k"
+differs = "the head keeps the column it is at, and Neovim one from before the paste, on the last line only"
+gives = '1:1 n " b\n" V "abc\n b"'
+
+# --- repeat ----------------------------------------------------------------------------------------
+
+[[case]]
+name = "repeat: x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x ."
+
+[[case]]
+name = "repeat: 3 x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 x ."
+
+[[case]]
+name = "repeat: x 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x 3 ."
+
+[[case]]
+name = "repeat: 3 x 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 x 2 ."
+
+[[case]]
+name = "repeat: x 1 0 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x 1 0 ."
+
+[[case]]
+name = "repeat: x $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x $ ."
+
+[[case]]
+name = "repeat: x . u"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x . u"
+
+[[case]]
+name = "repeat: x u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x u ."
+
+[[case]]
+name = "repeat: x j j $ . ."
+text = "ab\ncd\na\n"
+keys = "x j j $ . ."
+
+[[case]]
+name = "repeat: d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w ."
+
+[[case]]
+name = "repeat: 2 d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 d w ."
+
+[[case]]
+name = "repeat: d 2 w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d 2 w ."
+
+[[case]]
+name = "repeat: d w 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w 2 ."
+
+[[case]]
+name = "repeat: 2 d w 1 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 d w 1 ."
+
+[[case]]
+name = "repeat: d w 2 . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w 2 . ."
+differs = "a repeat leaves the record as it was, and Neovim keeps the new count in it"
+gives = '1:0 n "four" v "\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: d w $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w $ ."
+
+[[case]]
+name = "repeat: d w u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w u ."
+
+[[case]]
+name = "repeat: d w . u"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d w . u"
+
+[[case]]
+name = "repeat: d d ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d ."
+
+[[case]]
+name = "repeat: 2 d d ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 d d ."
+
+[[case]]
+name = "repeat: d d 2 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d 2 ."
+
+[[case]]
+name = "repeat: 2 d d 1 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 d d 1 ."
+
+[[case]]
+name = "repeat: d d u ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d u ."
+
+[[case]]
+name = "repeat: d d . . . . ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d . . . . ."
+
+[[case]]
+name = "repeat: d d G ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d d G ."
+
+[[case]]
+name = "repeat: c w n o w escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n o w escape w ."
+
+[[case]]
+name = "repeat: 2 c w n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "2 c w n escape w ."
+
+[[case]]
+name = "repeat: c w n escape w 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape w 2 ."
+
+[[case]]
+name = "repeat: c w n escape j $ . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape j $ . ."
+
+[[case]]
+name = "repeat: c w n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "c w n escape u ."
+
+[[case]]
+name = "repeat: c w n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c w n escape j j ."
+
+[[case]]
+name = "repeat: c w n enter m escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c w n enter m escape j ."
+
+[[case]]
+name = "repeat: c c n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "c c n escape j j j ."
+
+[[case]]
+name = "repeat: 2 c c n escape ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "2 c c n escape ."
+
+[[case]]
+name = "repeat: w D j ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D j ."
+
+[[case]]
+name = "repeat: w D 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D 2 ."
+
+[[case]]
+name = "repeat: w 2 D j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\none two three four\nfive six seven eight\nnine ten\n"
+keys = "w 2 D j ."
+
+[[case]]
+name = "repeat: w D u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w D u ."
+
+[[case]]
+name = "repeat: D j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "D j j ."
+
+[[case]]
+name = "repeat: w C n o escape j 0 w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w C n o escape j 0 w ."
+
+[[case]]
+name = "repeat: C n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "C n escape j j ."
+differs = "an operator that finds no text leaves the register alone, and in Neovim this one empties it"
+gives = '3:0 n "  one two" v "n\nthree\nn\n    four"'
+
+[[case]]
+name = "repeat: i n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape w ."
+
+[[case]]
+name = "repeat: i n o escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n o escape . ."
+
+[[case]]
+name = "repeat: i n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "i n escape j j ."
+
+[[case]]
+name = "repeat: i n escape 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape 3 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:0 n "" v "nnone two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: i n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n escape u ."
+
+[[case]]
+name = "repeat: i a b backspace c escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i a b backspace c escape w ."
+
+[[case]]
+name = "repeat: w i n backspace backspace m escape $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "w i n backspace backspace m escape $ ."
+
+[[case]]
+name = "repeat: i backspace n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i backspace n escape w ."
+
+[[case]]
+name = "repeat: i n enter m escape j $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "i n enter m escape j $ ."
+
+[[case]]
+name = "repeat: a n escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape w ."
+
+[[case]]
+name = "repeat: a n o escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n o escape . ."
+
+[[case]]
+name = "repeat: a n escape $ ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape $ ."
+
+[[case]]
+name = "repeat: a n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "a n escape j j ."
+
+[[case]]
+name = "repeat: a n escape 3 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape 3 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:2 n "" v "onnne two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: a n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "a n escape u ."
+
+[[case]]
+name = "repeat: A n escape j ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape j ."
+
+[[case]]
+name = "repeat: A n escape . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape . ."
+
+[[case]]
+name = "repeat: A n escape j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "A n escape j j ."
+
+[[case]]
+name = "repeat: A enter n escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "A enter n escape j ."
+
+[[case]]
+name = "repeat: A n escape 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape 2 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '1:19 n "" v "one two three fournn\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: A n escape u ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "A n escape u ."
+
+[[case]]
+name = "repeat: $ I n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "$ I n escape j j j ."
+
+[[case]]
+name = "repeat: o n escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape ."
+
+[[case]]
+name = "repeat: o n escape j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape j j j ."
+
+[[case]]
+name = "repeat: o escape j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o escape j ."
+
+[[case]]
+name = "repeat: o n escape 2 ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape 2 ."
+differs = "a count before typing is dropped here, as the design says, and Neovim types the text as often as it says"
+gives = '3:2 n "" v "  one two\n  n\n  n\nthree\n\n    four"'
+
+[[case]]
+name = "repeat: o n escape u ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n escape u ."
+
+[[case]]
+name = "repeat: o n enter m escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n enter m escape ."
+
+[[case]]
+name = "repeat: o n backspace escape ."
+text = "  one two\nthree\n\n    four\n"
+keys = "o n backspace escape ."
+
+[[case]]
+name = "repeat: O n escape j j j j ."
+text = "  one two\nthree\n\n    four\n"
+keys = "O n escape j j j j ."
+
+[[case]]
+name = "repeat: y y p ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p ."
+
+[[case]]
+name = "repeat: y y 2 p ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y 2 p ."
+
+[[case]]
+name = "repeat: y y p 3 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p 3 ."
+
+[[case]]
+name = "repeat: y y 2 p 1 ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y 2 p 1 ."
+
+[[case]]
+name = "repeat: y y p u ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y p u ."
+differs = "the view goes to where the text was put in, and Neovim to where the cursor was before the change"
+gives = '3:0 n "one\n" V "one\ntwo\none\nthree\nfour\nfive\nsix"'
+
+[[case]]
+name = "repeat: y y P j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "y y P j ."
+
+[[case]]
+name = "repeat: y w p . ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p . ."
+
+[[case]]
+name = "repeat: y w p 2 ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p 2 ."
+
+[[case]]
+name = "repeat: y w p j y w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "y w p j y w ."
+
+[[case]]
+name = 'repeat: y w p " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = 'y w p " " .'
+
+[[case]]
+name = 'repeat: d w j " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = 'd w j " " .'
+
+[[case]]
+name = 'repeat: 2 x j 3 " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = '2 x j 3 " " .'
+differs = "Neovim multiplies a count by itself where a register is typed too, and takes nine characters"
+gives = '2:0 n "fiv" v "e two three four\ne six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: x p x ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x p x ."
+
+[[case]]
+name = "repeat: d t e ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "d t e ."
+
+[[case]]
+name = "repeat: x d f z ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x d f z ."
+
+[[case]]
+name = "repeat: j d k j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "j d k j ."
+
+[[case]]
+name = "repeat: d k j j j ."
+text = "one\ntwo\nthree\nfour\nfive\nsix\n"
+keys = "d k j j j ."
+
+[[case]]
+name = "repeat: c i ( n escape j 0 ."
+text = "f(a, b)\ng(c)\n"
+keys = "c i ( n escape j 0 ."
+
+[[case]]
+name = "repeat: d i ( j . x"
+text = "f(a, b)\ng\n"
+keys = "d i ( j . x"
+
+[[case]]
+name = "repeat: 3 . x"
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "3 . x"
+
+[[case]]
+name = "repeat: x y y ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x y y ."
+
+[[case]]
+name = "repeat: x i escape w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x i escape w ."
+differs = "a change that made no edit is forgotten, and Neovim repeats it"
+gives = '1:3 n "t" v "ne wo three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: v d ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "v d ."
+differs = "a change on a selection is not recorded, and Neovim repeats it on as much text"
+gives = '1:0 n "o" v "ne two three four\nfive six seven eight\nnine ten"'
+
+[[case]]
+name = "repeat: x v e d w ."
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = "x v e d w ."
+differs = "a change on a selection is not recorded, and Neovim repeats it on as much text"
+gives = '1:1 n "t" v " wo three four\nfive six seven eight\nnine ten"'

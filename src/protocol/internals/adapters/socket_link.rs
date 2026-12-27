@@ -95,6 +95,11 @@ impl Link for SocketLink {
     fn push(&self, push: &Push) {
         self.watchers.tell(push);
     }
+
+    /// Finishes the queues, and closes no connection itself: each one's writing thread does.
+    fn close_the_watching(&self) {
+        self.watchers.close_all();
+    }
 }
 
 fn link_error(error: CoreSocketsError) -> LinkError {
@@ -187,6 +192,11 @@ impl Watching for SocketWatching {
             Err(error) if error.kind() == ErrorKind::ConnectionReset => Err(LinkError::NoCore),
             Err(error) => Err(LinkError::Broken(error.to_string())),
         }
+    }
+
+    /// Closes the socket and touches nothing else: a `next` that waits holds the lock on `messages`.
+    fn close(&self) {
+        self.connection.close();
     }
 }
 
@@ -296,7 +306,7 @@ impl SocketRequestListener {
         answer: &(dyn Fn(Request) -> Reply + Sync),
     ) -> After {
         queue.hold_pushes();
-        if queue.is_closed() {
+        if queue.takes_no_more() {
             // Nobody could be told what the request did, so it is not done.
             return After::Close;
         }

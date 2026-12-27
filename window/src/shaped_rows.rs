@@ -3,7 +3,7 @@
 //! Both ways go through the shaped row, never through the width of one character, so a wide
 //! character throws neither off.
 
-use gpui::{Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, Window, font, px};
+use gpui::{Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, UnderlineStyle, Window, font, px};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Pointer;
 
@@ -28,6 +28,27 @@ pub(crate) fn rows_that_fit(height: Pixels) -> usize {
 
 /// One row shaped in the window's font. A run's length is its text's length in bytes.
 pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
+    shaped_with(runs, None, window)
+}
+
+/// The composition shaped as [`shaped`] does a row, with a line under it: it is not in the text yet.
+pub(crate) fn shaped_composition(text: &str, colour: Hsla, window: &Window) -> ShapedLine {
+    let run = PaintedRun {
+        text: on_one_row(text),
+        colour,
+    };
+    let underline = UnderlineStyle {
+        thickness: px(1.),
+        ..UnderlineStyle::default()
+    };
+    shaped_with(&[run], Some(underline), window)
+}
+
+fn shaped_with(
+    runs: &[PaintedRun],
+    underline: Option<UnderlineStyle>,
+    window: &Window,
+) -> ShapedLine {
     let text: String = runs.iter().map(|run| run.text.as_str()).collect();
     let text_runs: Vec<TextRun> = runs
         .iter()
@@ -36,7 +57,7 @@ pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
             font: font(FONT_FAMILY),
             color: run.colour,
             background_color: None,
-            underline: None,
+            underline,
             strikethrough: None,
         })
         .collect();
@@ -45,12 +66,18 @@ pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
         .shape_line(text.into(), FONT_SIZE, &text_runs, None)
 }
 
+/// `text` with a space for each line end, which no row can hold.
+fn on_one_row(text: &str) -> String {
+    text.replace(['\n', '\r'], " ")
+}
+
+/// How wide `text` is drawn.
+pub(crate) fn width_of(text: &str, window: &Window) -> Pixels {
+    shaped_composition(text, Hsla::default(), window).width()
+}
+
 pub(crate) fn width_of_a_space(window: &Window) -> Pixels {
-    let space = PaintedRun {
-        text: " ".to_string(),
-        colour: Hsla::default(),
-    };
-    shaped(&[space], window).width()
+    width_of(" ", window)
 }
 
 /// How far from the start of `line` the character at `column` is drawn. The column after the last

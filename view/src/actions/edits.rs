@@ -1,0 +1,271 @@
+//! The edits of one action, which go to the core in one request, and where they leave the heads.
+
+use std::ops::Range;
+
+use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
+
+use crate::actions::last_line::{LastLine, landing_on};
+use crate::register::Register;
+use crate::selections::following::{TextAtThePlace, byte_after, position_after};
+use crate::selections::position::Position;
+use crate::selections::selection::{Selection, WantedColumn};
+use crate::selections::text::DocumentText;
+
+/// The edits of one action, and where each selection is left once they are made.
+///
+/// `(` typed after `time` in version A of `fixed_clock.rs` is one edit, `(` at 1037..1037, and one
+/// landing, at 1037. The core's reply takes that landing to 1038.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlannedEdits {
+    /// None of them overlaps or touches another. Empty when there is nothing to do.
+    pub edits: Vec<WireBlockEdit>,
+    /// One for each selection, in their order.
+    pub landings: Vec<Landing>,
+    /// What goes in the register once the core has made the edits: for a paste, what was selected.
+    /// `None` leaves the register alone, as for a delete, which has filled it already.
+    pub copied: Option<Register>,
+}
+
+/// Where a selection is empty after an edit: `at`, a place in the text before it, followed through
+/// the reply with text at it going before it, then `back` bytes to the left, then `then`.
+///
+/// For text that takes the place of a stretch, `at` is where the stretch starts: the head is then
+/// after the text. With 1 `back` it is on the last character of a text that ends in ASCII.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landing {
+    pub at: Position,
+    pub back: usize,
+    pub then: OnItsLine,
+    /// How many of the bytes before the head are an indent that the edit gives its line, for a person
+    /// to type after: 2 for `enter` at the end of `  a`, and 1 for `backspace` after it. It is 0 for an
+    /// edit that gives none.
+    pub indent: usize,
+}
+
+/// What a head does last, on the line it has come to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnItsLine {
+    Stays,
+    GoesToTheFirstNonBlank,
+    /// To this column, or to the line's end where that is nearer.
+    GoesToTheColumn(WantedColumn),
+}
+
+/// `text` in place of the bytes `bytes` of the text of block `block`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replaced {
+    pub block: u64,
+    pub bytes: Range<usize>,
+    pub text: String,
+    pub made_of: MadeOf,
+}
+
+/// What a stretch that is replaced is made of. Where characters go, the line they were on stays, though
+/// it may have nothing on it. Where whole lines go, no line is left of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MadeOf {
+    /// Characters that others take the place of, now or typed next.
+    Characters,
+    /// Characters that go for good. Where they have the last line end of a block, their line goes too:
+    /// the text goes on in the block below.
+    DeletedCharacters,
+    WholeLines,
+    /// Any text, that a new line takes the place of: a line end and the indent after it.
+    ANewLine,
+    /// Any text, that pasted text takes the place of. That is all there is to put in: it has what the
+    /// block's last line needs already.
+    PastedOver,
+}
+
+impl PlannedEdits {
+    /// The edits that do what `replaced` says, in the text of `blocks`, which is the view's copy. Each
+    /// names the version and the last change that the copy has of its block.
+    ///
+    /// The core refuses edits that overlap, so those that overlap or touch are made one: `x` for
+    /// 1..3 and `y` for 3..5 is `xy` for 1..5. The landings at both are then after `xy`. What takes
+    /// nothing out and puts nothing in is left out.
+    ///
+    /// Every edit the view makes is planned here, so this is where a block keeps a last line to type on:
+    /// see [`LastLine`]. A landing there is before the line end that the line gets.
+    pub fn of(
+        replaced: Vec<Replaced>,
+        landings: Vec<Landing>,
+        blocks: &[WireBlock],
+    ) -> PlannedEdits {
+        let apart = joined(replaced);
+        let last_lines = LastLine::of_each(blocks, &apart);
+        let landings = landings
+            .into_iter()
+            .map(|landing| landing_on(&last_lines, landing))
+            .collect();
+        let with_the_last_lines = apart
+            .into_iter()
+            .chain(last_lines.into_iter().map(|last_line| last_line.replaced));
+        let edits = joined(with_the_last_lines.collect())
+            .into_iter()
+            .filter_map(|replaced| replaced.edit_in(blocks))
+            .collect();
+        PlannedEdits {
+            edits,
+            landings,
+            copied: None,
+        }
+    }
+
+    /// The same edits, with `copied` to go in the register once they are made.
+    pub(crate) fn copying(self, copied: Option<Register>) -> PlannedEdits {
+        PlannedEdits { copied, ..self }
+    }
+
+    /// The landings once the core has made the edits, which `made` numbers, `changes` being all that
+    /// happened since the text they were measured in: each `at` is then a place in the text now.
+    ///
+    /// Text that others put exactly at a landing before the edit goes before it, as the core puts what
+    /// is typed there after it. What they put there later goes after it.
+    pub(crate) fn landings_after(
+        &self,
+        made: &[WireMade],
+        changes: &[WireBlockChange],
+    ) -> Vec<Landing> {
+        self.landings
+            .iter()
+            .map(|landing| Landing {
+                at: place_after(landing.at, made, changes),
+                ..*landing
+            })
+            .collect()
+    }
+}
+
+/// The place `at` after `changes`, of which the view's own edits are those that `made` numbers. Text
+/// that others put exactly at it later goes after it, and any other text there before it.
+pub(crate) fn place_after(
+    at: Position,
+    made: &[WireMade],
+    changes: &[WireBlockChange],
+) -> Position {
+    changes.iter().fold(at, |at, change| {
+        position_after(at, std::slice::from_ref(change), at_a_landing(change, made))
+    })
+}
+
+/// On which side of a landing `change` puts its text.
+fn at_a_landing(change: &WireBlockChange, made: &[WireMade]) -> TextAtThePlace {
+    let is_up_to_the_edit = made
+        .iter()
+        .any(|made| made.block == change.block && change.number <= made.number);
+    if is_up_to_the_edit {
+        TextAtThePlace::GoesBeforeIt
+    } else {
+        TextAtThePlace::GoesAfterIt
+    }
+}
+
+/// Where the cursor goes after an undo or a redo that brought `changes`, those the view did not have, in
+/// the text they leave: the start of the first edit that a person made. Text that comes there after it
+/// goes after the cursor. `None` when no person changed any text of a block.
+///
+/// An undo takes `now` typed at 1033 out letter by letter, the `w` at 1035 first. The two letters before
+/// it then go too, and the cursor is at 1033.
+pub(crate) fn landing_of_a_turn(changes: &[WireBlockChange]) -> Option<Landing> {
+    let is_by_a_person =
+        |change: &WireBlockChange| change.author == "person" && !change.edits.is_empty();
+    let first = changes.iter().position(is_by_a_person)?;
+    let (change, later) = changes[first..].split_first()?;
+    let (edit, later_edits) = change.edits.split_first()?;
+    let start = Position {
+        block: change.block,
+        byte: byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt),
+    };
+    let after_all = position_after(start, later, TextAtThePlace::GoesAfterIt);
+    Some(Landing::at(after_all))
+}
+
+impl Landing {
+    /// A landing at `at` and nowhere else.
+    pub fn at(at: Position) -> Landing {
+        Landing {
+            at,
+            back: 0,
+            then: OnItsLine::Stays,
+            indent: 0,
+        }
+    }
+
+    /// The empty selection it leaves in `text`, the text after the edit, `at` being a place in it.
+    pub(crate) fn selection_in(&self, text: &DocumentText) -> Selection {
+        let there = Position {
+            byte: self.at.byte.saturating_sub(self.back),
+            ..self.at
+        };
+        let head = text.line_at(there).map_or(there, |line| match self.then {
+            OnItsLine::Stays => there,
+            OnItsLine::GoesToTheFirstNonBlank => line.at(line.first_non_blank()),
+            OnItsLine::GoesToTheColumn(wanted) => wanted.on(&line),
+        });
+        Selection::empty_at(head).not_past_its_line_end(text)
+    }
+}
+
+/// `replaced` in the order of their places, those that overlap or touch made one.
+fn joined(mut replaced: Vec<Replaced>) -> Vec<Replaced> {
+    replaced.retain(|one| !one.bytes.is_empty() || !one.text.is_empty());
+    replaced.sort_by_key(|one| (one.block, one.bytes.start, one.bytes.end));
+    replaced.into_iter().fold(Vec::new(), |mut apart, next| {
+        match apart.last_mut() {
+            Some(last) if last.reaches(&next) => last.take_in(next),
+            _ => apart.push(next),
+        }
+        apart
+    })
+}
+
+impl Replaced {
+    /// Nothing in place of `count` bytes from `start` on, which takes them out: for 1033 and 4 it
+    /// is nothing for 1033..1037.
+    pub(crate) fn by_nothing(start: Position, count: usize) -> Replaced {
+        Replaced {
+            block: start.block,
+            bytes: start.byte..start.byte + count,
+            text: String::new(),
+            made_of: MadeOf::Characters,
+        }
+    }
+
+    /// As `by_nothing`, for `count` bytes that are whole lines: no line is to be left where they were.
+    pub(crate) fn lines_by_nothing(start: Position, count: usize) -> Replaced {
+        Replaced {
+            made_of: MadeOf::WholeLines,
+            ..Replaced::by_nothing(start, count)
+        }
+    }
+
+    /// Whether `next`, which starts no earlier, overlaps or touches this.
+    fn reaches(&self, next: &Replaced) -> bool {
+        self.block == next.block && next.bytes.start <= self.bytes.end
+    }
+
+    /// Makes this and `next` one. What is left at its end is as the one that ends last says. Where both
+    /// end at one place, whole lines leave no line, whatever goes from inside them.
+    fn take_in(&mut self, next: Replaced) {
+        let ends_later = next.bytes.end > self.bytes.end;
+        let ends_there_too = next.bytes.end == self.bytes.end;
+        if ends_later || (ends_there_too && next.made_of == MadeOf::WholeLines) {
+            self.made_of = next.made_of;
+        }
+        self.bytes.end = self.bytes.end.max(next.bytes.end);
+        self.text.push_str(&next.text);
+    }
+
+    /// The edit as the core takes it, or `None` when its block is not among `blocks`.
+    fn edit_in(self, blocks: &[WireBlock]) -> Option<WireBlockEdit> {
+        let block = blocks.iter().find(|block| block.number == self.block)?;
+        Some(WireBlockEdit {
+            block: self.block,
+            version: block.version.clone(),
+            last_change: block.last_change,
+            range: (self.bytes.start, self.bytes.end),
+            text: self.text,
+        })
+    }
+}

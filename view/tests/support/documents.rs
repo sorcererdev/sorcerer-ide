@@ -1,6 +1,8 @@
 //! Documents of a few blocks given as text, and putting the cursor at a byte of one.
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Reply, Request, WireBlock, WireBlockEdit, WireDocument,
+};
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::input::Input;
@@ -22,10 +24,10 @@ pub fn view_of_blocks_with_mapping(toml: &str, blocks: Vec<WireBlock>) -> View {
 
 /// The core's reply that gives the document `main` with `blocks`.
 pub fn document(blocks: Vec<WireBlock>) -> Input {
-    Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
         blocks,
-    })))
+    }))))
 }
 
 /// A block shown whole: `text` is the file's, from its line 1.
@@ -50,6 +52,22 @@ pub fn lost_block(number: u64) -> WireBlock {
     WireBlock {
         state: "lost".to_string(),
         ..block(number, "one\n")
+    }
+}
+
+/// The request of a client that types `text` at the byte `at` of `block`, as `block` was read, in a
+/// change of its own.
+pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
+    Request::TypeInBlocks {
+        document: "main".to_string(),
+        edits: vec![WireBlockEdit {
+            block: block.number,
+            version: block.version.clone(),
+            last_change: block.last_change,
+            range: (at, at),
+            text: text.to_string(),
+        }],
+        group: None,
     }
 }
 

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::capture_names::colour_of_capture;
 use sorcerer_ide_view::colour::colours::{Colour, Colours, Span};
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
@@ -85,10 +85,10 @@ fn block(file: &str, text: &str) -> WireBlock {
 }
 
 fn document(blocks: Vec<WireBlock>) -> Input {
-    Input::FromCore(Reply::Ok(Answer::Document(WireDocument {
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
         blocks,
-    })))
+    }))))
 }
 
 /// The runs of line `line` in a view of one block of `text` coloured from the grammars.

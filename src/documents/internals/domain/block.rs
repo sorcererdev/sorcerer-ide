@@ -121,11 +121,12 @@ pub struct Block {
     /// The last changes that a stretch went through, oldest first, at most [`KEPT_VERSIONS`]. An
     /// edit may be measured in the version before any of them.
     followed: VecDeque<Arc<Step>>,
-    /// Where the block was after the last change told of. It may have followed later ones already,
-    /// ahead of their announcement.
+    /// Where the block was after the last change told of, or counted as told. It may have followed
+    /// later ones already, ahead of their announcement.
     told: WholeLines,
     /// The changes followed and not yet told, oldest first. Each is taken out when it is announced
-    /// and `follow_changes` is called, so they pile up if nobody ever calls it.
+    /// and `follow_changes` is called, and all of them by `catch_up`, so they pile up if nobody ever
+    /// calls either.
     untold: VecDeque<Arc<Step>>,
 }
 
@@ -508,6 +509,16 @@ impl Block {
             .retain(|waiting| waiting.change.number > step.change.number);
         self.told = step.measured.clone();
         (self, Some(step.change.clone()))
+    }
+
+    /// This block with every change it has followed counted as told, so that `follow` gives nothing of
+    /// any of them.
+    pub fn with_all_told(self) -> Block {
+        Block {
+            told: self.measured.clone(),
+            untold: VecDeque::new(),
+            ..self
+        }
     }
 
     /// The block with its `text`, which is on `lines` and holds the changes up to `last_change`.

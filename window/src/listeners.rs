@@ -1,10 +1,11 @@
 #![cfg(target_os = "macos")]
-//! What the element listens to while a frame is shown: the wheel, the keys and the pointer. Each
-//! event goes to the window once, as it bubbles up.
+//! What the element listens to while a frame is shown: the wheel, the keys, the pointer and the
+//! system's input method. Each event of the wheel, a key or the pointer goes to the window once, as it
+//! bubbles up.
 
 use gpui::{
-    App, Bounds, DispatchPhase, Entity, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, ScrollEvent, Window,
+    App, Bounds, DispatchPhase, ElementInputHandler, Entity, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, Window,
 };
 
 use crate::document_window::DocumentWindow;
@@ -28,22 +29,43 @@ pub(crate) fn listen_to_the_wheel(
 
 /// Passes on each key pressed while the element holds the focus.
 ///
-/// The key goes no further, or macOS would take it too: it would offer the accents of a letter that
+/// A key the view takes goes no further, or macOS would take it too: it would offer the accents of a letter that
 /// is held down in place of repeating it, and beep at the others. A key pressed with Command does
 /// go on, to the program's menu. There is no menu yet, so `cmd-q` and `cmd-w`, which are items of
 /// one, do nothing.
+///
+/// A key that would only type goes on too, and the window does nothing with it: the system's input method
+/// makes text of it, with caps lock and the dead keys of the layout, and gives that back.
 pub(crate) fn listen_to_the_keys(document: &Entity<DocumentWindow>, window: &mut Window) {
     let document = document.clone();
     window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble {
-            document.update(cx, |document, cx| {
-                document.key_pressed(&event.keystroke, window, cx)
-            });
-            if !event.keystroke.modifiers.platform {
-                cx.stop_propagation();
-            }
+        if phase != DispatchPhase::Bubble
+            || document
+                .read(cx)
+                .is_for_the_system(event, window.capslock())
+        {
+            return;
+        }
+        document.update(cx, |document, cx| {
+            document.key_pressed(&event.keystroke, window, cx)
+        });
+        if !event.keystroke.modifiers.platform {
+            cx.stop_propagation();
         }
     });
+}
+
+/// Has the system's input method speak with the window while the element holds the focus. The element's
+/// bounds are for the place of what it shows beside the text, such as a list of words to choose from.
+pub(crate) fn listen_to_the_input_method(
+    document: &Entity<DocumentWindow>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let focus = document.read(cx).focus_handle().clone();
+    let speaks_with = ElementInputHandler::new(bounds, document.clone());
+    window.handle_input(&focus, speaks_with, cx);
 }
 
 /// Passes on where in the text the left button goes down, where the pointer moves with it held,

@@ -1,4 +1,4 @@
-//! The text a motion moves in: the lines of every block that has text, and the columns their
+//! The text a motion moves in: the lines of every block that shows its text, and the columns their
 //! characters are drawn at. This is the one place that knows where a line starts and ends, how
 //! wide a character is drawn, and which row a line is on.
 
@@ -18,16 +18,16 @@ pub struct Place {
 }
 
 /// Where each line of a block's text starts. A last line end has no empty line after it, and an
-/// empty text has no line: `a\nb\n` gives 0 and 2.
+/// empty text has one empty line, to type in: `a\nb\n` gives 0 and 2, and no text at all gives 0.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineStarts(Vec<usize>);
 
 impl LineStarts {
     pub fn of(text: &str) -> LineStarts {
+        let after_a_line_end = text.match_indices('\n').map(|(at, _)| at + 1);
         LineStarts(
             std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-                .filter(|start| *start < text.len())
+                .chain(after_a_line_end.filter(|start| *start < text.len()))
                 .collect(),
         )
     }
@@ -95,6 +95,11 @@ impl Line<'_> {
         self.start + self.text.len()
     }
 
+    /// The line's characters, without its line end.
+    pub fn text(&self) -> &str {
+        self.text
+    }
+
     /// Where the next line starts, or where the text ends.
     pub fn past_the_line_end(&self) -> usize {
         self.past_the_line_end
@@ -105,6 +110,19 @@ impl Line<'_> {
         self.text
             .find(|character| !matches!(character, ' ' | '\t'))
             .map_or(self.end(), |at| self.start + at)
+    }
+
+    /// The blanks at the line's start, but no more than those before `byte`: four of them for byte 1024
+    /// on line 36 of version A, and all eight for any byte from 1028 on.
+    pub(crate) fn blanks_before(&self, byte: usize) -> &str {
+        &self.text[..self.within(byte.min(self.first_non_blank()))]
+    }
+
+    /// `byte`, or the first character after it that is no blank, or the line's end.
+    pub(crate) fn past_the_blanks_at(&self, byte: usize) -> usize {
+        self.characters()
+            .find(|(at, character)| *at >= byte && !matches!(character, ' ' | '\t'))
+            .map_or(self.end(), |(at, _)| at)
     }
 
     /// `count` characters before `byte`, or the line's start when it is nearer. `None` at the
@@ -199,8 +217,9 @@ pub(crate) fn column_after(column: usize, character: char) -> usize {
     }
 }
 
-/// The text of a document, as lines counted from 0 at its first block with text. A block with no
-/// text has no line, so a motion counted in lines never stops at one.
+/// The text of a document, as lines counted from 0 at its first block that shows its text. A block
+/// that shows none has no line, so a motion counted in lines never stops at one. One that is shown
+/// and empty has one empty line.
 ///
 /// With version A of `fixed_clock.rs` alone in the document, line 0 is on row 1, below the header,
 /// and `line_count()` is 38.
@@ -217,6 +236,12 @@ pub struct BlockText<'a> {
     /// Those of `text`, or none for a block that shows no text.
     pub line_starts: &'a LineStarts,
     pub first_line_in_file: usize,
+}
+
+/// A stretch of the text of one block, and where it starts.
+pub(crate) struct Piece<'a> {
+    pub(crate) at: Position,
+    pub(crate) text: &'a str,
 }
 
 /// One block, and what stands above it in the document.
@@ -270,7 +295,7 @@ impl<'a> DocumentText<'a> {
     }
 
     /// The number of the line `position` is on. `None` when there is no such position: its block is
-    /// gone or has no text, or its byte is past the text or inside a character.
+    /// gone or shows no text, or its byte is past the text or inside a character.
     pub fn number_of_line_at(&self, position: Position) -> Option<usize> {
         let block = self.block_of(position)?;
         if !block.text.is_char_boundary(position.byte) {
@@ -285,7 +310,7 @@ impl<'a> DocumentText<'a> {
         self.line(self.number_of_line_at(position)?)
     }
 
-    /// The start of the first line; `None` when no block has text.
+    /// The start of the first line; `None` when no block shows its text.
     pub fn first_position(&self) -> Option<Position> {
         self.line(0).map(|line| line.at(line.start()))
     }
@@ -305,6 +330,27 @@ impl<'a> DocumentText<'a> {
         }
     }
 
+    /// The line end that a line made from the one `position` is on gets: that line's own, or where it has
+    /// none that of the line above it in its block. It is `\n` in a block of one line with none.
+    pub(crate) fn line_end_like_that_at(&self, position: Position) -> &'static str {
+        self.line_end_known_at(position).unwrap_or("\n")
+    }
+
+    /// The same, or `None` where neither that line nor one above it in its block has a line end.
+    pub(crate) fn line_end_known_at(&self, position: Position) -> Option<&'static str> {
+        let (block, line) = self.block_of(position).zip(self.line_at(position))?;
+        let (above, _) = block.text[..line.past_the_line_end()].rsplit_once('\n')?;
+        Some(if above.ends_with('\r') { "\r\n" } else { "\n" })
+    }
+
+    /// The place of the character before `position`, or `position` itself at its block's start: an edit
+    /// changes the text of one block.
+    pub(crate) fn one_back_in_its_block(&self, position: Position) -> Position {
+        self.character_before(position)
+            .filter(|before| before.block == position.block)
+            .unwrap_or(position)
+    }
+
     /// The place past the character at `position`. A line end counts as one, but not that of the
     /// document's last line, which has no line below it: from byte 1037 of version A it is 1038,
     /// and from byte 1045, the end of line 38, it is 1045. `None` where `position` is no place.
@@ -321,11 +367,9 @@ impl<'a> DocumentText<'a> {
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its
     /// block: with the block cut to its first two lines, byte 1044 of version A becomes 56, the end
-    /// of line 2. `None` when the block is gone or has no text.
+    /// of line 2. No place lies inside a character or a line end, or behind that of the last line: in
+    /// `ab\r\nx` byte 3 becomes 2. `None` when the block is gone or shows no text.
     pub fn nearest(&self, position: Position) -> Option<Position> {
-        if self.number_of_line_at(position).is_some() {
-            return Some(position);
-        }
         let block = self.block_of(position)?;
         let byte = block.text.floor_char_boundary(position.byte);
         let line = self.line_at(Position { byte, ..position })?;
@@ -358,17 +402,24 @@ impl<'a> DocumentText<'a> {
     }
 
     /// The text from `start` to `end`: a piece for each block that has some of it, top first, and
-    /// none that is empty. From byte 1033 to byte 1037 of version A it is `time`.
-    pub(crate) fn texts_between(&self, start: Position, end: Position) -> Vec<&'a str> {
+    /// none that is empty. From byte 1033 to byte 1037 of version A it is `time`, at byte 1033.
+    pub(crate) fn pieces_between(&self, start: Position, end: Position) -> Vec<Piece<'a>> {
         self.blocks
             .iter()
             .enumerate()
             .filter(|(_, block)| block.line_starts.count() > 0)
             .map(|(index, block)| {
                 let bytes = self.bytes_between(start, end, index);
-                &block.text[bytes.start.min(block.text.len())..bytes.end.min(block.text.len())]
+                let from = bytes.start.min(block.text.len());
+                Piece {
+                    at: Position {
+                        block: block.number,
+                        byte: from,
+                    },
+                    text: &block.text[from..bytes.end.min(block.text.len())],
+                }
             })
-            .filter(|text| !text.is_empty())
+            .filter(|piece| !piece.text.is_empty())
             .collect()
     }
 

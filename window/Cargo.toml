@@ -13,6 +13,7 @@ publish = false
 sorcerer-ide-view = { path = "../view" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+async-channel = "2.5"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["runtime_shaders", "font-kit"] }
 log = "0.4"

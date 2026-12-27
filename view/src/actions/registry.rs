@@ -45,13 +45,28 @@ static REGISTRY: &[Entry] = &[
     entry(
         "operator",
         "<name>",
-        "Acts on the selections, or waits for a motion when all are empty.",
+        "Acts on the selections, or waits for a motion when all are empty, and the rest of its row with it.",
     ),
     entry("copy", "", "Puts the selected text in the register."),
     entry(
+        "delete",
+        "",
+        "Puts the selected text in the register and takes it out, whole lines with their line ends.",
+    ),
+    entry(
+        "change",
+        "",
+        "Puts the selected text in the register and takes it out, but of whole lines leaves one to type on.",
+    ),
+    entry(
+        "paste",
+        "<place>",
+        "Puts the register's text after or before the cursor, or in place of what is selected, as often as the count says.",
+    ),
+    entry(
         "register",
         "<character>",
-        "Names the register the next copy uses.",
+        "Names the register the next copy, delete, change or paste uses.",
     ),
     entry(
         "count_digit",
@@ -70,7 +85,46 @@ static REGISTRY: &[Entry] = &[
     ),
     entry("show_keys", "", "Opens or closes the list of keys."),
     entry("ask_action", "", "Opens the prompt for an action."),
-    entry("insert_text", "<text>", "Adds text to the prompt."),
+    entry(
+        "insert_text",
+        "<text>",
+        "Puts text at the cursor, or in the prompt while it is open.",
+    ),
+    entry(
+        "delete_back",
+        "",
+        "Deletes the character before the cursor, or the line end before it.",
+    ),
+    entry(
+        "break_line",
+        "",
+        "Ends the line at the cursor and begins a new one with the same indent.",
+    ),
+    entry(
+        "open_line",
+        "<side>",
+        "Makes an empty line below or above the cursor's, with the same indent, and goes to it.",
+    ),
+    entry(
+        "undo",
+        "",
+        "Takes the newest change back, or as many as the count says.",
+    ),
+    entry(
+        "redo",
+        "",
+        "Makes the change undone last again, or as many as the count says.",
+    ),
+    entry(
+        "repeat",
+        "",
+        "Makes the last change again at the cursor, with its count or the one that waits.",
+    ),
+    entry(
+        "save",
+        "",
+        "Writes every file with unsaved edits to the disk, and says what became of each.",
+    ),
     entry("prompt_accept", "", "Runs the line in the prompt."),
     entry("prompt_cancel", "", "Closes the prompt."),
     entry(

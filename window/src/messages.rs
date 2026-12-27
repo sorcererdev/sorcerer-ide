@@ -1,0 +1,301 @@
+#![cfg(target_os = "macos")]
+//! What passes between the window and the core: the thread that reads the link, what it tells the window,
+//! what the window asks, and the short wait for the reply to what was just typed. The window's own thread
+//! never works through more than a few milliseconds of messages at once.
+
+use std::cell::RefCell;
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::task::{Context as Polled, Poll, Waker};
+use std::time::Duration;
+
+use async_channel::{Receiver, Sender};
+use gpui::{AsyncWindowContext, Context, Task, WeakEntity, Window};
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever};
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
+
+use crate::document_window::DocumentWindow;
+
+/// How long a frame waits for the reply to what was just typed.
+const ECHO_WAIT: Duration = Duration::from_millis(4);
+
+/// How long the listening task takes messages before the event loop has its turn.
+const A_TURN: Duration = Duration::from_millis(4);
+
+/// How long the listening task then pauses. It is a timer, and no mere yield: the system runs all that is
+/// ready on the window's thread before it looks for keys, a frame to paint or a click on the close button.
+const BETWEEN_TURNS: Duration = Duration::from_millis(1);
+
+/// The moment that `View::wants_a_moment` asks for.
+const A_MOMENT: Duration = Duration::from_millis(250);
+
+/// How long the reading waits before each try to connect again.
+const PAUSE_BEFORE_A_TRY: Duration = Duration::from_secs(1);
+
+/// Reads `link` on a thread of its own, and gives what it tells, in order. When the core closes the
+/// connection, `connect` is called once a second until there is another.
+///
+/// The thread ends with the window, which closes the link it asks on as it goes.
+pub fn read_on_a_thread(
+    link: Arc<dyn CoreLink>,
+    connect: impl Fn() -> Result<Arc<dyn CoreLink>, LinkError> + Send + 'static,
+) -> Receiver<FromTheLink> {
+    let (messages, for_the_window) = async_channel::unbounded();
+    std::thread::spawn(move || {
+        read_for_ever(link, connect, PAUSE_BEFORE_A_TRY, tell_the_window(messages));
+    });
+    for_the_window
+}
+
+/// Passes on what the reading tells, and changes nothing itself. The reading ends once the window, which
+/// holds the other end of `messages`, is gone.
+pub fn tell_the_window(messages: Sender<FromTheLink>) -> impl Fn(FromTheLink) -> Reading {
+    move |told| match messages.try_send(told) {
+        Ok(()) => Reading::GoesOn,
+        Err(_) => Reading::Ends,
+    }
+}
+
+/// What the reading thread has told, for the two on the window's thread that take it: the listening task,
+/// and the wait for the echo, which holds that task up while it lasts.
+///
+/// Both wait in one place. Were each to wait on the channel by itself, a reply would wake only the one that
+/// came first, the task, and the wait for the echo would sleep to its end with the reply there.
+///
+/// Waiting takes nothing: a message is there until [`Arrivals::take`] gives it. So whoever waited and
+/// then cannot go on loses none, and all of them are taken in the order they were told.
+pub struct Arrivals {
+    messages: Receiver<FromTheLink>,
+    /// The message that a wait ended with, before all that is still in `messages`.
+    first: RefCell<Option<FromTheLink>>,
+    next: RefCell<NextMessage>,
+    listener: RefCell<Option<Waker>>,
+}
+
+type NextMessage = Pin<Box<dyn Future<Output = Option<FromTheLink>>>>;
+
+/// Whether there is a message to take, once a wait is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Come {
+    AMessage,
+    /// The reading has ended, and all it told was taken.
+    TheEnd,
+}
+
+impl Arrivals {
+    pub fn of(messages: Receiver<FromTheLink>) -> Arrivals {
+        Arrivals {
+            first: RefCell::default(),
+            next: RefCell::new(next_of(messages.clone())),
+            messages,
+            listener: RefCell::default(),
+        }
+    }
+
+    /// Waits until there is a message, for the listening task.
+    pub async fn wait(&self) -> Come {
+        poll_fn(|polled| {
+            self.listener.replace(Some(polled.waker().clone()));
+            self.poll_next(polled)
+        })
+        .await
+    }
+
+    /// Waits until there is a message, for whoever holds up the listening task. From now on a message
+    /// wakes that one alone, until [`Arrivals::wake_the_listener`].
+    pub async fn wait_before_the_listener(&self) -> Come {
+        poll_fn(|polled| self.poll_next(polled)).await
+    }
+
+    /// Has the listening task look again, and wait for what comes from now on.
+    pub fn wake_the_listener(&self) {
+        if let Some(listener) = self.listener.take() {
+            listener.wake();
+        }
+    }
+
+    /// Takes the oldest message, if there is one.
+    pub fn take(&self) -> Option<FromTheLink> {
+        let first = self.first.take();
+        first.or_else(|| self.messages.try_recv().ok())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.first.borrow().is_none() && self.messages.is_empty()
+    }
+
+    fn poll_next(&self, polled: &mut Polled<'_>) -> Poll<Come> {
+        if !self.is_empty() {
+            return Poll::Ready(Come::AMessage);
+        }
+        let mut next = self.next.borrow_mut();
+        next.as_mut().poll(polled).map(|message| {
+            *next = next_of(self.messages.clone());
+            self.first.replace(message);
+            match *self.first.borrow() {
+                Some(_) => Come::AMessage,
+                None => Come::TheEnd,
+            }
+        })
+    }
+}
+
+fn next_of(messages: Receiver<FromTheLink>) -> NextMessage {
+    Box::pin(async move { messages.recv().await.ok() })
+}
+
+impl Drop for Arrivals {
+    /// Nobody takes what is left. A link among it would stay open, with the reading thread waiting on it.
+    fn drop(&mut self) {
+        self.messages.close();
+        while let Some(told) = self.take() {
+            if let FromTheLink::Opened(link) = told {
+                link.close();
+            }
+        }
+    }
+}
+
+/// Whether the core was asked for something, so that there is a reply to wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Something,
+    Nothing,
+}
+
+impl DocumentWindow {
+    /// The task that takes each message as it comes, for as long as the window is there. It waits for no
+    /// frame, as a window that is covered gets none.
+    ///
+    /// With 1,000 messages there at once it takes them for 4 ms, lets the event loop have its turn, and goes
+    /// on with the others.
+    pub(crate) fn listen(
+        arrivals: Rc<Arrivals>,
+        window: &Window,
+        cx: &Context<DocumentWindow>,
+    ) -> Task<()> {
+        cx.spawn_in(window, async move |document, cx| {
+            while arrivals.wait().await == Come::AMessage {
+                if change(&document, cx, DocumentWindow::hear_for_a_turn)
+                    .await
+                    .is_none()
+                {
+                    return;
+                }
+                if !arrivals.is_empty() {
+                    cx.background_executor().timer(BETWEEN_TURNS).await;
+                }
+            }
+        })
+    }
+
+    /// Takes the messages that are there, for [`A_TURN`] and one message more at most.
+    fn hear_for_a_turn(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        let arrivals = Rc::clone(&self.arrivals);
+        let until = cx.background_executor().now() + A_TURN;
+        while let Some(told) = arrivals.take() {
+            self.hear(told, window, cx);
+            if cx.background_executor().now() >= until {
+                break;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Takes what the reading told. The link is changed and the view told of it in one step, so that
+    /// nothing is asked on the wrong one.
+    fn hear(&mut self, told: FromTheLink, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        let input = match told {
+            FromTheLink::Message(message) => Input::FromCore(message),
+            FromTheLink::Closed => {
+                self.link = None;
+                Input::LinkClosed
+            }
+            FromTheLink::Opened(link) => {
+                self.link = Some(link);
+                Input::LinkOpened
+            }
+            FromTheLink::TryingAgain => return,
+        };
+        self.give(input, window, cx);
+        self.ask_what_the_view_asks();
+    }
+
+    /// Asks the link for what the view has to ask, if anything, and says whether it was asked. The link
+    /// writes it on a thread of its own. One that fails is no fault here: the link is closing, and the
+    /// reading tells of that.
+    pub(crate) fn ask_what_the_view_asks(&mut self) -> Asked {
+        match (self.view.next_request(), &self.link) {
+            (Some(request), Some(link)) if link.ask(&request).is_ok() => Asked::Something,
+            _ => Asked::Nothing,
+        }
+    }
+
+    /// Takes messages until the view has all it asked for, or [`ECHO_WAIT`] has passed, so that the next
+    /// frame shows what was typed. What comes later the listening task takes, and so what is still there
+    /// after that time: with many changes of others before the reply, the key does not wait for them all.
+    pub(crate) fn wait_for_the_echo(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        let arrivals = Rc::clone(&self.arrivals);
+        let executor = cx.foreground_executor().clone();
+        let until = cx.background_executor().now() + ECHO_WAIT;
+        let echo = async {
+            while !self.view.settled()
+                && cx.background_executor().now() < until
+                && arrivals.wait_before_the_listener().await == Come::AMessage
+            {
+                if let Some(told) = arrivals.take() {
+                    self.hear(told, window, cx);
+                }
+            }
+        };
+        // Too late is no fault: the frame then shows the text as it is.
+        let _ = executor.block_with_timeout(ECHO_WAIT, echo);
+        arrivals.wake_the_listener();
+    }
+
+    /// Gives the view the moment it wants, once [`A_MOMENT`] has passed. One that has begun goes on
+    /// whatever comes: begun again at each push, it would never end while somebody types elsewhere.
+    pub(crate) fn begin_a_moment(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
+        if self.moment.is_some() || !self.view.wants_a_moment() {
+            return;
+        }
+        self.moment = Some(cx.spawn_in(window, async move |document, cx| {
+            cx.background_executor().timer(A_MOMENT).await;
+            // The window can be gone by now, and then nobody wants it.
+            let _ = change(&document, cx, DocumentWindow::end_the_moment).await;
+        }));
+    }
+
+    fn end_the_moment(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        self.moment = None;
+        if self.view.wants_a_moment() {
+            self.give(Input::AMomentPassed, window, cx);
+            self.ask_what_the_view_asks();
+            cx.notify();
+        }
+    }
+}
+
+/// Makes `to_make` on the document from a task. `None` when the document is gone.
+///
+/// GPUI refuses a change while another is being made, although the window is there. This one is then
+/// made after a pause: a task that took the refusal for the end would hear nothing more.
+async fn change(
+    document: &WeakEntity<DocumentWindow>,
+    cx: &mut AsyncWindowContext,
+    to_make: impl Fn(&mut DocumentWindow, &mut Window, &mut Context<DocumentWindow>),
+) -> Option<()> {
+    while document.update_in(cx, &to_make).is_err() {
+        document.upgrade()?;
+        cx.background_executor().timer(BETWEEN_TURNS).await;
+    }
+    Some(())
+}

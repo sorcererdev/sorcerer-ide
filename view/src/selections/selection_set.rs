@@ -8,9 +8,10 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{Ground, gone_to};
 use crate::selections::text::DocumentText;
+use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// The selections there are, of which the first has the cursor that is drawn. There is none until
-/// the document has text.
+/// the document shows text.
 ///
 /// Every change gives a new set: `collapsed` of one selection from 1028 to 1031 at `End::Start` is
 /// one empty selection at 1028.
@@ -51,8 +52,17 @@ impl SelectionSet {
             .collect()
     }
 
+    /// Each on the text it was on, once somebody else has made `changes`, which left `text`.
+    pub(crate) fn followed(
+        &self,
+        changes: &[WireBlockChange],
+        text: &DocumentText,
+    ) -> SelectionSet {
+        self.each(|selection| selection.followed(changes, text))
+    }
+
     /// Those that `text`, which has changed, still has a place for. When none is left there is one,
-    /// empty, at the start of the first block that has text, or none without text.
+    /// empty, at the start of the first block that shows its text, or none where no block does.
     pub(crate) fn kept_in(&self, text: &DocumentText) -> SelectionSet {
         let kept: Vec<Selection> = self
             .0
@@ -65,6 +75,43 @@ impl SelectionSet {
         } else {
             SelectionSet(kept)
         }
+    }
+
+    /// Those whose head is in a block that `is_the_same` in a document read from another connection. An
+    /// anchor in one that is not goes to its head.
+    pub(crate) fn in_blocks(&self, is_the_same: impl Fn(u64) -> bool) -> SelectionSet {
+        let with_a_head = self.0.iter().filter(|one| is_the_same(one.head().block));
+        with_a_head
+            .map(|one| {
+                if is_the_same(one.anchor().block) {
+                    *one
+                } else {
+                    one.with_its_anchor_at_the_head()
+                }
+            })
+            .collect()
+    }
+
+    /// Each cursor where it is, or at its line's end when it is behind that: what is typed goes in where
+    /// it is drawn.
+    pub(crate) fn not_past_their_line_ends(&self, text: &DocumentText) -> SelectionSet {
+        self.each(|selection| {
+            if selection.is_empty() {
+                selection.not_past_its_line_end(text)
+            } else {
+                *selection
+            }
+        })
+    }
+
+    /// One for each place: of those that are the same, the first. Two cursors at 1037 would type every
+    /// character twice there.
+    pub fn without_repeats(&self) -> SelectionSet {
+        let apart = self.0.iter().enumerate().filter(|(index, selection)| {
+            let before = &self.0[..*index];
+            !before.iter().any(|one| one.is_at_the_place_of(selection))
+        });
+        apart.map(|(_, selection)| *selection).collect()
     }
 
     /// Each with its head gone to `target`, as [`gone_to`] says.
@@ -80,6 +127,11 @@ impl SelectionSet {
     /// Each with its anchor where it was and its head at `position`.
     pub(crate) fn extended_to(&self, position: Position) -> SelectionSet {
         self.each(|selection| selection.with_head(position, None))
+    }
+
+    /// Each where it is, with its head wanting the column it is at and none it wanted before.
+    pub(crate) fn wanting_the_columns_they_are_at(&self) -> SelectionSet {
+        self.each(|selection| selection.with_head(selection.head(), None))
     }
 
     /// Each made to cover the `object` at its head, `count` being the count typed before it. One

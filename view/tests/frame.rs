@@ -5,7 +5,7 @@ mod support;
 
 use std::time::Duration;
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::colour::colours::{Colour, NoColours};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
@@ -53,7 +53,8 @@ fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
         name: "main".to_string(),
         blocks,
     };
-    view.take(Input::FromCore(Reply::Ok(Answer::Document(document))));
+    let reply = Reply::Ok(Answer::Document(document));
+    view.take(Input::FromCore(Message::Reply(reply)));
     view.take(Input::Resize { rows });
     view
 }
@@ -194,12 +195,16 @@ fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
 }
 
 #[test]
-fn a_block_of_an_empty_file_gives_its_header_alone() {
+fn a_block_of_an_empty_file_gives_its_header_and_one_empty_line() {
     let mut empty = block("src/empty.rs", "");
     empty.lines = (0, 0);
     let view = view_of(vec![empty], 20);
 
-    assert_eq!(texts(&view.frame()), ["# src/empty.rs  lines 0-0"]);
+    let frame = view.frame();
+
+    assert_eq!(texts(&frame), ["# src/empty.rs  lines 0-0", ""]);
+    let cursor = frame.cursor.unwrap();
+    assert_eq!((cursor.row, cursor.column), (1, 0));
 }
 
 #[test]
@@ -335,7 +340,8 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
         name: "main".to_string(),
         blocks: vec![block("src/a.rs", "x\ny\n")],
     };
-    view.take(Input::FromCore(Reply::Ok(Answer::Document(short))));
+    let reply = Reply::Ok(Answer::Document(short));
+    view.take(Input::FromCore(Message::Reply(reply)));
 
     assert_eq!(texts(&view.frame()), ["# src/a.rs  lines 1-2", "x", "y"]);
 }

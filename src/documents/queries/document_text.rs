@@ -54,13 +54,16 @@ fn document_now(
 }
 
 /// A document caught up with its files, and what the workspace answered for the text of each.
-struct FilesRead {
-    document: Document,
+pub(in crate::documents) struct FilesRead {
+    pub document: Document,
     texts: BTreeMap<FilePath, Result<FileText, Refusal>>,
 }
 
 /// A copy of `document` with each file of its blocks read, and the blocks caught up with them.
-fn with_its_files_read(documents: &Documents, document: &Document) -> FilesRead {
+pub(in crate::documents) fn with_its_files_read(
+    documents: &Documents,
+    document: &Document,
+) -> FilesRead {
     let files: BTreeSet<&FilePath> = document.blocks().iter().map(Block::file).collect();
     let start = FilesRead {
         document: document.clone(),

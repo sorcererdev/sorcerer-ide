@@ -34,7 +34,8 @@ short form.
   command lock is held. The one exception is `close_workspace`, which ends the workspace under the same
   lock and announces nothing. A key never waits for the parse of what it typed: `edit_text` leaves that
   to `settle`. `documents`' lock is taken before `workspace`'s, never after. One thread in `src/main.rs`
-  joins the features: it follows each event, pushes it to those who watch, then settles the files.
+  joins the features: it follows each event, pushes it to those who watch, then settles the files. After
+  a panic in the first two it calls `catch_up` and then `close_watching`, in that order.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
@@ -53,9 +54,15 @@ The rules above are the core's. The two other crates have their own, short:
   library, for its messages.
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
-  unbound typed character, which is `insert_text` (any other unbound key is `cancel`). Only
-  `view/src/keys/built_in.rs` may say "Vim"; no file of `view/src/` or `window/src/` names a mode
-  (`normal`, `visual`, `insert`), which is a context the mapping declares.
+  unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
+  force, and `cancel` otherwise, as any other unbound key is. What a mode changes is a setting of a
+  layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only `view/src/keys/built_in.rs` may say
+  "Vim"; no file of `view/src/` or `window/src/` names a mode (`normal`, `visual`, `insert`), which is a
+  context the mapping declares.
+- **The view shows the core's text and no other.** What is typed is shown once the core has made the
+  edit, but for a composition that is still open. One request is in flight at a time; what is pressed
+  meanwhile waits in line. The window reads its link on one thread and writes it on another, and its own
+  thread waits for the core for 4 ms at most.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

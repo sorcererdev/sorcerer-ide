@@ -8,6 +8,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::spots::Spot;
 use crate::selections::text::{DocumentText, Line};
+use crate::selections::whole_lines::whole_lines;
 
 /// The text between the marks of the pair `at` is in, or of the first pair after it, `times`
 /// pairs out. In `f(a, [b])`, `at` the `b` inside `[` is `b`, and inside `(` is `a, [b]`. When the
@@ -282,13 +283,16 @@ fn place(spot: Spot) -> (usize, usize) {
 fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Covered> {
     let after_open = open.next(text)?;
     let opening_ends_its_line = after_open.character(text).is_none();
+    let closing_line = text.line(close.line_number())?;
+    let closing_begins_its_line = closing_line.first_non_blank() >= close.position().byte;
+    if opening_ends_its_line && closing_begins_its_line {
+        return lines_between(open, close, text);
+    }
     let start = if opening_ends_its_line {
         after_open.next(text)?
     } else {
         after_open
     };
-    let closing_line = text.line(close.line_number())?;
-    let closing_begins_its_line = closing_line.first_non_blank() >= close.position().byte;
     let end = if closing_begins_its_line {
         closing_line.at(closing_line.start())
     } else {
@@ -297,8 +301,31 @@ fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Cover
     Some(Covered {
         start: start.position(),
         end,
-        whole_lines: opening_ends_its_line && closing_begins_its_line,
+        whole_lines: false,
     })
+}
+
+/// The lines between the line of `open` and the line of `close`, as whole lines. With none between
+/// them, an empty range at the start of the closing line: in `{\n    x\n}` it is 2 to 8, and in `{\n}`
+/// it is 2 to 2.
+fn lines_between(open: Spot, close: Spot, text: &DocumentText) -> Option<Covered> {
+    let first = open.line_number() + 1;
+    match close
+        .line_number()
+        .checked_sub(1)
+        .filter(|last| *last >= first)
+    {
+        Some(last) => whole_lines(first, last, text),
+        None => {
+            let closing_line = text.line(close.line_number())?;
+            let start = closing_line.at(closing_line.start());
+            Some(Covered {
+                start,
+                end: start,
+                whole_lines: true,
+            })
+        }
+    }
 }
 
 /// The bytes of the opening and the closing quote of the string `byte` is in or on.

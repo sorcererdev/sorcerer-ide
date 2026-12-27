@@ -399,6 +399,9 @@ fn close_ends_a_read_and_a_write_that_wait() {
     let (read, served) = std::thread::scope(|scope| {
         let serving = scope.spawn(|| {
             listener.take_connections(&|connection| {
+                // The client has connected once it can write: a `connect` is refused where the other
+                // end closes in the middle of it.
+                let _ = connection.read(&mut [0; 64], None);
                 std::thread::scope(|both| {
                     let reading = both.spawn(|| connection.read(&mut [0; 64], None));
                     connection.close();
@@ -407,9 +410,10 @@ fn close_ends_a_read_and_a_write_that_wait() {
                 });
             })
         });
-        let read = sockets
-            .connect(CoreSocket::Requests)
-            .map(|client| read_to_the_end(&*client, soon()).ok());
+        let read = sockets.connect(CoreSocket::Requests).map(|client| {
+            client.write_all(b"here").ok()?;
+            read_to_the_end(&*client, soon()).ok()
+        });
         listener.stop();
         (read, serving.join().unwrap())
     });

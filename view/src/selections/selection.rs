@@ -3,8 +3,11 @@
 use crate::actions::action::End;
 use crate::keys::mapping::{Covers, Rests};
 use crate::keys::settings_in_force::InForce;
+use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
-use crate::selections::text::DocumentText;
+use crate::selections::text::{DocumentText, Line};
+use crate::selections::whole_lines::whole_lines_between;
+use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// A stretch of text from an anchor, which stays, to a head, which moves and is where the cursor
 /// is drawn. The head may be before the anchor. An empty selection has both in one place: it is a
@@ -27,6 +30,17 @@ pub enum WantedColumn {
     LineEnd,
 }
 
+impl WantedColumn {
+    /// The place on `line` that a head goes to which wants it: column 16 of a line of five characters
+    /// is that line's end.
+    pub(crate) fn on(self, line: &Line) -> Position {
+        line.at(match self {
+            WantedColumn::Drawn(column) => line.byte_at(column),
+            WantedColumn::LineEnd => line.end(),
+        })
+    }
+}
+
 /// The text a selection covers: from `start` up to `end`, `start` being the nearer to the
 /// document's top. `whole_lines` says that it was made of lines and not of characters.
 ///
@@ -42,6 +56,18 @@ impl Covered {
     /// Whether it covers no text, as the inside of `()` does.
     pub fn is_empty(&self) -> bool {
         self.start == self.end
+    }
+
+    /// What is left of it once others have made `changes`, or `None` when they took all of it out or
+    /// put something else in its place. Of 1033 to 1037 with 1030 to 1035 taken out it is 1030 to 1032.
+    pub(crate) fn left_after(&self, changes: &[WireBlockChange]) -> Option<Covered> {
+        let left = Covered {
+            start: position_after(self.start, changes, TextAtThePlace::GoesBeforeIt),
+            end: position_after(self.end, changes, TextAtThePlace::GoesAfterIt),
+            ..*self
+        };
+        let is_over_blocks = left.start.block != left.end.block;
+        (is_over_blocks || left.start.byte < left.end.byte).then_some(left)
     }
 }
 
@@ -97,6 +123,12 @@ impl Selection {
     /// Whether the anchor and the head are in one place.
     pub fn is_empty(&self) -> bool {
         self.anchor == self.head
+    }
+
+    /// Whether both ends of this one are where those of `other` are. The columns the two want may
+    /// differ.
+    pub(crate) fn is_at_the_place_of(&self, other: &Selection) -> bool {
+        self.anchor() == other.anchor() && self.head() == other.head()
     }
 
     /// The column the head goes to when it changes lines.
@@ -168,9 +200,42 @@ impl Selection {
         }
     }
 
+    /// The selection on the text it was on, once somebody else has made `changes`, which left `text`.
+    /// Text put exactly at one of its ends goes after that end. The head goes on wanting its column.
+    ///
+    /// When `at` of version A gets a name 5 bytes longer, a head on the `time` of line 36 goes from
+    /// 1033 to 1038. A cursor on a last line that is taken out goes to the end of the line before.
+    pub(crate) fn followed(&self, changes: &[WireBlockChange], text: &DocumentText) -> Selection {
+        let after = |end| position_after(end, changes, TextAtThePlace::GoesAfterIt);
+        let followed = Selection {
+            anchor: after(self.anchor),
+            head: after(self.head),
+            ..*self
+        };
+        if followed.is_empty() {
+            followed.not_past_its_line_end(text)
+        } else {
+            followed
+        }
+    }
+
+    /// The empty selection where it is, or at its line's end when it is behind that: the byte after
+    /// the last line end is on no line of its own.
+    pub(crate) fn not_past_its_line_end(self, text: &DocumentText) -> Selection {
+        let Some(line) = text.line_at(self.head) else {
+            return self;
+        };
+        let head = line.at(self.head.byte.min(line.end()));
+        Selection {
+            head,
+            anchor: head,
+            ..self
+        }
+    }
+
     /// The selection in `text`, which has changed: each end where it was, or at the nearest place
     /// before it that there is. An anchor whose block is gone goes to the head. `None` when the
-    /// head's block is gone or has no text.
+    /// head's block is gone or shows no text.
     pub(crate) fn kept_in(&self, text: &DocumentText) -> Option<Selection> {
         let head = text.nearest(self.head)?;
         Some(Selection {
@@ -186,20 +251,17 @@ impl Selection {
     /// last line: from 1044 to 1045 it covers 1044 to 1045.
     pub(crate) fn covered(&self, covers: Covers, text: &DocumentText) -> Option<Covered> {
         let (first, last) = text.in_order(self.anchor, self.head);
-        let first_line = text.line_at(first)?;
-        let last_line = text.line_at(last)?;
         let (start, end) = match covers {
+            Covers::WholeLines => return whole_lines_between(first, last, text),
             Covers::Between => (first, last),
             Covers::WithItsEnds => (first, text.past_the_character_at(last)?),
-            Covers::WholeLines => (
-                first_line.at(first_line.start()),
-                last_line.at(last_line.past_the_line_end()),
-            ),
         };
-        Some(Covered {
+        // An end in a block that shows no text is on no line, and the selection covers nothing.
+        let both_are_on_a_line = text.line_at(first).is_some() && text.line_at(last).is_some();
+        both_are_on_a_line.then_some(Covered {
             start,
             end,
-            whole_lines: covers == Covers::WholeLines,
+            whole_lines: false,
         })
     }
 }

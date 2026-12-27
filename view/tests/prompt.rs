@@ -71,8 +71,8 @@ fn spaces_around_a_line_do_not_matter_but_one_that_is_an_argument_does() {
 fn a_line_that_is_no_action_is_said_until_the_next_key() {
     let mut view = view_of_version_a();
 
-    press(&mut view, ": w enter");
-    assert_eq!(view.status(), "no action named w");
+    press(&mut view, ": z enter");
+    assert_eq!(view.status(), "no action named z");
     assert_closed(&view);
 
     press(&mut view, "j");
@@ -88,7 +88,6 @@ fn an_action_that_cannot_run_says_why() {
         ),
         ("copy", "copy cannot run now"),
         ("prompt_accept", "prompt_accept cannot run now"),
-        ("insert_text x", "insert_text x cannot run now"),
         ("place_cursor", "place_cursor cannot run now"),
         ("scroll_with_wheel", "scroll_with_wheel cannot run now"),
     ] {
@@ -159,7 +158,7 @@ fn a_count_is_used_by_the_line_or_dropped_with_it() {
     press(&mut view, &format!("3 {}", typed_line("move down")));
     assert_eq!(line_of_the_head(&view), 4);
 
-    for keys in ["3 : escape", "3 : enter", "3 : backspace", "3 : w enter"] {
+    for keys in ["3 : escape", "3 : enter", "3 : backspace", "3 : z enter"] {
         let mut view = view_of_version_a();
         press(&mut view, keys);
         assert_eq!(view.context("count"), Some("none"), "{keys}");
@@ -174,11 +173,24 @@ fn a_line_may_leave_an_operator_waiting() {
     put_the_head_at(&mut view, 1033);
 
     press(&mut view, &typed_line("operator copy"));
-    assert_eq!(view.context("waiting"), Some("operator"));
+    assert_eq!(view.context("waiting"), Some("copy"));
     press(&mut view, "i w");
 
     assert_eq!(view.register().unwrap().text, "time");
     assert_eq!(anchor_and_head(&view), (1033, 1033));
+}
+
+/// The line's action is one of the row, so what comes after `prompt_accept` runs only if it can run.
+#[test]
+fn what_follows_the_line_in_its_row_waits_on_the_lines_action() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nwhen = \"prompt == open\"\nkeys.\"enter\" = [\"prompt_accept\", \"move down\"]\n"
+    );
+    for (line, line_after) in [("move down", 3), ("copy", 1)] {
+        let mut view = view_with_mapping(&toml, 20);
+        press(&mut view, &typed_line(line));
+        assert_eq!(line_of_the_head(&view), line_after, "{line}");
+    }
 }
 
 #[test]

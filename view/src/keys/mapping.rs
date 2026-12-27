@@ -68,6 +68,15 @@ pub enum Moves {
     KeepsTheAnchor,
 }
 
+/// Where a typed character goes that no layer binds, while the prompt is closed. The first value is
+/// the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Typed {
+    #[default]
+    Nowhere,
+    IntoTheText,
+}
+
 /// The settings a layer gives. `None` leaves the setting to a lower layer, and the default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
@@ -75,6 +84,7 @@ pub struct Settings {
     pub rests: Option<Rests>,
     pub selection: Option<Covers>,
     pub moves: Option<Moves>,
+    pub typed: Option<Typed>,
 }
 
 /// Bindings and settings that apply while the condition holds.

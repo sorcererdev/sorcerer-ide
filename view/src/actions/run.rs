@@ -1,25 +1,43 @@
 //! Running actions: which can run now, and what each does to the view.
 //!
-//! Five questions are asked of an action, and it has an arm in the function that answers each:
+//! Seven questions are asked of an action, and it has an arm in the function that answers each:
 //! what its press gives it ([`has_what_its_press_gives`]), what it needs of the view
-//! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator ([`ToAnOperator::of`])
-//! and whether the window follows the head after it ([`is_about_the_heads`]). The work itself is
-//! elsewhere: an arm of [`run`] only calls it.
+//! ([`could_run`]), what it does ([`run`]), what it is to a waiting operator
+//! ([`ToAnOperator::of`]), whether it has something to ask of the core ([`asks_the_core`]),
+//! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
+//! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
 
-use crate::actions::action::{Action, Object, Target};
+use crate::actions::action::{Action, Object, OperatorName, Target};
+use crate::actions::row::{Ran, Row};
+use crate::actions::typing::Typing;
+use crate::changes::{EditOn, FirstEdit, Recording};
 use crate::effect::Effect;
+use crate::exchange::Way;
 use crate::prompt::Prompt;
 use crate::register::RegisterName;
+use crate::selections::selection::Selection;
 use crate::view::View;
+use crate::waiting::WaitingOperator;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
-/// in a document with no text, `select inside (` needs a pair around a cursor or after it, `copy`
-/// needs a selection that covers something, `count_digit 0` a number to go on with,
-/// `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane` with `left`.
-/// An action that wants a character and has none cannot run, nor can `place_cursor` when it is not
-/// the pointer that asks.
+/// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
+/// needs a selection that covers something, `paste` a register that holds text, `count_digit 0` a
+/// number to go on with, `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane`
+/// with `left`. An action that wants a character and has none cannot run, nor can `place_cursor`
+/// when it is not the pointer that asks. Nothing can be asked of the core while a row waits for
+/// its answer, or before the document has come: only the wheel could do so then. Nor can anything be
+/// while the core is gone.
 pub fn can_run(action: &Action, view: &View) -> bool {
-    has_what_its_press_gives(action, view) && could_run(action, view)
+    could_run_with_a_core(action, view) && !needs_the_core_that_is_gone(action, view)
+}
+
+/// Whether `action` can run now, or could but that the core is gone. Keys are looked up by this, so that
+/// they mean the same with no core as with one: `c` on a selection is `change`, which says that the core is
+/// gone, and not what a lower layer has for `c`.
+pub(crate) fn could_run_with_a_core(action: &Action, view: &View) -> bool {
+    let something_waits = view.has_a_paused_row() || view.is_opening();
+    let waits_its_turn = something_waits && asks_the_core(action, view);
+    has_what_its_press_gives(action, view) && could_run(action, view) && !waits_its_turn
 }
 
 /// Whether what the action reads of the press that runs it is there: a character typed, the place
@@ -34,10 +52,20 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Collapse(_)
         | Action::Operator(_)
         | Action::Copy
+        | Action::Delete
+        | Action::Change
+        | Action::Paste(_)
         | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
         | Action::Cancel
+        | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save
         | Action::ShowKeys
         | Action::AskAction
         | Action::InsertText(_)
@@ -48,9 +76,22 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
     }
 }
 
+/// Whether `action` has something to ask of the core while there is no connection to it. Of `x` and `j`
+/// that is so for `x`.
+fn needs_the_core_that_is_gone(action: &Action, view: &View) -> bool {
+    view.core_is_gone() && asks_the_core(action, view)
+}
+
+/// Whether `actions`, which the list of keys has found, would do what they are there for: no operator that
+/// waits is only given up for them, and the first does not need a core that is gone.
+pub(crate) fn is_of_use(actions: &[Action], view: &View) -> bool {
+    let needs_the_core = |first| needs_the_core_that_is_gone(first, view);
+    !only_gives_up_an_operator(actions, view) && !actions.first().is_some_and(needs_the_core)
+}
+
 /// Whether `action` could run if its keys were pressed now, whatever they then give it. The list of
 /// keys asks this: `move to_character` could run where there is a cursor, and so could
-/// `place_cursor`.
+/// `place_cursor`. Whether there is a core to ask is left out: [`is_of_use`] says that.
 pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     let has_a_cursor = !view.selections().is_empty();
     match action {
@@ -58,79 +99,241 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Extend(_)
         | Action::Collapse(_)
         | Action::Operator(_)
+        | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
         | Action::PlaceCursor
         | Action::DragSelection => has_a_cursor,
         Action::Select(object) => has_a_cursor && view.has_an_object_to_select(object),
-        Action::Copy => view.covered().iter().any(|covered| !covered.is_empty()),
+        Action::Copy | Action::Delete | Action::Change => {
+            view.covered().iter().any(|covered| !covered.is_empty())
+        }
+        Action::Paste(_) => has_a_cursor && view.has_something_to_paste(),
         Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
-        Action::Cancel | Action::ShowKeys | Action::ScrollWithWheel | Action::Quit => true,
+        Action::Cancel
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save
+        | Action::ShowKeys
+        | Action::ScrollWithWheel
+        | Action::Quit => true,
         Action::AskAction => view.prompt().is_none(),
-        Action::InsertText(_)
-        | Action::PromptAccept
-        | Action::PromptCancel
-        | Action::PromptDeleteBack => view.prompt().is_some(),
+        Action::InsertText(_) => view.prompt().is_some() || has_a_cursor,
+        Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
+            view.prompt().is_some()
+        }
     }
 }
 
-/// Runs `actions` in order. The list stops at the first that cannot run when its turn comes, and
+/// Whether `action` would have something to ask of the core, as the view is now. A motion does while a
+/// `delete` or a `change` waits for it.
+fn asks_the_core(action: &Action, view: &View) -> bool {
+    match action {
+        Action::Delete
+        | Action::Change
+        | Action::Paste(_)
+        | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save => true,
+        Action::InsertText(_) => view.prompt().is_none(),
+        Action::Operator(operator) => *operator != OperatorName::Copy,
+        Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
+            let operator = view.waiting().operator();
+            operator.is_some_and(|operator| operator.name != OperatorName::Copy)
+        }
+        Action::Collapse(_)
+        | Action::Copy
+        | Action::Register(_)
+        | Action::CountDigit(_)
+        | Action::Set { .. }
+        | Action::Cancel
+        | Action::ShowKeys
+        | Action::AskAction
+        | Action::PromptAccept
+        | Action::PromptCancel
+        | Action::PromptDeleteBack
+        | Action::PlaceCursor
+        | Action::DragSelection
+        | Action::ScrollWithWheel
+        | Action::Quit => false,
+    }
+}
+
+/// How [`run_in_order`] leaves a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RowIs {
+    /// It waits for an answer.
+    Paused,
+    /// Nothing more of it runs.
+    AtItsEnd,
+}
+
+/// Runs the actions of `row` in order. It ends at the first that cannot run when its turn comes, and
 /// the status row names it: `move down`, `prompt_accept`, `move down` with the prompt closed moves
-/// one line and says `prompt_accept cannot run now`. Nothing is left waiting then. The list also
-/// stops at an action that only makes a waiting operator give up.
+/// one line and says `prompt_accept cannot run now`. Where that is because the core is gone, the
+/// status row says so already. Nothing is left waiting then. The row also
+/// ends at an action that only makes a waiting operator give up, and at a motion that finds it no text.
 ///
 /// After each action the heads rest where the settings now in force let them. The window follows
-/// the first head after an action that is about it, and otherwise stays where it is.
-pub(crate) fn run_in_order(actions: &[Action], view: &mut View) {
-    for action in actions {
-        if !can_run(action, view) {
+/// the first head after an action that moves or uses the heads, and otherwise stays where it is. Where
+/// an operator took nothing out, or the core has just made an edit, the heads stay where that left
+/// them until one more action has run, or the row has ended: a change that takes a line's last word
+/// can be typed after at the line's end, once the row has set what lets the head rest there.
+///
+/// An action that asks something of the core pauses the row. What `row` has left is to be run once the
+/// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
+/// prompt's line asks for is the next one of the row. An `undo` with an indent to be taken out first
+/// pauses the row for that, and then runs again. So does a `paste` that must first have from the window
+/// what the clipboard holds. A `repeat` puts the actions of the recorded change next.
+///
+/// What runs is kept with the row, for the record of the change it may be part of. An edit counts once
+/// the core has made it, and an operator that waits once it has its text.
+pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
+    while let Some(action) = row.take_next() {
+        if !can_run(&action, view) {
+            say_it_cannot_run(&action, view);
             view.drop_what_waits();
-            return view.give_notice(cannot_run_text(action));
+            return RowIs::AtItsEnd;
         }
-        match view.waiting().operator() {
-            None => run(action, view),
-            Some(operator) => match ToAnOperator::of(action) {
-                ToAnOperator::Motion(target) => view.operate_up_to(operator, target),
-                ToAnOperator::Object(object) => view.operate_over(operator, object),
-                ToAnOperator::NoMatter => run(action, view),
-                ToAnOperator::GiveUpFirst => {
-                    view.drop_what_waits();
-                    run(action, view);
-                }
-                ToAnOperator::GiveUpInstead => return view.drop_what_waits(),
-            },
+        let step = step_of(&action, row, view);
+        let ran = match view.waiting().operator().cloned() {
+            None => Some(run(&action, view)),
+            Some(operator) => run_for_an_operator(&action, operator, row, view),
+        };
+        match ran {
+            None | Some(Ran::GivesUp) => return RowIs::AtItsEnd,
+            Some(Ran::Pauses) => {
+                row.has_asked(step);
+                return RowIs::Paused;
+            }
+            Some(Ran::PausesAndRunsAgain) => {
+                row.put_next(action);
+                return RowIs::Paused;
+            }
+            Some(Ran::GoesOnFromALanding) => {
+                row.has_run(step);
+                row.has_moved_a_head();
+                continue;
+            }
+            Some(Ran::GoesOnWith(next)) => row.put_next(next),
+            Some(Ran::Repeats(repeated)) => row.repeat(repeated),
+            Some(Ran::WaitsForAMotion(operator)) => have_it_wait(operator, row, view),
+            // An edit that goes on without waiting made none: `delete_back` at a text's start.
+            Some(Ran::GoesOn) if step.has_an_edit() => {}
+            Some(Ran::GoesOn) => row.has_run(step),
         }
         view.rest_the_heads();
-        if is_about_the_heads(action) {
-            view.show_the_head();
+        match to_the_heads(&action) {
+            ToTheHeads::MovesThem => {
+                row.has_moved_a_head();
+                view.show_the_head();
+            }
+            ToTheHeads::MovesThemToThePointer => {
+                row.has_gone_to_the_pointer();
+                view.show_the_head();
+            }
+            ToTheHeads::UsesThem => view.show_the_head(),
+            ToTheHeads::NoMatter => {}
         }
     }
+    RowIs::AtItsEnd
+}
+
+/// Has `operator` wait for a motion or an object. When the next action of `row` gives it one, nothing
+/// waits with it. Otherwise all that is left of the row does, and the operator carries it: of
+/// `operator change`, `insert_text x` that is `insert_text x`, which runs once the operator has
+/// acted.
+fn have_it_wait(operator: OperatorName, row: &mut Row, view: &mut View) {
+    let is_given_its_text_now = matches!(
+        row.next().map(ToAnOperator::of),
+        Some(ToAnOperator::Motion(_) | ToAnOperator::Object(_))
+    );
+    let carried = if is_given_its_text_now {
+        Vec::new()
+    } else {
+        row.take_all()
+    };
+    let operator = WaitingOperator {
+        name: operator,
+        carried,
+    };
+    view.wait_for(view.waiting().clone().with_operator(operator));
+}
+
+/// Runs `action` while `operator` waits. Once the operator has its text, the steps that waited with it
+/// are the next of `row`. `None` when the operator is given up and the row ends there: at an action
+/// that is no motion, and at a motion or an object that finds nothing. Those steps are not run then.
+fn run_for_an_operator(
+    action: &Action,
+    operator: WaitingOperator,
+    row: &mut Row,
+    view: &mut View,
+) -> Option<Ran> {
+    let acted = match ToAnOperator::of(action) {
+        ToAnOperator::Motion(target) => view.operate_up_to(operator.name, target),
+        ToAnOperator::Object(object) => view.operate_over(operator.name, object),
+        ToAnOperator::NoMatter => return Some(run(action, view)),
+        ToAnOperator::GiveUpFirst => {
+            view.drop_what_waits();
+            return Some(run(action, view));
+        }
+        ToAnOperator::GiveUpInstead => None,
+    };
+    match acted {
+        Some(_) => row.put_all_next(operator.carried),
+        None => view.drop_what_waits(),
+    }
+    acted
 }
 
 /// Whether an operator waits and running `actions` would do nothing but give it up. After `y` it is
 /// so for `ask_action`, and not for `cancel`, which is there to give it up.
-pub(crate) fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
+fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
     let first = actions.first().map(ToAnOperator::of);
     view.waiting().operator().is_some() && matches!(first, Some(ToAnOperator::GiveUpInstead))
 }
 
-/// Whether the window follows the head after `action`: it does after one that moves a head or uses
-/// the selections. After the others the cursor may stay off the rows shown, where the wheel left
-/// it.
-fn is_about_the_heads(action: &Action) -> bool {
+/// What an action is to the heads. The window follows them after one that moves or uses them. After
+/// the others the cursor may stay off the rows shown, where the wheel left it.
+enum ToTheHeads {
+    /// It is there to move them. While a person types, their next edit then begins another change.
+    MovesThem,
+    /// The same, to where the pointer is. A repeat has none, and so cannot do it again.
+    MovesThemToThePointer,
+    UsesThem,
+    /// After an edit or an undo the window follows the head once the reply has said where that is, so
+    /// not here.
+    NoMatter,
+}
+
+fn to_the_heads(action: &Action) -> ToTheHeads {
     match action {
-        Action::Move(_)
-        | Action::Extend(_)
-        | Action::Select(_)
-        | Action::Collapse(_)
-        | Action::Operator(_)
-        | Action::Copy
-        | Action::PlaceCursor
-        | Action::DragSelection => true,
-        Action::Register(_)
+        Action::Move(_) | Action::Extend(_) | Action::Select(_) | Action::Collapse(_) => {
+            ToTheHeads::MovesThem
+        }
+        Action::PlaceCursor | Action::DragSelection => ToTheHeads::MovesThemToThePointer,
+        Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
+        Action::Delete
+        | Action::Change
+        | Action::Paste(_)
+        | Action::Register(_)
         | Action::CountDigit(_)
         | Action::Set { .. }
         | Action::Cancel
+        | Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save
         | Action::ShowKeys
         | Action::AskAction
         | Action::InsertText(_)
@@ -138,7 +341,112 @@ fn is_about_the_heads(action: &Action) -> bool {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::ScrollWithWheel
-        | Action::Quit => false,
+        | Action::Quit => ToTheHeads::NoMatter,
+    }
+}
+
+/// What an action is to the record of a change, which `repeat` runs.
+enum ToARecord {
+    /// It asks nothing of the text, or asks for what a repeat cannot give: it needs the pointer, or it
+    /// acts on a whole change.
+    NeverInOne,
+    /// It is in the record of the change it runs in.
+    IsInIt,
+    /// So is this, and it edits where the cursor is.
+    EditsAtTheCursor,
+    /// So is this, and it edits what is selected, if anything is.
+    EditsWhatIsSelected,
+}
+
+fn to_a_record(action: &Action, view: &View) -> ToARecord {
+    match action {
+        Action::Move(_)
+        | Action::Extend(_)
+        | Action::Select(_)
+        | Action::Collapse(_)
+        | Action::Operator(OperatorName::Copy)
+        | Action::Copy
+        | Action::Set { .. }
+        | Action::Cancel => ToARecord::IsInIt,
+        Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
+        Action::InsertText(_) if view.prompt().is_some() => ToARecord::NeverInOne,
+        Action::Operator(OperatorName::Delete | OperatorName::Change)
+        | Action::Delete
+        | Action::Change
+        | Action::Paste(_)
+        | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
+        Action::Register(_)
+        | Action::CountDigit(_)
+        | Action::Undo
+        | Action::Redo
+        | Action::Repeat
+        | Action::Save
+        | Action::ShowKeys
+        | Action::AskAction
+        | Action::PromptAccept
+        | Action::PromptCancel
+        | Action::PromptDeleteBack
+        | Action::PlaceCursor
+        | Action::DragSelection
+        | Action::ScrollWithWheel
+        | Action::Quit => ToARecord::NeverInOne,
+    }
+}
+
+/// What is to be recorded of `action`, the next to run, once it has run. With an operator that waits,
+/// and that takes its text now, the operator is put before it: `operator change` and then `move line_end`.
+fn step_of(action: &Action, row: &Row, view: &View) -> Recording {
+    if let Some(operator) = view.waiting().operator()
+        && let ToAnOperator::Motion(_) | ToAnOperator::Object(_) = ToAnOperator::of(action)
+    {
+        let step = Recording::of(vec![Action::Operator(operator.name), action.clone()]);
+        return match operator.name {
+            OperatorName::Copy => step,
+            OperatorName::Delete | OperatorName::Change => {
+                step.with_the_edit(edit_on(EditOn::TheCursor, view))
+            }
+        };
+    }
+    let step = Recording::of(vec![as_recorded(action, view)]);
+    match to_a_record(action, view) {
+        ToARecord::NeverInOne => Recording::default(),
+        ToARecord::IsInIt => step,
+        ToARecord::EditsAtTheCursor => step.with_the_edit(edit_on(EditOn::TheCursor, view)),
+        ToARecord::EditsWhatIsSelected => step.with_the_edit(edit_on(selected_by(row, view), view)),
+    }
+}
+
+/// `action`, but `change` for an `operator change` that has a selection to act on. Run again where there
+/// is none, that says so and ends the row, and does not wait for a motion.
+fn as_recorded(action: &Action, view: &View) -> Action {
+    match action {
+        Action::Operator(operator) if !view.selections().iter().all(Selection::is_empty) => {
+            match operator {
+                OperatorName::Copy => Action::Copy,
+                OperatorName::Delete => Action::Delete,
+                OperatorName::Change => Action::Change,
+            }
+        }
+        _ => action.clone(),
+    }
+}
+
+/// An edit `on` this, with the count and the register that wait now.
+fn edit_on(on: EditOn, view: &View) -> FirstEdit {
+    FirstEdit {
+        count: view.waiting().count(),
+        register: view.waiting().register(),
+        on,
+    }
+}
+
+/// What an edit of what is selected is on now.
+fn selected_by(row: &Row, view: &View) -> EditOn {
+    let covers_text = view.covered().iter().any(|covered| !covered.is_empty());
+    if covers_text && row.found_what_is_selected() {
+        EditOn::AnEarlierSelection
+    } else {
+        EditOn::TheCursor
     }
 }
 
@@ -171,7 +479,17 @@ impl ToAnOperator<'_> {
             Action::Collapse(_)
             | Action::Operator(_)
             | Action::Copy
+            | Action::Delete
+            | Action::Change
+            | Action::Paste(_)
             | Action::Set { .. }
+            | Action::DeleteBack
+            | Action::BreakLine
+            | Action::OpenLine(_)
+            | Action::Undo
+            | Action::Redo
+            | Action::Repeat
+            | Action::Save
             | Action::AskAction
             | Action::InsertText(_)
             | Action::PromptAccept
@@ -182,34 +500,49 @@ impl ToAnOperator<'_> {
     }
 }
 
-/// Runs one action that can run, with no operator waiting for it.
-fn run(action: &Action, view: &mut View) {
+/// Runs one action that can run, with no operator waiting for it. One that asks something of the
+/// core has it sent, and the row pauses.
+fn run(action: &Action, view: &mut View) -> Ran {
     match action {
         Action::Move(target) => view.move_selections(target),
         Action::Extend(target) => view.extend_selections(target),
         Action::Select(object) => view.select_objects(object),
         Action::Collapse(end) => view.collapse_selections(*end),
-        Action::Operator(operator) => view.operate(*operator),
-        Action::Copy => view.copy_the_selections(),
+        Action::Operator(operator) => return view.operate(*operator),
+        Action::Copy => return view.act_on_the_selections(OperatorName::Copy),
+        Action::Delete => return view.act_on_the_selections(OperatorName::Delete),
+        Action::Change => return view.act_on_the_selections(OperatorName::Change),
+        Action::Paste(place) => return view.paste(*place),
         Action::Register(name) => {
             if let Some(name) = name.and_then(RegisterName::of) {
-                view.wait_for(view.waiting().with_register(name));
+                view.wait_for(view.waiting().clone().with_register(name));
             }
         }
-        Action::CountDigit(digit) => view.wait_for(view.waiting().with_digit(*digit)),
+        Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {
             view.drop_the_keys_so_far();
             view.drop_what_waits();
         }
+        Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),
+        Action::BreakLine => return view.have_made(Typing::in_view(view).break_line()),
+        Action::OpenLine(side) => {
+            return view.have_made(Typing::in_view(view).open_line(*side));
+        }
+        Action::Undo => return view.turn_the_changes(Way::Undo),
+        Action::Redo => return view.turn_the_changes(Way::Redo),
+        Action::Repeat => return view.repeat(),
+        Action::Save => return view.save_the_files(),
         Action::ShowKeys => view.toggle_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
         Action::InsertText(text) => {
-            change_the_prompt(view, |prompt| {
-                Some(prompt.with(text.as_deref().unwrap_or_default()))
-            });
+            let text = text.as_deref().unwrap_or_default();
+            if view.prompt().is_none() {
+                return view.have_made(Typing::in_view(view).insert(text));
+            }
+            change_the_prompt(view, |prompt| Some(prompt.with(text)));
         }
-        Action::PromptAccept => run_the_line(view),
+        Action::PromptAccept => return run_the_line(view),
         Action::PromptCancel => change_the_prompt(view, |_| None),
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
         Action::PlaceCursor => view.place_the_cursor(),
@@ -217,6 +550,7 @@ fn run(action: &Action, view: &mut View) {
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
+    Ran::GoesOn
 }
 
 /// Puts what `changed` gives in the place of the prompt. When that is `None` the prompt closes with
@@ -229,22 +563,32 @@ fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Pro
     view.set_prompt(prompt);
 }
 
-/// Closes the prompt, and then runs the action its line asks for, as [`View::run`] does. A line
-/// that is no action is said by the status row, and an empty one by nothing.
-fn run_the_line(view: &mut View) {
+/// Closes the prompt, and has the row go on with the action its line asks for. A line that is no action
+/// is said by the status row, and an empty one by nothing. After either of these nothing is left
+/// waiting.
+fn run_the_line(view: &mut View) -> Ran {
     let asked = view.action_in_the_prompt();
     view.set_prompt(None);
     match asked {
-        Ok(Some(action)) => view.run(action),
+        Ok(Some(action)) => return Ran::GoesOnWith(action),
         Ok(None) => view.drop_what_waits(),
         Err(text) => {
             view.drop_what_waits();
             view.give_notice(text);
         }
     }
+    Ran::GoesOn
 }
 
-fn cannot_run_text(action: &Action) -> String {
+/// Has the status row name `action`, which cannot run. Where that is because the core is gone, it says
+/// that already.
+fn say_it_cannot_run(action: &Action, view: &mut View) {
+    if !needs_the_core_that_is_gone(action, view) {
+        view.give_notice(cannot_run_text(action));
+    }
+}
+
+pub(crate) fn cannot_run_text(action: &Action) -> String {
     if action.wants_a_character() {
         format!("{} wants a character, which was not given", action.text())
     } else {

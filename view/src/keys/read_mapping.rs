@@ -1,7 +1,7 @@
 //! Reading a mapping from the text of its file, and checking it whole.
 //!
 //! The file is TOML: a `name`, a `parent` or both, `context.<name> = [values]`,
-//! `names.<short> = "<action>"`, and `[[layer]]` tables with a `when`, the four settings and the
+//! `names.<short> = "<action>"`, and `[[layer]]` tables with a `when`, the five settings and the
 //! bindings (`keys."<sequence>"`, `click`, `drag`, `wheel`). A binding is the text of an action,
 //! a list of them, or `false`. The same is read when a table is written out in full
 //! (`[context]`, `[layer.keys]`).
@@ -22,7 +22,8 @@ use crate::keys::built_in::editor_contexts;
 use crate::keys::condition::{Condition, Test};
 use crate::keys::key::Key;
 use crate::keys::mapping::{
-    Binding, Bound, Covers, DeclaredContext, Layer, Mapping, Moves, OwnParts, Rests, Settings, Step,
+    Binding, Bound, Covers, DeclaredContext, Layer, Mapping, Moves, OwnParts, Rests, Settings,
+    Step, Typed,
 };
 
 /// What is wrong with a mapping's text, and the line (counted from 1) it is on.
@@ -64,12 +65,13 @@ pub fn read_mapping(
 
 const TOP_KEYS: [&str; 5] = ["name", "parent", "context", "names", "layer"];
 
-const LAYER_KEYS: [&str; 9] = [
+const LAYER_KEYS: [&str; 10] = [
     "when",
     "cursor",
     "rests",
     "selection",
     "move",
+    "typed",
     "keys",
     "click",
     "drag",
@@ -93,6 +95,11 @@ const COVERS: [(&str, Covers); 3] = [
 const MOVES: [(&str, Moves); 2] = [
     ("collapses", Moves::Collapses),
     ("keeps_the_anchor", Moves::KeepsTheAnchor),
+];
+
+const TYPED: [(&str, Typed); 2] = [
+    ("nowhere", Typed::Nowhere),
+    ("into_the_text", Typed::IntoTheText),
 ];
 
 /// The bindings that are the pointer's, and the step each is.
@@ -352,6 +359,7 @@ impl Reader<'_> {
             rests: self.setting(table, "rests", &RESTS)?,
             selection: self.setting(table, "selection", &COVERS)?,
             moves: self.setting(table, "move", &MOVES)?,
+            typed: self.setting(table, "typed", &TYPED)?,
         })
     }
 

@@ -22,7 +22,7 @@ pub struct HeldDocuments {
 }
 
 /// Why a change to files was refused, and the document to keep. It is most often the document there
-/// was, but a group that can never be undone is forgotten as the undo is refused.
+/// was, but a group that cannot be undone is remembered or forgotten as the undo is refused.
 pub struct Refused {
     pub document: Box<Document>,
     pub refusal: DocumentsRefusal,
@@ -94,6 +94,14 @@ impl HeldDocuments {
                 *document = *refused.document;
                 Err(refused.refusal)
             }
+        }
+    }
+
+    /// Puts what `change` makes of each document in its place, in name order, the lock held all the
+    /// while.
+    pub fn change_each(&self, change: impl Fn(&Document) -> Document) {
+        for document in self.locked().values_mut() {
+            *document = change(document);
         }
     }
 

@@ -14,7 +14,8 @@ use sorcerer_ide_view::keys::mapping::Mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
 use sorcerer_ide_view::link::own_mapping::{own_mapping_path, own_mapping_text_at};
 use sorcerer_ide_view::view::View;
-use support::{block, document, head, press, put_the_head_at, view_with_mapping};
+use support::keys::assert_typed;
+use support::{Desk, block, document, head, press, put_the_head_at, view_with_mapping};
 
 const REBINDS_ONE_KEY: &str = r#"
 name = "mine"
@@ -104,6 +105,26 @@ fn a_file_with_a_parent_needs_no_name() {
     press(&mut view, "H");
     assert_eq!(head(&view), 1028);
     assert_eq!(head_after(mapping, "j"), 4, "j is the parent's");
+}
+
+/// The file that CONTRIBUTING.md shows, as it stands there. Its keys work, and none of them is taken from
+/// what is typed.
+#[test]
+fn the_example_of_contributing_works() {
+    let guide = include_str!("../../CONTRIBUTING.md");
+    let from_the_example = guide.split_once("```toml\n").unwrap().1;
+    let (example, _) = from_the_example.split_once("```").unwrap();
+    assert_eq!(mapping_at_start(Some(example)).1, None);
+
+    for (keys, text, at) in [
+        ("$ H", "  one\n", 2),
+        ("i j a H j k", "jaH  one\n", 2),
+        ("i a j escape", "aj  one\n", 1),
+    ] {
+        let mut desk = Desk::with_mapping(example, "  one\n");
+        desk.press(keys);
+        assert_typed(&desk, text, at, "normal");
+    }
 }
 
 #[test]

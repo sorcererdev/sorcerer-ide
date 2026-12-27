@@ -7,11 +7,15 @@ mod support;
 use sorcerer_ide_view::register::RegisterKind;
 use sorcerer_ide_view::view::View;
 use support::{
-    anchor_and_head, block, press, put_the_head_at, view_of_blocks_with_mapping, view_with_mapping,
+    Desk, VERSION_A, anchor_and_head, block, press, put_the_head_at, view_of_blocks_with_mapping,
+    view_with_mapping,
 };
 
 /// The first byte of `self` on line 36 of version A.
 const SELF: usize = 1028;
+
+/// The first byte of `time` on the same line, its last word.
+const TIME: usize = 1033;
 
 const VERB_LAST: &str = r#"
 name = "a selection first, then the verb"
@@ -77,6 +81,29 @@ fn a_bar_goes_by_words_to_the_end_of_the_document() {
     assert_eq!(anchor_and_head(&view), (3, 4));
     press(&mut view, "h w");
     assert_eq!(anchor_and_head(&view), (4, 4));
+}
+
+/// A selection first, as one editor has it; a selection that is made longer, as another binds it; and an
+/// operator that waits for its motion.
+#[test]
+fn delete_a_word_three_ways() {
+    let select =
+        "name = \"select\"\n[[layer]]\nkeys.\"d\" = [\"select inside_word\", \"delete\"]\n";
+    let extend = "name = \"extend\"\n[[layer]]\nselection = \"with_its_ends\"\nkeys.\"d\" = [\"extend next_word_end\", \"delete\"]\n";
+    for (mapping, keys) in [(select, "d"), (extend, "d"), (BUILT_IN, "d e")] {
+        let mut desk = Desk::with_mapping(mapping, VERSION_A).at(TIME);
+
+        desk.press(keys);
+
+        let line_36 = desk.text().lines().nth(35).unwrap().to_string();
+        assert_eq!(line_36, "        self.", "{mapping}");
+        let register = desk.view.register().unwrap();
+        assert_eq!(
+            (register.text.as_str(), register.kind),
+            ("time", RegisterKind::Characters),
+            "{mapping}"
+        );
+    }
 }
 
 /// The view after `keys` are pressed at `SELF`.

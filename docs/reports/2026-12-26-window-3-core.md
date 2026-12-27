@@ -140,11 +140,11 @@ The largest first. Each can be overruled; the cost is what a change would take.
   like an agent to be able to; it was put off on 2026-12-26 and is work for later.
 - **`undo` takes back the newest typed change of the document, whoever typed it.** With two windows on
   one document, one undoes the other's typing, until people are told apart.
-- **An undo that another change is in the way of shuts off every older one.** Refused as
-  `changed_since`, the group stays the newest, so each `undo` after it is refused too, and nothing typed
-  before it can be undone, in other files of the document either. It takes an agent that rewrote what was
-  typed, or a `discard`. **To decide before the window's half:** it stays so, as the design says, or a
-  second `undo` goes past the refused group to the one before it.
+- **An undo that another change is in the way of shut off every older one.** Refused as
+  `changed_since`, the group stayed the newest, so each `undo` after it was refused too, and nothing typed
+  before it could be undone, in other files of the document either. It took an agent that rewrote what was
+  typed, or a `discard`. **Decided since, with the window's half:** a second `undo` goes past the refused
+  group to the one before it.
 - **An agent's `save_file` with no file named saves a person's half-typed text too**, also when it does
   not parse. With the first point of this list, an agent can save what it then cannot mend.
 - **A person's lines are not guarded from an agent that has read them.** An agent whose id was read

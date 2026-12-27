@@ -1,0 +1,92 @@
+//! What the core says, made by hand: replies, pushes and the changes in them, for a test that needs an
+//! order or a refusal that a core in memory does not give when asked.
+
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireEdit, WireMade,
+    WireRefusal,
+};
+use sorcerer_ide_view::input::Input;
+
+use super::documents::block;
+
+/// The version of a text given by hand is its change's number, as [`block`] has 0 for its own.
+pub fn version(number: u64) -> String {
+    format!("{number:032}")
+}
+
+/// Change `number` of the file of block 1, by a person: `text` put in at the byte `at`.
+pub fn change(number: u64, at: usize, text: &str) -> WireBlockChange {
+    replacing(number, (at, at), text)
+}
+
+/// Change `number` of the file of block 1, by a person: `text` in place of the bytes `range`.
+pub fn replacing(number: u64, range: (usize, usize), text: &str) -> WireBlockChange {
+    WireBlockChange {
+        block: 1,
+        number,
+        old: version(number - 1),
+        new: version(number),
+        author: "person".to_string(),
+        edits: vec![WireEdit {
+            range,
+            text: text.to_string(),
+        }],
+        lines: (1, 1),
+    }
+}
+
+/// The reply to typing in block 1 that made the last of `changes`, in group 1.
+pub fn typed(changes: Vec<WireBlockChange>) -> Input {
+    typed_in_group(1, changes)
+}
+
+/// The same, in the group `group`.
+pub fn typed_in_group(group: u64, changes: Vec<WireBlockChange>) -> Input {
+    let number = changes.last().unwrap().number;
+    answered(Answer::Typed {
+        group,
+        made: vec![WireMade { block: 1, number }],
+        changes,
+    })
+}
+
+/// The reply that gives `answer`.
+pub fn answered(answer: Answer) -> Input {
+    Input::FromCore(Message::Reply(Reply::Ok(answer)))
+}
+
+pub fn pushed(change: WireBlockChange) -> Input {
+    Input::FromCore(Message::Push(Push::BlockChanged {
+        document: "main".to_string(),
+        change,
+    }))
+}
+
+/// The refusal for `reason`, whose text is `no.`.
+pub fn refused(reason: &str) -> Input {
+    Input::FromCore(Message::Reply(Reply::Refused(refusal(reason, "no."))))
+}
+
+pub fn refusal(reason: &str, text: &str) -> WireRefusal {
+    WireRefusal {
+        reason: reason.to_string(),
+        text: text.to_string(),
+        now: None,
+        files: Vec::new(),
+    }
+}
+
+pub fn text_of_main() -> Request {
+    Request::DocumentText {
+        document: "main".to_string(),
+    }
+}
+
+/// Block 1 of one line, `text`, as it is after change `number`.
+pub fn block_after(number: u64, text: &str) -> WireBlock {
+    WireBlock {
+        version: version(number),
+        last_change: number,
+        ..block(1, text)
+    }
+}

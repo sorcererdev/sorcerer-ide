@@ -1,14 +1,14 @@
 //! What the view takes, as plain data.
 
-use sorcerer_ide::protocol::messages::Reply;
+use sorcerer_ide::protocol::messages::Message;
 
 use crate::keys::key::KeyPress;
 
-/// One thing for the view to take: a reply from the core, or something the window saw.
+/// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
-    /// A reply from the core, in the order the requests were sent.
-    FromCore(Reply),
+    /// A reply, in the order the requests were sent, or a push between two of them.
+    FromCore(Message),
     /// A key was pressed, or is held down and repeats.
     Key(KeyPress),
     /// The button was pressed with the pointer there.
@@ -19,6 +19,23 @@ pub enum Input {
     Wheel { rows: i32 },
     /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
+    /// What the clipboard holds, once the view has asked for it ([`Effect::ReadClipboard`]): `None` when
+    /// that is no text.
+    ///
+    /// [`Effect::ReadClipboard`]: crate::effect::Effect::ReadClipboard
+    Clipboard(Option<String>),
+    /// A moment has passed since the view asked for one (`View::wants_a_moment`).
+    AMomentPassed,
+    /// The core has closed the connection. Nothing that was asked for on it is answered any more.
+    LinkClosed,
+    /// There is another connection, which watches the same document. What comes from the core next is that
+    /// document.
+    LinkOpened,
+    /// The text of the composition that is open now: a dead key's accent, or the letters of an input
+    /// method. Empty: it was given up. Each is the whole text so far, not what is new.
+    Composing(String),
+    /// The composition has ended with this text, which is typed as if keys had typed it. Empty: nothing is.
+    Composed(String),
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.

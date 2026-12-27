@@ -17,12 +17,38 @@ pub enum RegisterKind {
     Lines,
 }
 
-/// The register a copy may name. The view holds one register, and each copy goes there.
+impl Register {
+    /// What the clipboard holds, `text`, as a register to paste from. The clipboard does not say what its
+    /// text is made of. Where `last`, what was last copied here, has the same text, it is that. Any
+    /// other text is lines when it ends in a line end: `a\n` is a line, and `a` is a character.
+    pub fn of_clipboard(text: String, last: Option<&Register>) -> Register {
+        if let Some(last) = last.filter(|last| last.text == text) {
+            return last.clone();
+        }
+        let kind = if text.ends_with('\n') {
+            RegisterKind::Lines
+        } else {
+            RegisterKind::Characters
+        };
+        Register { text, kind }
+    }
+
+    /// The same with `line_end` for every line end in it: `a\nb\r\n` with `\r\n` is `a\r\nb\r\n`. A `\r`
+    /// that has no `\n` after it is no line end, and stays.
+    pub(crate) fn with_line_ends(&self, line_end: &str) -> Register {
+        Register {
+            text: self.text.replace("\r\n", "\n").replace('\n', line_end),
+            kind: self.kind,
+        }
+    }
+}
+
+/// The register a copy or a paste may name. The view holds one register, and each copy goes there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisterName {
-    /// `"`, which is also what a copy uses when none was named.
+    /// `"`, which is also what a copy and a paste use when none was named.
     Unnamed,
-    /// `+`: the copy goes to the system's clipboard too.
+    /// `+`: the copy goes to the system's clipboard too, and what is pasted comes from there.
     Clipboard,
 }
 

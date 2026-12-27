@@ -8,9 +8,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 
+use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::register::RegisterKind;
 use sorcerer_ide_view::view::View;
-use support::{head, press, put_the_head_at, view_of_text};
+use support::{Desk, head};
 use toml::de::{DeTable, DeValue};
 
 const CASES: &str = include_str!("neovim/cases.toml");
@@ -73,6 +74,8 @@ struct Outcome {
     mode: String,
     register: String,
     kind: String,
+    /// The document's text without its last line end: Neovim's lines have none after the last.
+    text: String,
 }
 
 impl Case {
@@ -117,10 +120,11 @@ impl Case {
     }
 
     fn played(&self) -> Outcome {
-        let mut view = view_of_text(&self.text, self.rows);
-        put_the_head_at(&mut view, self.first_byte());
-        press(&mut view, &self.keys);
-        Outcome::of(&view)
+        let mut desk = Desk::on_text(&self.text);
+        desk.view.take(Input::Resize { rows: self.rows });
+        let mut desk = desk.at(self.first_byte());
+        desk.press(&self.keys);
+        Outcome::of(&desk.view)
     }
 
     /// The byte of the text that the case starts at.
@@ -133,7 +137,8 @@ impl Case {
 
 impl Outcome {
     fn of(view: &View) -> Outcome {
-        let above = &view.blocks()[0].text[..head(view)];
+        let text = &view.blocks()[0].text;
+        let above = &text[..head(view)];
         let line_start = above.rfind('\n').map_or(0, |at| at + 1);
         // A register that was never set is one with no characters, as the script leaves it.
         let (register, kind) = view
@@ -147,6 +152,7 @@ impl Outcome {
             mode: letter_of_the_mode(view.context("mode").unwrap()).to_string(),
             register,
             kind: letter_of_the_kind(kind).to_string(),
+            text: text.strip_suffix('\n').unwrap_or(text).to_string(),
         }
     }
 
@@ -159,6 +165,7 @@ impl Outcome {
             mode: text("mode"),
             register: text("register"),
             kind: text("kind"),
+            text: text("text"),
         }
     }
 }
@@ -171,8 +178,9 @@ impl fmt::Display for Outcome {
             mode,
             register,
             kind,
+            text,
         } = self;
-        write!(out, "{line}:{column} {mode} {register:?} {kind}")
+        write!(out, "{line}:{column} {mode} {register:?} {kind} {text:?}")
     }
 }
 

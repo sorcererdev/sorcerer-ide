@@ -117,6 +117,25 @@ impl KeysSoFar {
     pub fn text(&self) -> String {
         spelling_of(&self.sequence)
     }
+
+    /// The characters typed before the last key, as one text, and that key: `j` and `escape` for
+    /// `j escape`. `None` for a key alone, and when one before the last typed no character, as in
+    /// `ctrl-w j`.
+    pub fn typed_before_the_last(&self) -> Option<(String, &Pressed)> {
+        let (last, before) = self.sequence.split_last()?;
+        Some((text_typed_by(before)?, last))
+    }
+
+    /// The characters its keys typed, as one text. `None` when one of them typed none.
+    pub fn typed(&self) -> Option<String> {
+        text_typed_by(&self.sequence)
+    }
+}
+
+/// The text of `keys` that each typed a character, or `None` when one did not, or there is none.
+fn text_typed_by(keys: &[Pressed]) -> Option<String> {
+    let text: String = keys.iter().map(Pressed::typed).collect::<Option<_>>()?;
+    (!text.is_empty()).then_some(text)
 }
 
 /// The layers of `mapping` whose conditions hold in `context`, the later first, which is the
@@ -170,7 +189,8 @@ pub fn look_up<'a>(
         .unwrap_or(Found::Nothing)
 }
 
-/// The action for a sequence that no layer binds: a first key that typed a character is
+/// The action for a sequence that no layer binds, where characters are typed into something: the
+/// prompt, or the text where a layer says so. A first key that typed a character is
 /// `insert_text` with it, and anything else is `cancel`. So `x` is `insert_text x`, while `escape`,
 /// and the `x` of a `g x` that leads nowhere, are `cancel`.
 pub fn default_action(sequence: &[Pressed]) -> Action {

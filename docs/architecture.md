@@ -5,8 +5,8 @@ says what is agreed, what is built, and what is still open. The workspace has th
 core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
 `documents` (blocks that follow their text, typing in them, undo, redo and saving), `protocol`
 and `tool_server`, the `cli` queries and the program that joins them; the view and the window
-show a file, in colour, and scroll it. The rest is planned, and the sections on boundaries say so
-where it matters.
+show files in colour, change their text, and show the changes of others as they are made. The rest is
+planned, and the sections on boundaries say so where it matters.
 
 ## The idea in one paragraph
 
@@ -275,8 +275,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   first request is a `Watch` answered `Ok`: then the core keeps it, and answers its later requests
   in order, one reply each, with no limit on the time between them. The client's side is the
   commands `watch`, `ask` and `next_reply` (a `Watched` connection). It ends when the client drops
-  it or the core stops; the platform's `Listener::stop` ends the core's wait on it, so `serve`
-  still returns. A line of 16 MiB with no line end closes that connection only.
+  it or closes it (`close_watched`, also while other threads wait on it), the core closes them all
+  (`close_watching`: what was in line can still be read) or the core stops; the platform's
+  `Listener::stop` ends the core's wait on it, so `serve` still returns. A line of 16 MiB with no
+  line end closes that connection only.
 - **Pushes between replies.** `push` tells what became of a document to every connection that
   watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
   socket a second thread, the only one that writes to it, so `push` waits for no client. While a
@@ -495,8 +497,10 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
   `redo` takes back what undid it; each text returns to the block it was in. An undo that another
-  author's change is in the way of is refused, and the group stays. A group is forgotten when its
-  edits are kept no longer, and when a file it is in is made, deleted or renamed.
+  author's change is in the way of is refused (`changed_since`), and the group stays. If nothing was
+  typed since, a second undo tries it once more, and if it is still refused forgets it and undoes the
+  group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
+  longer, and when a file it is in is made, deleted or renamed.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
@@ -533,6 +537,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
   file: the core says on standard error what it means for an open window, and goes on with the next.
   A guard ends the announcements once the core serves no more requests, which ends the thread.
+- **After a panic while an event is passed on**, a window would wait for ever for the number that is
+  missing, and a block of a part of the file would be at a version that no later change starts from. So
+  the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
+  and then `close_watching`, which closes the connections that watch a document. A client that watches
+  again gets the document as it is. In that order a connection made between the two misses nothing.
 
 ## The view and the window
 
@@ -542,52 +551,94 @@ names them.
 
 - **The view's one rule: no I/O outside `view/src/link/`.** Everything else in the view takes its
   input as a value and gives a frame as a value: there is no toolkit type in it and no clock
-  read; the only thread it starts is the in-process core's, inside the link. `spellbook check`
+  read; the only threads it starts are the in-process core's, inside the link. `spellbook check`
   finds the I/O (`view-does-no-io`) and any name of the toolkit
   (`toolkit-only-in-the-window-core` and `-view`).
-- **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a key, a click, a drag, the
-  wheel, a new size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
-  selected in each row, the cursor (row, column and shape, or none), the key list and the prompt
-  when open, and the status row. Beside the frame it gives **effects** (`next_effect`): what only
-  the window can do, which is to put a text on the system clipboard and to close the window. Its
-  parts:
-  - the **copy** (`copy.rs`), the **layout** (`layout.rs`: rows from blocks, a header row for each
-    block, only the visible rows made, lines not wrapped, a tab drawn as spaces up to the next
-    multiple of 4 columns, a `\r` before a line end not drawn) and the **scroll** (`scroll.rs`),
-    held together by `shown_document.rs`; the **colour** (`colour/`: the grammars' own highlight
-    queries, behind a trait; worked out once for each version of a block's text; a file over 512 KiB
-    is shown uncoloured);
+- **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
+  opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
+  size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
+  selected in each row, the cursor (row, column and shape, or none), the open composition, the key list
+  and the prompt when open, and the status row. It gives the core's next request (`next_request`), and
+  beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
+  the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
+  window has said what it holds) and to close the window. Its parts:
+  - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
+    and has the document read again when one is missing). It works out by itself whether a block is
+    unsaved, from the version on the disk. That version is not known where the block came unsaved in the
+    document and nobody has saved it since. An agent's change then leaves the mark as it is. A person's may
+    be an undo back to the saved text, so the document is read again once, 250 ms later
+    (`Input::AMomentPassed`). The **layout** (`layout.rs`: rows from
+    blocks, a header row for each block, only the visible rows made, lines not wrapped, a tab drawn
+    as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
+    **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **colour** (`colour/`: the
+    grammars' own highlight queries, behind a trait; worked out once for each version of a block's
+    text; a file over 512 KiB is shown uncoloured);
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
-    which also say what an operator takes from them. Movement is by `char`, not by grapheme;
+    which also say what an operator takes from them. Movement is by `char`, not by grapheme. A
+    change that somebody else made leaves each selection on its text (`following.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
-    the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. Only actions
-    that work are in the registry;
+    the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. A key is bound to a
+    **row** of them, which pauses at one that asks the core for something and goes on with the answer
+    (`row.rs`). `typing.rs`, `operators.rs` and `pasting.rs` work out the edits of the actions that change
+    text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's end. Only
+    actions that work are in the registry;
   - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
     and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
     is its typed character, or its name with modifiers (`key.rs`). `lookup.rs` finds the action of
     a sequence of keys through the layers (the later first, five rules, one default). The settings
-    of the layers in force (`cursor`, `rests`, `selection`, `move`) say what the editor's cursor
-    and selections are, so that visual modes are rows and settings, not code
+    of the layers in force (`cursor`, `rests`, `selection`, `move`, `typed`) say what the editor's
+    cursor and selections are and whether a typed character goes into the text, so that the visual modes
+    and the one that types are rows and settings, not code
     (`settings_in_force.rs`). `key_list.rs` lists the bindings that could be reached; while the list
     is open the view works it out after each input, not for each frame. The built-in mapping is
     `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a person's own
     mapping when there is one, or sets it aside whole, with the first fault as a notice;
-  - what waits and what is held: `waiting.rs` (a count, a register name and an operator, which
-    multiply), `register.rs` (the unnamed register and `+`), `context.rs` (the mapping's contexts
-    and the editor's own: `waiting`, `count`, `prompt`), `prompt.rs`, `pointed.rs` (where the
-    pointer or the wheel was, while its actions run) and `effect.rs`;
-  - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait;
-    `SocketCoreLink` speaks to the core's socket, `InProcessCoreLink` to a core built `in_memory()`
-    in the same process (`InProcessCore` owns its serving thread), and `find_core` and `settle`
-    find the repository's socket and make the opening exchange. `own_mapping.rs` finds a person's
-    mapping file (`keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME`, else
-    `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping from text is pure.
+  - what waits and what is held: `waiting.rs` (a count, a register name, and an operator with the rest
+    of the row it stands in; counts multiply), `register.rs` (the unnamed register and `+`),
+    `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
+    `delete` or `change`, and `count` and `prompt`), `prompt.rs`, `composition.rs` (text of the input
+    method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
+    run) and `effect.rs`;
+  - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the
+    **given indents**. `break_line`, `open_line` and a `change` of whole lines give the new line the
+    indent of its neighbour. While nobody has typed after such an indent it is given, and it goes out
+    again when the change closes or no cursor is on its line, so that no line of blanks is left
+    (`view/given_indents.rs`);
+  - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
+    `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs` and
+    `pasting.rs` (what the actions have it do), `composing.rs` and `given_indents.rs`;
+  - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
+    and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
+    `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
+    two threads: one serves, and one follows, pushes and settles as `src/main.rs` does), and
+    `find_core` and `settle` find the repository's socket and make the opening exchange.
+    `own_mapping.rs` finds a person's mapping file (`keys.toml` in the folder `sorcerer-ide` of
+    `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
+    from text is pure.
 
   The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
   the core's document first. A refusal is shown with its text in the status row, and the window
   still opens.
+
+  **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
+  for the edit, and the text changes when the core has made it; a composition that is still open is the one
+  thing painted that the core does not have. While something is awaited the row of actions waits, and what
+  is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
+  before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
+  once, by their numbers. Where one is missing, the document is read again.
+
+  When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
+  sends nothing again, and says in the status row that the core is not answering. An edit that was in
+  flight may have landed or not, so the row also asks to look at the last thing typed, until the document
+  has come again and a key is pressed after that. Until there is another connection (`Input::LinkOpened`)
+  only what needs nothing of the core runs. Then the opening exchange is made again. `link/reading.rs`
+  reads a link for as long as a window runs, and connects again; a core that takes a connection and gives
+  no document within 5 seconds is tried again. `link/asked_on_a_thread.rs` writes what is asked on a
+  thread of its own, so that a core that does not read holds up no key; a request it cannot write closes
+  the link, as if the core had, and a link closed from this end refuses what is asked later.
+
 - **`sorcerer-ide-window`.** The only code that names GPUI, on macOS (elsewhere the program says
   it runs on macOS only and ends with 2). `start.rs` finds the repository and the core, makes the
   opening exchange before the window opens (5 seconds for each reply), reads the person's mapping
@@ -596,29 +647,48 @@ names them.
   `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
-  and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the key list
-  and the prompt in the status row. `shaped_rows.rs` turns a pixel into a column and back through
-  the shaped row, so a wide character does not throw it off. `listeners.rs` turns GPUI's key,
-  mouse and wheel events into the view's inputs: a key press becomes a `KeyPress` (name, modifiers
-  and the character typed, never a control character), a left press a click and a move with the
-  button held a drag, sent only when the character under the pointer changes. A key stops at the
-  window, but one pressed with Command, which goes on to the system. `document_window.rs` passes
-  every input to the view, then carries out the effects it gives (the clipboard through GPUI,
-  closing the window) and follows the system's light or dark setting (`theme.rs`). It decides
-  nothing about what a key means. The window does not read from the core after the opening: a
-  change made after it is shown when the window is started again. The core pushes to it all the same,
-  and closes its connection once enough waits unread, which the window neither notices nor needs.
-  Part 3 adds the thread that takes in pushes.
+  and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the open
+  composition, the key list and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
+  column and back through the shaped row, so a wide character does not throw it off. `listeners.rs`
+  turns GPUI's key, mouse and wheel events into the view's inputs: a key press becomes a `KeyPress`
+  (name, modifiers and the character typed, never a control character), a left press a click and a move
+  with the button held a drag, sent only when the character under the pointer changes.
+  `document_window.rs` passes every input to the view, then carries out the effects it gives (the
+  clipboard through GPUI, closing the window) and follows the system's light or dark setting
+  (`theme.rs`). It decides nothing about what a key means.
+  - **Three threads.** One reads the link for as long as the window is there (`messages.rs`,
+    `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
+    is asked (`AskedOnAThread`). The window's own thread takes what was read (`Arrivals`), gives it to
+    the view, and never waits for the core longer than the echo below. It takes messages for 4 ms at a
+    time, then pauses for 1 ms, so that a flood of changes does not hold up a key or a frame. A window
+    that is covered gets no frames, and takes in changes all the same. The threads end when the window
+    closes its link.
+  - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
+    reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
+    is, and the reply is painted when it comes.
+  - **Which keys the system gets** (`text_input.rs`). A key stops at the window, but one pressed with
+    Command, and one that would only type a character (`View::press_would`). That one goes on to the
+    system's input method, which knows the layout, caps lock and the dead keys, and gives its text back
+    once. A key held down stays, or the system would offer the accents of its letter. While something
+    waits for the core nobody knows yet what a key will do, so it stays and waits its turn; only an
+    accent goes on, which is told by a short list of characters, as GPUI does not say that a key is
+    dead. The system counts text in UTF-16 units, and only that file turns them into bytes and back.
+  - **The measurement of typing** (`measuring.rs`) is started by a hidden argument, and types only in a
+    repository in the system's temporary folder (see
+    [what a key costs in the window](measurements/2026-12-27-window-typing.md)).
 - **Keys are the mapping's.** No key, click, drag or wheel is handled in the view's or the window's
-  code: each is looked up in the layers of the mapping. The editor has one default of its own (a
-  typed character that no mapping binds is `insert_text`; any other unbound key is `cancel`). The
-  word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in file, and no mode's
-  name (`normal`, `visual`, `insert`) is in the code: a mode is a context that a mapping declares.
-  `spellbook check` finds the name (`no-editors-name-in-the-view` and `-in-the-window`). The modes,
-  and a key handled in code under another name, are left to scry (`no-key-outside-the-mapping`),
-  and the opening comment of `rules.toml` says so. The built-in mapping is measured against a
-  headless Neovim: `view/tests/neovim/cases.toml` lists the cases, `record.lua` records
-  `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
+  code: each is looked up in the layers of the mapping. The editor has one default of its own. A
+  typed character that no mapping binds is `insert_text` where typed text goes somewhere: with the
+  prompt open, or with the setting `typed = "into_the_text"` in force. Anywhere else it is `cancel`, as
+  any other unbound key is. Where typed text goes somewhere, a sequence that comes to nothing is not
+  lost either: with `j k` bound, `j a` types both. There is no time limit on a sequence, so the `j`
+  shows at the next key. The word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in
+  file, and no mode's name (`normal`, `visual`, `insert`) is in the code: a mode is a context that a
+  mapping declares. `spellbook check` finds the name (`no-editors-name-in-the-view` and
+  `-in-the-window`). The modes, and a key handled in code under another name, are left to scry
+  (`no-key-outside-the-mapping`), and the opening comment of `rules.toml` says so. The built-in mapping
+  is measured against a headless Neovim: `view/tests/neovim/cases.toml` lists the cases, `record.lua`
+  records `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
   colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
@@ -638,9 +708,9 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `type_in_blocks`,
-  `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that keeps blocks
-  between runs.
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `catch_up`,
+  `type_in_blocks`, `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that
+  keeps blocks between runs.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
@@ -677,3 +747,4 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   tools now waits for the last part of the missing edits.
 - **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
   about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.
+

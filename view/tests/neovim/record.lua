@@ -18,10 +18,14 @@ local KEYS_OF_A_CASE = { 'name', 'text', 'file', 'start', 'keys', 'rows', 'diffe
 
 -- The mapping's names of keys that are no single character, as Neovim spells them.
 local NAMED_KEYS = {
+  ['backspace'] = '<BS>',
   ['ctrl-d'] = '<C-d>',
+  ['ctrl-r'] = '<C-r>',
   ['ctrl-u'] = '<C-u>',
+  ['enter'] = '<CR>',
   ['escape'] = '<Esc>',
   ['space'] = '<Space>',
+  ['tab'] = '<Tab>',
   ['<'] = '<lt>',
 }
 
@@ -73,11 +77,14 @@ local function lines_of(text)
 end
 
 -- What the Neovim of one case runs: it sets up the buffer, plays the keys and says how things are.
+-- Nothing remembers how the text came into the buffer, so no undo takes the text itself away.
 -- Lines are not wrapped, as the view does not wrap them: `ctrl-d` counts the rows of the window.
 local PLAY = [[
   local lines, start, keys, scroll = ...
   vim.wo.wrap = false
+  vim.bo.undolevels = -1
   vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  vim.bo.undolevels = 1000
   vim.fn.setreg('"', '')
   vim.api.nvim_win_set_cursor(0, start)
   if scroll > 0 then
@@ -91,6 +98,7 @@ local PLAY = [[
     mode = vim.api.nvim_get_mode().mode,
     register = vim.fn.getreg('"'),
     kind = vim.fn.getregtype('"'),
+    text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n'),
   }
 ]]
 
@@ -108,13 +116,15 @@ end
 
 -- A case's line in `expected.json`, its members always in this order.
 local function line_of(name, result)
-  return ('    %s: {"line": %d, "column": %d, "mode": %s, "register": %s, "kind": %s}'):format(
+  local form = '    %s: {"line": %d, "column": %d, "mode": %s, "register": %s, "kind": %s, "text": %s}'
+  return form:format(
     vim.json.encode(name),
     result.line,
     result.column,
     vim.json.encode(result.mode),
     vim.json.encode(result.register),
-    vim.json.encode(result.kind)
+    vim.json.encode(result.kind),
+    vim.json.encode(result.text)
   )
 end
 

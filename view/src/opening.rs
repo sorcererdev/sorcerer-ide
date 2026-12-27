@@ -14,6 +14,9 @@ pub(crate) enum Opening {
     Awaiting(Awaited),
     /// Nothing is to be sent or awaited.
     Done,
+    /// The connection has closed. Nothing is sent, and nothing that still comes is taken, until there is
+    /// another.
+    Closed,
 }
 
 /// The reply the opening exchange awaits.
@@ -57,6 +60,11 @@ impl Opening {
             }
             (unchanged, _) => unchanged,
         }
+    }
+
+    /// Whether the next reply is the document of a connection that has just opened.
+    pub(crate) fn awaits_the_document(&self) -> bool {
+        matches!(self, Opening::Awaiting(Awaited::Document { .. }))
     }
 
     /// The request to send now, if there is one. Taking it means it is sent: its reply is awaited
