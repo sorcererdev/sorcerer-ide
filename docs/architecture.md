@@ -535,10 +535,10 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
   (`{"push":"block_lost","document":"main","block":1}`). The view keeps the last text it showed of a
-  lost block, with the cursor in it, under a header that ends `  lost`. It can be read and copied. An
-  edit in it changes no file, and the status row says that the file is gone. A document read again
-  leaves that text as it is while the block is lost, and brings the core's once it is shown. A block
-  that this window first sees as lost has no lines.
+  block that is `lost`, or is read as `behind` or `unreadable`, with the cursor in it, under a header that
+  ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
+  why. A document read again leaves that text as it is until the block is shown, and then brings the
+  core's.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
@@ -638,9 +638,14 @@ names them.
   still opens.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
-  for the edit, and the text changes when the core has made it. Of a block whose file is gone the core has
-  no text, and the view goes on showing the last it had (see `block_lost` above): an edit in it is refused
-  in one place, `refuse_an_edit_in_a_lost_block`, and never sent. Two things are painted that the core does
+  for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
+  and neither depends on the other. One is the text, which only a text from the core takes the place of.
+  The other is whether that is the text of its file now, and if not, why: the file is gone, it has changed
+  and is being read again, or it cannot be read (`out_of_date.rs`, the one place that names these states).
+  Moving, selecting, copying and painting ask for the text alone. An edit asks for the second fact alone:
+  in a text that is out of date it is refused in one place, `refuse_an_edit_of_a_text_out_of_date`, with the
+  reason in the status row, and never sent. A block that the window never had a text of has no lines. Two
+  things are painted that the core does
   not have, both at the cursor and underlined, and neither is part of the rows: a composition that is still
   open (`composition` in the frame), and what a begun sequence of keys has typed where typed text goes in,
   such as the `j` of `j k` (`typed_so_far`). They are apart so that the system's input method is told only of

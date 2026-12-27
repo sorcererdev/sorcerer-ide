@@ -312,8 +312,9 @@ How a block follows its text
 - A block whose text is all deleted (`dd` on a block of one line) is an empty block: it keeps its
   place and its label, can be typed into, and `u` fills it again.
 - A block is **lost** only when its file is deleted. It keeps its label and can be removed. The core
-  gives no text of it. A window keeps the last text it showed, with the cursor in it: that can be read and
-  copied, and not changed. (Changed by the maintainer on 2026-12-27; it was "holds no text".)
+  gives no text of it, nor of one that is behind or unreadable. A window keeps the last text it showed of
+  each, with the cursor in it: that can be read and copied, and not changed until the core gives a text
+  again. (Changed by the maintainer on 2026-12-27; it was "holds no text".)
 - A block holds the number of the last change it has followed, and skips any it has already
   passed.
 - Two blocks may not overlap. `add_block` refuses a node inside a block already there, and names
@@ -400,7 +401,9 @@ A refusal is always shown with its text, in the status row.
 ### 5.7 Keys: the base
 
 **Actions.** Every behaviour is an action in one registry: a name, arguments, a sentence saying
-what it does, and what it needs to run (a selection that is not empty, a block that is not lost).
+what it does, and what it needs to run (a selection that is not empty, a cursor in a block). An edit
+in a block that is lost, behind or unreadable can be asked for, and is refused with the reason (changed
+on 2026-12-27; it was "a block that is not lost").
 Typed text is the action `insert_text`. The registry feeds the keys, the line that runs an action
 by name, and the list of what can be pressed. Three kinds matter to the keys:
 

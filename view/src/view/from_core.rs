@@ -10,6 +10,7 @@ use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_afte
 use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::{Awaited, Opening};
+use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
@@ -147,10 +148,9 @@ impl View {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) {
-        let changes = self.document.copy().without_those_to_a_lost_block(changes);
-        let landings = planned.landings_after(made, &changes);
-        match self.apply(made, &changes).left {
-            Left::Nothing => self.land(&landings),
+        let landings = planned.landings_after(made, changes);
+        match self.apply(made, changes).left {
+            Left::Nothing => self.land_where_the_text_changed(landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
         }
     }
@@ -162,15 +162,15 @@ impl View {
         }
     }
 
-    /// Ends the row that waits when it wants an edit in a block that is lost, as a refusal by the core does.
-    /// It is so whether the block was lost before the edit was planned or after it.
+    /// Ends the row that waits when it wants an edit in a text that is out of date, as a refusal by the core
+    /// does. It is so whether the text was so before the edit was planned or only after it.
     ///
     /// The core is not asked: with the same text at the path again, after a checkout there and back, it would
     /// make the edit, and the block would go on showing the text without it.
-    pub(super) fn refuse_an_edit_in_a_lost_block(&mut self) {
-        let mut lost = self.blocks().iter().filter(|block| block.state == "lost");
-        if let Some(block) = lost.find(|block| self.exchange.wants_to_edit(block.number)) {
-            let why = format!("{} is gone, so nothing in it can be changed", block.file);
+    pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
+        let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
+        let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));
+        if let Some(why) = self.blocks().iter().filter(edited).find_map(refusal) {
             self.end_the_row_saying(why);
         }
     }
@@ -192,8 +192,7 @@ impl View {
         let landings = Vec::from_iter(landing_of_a_turn(&self.document.copy().not_had(changes)));
         match self.take_changes(changes) {
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
-            Left::Nothing if landings.is_empty() => {}
-            Left::Nothing => self.land(&landings),
+            Left::Nothing => self.land_where_the_text_changed(landings),
         }
     }
 
@@ -255,8 +254,8 @@ impl View {
             Reply::Ok(_) if had_opened && !says_the_summary => {}
             Reply::Ok(_) => self.status = self.document.copy().summary_text(),
         }
-        if !landings.is_empty() && !matches!(reply, Reply::Refused(_)) {
-            self.land(&landings);
+        if !matches!(reply, Reply::Refused(_)) {
+            self.land_where_the_text_changed(landings);
         }
     }
 
@@ -274,6 +273,16 @@ impl View {
     fn show_the_notice_from_before_the_close(&mut self) {
         let before = self.notice_before_the_close.take();
         self.notice = self.notice.take().or(before);
+    }
+
+    /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
+    /// date does not have them, so nothing lands in it, and with no landing left the selections stay.
+    fn land_where_the_text_changed(&mut self, mut landings: Vec<Landing>) {
+        let copy = self.document.copy();
+        landings.retain(|landing| !copy.is_out_of_date(landing.at.block));
+        if !landings.is_empty() {
+            self.land(&landings);
+        }
     }
 
     /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
@@ -387,18 +396,18 @@ impl View {
         self.rest_the_heads();
     }
 
-    /// A moment has passed: a block that is behind may have its text by now, and whoever was changing
-    /// a block whose mark is in doubt may have done.
+    /// A moment has passed: the core may have a text to give by now that it had not, and whoever was
+    /// changing a block whose mark is in doubt may have done.
     pub(super) fn read_what_waited_a_moment(&mut self) {
         if self.has_something_to_read_in_a_moment() {
             self.exchange.read_again();
         }
     }
 
-    /// Whether a block is behind its file, or a mark is in doubt.
+    /// Whether a text is to come, or a mark is in doubt.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
         let is_in_doubt =
-            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind();
+            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_text_to_come();
         self.has_opened() && is_in_doubt()
     }
 }

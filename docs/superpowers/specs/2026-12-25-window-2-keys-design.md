@@ -132,8 +132,8 @@ part 2 there are two: put a text on the system clipboard, and close the window.
   the set. Part 2 only ever makes one.
 - A selection also remembers the column it wants, so `j` and `k` come back to it after a short
   line. Columns are counted as the layout draws them (a tab runs to the next stop of 4).
-- The cursor skips header rows and blocks with no text (behind, unreadable, empty, and a lost one that
-  this window never showed the text of; changed by the maintainer on 2026-12-27). In a document with no
+- The cursor skips header rows and blocks with no text (empty, or lost, behind or unreadable where
+  this window never showed a text of it; changed by the maintainer on 2026-12-27). In a document with no
   text at all there is no cursor, and motions can not run.
 - A motion crosses from one block to the next as it crosses a line end.
 - A selection across two blocks copies as the two texts, top first. A line end is put between

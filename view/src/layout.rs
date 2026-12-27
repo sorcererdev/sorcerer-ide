@@ -7,6 +7,7 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::frame::{Row, Run};
+use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
 
@@ -31,7 +32,7 @@ impl DocumentLayout {
             .iter()
             .map(|block| {
                 let mut previous = previous_blocks.iter();
-                let old = previous.position(|old| old == block || is_lost_from(old, block));
+                let old = previous.position(|old| has_the_text_of(old, block));
                 old.and_then(|index| kept.get_mut(index).and_then(Option::take))
                     .map_or_else(
                         || BlockLayout::of(block, colours),
@@ -42,8 +43,8 @@ impl DocumentLayout {
         DocumentLayout { blocks }
     }
 
-    /// The number of rows of every block together: one header, and a row for each line of a
-    /// block whose text is shown.
+    /// The number of rows of every block together: one header, and a row for each line of the
+    /// text that this window has of it.
     pub fn total_rows(&self) -> usize {
         self.blocks.iter().map(BlockLayout::row_count).sum()
     }
@@ -97,22 +98,23 @@ impl DocumentLayout {
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
     header: String,
-    /// A block that is not shown has no lines, but for a lost one, which has those it was shown with.
+    /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
     spans: Vec<Span>,
 }
 
 impl BlockLayout {
+    /// The layout of a block that nothing is kept for. A text comes only with a block that is up to date.
     fn of(block: &WireBlock, colours: &dyn Colours) -> BlockLayout {
-        let shown = block.state == "shown";
+        let has_a_text = is_up_to_date(block);
         BlockLayout {
             header: header_text(block),
-            line_starts: if shown {
+            line_starts: if has_a_text {
                 LineStarts::of(&block.text)
             } else {
                 LineStarts::default()
             },
-            spans: if shown {
+            spans: if has_a_text {
                 colours.colour(&block.file, &block.text)
             } else {
                 vec![]
@@ -154,27 +156,21 @@ impl BlockLayout {
     }
 }
 
-/// Whether `block` is `old` once its file is gone. The copy has then left its text as it was, also where
-/// `old` had none to show.
-fn is_lost_from(old: &WireBlock, block: &WireBlock) -> bool {
-    block.state == "lost" && old.number == block.number && old.file == block.file
+/// Whether `block` has the text of `old`, or has none where `old` had none. A text that is out of date is
+/// always the one that was there before, as a new text comes only with a block that is up to date.
+fn has_the_text_of(old: &WireBlock, block: &WireBlock) -> bool {
+    let is_the_same_block = old.number == block.number && old.file == block.file;
+    old == block || (is_the_same_block && !is_up_to_date(block))
 }
 
-/// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` and the state when they
-/// hold: `  behind`, `  lost` or `  unreadable: <reason>`.
+/// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not
+/// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not.
 fn header_text(block: &WireBlock) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
-    let state = match block.state.as_str() {
-        "behind" => "  behind".to_string(),
-        "lost" => "  lost".to_string(),
-        "unreadable" => format!(
-            "  unreadable: {}",
-            block.reason.as_deref().unwrap_or("it cannot be read")
-        ),
-        _ => String::new(),
-    };
+    let out_of_date =
+        why_out_of_date(block).map_or_else(String::new, |why| format!("  {}", why.header_text()));
     format!(
-        "{}  lines {}-{}{unsaved}{state}",
+        "{}  lines {}-{}{unsaved}{out_of_date}",
         block.file, block.lines.0, block.lines.1
     )
 }

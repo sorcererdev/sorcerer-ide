@@ -267,9 +267,10 @@ is `nowhere` (the start) or `into_the_text`.
   open it goes to the prompt, whatever the setting.
 - `insert_text <text>` in the document: with a selection that covers something, the text takes
   its place; with an empty one, the text goes in at the head. The head is left after the text.
-  It needs a cursor in a block that is not lost, and not the setting: the setting only says what
+  It needs a cursor in a block, and not the setting: the setting only says what
   an unbound character does. So `insert_text` may be bound, or asked for in the prompt, in any
-  layer.
+  layer. No edit is made in a block that is lost, behind or unreadable: it is refused with the reason
+  (changed on 2026-12-27; the edits needed "a block that is not lost").
 
 ```toml
 [[layer]]
@@ -337,9 +338,9 @@ only a cursor (5.7). Where Neovim leaves the cursor differently, the Neovim file
 |---|---|---|
 | `operator delete`, `operator change` | 5.2 | a cursor |
 | `delete`, `change` | Act on the selections; never wait, as `copy` does not | a selection that covers something |
-| `insert_text <text>` | Also types into the document (5.5) | the prompt open; or a cursor in a block that is not lost |
-| `delete_back` | Removes the character before each head; at a line's start, the line end before it; at a block's start, nothing | a cursor in a block that is not lost |
-| `break_line` | Ends the line at each head and begins one with the same indent | a cursor in a block that is not lost |
+| `insert_text <text>` | Also types into the document (5.5) | the prompt open; or a cursor in a block |
+| `delete_back` | Removes the character before each head; at a line's start, the line end before it; at a block's start, nothing | a cursor in a block |
+| `break_line` | Ends the line at each head and begins one with the same indent | a cursor in a block |
 | `open_line below`, `above` | Makes an empty line below or above each head's line, with that line's indent, and puts the head on it | a cursor |
 | `paste after`, `before` | Puts the register's text in. Characters go after or before the head; whole lines go below or above its line. With a selection that covers something, the text takes its place and the register then holds what was there. A count pastes that many times | a register that holds text |
 | `undo`, `redo` | The newest group of the document, taken back or made again | |

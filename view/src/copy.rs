@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 
 use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireBlockChange, WireDocument};
 
+use crate::out_of_date::{LOST, is_up_to_date, why_out_of_date};
+
 /// A document's name and its blocks, top first. A `Document` reply replaces it whole; a
-/// `BlockAdded` reply puts its block first; a change is applied to the block it is about. A block whose
-/// file is gone is `lost`, and keeps the last text the copy had of it.
+/// `BlockAdded` reply puts its block first; a change is applied to the block it is about. A block's
+/// text that is out of date, as when its file is gone, stays until the core gives another.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentCopy {
     name: String,
@@ -61,8 +63,8 @@ impl DocumentCopy {
         self
     }
 
-    /// This copy as `reply` leaves it: a document replaces it, but for the text of lost blocks, a block
-    /// added goes first, and every other reply leaves it as it was.
+    /// This copy as `reply` leaves it: a document replaces it, but for each text that it does not give, a
+    /// block added goes first, and every other reply leaves it as it was.
     pub fn after(self, reply: &Reply) -> DocumentCopy {
         match reply {
             Reply::Ok(Answer::Document(document)) => self.read_again_as(document.clone()),
@@ -71,14 +73,20 @@ impl DocumentCopy {
         }
     }
 
-    /// The copy of `document`, in which each block that is lost keeps what this copy has of it, under the
-    /// same number and of the same file: the core has no text of it to give.
+    /// The copy of `document`. Where the core gave no text of a block, as it is out of date, the block keeps
+    /// what this copy has of it under the same number and of the same file. The version and the last change
+    /// are kept with the text, as they say which text it is.
     fn read_again_as(&self, document: WireDocument) -> DocumentCopy {
         let mut read = DocumentCopy::of(document);
-        for lost in read.blocks.iter_mut().filter(|read| read.state == "lost") {
-            let held = self.block(lost.number);
-            if let Some(held) = held.filter(|held| held.file == lost.file) {
-                *lost = as_lost(held);
+        for block in read.blocks.iter_mut().filter(|block| !is_up_to_date(block)) {
+            let held = self.block(block.number);
+            if let Some(held) = held.filter(|held| held.file == block.file) {
+                *block = WireBlock {
+                    state: block.state.clone(),
+                    reason: block.reason.clone(),
+                    unsaved: block.unsaved,
+                    ..held.clone()
+                };
             }
         }
         read
@@ -90,8 +98,8 @@ impl DocumentCopy {
     /// For a block at change 3 and version `v`, a change with a lower number is skipped, and so is
     /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`: it moves the version,
     /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
-    /// be read again, and so does one to a block whose text the core could not give. A change to a block
-    /// that is lost, or that the copy does not have, does nothing.
+    /// be read again, and so does any change to a text that is out of date. But a change to a block
+    /// whose file is gone, or that the copy does not have, does nothing.
     pub fn after_changes(self, changes: &[WireBlockChange]) -> (DocumentCopy, Applied) {
         let nothing_yet = Applied {
             changes: Vec::new(),
@@ -112,7 +120,9 @@ impl DocumentCopy {
     /// the text it had. A block that the copy does not have is not added.
     pub fn after_a_loss(mut self, block: u64) -> DocumentCopy {
         for held in self.blocks.iter_mut().filter(|held| held.number == block) {
-            *held = as_lost(held);
+            held.state = LOST.to_string();
+            held.reason = None;
+            held.unsaved = false;
         }
         self
     }
@@ -121,12 +131,12 @@ impl DocumentCopy {
         let Some(block) = self.block(change.block) else {
             return Step::Nothing;
         };
-        match block.state.as_str() {
-            "lost" => Step::Nothing,
-            "shown" if holds(block, change) => Step::Nothing,
-            "shown" => block_after(block, change)
+        match why_out_of_date(block) {
+            Some(why) if why.has_nothing_to_read() => Step::Nothing,
+            Some(_) => Step::ToReadAgain,
+            None if holds(block, change) => Step::Nothing,
+            None => block_after(block, change)
                 .map_or(Step::ToReadAgain, |after| Step::To(Box::new(after))),
-            _ => Step::ToReadAgain,
         }
     }
 
@@ -168,7 +178,7 @@ impl DocumentCopy {
             return self;
         }
         for block in &mut self.blocks {
-            if block.file == file && block.state == "shown" {
+            if block.file == file && is_up_to_date(block) {
                 block.unsaved = block.version != version;
             }
         }
@@ -187,28 +197,24 @@ impl DocumentCopy {
     }
 
     /// Those of `changes` that are new to the copy, in their order, but for those to a block it does not
-    /// have or that is lost. For a block at change 3 they are the ones from 4 on.
+    /// have. For a block at change 3 they are the ones from 4 on.
     pub fn not_had(&self, changes: &[WireBlockChange]) -> Vec<WireBlockChange> {
         let is_new = |change: &&WireBlockChange| {
             let block = self.block(change.block);
-            block.is_some_and(|block| block.state != "lost" && !holds(block, change))
+            block.is_some_and(|block| !holds(block, change))
         };
         changes.iter().filter(is_new).cloned().collect()
     }
 
-    /// Those of `changes` that may move a text here: a block that is lost keeps its own, whatever the
-    /// core did before the file went.
-    pub fn without_those_to_a_lost_block(
-        &self,
-        changes: &[WireBlockChange],
-    ) -> Vec<WireBlockChange> {
-        let moves_a_text = |change: &&WireBlockChange| !self.has_lost(change.block);
-        changes.iter().filter(moves_a_text).cloned().collect()
+    /// Whether block number `block` is here with a text that is not that of its file now.
+    pub fn is_out_of_date(&self, block: u64) -> bool {
+        self.block(block).is_some_and(|block| !is_up_to_date(block))
     }
 
-    /// Whether block number `block` is here and its file is gone.
-    pub fn has_lost(&self, block: u64) -> bool {
-        self.block(block).is_some_and(|block| block.state == "lost")
+    /// Whether the core has a text to give in a moment, of a block that is out of date.
+    pub fn has_a_text_to_come(&self) -> bool {
+        let mut reasons = self.blocks.iter().filter_map(why_out_of_date);
+        reasons.any(|why| why.passes_in_a_moment())
     }
 
     /// The document's name, such as `main`.
@@ -228,11 +234,6 @@ impl DocumentCopy {
     /// Whether any block shows part or all of `file`.
     pub fn shows(&self, file: &str) -> bool {
         self.blocks.iter().any(|block| block.file == file)
-    }
-
-    /// Whether the text of some block is behind its file, so that the core gave none.
-    pub fn has_a_block_behind(&self) -> bool {
-        self.blocks.iter().any(|block| block.state == "behind")
     }
 
     /// The document's name and how many blocks it has, two spaces apart: `main  no blocks`,
@@ -261,23 +262,13 @@ impl Applied {
     }
 }
 
-/// `block` now that its file is gone, with the text it had.
-fn as_lost(block: &WireBlock) -> WireBlock {
-    WireBlock {
-        state: "lost".to_string(),
-        reason: None,
-        unsaved: false,
-        ..block.clone()
-    }
-}
-
 /// The file of `block` and its version, when that is the one on the disk.
 fn saved_version(block: &WireBlock) -> Option<(String, String)> {
     is_saved(block).then(|| (block.file.clone(), block.version.clone()))
 }
 
 fn is_saved(block: &WireBlock) -> bool {
-    block.state == "shown" && !block.unsaved
+    is_up_to_date(block) && !block.unsaved
 }
 
 /// Whether the text of `block` has `change` in it already.

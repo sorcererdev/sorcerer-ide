@@ -1,6 +1,7 @@
 //! A block whose file is gone from the disk: the window keeps the text it showed last, with the cursor in
 //! it. It can be read and copied, and nothing typed in it changes any file. Two files are shown, so that
-//! there is another one to be hurt. The core's messages are made by hand, but for the last test.
+//! there is another one to be hurt. The same holds for every other reason why the core gives no text of a
+//! block. The core's messages are made by hand, but for the last test.
 
 mod support;
 
@@ -15,7 +16,9 @@ use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
-use support::by_hand::{answered, change, pushed, refused, replacing, text_of_main, typed};
+use support::by_hand::{
+    answered, change, pushed, refused, replacing, text_of_main, typed, version,
+};
 use support::{
     A_PATH, Desk, anchor_and_head, block, document, head, lost_block, press, run, typed_at,
     view_of_blocks_with_mapping,
@@ -47,6 +50,33 @@ fn second_read_as_lost() -> WireBlock {
         text: String::new(),
         ..second(SECOND_TEXT)
     }
+}
+
+/// Block 2 as the core gives it for each other reason, with its header and what the status row says of an
+/// edit. The last reason is one that no core gives now: the view needs no code of its own for it.
+fn out_of_date_blocks() -> [(WireBlock, &'static str, &'static str); 3] {
+    let read_as = |state: &str, reason: Option<&str>| WireBlock {
+        state: state.to_string(),
+        reason: reason.map(str::to_string),
+        ..second_read_as_lost()
+    };
+    [
+        (
+            read_as("behind", None),
+            "src/b.rs  lines 1-2  behind",
+            "src/b.rs has changed and is being read again, so nothing in it can be changed yet",
+        ),
+        (
+            read_as("unreadable", Some("src/b.rs is not UTF-8 text.")),
+            "src/b.rs  lines 1-2  unreadable: src/b.rs is not UTF-8 text.",
+            "src/b.rs cannot be read, so nothing in it can be changed: src/b.rs is not UTF-8 text.",
+        ),
+        (
+            read_as("moved", None),
+            "src/b.rs  lines 1-2  moved",
+            "src/b.rs is moved, so nothing in it can be changed",
+        ),
+    ]
 }
 
 /// The two files, with the cursor at the start of the second, and the first word copied.
@@ -100,10 +130,15 @@ fn press_with_an_edit_in_flight(view: &mut View, keys: &str) {
 
 /// Nothing is asked of the core, both texts are as they were, and the cursor is still in the second.
 fn assert_nothing_changed(view: &mut View, after: &str) {
+    assert_texts_and_cursor_stay(view, after);
+    assert_eq!(view.blocks()[1].state, "lost", "{after}");
+}
+
+/// The same, whatever the reason is why the text is not the file's.
+fn assert_texts_and_cursor_stay(view: &mut View, after: &str) {
     assert_eq!(view.next_request(), None, "{after}");
     let texts: Vec<&str> = view.blocks().iter().map(|one| one.text.as_str()).collect();
     assert_eq!(texts, [FIRST_TEXT, SECOND_TEXT], "{after}");
-    assert_eq!(view.blocks()[1].state, "lost", "{after}");
     assert_eq!(view.selections()[0].head().block, 2, "{after}");
 }
 
@@ -332,6 +367,25 @@ fn the_letters_of_a_begun_sequence_change_no_file() {
     assert_nothing_changed(&mut view, "j k");
 }
 
+/// The `j` of a begun `j k` is typed before an action that is run by name. It is refused with no reply to
+/// wait for, and the action, which was behind it, still runs.
+#[test]
+fn an_action_run_by_name_runs_after_a_letter_that_is_refused() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nwhen = \"mode == insert\"\nkeys.\"j k\" = \"set mode normal\"\n"
+    );
+    let blocks = vec![block(1, FIRST_TEXT), second(SECOND_TEXT)];
+    let mut view = view_of_blocks_with_mapping(&toml, blocks);
+    press(&mut view, "j i");
+    view.take(lost(2));
+    press(&mut view, "j");
+
+    run(&mut view, "move line_end");
+
+    assert_refused_as_gone(&mut view, "j and an action");
+    assert_eq!(head(&view), 9);
+}
+
 #[test]
 fn a_composition_goes_on_and_its_end_changes_no_file() {
     let mut view = view_in_the_second();
@@ -484,6 +538,55 @@ fn the_cursor_stays_where_it_was_when_the_edit_in_flight_was_made() {
 
     assert_eq!(anchor_and_head(&view), (4, 4));
     assert_nothing_changed(&mut view, "i q");
+}
+
+/// `P` puts text in before the cursor, and `o` opens a line: the text shown has neither, so the cursor
+/// does not go where they would have left it.
+#[test]
+fn the_cursor_does_not_go_where_an_edit_made_at_the_loss_would_have_left_it() {
+    for (keys, made_of_it) in [("w P", change(1, 4, "two ")), ("w o", change(1, 9, "\n"))] {
+        let mut view = view_in_the_second();
+        press_with_an_edit_in_flight(&mut view, keys);
+
+        view.take(lost(2));
+        view.take(made(made_of_it));
+
+        assert_eq!(anchor_and_head(&view), (4, 4), "{keys}");
+        assert_nothing_changed(&mut view, keys);
+    }
+}
+
+/// The two blanks are the file's own: `o` was made and the text here does not show it. They stay when the
+/// file is back and `escape` takes out what `o` gave.
+#[test]
+fn blanks_the_file_had_are_not_taken_for_a_given_indent() {
+    let mut view = view_in_the_second_with("  \n");
+    press_with_an_edit_in_flight(&mut view, "o");
+    view.take(lost(2));
+    view.take(made(change(1, 2, "\n  ")));
+
+    view.take(document(vec![block(1, FIRST_TEXT), second("  \n")]));
+    press(&mut view, "escape");
+
+    assert_eq!(view.next_request(), None);
+}
+
+/// The indent that `o` gave is to go out once the document has been read, when the block is lost. It stays,
+/// as the core would take the same blanks out of a file that came back.
+#[test]
+fn a_given_indent_on_its_way_out_at_the_loss_is_not_taken_out() {
+    let mut view = view_in_the_second_with("  two\n");
+    press_with_an_edit_in_flight(&mut view, "o");
+    view.take(made(change(1, 5, "\n  ")));
+    view.take(pushed(change(5, 0, "x")));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    press(&mut view, "escape");
+
+    view.take(lost(2));
+    view.take(document(vec![block(1, FIRST_TEXT), second_read_as_lost()]));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[1].text, "  two\n  \n");
 }
 
 /// The undo took back a change to the lost file: no text here changed, so the cursor stays.
@@ -639,6 +742,95 @@ fn a_block_shown_again_has_the_text_of_the_core_and_can_be_typed_in() {
     assert_eq!(view.blocks()[1].text, "back\n");
     assert_eq!(headers(&view)[1], "src/b.rs  lines 1-1");
     press_with_an_edit_in_flight(&mut view, "x");
+}
+
+// --- Any other reason why the text is not the file's -----------------------------------------------
+
+/// Another checkout has put another text at the path, or one that is not UTF-8. The letter goes nowhere,
+/// and once the block is shown the person types on.
+#[test]
+fn a_block_read_without_its_text_keeps_what_was_shown_until_it_is_shown_again() {
+    for (read, header, status) in out_of_date_blocks() {
+        let mut view = view_in_the_second();
+        press(&mut view, "w i");
+
+        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        assert_eq!(headers(&view)[1], header);
+        assert_eq!(lines_shown(&view), 3, "{header}");
+        press(&mut view, "q");
+
+        assert_texts_and_cursor_stay(&mut view, header);
+        assert_eq!(anchor_and_head(&view), (4, 4), "{header}");
+        assert_eq!(view.context("mode"), Some("insert"), "{header}");
+        assert_eq!(view.status(), status);
+
+        let shown = second("a new text\n");
+        view.take(document(vec![block(1, FIRST_TEXT), shown]));
+        assert_eq!(view.blocks()[1].text, "a new text\n", "{header}");
+        assert_eq!(headers(&view)[1], "src/b.rs  lines 1-1", "{header}");
+        press(&mut view, "q");
+        assert_eq!(edit_asked(&mut view), ((4, 4), "q".to_string()), "{header}");
+    }
+}
+
+#[test]
+fn a_block_first_seen_without_its_text_has_no_lines() {
+    for (read, header, _) in out_of_date_blocks() {
+        let blocks = vec![block(1, FIRST_TEXT), read];
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
+
+        view.take(document(blocks));
+
+        assert_eq!(headers(&view)[1], header);
+        assert_eq!(lines_shown(&view), 1, "{header}");
+        press(&mut view, "j");
+        assert_eq!(view.selections()[0].head().block, 1, "{header}");
+    }
+}
+
+/// Only a block that has changed is asked for again with nothing told of it: its text may be there in a
+/// moment. A file that is gone or cannot be read stays so until the core tells of it.
+#[test]
+fn only_a_block_that_has_changed_is_read_again_in_a_moment() {
+    let is_read_again = out_of_date_blocks().map(|(read, header, _)| {
+        let mut view = view_in_the_second();
+        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        (header, view.wants_a_moment())
+    });
+
+    assert_eq!(
+        is_read_again,
+        [
+            ("src/b.rs  lines 1-2  behind", true),
+            (
+                "src/b.rs  lines 1-2  unreadable: src/b.rs is not UTF-8 text.",
+                false
+            ),
+            ("src/b.rs  lines 1-2  moved", false),
+        ]
+    );
+}
+
+/// The text shown is that of change 0, and the block was read at change 4. Neither the change that goes on
+/// from the one nor the change that goes on from the other is made in the old text.
+#[test]
+fn a_change_to_a_text_that_is_out_of_date_has_it_read_again() {
+    for number in [1, 5] {
+        for (read, header, _) in out_of_date_blocks() {
+            let mut view = view_in_the_second();
+            let read = WireBlock {
+                version: version(4),
+                last_change: 4,
+                ..read
+            };
+            view.take(document(vec![block(1, FIRST_TEXT), read]));
+
+            view.take(pushed(in_the_second(change(number, 0, "x"))));
+
+            assert_eq!(view.blocks()[1].text, SECOND_TEXT, "{header}, {number}");
+            assert_eq!(view.next_request(), Some(text_of_main()), "{header}");
+        }
+    }
 }
 
 // --- The file comes back ---------------------------------------------------------------------------

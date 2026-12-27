@@ -183,11 +183,17 @@ impl View {
     }
 
     /// Does what is to be done after each input and each action run by name: what the view refuses by
-    /// itself is refused, and what is in line has its turn.
+    /// itself is refused, and what is in line has its turn, until the line is empty, a row pauses again
+    /// or the document is to be read.
     fn go_on_after_an_input(&mut self) {
-        self.refuse_an_edit_in_a_lost_block();
-        self.list_the_keys_anew();
-        self.take_what_is_in_line();
+        loop {
+            self.refuse_an_edit_of_a_text_out_of_date();
+            self.list_the_keys_anew();
+            let Some(next) = self.next_in_line() else {
+                break;
+            };
+            self.take_now(next);
+        }
         self.give_up_a_composition_with_no_place();
     }
 
@@ -209,15 +215,6 @@ impl View {
             self.notice_before_the_close = None;
         }
         self.take_now(next);
-    }
-
-    /// Takes what is in line, until it is empty, a row pauses again or the document is to be read.
-    fn take_what_is_in_line(&mut self) {
-        while let Some(next) = self.next_in_line() {
-            self.take_now(next);
-            self.refuse_an_edit_in_a_lost_block();
-            self.list_the_keys_anew();
-        }
     }
 
     fn next_in_line(&mut self) -> Option<InLine> {

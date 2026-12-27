@@ -9,6 +9,7 @@ pub mod frame;
 pub mod input;
 pub mod layout;
 pub mod opening;
+pub mod out_of_date;
 pub mod pointed;
 pub mod prompt;
 pub mod register;
