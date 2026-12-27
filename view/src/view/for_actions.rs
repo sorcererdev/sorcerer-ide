@@ -3,6 +3,7 @@
 use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::edits::PlannedEdits;
 use crate::actions::row::{Ran, Repeated, Row};
+use crate::actions::run::cannot_run_text;
 use crate::context::Context;
 use crate::effect::Effect;
 use crate::exchange::Way;
@@ -14,9 +15,6 @@ use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
-
-/// Shown when no change has been recorded yet.
-const NOTHING_TO_REPEAT: &str = "repeat cannot run now";
 
 impl View {
     /// The prompt, while it is open.
@@ -211,9 +209,9 @@ impl View {
         Ran::Pauses
     }
 
-    /// Has the row go on with the recorded change, with its count and register waiting. A count that
-    /// waits now takes the place of that one. A change that is open closes first, as before an undo, and
-    /// is then the one to repeat.
+    /// Has the row go on with the recorded change, with its count and register waiting. A count or a
+    /// register that waits now takes the place of the recorded one. A change that is open closes first, as
+    /// before an undo, and is then the one to repeat.
     pub(crate) fn repeat(&mut self) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
@@ -221,11 +219,12 @@ impl View {
         self.changes = std::mem::take(&mut self.changes).closed();
         let Some(record) = self.changes.recorded().cloned() else {
             self.drop_what_waits();
-            self.give_notice(NOTHING_TO_REPEAT.to_string());
+            self.give_notice(cannot_run_text(&Action::Repeat));
             return Ran::GivesUp;
         };
         let count = self.waiting().count().or(record.count);
-        self.wait_for(Waiting::with(count, record.register));
+        let register = self.waiting().register().or(record.register);
+        self.wait_for(Waiting::with(count, register));
         Ran::Repeats(Repeated {
             contexts_before: self.contexts_set_by(&record.actions),
             actions: record.actions,

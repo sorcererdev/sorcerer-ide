@@ -8,7 +8,6 @@ use sorcerer_ide::protocol::messages::WireBlockChange;
 use crate::actions::action::Action;
 use crate::keys::mapping::Typed;
 use crate::register::RegisterName;
-
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;

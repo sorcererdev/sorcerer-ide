@@ -15,6 +15,7 @@ use crate::effect::Effect;
 use crate::exchange::Way;
 use crate::prompt::Prompt;
 use crate::register::RegisterName;
+use crate::selections::selection::Selection;
 use crate::view::View;
 use crate::waiting::WaitingOperator;
 
@@ -381,12 +382,27 @@ fn step_of(action: &Action, row: &Row, view: &View) -> Recording {
             }
         };
     }
-    let step = Recording::of(vec![action.clone()]);
+    let step = Recording::of(vec![as_recorded(action, view)]);
     match to_a_record(action, view) {
         ToARecord::NeverInOne => Recording::default(),
         ToARecord::IsInIt => step,
         ToARecord::EditsAtTheCursor => step.with_the_edit(edit_on(EditOn::TheCursor, view)),
         ToARecord::EditsWhatIsSelected => step.with_the_edit(edit_on(selected_by(row, view), view)),
+    }
+}
+
+/// `action`, but `change` for an `operator change` that has a selection to act on. Run again where there
+/// is none, that says so and ends the row, and does not wait for a motion.
+fn as_recorded(action: &Action, view: &View) -> Action {
+    match action {
+        Action::Operator(operator) if !view.selections().iter().all(Selection::is_empty) => {
+            match operator {
+                OperatorName::Copy => Action::Copy,
+                OperatorName::Delete => Action::Delete,
+                OperatorName::Change => Action::Change,
+            }
+        }
+        _ => action.clone(),
     }
 }
 
@@ -539,7 +555,7 @@ fn run_the_line(view: &mut View) -> Ran {
     Ran::GoesOn
 }
 
-fn cannot_run_text(action: &Action) -> String {
+pub(crate) fn cannot_run_text(action: &Action) -> String {
     if action.wants_a_character() {
         format!("{} wants a character, which was not given", action.text())
     } else {

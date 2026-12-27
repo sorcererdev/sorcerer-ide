@@ -100,7 +100,8 @@ impl Row {
     /// Puts the recorded change before all that is left.
     pub(crate) fn repeat(&mut self, repeated: Repeated) {
         self.put_all_next(repeated.actions);
-        self.contexts_before = Some(repeated.contexts_before);
+        // Before a second one in the row the contexts are as the first has left them.
+        self.contexts_before.get_or_insert(repeated.contexts_before);
     }
 
     /// The next action, which stays on the row.

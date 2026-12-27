@@ -490,6 +490,35 @@ fn a_paste_from_the_clipboard_reads_it_again() {
     assert_typed(&desk, "axxxyyyb\n", 7, "normal");
 }
 
+/// It takes the place of the recorded one, as a count does, and for this once.
+#[test]
+fn a_register_replaces_the_recorded_one() {
+    let mut desk = desk_on("ab\n");
+    desk.press("y l p \" + .");
+    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
+    desk.view.take(Input::Clipboard(Some("x".to_string())));
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "aaxb\n");
+    desk.press(".");
+    assert_eq!(desk.view.next_effect(), None);
+    assert_eq!(desk.text(), "aaxab\n");
+
+    let mut desk = desk_on("abc\n");
+    desk.press("x \" + .");
+    assert_eq!(
+        desk.view.next_effect(),
+        Some(Effect::ToClipboard("b".to_string()))
+    );
+
+    let mut desk = desk_on("abc\n");
+    desk.press("\" + x \" \" .");
+    assert_eq!(
+        desk.view.next_effect(),
+        Some(Effect::ToClipboard("a".to_string()))
+    );
+    assert_eq!(desk.view.next_effect(), None);
+}
+
 // --- What others do meanwhile, and refusals --------------------------------------------------------
 
 /// The agent's edit is above. It comes between the two edits, or before the first is made.
@@ -549,6 +578,48 @@ fn a_repeat_that_cannot_go_on() {
     assert_eq!(recorded(&desk.view).len(), 2);
     assert_eq!(desk.view.context("waiting"), Some("nothing"));
     assert!(desk.view.settled());
+}
+
+/// An operator that acted on what its row had selected does not wait for a motion when the row, run again,
+/// finds nothing to select.
+#[test]
+fn a_repeat_that_finds_nothing_to_select() {
+    let mapping = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == normal and prompt == closed"
+keys."R" = ["extend right", "operator change", "set mode insert"]
+"#;
+    let mut desk = Desk::with_mapping(mapping, "ab\n\ncd\n");
+    desk.press("R x escape");
+    assert_eq!(desk.text(), "xb\n\ncd\n");
+
+    desk.press("j .");
+
+    assert_eq!(desk.view.status(), "change cannot run now");
+    assert_eq!(desk.view.context("waiting"), Some("nothing"));
+    assert_typed(&desk, "xb\n\ncd\n", 3, "normal");
+}
+
+/// The change leaves a person typing, as a click closed it. Neither of two repeats in one row does.
+#[test]
+fn two_repeats_in_one_row() {
+    let mapping = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == normal and prompt == closed"
+keys."T" = ["repeat", "repeat"]
+"#;
+    let mut desk = Desk::with_mapping(mapping, "one\ntwo\n");
+    desk.press("i a");
+    click(&mut desk, 2, 1);
+
+    desk.press("escape T");
+
+    assert_eq!(desk.text(), "aone\naatwo\n");
+    assert_eq!(desk.view.context("mode"), Some("normal"));
 }
 
 /// What a row does and then takes back itself is no change to repeat.

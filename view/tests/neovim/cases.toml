@@ -5756,6 +5756,23 @@ text = "one two three four\nfive six seven eight\nnine ten\n"
 keys = "y w p j y w ."
 
 [[case]]
+name = 'repeat: y w p " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = 'y w p " " .'
+
+[[case]]
+name = 'repeat: d w j " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = 'd w j " " .'
+
+[[case]]
+name = 'repeat: 2 x j 3 " " .'
+text = "one two three four\nfive six seven eight\nnine ten\n"
+keys = '2 x j 3 " " .'
+differs = "Neovim multiplies a count by itself where a register is typed too, and takes nine characters"
+gives = '2:0 n "fiv" v "e two three four\ne six seven eight\nnine ten"'
+
+[[case]]
 name = "repeat: x p x ."
 text = "one two three four\nfive six seven eight\nnine ten\n"
 keys = "x p x ."
@@ -5778,7 +5795,7 @@ keys = "j d k j ."
 [[case]]
 name = "repeat: d k j j j ."
 text = "one\ntwo\nthree\nfour\nfive\nsix\n"
-keys = "j d k j ."
+keys = "d k j j j ."
 
 [[case]]
 name = "repeat: c i ( n escape j 0 ."
