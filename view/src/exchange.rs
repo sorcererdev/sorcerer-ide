@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Request, WireRefusal};
+use sorcerer_ide::protocol::messages::{Request, WireBlockChange, WireRefusal};
 
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
@@ -11,6 +11,7 @@ use crate::actions::row::Row;
 use crate::keys::lookup::Pressed;
 use crate::pointed::Pointed;
 use crate::selections::position::Position;
+use crate::selections::selection::Covered;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -82,6 +83,9 @@ pub(crate) struct Exchange {
     reading: Reading,
     awaited: Option<Asked>,
     clipboard: Clipboard,
+    /// What was selected when the clipboard was asked for, on its text as others change that. `None` for
+    /// one of which nothing is left.
+    to_paste_over: Vec<Option<Covered>>,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
     paused: Option<Row>,
@@ -279,9 +283,10 @@ impl Exchange {
     }
 
     /// The window is asked for what the clipboard holds. The row that is to be paused waits for that, and
-    /// nothing is awaited of the core.
-    pub(crate) fn await_the_clipboard(&mut self) {
+    /// nothing is awaited of the core. `to_paste_over` is what is selected, none of it empty.
+    pub(crate) fn await_the_clipboard(&mut self, to_paste_over: Vec<Covered>) {
         self.clipboard = Clipboard::Awaited;
+        self.to_paste_over = to_paste_over.into_iter().map(Some).collect();
     }
 
     /// The window has said what the clipboard holds, `None` for no text. Without a row that waits for
@@ -299,6 +304,7 @@ impl Exchange {
     /// What the clipboard held, for the row that waited for it. `None` when the window has not said, and
     /// from then on: another paste is to ask again.
     pub(crate) fn use_the_clipboard(&mut self) -> Option<Option<String>> {
+        self.to_paste_over.clear();
         match std::mem::take(&mut self.clipboard) {
             Clipboard::HasCome(text) => Some(text),
             Clipboard::NotAskedFor | Clipboard::Awaited => None,
@@ -308,6 +314,19 @@ impl Exchange {
     /// The row that asked for the clipboard has ended: what comes, or has come, is for nobody.
     pub(crate) fn forget_the_clipboard(&mut self) {
         self.clipboard = Clipboard::NotAskedFor;
+        self.to_paste_over.clear();
+    }
+
+    /// Others have made `changes` while the clipboard is awaited.
+    pub(crate) fn follow_what_to_paste_over(&mut self, changes: &[WireBlockChange]) {
+        for covered in &mut self.to_paste_over {
+            *covered = covered.and_then(|covered| covered.left_after(changes));
+        }
+    }
+
+    /// Whether the clipboard was to be pasted over a text of which nothing is left.
+    pub(crate) fn has_lost_what_to_paste_over(&self) -> bool {
+        self.to_paste_over.contains(&None)
     }
 
     /// Has the place of each click and drag in line go where `moved` says: the text has changed.

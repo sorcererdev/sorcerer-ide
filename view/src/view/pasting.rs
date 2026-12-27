@@ -5,6 +5,7 @@ use crate::actions::pasting::Pasting;
 use crate::actions::row::Ran;
 use crate::effect::Effect;
 use crate::register::{Register, RegisterName};
+use crate::selections::selection::Covered;
 use crate::view::View;
 
 /// Shown when the clipboard is empty, or holds a picture.
@@ -12,6 +13,10 @@ const NO_TEXT: &str = "the clipboard holds no text";
 
 /// Shown when a count, or the text itself, makes a paste longer than the core can be sent.
 const TOO_LONG: &str = "the text to paste is too long";
+
+/// Shown when others took out all that was selected while the window read the clipboard. A cursor covers
+/// the character it is on, and that one was never chosen.
+const NOTHING_TO_PASTE_OVER: &str = "the text to paste over is gone";
 
 /// Where the text of a paste is.
 enum PasteFrom {
@@ -41,10 +46,13 @@ impl View {
     /// Pastes at every selection, as often as the count that waits says. For the clipboard's text the row
     /// first waits for the window, and this then runs again. The count waits that long.
     pub(crate) fn paste(&mut self, place: Place) -> Ran {
+        if self.exchange.has_lost_what_to_paste_over() {
+            return self.give_the_paste_up(NOTHING_TO_PASTE_OVER);
+        }
         match self.what_to_paste_from() {
             PasteFrom::Register(register) => self.paste_from(&register, place),
             PasteFrom::TheWindow => {
-                self.exchange.await_the_clipboard();
+                self.exchange.await_the_clipboard(self.what_to_paste_over());
                 self.ask_the_window(Effect::ReadClipboard);
                 Ran::PausesAndRunsAgain
             }
@@ -64,8 +72,8 @@ impl View {
         }
     }
 
-    /// Has the text of `register` put in. What was selected goes in the register, and never on the
-    /// clipboard: `+` says where the text comes from.
+    /// Has the text of `register` put in. What was selected goes in the register, and with `+` on the
+    /// clipboard, once the core has made the edit: a paste that is refused can so be made again.
     fn paste_from(&mut self, register: &Register, place: Place) -> Ran {
         let count = self.waiting().count().unwrap_or(1);
         let pasting = Pasting::in_view(self, register, count, place);
@@ -73,8 +81,15 @@ impl View {
         let Some(planned) = pasting.planned() else {
             return self.give_the_paste_up(TOO_LONG);
         };
-        self.fill_the_register(&covered, None);
-        self.have_made(planned)
+        let copied = self.copied_from(&covered);
+        self.have_made(planned.copying(copied))
+    }
+
+    /// What is selected, for the text of the clipboard to take the place of: nothing for a cursor.
+    fn what_to_paste_over(&self) -> Vec<Covered> {
+        let covers = self.settings_in_force().selection;
+        let covered = self.selections.covered(covers, &self.text());
+        covered.into_iter().filter(|one| !one.is_empty()).collect()
     }
 
     fn give_the_paste_up(&mut self, why: &str) -> Ran {

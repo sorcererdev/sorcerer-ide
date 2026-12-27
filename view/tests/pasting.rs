@@ -3,6 +3,7 @@
 
 mod support;
 
+use sorcerer_ide::protocol::messages::WireBlockChange;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::register::Register;
@@ -84,17 +85,18 @@ fn a_count_is_one_request_and_one_undo() {
     assert_eq!(desk.text(), "a\nb\n");
 }
 
-/// The text is pasted, and what was there is in the register, before the core has answered.
+/// What was there goes in the register once the core has made the edit: until then it is in the text.
 #[test]
 fn a_paste_over_a_selection_is_one_edit() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\ndef\n")]);
     press(&mut view, "y i w j v l p");
 
     assert_eq!(edit_asked(&mut view), ((4, 6), "abc".to_string()));
-    assert_eq!(register(&view), Some(("de", Characters)));
+    assert_eq!(register(&view), Some(("abc", Characters)));
     view.take(typed(vec![replacing(1, (4, 6), "abc")]));
 
     assert_eq!(view.blocks()[0].text, "abc\nabcf\n");
+    assert_eq!(register(&view), Some(("de", Characters)));
     assert_eq!(head(&view), 6);
     assert_eq!(view.context("mode"), Some("normal"));
     assert!(view.settled());
@@ -139,16 +141,26 @@ fn edit(block: u64, range: (usize, usize), text: &str) -> Edit {
     (block, range, text.to_string())
 }
 
-/// The edits that `keys` ask for in a document of two blocks, and the view that then waits.
+/// The edits that `keys` ask for in a document of two blocks, and the view once they are made.
 fn pasted_in_two_blocks(first: &str, second: &str, keys: &str) -> (Vec<Edit>, View) {
     let blocks = vec![block(1, first), block(2, second)];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
     press(&mut view, keys);
     let edits = view.next_request().and_then(edits_in).unwrap();
-    let edits = edits
+    let edits: Vec<Edit> = edits
         .into_iter()
-        .map(|edit| (edit.block, edit.range, edit.text));
-    (edits.collect(), view)
+        .map(|edit| (edit.block, edit.range, edit.text))
+        .collect();
+    view.take(typed(edits.iter().map(change_that_makes).collect()));
+    (edits, view)
+}
+
+/// The first change to the block of `edit`, which makes it.
+fn change_that_makes((block, range, text): &Edit) -> WireBlockChange {
+    WireBlockChange {
+        block: *block,
+        ..replacing(1, *range, text)
+    }
 }
 
 #[test]
@@ -159,7 +171,40 @@ fn a_refused_paste_leaves_the_text_and_the_queue_goes_on() {
     view.take(refused("no_such_block"));
 
     assert_eq!(view.blocks()[0].text, "abc\n");
+    assert_eq!(register(&view), Some(("a", Characters)));
     assert_eq!(edit_asked(&mut view).1, "q");
+}
+
+/// An agent has changed the line that is selected. The line that was cut is still there to paste.
+#[test]
+fn a_paste_that_was_refused_can_be_made_again() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\nthree\n")]);
+    press(&mut view, "d d V p");
+    edit_asked(&mut view);
+    view.take(typed(vec![replacing(1, (0, 4), "")]));
+    assert_eq!(edit_asked(&mut view), ((0, 4), "one\n".to_string()));
+    view.take(refused("text_changed"));
+    assert_eq!(register(&view), Some(("one\n", Lines)));
+
+    press(&mut view, "p");
+    assert_eq!(edit_asked(&mut view), ((0, 4), "one\n".to_string()));
+    view.take(typed(vec![replacing(2, (0, 4), "one\n")]));
+    assert_eq!(view.blocks()[0].text, "one\nthree\n");
+    assert_eq!(register(&view), Some(("two\n", Lines)));
+}
+
+/// The core had closed the group, and the edit is asked for once more.
+#[test]
+fn a_paste_that_is_asked_for_twice_fills_the_register_once_it_is_made() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
+    press(&mut view, "y l l v l p");
+    edit_asked(&mut view);
+    view.take(refused("group_closed"));
+    assert_eq!(register(&view), Some(("a", Characters)));
+
+    assert_eq!(edit_asked(&mut view), ((1, 3), "a".to_string()));
+    view.take(typed(vec![replacing(1, (1, 3), "a")]));
+    assert_eq!(register(&view), Some(("bc", Characters)));
 }
 
 #[test]
@@ -345,16 +390,91 @@ fn the_clipboard_with_what_the_register_has_is_of_its_kind() {
     assert_eq!(desk.text(), "aa\n\nb\n");
 }
 
-/// What was selected goes in the register, and not on the clipboard, which was only read.
+/// What was selected goes in the register and on the clipboard, once the core has made the edit.
 #[test]
 fn the_clipboard_pasted_over_a_selection() {
-    let mut desk = after("abc\n", 0, "v l \" + p");
-    assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard]);
-    give_the_clipboard(&mut desk, "x");
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
+    press(&mut view, "v l \" + p");
+    assert_eq!(effects(&mut view), [Effect::ReadClipboard]);
+    view.take(clipboard("x"));
 
-    assert_typed(&desk, "xc\n", 0, "normal");
-    assert_eq!(register(&desk.view), Some(("ab", Characters)));
-    assert_eq!(effects(&mut desk.view), []);
+    assert_eq!(edit_asked(&mut view), ((0, 2), "x".to_string()));
+    assert_eq!(effects(&mut view), []);
+    assert_eq!(register(&view), None);
+    view.take(typed(vec![replacing(1, (0, 2), "x")]));
+
+    assert_eq!(view.blocks()[0].text, "xc\n");
+    assert_eq!(register(&view), Some(("ab", Characters)));
+    assert_eq!(effects(&mut view), [Effect::ToClipboard("ab".to_string())]);
+}
+
+#[test]
+fn a_refused_paste_leaves_the_clipboard_as_it_was() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
+    press(&mut view, "v l \" + p");
+    effects(&mut view);
+    view.take(clipboard("x"));
+    edit_asked(&mut view);
+    view.take(refused("text_changed"));
+
+    assert_eq!(effects(&mut view), []);
+    assert_eq!(register(&view), None);
+}
+
+/// Others take out all that was selected, or put something else in its place. What is under the cursor
+/// then is not what the person chose to paste over.
+#[test]
+fn what_is_selected_can_go_while_the_clipboard_is_awaited() {
+    for (keys, range, text) in [
+        ("l v l", (0, 4), ""),
+        ("l v l", (1, 3), ""),
+        ("l v l", (1, 3), "xy"),
+        ("l v l", (0, 4), "xy"),
+        ("V", (0, 7), ""),
+    ] {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abcdef\ngh\n")]);
+        press(&mut view, &format!("{keys} \" + p"));
+        view.take(pushed(replacing(1, range, text)));
+        view.take(clipboard("x"));
+
+        assert_eq!(view.next_request(), None, "{keys} {range:?}");
+        assert_eq!(view.status(), "the text to paste over is gone");
+        assert_eq!(register(&view), None);
+    }
+}
+
+#[test]
+fn what_is_left_of_a_selection_is_pasted_over() {
+    for (range, text, pasted_over) in [
+        ((0, 2), "", (0, 1)),
+        ((2, 6), "", (1, 2)),
+        ((0, 0), "xy", (3, 5)),
+        ((1, 1), "xy", (1, 5)),
+        ((3, 3), "xy", (1, 3)),
+    ] {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abcdef\n")]);
+        press(&mut view, "l v l \" + p");
+        view.take(pushed(replacing(1, range, text)));
+        view.take(clipboard("x"));
+
+        assert_eq!(edit_asked(&mut view), (pasted_over, "x".to_string()));
+    }
+}
+
+/// The first paste takes the place of all that was selected. That is no reason to give the second up.
+#[test]
+fn two_pastes_in_one_row_are_both_made() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nwhen = \"mode == visual\"\n\
+         keys.\"z\" = [\"paste after\", \"set mode normal\", \"paste after\"]\n"
+    );
+    let mut view = view_of_blocks_with_mapping(&toml, vec![block(1, "abcd\n")]);
+    press(&mut view, "v l \" + z");
+    view.take(clipboard("x"));
+    assert_eq!(edit_asked(&mut view), ((0, 2), "x".to_string()));
+    view.take(typed(vec![replacing(1, (0, 2), "x")]));
+
+    assert_eq!(edit_asked(&mut view), ((1, 1), "ab".to_string()));
 }
 
 #[test]

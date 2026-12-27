@@ -5,6 +5,7 @@ use std::ops::Range;
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
 
 use crate::actions::last_line::{LastLine, landing_on};
+use crate::register::Copied;
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::{Selection, WantedColumn};
@@ -20,6 +21,9 @@ pub struct PlannedEdits {
     pub edits: Vec<WireBlockEdit>,
     /// One for each selection, in their order.
     pub landings: Vec<Landing>,
+    /// What goes in the register once the core has made the edits: for a paste, what was selected.
+    /// `None` leaves the register alone, as for a delete, which has filled it already.
+    pub copied: Option<Copied>,
 }
 
 /// Where a selection is empty after an edit: `at`, a place in the text before it, followed through
@@ -101,7 +105,16 @@ impl PlannedEdits {
             .into_iter()
             .filter_map(|replaced| replaced.edit_in(blocks))
             .collect();
-        PlannedEdits { edits, landings }
+        PlannedEdits {
+            edits,
+            landings,
+            copied: None,
+        }
+    }
+
+    /// The same edits, with `copied` to go in the register once they are made.
+    pub(crate) fn copying(self, copied: Option<Copied>) -> PlannedEdits {
+        PlannedEdits { copied, ..self }
     }
 
     /// The landings once the core has made the edits, which `made` numbers, `changes` being all that

@@ -20,11 +20,10 @@ use crate::waiting::WaitingOperator;
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
 /// needs a selection that covers something, `paste` a register that holds text, `count_digit 0` a
-/// number to go on with,
-/// `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane` with `left`.
-/// An action that wants a character and has none cannot run, nor can `place_cursor` when it is not
-/// the pointer that asks. Nothing can be asked of the core while a row waits for its answer: only the
-/// wheel could do so then.
+/// number to go on with, `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane`
+/// with `left`. An action that wants a character and has none cannot run, nor can `place_cursor`
+/// when it is not the pointer that asks. Nothing can be asked of the core while a row waits for
+/// its answer: only the wheel could do so then.
 pub fn can_run(action: &Action, view: &View) -> bool {
     let waits_its_turn = view.has_a_paused_row() && asks_the_core(action, view);
     has_what_its_press_gives(action, view) && could_run(action, view) && !waits_its_turn

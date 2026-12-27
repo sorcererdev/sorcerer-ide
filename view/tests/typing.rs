@@ -201,6 +201,19 @@ fn a_tab_is_typed_as_a_tab() {
     assert_eq!((desk.text().as_str(), head(&desk.view)), ("\tb\n", 1));
 }
 
+/// As in Neovim: `down` on the last line goes nowhere, and `up` then comes back to the column.
+#[test]
+fn a_step_that_goes_nowhere_while_typing_keeps_the_wanted_column() {
+    let blocks = vec![block(1, "ab\nabcdef\nab")];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+    press(&mut view, "j 5 l i");
+    for action in ["move down", "move down", "move up"] {
+        run(&mut view, action);
+    }
+
+    assert_eq!(head(&view), "ab\nabcde".len());
+}
+
 #[test]
 fn typing_in_an_empty_block() {
     let mut desk = Desk::on_text("");

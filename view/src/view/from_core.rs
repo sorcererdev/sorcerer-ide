@@ -33,6 +33,7 @@ impl View {
                 }),
             ) => {
                 self.join_the_open_change(*group);
+                self.fill_the_register(planned.copied.as_ref());
                 self.take_what_was_typed(&planned, made, changes);
             }
             (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
@@ -226,6 +227,7 @@ impl View {
     pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
             let applied = view.document.take_changes(changes, view.colours.as_ref());
+            view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| place_after(at, made, &applied.changes));

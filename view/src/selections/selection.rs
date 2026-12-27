@@ -57,6 +57,18 @@ impl Covered {
     pub fn is_empty(&self) -> bool {
         self.start == self.end
     }
+
+    /// What is left of it once others have made `changes`, or `None` when they took all of it out or
+    /// put something else in its place. Of 1033 to 1037 with 1030 to 1035 taken out it is 1030 to 1032.
+    pub(crate) fn left_after(&self, changes: &[WireBlockChange]) -> Option<Covered> {
+        let left = Covered {
+            start: position_after(self.start, changes, TextAtThePlace::GoesBeforeIt),
+            end: position_after(self.end, changes, TextAtThePlace::GoesAfterIt),
+            ..*self
+        };
+        let is_over_blocks = left.start.block != left.end.block;
+        (is_over_blocks || left.start.byte < left.end.byte).then_some(left)
+    }
 }
 
 impl Selection {

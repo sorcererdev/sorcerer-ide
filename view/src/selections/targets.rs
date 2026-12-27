@@ -105,8 +105,8 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
 /// `from` with its head gone to `target` over `ground`. The settings say whether the anchor stays or
 /// follows, and where the head may rest. For a target that is not there the head stays where it is,
 /// but after `line_end` with too high a count it wants the line's end all the same: `up` then goes
-/// to the end of the line above. Where a person types, it wants the column it is at: `i` and `escape`
-/// on an empty line leave nothing of a column wanted before.
+/// to the end of the line above. Where a person types, `left` wants the column it is at: `i` and
+/// then `escape` on an empty line leave nothing of a column wanted before.
 pub fn gone_to(
     target: &Target,
     from: &Selection,
@@ -119,7 +119,9 @@ pub fn gone_to(
         None if matches!(target, Target::LineEnd | Target::LineEndOrLinesLeftBlank) => {
             from.with_head(from.head(), Some(WantedColumn::LineEnd))
         }
-        None if settings.typed == Typed::IntoTheText => from.with_head(from.head(), None),
+        None if *target == Target::Left && settings.typed == Typed::IntoTheText => {
+            from.with_head(from.head(), None)
+        }
         None => *from,
     };
     let gone = match settings.moves {
