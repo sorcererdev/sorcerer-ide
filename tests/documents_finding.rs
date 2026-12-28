@@ -748,6 +748,100 @@ fn an_emptied_block_is_lost_when_another_has_its_node() {
     assert_eq!(blocks[1].text, "// top\n\nfn a() {}\n"[8..]);
 }
 
+// Text typed after a guess, before the node is found
+
+/// `text` with one line more at its top.
+fn with_a_line_above(text: &str) -> String {
+    format!("// one\n{text}")
+}
+
+/// A key typed before the core has looked at the disk takes the disk's change in itself.
+#[test]
+fn a_function_typed_in_an_emptied_block_before_the_look_at_the_disk_is_shown() {
+    let core = with_now_emptied();
+
+    core.disk.write(A_PATH, &with_a_line_above(&without_now()));
+    core.type_in(&core.block(), 0..0, "    fn fresh() {}\n");
+    core.look_and_follow();
+    core.settle(A_PATH);
+
+    assert_shows_fresh(&core.block());
+}
+
+#[test]
+fn a_function_typed_in_an_emptied_block_after_the_look_at_the_disk_is_shown() {
+    let core = with_now_emptied();
+
+    core.disk.write(A_PATH, &with_a_line_above(&without_now()));
+    core.look();
+    core.type_in(&core.block(), 0..0, "    fn fresh() {}\n");
+    core.follow();
+    core.settle(A_PATH);
+
+    assert_shows_fresh(&core.block());
+}
+
+fn assert_shows_fresh(block: &BlockNow) {
+    assert_eq!(
+        (&block.state, &*block.text),
+        (&BlockState::Shown, "    fn fresh() {}\n")
+    );
+    assert_eq!(block.first_line, "fn fresh() {}");
+}
+
+/// Without its line end `fresh` stands on the line of the bracket below the block, and fills no line of
+/// its own. So the block has the text and goes on with the label of `now`, until the line end is typed.
+#[test]
+fn a_function_typed_without_its_line_end_after_a_guess_stays_in_its_block() {
+    let core = with_now_emptied();
+
+    core.disk.write(A_PATH, &with_a_line_above(&without_now()));
+    core.type_in(&core.block(), 0..0, "    fn fresh() {}");
+    core.look_and_follow();
+    core.settle(A_PATH);
+    let on_the_line_of_the_bracket = core.block();
+    core.type_in(&on_the_line_of_the_bracket, 17..17, "\n");
+    core.follow();
+    core.settle(A_PATH);
+
+    assert_eq!(on_the_line_of_the_bracket.text, "    fn fresh() {}");
+    assert_eq!(on_the_line_of_the_bracket.first_line, FN_NOW);
+    assert_shows_fresh(&core.block());
+}
+
+#[test]
+fn a_function_typed_below_now_before_the_look_at_the_disk_becomes_a_block() {
+    let (core, now) = Core::with_now();
+
+    core.disk.write(A_PATH, &with_a_line_above(VERSION_A));
+    core.type_in(&now, 58..58, LATER);
+    core.look_and_follow();
+    core.settle(A_PATH);
+
+    let blocks = core.blocks();
+    assert_eq!(numbers(&blocks), [1, 2]);
+    let expected = [&*format!("{}\n", now.text), "    fn later(&self) {}\n"];
+    assert_eq!(texts(&blocks), expected);
+}
+
+/// The second checkout is a guess over the whole file, so the block is looked for by its mark again, and is
+/// the lines of `now` and no more.
+#[test]
+fn a_guess_after_the_typing_makes_the_edges_unknown_again() {
+    let (core, now) = Core::with_now();
+    core.disk.write(A_PATH, &with_a_line_above(VERSION_A));
+    core.type_in(&now, 58..58, LATER);
+    core.save();
+
+    let with_two_lines_above = with_a_line_above(&core.text(A_PATH));
+    core.disk.write(A_PATH, &with_two_lines_above);
+    core.look_and_follow();
+    core.settle(A_PATH);
+
+    assert_eq!(core.text(A_PATH), with_two_lines_above);
+    assert_eq!(core.block().text, now.text);
+}
+
 // Files that do not parse
 
 #[test]

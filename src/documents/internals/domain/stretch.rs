@@ -7,9 +7,10 @@ use crate::kernel::edit::Edit;
 
 use super::block_change::BlockEdit;
 
-/// Where an edit was typed, as one stretch sees it. It decides one thing, which the bytes do not
-/// say: whose text it is that is put exactly at the stretch's first or last byte, as two stretches
-/// may touch there.
+/// Where an edit was typed, as one stretch sees it. It says what the bytes do not say:
+/// whose text it is that is put exactly at the stretch's first or last byte, as two stretches
+/// may touch there. A text typed in the stretch also makes its edges count as kept (see
+/// `has_a_text_typed_in_it`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypedIn {
     /// In this stretch: the text is inside it.
@@ -34,7 +35,8 @@ enum Lies {
 /// Whether both edges of a stretch are known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edges {
-    /// Every change left both in bytes that it kept exactly.
+    /// Every change left both in bytes that it kept exactly, or a text was typed in the stretch since the
+    /// last one that did not.
     Kept,
     /// A guessed edit reached over an edge, or held the whole stretch. The stretch goes on through the
     /// changes all the same, and may be at the wrong place.
@@ -65,6 +67,14 @@ pub fn edges_after(stretch: &Range<usize>, edits: &[Edit], length_before: usize)
     } else {
         Edges::Guessed
     }
+}
+
+/// Whether one of `edits` puts a text in the stretch that was typed there. `typed_in` says where each was
+/// typed, in the same order, and one that is missing was typed elsewhere. Bytes only taken out are no text.
+pub fn has_a_text_typed_in_it(edits: &[Edit], typed_in: &[TypedIn]) -> bool {
+    let mut with_where = edits.iter().zip(typed_in);
+    with_where
+        .any(|(edit, typed_in)| *typed_in == TypedIn::ThisStretch && !edit.inserted().is_empty())
 }
 
 /// Whether `edit` was worked out by a diff of some of the stretch and of nothing else. Its text is then

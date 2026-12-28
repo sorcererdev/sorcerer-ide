@@ -19,7 +19,9 @@ use crate::workspace::{
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
 use super::refusal::DocumentsRefusal;
-use super::stretch::{Edges, TypedIn, edges_after, is_guessed_inside, overlap, through_edit};
+use super::stretch::{
+    Edges, TypedIn, edges_after, has_a_text_typed_in_it, is_guessed_inside, overlap, through_edit,
+};
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
 /// document: the third block added is block 3, wherever it is placed.
@@ -168,7 +170,7 @@ struct Step {
     length_before: usize,
     /// The block after the change.
     measured: WholeLines,
-    /// What the change left of the block's edges.
+    /// What is known of the block's edges after the change.
     edges: Edges,
 }
 
@@ -589,7 +591,8 @@ impl Block {
     /// `typed_in` says where each edit of the change was typed, in the order of the edits, as
     /// this block sees it. One that is missing was typed elsewhere, so `&[]` is somebody else's
     /// change. It decides whether text put exactly at the block's first or last byte is
-    /// inside the block or outside it, as two blocks may touch there.
+    /// inside the block or outside it, as two blocks may touch there, and whether the block's edges
+    /// count as kept again after a guess (see `edges_after`).
     ///
     /// The block of `now` in version A, bytes 986 to 1,044, goes through `(` at 1,037 to bytes 986
     /// to 1,045, with the one edit `51..51 "("`. A whole file is always bytes 0 to the file's
@@ -657,21 +660,44 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: edges_after(&place.bytes, &change.edits, length_before(change)),
+            edges: self.edges_after(&place.bytes, change, typed_in),
         })
     }
 
-    /// This block after `step`, which waits to be told. Once an edge is a guess it stays one until the
-    /// block's node is found.
+    /// This block after `step`, which waits to be told. It is where the step left it, and what is
+    /// known of its edges is then what the step says. A whole file that is nowhere stays so.
     fn moved_by(mut self, step: Step) -> Block {
         let step = Arc::new(step);
         self.measured = step.measured.clone();
-        if self.whereabouts == Whereabouts::InTheText(Edges::Kept) {
+        if let Whereabouts::InTheText(_) = self.whereabouts {
             self.whereabouts = Whereabouts::InTheText(step.edges);
         }
         self.remember(&step);
         self.untold.push_back(step);
         self
+    }
+
+    /// What is known of the edges of this block, over `bytes`, after `change`. An edge that is a guess stays
+    /// one until the block's node is found, or until a text is typed in the block: that text is the person's
+    /// own and must stay in it, so both edges count as kept until the next guess that reaches them.
+    ///
+    /// A checkout makes the edges of an emptied block a guess. Once `fn fresh() {}` is typed in it they count
+    /// as kept, and the block is that function when its node is looked for.
+    fn edges_after(
+        &self,
+        bytes: &Range<usize>,
+        change: &ChangeMade,
+        typed_in: &[TypedIn],
+    ) -> Edges {
+        let of_the_change = edges_after(bytes, &change.edits, length_before(change));
+        match self.whereabouts {
+            Whereabouts::InTheText(Edges::Guessed)
+                if !has_a_text_typed_in_it(&change.edits, typed_in) =>
+            {
+                Edges::Guessed
+            }
+            _ => of_the_change,
+        }
     }
 
     /// Puts `step` among the changes followed, and forgets the oldest past [`KEPT_VERSIONS`]. A whole

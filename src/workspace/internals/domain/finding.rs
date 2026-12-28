@@ -28,7 +28,8 @@ pub struct NodeSought {
 /// that were kept exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EdgesKept {
-    /// It did, and these are the block's bytes in the text now: whole lines, or none. For as long as a
+    /// It did, or a person typed in the block since the last that did not, and what they typed is to stay in
+    /// it. These are the block's bytes in the text now: whole lines, or none. For as long as a
     /// line end beside the block is deleted, an edge is inside a line. The block then keeps its bytes as
     /// ever, and its node is the one whose own bytes it has, though that one's line goes on past them.
     Trusted(Range<usize>),

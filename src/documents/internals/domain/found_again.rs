@@ -295,7 +295,6 @@ fn joined_down_the_file(mut above: Vec<Placed>, next: Placed) -> Vec<Placed> {
         }
         Some(mut last) => {
             // A blank block joined to it may have reached into the bytes that `next` was found on.
-
             last.bytes.end = min(last.bytes.end, next.bytes.start);
             above.extend([last, next]);
         }
