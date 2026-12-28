@@ -646,8 +646,8 @@ names them.
     grammars' own highlight queries, behind a trait; worked out once for each version of a block's
     text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
     shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
-    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still at that
-    version and the spans fit its text;
+    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file
+    and at that version, and the spans fit its text. The answers must come in the order they were asked for;
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
@@ -756,13 +756,20 @@ names them.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
   clipboard through GPUI, closing the window) and follows the system's light or dark setting
   (`theme.rs`). It decides nothing about what a key means.
-  - **Three threads.** One reads the link for as long as the window is there (`messages.rs`,
+  - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
-    is asked (`AskedOnAThread`). The window's own thread takes what was read (`Arrivals`), gives it to
-    the view, and never waits for the core longer than the echo below. It takes messages for 4 ms at a
-    time, then pauses for 1 ms, so that a flood of changes does not hold up a key or a frame. A window
-    that is covered gets no frames, and takes in changes all the same. The threads end when the window
-    closes its link.
+    is asked (`AskedOnAThread`). One works out the colours of long blocks (below). The window's own thread
+    takes what was read (`Arrivals`), gives it to the view, and never waits for the core longer than the echo
+    below. It takes messages for 4 ms at a time, then pauses for 1 ms, so that a flood of changes does not
+    hold up a key or a frame. A window that is covered gets no frames, and takes in changes all the same. The
+    threads end when the window closes its link and drops its ends of their channels.
+  - **The colours of a long block** (`colouring.rs`, `colour_on_a_thread`). The window sends each
+    `ColourBlock` to the thread, which has a `GrammarColours` of its own, and never waits for it. Before each
+    text the thread takes in all that was asked meanwhile and keeps the newest of each block. It answers in
+    the order it was asked. A task on the window's own thread gives each answer to the view as
+    `Input::Coloured`, and the window then paints again. A text on which the colouring panics gets no answer
+    and is not tried again: the block keeps the colours it has until its text changes, and the thread goes on
+    with the next.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
     is, and the reply is painted when it comes.

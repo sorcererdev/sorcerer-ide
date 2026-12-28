@@ -110,10 +110,13 @@ impl DocumentLayout {
             .find_map(BlockLayout::take_the_colours_owed)
     }
 
-    /// Shows a block in the colours that were worked out for it, if it is still at the version they are of.
+    /// Shows a block in the colours that were worked out for it, if its file still has the name and the block
+    /// the version that they are of.
     pub fn take_colours(&mut self, coloured: Coloured) {
         let is_of_them = |layout: &&mut BlockLayout| {
-            layout.from.number == coloured.block && layout.from.version == coloured.version
+            layout.from.number == coloured.block
+                && layout.from.file == coloured.file
+                && layout.from.version == coloured.version
         };
         if let Some(layout) = self.blocks.iter_mut().find(is_of_them) {
             layout.colours.take_the_answer(coloured.spans);

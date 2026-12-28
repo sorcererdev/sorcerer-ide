@@ -10,7 +10,7 @@ use gpui::{
     Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
     ScrollDelta, Subscription, Task, Window, WindowAppearance,
 };
-use sorcerer_ide_view::effect::Effect;
+use sorcerer_ide_view::effect::{ColoursOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
@@ -18,6 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
 
+use crate::colouring::Colouring;
 use crate::frame_element::{FrameElement, Painted};
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Arrivals, Asked};
@@ -43,6 +44,8 @@ pub struct DocumentWindow {
     /// The connection to ask on. `None` while the core is gone.
     pub(crate) link: Option<Arc<dyn CoreLink>>,
     pub(crate) arrivals: Rc<Arrivals>,
+    /// Where the colours of long blocks are asked for. The thread that works them out ends once this is gone.
+    asks_for_colours: Sender<ColoursOwed>,
     /// The moment that the view wants, while it passes.
     pub(crate) moment: Option<Task<()>>,
     /// The text the system's input method holds as marked, as it last said. The view can have given up
@@ -63,6 +66,8 @@ pub struct DocumentWindow {
     _hears_of_the_activation: Subscription,
     /// The task that takes what the core tells. It ends with the window.
     _listens: Task<()>,
+    /// The task that takes the colours of long blocks. It ends with the window too.
+    _listens_for_colours: Task<()>,
 }
 
 impl DocumentWindow {
@@ -71,11 +76,13 @@ impl DocumentWindow {
     /// reach it from the start.
     ///
     /// The view was settled on `link`, and it asks on that until `messages`, which is what the reading of
-    /// the link tells, says that it has closed.
+    /// the link tells, says that it has closed. The colours of long blocks are asked for and come on
+    /// `colouring`.
     pub fn new(
         view: View,
         link: Arc<dyn CoreLink>,
         messages: Receiver<FromTheLink>,
+        colouring: Colouring,
         repository: &str,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
@@ -94,10 +101,13 @@ impl DocumentWindow {
         window.focus(&focus, cx);
         let arrivals = Rc::new(Arrivals::of(messages));
         let listens = DocumentWindow::listen(Rc::clone(&arrivals), window, cx);
+        let (asks_for_colours, answers) = colouring;
+        let listens_for_colours = DocumentWindow::listen_for_colours(answers, window, cx);
         DocumentWindow {
             view,
             link: Some(link),
             arrivals,
+            asks_for_colours,
             moment: None,
             marked_by_the_system: None,
             rows_told: None,
@@ -111,6 +121,7 @@ impl DocumentWindow {
             _follows_the_system: follows_the_system,
             _hears_of_the_activation: hears_of_the_activation,
             _listens: listens,
+            _listens_for_colours: listens_for_colours,
         }
     }
 
@@ -285,8 +296,10 @@ impl DocumentWindow {
                 self.view.take(Input::Clipboard(text));
             }
             Effect::CloseWindow => window.remove_window(),
-            // Nothing here colours a block yet, so a long file is shown plain.
-            Effect::ColourBlock(_) => {}
+            // With no thread to take it, the block keeps the colours it has.
+            Effect::ColourBlock(owed) => {
+                let _ = self.asks_for_colours.try_send(owed);
+            }
         }
     }
 }
@@ -302,7 +315,8 @@ impl Render for DocumentWindow {
 }
 
 impl Drop for DocumentWindow {
-    /// The threads that read and write the link hold it too, and end once it is closed.
+    /// The threads that read and write the link hold it too, and end once it is closed. The one that colours
+    /// ends as its channels go with the window.
     fn drop(&mut self) {
         if let Some(link) = &self.link {
             link.close();

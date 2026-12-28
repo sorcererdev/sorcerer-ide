@@ -17,7 +17,12 @@ pub enum Effect {
     CloseWindow,
     /// Work out the colours of a long block, away from the keys, and give them to the view as one
     /// [`Input::Coloured`]. Nothing waits for it: the block is shown meanwhile, in the colours it had. A
-    /// later one for the same block takes the place of this one.
+    /// later one for the same block takes the place of this one, which then needs no answer.
+    ///
+    /// The newest of each block must be answered, and the answers must come in the order they were asked
+    /// for: a core that is started again may use a number and a version anew, and only the order then says
+    /// which answer is of the text shown now. One that cannot be worked out is left without an answer. The
+    /// block keeps the colours it has, and the view asks again only when its text changes.
     ///
     /// [`Input::Coloured`]: crate::input::Input::Coloured
     ColourBlock(ColoursOwed),

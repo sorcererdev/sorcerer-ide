@@ -649,13 +649,19 @@ fn coloured(version: &str, spans: Vec<Span>) -> Input {
     Input::Coloured(Coloured {
         block: 1,
         version: version.to_string(),
+        file: "src/a.rs".to_string(),
         spans,
     })
 }
 
 /// The answer to `owed`: each `fn` of its text.
 fn answer_to(owed: &ColoursOwed) -> Input {
-    coloured(&owed.version, keywords_of(&owed.text))
+    Input::Coloured(Coloured {
+        block: owed.block,
+        version: owed.version.clone(),
+        file: owed.file.clone(),
+        spans: keywords_of(&owed.text),
+    })
 }
 
 /// The colours the view asks for now, all it asks of the window.
@@ -842,6 +848,7 @@ fn each_long_block_is_asked_for_and_answered_by_itself() {
     view.take(Input::Coloured(Coloured {
         block: 2,
         version: version(0),
+        file: "src/b.rs".to_string(),
         spans: keywords_of(LINE),
     }));
     assert!(coloured_runs(&view).is_empty());
@@ -917,18 +924,37 @@ fn colours_that_do_not_fit_the_text_are_dropped() {
 fn the_colours_of_a_renamed_file_are_owed_again() {
     let text = long_text();
     let (mut view, _) = counting_view_of(block("src/a.rs", &text));
-    let of_the_old_name = colours_owed(&mut view);
+    colours_owed(&mut view);
 
     view.take(document(vec![block("src/a.toml", &text)]));
 
     let owed = colours_owed(&mut view);
     assert_eq!(owed.file, "src/a.toml");
     assert_eq!((&owed.replaced, owed.new_length), (&(0..0), text.len()));
+    view.take(answer_to(&owed));
+    assert_eq!(coloured_runs(&view), a_keyword_in_each_line_but(&[]));
+}
+
+#[test]
+fn an_answer_for_a_file_s_old_name_is_dropped_after_a_rename() {
+    let text = long_text();
+    let (mut view, _) = counting_view_of(block("src/a.rs", &text));
+    let of_the_old_name = colours_owed(&mut view);
+    view.take(document(vec![block("src/a.toml", &text)]));
+    let of_the_new_name = colours_owed(&mut view);
+    assert_eq!(of_the_old_name.version, of_the_new_name.version);
+
     view.take(answer_to(&of_the_old_name));
-    view.take(coloured(
-        &owed.version,
-        vec![coloured_as(3..4, Colour::Property)],
-    ));
+    assert!(coloured_runs(&view).is_empty());
+
+    // It does not take the place of the right colours either, if it comes after them.
+    view.take(Input::Coloured(Coloured {
+        block: of_the_new_name.block,
+        version: of_the_new_name.version,
+        file: of_the_new_name.file,
+        spans: vec![coloured_as(3..4, Colour::Property)],
+    }));
+    view.take(answer_to(&of_the_old_name));
     assert_eq!(coloured_runs(&view), ["1: a"]);
 }
 
