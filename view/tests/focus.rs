@@ -190,6 +190,24 @@ fn a_key_pressed_while_the_look_is_asked_for_is_typed_in_its_turn() {
 }
 
 #[test]
+fn an_edit_that_is_to_be_sent_goes_before_the_look() {
+    let mut desk = Desk::on_text("one\n");
+    press(&mut desk.view, "x");
+    desk.view.take(Input::BecameActive);
+
+    let edit = desk.view.next_request().unwrap();
+    assert!(matches!(edit, Request::TypeInBlocks { .. }), "{edit:?}");
+    desk.link.ask(&edit).unwrap();
+    desk.let_the_reply_come();
+
+    assert_eq!(
+        desk.link.requests_seen().last(),
+        Some(&Request::LookAtTheDisk)
+    );
+    assert_typed(&desk, "ne\n", 0, "normal");
+}
+
+#[test]
 fn becoming_active_twice_asks_once() {
     let mut desk = Desk::on_text("one\n");
 
@@ -231,6 +249,34 @@ fn a_block_read_as_behind_asks_for_a_look_and_is_shown() {
     desk.let_the_reply_come();
 
     assert_eq!(looks_asked_for(&desk), 1);
+    assert_shows_the_renamed_at(&desk.view.blocks()[0]);
+    assert!(!desk.view.wants_a_moment());
+}
+
+/// The look has taken the first change in, and the disk changes again, untold, before the view reads the
+/// block. So the block is read as behind twice, with no reading between in which it was shown.
+#[test]
+fn a_block_behind_anew_after_a_change_was_taken_in_asks_for_another_look() {
+    let core = TestCore::with_version_a();
+    show_the_function_at(&core);
+    core.disk.write(A_PATH, &format!("// new\n{VERSION_A}"));
+    let link = core.watching_main();
+    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    view.take(Input::FromCore(link.next_soon()));
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    link.ask(&Request::LookAtTheDisk).unwrap();
+    let reply_and_push = [link.next_soon(), link.next_soon()];
+    core.disk.write(A_PATH, &changed_above_and_in_at());
+
+    for message in reply_and_push {
+        view.take(Input::FromCore(message));
+    }
+    settle(&mut view, &link, WAIT).unwrap();
+
+    let mut desk = Desk { view, link, core };
+    assert_eq!(looks_asked_for(&desk), 2);
+    desk.take_pushes_up_to(2);
+    desk.let_the_reply_come();
     assert_shows_the_renamed_at(&desk.view.blocks()[0]);
     assert!(!desk.view.wants_a_moment());
 }

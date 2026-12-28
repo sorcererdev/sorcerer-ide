@@ -4,7 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{AccessKind, AccessMode};
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::workspace::internals::ports::disk_changes::DiskChanges;
 
@@ -56,7 +57,8 @@ fn hint_to(
 /// too, but for two things:
 ///
 /// - that a file was only opened, read or closed. Linux tells of that, and a look opens the file it looks
-///   at, so the looks would never end. A write is told of by itself, before the file is closed;
+///   at, so the looks would never end. The close of a file that was open for writing is a hint: it is all
+///   that Linux tells of a write through a memory map, and no look causes it;
 /// - what happens in `target/` alone, where a build writes thousands of files.
 fn is_a_hint(root: &Path, told: &notify::Result<Event>) -> bool {
     let Ok(event) = told else {
@@ -68,5 +70,10 @@ fn is_a_hint(root: &Path, told: &notify::Result<Event>) -> bool {
     let target = root.join("target");
     let is_in_target_alone =
         !event.paths.is_empty() && event.paths.iter().all(|path| path.starts_with(&target));
-    !event.kind.is_access() && !is_in_target_alone
+    !leaves_the_file_as_it_was(event.kind) && !is_in_target_alone
+}
+
+/// Whether `kind` is of a file opened, read or closed, and not of one closed by a program that could write.
+fn leaves_the_file_as_it_was(kind: EventKind) -> bool {
+    kind.is_access() && kind != EventKind::Access(AccessKind::Close(AccessMode::Write))
 }

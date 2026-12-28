@@ -1199,6 +1199,26 @@ fn a_file_that_is_only_read_gives_no_hint() {
     });
 }
 
+/// A program that writes through a memory map has Linux tell of the close alone. Here nothing is written, so
+/// that the close is all there is to tell.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_closed_after_it_was_open_for_writing_is_a_hint() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+    // The hint of the start is taken, so that the next one is of the close.
+    watching.wait_to_be_told();
+    watching.take_in();
+
+    let open_and_close = || {
+        let path = dir.path().join("src/a.rs");
+        drop(fs::OpenOptions::new().write(true).open(path).unwrap());
+    };
+    watching.while_repeating(open_and_close, || watching.wait_to_be_told());
+
+    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::Yes));
+}
+
 #[test]
 fn a_folder_that_is_gone_cannot_be_watched() {
     let dir = repository();

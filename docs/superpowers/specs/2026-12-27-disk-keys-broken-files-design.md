@@ -104,8 +104,8 @@ every held file, open or set aside, one for each hold of the lock. A hint during
 after it. A change nobody told of is then found at the next hint of any kind.
 
 Any sign is a hint: an event with no path, an error and a lost count too, and what happens under `.git/`, as
-every git operation ends there. Only what happens under `target/` alone, and that a file was read, are none. The
-start of a watch is a hint.
+every git operation ends there. Only what happens under `target/` alone, and that a file was opened, read or
+closed, are none. The close of a file that was open for writing is one. The start of a watch is a hint.
 
 A window that becomes active gives the same hint, by the new request `look_at_the_disk`, and so does one that
 first reads a block as `behind`. It is not enough for that window to read the document again: a query keeps

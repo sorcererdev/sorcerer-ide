@@ -428,8 +428,9 @@ impl View {
     /// Has the core look at the disk when a block has a text to come that is not among `before`, those that
     /// had one to come before the document was read. The core has then not taken in what changed on the disk.
     ///
-    /// A block that still has a text to come at the next reading asks for no other look, so this ends.
-    fn have_the_core_look_for_a_text_to_come(&mut self, before: &BTreeSet<u64>) {
+    /// A block that still has a text to come at the next reading asks for no other look, so this ends. One
+    /// that had a change since has fallen behind anew: the disk changed again after the core took that in.
+    fn have_the_core_look_for_a_text_to_come(&mut self, before: &BTreeSet<(u64, u64)>) {
         let now = self.document.copy().blocks_with_a_text_to_come();
         if !now.is_subset(before) {
             self.exchange.have_the_core_look();
@@ -438,7 +439,7 @@ impl View {
 
     /// The blocks with a text to come, as last read on this connection. On another one all are new: the
     /// look that was asked for before may have been lost.
-    fn blocks_known_to_have_a_text_to_come(&self) -> BTreeSet<u64> {
+    fn blocks_known_to_have_a_text_to_come(&self) -> BTreeSet<(u64, u64)> {
         if self.opening.awaits_the_document() {
             BTreeSet::new()
         } else {

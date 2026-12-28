@@ -992,6 +992,35 @@ fn told_while_repeating(watched: &Watched, change: impl Fn()) -> Message {
     panic!("nothing was told in {LONGEST_WAIT:?}");
 }
 
+/// One hint has every held file looked at, though the program looks at one in each turn. The file that
+/// changed is the last in path order, and is under `target/`, where a change is no hint: so the one hint is
+/// the look that is asked for.
+#[test]
+fn one_hint_has_each_held_file_looked_at() {
+    let repository = Repository::with_version_a();
+    let last = repository.folder.path().join("target/last.rs");
+    std::fs::create_dir(last.parent().unwrap()).unwrap();
+    std::fs::write(&last, "fn a() {}\n").unwrap();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    version_a_added(&watched);
+    let block = file_added(&watched, "target/last.rs");
+
+    std::fs::write(&last, "fn b() {}\n").unwrap();
+    ask(&watched, &Request::LookAtTheDisk).unwrap();
+
+    // The push can come before the reply.
+    let change = loop {
+        if let Message::Push(Push::BlockChanged { change, .. }) = next(&watched) {
+            break change;
+        }
+    };
+    assert_eq!((change.block, change.number), (block.number, 1));
+    assert_eq!(change.author, "disk");
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+}
+
 #[test]
 fn a_file_is_settled_after_it_is_typed_in() {
     let repository = Repository::with_version_a();

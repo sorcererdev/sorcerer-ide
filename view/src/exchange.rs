@@ -79,7 +79,8 @@ pub(crate) enum InLine {
 }
 
 /// The exchange with the core. One request is in flight at a time: edits before a look at the disk, a look
-/// before a reading, and a reading before an undo, a redo or a save.
+/// before a reading, and a reading before an undo, a redo or a save. Nothing rests on the look being before
+/// the reading: the document read may then have what the look found, which saves reading it again.
 ///
 /// With `x` typed, its edit is to be sent and the row waits. Once it is sent its answer is awaited, and
 /// a `y` pressed then is in line. The answer lets the row go on to its end, and then the `y` is taken.

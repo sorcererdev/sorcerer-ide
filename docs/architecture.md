@@ -265,8 +265,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   that file alone), and gives a hint once its watch has begun and for each thing it is told: also for an error,
   a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Two
   things are none: a change under `target/` alone, and that a file was only opened, read or closed, as the
-  core's own looks would then never end. It reads no file and decides nothing. The command `look_again` gives
-  the same hint, and a client asks for it with `look_at_the_disk`, as a window does when it gets the focus.
+  core's own looks would then never end. The close of a file that was open for writing is one: on Linux it is
+  all that tells of a write through a memory map. It reads no file and decides nothing. The command
+  `look_again` gives the same hint, and a client asks for it with `look_at_the_disk`, as a window does when it
+  gets the focus.
   **Only a core that serves watches.** `Workspace::real_watchable` gives the workspace with its `RealDisk`,
   and `src/main.rs` calls `RealDisk::watch` before it says that it serves; what that gives is held until the
   core ends. The command line, the bridge for agents and the window's link build a workspace too, and watch
@@ -282,7 +284,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names
   another author's change.
-
 - **Typing does not wait for a parse.** `edit_text` leaves the file with the tree of an older text,
   and `settle` parses the new one: it takes the text under the command lock, parses with no lock
   held, and records the nodes under the lock again if the text is still the same. All the edits typed
@@ -705,10 +706,11 @@ names them.
   **The view has the core look at the disk for two reasons.** When the window becomes the active one
   (`Input::BecameActive`) it asks `look_at_the_disk`, as a person who comes back may have changed files
   in another program. It asks the same when a block is first read as `behind`: the disk has then changed, and
-  the core has not taken it in. A block still `behind` at the next reading asks for no other look, so nothing
-  goes round for ever. The request goes after edits and before a reading. It is no key: a sequence that has
-  begun goes on, and a key pressed meanwhile is taken in its turn. While the document is on its way, or the
-  core is gone, an activation asks nothing.
+  the core has not taken it in. A block still `behind` at the next reading asks for another look only if it
+  had a change since, as the disk then changed once more. So nothing goes round for ever. The request goes
+  after edits and before a reading. It is no key: a sequence that has begun goes on, and a key pressed
+  meanwhile is taken in its turn. While the document is on its way, or the core is gone, an activation asks
+  nothing.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in

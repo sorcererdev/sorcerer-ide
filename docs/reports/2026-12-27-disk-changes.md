@@ -38,12 +38,12 @@ as one change by `disk`. With unsaved edits the edits stay, the file is marked, 
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,872 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+**Tests:** 1,875 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
 Since macOS can be late just after the start, most make their change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
-the same one, and a longer pause only makes a test slower. One test runs on Linux only: that a file which is
-only read gives no hint. That a lost count and an error are hints is known from the code only, as no test can
-bring them about.
+the same one, and a longer pause only makes a test slower. Two tests run on Linux only, and CI is their first
+run: that a file which is only read gives no hint, and that one closed after it was open for writing does. That
+a lost count and an error are hints is known from the code only, as no test can bring them about.
 
 ## Calls made on the way
 
@@ -122,7 +122,10 @@ change anywhere in the folder, and when a window gets the focus. What is left:
   build, and in the first seconds of a watch that starts just after such work. A window that keeps the focus
   shows the change when the system tells of anything. Going to another program and back shows it at once. The
   numbers are under "What was measured".
-- **A watcher that lost count** says so on Linux and macOS, and that is a hint. On Windows it says nothing at all.
+- **A watcher that lost count** says so on Linux, and at times on macOS, and that is a hint. On Windows it says
+  nothing at all.
+- **On Windows an error that the watcher does not know ends the watch without a word,** to the core or to the
+  person. Only the focus of a window has the core look then. This is from the source of `notify`, not seen.
 - **A file under `target/`** that is open is looked at like any other, but its own change is no hint.
 - **On Linux each folder counts towards a limit of the system** (`fs.inotify.max_user_watches`), those under
   `target/` and `.git/` too. What changes in a folder made when the limit is reached is no hint. Nor are the
