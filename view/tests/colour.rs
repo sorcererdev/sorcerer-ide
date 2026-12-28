@@ -12,14 +12,17 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireEdit,
 };
 use sorcerer_ide_view::colour::capture_names::colour_of_capture;
+use sorcerer_ide_view::colour::carried::{carried, replaced_stretch};
 use sorcerer_ide_view::colour::colours::{Colour, Colours, Span};
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
+use sorcerer_ide_view::effect::{ColoursOwed, Effect};
 use sorcerer_ide_view::frame::{Row, Run};
-use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::input::{Coloured, Input};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
-use support::{A_PATH, TestCore, VERSION_A};
+use support::by_hand::{change, replacing, typed, version};
+use support::{A_PATH, TestCore, VERSION_A, press, put_the_head_at};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -501,4 +504,437 @@ fn a_block_that_never_had_a_text_gets_its_line_when_an_empty_one_comes() {
 
     assert_eq!(view.frame().rows.len(), 2);
     assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+// --- Colours carried over an edit -----------------------------------------------------------------
+
+/// Every text of at most 3 of these characters. `é` and `è` have their first byte in common, and `é` and
+/// `©` their last.
+fn small_texts() -> Vec<String> {
+    let one_longer = |texts: &Vec<String>| -> Vec<String> {
+        let longer = |text: &String| ['a', 'é', 'è', '©'].map(|last| format!("{text}{last}"));
+        texts.iter().flat_map(longer).collect()
+    };
+    let of_each_length =
+        std::iter::successors(Some(vec![String::new()]), |texts| Some(one_longer(texts)));
+    of_each_length.take(4).flatten().collect()
+}
+
+/// Every way to colour `text`: cut at any of its character boundaries, with any of the pieces plain.
+fn every_colouring_of(text: &str) -> Vec<Vec<Span>> {
+    let Some((last, _)) = text.char_indices().last() else {
+        return vec![vec![]];
+    };
+    let ways = every_colouring_of(&text[..last]);
+    let with_the_last = |way: &Vec<Span>| {
+        let span = |start| Span {
+            bytes: start..text.len(),
+            colour: Colour::Keyword,
+        };
+        let on_its_own = [way.as_slice(), &[span(last)]].concat();
+        let joined = way.split_last().filter(|(end, _)| end.bytes.end == last);
+        let joined = joined.map(|(end, before)| [before, &[span(end.bytes.start)]].concat());
+        [Some(way.clone()), Some(on_its_own), joined]
+    };
+    ways.iter().flat_map(with_the_last).flatten().collect()
+}
+
+/// Every edit is among these, as every small text is made from every other.
+#[test]
+fn carried_spans_stay_inside_the_text() {
+    let texts = small_texts();
+    for old in &texts {
+        let colourings = every_colouring_of(old);
+        for new in &texts {
+            let (replaced, new_length) = replaced_stretch(old, new);
+            for spans in &colourings {
+                let carried = carried(spans, replaced.clone(), new_length);
+                assert_well_formed(new, &carried);
+            }
+        }
+    }
+}
+
+#[test]
+fn what_is_replaced_is_whole_characters_and_the_rest_is_in_both_texts() {
+    let texts = small_texts();
+    for (old, new) in texts
+        .iter()
+        .flat_map(|old| texts.iter().map(move |new| (old, new)))
+    {
+        let (replaced, new_length) = replaced_stretch(old, new);
+        // Taking a part of a text fails where it cuts a character.
+        let put_in = &new[replaced.start..replaced.start + new_length];
+        let made = [&old[..replaced.start], put_in, &old[replaced.end..]].concat();
+        assert_eq!(&made, new, "from {old}");
+    }
+}
+
+#[test]
+fn the_stretch_that_is_replaced_is_the_smallest() {
+    for (old, new, expected) in [
+        ("fn at()", "fn xat()", (3..3, 1)),
+        ("fn xat()", "fn at()", (3..4, 0)),
+        ("fn at()", "fn at()", (7..7, 0)),
+        ("", "fn", (0..0, 2)),
+        ("aa", "aaa", (2..2, 1)),
+        ("aaa", "aa", (2..3, 0)),
+        ("aéb", "aèb", (1..3, 2)),
+        ("aéb", "a©b", (1..3, 2)),
+    ] {
+        assert_eq!(replaced_stretch(old, new), expected, "{old} to {new}");
+    }
+}
+
+#[test]
+fn a_span_that_an_edit_touches_is_plain_and_the_others_keep_their_text() {
+    // `fn at`, with `XYZ` in the place of the `a`.
+    let spans = [
+        coloured_as(0..2, Colour::Keyword),
+        coloured_as(3..5, Colour::Function),
+        coloured_as(5..6, Colour::Punctuation),
+    ];
+
+    assert_eq!(
+        carried(&spans, 3..4, 3),
+        [
+            coloured_as(0..2, Colour::Keyword),
+            coloured_as(7..8, Colour::Punctuation),
+        ]
+    );
+}
+
+fn coloured_as(bytes: Range<usize>, colour: Colour) -> Span {
+    Span { bytes, colour }
+}
+
+// --- Colours owed ---------------------------------------------------------------------------------
+
+/// A line of 10 bytes with its line end. Each `fn` is coloured in the tests.
+const LINE: &str = "fn a() {}\n";
+
+/// 20 KiB: 2,048 lines.
+fn long_text() -> String {
+    LINE.repeat(2048)
+}
+
+/// The colours of every `fn` in `text`.
+fn keywords_of(text: &str) -> Vec<Span> {
+    text.match_indices("fn")
+        .map(|(at, word)| coloured_as(at..at + word.len(), Colour::Keyword))
+        .collect()
+}
+
+fn coloured(version: &str, spans: Vec<Span>) -> Input {
+    Input::Coloured(Coloured {
+        block: 1,
+        version: version.to_string(),
+        spans,
+    })
+}
+
+/// The answer to `owed`: each `fn` of its text.
+fn answer_to(owed: &ColoursOwed) -> Input {
+    coloured(&owed.version, keywords_of(&owed.text))
+}
+
+/// The colours the view asks for now, all it asks of the window.
+fn colours_asked(view: &mut View) -> Vec<ColoursOwed> {
+    std::iter::from_fn(|| view.next_effect())
+        .map(|effect| match effect {
+            Effect::ColourBlock(owed) => owed,
+            other => panic!("not colours: {other:?}"),
+        })
+        .collect()
+}
+
+/// The colours the view asks for now, of one block.
+fn colours_owed(view: &mut View) -> ColoursOwed {
+    match colours_asked(view).as_slice() {
+        [owed] => owed.clone(),
+        others => panic!("{} blocks are to be coloured", others.len()),
+    }
+}
+
+/// A view of `text` as block 1, a long one that has its colours.
+fn coloured_view_of(text: &str) -> (View, Arc<AtomicUsize>) {
+    let (mut view, asked) = counting_view_of(block("src/a.rs", text));
+    let owed = colours_owed(&mut view);
+    view.take(answer_to(&owed));
+    (view, asked)
+}
+
+/// Every coloured run in the window, as `line: text`.
+fn coloured_runs(view: &View) -> Vec<String> {
+    let mut coloured = Vec::new();
+    for row in view.frame().rows {
+        if let Row::Line { line, runs, .. } = row {
+            let runs = runs.iter().filter(|run| run.colour != Colour::Plain);
+            coloured.extend(runs.map(|run| format!("{line}: {}", run.text)));
+        }
+    }
+    coloured
+}
+
+/// The `fn` of each of the lines 1 to 19, which 20 rows show below the header, but for `plain`.
+fn a_keyword_in_each_line_but(plain: &[usize]) -> Vec<String> {
+    let lines = (1..20).filter(|line| !plain.contains(line));
+    lines.map(|line| format!("{line}: fn")).collect()
+}
+
+fn changed(change: WireBlockChange) -> Input {
+    pushed(Push::BlockChanged {
+        document: "main".to_string(),
+        change,
+    })
+}
+
+#[test]
+fn a_letter_in_a_long_block_is_shown_before_its_colours() {
+    let (mut view, asked) = coloured_view_of(&long_text());
+    put_the_head_at(&mut view, 13);
+    press(&mut view, "i x");
+    assert!(view.next_request().is_some());
+
+    view.take(typed(vec![change(1, 13, "x")]));
+
+    assert_eq!(coloured_runs(&view), a_keyword_in_each_line_but(&[]));
+    let Row::Line { runs, .. } = &view.frame().rows[2] else {
+        panic!("row 2 is line 2");
+    };
+    assert_eq!(joined(runs), "fn xa() {}");
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    let owed = colours_owed(&mut view);
+    assert_eq!((owed.block, owed.version.as_str()), (1, &*version(1)));
+    assert_eq!(owed.file, "src/a.rs");
+    assert_eq!(owed.text, view.blocks()[0].text);
+    assert_eq!((owed.replaced, owed.new_length), (13..13, 1));
+}
+
+#[test]
+fn colours_for_an_older_version_are_dropped() {
+    let (mut view, _) = coloured_view_of(&long_text());
+    view.take(changed(change(1, 1, "x")));
+    let first = colours_owed(&mut view);
+    view.take(changed(change(2, 2, "y")));
+    let carried = coloured_runs(&view);
+    assert_eq!(carried, a_keyword_in_each_line_but(&[1]));
+
+    view.take(coloured(&first.version, vec![]));
+
+    assert_eq!(coloured_runs(&view), carried);
+    let second = colours_owed(&mut view);
+    view.take(coloured(
+        &second.version,
+        vec![coloured_as(0..4, Colour::Type)],
+    ));
+    assert_eq!(coloured_runs(&view), ["1: fxyn"]);
+}
+
+#[test]
+fn a_new_long_block_is_plain_until_coloured() {
+    let (mut view, asked) = counting_view_of(block("src/a.rs", &long_text()));
+
+    assert_eq!(view.frame().rows.len(), 20);
+    assert!(coloured_runs(&view).is_empty());
+    let owed = colours_owed(&mut view);
+    assert_eq!((&owed.replaced, owed.new_length), (&(0..0), 20_480));
+
+    view.take(answer_to(&owed));
+
+    assert_eq!(coloured_runs(&view), a_keyword_in_each_line_but(&[]));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(view.next_effect(), None);
+}
+
+#[test]
+fn a_short_block_is_coloured_at_once() {
+    let (mut view, asked) = counting_view_of(block(A_PATH, VERSION_A));
+
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    assert_eq!(view.next_effect(), None);
+}
+
+/// A core that is started again may use a number and a version for a long part of a file, and then for a
+/// short one.
+#[test]
+fn a_short_block_takes_no_colours_from_outside() {
+    let mut view = View::opening(None, Box::new(GrammarColours::new()), default_mapping());
+    view.take(document(vec![block("src/a.rs", LINE)]));
+    view.take(Input::Resize { rows: 20 });
+    let at_once = coloured_runs(&view);
+    assert!(!at_once.is_empty());
+
+    view.take(coloured(&version(0), vec![]));
+
+    assert_eq!(coloured_runs(&view), at_once);
+}
+
+#[test]
+fn a_block_of_16_kib_is_a_long_one() {
+    for (length, at_once, owed) in [(16 * 1024 - 1, 1, 0), (16 * 1024, 0, 1)] {
+        let (mut view, asked) = counting_view_of(block("src/a.rs", &"x".repeat(length)));
+
+        assert_eq!(asked.load(Ordering::SeqCst), at_once, "{length}");
+        assert_eq!(colours_asked(&mut view).len(), owed, "{length}");
+    }
+}
+
+#[test]
+fn each_long_block_is_asked_for_and_answered_by_itself() {
+    let below = WireBlock {
+        number: 2,
+        ..block("src/b.rs", &long_text())
+    };
+    let (mut view, _) = counting_view_of(block("src/a.rs", &long_text()));
+    view.take(document(vec![block("src/a.rs", &long_text()), below]));
+
+    let owed = colours_asked(&mut view);
+    let blocks: Vec<u64> = owed.iter().map(|owed| owed.block).collect();
+    assert_eq!(blocks, [1, 2]);
+
+    // Both are at the same version.
+    view.take(Input::Coloured(Coloured {
+        block: 2,
+        version: version(0),
+        spans: keywords_of(LINE),
+    }));
+    assert!(coloured_runs(&view).is_empty());
+    view.take(Input::Wheel { rows: 2_049 });
+    assert_eq!(coloured_runs(&view), ["1: fn"]);
+}
+
+/// A person types in line 10 while an agent changes line 2.
+#[test]
+fn two_edits_far_apart_leave_the_colours_between_them() {
+    let (mut view, _) = coloured_view_of(&long_text());
+
+    view.take(changed(change(1, 91, "x")));
+    view.take(changed(change(2, 11, "u")));
+
+    assert_eq!(coloured_runs(&view), a_keyword_in_each_line_but(&[2, 10]));
+    // Only the newest text is to be coloured, and what changed goes from line 2 to line 10.
+    let owed = colours_owed(&mut view);
+    assert_eq!(owed.version, version(2));
+    assert_eq!((&owed.replaced, owed.new_length), (&(11..91), 82));
+
+    view.take(coloured(&version(2), vec![coloured_as(0..2, Colour::Type)]));
+    assert_eq!(coloured_runs(&view), ["1: fn"]);
+
+    // The next edit is counted from there.
+    view.take(changed(change(3, 5, "x")));
+    let owed = colours_owed(&mut view);
+    assert_eq!((owed.replaced, owed.new_length), (5..5, 1));
+}
+
+/// What was asked and not answered is still owed.
+#[test]
+fn what_changed_is_counted_from_the_last_colours_and_not_from_the_last_that_were_asked() {
+    let (mut view, _) = coloured_view_of(&long_text());
+
+    view.take(changed(change(1, 95, "x")));
+    colours_owed(&mut view);
+    view.take(changed(change(2, 13, "é")));
+
+    let owed = colours_owed(&mut view);
+    assert_eq!((owed.replaced, owed.new_length), (13..95, 85));
+}
+
+#[test]
+fn colours_that_do_not_fit_the_text_are_dropped() {
+    let text = format!("é{}", long_text());
+    let end = text.len();
+    let keyword = |bytes| coloured_as(bytes, Colour::Keyword);
+    let backwards = Range { start: 12, end: 4 };
+    for spans in [
+        vec![keyword(end - 1..end + 1)],
+        vec![keyword(end + 5..end + 9)],
+        vec![keyword(1..4)],
+        vec![keyword(0..1)],
+        vec![keyword(12..14), keyword(2..4)],
+        vec![keyword(2..6), keyword(5..8)],
+        vec![keyword(backwards)],
+    ] {
+        let (mut view, _) = coloured_view_of(&text);
+        let before = view.frame();
+
+        view.take(coloured(&version(0), spans.clone()));
+
+        assert_eq!(view.frame(), before, "{spans:?}");
+        view.take(changed(change(1, 0, "x")));
+        view.take(Input::Wheel { rows: 100_000 });
+        assert_eq!(view.frame().rows.len(), 20, "{spans:?}");
+    }
+}
+
+/// A rename changes the language of a file and no version, so the answer for the old name can still come.
+#[test]
+fn the_colours_of_a_renamed_file_are_owed_again() {
+    let text = long_text();
+    let (mut view, _) = counting_view_of(block("src/a.rs", &text));
+    let of_the_old_name = colours_owed(&mut view);
+
+    view.take(document(vec![block("src/a.toml", &text)]));
+
+    let owed = colours_owed(&mut view);
+    assert_eq!(owed.file, "src/a.toml");
+    assert_eq!((&owed.replaced, owed.new_length), (&(0..0), text.len()));
+    view.take(answer_to(&of_the_old_name));
+    view.take(coloured(
+        &owed.version,
+        vec![coloured_as(3..4, Colour::Property)],
+    ));
+    assert_eq!(coloured_runs(&view), ["1: a"]);
+}
+
+#[test]
+fn a_block_can_grow_long_and_get_short_while_colours_are_owed() {
+    let short = LINE.repeat(1600);
+    let added = LINE.repeat(100);
+    let grown = short.len() + added.len();
+    let (mut view, asked) = counting_view_of(block("src/a.rs", &short));
+
+    view.take(changed(change(1, 20, &added)));
+    let owed = colours_owed(&mut view);
+    // The lines are all the same, so what they share at the top is found first.
+    assert_eq!((owed.replaced, owed.new_length), (16_000..16_000, 1_000));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    view.take(changed(replacing(2, (0, grown - 10), "")));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_eq!(view.next_effect(), None);
+    view.take(coloured(&version(1), keywords_of(LINE)));
+    assert!(coloured_runs(&view).is_empty());
+
+    view.take(changed(change(3, 0, &long_text())));
+    let owed = colours_owed(&mut view);
+    assert_eq!((&owed.replaced, owed.new_length), (&(10..10), 20_480));
+    view.take(answer_to(&owed));
+    assert_eq!(coloured_runs(&view).len(), 19);
+}
+
+/// A block that is out of date keeps its text, its version and its colours.
+#[test]
+fn a_block_that_is_out_of_date_still_takes_the_colours_of_its_text() {
+    for state in ["lost", "behind", "unreadable"] {
+        let (mut view, _) = coloured_view_of(&long_text());
+        view.take(changed(change(1, 1, "x")));
+        let owed = colours_owed(&mut view);
+
+        view.take(document(vec![WireBlock {
+            state: state.to_string(),
+            version: String::new(),
+            last_change: 5,
+            ..block("src/a.rs", "")
+        }]));
+
+        let carried = a_keyword_in_each_line_but(&[1]);
+        assert_eq!(coloured_runs(&view), carried, "{state}");
+        assert_eq!(view.next_effect(), None, "{state}");
+        view.take(coloured(
+            &owed.version,
+            vec![coloured_as(0..3, Colour::Keyword)],
+        ));
+        assert_eq!(coloured_runs(&view), ["1: fxn"], "{state}");
+    }
 }

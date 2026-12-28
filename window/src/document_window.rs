@@ -285,6 +285,8 @@ impl DocumentWindow {
                 self.view.take(Input::Clipboard(text));
             }
             Effect::CloseWindow => window.remove_window(),
+            // Nothing here colours a block yet, so a long file is shown plain.
+            Effect::ColourBlock(_) => {}
         }
     }
 }

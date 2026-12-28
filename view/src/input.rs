@@ -2,6 +2,7 @@
 
 use sorcerer_ide::protocol::messages::Message;
 
+use crate::colour::colours::Span;
 use crate::keys::key::KeyPress;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
@@ -39,6 +40,11 @@ pub enum Input {
     Composing(String),
     /// The composition has ended with this text, which is typed as if keys had typed it. Empty: nothing is.
     Composed(String),
+    /// The colours of a long block, once the view has asked for them ([`Effect::ColourBlock`]). They are
+    /// dropped when the block is at another version by now, or when they do not fit its text.
+    ///
+    /// [`Effect::ColourBlock`]: crate::effect::Effect::ColourBlock
+    Coloured(Coloured),
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
@@ -48,4 +54,15 @@ pub enum Input {
 pub struct Pointer {
     pub row: usize,
     pub column: usize,
+}
+
+/// The colours of the whole text of block number `block` at `version`, in order and apart, as
+/// [`Colours::colour`] gives them.
+///
+/// [`Colours::colour`]: crate::colour::colours::Colours::colour
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Coloured {
+    pub block: u64,
+    pub version: String,
+    pub spans: Vec<Span>,
 }

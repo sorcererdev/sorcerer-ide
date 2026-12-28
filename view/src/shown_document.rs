@@ -6,8 +6,9 @@ use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
 use crate::actions::action::Target;
 use crate::colour::colours::Colours;
 use crate::copy::{Applied, Blocks, DocumentCopy};
+use crate::effect::ColoursOwed;
 use crate::frame::{Cursor, CursorShape, Row};
-use crate::input::Pointer;
+use crate::input::{Coloured, Pointer};
 use crate::layout::DocumentLayout;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
@@ -71,6 +72,16 @@ impl ShownDocument {
             colours,
         );
         self.scroll = self.scroll.within(self.layout.total_rows());
+    }
+
+    /// The colours to be worked out next for a block, as [`DocumentLayout::next_colours_owed`] gives them.
+    pub(crate) fn next_colours_owed(&mut self) -> Option<ColoursOwed> {
+        self.layout.next_colours_owed()
+    }
+
+    /// Shows a block in its colours, as [`DocumentLayout::take_colours`] does.
+    pub(crate) fn take_colours(&mut self, coloured: Coloured) {
+        self.layout.take_colours(coloured);
     }
 
     pub(crate) fn copy(&self) -> &DocumentCopy {

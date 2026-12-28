@@ -624,14 +624,16 @@ names them.
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
-  size, that the window became the active one) and gives a `Frame`: the visible rows as runs of text in a
+  size, that the window became the active one, the colours of a long block) and gives a `Frame`: the
+  visible rows as runs of text in a
   colour, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
   core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
-  window has said what it holds) and to close the window. Its parts:
+  window has said what it holds), to close the window, and to work out the colours of a long block while
+  the keys go on (`ColourBlock`). Its parts:
   - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
     and has the document read again when one is missing). It works out by itself whether a block is
     unsaved, from the version on the disk. That version is not known where the block came unsaved in the
@@ -642,7 +644,10 @@ names them.
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
     **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **colour** (`colour/`: the
     grammars' own highlight queries, behind a trait; worked out once for each version of a block's
-    text; a file over 512 KiB is shown uncoloured);
+    text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
+    shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
+    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still at that
+    version and the spans fit its text;
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
