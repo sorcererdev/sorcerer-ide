@@ -604,6 +604,26 @@ fn a_span_that_an_edit_touches_is_plain_and_the_others_keep_their_text() {
     );
 }
 
+/// A comment of 10 bytes.
+#[test]
+fn a_span_that_holds_the_whole_edit_keeps_its_colour() {
+    let comment = [coloured_as(5..15, Colour::Comment)];
+    let left_of_it = |replaced, new_length| {
+        let left = carried(&comment, replaced, new_length);
+        left.first().map(|span| span.bytes.clone())
+    };
+
+    assert_eq!(left_of_it(6..6, 1), Some(5..16));
+    assert_eq!(left_of_it(6..14, 0), Some(5..7));
+    assert_eq!(left_of_it(8..10, 5), Some(5..18));
+    // At an end of it, over an end of it, and all of it.
+    assert_eq!(left_of_it(5..5, 1), Some(6..16));
+    assert_eq!(left_of_it(15..15, 1), Some(5..15));
+    for touched in [5..7, 13..15, 3..7, 13..17, 5..15] {
+        assert_eq!(left_of_it(touched.clone(), 1), None, "{touched:?}");
+    }
+}
+
 fn coloured_as(bytes: Range<usize>, colour: Colour) -> Span {
     Span { bytes, colour }
 }
@@ -714,7 +734,7 @@ fn a_letter_in_a_long_block_is_shown_before_its_colours() {
 #[test]
 fn colours_for_an_older_version_are_dropped() {
     let (mut view, _) = coloured_view_of(&long_text());
-    view.take(changed(change(1, 1, "x")));
+    view.take(changed(replacing(1, (1, 2), "x")));
     let first = colours_owed(&mut view);
     view.take(changed(change(2, 2, "y")));
     let carried = coloured_runs(&view);
@@ -726,9 +746,34 @@ fn colours_for_an_older_version_are_dropped() {
     let second = colours_owed(&mut view);
     view.take(coloured(
         &second.version,
-        vec![coloured_as(0..4, Colour::Type)],
+        vec![coloured_as(0..3, Colour::Type)],
     ));
-    assert_eq!(coloured_runs(&view), ["1: fxyn"]);
+    assert_eq!(coloured_runs(&view), ["1: fxy"]);
+}
+
+/// The colour can be wrong for a moment, as when a quote typed in a string ends it. The answer puts it right.
+#[test]
+fn an_edit_inside_a_comment_of_a_long_block_leaves_it_in_one_colour() {
+    let comment = "// some words here";
+    let text = format!("{comment}\n{}", long_text());
+    for (edited, expected) in [
+        (change(1, 5, "x"), "// soxme words here"),
+        (change(1, 5, "é"), "// soéme words here"),
+        (replacing(1, (4, 9), ""), "// sords here"),
+    ] {
+        let (mut view, _) = counting_view_of(block("src/a.rs", &text));
+        let of_the_comment = coloured_as(0..comment.len(), Colour::Comment);
+        let spans = [vec![of_the_comment], keywords_of(&text)].concat();
+        view.take(coloured(&version(0), spans));
+
+        view.take(changed(edited));
+
+        let Row::Line { runs, .. } = &view.frame().rows[1] else {
+            panic!("row 1 is line 1");
+        };
+        assert_eq!(runs, &[run(expected, Colour::Comment)]);
+        assert_eq!(coloured_runs(&view)[1], "2: fn", "{expected}");
+    }
 }
 
 #[test]
@@ -809,14 +854,14 @@ fn each_long_block_is_asked_for_and_answered_by_itself() {
 fn two_edits_far_apart_leave_the_colours_between_them() {
     let (mut view, _) = coloured_view_of(&long_text());
 
-    view.take(changed(change(1, 91, "x")));
-    view.take(changed(change(2, 11, "u")));
+    view.take(changed(replacing(1, (91, 92), "x")));
+    view.take(changed(replacing(2, (11, 12), "u")));
 
     assert_eq!(coloured_runs(&view), a_keyword_in_each_line_but(&[2, 10]));
     // Only the newest text is to be coloured, and what changed goes from line 2 to line 10.
     let owed = colours_owed(&mut view);
     assert_eq!(owed.version, version(2));
-    assert_eq!((&owed.replaced, owed.new_length), (&(11..91), 82));
+    assert_eq!((&owed.replaced, owed.new_length), (&(11..92), 81));
 
     view.take(coloured(&version(2), vec![coloured_as(0..2, Colour::Type)]));
     assert_eq!(coloured_runs(&view), ["1: fn"]);
@@ -918,7 +963,7 @@ fn a_block_can_grow_long_and_get_short_while_colours_are_owed() {
 fn a_block_that_is_out_of_date_still_takes_the_colours_of_its_text() {
     for state in ["lost", "behind", "unreadable"] {
         let (mut view, _) = coloured_view_of(&long_text());
-        view.take(changed(change(1, 1, "x")));
+        view.take(changed(replacing(1, (1, 2), "x")));
         let owed = colours_owed(&mut view);
 
         view.take(document(vec![WireBlock {
@@ -933,8 +978,8 @@ fn a_block_that_is_out_of_date_still_takes_the_colours_of_its_text() {
         assert_eq!(view.next_effect(), None, "{state}");
         view.take(coloured(
             &owed.version,
-            vec![coloured_as(0..3, Colour::Keyword)],
+            vec![coloured_as(0..2, Colour::Keyword)],
         ));
-        assert_eq!(coloured_runs(&view), ["1: fxn"], "{state}");
+        assert_eq!(coloured_runs(&view), ["1: fx"], "{state}");
     }
 }

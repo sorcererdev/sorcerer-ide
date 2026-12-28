@@ -126,9 +126,12 @@ looked at again.
 ### 4.2 Colours off the path of a key
 
 - When a block's text changes, its layout is made at once **without a parse**: the line starts
-  are found, and the colours it had are carried over the edit (a span before the edit stays, a
-  span after it moves by the edit's length, a span the edit touches is cut to plain). The letter is
-  shown in that frame.
+  are found, and the colours it had are carried over the edit. A span before the edit stays, and a
+  span after it moves by the edit's length. A span that holds the whole edit, and is touched at
+  neither end, keeps its colour and grows or shrinks with it: a letter typed in a comment leaves the
+  comment in one colour. That colour can be wrong until the answer comes, as when a quote typed in
+  a string ends it. Any other span that the edit touches is cut to plain. The letter is shown in
+  that frame.
 - The layout then says the block's **colours are owed**: its number, version, file and text. The
   view gives this as a plain value and takes the answer as a plain value. It starts no thread.
 - **The window colours on a thread of its own,** the newest owed version of a block only, and

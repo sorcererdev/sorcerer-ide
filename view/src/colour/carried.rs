@@ -28,23 +28,29 @@ fn count_of_the_same(one: impl Iterator<Item = u8>, other: impl Iterator<Item = 
 }
 
 /// The `spans` of a text after its bytes `replaced` made place for `new_length` others. A span before them
-/// stays, one after them moves, and one that they touch is dropped, so its text is plain.
+/// stays, and one after them moves. One that holds them with text of its own on both sides keeps its colour,
+/// over the new bytes too. Any other that they touch is dropped, so its text is plain.
 ///
 /// In `fn at()` the `fn` is `0..2` and the `(` is `5..6`. With an `x` typed at the byte 3 they are `0..2` and
-/// `6..7`.
+/// `6..7`. With an `x` typed at the byte 5 of the comment `// some`, `0..7`, it is `0..8`. The colour can be
+/// wrong until the text is coloured again, as when a quote typed in a string ends it.
 pub fn carried(spans: &[Span], replaced: Range<usize>, new_length: usize) -> Vec<Span> {
     let moved = |byte: usize| byte - replaced.end + replaced.start + new_length;
     let what_is_left_of = |span: &Span| {
-        if span.bytes.end <= replaced.start {
-            Some(span.clone())
-        } else if span.bytes.start >= replaced.end {
-            Some(Span {
-                bytes: moved(span.bytes.start)..moved(span.bytes.end),
-                colour: span.colour,
-            })
+        let Range { start, end } = span.bytes;
+        let bytes = if end <= replaced.start {
+            start..end
+        } else if start >= replaced.end {
+            moved(start)..moved(end)
+        } else if start < replaced.start && replaced.end < end {
+            start..moved(end)
         } else {
-            None
-        }
+            return None;
+        };
+        Some(Span {
+            bytes,
+            colour: span.colour,
+        })
     };
     spans.iter().filter_map(what_is_left_of).collect()
 }
