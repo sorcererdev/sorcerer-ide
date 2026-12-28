@@ -40,6 +40,11 @@ impl FileInNodes {
     }
 
     /// The same, for a change to be made to it.
+    ///
+    /// The one node of a file typed broken is to be used and never kept in the open files: only the
+    /// file with a change made to it may take the open file's place. Kept as it is, it would end the
+    /// chain of steps though nothing was replaced. With `(` typed into version A, an id of `at` read
+    /// before would then not be followed once `)` is typed.
     pub fn into_file(self) -> SettledFile {
         match self {
             FileInNodes::Settled(file) | FileInNodes::TypedBroken { whole: file, .. } => file,

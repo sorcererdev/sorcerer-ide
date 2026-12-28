@@ -4,6 +4,7 @@
 mod support;
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
@@ -260,6 +261,23 @@ fn it_may_be_replaced_by_text_that_is_still_broken() {
     assert_eq!(example.read(&at), Err(not_kept));
 }
 
+/// The person goes on from the text that the agent left: they take one of its two `(` out, and the file
+/// is still broken, then they type the `)`, and it has its nodes again.
+#[test]
+fn typed_on_after_a_still_broken_replace_it_has_its_nodes_again_once_it_parses() {
+    let example = Example::typed_broken();
+    let whole = example.id_at(WHOLE_FILE);
+    example.replace(&whole, &version_a_with("((")).unwrap();
+
+    example.type_in(AFTER_THE_BRACKET..AFTER_THE_BRACKET + 1, "");
+    assert_eq!(example.settle(), Settled::NotParsing);
+    example.type_the_closing_bracket();
+
+    assert_eq!(example.settle(), Settled::Recorded);
+    assert_eq!(example.nodes().len(), 118);
+    example.replace(&example.id_at(AT), AT_RENAMED).unwrap();
+}
+
 #[test]
 fn a_letter_typed_since_the_read_refuses_the_replace() {
     let example = Example::typed_broken();
@@ -274,6 +292,26 @@ fn a_letter_typed_since_the_read_refuses_the_replace() {
     example
         .replace(&held(now.id), &version_a_with("()"))
         .unwrap();
+}
+
+/// The key arrives while the replace parses, so what it worked out is from a text that is gone. It is
+/// worked out again, and the id is then that of another text.
+#[test]
+fn a_letter_typed_while_the_replace_is_worked_out_refuses_it() {
+    let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
+    disk.write(A_PATH, VERSION_A);
+    let example = Arc::new(Example { workspace, disk });
+    example.type_the_opening_bracket();
+    let whole = example.id_at(WHOLE_FILE);
+    let typist = Arc::clone(&example);
+    parses.during_the_next(move || {
+        typist.type_in(AFTER_THE_BRACKET..AFTER_THE_BRACKET, "x");
+    });
+
+    let now = changed_node(example.replace(&whole, &version_a_with("()")));
+
+    assert_eq!(now.text, version_a_with("(x"));
+    assert_eq!(example.text(), version_a_with("(x"));
 }
 
 /// The id read before the break is that of another text, so it does not replace this one.

@@ -53,6 +53,9 @@ nothing: what was typed still waits, and once the text parses, ids read before t
 - **No time limit holds an agent back** while a person types. What protects the person is that a replace is
   refused when the file changed since it was read. An agent that reads and replaces between two keys does replace
   the half typed text.
+- **`nodes` and `read_node` do not say that a file is broken by typing**, nor who typed last; only the refusal
+  of a node inside it does. So an agent that comes between `(` and `)` sees one node of kind `file` and no
+  reason. A `nodes` narrowed by kind or lines to what was inside finds nothing there.
 
 ## Hand run
 
