@@ -14,17 +14,30 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireNode, WirePlace,
 };
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 
 fn protocol_with_version_a() -> (Protocol, TestDisk) {
+    let (protocol, disk, _) = protocol_with_version_a_and_its_workspace();
+    (protocol, disk)
+}
+
+fn protocol_with_version_a_and_its_workspace() -> (Protocol, TestDisk, Arc<Workspace>) {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
     let workspace = Arc::new(workspace);
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    (Protocol::in_memory(workspace, agents, documents), disk)
+    let protocol = Protocol::in_memory(Arc::clone(&workspace), agents, documents);
+    (protocol, disk, workspace)
+}
+
+/// The core is told that something changed on the disk, and takes it in.
+fn taken_in(workspace: &Workspace, disk: &TestDisk) {
+    disk.tell_something_changed();
+    while take_in_from_disk(workspace) == Ok(MoreWaits::Yes) {}
 }
 
 fn watch(name: &str) -> Request {
@@ -184,9 +197,10 @@ fn a_bad_document_name_is_refused() {
 
 #[test]
 fn a_block_whose_file_is_gone_reads_lost() {
-    let (protocol, disk) = protocol_with_version_a();
+    let (protocol, disk, workspace) = protocol_with_version_a_and_its_workspace();
     add(&protocol, "main", 0, WirePlace::Top);
     disk.delete(A_PATH);
+    taken_in(&workspace, &disk);
 
     let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
         panic!("expected the document");
@@ -199,9 +213,10 @@ fn a_block_whose_file_is_gone_reads_lost() {
 
 #[test]
 fn a_block_whose_file_is_not_utf8_reads_unreadable_with_its_reason() {
-    let (protocol, disk) = protocol_with_version_a();
+    let (protocol, disk, workspace) = protocol_with_version_a_and_its_workspace();
     add(&protocol, "main", 0, WirePlace::Top);
     disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+    taken_in(&workspace, &disk);
 
     let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
         panic!("expected the document");

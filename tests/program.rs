@@ -1129,7 +1129,13 @@ fn save_and_read_until_told(watched: &Watched, files: usize) {
         document: "main".to_string(),
     };
     answer_to(watched, &save);
-    (0..files).for_each(|_| read_until(watched, "saved"));
+    (0..files).for_each(|_| read_until_a_save(watched));
+}
+
+/// Reads until the push of a save. What is told of the blocks meanwhile, as of the renamed file's, is
+/// passed over.
+fn read_until_a_save(watched: &Watched) {
+    while !matches!(next(watched), Message::Push(Push::FileSaved { .. })) {}
 }
 
 /// The block of `file` in `main`, as it is now.

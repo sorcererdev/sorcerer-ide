@@ -334,7 +334,7 @@ fn block_text(block: &WireBlock) -> String {
 }
 
 /// `-- 1  src/a.rs  lines 1-38  file`, then `  unsaved` when the file has unsaved edits, and
-/// `  behind`, `  lost` or `  unreadable: <reason>` when the block is not shown.
+/// `  lost` or `  unreadable: <reason>` when the block is not shown.
 fn block_line_text(block: &WireBlock) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
     format!(
@@ -350,7 +350,6 @@ fn block_line_text(block: &WireBlock) -> String {
 
 fn block_state_text(block: &WireBlock) -> String {
     match block.state.as_str() {
-        "behind" => "  behind".to_string(),
         "lost" => "  lost".to_string(),
         "unreadable" => format!(
             "  unreadable: {}",

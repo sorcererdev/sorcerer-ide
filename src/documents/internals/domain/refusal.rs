@@ -22,14 +22,10 @@ pub enum DocumentsRefusal {
         kind: String,
         first_line: String,
     },
-    /// `block`, of the same file, is behind: its file is at another version than the one its
-    /// lines were measured in, so where they are now is not known and an overlap cannot be ruled
-    /// out.
-    BlockBehind { block: BlockNumber },
     /// The document has no block of this number.
     NoSuchBlock { block: BlockNumber },
-    /// `block` has no text to type in: its file is gone or cannot be read, or another file with another
-    /// text was made where it went, so that where the block's lines are is not known.
+    /// `block` has no text to type in: its file is gone or cannot be read, or the block's node was not
+    /// found in it, so that where the block's lines are is not known.
     BlockNotShown { block: BlockNumber },
     /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
     /// does in the 58 bytes of `now`.
@@ -47,8 +43,8 @@ pub enum DocumentsRefusal {
 }
 
 impl DocumentsRefusal {
-    /// The refusal in plain words, as a person reads it. `BlockBehind` for block 2 is "block 2
-    /// of that file is behind its file, so an overlap cannot be ruled out.", and a refusal of the
+    /// The refusal in plain words, as a person reads it. `NoSuchBlock` for block 2 is "the document
+    /// has no block 2.", and a refusal of the
     /// workspace is its own text, such as "no such file: src/nothing.rs.".
     pub fn text(&self) -> String {
         match self {
@@ -62,9 +58,6 @@ impl DocumentsRefusal {
                 kind,
                 first_line,
             } => format!("the node overlaps block {block}, {kind} `{first_line}`."),
-            DocumentsRefusal::BlockBehind { block } => format!(
-                "block {block} of that file is behind its file, so an overlap cannot be ruled out."
-            ),
             DocumentsRefusal::NoSuchBlock { block } => {
                 format!("the document has no block {block}.")
             }

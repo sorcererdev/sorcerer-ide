@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
-use crate::workspace::{ChangeMade, FilePath, FileText, LastChange, Refusal, WholeLines};
+use crate::workspace::{ChangeMade, FilePath, LastChange, Refusal, WholeLines};
 
 use super::block::{Block, BlockNow, BlockNumber, TimeNamed};
 use super::block_change::BlockChange;
@@ -34,16 +34,17 @@ pub struct DocumentNow {
 /// was typed in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
-    blocks: Vec<Block>,
+    pub(super) blocks: Vec<Block>,
     /// Every block's number, so that of two blocks of one file the one higher up in the file comes
     /// first. Where a block is shown says nothing of that.
     ///
-    /// The order is taken from the bytes when a block is added, and then it holds for good: blocks
-    /// never overlap, and following a change moves none past another. The bytes would not do later
-    /// on, as two blocks that touch and were emptied are both at the one byte.
-    down_the_files: Vec<BlockNumber>,
-    groups: Groups,
-    next_number: BlockNumber,
+    /// The order is taken from the bytes when a block is added and when the nodes of its file's blocks
+    /// are found. Until the next finding it holds: blocks never overlap, and following a change moves none
+    /// past another. The bytes would not do meanwhile, as two blocks that touch and were emptied are both
+    /// at the one byte.
+    pub(super) down_the_files: Vec<BlockNumber>,
+    pub(super) groups: Groups,
+    pub(super) next_number: BlockNumber,
 }
 
 impl Default for Document {
@@ -89,22 +90,9 @@ impl Document {
         }
     }
 
-    /// `Ok` unless a block of `file` is behind it or cannot read it, given what the workspace
-    /// answered for the file's text: then refused as `BlockBehind`, naming the first such block
-    /// from the top. A new block of `file` cannot be checked against one whose lines are not
-    /// known now.
-    pub fn caught_up_with(
-        &self,
-        file: &FilePath,
-        text: &Result<FileText, Refusal>,
-    ) -> Result<(), DocumentsRefusal> {
-        self.blocks_of(file)
-            .try_for_each(|block| block.caught_up(text))
-    }
-
     /// The document with a block of `file` over the lines `measured` at `place`, and that
     /// block, which takes the next number. Refused when the block would overlap one already
-    /// there, or when one of the same file is behind (see `Block::apart_from`).
+    /// there (see `Block::apart_from`), which judges each by the text it has followed the file to.
     ///
     /// Adding `now` at the top, `at` at the bottom and then a whole file at the top gives the
     /// blocks 3, 1 and 2, in that order.
@@ -126,13 +114,19 @@ impl Document {
         self.blocks_of(file).next().is_some()
     }
 
-    /// The numbers of the blocks of `file`, in the document's order, top first.
-    pub fn numbers_of_blocks_of(&self, file: &FilePath) -> Vec<BlockNumber> {
-        self.blocks_of(file).map(Block::number).collect()
+    /// The blocks of `file`, in the document's order, top first.
+    pub(super) fn blocks_of<'a>(&'a self, file: &'a FilePath) -> impl Iterator<Item = &'a Block> {
+        self.blocks.iter().filter(move |block| block.file() == file)
     }
 
-    fn blocks_of<'a>(&'a self, file: &'a FilePath) -> impl Iterator<Item = &'a Block> {
-        self.blocks.iter().filter(move |block| block.file() == file)
+    /// The document with what `change` makes of each block of `file`.
+    pub(super) fn with_blocks_of(
+        self,
+        file: &FilePath,
+        change: impl Fn(Block) -> Block,
+    ) -> Document {
+        let (document, _) = self.with_each_block_of(file, |block| (change(block), None));
+        document
     }
 
     /// The document once `change` to `file` is announced, with each block of that file taken through

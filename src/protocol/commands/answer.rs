@@ -372,7 +372,6 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::BadName { .. } => "bad_document_name",
         DocumentsRefusal::NoSuchDocument { .. } => "no_such_document",
         DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
-        DocumentsRefusal::BlockBehind { .. } => "block_behind",
         DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
         DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
         DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
@@ -437,7 +436,6 @@ pub(super) fn wire_block(block: BlockNow) -> WireBlock {
 fn wire_state(state: &BlockState) -> (&'static str, Option<String>) {
     match state {
         BlockState::Shown => ("shown", None),
-        BlockState::Behind => ("behind", None),
         BlockState::Unreadable { reason } => ("unreadable", Some(reason.text())),
         BlockState::Lost => ("lost", None),
     }

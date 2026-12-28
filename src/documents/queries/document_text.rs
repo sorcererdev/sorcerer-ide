@@ -26,6 +26,9 @@ use crate::workspace::{ChangeMade, FilePath, FileText, Refusal};
 /// Each file is read once, so the blocks of one file are of one moment, and each block's text,
 /// lines, version and last change go together.
 ///
+/// The text is the one the core holds. A change of the disk is not in it until a command took it in, so
+/// nobody reads a text here that no change was told of.
+///
 /// A query changes nothing and never calls a command: the document keeps its blocks where they were,
 /// and `follow_changes` still tells of each change that waits. Whoever read the text has had the
 /// changes up to the block's last one, and skips them.
@@ -75,17 +78,9 @@ pub(in crate::documents) fn with_its_files_read(
 }
 
 impl FilesRead {
-    /// This with `file` read too, and its blocks taken through the changes that led to its text. When
-    /// the file cannot be read they stay where they were.
+    /// This with `file` read too (see [`with_a_file_read`]).
     fn and(mut self, documents: &Documents, file: &FilePath) -> FilesRead {
-        let request = ChangesAfterRequest {
-            file: file.clone(),
-            after: self.document.last_change_followed(file),
-        };
-        let (document, text) = match text_and_changes(&documents.workspace, &request) {
-            Ok(now) => (through(self.document, file, &now.changes), Ok(now.text)),
-            Err(refusal) => (self.document, Err(refusal)),
-        };
+        let (document, text) = with_a_file_read(documents, self.document, file);
         self.texts.insert(file.clone(), text);
         FilesRead {
             document,
@@ -98,8 +93,29 @@ impl FilesRead {
     }
 }
 
+/// `document` with its blocks of `file` taken through every change that led to the file's text, and that
+/// text, both of one moment. When the file cannot be read the blocks stay where they were.
+pub(in crate::documents) fn with_a_file_read(
+    documents: &Documents,
+    document: Document,
+    file: &FilePath,
+) -> (Document, Result<FileText, Refusal>) {
+    let request = ChangesAfterRequest {
+        file: file.clone(),
+        after: document.last_change_followed(file),
+    };
+    match text_and_changes(&documents.workspace, &request) {
+        Ok(now) => (through(document, file, &now.changes), Ok(now.text)),
+        Err(refusal) => (document, Err(refusal)),
+    }
+}
+
 /// `document` with its blocks of `file` taken through `changes`, each as somebody else's.
-fn through(document: Document, file: &FilePath, changes: &[ChangeMade]) -> Document {
+pub(in crate::documents) fn through<'a>(
+    document: Document,
+    file: &FilePath,
+    changes: impl IntoIterator<Item = &'a ChangeMade>,
+) -> Document {
     let nobodys_here = OwnChanges::none(file.clone());
     let followed = Followed::starting_with(document).through(changes, &nobodys_here);
     followed.document

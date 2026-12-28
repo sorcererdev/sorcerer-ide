@@ -12,14 +12,14 @@ use crate::kernel::hash::Version;
 use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
 use crate::workspace::{
-    ChangeMade, ChangeNumber, FilePath, FileText, LastChange, Refusal, TextEdit, TimeOfTheVersion,
-    WholeLines,
+    ChangeMade, ChangeNumber, EdgesKept, FilePath, FileText, LastChange, NodeSought, Refusal,
+    TextEdit, TimeOfTheVersion, WholeLines,
 };
 
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
 use super::refusal::DocumentsRefusal;
-use super::stretch::{TypedIn, through_edit};
+use super::stretch::{Edges, TypedIn, edges_after, is_guessed_inside, through_edit};
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
 /// document: the third block added is block 3, wherever it is placed.
@@ -42,27 +42,18 @@ impl fmt::Display for BlockNumber {
     }
 }
 
-/// Whether a block's text can be shown now. Only a shown block has text; in the three other
+/// Whether a block's text can be shown now. Only a shown block has text; in the two other
 /// states it keeps its place, its label, its lines and its own version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlockState {
-    /// The text is there. The block is the whole file, or its file is still at the version its
-    /// lines were measured in.
+    /// The text is there.
     Shown,
-    /// The block's file is there and can be read, but it is at another version than the one the
-    /// block's lines were measured in, so where they are now is not known. `document_text` takes a
-    /// block through the changes that wait to be followed, so this is only for a change that it cannot
-    /// go through: one on the disk that no command has taken in yet, or none at all, as when another
-    /// file with another text was made through the core, or renamed to the path, where the file went.
-    Behind,
-    /// The block's file is there but cannot be read, and `reason` is the workspace's refusal:
-    /// `NotUtf8` once its bytes are not UTF-8 text, or `Disk` with the system's message. It is
-    /// shown again once the file can be read: a whole-file block at once, a stretch only if the
-    /// file is back at its version.
+    /// The bytes at the path of the block's file are not UTF-8 text, and `reason` is the workspace's
+    /// refusal, `NotUtf8`. The block's node is looked for again once they are.
     Unreadable { reason: Refusal },
-    /// The block's file is not there: it was deleted or moved away, or a folder stands at its
-    /// path. When another program puts a file there again, the change that makes from the text that went
-    /// shows the block again.
+    /// The block's node is not found in its file, or the file is not there: it was deleted or moved
+    /// away, or a folder stands at its path. The node is looked for each time the file has new nodes, so
+    /// a checkout that brings it back shows the block again.
     Lost,
 }
 
@@ -76,10 +67,10 @@ pub enum BlockState {
 pub struct BlockNow {
     pub number: BlockNumber,
     pub file: FilePath,
-    /// The kind of the node the block was opened from, such as `function_item`; `file` for the
+    /// The kind of the block's node, such as `function_item`; `file` for the
     /// file's own node.
     pub kind: String,
-    /// The first line of that node, its lead left out.
+    /// The first line of that node as it was last found, its lead left out.
     pub first_line: String,
     pub state: BlockState,
     /// The first and the last line, counted from 1, both included. A block that is not shown
@@ -87,7 +78,7 @@ pub struct BlockNow {
     pub lines: (usize, usize),
     /// The block's whole lines, each line end included; empty when it is not shown.
     pub text: String,
-    /// The file's version now when the block is shown; the version the block was measured in
+    /// The file's version now when the block is shown; the version it has followed the file to
     /// when it is not.
     pub version: Version,
     /// The last change to the file that the block's text holds, read together with the
@@ -100,27 +91,29 @@ pub struct BlockNow {
     pub unsaved: bool,
 }
 
-/// A block as a document keeps it: its number, its file, and the whole lines of the node it was
-/// opened from, with that node's label and the version they were measured in. Its text is never
+/// A block as a document keeps it: its number, its file, and the whole lines of one node of the file,
+/// with what the node is found again by and the version the lines were measured in. Its text is never
 /// kept: it is read from the workspace each time.
 ///
-/// A block opened from a file's own node is the whole file for good. It is measured again at
-/// each read, so text that anyone adds at the file's first or last byte is in it. This departs
-/// from the design (section 5.4: "an edit that someone else makes exactly at a block's edge is
-/// outside the block"), which would leave an agent's new last function out of a whole-file
-/// block. The exception stands unless the maintainer drops it.
+/// Between two findings the block is followed by its bytes, through one change to its file after another
+/// (see `Block::follow`). So it may hold more than its node: what was typed in it and is no node yet, and
+/// lines of no node, such as a blank line. Once the file has new nodes, its own is found again (see
+/// `Document::found_again`), and the block's label is that node's.
 ///
-/// A block of less than a file is a stretch. It follows each change to its file, one after another
-/// (see `Block::follow`), and there that rule holds.
+/// The block of a file's own node is the whole file, with all that anyone puts at the file's first or
+/// last byte. A block of less than a file is a stretch, and what somebody else puts exactly at its edge
+/// is outside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     number: BlockNumber,
     file: FilePath,
-    /// Where the block is now, and its label, which stays that of the node it was opened from.
-    /// `measured.last_change` is the last change it has followed.
+    /// Where the block is now, and the mark of its node as it was last found.
+    /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
+    /// nowhere are those of an older text.
     measured: WholeLines,
-    /// The last changes that a stretch went through, oldest first, at most [`KEPT_VERSIONS`]. An
-    /// edit may be measured in the version before any of them.
+    whereabouts: Whereabouts,
+    /// The last changes that a stretch went through since its bytes were last found elsewhere, oldest
+    /// first, at most [`KEPT_VERSIONS`]. An edit may be measured in the version before any of them.
     followed: VecDeque<Arc<Step>>,
     /// Where the block was after the last change told of, or counted as told. It may have followed
     /// later ones already, ahead of their announcement.
@@ -129,6 +122,37 @@ pub struct Block {
     /// and `follow_changes` is called, and all of them by `catch_up`, so they pile up if nobody ever
     /// calls either.
     untold: VecDeque<Arc<Step>>,
+}
+
+/// Whether it is known where a block is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Whereabouts {
+    /// It is where `measured` says, as far as its edges are known since its node was last found.
+    InTheText(Edges),
+    /// It is not known. A stretch then has no bytes. A block of a whole file is lost only by what was told
+    /// of it: once its file has a text, it is all of that.
+    Nowhere(ToldAs),
+}
+
+/// What whoever watches was last told that a block is, when it is not known where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ToldAs {
+    /// Still shown: another file was put at its path, or too many changes were missed. Finding its node
+    /// again settles it.
+    Shown,
+    Unreadable,
+    Lost,
+}
+
+/// How well it is known where a block is in a text of its file, the best first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Known {
+    /// Both edges were kept, so the block is at most divided.
+    Exactly,
+    /// By a guess. The block is looked for in the whole file.
+    ByAGuess,
+    /// Not at all, and it is looked for too.
+    NotAtAll,
 }
 
 /// How many versions before the one now an edit in a stretch may be measured in.
@@ -144,6 +168,8 @@ struct Step {
     length_before: usize,
     /// The block after the change.
     measured: WholeLines,
+    /// What the change left of the block's edges.
+    edges: Edges,
 }
 
 /// Which text of its file an edit was measured in: the one now, or the one that the change of this
@@ -160,6 +186,7 @@ impl Block {
         Block {
             number,
             file,
+            whereabouts: Whereabouts::InTheText(Edges::Kept),
             followed: VecDeque::new(),
             told: measured.clone(),
             untold: VecDeque::new(),
@@ -177,13 +204,12 @@ impl Block {
         &self.file
     }
 
-    /// `Ok` when `new` lies apart from this block, so the two may be in one document.
+    /// `Ok` when `new`, just measured, lies apart from this block, so the two may be in one document.
     ///
-    /// Blocks of two files are apart. In one file, the whole file overlaps every block, and two
-    /// stretches overlap when they share a byte: `now`, bytes 986 to 1,044, and the `}` after
-    /// it, bytes 1,044 to 1,046, are apart. A stretch measured in another version than `new` is
-    /// refused as `BlockBehind`: where its lines are now is not known. So is one with changes to
-    /// follow that led back to the same version, as its lines may be elsewhere in the same text.
+    /// Blocks of two files are apart. In one file, the whole file overlaps every block, a lost one too,
+    /// and two stretches overlap when they share a byte: `now`, bytes 986 to 1,044, and the `}` after
+    /// it, bytes 1,044 to 1,046, are apart. A stretch that is nowhere in the text of `new` is in the way of
+    /// no other stretch.
     pub fn apart_from(&self, new: &Block) -> Result<(), DocumentsRefusal> {
         if self.file != new.file {
             return Ok(());
@@ -191,22 +217,128 @@ impl Block {
         if self.measured.whole_file || new.measured.whole_file {
             return Err(self.overlaps());
         }
-        let one_time = self.measured.version == new.measured.version
-            && self.measured.last_change == new.measured.last_change;
-        if !one_time {
-            return Err(DocumentsRefusal::BlockBehind { block: self.number });
-        }
-        if share_a_byte(&self.measured.bytes, &new.measured.bytes) {
+        let is_there = self.how_known_in(&new.measured) != Known::NotAtAll;
+        if is_there && share_a_byte(&self.measured.bytes, &new.measured.bytes) {
             return Err(self.overlaps());
         }
         Ok(())
     }
 
+    /// How well it is known where this block is in the text that `other` is measured in: not at all when
+    /// it was followed to another text, or to the same one at another time.
+    pub fn how_known_in(&self, other: &WholeLines) -> Known {
+        self.how_known_at(other.version, other.last_change)
+    }
+
+    fn how_known_at(&self, version: Version, last_change: LastChange) -> Known {
+        let of_that_time =
+            self.measured.version == version && self.measured.last_change == last_change;
+        match self.whereabouts {
+            Whereabouts::InTheText(Edges::Kept) if of_that_time => Known::Exactly,
+            Whereabouts::InTheText(Edges::Guessed) if of_that_time => Known::ByAGuess,
+            Whereabouts::InTheText(_) | Whereabouts::Nowhere(_) => Known::NotAtAll,
+        }
+    }
+
+    /// The block's node as it is to be looked for in the text of `version`, which holds the changes up to
+    /// `last_change`.
+    pub fn sought_in(&self, version: Version, last_change: LastChange) -> NodeSought {
+        NodeSought {
+            mark: self.measured.mark.clone(),
+            whole_file: self.measured.whole_file,
+            edges: match self.how_known_at(version, last_change) {
+                Known::Exactly => EdgesKept::Trusted(self.measured.bytes.clone()),
+                Known::ByAGuess | Known::NotAtAll => EdgesKept::Unknown,
+            },
+        }
+    }
+
+    /// The block's bytes in the text it has followed its file to, unless it is nowhere.
+    pub fn bytes(&self) -> Option<&Range<usize>> {
+        matches!(self.whereabouts, Whereabouts::InTheText(_)).then_some(&self.measured.bytes)
+    }
+
+    /// Whether this block has something to tell since `before`, which is the same block, followed to the
+    /// same text, before its node was looked for: it was nowhere, or is at another place, or has another
+    /// label. Another hash alone is not told, as the text did not change.
+    pub fn is_news_after(&self, before: &Block) -> bool {
+        let (now, then) = (&self.measured, &before.measured);
+        before.bytes().is_none()
+            || (&now.bytes, now.lines, now.version, now.last_change)
+                != (&then.bytes, then.lines, then.version, then.last_change)
+            || !now.mark.has_the_label_of(&then.mark)
+    }
+
+    /// Whether the block is lost, and whoever watches is told so.
+    pub fn is_lost(&self) -> bool {
+        self.whereabouts == Whereabouts::Nowhere(ToldAs::Lost)
+    }
+
+    /// This block with its node found on `lines`. Its edges are known again.
+    ///
+    /// While its bytes stay, an edit measured before any of the changes it remembers still finds its
+    /// place. Once they do not, it remembers none of them, and such an edit is refused.
+    pub fn found_at(self, lines: WholeLines) -> Block {
+        let was_somewhere = self.bytes().is_some();
+        let stays = was_somewhere && self.measured.bytes == lines.bytes;
+        let found = Block {
+            measured: lines,
+            whereabouts: Whereabouts::InTheText(Edges::Kept),
+            followed: if stays {
+                self.followed
+            } else {
+                VecDeque::new()
+            },
+            ..self
+        };
+        if was_somewhere && !found.untold.is_empty() {
+            found
+        } else {
+            found.with_all_told()
+        }
+    }
+
+    /// This block once it is lost: its file went, or its node was not found in it.
+    pub fn lost(self) -> Block {
+        self.nowhere(ToldAs::Lost)
+    }
+
+    /// This block once the bytes of its file are not UTF-8 text any more.
+    pub fn unreadable(self) -> Block {
+        self.nowhere(ToldAs::Unreadable)
+    }
+
+    /// This block once another file is at its path, with a text that no change leads to. One that was told
+    /// lost stays so until its node is found.
+    pub fn with_no_history(self) -> Block {
+        match self.whereabouts {
+            Whereabouts::InTheText(_) => self.nowhere(ToldAs::Shown),
+            Whereabouts::Nowhere(_) => self,
+        }
+    }
+
+    fn nowhere(self, told_as: ToldAs) -> Block {
+        let nowhere = Block {
+            whereabouts: Whereabouts::Nowhere(told_as),
+            followed: VecDeque::new(),
+            ..self
+        };
+        nowhere.with_all_told()
+    }
+
+    /// Whether this is a stretch, and nowhere. A whole file goes on through the changes also when it was
+    /// told lost, so that the reply to a key typed in it says what the key did.
+    fn is_a_stretch_nowhere(&self) -> bool {
+        !self.measured.whole_file && self.bytes().is_none()
+    }
+
     /// Whether this block is above `new` in the file they share. `new` has just been measured, and
     /// the two are known to be apart. `now`, bytes 986 to 1,044, is above the `}` that starts at
-    /// 1,044, and so is `now` once it is emptied and bytes 1,044 to 1,044.
+    /// 1,044, and so is `now` once it is emptied and bytes 1,044 to 1,044. A block that is nowhere is above
+    /// none.
     pub fn is_above(&self, new: &Block) -> bool {
-        self.file == new.file && self.measured.bytes.end <= new.measured.bytes.start
+        let ends_above = |bytes: &Range<usize>| bytes.end <= new.measured.bytes.start;
+        self.file == new.file && self.bytes().is_some_and(ends_above)
     }
 
     /// The last change to its file that the block has followed.
@@ -217,7 +349,7 @@ impl Block {
     /// Whether the block's place is known in `version` of its file, the latest one: that of a whole
     /// file always is.
     pub fn is_at(&self, version: Version) -> bool {
-        self.measured.whole_file || self.measured.version == version
+        self.measured.whole_file || (self.bytes().is_some() && self.measured.version == version)
     }
 
     /// The block's bytes in `version`, if it is there now.
@@ -327,49 +459,45 @@ impl Block {
     }
 
     /// The block as it is now, given what the workspace answered when its file's text was asked
-    /// for. A file that is not there, or a folder at its path, gives a lost block; any other
-    /// refusal a block that cannot be read, with that refusal as its reason. Only a workspace
-    /// that is closed, as the core stops, is a refusal here too.
+    /// for. Bytes that are not UTF-8 give an unreadable block; any other refusal says that the file is not
+    /// there, and gives a lost one. Only a workspace that is closed, as the core stops, is a refusal here
+    /// too.
     pub fn now(&self, file: &Result<FileText, Refusal>) -> Result<BlockNow, DocumentsRefusal> {
         match file {
             Ok(file) => Ok(self.read_in(file)),
             Err(Refusal::Closed) => Err(DocumentsRefusal::Workspace(Refusal::Closed)),
-            Err(refusal) if is_not_there(refusal) => Ok(self.without_text(BlockState::Lost, false)),
-            Err(refusal) => {
-                let state = BlockState::Unreadable {
-                    reason: refusal.clone(),
-                };
-                Ok(self.without_text(state, false))
-            }
+            Err(Refusal::NotUtf8 { .. }) => Ok(self.now_unreadable()),
+            Err(_) => Ok(self.without_text(BlockState::Lost)),
         }
     }
 
-    /// `Ok` unless this block is behind its file or cannot read it, given what the workspace
-    /// answered for the file's text. Then it is refused as `BlockBehind`: where the block's lines
-    /// are now is not known, so a new block of the file might overlap it. A shown block is `Ok`,
-    /// and so is a lost one, as there is no file to add a block from.
-    pub fn caught_up(&self, file: &Result<FileText, Refusal>) -> Result<(), DocumentsRefusal> {
-        match self.now(file)?.state {
-            BlockState::Shown | BlockState::Lost => Ok(()),
-            BlockState::Behind | BlockState::Unreadable { .. } => {
-                Err(DocumentsRefusal::BlockBehind { block: self.number })
-            }
-        }
-    }
-
-    /// The whole file, measured again; the stretch, while the file is at its version; else a
-    /// block that is behind.
-    fn read_in(&self, file: &FileText) -> BlockNow {
+    /// The block in the text of its file: the whole file, measured again; the stretch, where it is in that
+    /// text; else the block as it was last told, until its node is looked for.
+    pub fn read_in(&self, file: &FileText) -> BlockNow {
         if self.measured.whole_file {
             let lines = (1, last_line(&file.text));
             self.shown(lines, file.text.clone(), file.last_change, file)
-        } else if file.version == self.measured.version {
+        } else if self.is_at(file.version) {
             // Changes may wait that led back to this version: these bytes are from before them.
             let text = file.text[self.measured.bytes.clone()].to_string();
             self.shown(self.measured.lines, text, self.measured.last_change, file)
+        } else if self.is_unreadable() {
+            self.now_unreadable()
         } else {
-            self.without_text(BlockState::Behind, file.unsaved)
+            self.without_text(BlockState::Lost)
         }
+    }
+
+    /// The block while the bytes of its file are not UTF-8 text.
+    pub fn now_unreadable(&self) -> BlockNow {
+        let file = self.file.clone();
+        let reason = Refusal::NotUtf8 { file };
+        self.without_text(BlockState::Unreadable { reason })
+    }
+
+    /// Whether whoever watches was told last that the block cannot be read.
+    pub fn is_unreadable(&self) -> bool {
+        self.whereabouts == Whereabouts::Nowhere(ToldAs::Unreadable)
     }
 
     /// This block once the change `change` to its file is announced, and what is to be told of it.
@@ -380,14 +508,18 @@ impl Block {
     ///   place the block was last told to be. It is seldom so: with more than the 10,000 changes
     ///   waiting than its file keeps, a whole file typed in goes through those kept alone: change 1 is
     ///   then told from the text before it, and the others after that.
-    /// - The block goes through any other, with every text put at its edges outside it. A stretch
-    ///   can do so only from the version it is measured in; at another version it is left as it is,
-    ///   and nothing is told. A whole file follows whatever its version.
+    /// - The block goes through any other, with every text put at its edges outside it, but for a guess
+    ///   inside it (see `is_guessed_inside`).
+    /// - Of a block that is nowhere nothing is told: whoever watches knows it as lost, or is told all of it
+    ///   once its node is found.
     pub fn follow(self, change: &ChangeMade) -> (Block, Option<BlockChange>) {
         if self.told.last_change.holds(change.number) {
             return (self, None);
         }
         let (block, _) = self.through(change, &[]);
+        if block.is_a_stretch_nowhere() {
+            return (block, None);
+        }
         let step = block.waiting(change);
         match step.or_else(|| block.skipped(change).map(Arc::new)) {
             Some(step) => block.telling(&step),
@@ -415,9 +547,10 @@ impl Block {
     /// This block with `change` followed, and what the change did to it, which waits in the block
     /// until the change is announced.
     ///
-    /// The block stays as it is, with `None`, when it has passed the change already, and when it
-    /// is a stretch at another version than the change starts from: where its bytes are is then
-    /// not known. A block may go past changes whose events still wait: `follow` tells of those too.
+    /// The block stays as it is, with `None`, when it has passed the change already. A stretch that is
+    /// nowhere takes the change's number and version alone. So does one at another version than the change
+    /// starts from, and it is nowhere from then on. A block may go past changes whose events still wait:
+    /// `follow` tells of those too.
     ///
     /// `typed_in` says where each edit of the change was typed, in the order of the edits, as
     /// this block sees it. One that is missing was typed elsewhere, so `&[]` is somebody else's
@@ -435,13 +568,23 @@ impl Block {
         if self.measured.last_change.holds(change.number) {
             return (self, None);
         }
+        if self.is_a_stretch_nowhere() {
+            return (self.past(change), None);
+        }
         match self.step_from(&self.measured, change, typed_in) {
             Some(step) => {
                 let block_change = step.change.clone();
                 (self.moved_by(step), Some(block_change))
             }
-            None => (self, None),
+            None => (self.with_no_history().past(change), None),
         }
+    }
+
+    /// This block, which is nowhere, with the number and the version of `change`.
+    fn past(mut self, change: &ChangeMade) -> Block {
+        self.measured.version = change.new;
+        self.measured.last_change = LastChange::Numbered(change.number);
+        self
     }
 
     /// What `change` does to this block when it is at `place`: where the block is then, and what is
@@ -480,13 +623,18 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
+            edges: edges_after(&place.bytes, &change.edits),
         })
     }
 
-    /// This block after `step`, which waits to be told.
+    /// This block after `step`, which waits to be told. Once an edge is a guess it stays one until the
+    /// block's node is found.
     fn moved_by(mut self, step: Step) -> Block {
         let step = Arc::new(step);
         self.measured = step.measured.clone();
+        if self.whereabouts == Whereabouts::InTheText(Edges::Kept) {
+            self.whereabouts = Whereabouts::InTheText(step.edges);
+        }
         self.remember(&step);
         self.untold.push_back(step);
         self
@@ -504,12 +652,13 @@ impl Block {
         }
     }
 
-    /// This block with `step` told, and what is to be told of it.
+    /// This block with `step` told, and what is to be told of it: nothing of a block that was told lost.
     fn telling(mut self, step: &Step) -> (Block, Option<BlockChange>) {
         self.untold
             .retain(|waiting| waiting.change.number > step.change.number);
         self.told = step.measured.clone();
-        (self, Some(step.change.clone()))
+        let change = self.bytes().is_some().then(|| step.change.clone());
+        (self, change)
     }
 
     /// This block with every change it has followed counted as told, so that `follow` gives nothing of
@@ -544,7 +693,7 @@ impl Block {
         }
     }
 
-    fn without_text(&self, state: BlockState, unsaved: bool) -> BlockNow {
+    fn without_text(&self, state: BlockState) -> BlockNow {
         BlockNow {
             number: self.number,
             file: self.file.clone(),
@@ -555,7 +704,7 @@ impl Block {
             text: String::new(),
             version: self.measured.version,
             last_change: self.measured.last_change,
-            unsaved,
+            unsaved: false,
         }
     }
 
@@ -568,12 +717,6 @@ impl Block {
     }
 }
 
-/// Whether the workspace's refusal says there is no file at the path: nothing at all, or a
-/// folder.
-fn is_not_there(refusal: &Refusal) -> bool {
-    matches!(refusal, Refusal::NoSuchFile { .. }) || refusal.is_a_folder()
-}
-
 /// Whether two ranges of bytes have a byte in common. `986..1044` and `1044..1046` do not.
 fn share_a_byte(one: &Range<usize>, other: &Range<usize>) -> bool {
     one.start < other.end && other.start < one.end
@@ -584,7 +727,8 @@ fn naming(version: Version) -> HexStart {
     HexStart::parse(&version.to_string()).expect("a version is written as 32 hex digits")
 }
 
-/// The bytes of `stretch` after `edits`, one after another, and the parts of them inside it.
+/// The bytes of `stretch` after `edits`, one after another, and the parts of them inside it. An edit
+/// guessed inside the stretch counts as typed in it (see `is_guessed_inside`).
 fn stretch_through(
     stretch: &Range<usize>,
     edits: &[Edit],
@@ -596,7 +740,12 @@ fn stretch_through(
         .iter()
         .zip(typed_in)
         .fold(start, |(bytes, mut inside), (edit, typed_in)| {
-            let (bytes, part) = through_edit(&bytes, edit, *typed_in);
+            let typed_in = if is_guessed_inside(edit, stretch) {
+                TypedIn::ThisStretch
+            } else {
+                *typed_in
+            };
+            let (bytes, part) = through_edit(&bytes, edit, typed_in);
             inside.extend(part);
             (bytes, inside)
         })

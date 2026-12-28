@@ -24,14 +24,15 @@ pub enum DocumentEvent {
         version: Version,
         author: Author,
     },
-    /// The file of the document's block number `block` is gone from the disk, whoever took it away,
-    /// so the block is lost. A file with two blocks in the document gives two of these, in the
-    /// document's order.
+    /// The document's block number `block` is lost: its node is not in its file any more, or the file is
+    /// gone, whoever took it away. A file with two blocks in the document that goes gives two of these, in
+    /// the document's order.
     BlockLost { document: DocumentName, block: u64 },
-    /// The list of the document's blocks changed. `order` has the number of each block there is now, top
-    /// first, and `blocks` has in full those that are new, as they were then. With block 2 added above
-    /// block 1 the order is `[2, 1]`, and block 2 is in full. A block whose number is not in the order
-    /// is no longer in the document.
+    /// The document's blocks changed otherwise than by an edit in them. `order` has the number of each
+    /// block there is now, top first. `blocks` has in full, as they were then, those that are new, were
+    /// found again, are on other lines or have another label than before, or cannot be read any more. With
+    /// block 2 added above block 1 the order is `[2, 1]`, and block 2 is in full. A block whose number is
+    /// not in the order is no longer in the document.
     BlocksChanged {
         document: DocumentName,
         order: Vec<BlockNumber>,

@@ -1077,35 +1077,37 @@ fn a_block_says_which_change_its_text_holds() {
 }
 
 /// The block of the first function has two changes to follow, after which the text is the same and
-/// the block is the second function. Until then nobody can say that it is not.
+/// the block is the second function. The new block is compared with where it is then.
 #[test]
 fn a_block_is_not_added_over_one_that_moved_though_the_version_is_the_same() {
     let core = Core::over(SAME, "fn a() {}\nfn a() {}\nfn a() {}\n");
     let first = core.add_function(SAME, "fn a() {}");
     core.agent_types(SAME, &[(0..0, "fn a() {}\n")]);
     core.agent_types(SAME, &[(30..40, "")]);
-    let second_line = NodesRequest {
-        file: file(SAME),
-        kind: Some("function_item".to_string()),
-        lines: Some((2, 2)),
-    };
-    let request = AddBlockRequest {
-        document: name("main"),
-        file: file(SAME),
-        node: held(nodes(&core.workspace, &second_line).unwrap()[0].id),
-        place: Place::Bottom,
+    let add_on_line = |line: usize| {
+        let on_the_line = NodesRequest {
+            file: file(SAME),
+            kind: Some("function_item".to_string()),
+            lines: Some((line, line)),
+        };
+        let request = AddBlockRequest {
+            document: name("main"),
+            file: file(SAME),
+            node: held(nodes(&core.workspace, &on_the_line).unwrap()[0].id),
+            place: Place::Bottom,
+        };
+        add_block(&core.documents, &request)
     };
 
-    let before = add_block(&core.documents, &request);
+    let over_it = add_on_line(2);
+    let above_it = add_on_line(1);
     core.follow();
-    let after = add_block(&core.documents, &request);
 
-    let block = first.number;
-    assert_eq!(before, Err(DocumentsRefusal::BlockBehind { block }));
     assert!(matches!(
-        after,
-        Err(DocumentsRefusal::BlockOverlaps { block: in_the_way, .. }) if in_the_way == block
+        over_it,
+        Err(DocumentsRefusal::BlockOverlaps { block, .. }) if block == first.number
     ));
+    assert_eq!(above_it.unwrap().lines, (1, 1));
     assert_eq!(core.blocks()[0].lines, (2, 2));
 }
 
@@ -1672,13 +1674,14 @@ fn rename(core: &Core, from: &str, to: &str) {
 }
 
 #[test]
-fn the_groups_of_a_file_made_or_renamed_are_forgotten() {
+fn the_groups_of_a_renamed_file_are_forgotten_and_those_of_one_made_again_stay() {
     assert_eq!(undone_first_after(|_| ()), GroupNumber(2));
-    let made = |core: &Core| {
+    let made_again = |core: &Core| {
+        let typed = core.text(A_PATH);
         delete_version_a(core);
-        core.make(A_PATH, VERSION_A);
+        core.make(A_PATH, &typed);
     };
-    assert_eq!(undone_first_after(made), GroupNumber(1));
+    assert_eq!(undone_first_after(made_again), GroupNumber(2));
     let away = |core: &Core| rename(core, A_PATH, "src/other.rs");
     assert_eq!(undone_first_after(away), GroupNumber(1));
 }
@@ -1784,13 +1787,14 @@ fn version_a_replaces_the_folder(core: &Core) {
     core.disk.write(A_PATH, VERSION_A);
 }
 
-/// The key comes before the look at the file that is back. It lands as it does when no look fell in the
-/// gap: the disk's change is taken in first, and the block goes through it.
+/// Where the file was seen to go its block is lost, and the key is refused until the core has looked at
+/// the file that is back and found the block. Where nobody saw it go, the key lands at once: the
+/// disk's change is taken in first, and the block goes through it.
 #[test]
 fn a_key_in_part_of_a_file_lands_once_the_file_is_back_with_another_text() {
     for is_seen_to_go in [true, false] {
         let core = Core::over_version_a();
-        let now = core.add(A_PATH, NOW);
+        let mut now = core.add(A_PATH, NOW);
         core.agent_types(A_PATH, &[(0..0, "")]);
         if is_seen_to_go {
             version_a_goes(&core, Author::Disk);
@@ -1799,6 +1803,17 @@ fn a_key_in_part_of_a_file_lands_once_the_file_is_back_with_another_text() {
             core.disk.delete(A_PATH);
         }
         core.disk.write(A_PATH, &format!("// one\n{VERSION_A}"));
+        if is_seen_to_go {
+            let block = now.number;
+            let refused = core.type_in(vec![edit_of(&now, 51..51, "(")], InGroup::New);
+            assert_eq!(
+                refused.unwrap_err(),
+                DocumentsRefusal::BlockNotShown { block }
+            );
+            core.disk.tell_something_changed();
+            taken_in_and_followed(&core);
+            now = core.blocks().remove(0);
+        }
 
         let typed = core.type_one(edit_of(&now, 51..51, "("));
 
@@ -1810,24 +1825,21 @@ fn a_key_in_part_of_a_file_lands_once_the_file_is_back_with_another_text() {
     }
 }
 
-/// Another file at the path is not the one that was typed in.
+/// A file made where one went is the next text of it, as one that another program put there.
 #[test]
-fn the_groups_undone_in_a_file_made_again_are_forgotten() {
+fn the_groups_undone_in_a_file_made_again_stay() {
     let core = Core::over_version_a();
     let whole = core.add(A_PATH, WHOLE_FILE);
-    core.type_one(edit_of(&whole, 0..0, "// one\n"));
+    core.type_one(edit_of(&whole, 1037..1037, "()"));
     core.undo().unwrap();
     delete_version_a(&core);
-    let request = CreateFileRequest {
-        file: file(A_PATH),
-        text: "// new\n".to_string(),
-        author: AGENT,
-    };
-    create_file(&core.workspace, &request).unwrap();
+    core.make(A_PATH, &format!("// one\n{VERSION_A}"));
     core.follow();
 
-    assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
-    assert_eq!(core.text(A_PATH), "// new\n");
+    core.redo().unwrap();
+
+    let typed = [&VERSION_A[..1037], "()", &VERSION_A[1037..]].concat();
+    assert_eq!(core.text(A_PATH), format!("// one\n{typed}"));
 }
 
 // Saving

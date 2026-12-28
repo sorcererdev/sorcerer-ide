@@ -18,6 +18,7 @@ use sorcerer_ide::documents::{
     Place,
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
@@ -105,6 +106,12 @@ fn replace(workspace: &Workspace, path: &str, node: HeldNode, text: &str) -> Hel
 
 fn numbers(document: &DocumentNow) -> Vec<u64> {
     document.blocks.iter().map(|block| block.number.0).collect()
+}
+
+/// The core is told that something changed on the disk, and takes it in.
+fn look(workspace: &Workspace, disk: &TestDisk) {
+    disk.tell_something_changed();
+    while take_in_from_disk(workspace) == Ok(MoreWaits::Yes) {}
 }
 
 #[test]
@@ -363,14 +370,6 @@ fn after_a_change_both_a_whole_file_and_a_function_are_shown() {
     assert_eq!(now.version, whole.version);
     assert_eq!(now.last_change, whole.last_change);
     assert!(now.unsaved);
-    // The read kept nothing, so the document's own block still waits for the change.
-    let refused = add(&documents, "beside", A_PATH, at_now.clone(), Place::Bottom);
-    assert_eq!(
-        refused.unwrap_err(),
-        DocumentsRefusal::BlockBehind {
-            block: BlockNumber(1)
-        }
-    );
 
     follow_changes(&documents, &announced.take());
 
@@ -385,7 +384,10 @@ fn after_the_file_is_deleted_its_block_is_lost() {
     opened_with(&documents, &workspace, "main", 0);
 
     disk.delete(A_PATH);
+    let not_looked_at = document_text(&documents, &name("main")).unwrap();
+    look(&workspace, &disk);
 
+    assert_eq!(not_looked_at.blocks[0].state, BlockState::Shown);
     let read = document_text(&documents, &name("main")).unwrap();
     let lost = &read.blocks[0];
     assert_eq!(lost.state, BlockState::Lost);
@@ -401,6 +403,7 @@ fn a_folder_at_the_files_path_makes_its_block_lost() {
 
     disk.delete(A_PATH);
     disk.write(&format!("{A_PATH}/inner.rs"), "fn a() {}\n");
+    look(&workspace, &disk);
 
     let read = document_text(&documents, &name("main")).unwrap();
     assert_eq!(read.blocks[0].state, BlockState::Lost);
@@ -413,6 +416,7 @@ fn a_block_whose_file_is_not_utf8_is_unreadable_and_says_why() {
     opened_with(&documents, &workspace, "main", 0);
 
     disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+    look(&workspace, &disk);
 
     let read = document_text(&documents, &name("main")).unwrap();
     let unreadable = &read.blocks[0];
@@ -440,9 +444,7 @@ fn a_file_with_an_unreadable_block_takes_no_new_block() {
     let refused = add(&documents, "main", A_PATH, at, Place::Bottom);
     assert_eq!(
         refused.unwrap_err(),
-        DocumentsRefusal::BlockBehind {
-            block: BlockNumber(1)
-        }
+        DocumentsRefusal::Workspace(Refusal::NotUtf8 { file: file(A_PATH) })
     );
 }
 
@@ -599,7 +601,7 @@ fn each_refusal_has_its_text() {
             kind: "file".to_string(),
             first_line: "//! A clock.".to_string(),
         },
-        DocumentsRefusal::BlockBehind {
+        DocumentsRefusal::NoSuchBlock {
             block: BlockNumber(2),
         },
         DocumentsRefusal::Workspace(Refusal::NoSuchFile {

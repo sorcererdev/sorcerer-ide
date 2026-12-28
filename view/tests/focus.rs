@@ -1,6 +1,6 @@
 //! A window that a person comes back to: the view has the core look at the disk, as something may have
 //! changed there that nobody told of. Here nobody ever tells: the disk of the core in memory says nothing
-//! by itself. A block read as behind has the core look in the same way.
+//! by itself.
 
 mod support;
 
@@ -14,7 +14,7 @@ use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, change, pushed, text_of_main};
+use support::by_hand::answered;
 use support::keys::assert_typed;
 use support::recording_link::WAIT;
 use support::{A_PATH, Desk, TestCore, VERSION_A, document, press};
@@ -121,8 +121,8 @@ fn a_change_nobody_told_of_is_shown_once_the_window_is_active() {
     assert_eq!(desk.text(), "one\ntwo\n");
 }
 
-/// The core takes the change in and tells of it. Were the document read again instead, the core would have
-/// nothing to say of a block that is part of a file changed since, but that it is behind.
+/// The core takes the change in and tells of it, and the window goes through it without reading the
+/// document again.
 #[test]
 fn a_block_of_part_of_a_file_is_in_step_after_the_focus_and_never_behind() {
     let core = TestCore::with_version_a();
@@ -239,86 +239,25 @@ fn becoming_active_while_the_core_is_gone_asks_nothing() {
     assert!(desk.view.settled());
 }
 
-// --- A block that is behind ------------------------------------------------------------------------
+// --- A window that connects ------------------------------------------------------------------------
 
-/// A window that connects reads its document, and reading takes nothing in from the disk.
+/// A window that connects reads its document, and reading takes nothing in from the disk: it shows the
+/// text that the core holds. The look at the disk brings the new one.
 #[test]
-fn a_block_read_as_behind_asks_for_a_look_and_is_shown() {
+fn a_window_that_connects_shows_the_old_text_until_a_look() {
     let core = TestCore::with_version_a();
     show_the_function_at(&core);
     core.disk.write(A_PATH, &changed_above_and_in_at());
 
     let mut desk = desk_connecting_to(core);
+
+    assert_eq!(desk.view.blocks()[0].state, "shown");
+    assert!(desk.text().contains(FIRST_LINE_OF_AT));
+    assert_eq!(looks_asked_for(&desk), 0);
+
+    desk.become_active();
     desk.take_pushes_up_to(1);
-    desk.let_the_reply_come();
 
-    assert_eq!(looks_asked_for(&desk), 1);
-    assert_shows_the_renamed_at(&desk.view.blocks()[0]);
-    assert!(!desk.view.wants_a_moment());
-}
-
-/// The look has taken the first change in, and the disk changes again, untold, before the view reads the
-/// block. So the block is read as behind twice, with no reading between in which it was shown.
-#[test]
-fn a_block_behind_anew_after_a_change_was_taken_in_asks_for_another_look() {
-    let core = TestCore::with_version_a();
-    show_the_function_at(&core);
-    core.disk.write(A_PATH, &changed_above());
-    let link = core.watching_main();
-    let view = View::opening(None, Box::new(NoColours), default_mapping());
-    let mut desk = Desk { view, link, core };
-    desk.view.take(Input::FromCore(desk.link.next_soon()));
-
-    assert_is_shown_after_a_change_behind_the_look(&mut desk);
-}
-
-/// The same for a block that the window had a text of, and has kept.
-#[test]
-fn a_block_shown_before_the_core_was_gone_and_behind_anew_asks_for_another_look() {
-    let core = TestCore::with_version_a();
-    show_the_function_at(&core);
-    let mut desk = desk_connecting_to(core);
-    desk.lose_the_connection();
-    change_untold(&desk, &changed_above());
-    desk.link = desk.core.watching_main();
-    desk.view.take(Input::LinkOpened);
-    desk.view.take(Input::FromCore(desk.link.next_soon()));
-
-    assert_is_shown_after_a_change_behind_the_look(&mut desk);
-}
-
-/// The same on one connection. A change that does not go on from the text has the document read again.
-#[test]
-fn a_block_shown_before_and_behind_anew_asks_for_another_look() {
-    let core = TestCore::with_version_a();
-    show_the_function_at(&core);
-    let mut desk = desk_connecting_to(core);
-    change_untold(&desk, &changed_above());
-    desk.view.take(pushed(change(9, 0, "x")));
-    assert_eq!(desk.view.next_request(), Some(text_of_main()));
-    desk.link.ask(&text_of_main()).unwrap();
-    desk.view.take(Input::FromCore(desk.link.next_soon()));
-
-    assert_is_shown_after_a_change_behind_the_look(&mut desk);
-}
-
-/// The first block was just read as behind. The look that is asked for now takes a change in, and the disk
-/// changes again before the view hears of it: there is a second look, and the block is shown.
-fn assert_is_shown_after_a_change_behind_the_look(desk: &mut Desk) {
-    assert_eq!(desk.view.blocks()[0].state, "behind");
-    assert_eq!(desk.view.next_request(), Some(Request::LookAtTheDisk));
-    desk.link.ask(&Request::LookAtTheDisk).unwrap();
-    let reply_and_push = [desk.link.next_soon(), desk.link.next_soon()];
-    change_untold(desk, &changed_above_and_in_at());
-
-    for message in reply_and_push {
-        desk.view.take(Input::FromCore(message));
-    }
-    desk.let_the_reply_come();
-
-    assert_eq!(looks_asked_for(desk), 2);
-    desk.take_pushes_up_to(2);
-    desk.let_the_reply_come();
     assert_shows_the_renamed_at(&desk.view.blocks()[0]);
     assert!(!desk.view.wants_a_moment());
 }

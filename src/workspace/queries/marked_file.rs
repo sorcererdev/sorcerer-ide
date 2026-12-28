@@ -37,7 +37,10 @@ pub fn marked_file(workspace: &Workspace, path: &FilePath) -> Result<MarkedFile,
 }
 
 /// The open file at `path`, or the refusal that a look at the disk gave when it closed the file.
-fn open_file<'a>(open: &'a OpenFiles, path: &FilePath) -> Result<&'a OpenFile, Refusal> {
+pub(in crate::workspace) fn open_file<'a>(
+    open: &'a OpenFiles,
+    path: &FilePath,
+) -> Result<&'a OpenFile, Refusal> {
     let file = || path.clone();
     match open.held(path) {
         Some(held) if !held.is_closed_to_everyone() => Ok(held),

@@ -533,7 +533,7 @@ fn take_in_and_pass_on(core: &WatchedCore) {
 }
 
 #[test]
-fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
+fn a_file_that_comes_back_reaches_a_watcher_with_its_block_in_full() {
     let (core, disk) = WatchedCore::in_memory_and_its_disk();
 
     let (lost, back) = core.while_serving(|| {
@@ -545,19 +545,25 @@ fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
         disk.write(A_PATH, VERSION_A);
         disk.tell_something_changed();
         take_in_and_pass_on(&core);
-        (next(&watched), change_in(next(&watched)))
+        (next(&watched), next(&watched))
     });
 
     assert!(
         matches!(lost, Message::Push(Push::BlockLost { block: 1, .. })),
         "{lost:?}"
     );
+    let Message::Push(Push::BlocksChanged { order, blocks, .. }) = back else {
+        panic!("expected the push of the blocks, got {back:?}");
+    };
+    assert_eq!(order, [1]);
+    let [block] = &blocks[..] else {
+        panic!("not one block: {blocks:?}");
+    };
+    assert_eq!((block.number, block.last_change), (1, 1));
     assert_eq!(
-        (back.block, back.number, back.author.as_str()),
-        (1, 1, "disk")
+        (block.state.as_str(), block.text.as_str()),
+        ("shown", VERSION_A)
     );
-    assert!(back.old.starts_with("5613ed51"), "{}", back.old);
-    assert_eq!((back.new, back.edits), (back.old, vec![]));
 }
 
 #[test]

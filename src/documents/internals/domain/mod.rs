@@ -9,6 +9,7 @@ pub mod document;
 pub mod document_event;
 pub mod document_name;
 pub mod followed;
+pub mod found_again;
 pub mod groups;
 pub mod held_documents;
 pub mod own_changes;

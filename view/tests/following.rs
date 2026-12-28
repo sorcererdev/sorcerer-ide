@@ -392,33 +392,21 @@ fn only_what_was_applied_is_told() {
     assert_eq!(applied.left, Left::Nothing);
 }
 
-/// Reading takes in a move of the disk without keeping it, and gives it the next number. The disk is
-/// moved back then, and the core gives that number to another change.
+/// No core gives one number to two changes now. The view does not rest on that: it reads again, as the
+/// text it holds is not the one that this change leads to.
 #[test]
 fn a_number_given_twice_is_read_again() {
-    let core = Desk::on_version_a().core;
-    agent_renames_at(&core);
-    saved_elsewhere(&core);
-    let saved_text = block_now(&core).text;
-    core.disk.write(A_PATH, "// another branch\n");
-    let link = core.watching_main();
-    let mut view = view_settled_on(&link);
-    assert_eq!(view.blocks()[0].text, "// another branch\n");
-    assert_eq!(view.blocks()[0].last_change, 2);
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "a\n")]);
+    view.take(pushed(change(1, (0, 1), "b")));
+    let to_another_text = WireBlockChange {
+        new: version(9),
+        ..change(1, (0, 1), "c")
+    };
 
-    core.disk.write(A_PATH, &saved_text);
-    core.agent_replaces(
-        A_PATH,
-        "fn now(&self) -> SystemTime {",
-        "fn now(&self) -> SystemTime {\n        self.time // set\n    }",
-    );
-    take_pushes_up_to(2, &mut view, &link);
-    assert!(!view.settled());
-    settle(&mut view, &link, WAIT).unwrap();
+    view.take(pushed(to_another_text));
 
-    assert_eq!(view.blocks(), [block_now(&core)]);
-    assert!(view.blocks()[0].text.contains("// set"));
-    assert!(!view.wants_a_moment());
+    assert_eq!(view.blocks()[0].text, "b\n");
+    assert_eq!(view.next_request(), Some(text_of_main()));
 }
 
 #[test]

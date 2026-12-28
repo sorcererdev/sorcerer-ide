@@ -596,14 +596,6 @@ fn an_unsaved_block_says_so_on_its_line() {
 }
 
 #[test]
-fn a_block_that_is_behind_says_so_and_has_no_text() {
-    let shown = reply_text(&document_of(vec![block(1, "behind")]));
-
-    let expected = format!("document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file  behind");
-    assert_eq!(shown.text, expected);
-}
-
-#[test]
 fn a_block_that_is_lost_says_so_and_has_no_text() {
     let shown = reply_text(&document_of(vec![block(1, "lost")]));
 

@@ -46,7 +46,7 @@ pub fn changes_after(
     workspace: &Workspace,
     request: &ChangesAfterRequest,
 ) -> Result<ChangesAfter, Refusal> {
-    let open = workspace.open.now()?;
+    let open = workspace.open.now_between_commands()?;
     let version = match open.held(&request.file) {
         Some(held) => held.text().version(),
         None => file_now(workspace, &open, &request.file)?

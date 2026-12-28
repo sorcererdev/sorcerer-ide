@@ -1,11 +1,12 @@
 //! The documents, by name, behind the feature's own lock, and the line of what waits to be told of them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::kernel::hash::Version;
 use crate::workspace::{Author, ChangeMade, FilePath};
 
+use super::block::Block;
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
@@ -141,36 +142,80 @@ impl HeldDocuments {
         }
     }
 
-    /// Takes the blocks of `file`, in every document, through `change`, which was announced, the
-    /// lock held meanwhile, and puts what is told of them in line, by document in name order.
+    /// Takes the blocks of `file`, in every document, through `change`, which was announced, and puts what
+    /// is told of them in line.
     pub fn follow(&self, file: &FilePath, change: &ChangeMade) {
+        self.change_those_with(file, |name, document| {
+            let (followed, changes) = document.follow(file, change);
+            let told = changes
+                .into_iter()
+                .map(|change| DocumentEvent::BlockChanged {
+                    document: name.clone(),
+                    change,
+                });
+            Some((followed, told.collect()))
+        });
+    }
+
+    /// `file` is gone: each block of it, in every document, is lost.
+    pub fn lose(&self, file: &FilePath) {
+        self.change_those_with(file, |name, document| {
+            Some(document.with_its_file_gone(name, file))
+        });
+    }
+
+    /// The bytes of `file` are not UTF-8 text any more: each block of it, in every document, is
+    /// unreadable.
+    pub fn cannot_read(&self, file: &FilePath) {
+        self.change_those_with(file, |name, document| {
+            Some(document.with_its_file_unreadable(name, file))
+        });
+    }
+
+    /// Another file is at the path `file`, with a text that no change leads to: where the blocks of that
+    /// path are is not known until their nodes are found. Nothing is told of that.
+    pub fn forget_where_blocks_are_in(&self, file: &FilePath) {
+        self.change_those_with(file, |_, document| {
+            let document = document.clone();
+            Some((
+                document.with_blocks_of(file, Block::with_no_history),
+                Vec::new(),
+            ))
+        });
+    }
+
+    /// Whether a document has a block of `file`.
+    pub fn have_a_block_of(&self, file: &FilePath) -> bool {
+        let held = self.locked();
+        held.documents.values().any(|it| it.has_a_block_of(file))
+    }
+
+    /// The files that the documents have blocks of.
+    pub fn files(&self) -> BTreeSet<FilePath> {
+        let held = self.locked();
+        let blocks = held.documents.values().flat_map(Document::blocks);
+        blocks.map(|block| block.file().clone()).collect()
+    }
+
+    /// Puts what `change` makes of each document with a block of `file` in its place, and what is told of
+    /// that in line, the lock held all the while. By document in name order. One that it gives `None` for
+    /// stays as it is.
+    pub fn change_those_with(
+        &self,
+        file: &FilePath,
+        change: impl Fn(&DocumentName, &Document) -> Option<(Document, Vec<DocumentEvent>)>,
+    ) {
         let mut held = self.locked();
         let Held { documents, to_tell } = &mut *held;
         let with_a_block = documents
             .iter_mut()
             .filter(|(_, document)| document.has_a_block_of(file));
         for (name, document) in with_a_block {
-            let (followed, told) = document.follow(file, change);
-            *document = followed;
-            to_tell.extend(told.into_iter().map(|change| DocumentEvent::BlockChanged {
-                document: name.clone(),
-                change,
-            }));
+            if let Some((changed, told)) = change(name, document) {
+                *document = changed;
+                to_tell.extend(told);
+            }
         }
-    }
-
-    /// `file` is gone from the disk: puts in line that each block of it, in every document, is lost.
-    /// By document in name order, and in each by the document's order.
-    pub fn lose(&self, file: &FilePath) {
-        let mut held = self.locked();
-        let Held { documents, to_tell } = &mut *held;
-        to_tell.extend(documents.iter().flat_map(|(name, document)| {
-            let numbers = document.numbers_of_blocks_of(file);
-            numbers.into_iter().map(|number| DocumentEvent::BlockLost {
-                document: name.clone(),
-                block: number.0,
-            })
-        }));
     }
 
     /// `file` was saved at `version`, as `author` asked: puts that in line for each document with a block

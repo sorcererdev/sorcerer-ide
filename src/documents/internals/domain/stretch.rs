@@ -31,6 +31,52 @@ enum Lies {
     Across,
 }
 
+/// Whether both edges of a stretch are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edges {
+    /// Every change left both in bytes that it kept exactly.
+    Kept,
+    /// A guessed edit reached over an edge, or held the whole stretch. The stretch goes on through the
+    /// changes all the same, and may be at the wrong place.
+    Guessed,
+}
+
+/// What is known of the edges of `stretch` after the change of `edits`. The stretch is measured in the
+/// text before the change, as is what a guessed edit diffed.
+///
+/// The disk's change of a whole file is a guess over all of it, so nothing is known of the edges of
+/// `986..1044` any more. An agent that replaces the node `990..1043` guesses inside the stretch, and
+/// both edges are kept.
+pub fn edges_after(stretch: &Range<usize>, edits: &[Edit]) -> Edges {
+    let is_known_after = |edit: &Edit| match edit {
+        Edit::Guessed { diffed, .. } => {
+            is_apart(diffed, stretch) || is_guessed_inside(edit, stretch)
+        }
+        Edit::Exact { .. } | Edit::Moved { .. } => true,
+    };
+    if edits.iter().all(is_known_after) {
+        Edges::Kept
+    } else {
+        Edges::Guessed
+    }
+}
+
+/// Whether `edit` was worked out by a diff of some of the stretch and of nothing else. Its text is then
+/// inside the stretch, also at the very edge: an agent that puts a doc comment above a function at the
+/// start of a line puts it at the first byte of that function's block.
+pub fn is_guessed_inside(edit: &Edit, stretch: &Range<usize>) -> bool {
+    let Edit::Guessed { diffed, .. } = edit else {
+        return false;
+    };
+    let is_within = stretch.start <= diffed.start && diffed.end <= stretch.end;
+    !diffed.is_empty() && is_within && diffed != stretch
+}
+
+/// Whether the two have no byte in common. One with no bytes is apart from any other, wherever it is.
+pub fn is_apart(one: &Range<usize>, other: &Range<usize>) -> bool {
+    max(one.start, other.start) >= min(one.end, other.end)
+}
+
 /// The stretch after `edit`, and the part of the edit that is inside the stretch, if any is.
 /// `stretch` and the edit's range are both measured in the text before the edit.
 ///

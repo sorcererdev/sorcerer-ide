@@ -153,9 +153,9 @@ pub enum WirePlace {
 /// `shown`, `lines` `(1, 38)`, its 1,046 bytes in `text`, and `version` `5613ed51` followed by
 /// the other 24 digits.
 ///
-/// `state` is `shown` (the text is there), `behind` (the file is at another version than the one
-/// the block's lines were measured in), `unreadable` (the file is there but cannot be read) or
-/// `lost` (the file is gone, or a folder stands at its path). Only a shown block has `text`. For
+/// `state` is `shown` (the text is there), `unreadable` (the bytes at the file's path are not UTF-8
+/// text) or `lost` (the block's node is not found in its file, or the file is gone, or a folder
+/// stands at its path). Only a shown block has `text`. For
 /// `unreadable`, `reason` says why in plain words; for every other state it is `None` and is
 /// left out of the JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,14 +407,15 @@ pub enum Push {
         version: String,
         author: String,
     },
-    /// The file of one of the document's blocks was deleted, whoever deleted it, so the block is
-    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these. When
-    /// another program puts a file at the path again, the block is shown again by the `block_changed`
-    /// that goes on from its text, with no edits when the text is the same.
+    /// One of the document's blocks is lost: its node is not in its file any more, or the file was
+    /// deleted, whoever did it. Its text is gone and it shows as `lost`. A file with two blocks that goes
+    /// gives two of these. Once the block's node is found again, `blocks_changed` has the block in full.
     BlockLost { document: String, block: u64 },
-    /// The list of the document's blocks changed, whoever changed it, also when this very connection asked
-    /// for it and has the reply. `order` has the number of each block there is now, top first, and
-    /// `blocks` has in full those that are new. With block 2 added above block 1 it is
+    /// The document's blocks changed otherwise than by an edit in them, whoever caused it, also when this
+    /// very connection asked for it and has the reply. `order` has the number of each block there is now,
+    /// top first, and `blocks` has in full those that are new, were found again after they were lost, are
+    /// on other lines or have another label than before, or cannot be read any more. With block 2 added
+    /// above block 1 it is
     /// `{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{"number":2,...}]}`. A block
     /// whose number is not in `order` is no longer in the document.
     BlocksChanged {

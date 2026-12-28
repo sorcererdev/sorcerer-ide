@@ -15,8 +15,7 @@ use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
-    DocumentsRefusal, Place,
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
@@ -26,12 +25,13 @@ use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_n
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{
-    Author, Beside, ChangeNumber, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
+    Author, Beside, ChangeNumber, FilePath, HeldNode, LastChange, Refusal, SessionNumber, TextEdit,
     TimeOfTheVersion,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
@@ -234,6 +234,15 @@ fn lost(document: &str, block: u64) -> DocumentEvent {
     DocumentEvent::BlockLost {
         document: name(document),
         block,
+    }
+}
+
+/// What is told of `document` when all its `blocks` were found again.
+fn found(document: &str, blocks: &[BlockNow]) -> DocumentEvent {
+    DocumentEvent::BlocksChanged {
+        document: name(document),
+        order: blocks.iter().map(|block| block.number).collect(),
+        blocks: blocks.to_vec(),
     }
 }
 
@@ -486,11 +495,11 @@ fn a_block_added_just_after_an_outside_change_follows_the_next_one() {
     assert_eq!(core.block().lines, (37, 39));
 }
 
-/// The first `add` takes the disk's change in, so the block in its way can follow it.
+/// `add_block` takes the disk's change in, and the block that is there through it. That is still told.
 #[test]
-fn an_add_refused_for_an_outside_change_is_done_once_that_is_followed() {
+fn an_add_that_takes_an_outside_change_in_is_done_at_once() {
     let core = Core::over_version_a();
-    core.add("main", A_PATH, NOW);
+    let before = core.add("main", A_PATH, NOW);
     core.disk.write(A_PATH, &VERSION_D);
     let request = AddBlockRequest {
         document: name("main"),
@@ -499,13 +508,14 @@ fn an_add_refused_for_an_outside_change_is_done_once_that_is_followed() {
         place: Place::Bottom,
     };
 
-    let refused = add_block(&core.documents, &request);
-    core.follow();
-    let added = add_block(&core.documents, &request);
+    let added = add_block(&core.documents, &request).unwrap();
+    let changes = core.follow_in_main();
 
-    let block = BlockNumber(1);
-    assert_eq!(refused, Err(DocumentsRefusal::BlockBehind { block }));
-    assert_eq!(added.unwrap().number, BlockNumber(2));
+    assert_eq!(added.number, BlockNumber(2));
+    let blocks: Vec<BlockNumber> = changes.iter().map(|change| change.block).collect();
+    assert_eq!(blocks, [before.number], "block 2 was measured after it");
+    assert_eq!(core.blocks("main")[0].text, before.text);
+    assert_eq!(core.blocks("main")[1], added);
 }
 
 #[test]
@@ -600,23 +610,26 @@ fn a_change_to_another_file_moves_nothing() {
 }
 
 /// Another file with another text is renamed to the path. That is no change of the first one's text, so
-/// there is none that leads the block of a part from the one to the other.
+/// there is none that leads the block of a part from the one to the other: it is lost until its node is
+/// looked for, and then told in full.
 #[test]
-fn a_block_at_another_version_is_left_behind_and_a_whole_file_is_not() {
+fn a_block_whose_path_gets_another_file_is_looked_for_in_it() {
     let core = Core::over_version_a();
-    core.add("main", A_PATH, NOW);
+    let before = core.add("main", A_PATH, NOW);
     core.add("whole", A_PATH, WHOLE_FILE);
     core.put_another_there(&VERSION_D);
 
-    core.type_in(A_PATH, &[(0..0, "\n")]);
     let before_the_event = core.block();
     let events = core.follow();
+    core.type_in(A_PATH, &[(0..0, "\n")]);
+    let of_the_key = core.follow();
 
-    assert_eq!(changes_in(&events, "main"), []);
-    assert_eq!(before_the_event.state, BlockState::Behind);
+    assert_eq!(before_the_event.state, BlockState::Lost);
     assert_eq!(before_the_event.text, "");
-    assert_eq!(core.block(), before_the_event);
-    let of_the_whole = changes_in(&events, "whole");
+    assert_eq!(changes_in(&events, "main"), []);
+    assert_eq!(core.block().text, before.text);
+    assert_eq!(changes_in(&of_the_key, "main").len(), 1);
+    let of_the_whole = changes_in(&of_the_key, "whole");
     assert_eq!(of_the_whole.len(), 1);
     assert_eq!(of_the_whole[0].edits, [block_edit(0..0, "\n")]);
     assert_eq!(core.blocks("whole")[0].state, BlockState::Shown);
@@ -755,10 +768,10 @@ fn what_a_read_gives_is_of_one_moment_while_an_agent_types() {
     });
 }
 
-/// The file changed on the disk, and no command has looked. The change is nobody's yet, so a block of
-/// a part of the file cannot go through it; the first command that looks makes it one to follow.
+/// The file changed on the disk, and no command has looked. The change is nobody's yet, so the block
+/// is read in the text the core holds; the first command that looks makes it one to follow.
 #[test]
-fn a_block_is_behind_a_change_of_the_disk_that_no_command_took_in() {
+fn a_block_is_shown_as_it_was_until_a_command_takes_the_change_of_the_disk_in() {
     let core = Core::over_version_a();
     let read_in_a = core.held_at(A_PATH, NOW);
     let before = core.add("main", A_PATH, NOW);
@@ -768,15 +781,15 @@ fn a_block_is_behind_a_change_of_the_disk_that_no_command_took_in() {
     core.try_to_replace(read_in_a, "fn now() {}").unwrap_err();
     let taken_in = core.block();
 
-    assert_eq!(not_taken_in.state, BlockState::Behind);
-    assert_eq!(not_taken_in.text, "");
-    assert_eq!(not_taken_in.version, before.version);
+    assert_eq!(not_taken_in, before);
     assert_eq!(taken_in.state, BlockState::Shown);
     assert_eq!(taken_in.text, before.text);
+    assert_ne!(taken_in.version, before.version);
     assert_eq!(core.follow_in_main().len(), 1);
 }
 
-/// A path's numbers go on after its file is deleted, so the block needs to forget nothing.
+/// A path's numbers go on after its file is deleted, so the block needs to forget nothing. While a key
+/// waits for its nodes, the block is not found yet.
 #[test]
 fn a_file_deleted_and_there_again_is_followed_once_more() {
     let core = Core::over_version_a();
@@ -790,15 +803,17 @@ fn a_file_deleted_and_there_again_is_followed_once_more() {
     let while_gone = core.block();
     core.disk.write(A_PATH, VERSION_A);
     core.type_in(A_PATH, &[(0..0, "// one\n")]);
-    let changes = core.follow_in_main();
+    let told_of_the_key = core.follow();
+    settle(&core.workspace, &file(A_PATH)).unwrap();
+    let told_once_settled = core.follow();
 
     assert_eq!(told_of_the_delete, [lost("main", 1)]);
     assert_eq!(while_gone.state, BlockState::Lost);
-    let authors: Vec<Author> = changes.iter().map(|change| change.author).collect();
-    assert_eq!(authors, [Author::Disk, PERSON], "the return, and the key");
-    assert_eq!(changes[0].edits, []);
+    assert_eq!(told_of_the_key, []);
+    assert_eq!(told_once_settled, [found("main", &core.blocks("main"))]);
     assert_eq!(core.block().state, BlockState::Shown);
     assert_eq!(core.block().text, VERSION_A[LINES_OF_NOW]);
+    assert_eq!(core.block().lines, (36, 38));
 }
 
 // A file that comes back
@@ -810,52 +825,38 @@ fn a_lost_block_is_shown_by_the_change_that_brings_its_file_back() {
 
     assert_eq!(core.gone(), [lost("main", 1)]);
     assert_eq!(core.block().state, BlockState::Lost);
-    let changes = changes_in(&core.back_with(VERSION_A), "main");
+    let told = core.back_with(VERSION_A);
 
-    let [back] = &changes[..] else {
-        panic!("not one change: {changes:?}");
-    };
-    assert_eq!(
-        (back.number, back.author),
-        (ChangeNumber::FIRST, Author::Disk)
-    );
-    assert_eq!((back.old, back.new), (before.version, before.version));
-    assert_eq!(back.edits, []);
     let shown = core.block();
+    assert_eq!(told, [found("main", std::slice::from_ref(&shown))]);
     assert_eq!(shown.state, BlockState::Shown);
+    assert_eq!(shown.version, before.version);
+    assert_eq!(shown.last_change, LastChange::Numbered(ChangeNumber::FIRST));
     assert_eq!((shown.text, shown.lines), (before.text, before.lines));
 }
 
-/// The text that is back differs in the block's own bytes, in the lines above it, or from inside the
-/// function above to inside the block.
+/// The text that is back differs in the function of the block, or in the lines above it. The block is that
+/// function either way.
 #[test]
-fn a_block_of_part_of_a_file_follows_a_return_changed_inside_above_and_across_it() {
+fn a_block_of_part_of_a_file_is_found_in_a_return_changed_inside_or_above_it() {
     let now = &VERSION_A[LINES_OF_NOW];
     let inside = VERSION_A.replacen("self.time\n", "SystemTime::now()\n", 1);
     let above = format!("// one\n{VERSION_A}");
-    let (cut_from, cut_to) = (LINES_OF_NOW.start - 20, LINES_OF_NOW.start + 7);
-    let across = [&VERSION_A[..cut_from], &VERSION_A[cut_to..]].concat();
     let returns = [
         (inside, now.replacen("self.time", "SystemTime::now()", 1)),
         (above, now.to_string()),
-        (across, now[7..].to_string()),
     ];
     for (text, expected) in returns {
         let core = Core::over_version_a();
-        let before = core.add("main", A_PATH, NOW);
+        core.add("main", A_PATH, NOW);
         core.gone();
 
-        let changes = changes_in(&core.back_with(&text), "main");
+        let told = core.back_with(&text);
 
-        assert_eq!(changes.len(), 1);
         let after = core.block();
         assert_eq!(after.state, BlockState::Shown);
         assert_eq!(after.text, expected);
-        assert_eq!(after_edits(&before.text, &changes[0].edits), after.text);
-        assert_eq!(
-            (changes[0].new, changes[0].lines),
-            (after.version, after.lines)
-        );
+        assert_eq!(told, [found("main", &[after])]);
     }
 }
 
@@ -867,22 +868,18 @@ fn each_block_in_each_document_is_told_of_the_return() {
     core.add("beside", A_PATH, WHOLE_FILE);
 
     let gone = core.gone();
-    let back = core.back_with(&VERSION_D);
+    let back = core.back_with(&format!("// one\n{VERSION_A}"));
 
     assert_eq!(gone, [lost("beside", 1), lost("main", 1), lost("main", 2)]);
-    let blocks_told = |document: &str| -> Vec<BlockNumber> {
-        let changes = changes_in(&back, document);
-        changes.iter().map(|change| change.block).collect()
-    };
-    assert_eq!(back.len(), 3);
-    assert_eq!(blocks_told("beside"), [BlockNumber(1)]);
-    assert_eq!(blocks_told("main"), [BlockNumber(1), BlockNumber(2)]);
+    let (beside, main) = (core.blocks("beside"), core.blocks("main"));
+    assert!(main.iter().all(|block| block.state == BlockState::Shown));
+    assert_eq!(back, [found("beside", &beside), found("main", &main)]);
 }
 
-/// The file is there again, and nothing has looked. A reading keeps nothing, so it has no change to
-/// take the block of a part through; a whole file needs none.
+/// The file is there again, and nothing has looked. No command took that in, so its blocks are lost, that
+/// of the whole file too.
 #[test]
-fn a_block_of_part_is_behind_only_until_the_return_is_taken_in() {
+fn a_block_is_lost_until_the_return_is_taken_in() {
     let core = Core::over_version_a();
     let before = core.add("main", A_PATH, NOW);
     core.add("whole", A_PATH, WHOLE_FILE);
@@ -892,22 +889,19 @@ fn a_block_of_part_is_behind_only_until_the_return_is_taken_in() {
     let read = [core.block().state, core.blocks("whole")[0].state.clone()];
     core.back_with(&VERSION_D);
 
-    assert_eq!(read, [BlockState::Behind, BlockState::Shown]);
+    assert_eq!(read, [BlockState::Lost, BlockState::Lost]);
     assert_eq!(core.block().state, BlockState::Shown);
     assert_eq!(core.block().text, before.text);
+    assert_eq!(core.blocks("whole")[0].text, *VERSION_D);
 }
 
 /// The line put in above the block, the loss and the return are not followed yet, but the workspace keeps
-/// them. A reading takes the block through them all: also when the same text is back and no command has
-/// looked, as the file is then held as it was. Another text is a change that nobody has taken in.
+/// them. A reading takes the block through them all, once a command has taken the return in.
 #[test]
 fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back() {
     let with_a_line = format!("// one\n{VERSION_A}");
     let with_two_lines = format!("// two\n{with_a_line}");
-    for (back, read_before_the_look, first_line) in [
-        (&with_a_line, BlockState::Shown, 1),
-        (&with_two_lines, BlockState::Behind, 2),
-    ] {
+    for (back, first_line) in [(&with_a_line, 1), (&with_two_lines, 2)] {
         let core = Core::over_version_a();
         let before = core.add("main", A_PATH, NOW);
         core.type_in(A_PATH, &[(0..0, "// one\n")]);
@@ -922,11 +916,7 @@ fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back()
         let told = core.follow();
         let followed = core.block();
 
-        assert_eq!(not_looked_at.state, read_before_the_look);
-        if not_looked_at.state == BlockState::Shown {
-            assert_eq!(not_looked_at.text, before.text);
-            assert_eq!(not_looked_at.lines, moved_down(before.lines, 1));
-        }
+        assert_eq!(not_looked_at.state, BlockState::Lost);
         assert_eq!(not_followed.state, BlockState::Shown);
         assert_eq!(not_followed.text, before.text);
         assert_eq!(not_followed.lines, moved_down(before.lines, first_line));
@@ -935,8 +925,9 @@ fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back()
             .iter()
             .map(|change| change.number.get())
             .collect();
-        assert_eq!(numbers, [1, 2], "the line, and the return");
+        assert_eq!(numbers, [1], "the line; the return is told by the finding");
         assert!(told.contains(&lost("main", 1)));
+        assert_eq!(told.last(), Some(&found("main", &[followed])));
     }
 }
 
@@ -964,21 +955,19 @@ fn a_deleted_file_loses_each_of_its_blocks() {
     );
 }
 
-/// A block left behind (another file with another text was renamed to its path) is lost with
-/// the rest.
+/// The block is lost already, as another file with no such function was renamed to its path.
 #[test]
-fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
+fn a_block_told_lost_is_not_told_so_again_when_its_file_is_deleted() {
     let core = Core::over_version_a();
     core.add("main", A_PATH, NOW);
-    core.put_another_there(&VERSION_D);
-    core.type_in(A_PATH, &[(0..0, "\n")]);
-    core.follow();
-    assert_eq!(core.block().state, BlockState::Behind);
+    core.put_another_there("fn a() {}\n");
+    let told_of_the_other_file = core.follow();
 
     core.delete();
-    let events = core.follow();
+    let told_of_the_delete = core.follow();
 
-    assert_eq!(events, [lost("main", 1)]);
+    assert_eq!(told_of_the_other_file, [lost("main", 1)]);
+    assert_eq!(told_of_the_delete, []);
     assert_eq!(core.block().state, BlockState::Lost);
 }
 
