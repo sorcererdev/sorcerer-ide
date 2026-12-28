@@ -306,7 +306,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   when given the file's own node, and `read_node` and `replace_node` as `not_parsing` when given an
   id inside it (`delete_file` says that such a node is inside the file). A refused call leaves the
   edits waiting, and once the text parses the older ids are followed again. A replace ends that
-  chain: the file is then as one opened from the new text.
+  chain: the file is then as one opened from the new text. The query `nodes` gives who typed last
+  beside its lines, so the tool `nodes` and the refusal can tell an agent that somebody may still
+  be typing.
 - **A key does not wait for the parses of an agent's command either.** `replace_node`, `insert_node`,
   `delete_node` and `open_lines` run in `Workspace::change_worked_out_ahead`: the whole command is worked out
   on the open files as they are, with no lock held, and what it made of its file is kept under the lock only
@@ -318,6 +320,7 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   as a change of the file too, so in a file of 5,839 lines keys that go on coming 15 ms apart or less still
   wait for a parse now and then, as before. Other parses are still made under the lock: of a new file, of one
   renamed to another language, and of a change taken in from the disk.
+
 - **A key does not read the file when nothing changed there.** Every look at the disk checks how the disk
   spells the path, and then reads the file whole, but for the looks of `edit_text` and `take_back`
   (`look_at_the_disk_for_a_key`). Those ask the `Files` port for the file's **stamp** first: its length, its

@@ -19,13 +19,13 @@ use sorcerer_ide::workspace::commands::take_back::{
 };
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
     Author, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, LastChange, LastChanges,
     Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
 /// `at` in version A, by its position.

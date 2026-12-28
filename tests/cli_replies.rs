@@ -13,7 +13,7 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A};
 
 const VERSION_C: &str = "76b554dcaaaaaaaaaaaaaaaaaaaaaaaa";

@@ -125,6 +125,7 @@ impl TestCore {
         };
         let now = nodes(&self.workspace, &every_node)
             .unwrap()
+            .lines
             .into_iter()
             .find(|node| node.first_line == NOW)
             .expect("version A holds `now`");

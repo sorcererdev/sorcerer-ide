@@ -151,7 +151,7 @@ impl Workspace {
     /// let (workspace, disk) = Workspace::in_memory();
     /// disk.write("notes.txt", "# Title\n");
     /// let request = NodesRequest { file: FilePath::new("notes.txt").unwrap(), kind: None, lines: None };
-    /// assert_eq!(nodes(&workspace, &request).unwrap().len(), 1);
+    /// assert_eq!(nodes(&workspace, &request).unwrap().lines.len(), 1);
     /// ```
     pub fn in_memory() -> (Workspace, TestDisk) {
         let (workspace, disk, _announced) = Workspace::in_memory_announcing();

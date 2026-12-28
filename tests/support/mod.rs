@@ -9,6 +9,7 @@ pub mod clock;
 pub mod file_changed;
 pub mod fixed_clock;
 pub mod four_languages;
+pub mod lines_of_nodes;
 pub mod money_test;
 pub mod moved_clock;
 pub mod serving;

@@ -324,6 +324,7 @@ impl Call {
         let workspace = &*tool_server.workspace;
         let done = match self {
             Call::Nodes(request) => nodes(workspace, &request).map(|found| ToolOutcome::Nodes {
+                file: request.file,
                 found,
                 asked: Narrowing {
                     kind: request.kind,

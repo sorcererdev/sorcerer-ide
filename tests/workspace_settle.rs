@@ -22,7 +22,6 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
 use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
@@ -30,6 +29,7 @@ use sorcerer_ide::workspace::{
     Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal,
     SessionNumber, TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 /// Nodes of version A, by their position.

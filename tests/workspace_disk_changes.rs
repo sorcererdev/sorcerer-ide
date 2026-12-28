@@ -22,10 +22,10 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal, TextEdit, TimeOfTheVersion};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, VERSION_D, held};
 
 #[test]

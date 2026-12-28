@@ -17,13 +17,13 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{
     Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal,
     SessionNumber, TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, VERSION_A, held};
 
 /// Nodes of version A, by their position.
@@ -202,6 +202,32 @@ fn a_file_typed_broken_has_one_node() {
     assert_eq!(nodes[0].lines, (1, 38));
     assert_eq!(nodes[0].id.position, WHOLE_FILE);
     assert!(nodes[0].id.version.to_string().starts_with("769010e9"));
+}
+
+/// Only a file typed broken has somebody who broke it: not one that parses, one opened broken, or one
+/// replaced by text that is still broken.
+#[test]
+fn nodes_gives_who_typed_last_while_a_file_is_typed_broken() {
+    let example = Example::version_a();
+    let typed_broken_by = |example: &Example| {
+        let every_node = NodesRequest {
+            file: example_file(),
+            kind: None,
+            lines: None,
+        };
+        let found = sorcerer_ide::workspace::queries::nodes::nodes(&example.workspace, &every_node);
+        found.unwrap().typed_broken_by
+    };
+    assert_eq!(typed_broken_by(&example), None);
+    example.type_the_opening_bracket();
+    assert_eq!(typed_broken_by(&example), Some(Author::Person));
+    let whole = example.id_at(WHOLE_FILE);
+    example.replace(&whole, &version_a_with("((")).unwrap();
+    assert_eq!(typed_broken_by(&example), None);
+
+    let opened_broken = Example::version_a();
+    opened_broken.disk.write(A_PATH, &version_a_with("("));
+    assert_eq!(typed_broken_by(&opened_broken), None);
 }
 
 #[test]

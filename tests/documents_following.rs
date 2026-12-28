@@ -30,11 +30,11 @@ use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, t
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, Beside, ChangeNumber, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
     TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other,
 };

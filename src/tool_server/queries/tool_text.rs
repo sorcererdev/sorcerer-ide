@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use crate::tool_server::Tool;
+use crate::workspace::queries::nodes::NodesFound;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
-use crate::workspace::{Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal, short_id};
+use crate::workspace::{Author, Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal, short_id};
 
 /// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
 /// stays well under the size Claude Code cuts a tool's answer at.
@@ -22,7 +23,8 @@ pub struct ToolTextRequest<'a> {
 pub enum ToolOutcome {
     /// The nodes found, and how the call narrowed them.
     Nodes {
-        found: Vec<NodeLine>,
+        file: FilePath,
+        found: NodesFound,
         asked: Narrowing,
     },
     /// The node as `read_node` read it.
@@ -127,7 +129,7 @@ impl ToolOutcome {
 /// ```
 pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
     match request.outcome {
-        ToolOutcome::Nodes { found, asked } => nodes_text(found, asked),
+        ToolOutcome::Nodes { file, found, asked } => nodes_text(file, found, asked),
         ToolOutcome::Read(now) => node_now_text(now),
         ToolOutcome::Replaced { node, .. } => replaced_text(node.as_ref()),
         ToolOutcome::Inserted {
@@ -149,7 +151,33 @@ pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
 
 // --- nodes ---
 
-fn nodes_text(found: &[NodeLine], asked: &Narrowing) -> String {
+fn nodes_text(file: &FilePath, found: &NodesFound, asked: &Narrowing) -> String {
+    let listing = nodes_listing(&found.lines, asked);
+    match found.typed_broken_by {
+        Some(author) => format!("{}\n{listing}", one_node_text(file, author)),
+        None => listing,
+    }
+}
+
+/// What `nodes` says above the one line of a file typed broken.
+fn one_node_text(file: &FilePath, author: Author) -> String {
+    let not_parsing = Refusal::NotParsing {
+        file: file.clone(),
+        author,
+    };
+    typed_broken_text(&not_parsing, "Until it parses, the file is one node.")
+}
+
+/// What is said of a file typed broken: that it does not parse and who changed it last, that they
+/// may still be typing, and then `what_next`.
+fn typed_broken_text(not_parsing: &Refusal, what_next: &str) -> String {
+    format!(
+        "{} Somebody may still be typing. {what_next}",
+        not_parsing.text()
+    )
+}
+
+fn nodes_listing(found: &[NodeLine], asked: &Narrowing) -> String {
     if found.is_empty() {
         return "no nodes there. Try another kind or other lines, or call `nodes` with the file \
                 alone."
@@ -411,9 +439,10 @@ fn refusal_text(refusal: &Refusal) -> String {
             "{file} changed on disk since it was opened, so nothing was done. Only the person \
              can settle this, with `sorcerer-ide discard {file}`."
         ),
-        Refusal::NotParsing { .. } => format!(
-            "{} Read the file as one node (ask nodes for the kind file) and replace it whole.",
-            refusal.text()
+        Refusal::NotParsing { .. } => typed_broken_text(
+            refusal,
+            "Try again shortly; if it stays broken, read the file as one node (ask nodes for the \
+             kind file) and replace it whole.",
         ),
         Refusal::Closed => "the core is stopping. Nothing was done.".to_string(),
         Refusal::PathIntoGit { .. }

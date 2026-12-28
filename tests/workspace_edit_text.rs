@@ -18,12 +18,12 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::take_in_from_disk;
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
     Author, Event, FilePath, FileText, KEPT_CHANGES, LastChange, LastChanges, Refusal,
     SessionNumber, TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
 /// Nodes of version A, by their position.

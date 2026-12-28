@@ -9,9 +9,9 @@ use std::path::Path;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{Author, FilePath, NodeLine, Refusal};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{files_of_the_four_languages, held, path_in_the_repository};
 
 const TWO_TABLES: &str = "[a] # head\nx = 1 # why\n\n# about b\n# more b\n[b]\ny = 2\n";

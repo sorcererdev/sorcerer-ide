@@ -16,7 +16,7 @@ long as the person left it broken. Now:
 
 | What an agent asks of a file typed broken | What happens |
 |---|---|
-| `nodes` | One node, the file's own. |
+| `nodes` | One node, the file's own, below a line that says the file does not parse, who typed last and that they may still be typing. |
 | `read_node` on that node | The whole text as it is now, also when the id was read before the last key. |
 | `replace_node` on that node | The new text takes its place, whether it parses or not. |
 | `delete_file` with the id of that node | The file goes. |
@@ -24,8 +24,11 @@ long as the person left it broken. Now:
 | `insert_node`, `delete_node`, and the whole lines of a node (which adding a block asks for) | Refused as `not_parsing`, also for the file's own node: there is no node inside to name. |
 | A read or a replace of a node inside | Refused as `not_parsing`. `delete_file` says instead that the node is inside the file. |
 
-The refusal as `not_parsing` now says what to do: the file does not parse, who changed it last, and "Read the
-file as one node (ask nodes for the kind file) and replace it whole." The wire name is the same.
+The refusal as `not_parsing` now says what to do: the file does not parse, who changed it last, and "Somebody
+may still be typing. Try again shortly; if it stays broken, read the file as one node (ask nodes for the kind
+file) and replace it whole." The wire name is the same. `nodes` says above the one line that the file does not
+parse, who changed it last, and "Somebody may still be typing. Until it parses, the file is one node." It says
+nothing of the kind of a file that was opened broken.
 
 A replacement that parses gives the file its nodes again. A call that is refused, or that only reads, changes
 nothing: what was typed still waits, and once the text parses, ids read before the break are followed as before.
@@ -53,9 +56,9 @@ nothing: what was typed still waits, and once the text parses, ids read before t
 - **No time limit holds an agent back** while a person types. What protects the person is that a replace is
   refused when the file changed since it was read. An agent that reads and replaces between two keys does replace
   the half typed text.
-- **`nodes` and `read_node` do not say that a file is broken by typing**, nor who typed last; only the refusal
-  of a node inside it does. So an agent that comes between `(` and `)` sees one node of kind `file` and no
-  reason. A `nodes` narrowed by kind or lines to what was inside finds nothing there.
+- **`read_node` does not say that a file is broken by typing**, nor who typed last. `nodes` and the refusal of
+  a node inside it do. So an agent that reads the file's own node with an id it already had, between `(` and `)`,
+  gets the text and no reason.
 
 ## Hand run
 
@@ -75,8 +78,8 @@ steps are done in order. `i` starts typing and `escape` ends it.
 | | Do | Expect | Seen |
 |---|---|---|---|
 | 1 | In the window, on the line `self.time`, `A`, type `(`, `escape` | The `(` is shown after `self.time`; the file does not parse now | |
-| 2 | Ask the agent to list the nodes of the file, and to read the one it gets | One node, of kind `file`; its text is the file's, with the `(` | |
-| 3 | Ask the agent to add a comment with `insert_node`, after the file's own node | Refused; the text says who changed the file last and to read and replace it whole. Nothing changes | |
+| 2 | Ask the agent to list the nodes of the file, and to read the one it gets | A line saying that the file does not parse, that the person changed it last, that somebody may still be typing and that until it parses the file is one node; below it one node, of kind `file`. Its text is the file's, with the `(` | |
+| 3 | Ask the agent to add a comment with `insert_node`, after the file's own node | Refused; the text says who changed the file last, that they may still be typing, to try again shortly, and if it stays broken to read and replace it whole. Nothing changes | |
 | 4 | Ask the agent to read the file again, to wait for your word, and then to replace it whole without the `(`. Before you give the word, type a second `(` in the window | The replace is refused as changed, with the text as it is now. Both `(` stay | |
 | 5 | Ask the agent to go on: replace the file whole, without either `(` | The window shows the mended text | |
 | 6 | Ask the agent to list the nodes again | All the nodes are back | |

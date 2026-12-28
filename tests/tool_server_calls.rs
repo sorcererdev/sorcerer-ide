@@ -483,29 +483,104 @@ fn each_refusal_names_the_next_call() {
 #[test]
 fn a_node_in_a_broken_file_is_refused_with_the_way_to_mend_it() {
     let room = room();
-    let bracket = TextEdit {
-        file: FilePath::new(A_PATH).unwrap(),
-        version: HexStart::parse("5613ed51").unwrap(),
-        range: 1037..1037,
-        time: TimeOfTheVersion::Latest,
-        text: "(".to_string(),
-    };
-    let request = EditTextRequest {
-        edits: vec![bracket],
-        author: Author::Person,
-    };
-    edit_text(&room.workspace, &request).unwrap();
+    type_in(&room, "5613ed51", 1037, "(");
 
     let refusal = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
 
-    assert!(!refusal.contains("Try again shortly"), "{refusal}");
     assert_eq!(
         refusal,
         format!(
-            "{A_PATH} does not parse as it stands; person changed it last. Read the file as one \
-             node (ask nodes for the kind file) and replace it whole."
+            "{A_PATH} does not parse as it stands; person changed it last. Somebody may still be \
+             typing. Try again shortly; if it stays broken, read the file as one node (ask nodes \
+             for the kind file) and replace it whole."
         )
     );
+}
+
+/// What `nodes` says above the one line of version B.
+fn typed_broken_line() -> String {
+    format!(
+        "{A_PATH} does not parse as it stands; person changed it last. Somebody may still be \
+         typing. Until it parses, the file is one node."
+    )
+}
+
+/// The person puts `text` at `place` of version A's file, whose version starts with `version`.
+fn type_in(room: &Room, version: &str, place: usize, text: &str) {
+    let edit = TextEdit {
+        file: FilePath::new(A_PATH).unwrap(),
+        version: HexStart::parse(version).unwrap(),
+        range: place..place,
+        time: TimeOfTheVersion::Latest,
+        text: text.to_string(),
+    };
+    let request = EditTextRequest {
+        edits: vec![edit],
+        author: Author::Person,
+    };
+    edit_text(&room.workspace, &request).unwrap();
+}
+
+#[test]
+fn nodes_says_that_a_file_is_typed_broken() {
+    let room = room();
+    type_in(&room, "5613ed51", 1037, "(");
+
+    let listed = room.text_of(Tool::Nodes, json!({"file": A_PATH}));
+
+    let lines: Vec<&str> = listed.lines().collect();
+    assert_eq!(lines.len(), 2, "{listed}");
+    assert_eq!(lines[0], typed_broken_line());
+    assert!(lines[1].starts_with("0@769010e9."), "{listed}");
+    assert!(lines[1].contains("  file  lines 1-38  "), "{listed}");
+}
+
+#[test]
+fn nodes_narrowed_to_nothing_still_says_that_a_file_is_typed_broken() {
+    let room = room();
+    type_in(&room, "5613ed51", 1037, "(");
+
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": "function_item"}),
+    );
+
+    assert_eq!(
+        listed,
+        format!(
+            "{}\nno nodes there. Try another kind or other lines, or call `nodes` with the file \
+             alone.",
+            typed_broken_line()
+        )
+    );
+}
+
+/// Nobody is typing in a file that was broken when it was opened.
+#[test]
+fn nodes_says_nothing_of_a_file_opened_broken() {
+    let room = room();
+    let (before, after) = VERSION_A.split_at(1037);
+    room.disk.write(A_PATH, &format!("{before}({after}"));
+
+    let listed = room.text_of(Tool::Nodes, json!({"file": A_PATH}));
+
+    assert_eq!(listed.lines().count(), 1, "{listed}");
+    assert!(listed.starts_with("0@769010e9."), "{listed}");
+}
+
+#[test]
+fn nodes_says_no_more_of_it_once_the_file_parses() {
+    let room = room();
+    type_in(&room, "5613ed51", 1037, "(");
+    type_in(&room, "769010e9", 1038, ")");
+
+    let listed = room.text_of(
+        Tool::Nodes,
+        json!({"file": A_PATH, "kind": "function_item"}),
+    );
+
+    assert!(!listed.contains("does not parse"), "{listed}");
+    assert_eq!(listed.lines().count(), 2, "{listed}");
 }
 
 #[test]

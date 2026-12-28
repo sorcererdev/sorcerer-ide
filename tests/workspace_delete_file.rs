@@ -11,11 +11,11 @@ use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_f
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::{
     Author, Event, FilePath, HeldNode, NodeLine, ReadAgain, Refusal, short_id,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{CLOCK_A, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, file_changed, held};
 
 const SECOND_TEST: u32 = 113;

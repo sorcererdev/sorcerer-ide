@@ -322,7 +322,7 @@ fn first_of_kind(workspace: &Workspace, kind: &str) -> NodeLine {
         lines: None,
     };
     let found = nodes(workspace, &request).expect("the file parses");
-    found.into_iter().next().expect("there is one")
+    found.lines.into_iter().next().expect("there is one")
 }
 
 fn held(node: &NodeLine) -> HeldNode {

@@ -16,9 +16,9 @@ use sorcerer_ide::documents::{
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AT_RENAMED, NOW_COMMENTED, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, held,
 };

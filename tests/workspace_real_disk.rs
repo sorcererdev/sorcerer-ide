@@ -2,6 +2,7 @@
 //! a folder inside it. Each test works in its own temporary folder.
 #![cfg(unix)]
 
+mod support;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
@@ -23,12 +24,12 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, DiskWatch, Workspace, repository_root};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{
     Author, Event, FilePath, HeldNode, NodeLine, Refusal, TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use tempfile::TempDir;
 
 /// A temporary repository: a `.git` folder and `src/a.rs`, holding one function.

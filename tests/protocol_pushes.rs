@@ -17,8 +17,8 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::watched_core::{
     WatchedCore, assert_a_client_can_close_its_connection, assert_closed_watchers_can_watch_again,
     assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,

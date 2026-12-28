@@ -72,7 +72,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             };
             let found = nodes(workspace, &request).map_err(wire_refusal)?;
             Ok(Answer::Nodes(
-                found.into_iter().map(wire_node_line).collect(),
+                found.lines.into_iter().map(wire_node_line).collect(),
             ))
         }
         Request::ReadNode { file, node } => {

@@ -39,6 +39,14 @@ impl FileInNodes {
         }
     }
 
+    /// Who typed last, when typed edits broke the file.
+    pub fn typed_broken_by(&self) -> Option<Author> {
+        match self {
+            FileInNodes::Settled(_) => None,
+            FileInNodes::TypedBroken { by, .. } => Some(*by),
+        }
+    }
+
     /// The same, for a change to be made to it.
     ///
     /// The one node of a file typed broken is to be used and never kept in the open files: only the

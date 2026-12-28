@@ -488,11 +488,13 @@ does not change: it still answers `Settled::NotParsing` and records nothing.
   `CLAUDE.md` ("Five kinds of file have nodes"), `docs/architecture.md`
 - Test: `tests/tool_server_messages.rs`
 
-The text, exactly: `{refusal.text()} Read the file as one node (ask nodes for the kind file) and
-replace it whole.`
+The text, exactly: `{refusal.text()} Somebody may still be typing. Try again shortly; if it stays
+broken, read the file as one node (ask nodes for the kind file) and replace it whole.` On a file
+typed broken the tool `nodes` says above its one line, exactly: `{refusal.text()} Somebody may still
+be typing. Until it parses, the file is one node.`
 
 - [ ] **Step 1:** Failing test `a_node_in_a_broken_file_is_refused_with_the_way_to_mend_it`: the
-  text ends with the sentence above and does not hold "Try again shortly".
+  text ends with the sentences above.
 - [ ] **Step 2:** Run. Expected: fail.
 - [ ] **Step 3:** Change the text and the documents.
 - [ ] **Step 4:** Run `cargo test --workspace`, `spellbook check`. Expected: pass.

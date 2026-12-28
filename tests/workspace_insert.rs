@@ -12,12 +12,12 @@ use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, Inserted
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
     Author, Beside, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A,
     file_changed, held,

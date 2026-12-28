@@ -239,7 +239,9 @@ Who settles:
   `delete_file` work. `replace_node` and `delete_file` refuse an id of it from before the last key
   as changed; `read_node` answers with the node as it is now. What needs a node inside is refused
   as `not_parsing`, also when given the file's own node, with who last changed the file. The tool's
-  text tells an agent to read the file as one node and replace it whole.
+  text says that somebody may still be typing, to try again shortly, and if the file stays broken
+  to read it as one node and replace it whole. The tool `nodes` says above the one line that the
+  file does not parse, who changed it last and that somebody may still be typing.
   ([Disk, keys and broken files](2026-12-27-disk-keys-broken-files-design.md), section 5.)
 - A file that has never parsed since it was opened is one node, as today.
 
