@@ -171,6 +171,18 @@ impl OpenFilesCell {
         }
     }
 
+    /// The open files as they are once no command is running, for a query that is asked because of an
+    /// event. An event is announced a moment before the files are swapped in, so [`OpenFilesCell::now`]
+    /// may still give those from before the change it tells of.
+    ///
+    /// The lock is held only to read, so nothing waits for what the query then does. A command that
+    /// called this would wait for itself.
+    pub fn now_between_commands(&self) -> Result<Arc<OpenFiles>, Refusal> {
+        // A poisoned lock is taken over: it guards nothing but the order of commands.
+        let _no_command_runs = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        self.now()
+    }
+
     /// Runs `command` on the open files, once no other command is running, and swaps in the
     /// files it makes. Two authors who replace the same node at once are run one after the
     /// other: the second finds the node already changed.

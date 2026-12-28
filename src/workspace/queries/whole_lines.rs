@@ -3,9 +3,10 @@
 
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
+use crate::workspace::internals::domain::node_mark::marked_node;
 use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::unit::{is_a_root, node_stood_for, unit_of};
+use crate::workspace::internals::domain::unit::is_a_root;
 use crate::workspace::internals::domain::whole_lines::WholeLines;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_settled::file_settled;
@@ -52,9 +53,9 @@ pub(in crate::workspace) fn lines_of_the_node(
     named: u32,
 ) -> Result<WholeLines, Refusal> {
     if is_a_root(file, named) {
-        return Ok(WholeLines::of_the_file(file, named));
+        return Ok(WholeLines::of_the_file(file));
     }
     let facts = workspace.parser.line_facts(path);
-    let unit = unit_of(file, node_stood_for(file, named), &facts)?;
-    Ok(WholeLines::of_unit(file, &unit))
+    let node = marked_node(file, named, &facts)?;
+    Ok(WholeLines::of_node(file, &node))
 }

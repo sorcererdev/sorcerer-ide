@@ -311,11 +311,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 - **A file typed broken is one node**, as a file opened broken is. `nodes` gives the file's own
   node, `read_node` reads it, `replace_node` on it puts another text in its place, broken or not,
   and `delete_file` takes the file away. An id of that node from before the last key is refused as
-  changed by the last two, so a person still typing loses nothing. What needs a node inside the file
-  is refused: `insert_node`, `delete_node`, `whole_lines` and `open_lines` as `not_parsing`, also
-  when given the file's own node, and `read_node` and `replace_node` as `not_parsing` when given an
-  id inside it (`delete_file` says that such a node is inside the file). A refused call leaves the
-  edits waiting, and once the text parses the older ids are followed again. A replace ends that
+  changed by the last two, so a person still typing loses nothing. `open_lines` takes it too, so a
+  block of the whole file can be added; it does not keep that one node in the open files. What needs a
+  node inside the file is refused: `insert_node`, `delete_node` and `whole_lines` as `not_parsing`, also
+  when given the file's own node, and `open_lines`, `read_node` and `replace_node` as `not_parsing` when
+  given an id inside it (`delete_file` says that such a node is inside the file). A refused call leaves
+  the edits waiting, and once the text parses the older ids are followed again. A replace ends that
   chain: the file is then as one opened from the new text. The query `nodes` gives who typed last
   beside its lines, so the tool `nodes` can tell an agent, as the refusal does, that somebody may
   still be typing.
@@ -352,6 +353,16 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   seen. The query `changes_after` gives the changes to an open file after one of them, oldest
   first, and `text_and_changes` gives them together with the text of the same moment. A file keeps its
   last 10,000 changes for as long as it is open.
+- **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
+  among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
+  when a mark is made and when it is looked for. The query `nodes_found` finds the nodes of all the
+  blocks of one open file at once. A block whose edges were kept exactly keeps its bytes, and is divided
+  when it holds several nodes; any other is looked for in the whole file, by hash and then by first line.
+  It never parses or looks at the disk, and answers `NotNow` for a text that has moved on or is not
+  settled. It takes the command lock for a moment, to read the open files after the change it was told
+  of, so no command may call it. The query `nodes_of_whole_lines` lists the nodes of a file that fill
+  whole lines, the file's own first, for a person who adds one.
+
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),

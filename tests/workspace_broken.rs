@@ -11,7 +11,7 @@ use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_f
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
-use sorcerer_ide::workspace::commands::open_lines::open_lines;
+use sorcerer_ide::workspace::commands::open_lines::{LinesOpened, open_lines};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
@@ -124,8 +124,8 @@ impl Example {
         delete_file(&self.workspace, &request)
     }
 
-    /// What each of the four that need a node inside the file says of `node`.
-    fn refusals_of_the_four(&self, node: &HeldNode) -> [Refusal; 4] {
+    /// What each of the three that need a node inside the file says of `node`.
+    fn refusals_of_the_three(&self, node: &HeldNode) -> [Refusal; 3] {
         let lines = WholeLinesRequest {
             file: example_file(),
             node: node.clone(),
@@ -143,10 +143,17 @@ impl Example {
         };
         [
             whole_lines(&self.workspace, &lines).unwrap_err(),
-            open_lines(&self.workspace, &lines).unwrap_err(),
             insert_node(&self.workspace, &insert).unwrap_err(),
             delete_node(&self.workspace, &delete).unwrap_err(),
         ]
+    }
+
+    fn open_lines(&self, node: &HeldNode) -> Result<LinesOpened, Refusal> {
+        let request = WholeLinesRequest {
+            file: example_file(),
+            node: node.clone(),
+        };
+        open_lines(&self.workspace, &request)
     }
 
     fn save(&self) {
@@ -416,9 +423,10 @@ fn a_node_inside_it_is_still_refused() {
     let at = example.id_at(AT);
     example.type_the_opening_bracket();
 
-    for refusal in example.refusals_of_the_four(&at) {
+    for refusal in example.refusals_of_the_three(&at) {
         assert_eq!(refusal, not_parsing());
     }
+    assert_eq!(example.open_lines(&at), Err(not_parsing()));
     assert_eq!(example.read(&at), Err(not_parsing()));
     assert_eq!(example.replace(&at, AT_RENAMED), Err(not_parsing()));
 
@@ -427,7 +435,7 @@ fn a_node_inside_it_is_still_refused() {
     example.replace(&at, AT_RENAMED).unwrap();
 }
 
-/// Those four have no use for a file with no nodes inside, so they refuse its own node too, though
+/// Those three have no use for a file with no nodes inside, so they refuse its own node too, though
 /// `nodes` gave it. The file they looked at is not kept, so an id from before the break is still
 /// followed.
 #[test]
@@ -437,11 +445,34 @@ fn the_files_own_node_is_refused_by_what_works_inside_a_file() {
     example.type_the_opening_bracket();
     let whole = example.id_at(WHOLE_FILE);
 
-    for refusal in example.refusals_of_the_four(&whole) {
+    for refusal in example.refusals_of_the_three(&whole) {
         assert_eq!(refusal, not_parsing());
     }
 
     example.type_the_closing_bracket();
+    example.replace(&at, AT_RENAMED).unwrap();
+}
+
+/// A block of the whole file can be opened on it. Its one node is not kept, so an id from before the
+/// break is still followed.
+#[test]
+fn open_lines_takes_the_file_that_typing_broke() {
+    let example = Example::version_a();
+    let at = example.id_at(AT);
+    example.type_the_opening_bracket();
+    let whole = example.id_at(WHOLE_FILE);
+
+    let opened = example.open_lines(&whole).unwrap();
+
+    assert_eq!(opened.lines.bytes, 0..1047);
+    assert_eq!(opened.lines.lines, (1, 38));
+    assert_eq!(opened.lines.mark.kind, "file");
+    assert!(opened.lines.whole_file);
+    assert_eq!(opened.text.text, version_a_with("("));
+    assert_eq!(opened.text.version, opened.lines.version);
+    example.type_the_closing_bracket();
+    assert_eq!(example.settle(), Settled::Recorded);
+    assert_eq!(example.read(&at).unwrap().id.position, AT);
     example.replace(&at, AT_RENAMED).unwrap();
 }
 

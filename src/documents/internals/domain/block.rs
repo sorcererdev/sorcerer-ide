@@ -533,8 +533,8 @@ impl Block {
         BlockNow {
             number: self.number,
             file: self.file.clone(),
-            kind: self.measured.kind.clone(),
-            first_line: self.measured.first_line.clone(),
+            kind: self.measured.mark.kind.clone(),
+            first_line: self.measured.mark.first_line.clone(),
             state: BlockState::Shown,
             lines,
             text,
@@ -548,8 +548,8 @@ impl Block {
         BlockNow {
             number: self.number,
             file: self.file.clone(),
-            kind: self.measured.kind.clone(),
-            first_line: self.measured.first_line.clone(),
+            kind: self.measured.mark.kind.clone(),
+            first_line: self.measured.mark.first_line.clone(),
             state,
             lines: self.measured.lines,
             text: String::new(),
@@ -562,8 +562,8 @@ impl Block {
     fn overlaps(&self) -> DocumentsRefusal {
         DocumentsRefusal::BlockOverlaps {
             block: self.number,
-            kind: self.measured.kind.clone(),
-            first_line: self.measured.first_line.clone(),
+            kind: self.measured.mark.kind.clone(),
+            first_line: self.measured.mark.first_line.clone(),
         }
     }
 }
