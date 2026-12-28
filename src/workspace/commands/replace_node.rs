@@ -61,7 +61,8 @@ pub struct Replaced {
 /// sent again is refused: node 107 now has another hash. Had `at` been renamed on the disk
 /// instead (version D), the A id would be refused with "read again", and D kept.
 ///
-/// Commands run one at a time; a refused one changes nothing but what it took in from the disk.
+/// A refused command changes nothing but what it took in from the disk. The command is worked out before
+/// it takes the lock, and again when the file changed meanwhile (see `Workspace::change_worked_out_ahead`).
 pub fn replace_node(
     workspace: &Workspace,
     request: &ReplaceNodeRequest,

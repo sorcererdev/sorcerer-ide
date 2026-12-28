@@ -13,13 +13,17 @@ use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_f
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
+use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
-    Author, Beside, FilePath, HeldNode, Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
+    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
+    TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, held};
 
@@ -84,6 +88,14 @@ fn replace(workspace: &Workspace, node: &HeldNode, text: &str) -> Result<Replace
 
 fn text_now(workspace: &Workspace) -> String {
     file_text(workspace, &file(A_PATH)).unwrap().text
+}
+
+fn save(workspace: &Workspace) {
+    let request = SaveFileRequest {
+        file: None,
+        author: Author::Person,
+    };
+    save_file(workspace, &request).unwrap();
 }
 
 /// The text after `command` on the function `at`, with a line end typed while the command parses the
@@ -173,6 +185,71 @@ fn a_file_deleted_meanwhile_does_not_come_back() {
     assert!(matches!(refused, Err(Refusal::NoSuchFile { .. })));
     assert_eq!(disk.read(A_PATH), None);
     assert!(file_text(&workspace, &file(A_PATH)).is_err());
+}
+
+/// The same for a file that is renamed: it is not at its old path again, and it is not changed at the new.
+#[test]
+fn a_file_renamed_meanwhile_is_not_at_its_old_path_again() {
+    let (workspace, disk, parses) = two_open_files();
+    let at = id_at(&workspace, AT);
+    save(&workspace);
+    let text_before = text_now(&workspace);
+    let rename = RenameFileRequest {
+        file: file(A_PATH),
+        to: file("src/renamed.rs"),
+        author: Author::Person,
+    };
+    let other = Arc::clone(&workspace);
+    parses.during_the_next(move || drop(rename_file(&other, &rename).unwrap()));
+
+    let refused = replace(&workspace, &at, AT_RENAMED);
+
+    assert!(matches!(refused, Err(Refusal::NoSuchFile { .. })));
+    assert_eq!(disk.read(A_PATH), None);
+    let renamed = file_text(&workspace, &file("src/renamed.rs")).unwrap().text;
+    assert_eq!(renamed, text_before);
+}
+
+/// A save changes no text, and still the file is another one: what was worked out before it does not know
+/// what is on the disk now. Kept, it would have the next save refused as changed on the disk.
+#[test]
+fn a_save_meanwhile_is_not_forgotten() {
+    let (workspace, disk, parses) = two_open_files();
+    let at = id_at(&workspace, AT);
+    let other = Arc::clone(&workspace);
+    parses.during_the_next(move || save(&other));
+
+    replace(&workspace, &at, AT_RENAMED).unwrap();
+
+    save(&workspace);
+    assert_eq!(disk.read(A_PATH), Some(text_now(&workspace)));
+}
+
+/// A key and its undo give the same text again, but they are changes 2 and 3 of the file, after the line
+/// end that opened it. So the replace is change 4, and not 2 once more.
+#[test]
+fn a_key_and_its_undo_meanwhile_keep_their_numbers() {
+    let (workspace, _disk, parses) = two_open_files();
+    let at = id_at(&workspace, AT);
+    let undo = TakeBackRequest {
+        edits: vec![TypedEdit {
+            file: file(A_PATH),
+            number: ChangeNumber::FIRST.next(),
+        }],
+        author: Author::Person,
+    };
+    let typist = Arc::clone(&workspace);
+    parses.during_the_next(move || {
+        type_a_line_end(&typist, A_PATH);
+        take_back(&typist, &undo).unwrap();
+    });
+
+    let replaced = replace(&workspace, &at, AT_RENAMED).unwrap();
+
+    let [Event::FileChanged { number, .. }] = &replaced.events[..] else {
+        panic!("one change, not {:?}", replaced.events);
+    };
+    assert_eq!(number.get(), 4);
 }
 
 /// A key in another file is no reason to work the replace out again, and it is not lost.

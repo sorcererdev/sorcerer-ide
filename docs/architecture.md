@@ -224,8 +224,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 ## What `workspace` and `protocol` are, as built
 
 - **`workspace`** holds the open files as state behind one lock: each is its text, its tree, what
-  the disk held when it was read, and the maps (steps) since it was opened. A command takes the
-  lock and replaces the whole state; a query reads a snapshot of it and never sees a command half
+  the disk held when it was read, and the maps (steps) since it was opened. A command replaces the
+  whole state under the lock, also when it was worked out before it took it; a query reads a snapshot
+  of the state and never sees a command half
   done. The types its commands and queries take and return (`FilePath`, `HeldNode`, `Refusal`,
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
@@ -305,7 +306,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   worked out again, at most 3 times, and then run under the lock. A change in another file does not send it
   back. `delete_file` removes the file from the disk, so it cannot be run twice: it settles what was typed
   first (`settle_before_the_lock`) and then runs under the lock. **Known limit:** a key still waits for a
-  command on a file that is not open yet, and for one that was sent back 3 times.
+  command on a file that is not open yet, and for one that was sent back 3 times. The settling of a key counts
+  as a change of the file too, so in a file of 5,839 lines keys that go on coming 15 ms apart or less still
+  wait for a parse now and then, as before. Other parses are still made under the lock: of a new file, of one
+  renamed to another language, and of a change taken in from the disk.
 - **A key does not read the file when nothing changed there.** Every look at the disk checks how the disk
   spells the path, and then reads the file whole, but for the looks of `edit_text` and `take_back`
   (`look_at_the_disk_for_a_key`). Those ask the `Files` port for the file's **stamp** first: its length, its
