@@ -170,8 +170,9 @@ impl Nodes {
     /// their lines, comments and attributes left out. `None` when two of the outermost share a line, as
     /// the block cannot be parted there: `later` typed on the line of `now`'s closing bracket.
     ///
-    /// A node that shares its line only with a node around it is passed over. In a block that ends with
-    /// the line `[t2]`, whose pairs are below the block, the key `t2` is such a node.
+    /// A node is passed over first when it shares a line with a node around it that reaches outside and
+    /// begins or ends there. In a block that ends with the line `[t2] # why`, whose pairs are below the
+    /// block, the key `t2` is such a node.
     fn nodes_to_divide_by(&self, bytes: &Range<usize>) -> Option<Vec<&MarkedNode>> {
         let outermost = self.outermost_inside(bytes);
         if self.two_share_a_line(&outermost) {
@@ -210,7 +211,9 @@ impl Nodes {
     /// What to do with the node at `position` on the way to the outermost ones inside `bytes`.
     ///
     /// It goes only into a node that reaches outside `bytes`, and takes one that is inside them or is
-    /// a comment.
+    /// a comment. It passes over one that stands on the line where the node around it, which reaches
+    /// outside, begins or ends: that line is the outer node's. No node further out need be asked, as
+    /// one that begins or ends on the line has the parent do so too.
     ///
     /// No comment or attribute divides a block. One that leads a node goes with it, and any other is
     /// kept with the part above it: whoever writes the comment first has not begun a new block. It is
@@ -225,10 +228,33 @@ impl Nodes {
         if self.file.tree().nodes()[position as usize].range.end <= bytes.start {
             return Step::Over;
         }
-        if self.is_a_comment(position) || self.has_its_lines_inside(position, bytes) {
+        if self.is_a_comment(position) {
             return Step::Take;
         }
-        Step::Into
+        if !self.has_its_lines_inside(position, bytes) {
+            return Step::Into;
+        }
+        if self.is_on_an_edge_line_of_its_parent(position) {
+            return Step::Over;
+        }
+        Step::Take
+    }
+
+    /// Whether the node at `position` shares a line with the start or the end of the node around it,
+    /// which is no root. In `fn g(x: u8) {` with the body below it, both `g` and `(x: u8)` do.
+    ///
+    /// A node that fills whole lines shares none. The first pair of a YAML mapping begins where the
+    /// mapping does, and is still a node to divide by.
+    fn is_on_an_edge_line_of_its_parent(&self, position: u32) -> bool {
+        if self.marked.at(position).is_some() {
+            return false;
+        }
+        let (first, last) = self.file.lines(position);
+        self.file.tree().nodes()[position as usize]
+            .parent
+            .filter(|parent| !is_a_root(&self.file, *parent))
+            .map(|parent| self.file.lines(parent))
+            .is_some_and(|parent| parent.0 == first || parent.1 == last)
     }
 
     /// Whether two neighbours among the `outermost` nodes stand on one line and cannot be parted, as one

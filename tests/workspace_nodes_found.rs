@@ -572,6 +572,60 @@ fn a_statement_that_goes_on_below_the_block_does_not_keep_it_whole() {
     assert_eq!(own, 0);
 }
 
+/// The line `[t2] # why` belongs to the table that goes on below, whatever stands on it.
+#[test]
+fn a_table_header_with_a_comment_leaves_the_block_the_mark_of_the_pair() {
+    let desk = Desk::with("small.toml", "[t]\nc = 3\nd = 4\n");
+    let mark = desk.mark_of(1, "c = 3");
+
+    desk.type_and_settle(10, "[t2] # why\n");
+    desk.type_and_settle(9, "0");
+    let found = desk.here(within(mark, 4..22));
+
+    assert_eq!(found.bytes, 4..22);
+    assert_eq!(found.mark, desk.mark_of(1, "c = 30"));
+}
+
+#[test]
+fn a_statement_with_a_type_that_goes_on_below_leaves_the_block_the_mark_of_the_call() {
+    let desk = Desk::rust("fn f() {\n    a();\n    c();\n}\n");
+    let mark = desk.mark_of(1, "a();");
+
+    desk.type_and_settle(18, "    let y: u8 =\n");
+    desk.type_and_settle(13, "a");
+    let found = desk.here(within(mark, 9..35));
+
+    assert_eq!(found.bytes, 9..35);
+    assert_eq!(found.mark, desk.mark_of(1, "aa();"));
+}
+
+#[test]
+fn a_function_header_that_goes_on_below_leaves_the_block_the_mark_of_the_call() {
+    let desk = Desk::rust("fn f() {\n    a();\n    b();\n}\n");
+    let mark = desk.mark_of(1, "a();");
+
+    desk.type_at(27, "    }\n");
+    desk.type_and_settle(18, "    fn g(x: u8, y: u8) {\n");
+    desk.type_and_settle(13, "a");
+    let found = desk.here(within(mark, 9..44));
+
+    assert_eq!(found.bytes, 9..44);
+    assert_eq!(found.mark, desk.mark_of(1, "aa();"));
+}
+
+/// The price of the rule: `b` and `c` are whole, but they stand on the opening line of a module that
+/// goes on below the block. They are passed over, and stay in the block of `a`.
+#[test]
+fn functions_on_the_opening_line_of_a_module_that_goes_on_below_are_passed_over() {
+    let desk = Desk::rust("fn a() {}\nmod m { fn b() {} fn c() {}\n    fn d() {}\n}\n");
+    let old = desk.mark_of(1, "fn d() {}");
+
+    let found = desk.here(within(old, 0..38));
+
+    assert_eq!(found.bytes, 0..38);
+    assert_eq!(found.mark, desk.mark_of(1, "fn a() {}"));
+}
+
 /// The comment leads `a`, which is outside the block. The block takes the comment's new mark all the
 /// same, so that it is found by it when nothing is known of its edges.
 #[test]
