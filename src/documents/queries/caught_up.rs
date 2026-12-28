@@ -40,6 +40,9 @@ impl CaughtUp {
 /// read, and another author may have moved it by then. What the request itself changed is followed
 /// from what the workspace's command gave. A query changes nothing: the document it gives is kept, or
 /// not, by the command that asked.
+///
+/// A file that was set aside when it went from the disk is not refused, there again or not: the blocks are
+/// caught up with it as it was held, and the edit that follows finds out.
 pub(in crate::documents) fn caught_up(
     documents: &Documents,
     document: Document,

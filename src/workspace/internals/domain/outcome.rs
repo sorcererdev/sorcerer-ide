@@ -28,8 +28,8 @@ impl<T> Outcome<T> {
     }
 
     /// The command was refused, after the `events` that `open` keeps all the same: a change the
-    /// look took in from the disk, or the files a save wrote before it stopped. Often there are
-    /// none.
+    /// look took in from the disk, a file it found gone, or the files a save wrote before it stopped. Often
+    /// there are none.
     pub fn refused(open: OpenFiles, events: Vec<Event>, refusal: Refusal) -> Outcome<T> {
         Outcome {
             open,

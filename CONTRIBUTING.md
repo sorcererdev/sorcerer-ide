@@ -109,7 +109,8 @@ row. `sorcerer-ide document` prints the same document in the terminal.
 
 What you type goes to the core, and the window shows the text once the core has it. Changes that others
 make, an agent say, are shown as they are made. So is a change that reaches the disk by another way, such
-as `git checkout` or `cargo fmt`: the core watches the folder, but for `.git/` and `target/`. A file with
+as `git checkout` or `cargo fmt`: the core watches the folder, and any change in it, but for one under
+`target/`, has the core look at its open files. A file with
 unsaved edits keeps them, and is not saved over what is on the disk. When the core ends, the window stays
 open, says that it is not answering, and connects again once a core serves; look then at the last thing you
 typed, as it may not have arrived. Nothing is on the disk until you save (`:w`).

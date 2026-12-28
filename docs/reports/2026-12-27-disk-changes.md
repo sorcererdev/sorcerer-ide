@@ -22,6 +22,9 @@ real program. All was run on macOS only.
    message, `look_at_the_disk`. Reading the document again would have shown the change in that window alone.
 4. **The hand run** is at the end. It is best done before the merge: what a checkout looks like in the window
    is not tested.
+5. **A file seen half written costs more than was thought,** and nothing is built against it. It is the first of
+   the limits under "What the window shows", and step 9 of the hand run shows it. *To decide:* accept it for
+   this merge and solve it in part 4, or mend it before.
 
 ## What was built
 
@@ -38,7 +41,7 @@ as one change by `disk`. With unsaved edits the edits stay, the file is marked, 
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,877 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+**Tests:** 1,880 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
 Since macOS can be late just after the start, most make their change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
 the same one, and a longer pause only makes a test slower. Two tests run on Linux only, and CI is their first
@@ -61,8 +64,11 @@ a lost count and an error are hints is known from the code only, as no test can 
 4. **What happens under `target/` is no hint,** at the top of the repository only, and what happens under `.git/`
    is one. So a build causes no looks, and every git operation ends with one round. *If wrong:* a file under
    `target/` that is open in a window shows a change late, and a commit costs one to three rounds.
-5. **There is no waiting to see whether more comes.** A file seen half written is taken in, and again when the
-   rest is there. *If wrong:* a block that flickers, and two changes by `disk` where one was made.
+5. **There is no waiting to see whether more comes.** A file seen half written is taken in as it is, and again
+   when the rest is there. *If wrong:* more than a flicker, and two changes by `disk` where one was made. A
+   block of a part of the file can stay empty for good, a key typed in it lands elsewhere in the file, and an
+   undo in that file is lost. "What the window shows", under the known limits, has it in full. Whether and how
+   to mend it is for the maintainer to decide.
 6. **Links are not followed.** What a link leads to inside the repository is watched where it is. *If wrong:*
    nothing, as a file is only ever open under its own path.
 
@@ -137,6 +143,24 @@ change anywhere in the folder, and when a window gets the focus. What is left:
 
 **What the window shows**
 
+- **A file seen half written can leave a block empty for good.** Another program cuts the file to nothing, a look
+  falls before it writes, and a later look finds the whole text. Those are two changes by `disk`. What follows,
+  each seen in a trial:
+  - A block of a part of the file, which today only `sorcerer-ide add` makes, stays `shown` and empty, though
+    its lines are in the file. It stands where the file was cut: at line 1 when the look found nothing, and at
+    line 15 when it found the first 500 bytes.
+  - A key typed in that block goes into the file there: at byte 500, inside a word of a comment, twenty lines
+    above the function that the block was of.
+  - An undo of what was typed and saved in that file before is refused once, and then forgotten.
+
+  A block of the whole file, which is what the window opens, has its text again, but the cursor goes to the top.
+  A key pressed in the empty moment leaves the file held as that one letter, unsaved, and marked as changed on
+  the disk. Those two are known from the code.
+
+  It needs a program that pauses between cutting and writing, as `some-tool > src/a.rs` does when the tool takes
+  a moment. With the real watcher on an idle Mac the file was taken in empty in 0 of 20 writes with a pause of
+  0, 1 or 5 ms, and in 20 of 20 with one of 20 or 100 ms. `git checkout` and `cargo fmt` are not known to pause
+  so long. Linux tells sooner, so a shorter pause may be enough there.
 - **A folder of an open file that becomes a file, and bytes that are not text** are not told to the window. The
   look is refused, and the window goes on showing the old text as if it were the file's, until the document is
   read again. A folder put where an open file was is a file gone, and is told.
@@ -145,11 +169,12 @@ change anywhere in the folder, and when a window gets the focus. What is left:
 - **A block of a part of a file can be `behind` for good** where another file was made through the core as above.
   The window then has the document read again every 250 ms, without end. That is older than this work. A change
   that nobody told of no longer leads to it: a block first read as `behind` has the core look once, and once
-  more when it is still `behind` after a change was taken in.
-- **A late `block_lost` can mark a block that is there.** A reading of the document can overtake it. If the
-  file is back by then, the reading has the text, and with it the number of the change that the return will
-  be. Then the loss is told, and after it that change, which the window takes for one it has. The block says
-  `lost` until its next change after that, or the next reading.
+  more when it is read as `behind` again after it has followed another change.
+- **A reading can see what no look sees.** The document is read while a file is away, or has another text for
+  a moment, and the text that the core holds is back before the core looks. Nothing changed for the core then,
+  so it tells of nothing. The block says `lost`, or shows the text of that moment, until its next change or the
+  next reading. An edit in it is refused. In 150,000 random runs, each with a file that goes and comes back many
+  times, 23 ended with such a `lost`, and 1 with such a text.
 - **A block can say `shown` while its file is gone.** It needs a file that is back, is read, and goes again
   before the core has looked at its return. The core told of the loss before and tells of no second one. The
   text is then that of the last reading, and an edit in it is refused.
@@ -198,3 +223,4 @@ Begin with nothing unsaved and `git status` clean.
 | 6 | Have an agent change files and run `cargo build` meanwhile, and type in the window | No letter is slow or lost; the agent's changes show | |
 | 7 | Do 1 again while the agent and the build go on, then go to another program and back to the window | As 1. The new text may come late by itself, and shows at once when the window gets the focus; the core's terminal says nothing | |
 | 8 | Leave all alone for a minute and look at the core in Activity Monitor | It uses no processor time | |
+| 9 | A file seen half written. With `git status` clean, find a function with `sorcerer-ide nodes src/kernel/hash.rs --kind function_item`, add it with `sorcerer-ide add src/kernel/hash.rs <its id>`, and run `(sleep 0.1; git show HEAD:src/kernel/hash.rs) > src/kernel/hash.rs` | The known limit: the added block is empty, at line 1, and stays so, though `git status` is clean and the function is in the file. Type nothing in it. A core stopped and started again no longer has the block | |

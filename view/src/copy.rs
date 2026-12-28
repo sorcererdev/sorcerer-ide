@@ -44,6 +44,8 @@ pub enum Left {
 enum Step {
     /// The copy holds the change already, or shows no such block.
     Nothing,
+    /// The block is this one, whose text has the change already: its file is there again.
+    ThereAgain(Box<WireBlock>),
     /// The change's block is this one now.
     To(Box<WireBlock>),
     /// It does not go on from the text of the block.
@@ -113,7 +115,8 @@ impl DocumentCopy {
     /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`: it moves the version,
     /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
     /// be read again. A block whose file is gone is judged the same, by the text it keeps, and a change that
-    /// is applied shows it again. A change to a text that is out of date for any other reason, or that never
+    /// is applied shows it again. So does the change that gave that text, told of after the loss (see
+    /// `there_again`). A change to a text that is out of date for any other reason, or that never
     /// was here, has it read again. One to a block that the copy does not have does nothing.
     pub fn after_changes(self, changes: &[WireBlockChange]) -> (DocumentCopy, Applied) {
         let nothing_yet = Applied {
@@ -125,6 +128,7 @@ impl DocumentCopy {
             .fold((self, nothing_yet), |(copy, applied), change| {
                 match copy.step_of(change) {
                     Step::Nothing => (copy, applied),
+                    Step::ThereAgain(block) => (copy.moved_on(*block, change), applied),
                     Step::To(block) => (copy.moved_on(*block, change), applied.with(change)),
                     Step::ToReadAgain => (copy, applied.left_to_read_again()),
                 }
@@ -150,7 +154,8 @@ impl DocumentCopy {
             return Step::ToReadAgain;
         }
         if holds(block, change) {
-            return Step::Nothing;
+            return there_again(block, change)
+                .map_or(Step::Nothing, |block| Step::ThereAgain(Box::new(block)));
         }
         block_after(block, change).map_or(Step::ToReadAgain, |after| Step::To(Box::new(after)))
     }
@@ -301,6 +306,27 @@ fn is_saved(block: &WireBlock) -> bool {
 fn holds(block: &WireBlock, change: &WireBlockChange) -> bool {
     change.number < block.last_change
         || (change.number == block.last_change && change.new == block.version)
+}
+
+/// `block`, which holds `change`, shown again, or `None` when it is shown, or the change is older than its
+/// text. Only a block whose file is gone is asked about here.
+///
+/// The core tells of what happened in order, but a reading, or the reply to an edit, can come before what
+/// was told late. So a window can have the text of a file that is back, and then hear of the loss. The
+/// change that gave that text comes after the loss, and says that the file is there with it. Where a reading
+/// told of the loss first, the change may be older than it: the loss is told next then, and marks the block
+/// again.
+///
+/// It is marked as unsaved here, for where the version on the disk is not known: a text that was read as
+/// saved gives that version. `moved_on` says better where it is known.
+fn there_again(block: &WireBlock, change: &WireBlockChange) -> Option<WireBlock> {
+    let gave_the_text = change.number == block.last_change;
+    (gave_the_text && !is_up_to_date(block)).then(|| WireBlock {
+        state: SHOWN.to_string(),
+        reason: None,
+        unsaved: true,
+        ..block.clone()
+    })
 }
 
 /// `block` after `change`, or `None` when the change does not go on from its text.

@@ -258,9 +258,16 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `take_in_from_disk` looks once at every held file, open or set aside, in path order, one file for each
   call, and announces what each look took in. A hint that comes during a round waits, and makes one more round
   after it, however many came. So a hint can be late or say too little, and no change is missed for that:
-  what is true is what the look finds. Our own save is found to be nothing new, and a file seen half written
-  is looked at again after the next hint. A look reads one file: about 30 µs with 50 files held and 65 µs with
-  500, so a round takes 1.6 ms and 32 ms, and a key can go between two looks (one Mac, in release).
+  what is true is what the look finds. Our own save is found to be nothing new. A look reads one file: about
+  30 µs with 50 files held and 65 µs with 500, so a round takes 1.6 ms and 32 ms, and a key can go between two
+  looks (one Mac, in release).
+  **A file seen half written is taken in as it is,** and again after the next hint, as two changes by `disk`.
+  The first takes out of each block what is not written yet, and the second puts it back outside a block that
+  ended at the cut. So a block of a part of the file can stay `shown` and empty, at the cut, though its lines
+  are in the file, and a key typed in it goes into the file there. A block of the whole file has its text
+  again, with the cursor at the top. An undo of what was typed in the file before is refused once and then
+  forgotten. A program that cuts a file to nothing and waits 20 ms before it writes brings this about
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers). How to mend it is not decided.
 - **Who gives a hint.** The adapter `WatchedFolder` has the system's own watcher (the crate `notify`, named in
   that file alone), and gives a hint once its watch has begun and for each thing it is told: also for an error,
   a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Two
@@ -583,7 +590,9 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
   why. When the file of a `lost` block is back, a `block_changed` goes on from the text kept, with no edits
   when it is the same, and the view applies it as any other: the block is shown, with the cursor on its
-  text. A document read again leaves the text kept as it is until the block is shown, and then brings the
+  text. A reading, or the reply to a key, can give the view that text before the push of the loss comes. The
+  change that gave the text is then told after the loss, and shows the block again as it is.
+  A document read again leaves the text kept as it is until the block is shown, and then brings the
   core's.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to

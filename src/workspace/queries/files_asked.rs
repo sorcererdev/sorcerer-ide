@@ -27,7 +27,7 @@ pub(in crate::workspace) struct AllLooked<'a, T> {
     pub now: Result<Vec<FileAsked<'a, T>>, Refusal>,
     /// The open files with what the looks took in, which a command keeps even when it then refuses.
     pub open: OpenFiles,
-    /// The changes taken in from the disk, in order.
+    /// What was taken in from the disk, in order: the changes of files, and the files found gone.
     pub taken_in: Vec<Event>,
 }
 

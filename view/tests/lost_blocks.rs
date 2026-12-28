@@ -241,16 +241,24 @@ fn the_cursor_stays_in_an_empty_file_that_is_lost() {
     assert_eq!(view.status(), GONE);
 }
 
-/// Both are told of late. The change is in the text already, and the save is of a file that is gone.
-#[test]
-fn a_change_it_has_and_a_save_told_of_after_the_loss_do_nothing() {
-    let mut view = view_in_the_second();
-    let at_change_1 = WireBlock {
-        version: version(1),
-        last_change: 1,
+/// Block 2 as it is read at change 2, saved or not.
+fn second_at_change_2(unsaved: bool) -> WireBlock {
+    WireBlock {
+        version: version(2),
+        last_change: 2,
+        unsaved,
         ..second(SECOND_TEXT)
-    };
-    view.take(document(vec![block(1, FIRST_TEXT), at_change_1]));
+    }
+}
+
+/// Both are told of late. The change is older than the text, and the save is of a file that is gone.
+#[test]
+fn an_older_change_and_a_save_told_of_after_the_loss_do_nothing() {
+    let mut view = view_in_the_second();
+    view.take(document(vec![
+        block(1, FIRST_TEXT),
+        second_at_change_2(false),
+    ]));
     view.take(lost(2));
     let before = view.frame();
 
@@ -265,6 +273,30 @@ fn a_change_it_has_and_a_save_told_of_after_the_loss_do_nothing() {
 
     assert_eq!(view.frame(), before);
     assert_nothing_changed(&mut view, "a change and a save");
+}
+
+/// A reading had the text of the file that was back before the loss was told of. The change that gave that
+/// text comes after the loss, so the file is there. Its edits are in the text already: neither the text nor
+/// the cursor moves.
+#[test]
+fn a_change_it_has_that_is_told_of_after_the_loss_shows_the_block_again() {
+    for (unsaved, header) in [
+        (false, "src/b.rs  lines 1-2"),
+        (true, "src/b.rs  lines 1-2  unsaved"),
+    ] {
+        let mut view = view_in_the_second();
+        let read = second_at_change_2(unsaved);
+        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        press(&mut view, "w");
+        view.take(lost(2));
+
+        view.take(pushed(in_the_second(change(2, 0, "x"))));
+
+        assert_texts_and_cursor_stay(&mut view, header);
+        assert_eq!(headers(&view)[1], header);
+        assert_eq!(anchor_and_head(&view), (4, 4), "{header}");
+        press_with_an_edit_in_flight(&mut view, "x");
+    }
 }
 
 // --- Reading and copying in it ---------------------------------------------------------------------
@@ -1025,6 +1057,28 @@ fn an_edit_in_flight_when_the_file_went_lands_once_it_is_back() {
     assert_eq!(head(&desk.view), 1034);
     desk.take_pushes_up_to(2);
     assert_shown_with_nothing_read(&desk, &typed);
+}
+
+/// The document is read while the file is back and the core has not looked, and the view hears of the loss only
+/// after that. Then the core tells of the return, which the reading had.
+#[test]
+fn a_block_read_before_its_loss_is_told_of_is_shown_by_the_return() {
+    let mut desk = Desk::on_version_a().at(1033);
+    let loss = loss_told_of(&desk);
+    desk.core.disk.write(A_PATH, VERSION_A);
+    desk.link.ask(&text_of_main()).unwrap();
+    let read = desk.link.next_soon();
+    desk.view.take(Input::FromCore(read));
+
+    desk.view.take(loss);
+    assert_eq!(desk.view.blocks()[0].state, "lost");
+    comes_back(&mut desk, VERSION_A, 1);
+
+    assert_eq!(desk.view.blocks()[0].state, "shown");
+    assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
+    desk.press("i q");
+    let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
+    assert_eq!(desk.text(), typed);
 }
 
 #[test]

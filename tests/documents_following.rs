@@ -188,20 +188,24 @@ impl Core {
     /// told of the blocks.
     fn gone(&self) -> Vec<DocumentEvent> {
         self.disk.delete(A_PATH);
-        self.disk.tell_something_changed();
         self.take_in_and_follow()
     }
 
     /// The same once another program puts `text` at the example file's path.
     fn back_with(&self, text: &str) -> Vec<DocumentEvent> {
         self.disk.write(A_PATH, text);
-        self.disk.tell_something_changed();
         self.take_in_and_follow()
     }
 
     fn take_in_and_follow(&self) -> Vec<DocumentEvent> {
-        while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
+        self.look_without_following();
         self.follow()
+    }
+
+    /// The core is told that something changed, and looks at each file it holds. What it finds waits.
+    fn look_without_following(&self) {
+        self.disk.tell_something_changed();
+        while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
     }
 
     /// The whole text of the example file as the workspace holds it.
@@ -883,6 +887,54 @@ fn a_block_of_part_is_behind_only_until_the_return_is_taken_in() {
     assert_eq!(read, [BlockState::Behind, BlockState::Shown]);
     assert_eq!(core.block().state, BlockState::Shown);
     assert_eq!(core.block().text, before.text);
+}
+
+/// The line put in above the block, the loss and the return are not followed yet, but the workspace keeps
+/// them. A reading takes the block through them all: also when the same text is back and no command has
+/// looked, as the file is then held as it was. Another text is a change that nobody has taken in.
+#[test]
+fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back() {
+    let with_a_line = format!("// one\n{VERSION_A}");
+    let with_two_lines = format!("// two\n{with_a_line}");
+    for (back, read_before_the_look, first_line) in [
+        (&with_a_line, BlockState::Shown, 1),
+        (&with_two_lines, BlockState::Behind, 2),
+    ] {
+        let core = Core::over_version_a();
+        let before = core.add("main", A_PATH, NOW);
+        core.type_in(A_PATH, &[(0..0, "// one\n")]);
+        core.save(A_PATH);
+        core.disk.delete(A_PATH);
+        core.look_without_following();
+        core.disk.write(A_PATH, back);
+
+        let not_looked_at = core.block();
+        core.look_without_following();
+        let not_followed = core.block();
+        let told = core.follow();
+        let followed = core.block();
+
+        assert_eq!(not_looked_at.state, read_before_the_look);
+        if not_looked_at.state == BlockState::Shown {
+            assert_eq!(not_looked_at.text, before.text);
+            assert_eq!(not_looked_at.lines, moved_down(before.lines, 1));
+        }
+        assert_eq!(not_followed.state, BlockState::Shown);
+        assert_eq!(not_followed.text, before.text);
+        assert_eq!(not_followed.lines, moved_down(before.lines, first_line));
+        assert_eq!(followed, not_followed);
+        let numbers: Vec<u64> = changes_in(&told, "main")
+            .iter()
+            .map(|change| change.number.get())
+            .collect();
+        assert_eq!(numbers, [1, 2], "the line, and the return");
+        assert!(told.contains(&lost("main", 1)));
+    }
+}
+
+/// `lines` with `count` lines put in above them.
+fn moved_down(lines: (usize, usize), count: usize) -> (usize, usize) {
+    (lines.0 + count, lines.1 + count)
 }
 
 /// A file deleted, by whoever, loses each of its blocks, in the document's order, and the other
