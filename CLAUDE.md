@@ -68,7 +68,8 @@ The rules above are the core's. The two other crates have their own, short:
   block whose text is not its file's now (`lost`, `behind`, `unreadable`) keeps the last text shown, to
   read and copy and not to change; only `view/src/out_of_date.rs` names these states. One request is in
   flight at a time; what is pressed meanwhile waits in line. The window reads its link on one thread and
-  writes it on another, and its own thread waits for the core for 4 ms at most.
+  writes it on another, and its own thread waits for the core for 4 ms at most. A third thread works out
+  the colours of long blocks, and the window's own thread never waits for it.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

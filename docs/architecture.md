@@ -658,8 +658,8 @@ names them.
     grammars' own highlight queries, behind a trait; worked out once for each version of a block's
     text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
     shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
-    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file
-    and at that version, and the spans fit its text. The answers must come in the order they were asked for;
+    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file,
+    at that version and on those lines, and the spans fit its text. Answers may come in any order;
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,

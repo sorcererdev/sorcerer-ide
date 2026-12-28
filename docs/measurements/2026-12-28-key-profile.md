@@ -97,8 +97,10 @@ that is about 7.7 ms of colouring, 0.3 ms of other work in the window and 0.3 ms
 ## Measured again, after the work
 
 The three files of [2026-12-27](2026-12-27-window-typing.md), run again on 2026-12-28 at commit `2c3a3ec`, with
-its command: release build, three runs of 500 timed keys, alone and with the agent. All 9,000 keys were "not
-active, NOT visible", as the old ones were, so the numbers are the work alone. The load was 1 to 2.
+its command: release build, three runs of 500 timed keys, alone and with the agent. Its `measure.sh` was changed
+in two places: the temporary folder was moved, and the file of keys was copied out. All 9,000 keys were "not
+active, NOT visible", as the old ones were, so the numbers are the work alone. The load was 1.4 to 2.2 at the
+start of each round.
 
 **Yes, `cases.toml` alone is under 2 ms at p50: 0.56 ms, 0.56 ms and 0.56 ms in the three runs.** It was 9.1 to
 9.2 ms.
@@ -111,12 +113,14 @@ to follow was not measured.**
 
 - **`fixed_clock.rs` is higher at p50 than on 2026-12-27, but not by this work.** It was 0.73 to 0.94 ms and is
   1.15 to 1.21 ms. The commit of the old numbers, built and run again the same day, gave 1.21, 1.23 and 1.23 ms
-  alone, against 1.15, 1.15 and 1.16 ms for `2c3a3ec` run in turn with it. So the difference is in the machine or
-  its state, which was not looked into.
+  alone, against 1.15, 1.15 and 1.16 ms for `2c3a3ec` run in turn with it. So the difference is in the machine,
+  its state or how it was run, which was not looked into. That old build gave 8.33 ms at p50 for `cases.toml`
+  alone that day, against 9.1 to 9.2 ms on 2026-12-27: it is the "before" of the same day for the gain.
 - **With the agent, the slowest keys in `kept.rs` are slower than the old ones in some runs:** greatest 12.1 ms
   against 9.6 ms, p99 9.5 ms against 8.6 ms, and 20 of 1,500 keys not in the first paint against 7. The commit
   before this work (`743d7d9`), run the same day in turn with `2c3a3ec`, had a p99 of 9.5 to 13.2 ms and a
   greatest of 12.9 to 15.6 ms there. So this does not come from this work either.
+
 
 ### To the end of the paint
 
@@ -159,4 +163,5 @@ Each is out of 1,500.
 
 **With the agent, the slowest keys are still the ones the core answers late.** In `cases.toml` about one key in
 eleven was not in the first paint, and the slowest took 20 ms. The window's thread was held for about 5 ms at
-most: the 4 ms it waits for the reply, and the work. Why the core is late was not looked into.
+most: the 4 ms it waits for the reply, and the work. Why the core is late was looked into afterwards:
+[the report](../reports/2026-12-28-key-cost.md#to-know-or-decide) has what was found.
