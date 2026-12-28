@@ -683,10 +683,9 @@ fn an_edit_of_a_file_that_another_was_made_in_place_of_is_not_kept() {
     create_file(&workspace, &another).unwrap();
 
     assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
-    let typed_after = type_in(&workspace, NOTES, 0..0, "y");
-    assert!(typed_after > 1);
+    assert_eq!(type_in(&workspace, NOTES, 0..0, "y"), 2);
     assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
-    undo(&workspace, NOTES, &[typed_after]).unwrap();
+    undo(&workspace, NOTES, &[2]).unwrap();
     assert_eq!(text_now(&workspace, NOTES), LETTERS);
 }
 

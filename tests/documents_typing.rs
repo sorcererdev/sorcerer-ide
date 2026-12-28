@@ -1675,29 +1675,90 @@ fn an_undo_outlives_a_file_that_went_and_came_back() {
     }
 }
 
-/// The person is told why once, and the next undo takes back what was typed before. A folder at the path
-/// is a file gone too.
+/// The person is told why once, and the next undo takes back what was typed before, here in another
+/// file.
 #[test]
 fn an_undo_while_the_file_is_gone_is_refused_and_forgotten() {
+    let core = Core::over_version_a();
+    let notes = core.add(NOTES, WHOLE_FILE);
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&notes, 0..0, "zero\n"));
+    core.type_one(edit_of(&whole, 1037..1037, "("));
+    version_a_goes(&core, Author::Disk);
+
+    let refused = core.undo();
+    let next = core.undo().unwrap();
+
     let gone = Refusal::NoSuchFile { file: file(A_PATH) };
-    let a_folder = Refusal::a_folder(&file(A_PATH));
-    for (is_a_folder_there, refusal) in [(false, gone), (true, a_folder)] {
+    assert_eq!(refused, Err(DocumentsRefusal::Workspace(gone)));
+    assert_eq!(next.group, GroupNumber(1));
+    assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+/// Under unsaved edits a file is held also with a folder at its path, and a folder with nothing unsaved is
+/// refused in the same words. So the refusal never costs an undo.
+#[test]
+fn an_undo_and_a_redo_refused_for_a_folder_are_kept_until_the_file_is_back() {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    let one = core.type_one(edit_of(&whole, 0..0, "// one\n"));
+    core.type_one(edit_of(&whole, 1037..1037, "()"));
+    let typed = core.text(A_PATH);
+    let a_folder = || {
+        Err(DocumentsRefusal::Workspace(Refusal::a_folder(&file(
+            A_PATH,
+        ))))
+    };
+
+    a_folder_replaces_version_a(&core);
+    assert_eq!(core.undo(), a_folder());
+    version_a_replaces_the_folder(&core);
+    core.undo().unwrap();
+    assert_eq!(core.text(A_PATH), format!("// one\n{VERSION_A}"));
+
+    a_folder_replaces_version_a(&core);
+    assert_eq!(core.redo(), a_folder());
+    version_a_replaces_the_folder(&core);
+    core.redo().unwrap();
+    assert_eq!(core.text(A_PATH), typed);
+    core.undo().unwrap();
+    assert_eq!(core.undo().unwrap().group, one.group);
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+fn a_folder_replaces_version_a(core: &Core) {
+    core.disk.delete(A_PATH);
+    core.disk.write(&format!("{A_PATH}/a.rs"), "");
+}
+
+fn version_a_replaces_the_folder(core: &Core) {
+    core.disk.delete(&format!("{A_PATH}/a.rs"));
+    core.disk.write(A_PATH, VERSION_A);
+}
+
+/// The key comes before the look at the file that is back. It lands as it does when no look fell in the
+/// gap: the disk's change is taken in first, and the block goes through it.
+#[test]
+fn a_key_in_part_of_a_file_lands_once_the_file_is_back_with_another_text() {
+    for is_seen_to_go in [true, false] {
         let core = Core::over_version_a();
-        let notes = core.add(NOTES, WHOLE_FILE);
-        let whole = core.add(A_PATH, WHOLE_FILE);
-        core.type_one(edit_of(&notes, 0..0, "zero\n"));
-        core.type_one(edit_of(&whole, 1037..1037, "("));
-        version_a_goes(&core, Author::Disk);
-        if is_a_folder_there {
-            core.disk.write(&format!("{A_PATH}/a.rs"), "");
+        let now = core.add(A_PATH, NOW);
+        core.agent_types(A_PATH, &[(0..0, "")]);
+        if is_seen_to_go {
+            version_a_goes(&core, Author::Disk);
+        } else {
+            core.save();
+            core.disk.delete(A_PATH);
         }
+        core.disk.write(A_PATH, &format!("// one\n{VERSION_A}"));
 
-        let refused = core.undo();
-        let next = core.undo().unwrap();
+        let typed = core.type_one(edit_of(&now, 51..51, "("));
 
-        assert_eq!(refused, Err(DocumentsRefusal::Workspace(refusal)));
-        assert_eq!(next.group, GroupNumber(1));
-        assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+        let numbers: Vec<u64> = typed.made.iter().map(|(_, number)| number.get()).collect();
+        assert_eq!(numbers, [3], "seen to go: {is_seen_to_go}");
+        let with_the_key = [&VERSION_A[..1037], "(", &VERSION_A[1037..]].concat();
+        assert_eq!(core.text(A_PATH), format!("// one\n{with_the_key}"));
+        assert_eq!(core.block_texts(), [&with_the_key[986..1045]]);
     }
 }
 

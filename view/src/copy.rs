@@ -80,8 +80,8 @@ impl DocumentCopy {
 
     /// The copy of `document`. Where the core gave no text of a block, as it is out of date, the block keeps
     /// what this copy had of it (see `had_of`). The version and the last change are kept with the text, as
-    /// they say which text it is. With nothing to keep, the block is one of
-    /// `never_had`.
+    /// they say which text it is. With nothing to keep, the block is one of `never_had`, and the next change
+    /// to it has the document read again.
     fn read_again_as(&self, document: WireDocument) -> DocumentCopy {
         let mut read = DocumentCopy::of(document);
         for block in read.blocks.iter_mut().filter(|block| !is_up_to_date(block)) {

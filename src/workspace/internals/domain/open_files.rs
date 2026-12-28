@@ -40,7 +40,12 @@ impl OpenFiles {
     /// Whether a text of the file at `path` is held, open or set aside, so that a change on the disk
     /// there is a change to it.
     pub fn holds(&self, path: &FilePath) -> bool {
-        self.open.contains_key(path) || self.set_aside.contains_key(path)
+        self.held(path).is_some()
+    }
+
+    /// The file held at `path`, open or set aside: the text that the next change there starts from.
+    pub fn held(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
+        self.get(path).or_else(|| self.file_set_aside(path))
     }
 
     /// The open files with their paths, in path order.

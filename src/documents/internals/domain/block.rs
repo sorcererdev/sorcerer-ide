@@ -570,7 +570,7 @@ impl Block {
 
 /// Whether the workspace's refusal says there is no file at the path: nothing at all, or a
 /// folder.
-pub(super) fn is_not_there(refusal: &Refusal) -> bool {
+fn is_not_there(refusal: &Refusal) -> bool {
     matches!(refusal, Refusal::NoSuchFile { .. }) || refusal.is_a_folder()
 }
 

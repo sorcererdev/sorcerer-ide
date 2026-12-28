@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use crate::workspace::{ChangeNumber, FilePath, Refusal};
 
-use super::block::is_not_there;
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
@@ -158,18 +157,21 @@ impl Groups {
     /// The groups after the newest could not be turned that way.
     ///
     /// - It is forgotten when it cannot be, as it would be in the way of those before it: the file
-    ///   no longer keeps one of its edits (`EditNotKept`), or is gone (`is_not_there`). A file that is
+    ///   no longer keeps one of its edits (`EditNotKept`), or is gone (`NoSuchFile`). A file that is
     ///   back before the group is turned has its edits still, and the group is then turned as ever.
     /// - Refused as `ChangedSince`, it stays the first time, and is remembered as the one refused last
     ///   that way. Refused so again, it is forgotten (see `refused_again`).
-    /// - After any other refusal the groups stay as they are.
+    /// - After any other refusal the groups stay as they are. That of a folder at the path is one: it is
+    ///   the same for a file that is gone and for one held with unsaved edits, and an undo lost is worse
+    ///   than one in the way.
     ///
     /// With groups 1 and 2 made and an agent's change in the way of 2, the first undo leaves both, and
     /// the second leaves group 1 alone, which is then tried.
     pub fn after_the_refusal(self, way: Way, refusal: &Refusal) -> Groups {
         match refusal {
-            Refusal::EditNotKept { .. } => self.without_the_newest(way),
-            gone if is_not_there(gone) => self.without_the_newest(way),
+            Refusal::EditNotKept { .. } | Refusal::NoSuchFile { .. } => {
+                self.without_the_newest(way)
+            }
             Refusal::ChangedSince { .. } if self.refused_again(way, refusal) => {
                 self.without_the_newest(way)
             }

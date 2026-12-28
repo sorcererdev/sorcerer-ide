@@ -668,6 +668,24 @@ fn a_file_renamed_to_where_one_went_drops_what_was_set_aside() {
     assert_eq!(taken_in(&workspace, &announced), []);
 }
 
+/// A rename by another program is a file that goes. Nobody holds the one at the new path, so nothing is told
+/// of it, and the old path has its history when a file is put there again.
+#[test]
+fn a_file_renamed_on_the_disk_is_gone_from_its_old_path_until_it_is_put_back() {
+    let (workspace, disk, announced) = over_version_a();
+    disk.delete(A_PATH);
+    disk.write("src/b.rs", VERSION_A);
+    told_of(&disk, A_PATH);
+    told_of(&disk, "src/b.rs");
+    let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(taken_in(&workspace, &announced), gone);
+
+    back_with(&disk, &VERSION_D);
+
+    let back = change_by_the_disk(1, VERSION_A, &VERSION_D);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
+}
+
 #[test]
 fn an_id_read_before_the_file_went_is_good_when_the_same_text_is_back() {
     let (workspace, disk, announced) = over_version_a();

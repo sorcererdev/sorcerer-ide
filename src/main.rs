@@ -251,8 +251,8 @@ fn settle_the_files_of(ways_in: &WaysIn, events: &[Event]) {
     }
 }
 
-/// Has the workspace look at one open file that changed on the disk, and sees to it that the next
-/// turn looks at another if one may wait.
+/// Has the workspace look at one file, open or set aside, that changed on the disk, and sees to it
+/// that the next turn looks at another if one may wait.
 ///
 /// After a panic another may wait too. The path of the file that failed is out of the queue already,
 /// so the turns end. A workspace that refuses is closed, and has nothing more to look at.

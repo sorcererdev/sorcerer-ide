@@ -89,7 +89,8 @@ number, and with no edits when the text is the same.
 So a block follows the return as it follows any change, and a window applies it to the text that a lost
 block kept: the block is shown again, with the cursor on its text. No event, push or state is new.
 Whether a look fell in the gap or not, everyone ends with the same text, blocks and cursor. An undo
-outlives the gap; one asked for while the file is gone is refused, and forgets its group.
+outlives the gap; one asked for while nothing is at the path is refused, and forgets its group. A folder
+there refuses the undo too, but forgets nothing: unsaved edits may still be held.
 
 Left out: a file made through the core where one went, or renamed to that path, is another file. The
 blocks of the one that went stay `lost` until the document is read again. Part 4 decides whether that is to

@@ -15,6 +15,7 @@ use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
 use support::by_hand::{
@@ -1036,4 +1037,47 @@ fn gone_back_and_gone_again_is_lost_shown_and_lost() {
 
     assert_shown_with_nothing_read(&desk, VERSION_A);
     assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
+}
+
+/// A file made through the core where one went, or renamed to there, is another file, so no change goes on
+/// from the text the block kept. The save is told of after the making, so all that was to be told has come.
+#[test]
+fn a_block_stays_lost_when_another_file_is_made_in_its_place_until_the_document_is_read() {
+    let made_at = |path: &str| Request::CreateFile {
+        file: path.to_string(),
+        text: "// made\n".to_string(),
+    };
+    let renamed_to_it = Request::RenameFile {
+        file: "src/new.rs".to_string(),
+        to: A_PATH.to_string(),
+    };
+    for making in [
+        vec![made_at(A_PATH)],
+        vec![made_at("src/new.rs"), renamed_to_it],
+    ] {
+        let mut desk = Desk::on_version_a().at(1033);
+        goes(&mut desk);
+
+        for request in making {
+            done_by_an_agent(&desk, request);
+        }
+        done_by_an_agent(&desk, Request::SaveFile { file: None });
+        desk.take_pushes_up_to_save(1);
+
+        assert_eq!(desk.view.blocks()[0].state, "lost");
+        assert_eq!(desk.text(), VERSION_A);
+        assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
+        assert_eq!(desk.view.next_request(), None);
+
+        desk.link.ask(&text_of_main()).unwrap();
+        let read = desk.link.next_soon();
+        desk.view.take(Input::FromCore(read));
+        assert_eq!(desk.view.blocks()[0].state, "shown");
+        assert_eq!(desk.text(), "// made\n");
+    }
+}
+
+fn done_by_an_agent(desk: &Desk, request: Request) {
+    let reply = answer(&desk.core.protocol, request);
+    assert!(matches!(reply, Reply::Ok(_)), "{reply:?}");
 }

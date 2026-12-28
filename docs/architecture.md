@@ -540,7 +540,8 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   typed since, a second undo tries it once more, and if it is still refused forgets it and undoes the
   group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
   longer, and when a file it is in is made or renamed. It outlives a file that goes and comes back; an
-  undo while the file is gone is refused and forgets the group, so that the next one goes on.
+  undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
+  One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
@@ -582,8 +583,8 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, if a file changed on the disk, it calls
-  `take_in_from_disk` once, which looks at one open file, and has itself woken again if more may
-  wait. So what one file's look announced is passed on before the next file is looked at, and a
+  `take_in_from_disk` once, which looks at one file, open or set aside, and has itself woken again if more
+  may wait. So what one file's look announced is passed on before the next file is looked at, and a
   checkout of many files does not hold up the pushes of a key. A panic ends the work on that one
   event, or on that one file: the core says on standard error what it means for an open window, and
   goes on with the next. A guard ends the announcements once the core serves no more requests, which

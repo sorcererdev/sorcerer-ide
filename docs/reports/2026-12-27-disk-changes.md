@@ -27,7 +27,7 @@ real program. All was run on macOS only.
 | Part | Built |
 |---|---|
 | The watcher | The core that serves watches its folder with the system's own watcher. It queues the path of each file that changed, once, and does nothing else. |
-| `workspace` | The port `DiskChanges`; the command `take_in_from_disk`, which looks at one open file; a file gone from the disk is announced as deleted by `disk` and set aside, and its return is one change by `disk`. |
+| `workspace` | The port `DiskChanges`; the command `take_in_from_disk`, which looks at one file, open or set aside; a file gone from the disk is announced as deleted by `disk` and set aside, and its return is one change by `disk`. |
 | `documents`, `protocol` | Each block of a deleted file is told as `block_lost`, and follows the file's return as any other change. |
 | `src/main.rs` | The one thread that passes changes on also has one changed file looked at in each turn, so a key can go between two files of a checkout. |
 | The view | A block whose file is gone, `behind` or `unreadable` keeps its text and the cursor. It can be read and copied, and an edit in it is refused with the reason. A block whose file is back is shown again, with the cursor on its text. |
@@ -37,7 +37,7 @@ as one change by `disk`. With unsaved edits the edits stay, the file is marked, 
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,840 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+**Tests:** 1,845 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
 Since macOS can lose a change made just after the start, each makes its change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
 the same one, and a longer pause only makes a test slower. One test runs on Linux only: that a file which is
@@ -50,8 +50,8 @@ only read is not told of.
 1. **A lost block keeps its text.** Decided by the maintainer on 2026-12-27. The window shows the last text it
    had of a file that is gone, and refuses edits in it. *If wrong:* a text that is on no disk is still on the
    screen, under a header that says `lost`. When the file is back, its return is one change from the text that
-   went, and an undo reaches back past it. An undo asked for while the file is gone is refused, and what it
-   would have undone can no longer be undone.
+   went, and an undo reaches back past it. An undo asked for while nothing is at the path is refused, and what
+   it would have undone can no longer be undone.
 2. **Only the core that serves watches.** The command line, the bridge for agents and the window do not, though
    they build the same parts. *If wrong:* nothing; they would only watch for no use.
 3. **A folder that cannot be watched is no reason to end.** The core says so once and goes on as it did before.
@@ -127,9 +127,15 @@ all files were before.
 - **A block of a part of a file can be `behind` for good:** where the watcher never tells of a change, and where
   another file was made through the core as above. The window then has the document read again every
   250 ms, without end. That is older than this work. The return of a file no longer leads to it.
-- **A late `block_lost` can mark a block that is there.** It needs a command that takes the return of a file in
-  before the window was told of the loss, and a reading of the document in that instant. The block then says
-  `lost` until its next change or reading.
+- **A late `block_lost` can mark a block that is there.** A reading of the document can overtake it. If the
+  file is back by then, the reading has the text, and with it the number of the change that the return will
+  be. Then the loss is told, and after it that change, which the window takes for one it has. The block says
+  `lost` until its next change after that, or the next reading.
+- **A block can say `shown` while its file is gone.** It needs a file that is back, is read, and goes again
+  before the core has looked at its return. The core told of the loss before and tells of no second one. The
+  text is then that of the last reading, and an edit in it is refused.
+- **A folder at the path of a file stands in the way of an undo** in that file: it is refused each time, and
+  what was typed before it in other files cannot be undone until the folder is gone. Nothing is lost.
 - **A window that connects while a file is gone** shows no text of it until the file is back.
 
 **What it costs**
