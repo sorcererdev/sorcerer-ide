@@ -530,6 +530,29 @@ fn a_function_typed_on_the_line_of_the_closing_bracket_divides_nothing_until_the
     assert_eq!(own, 0);
 }
 
+/// A line end that is deleted joins two lines, and the edge between two blocks is then inside a line. The
+/// block above ends there and the one below begins there. Neither is divided into the statements of its
+/// function, all of whose bytes it still has.
+#[test]
+fn a_function_whose_line_goes_on_past_the_block_is_not_divided_into_its_statements() {
+    let two_calls = "() {\n    x();\n    y();\n}\n";
+    let above = format!("fn a{two_calls}\nfn b() {{}}\n");
+    let below = format!("fn z() {{}}\nfn a{two_calls}");
+    // The text, the line end that goes, and the bytes of the block of `a` after that.
+    let cases = [(above, 28..29, 0..28), (below, 9..10, 9..38)];
+    for (text, line_end, block) in cases {
+        let desk = Desk::rust(&text);
+        let mark = desk.mark_of(1, "fn a() {");
+
+        desk.type_in(line_end, "");
+        settle(&desk.workspace, &desk.path).unwrap();
+        let found = desk.here(within(mark.clone(), block.clone()));
+
+        assert_eq!(found.bytes, block);
+        assert_eq!(found.mark, mark);
+    }
+}
+
 /// The key `t2` shares its line only with its own table, which goes on below the block. The pair above
 /// it is still the block's one node, and an edit of the pair gives the block a new mark.
 #[test]

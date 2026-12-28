@@ -7,7 +7,6 @@ use std::ops::Range;
 use crate::kernel::hash::Version;
 
 use super::changes::LastChange;
-use super::deletion::bytes_of_lines;
 use super::line_facts::LineFacts;
 use super::node_mark::{MarkedNode, MarkedNodes, NodeMark, Rank};
 use super::open_file::SettledFile;
@@ -29,7 +28,9 @@ pub struct NodeSought {
 /// that were kept exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EdgesKept {
-    /// It did, and these are the block's bytes in the text now: whole lines, or none.
+    /// It did, and these are the block's bytes in the text now: whole lines, or none. For as long as a
+    /// line end beside the block is deleted, an edge is inside a line. The block then keeps its bytes as
+    /// ever, and its node is the one whose own bytes it has, though that one's line goes on past them.
     Trusted(Range<usize>),
     /// It did not, or nothing is known: a guessed edit went over an edge, or the core has just begun.
     Unknown,
@@ -219,7 +220,7 @@ impl Nodes {
     /// kept with the part above it: whoever writes the comment first has not begun a new block. It is
     /// taken whole, as an attribute may run over several lines with nodes on them.
     ///
-    /// A node is inside by its own lines, without its lead. A doc comment that an agent puts above the
+    /// A node is inside by its own bytes, without its lead. A doc comment that an agent puts above the
     /// block of `now` is outside the block, and `now` is still inside it.
     fn step(&self, position: u32, bytes: &Range<usize>) -> Step {
         if is_a_root(&self.file, position) {
@@ -231,7 +232,7 @@ impl Nodes {
         if self.is_a_comment(position) {
             return Step::Take;
         }
-        if !self.has_its_lines_inside(position, bytes) {
+        if !self.is_inside(position, bytes) {
             return Step::Into;
         }
         if self.is_on_an_edge_line_of_its_parent(position) {
@@ -271,7 +272,7 @@ impl Nodes {
     fn first_comment_inside(&self, bytes: &Range<usize>) -> Option<&MarkedNode> {
         self.marked.iter().find(|node| {
             let position = node.unit.node;
-            self.is_a_comment(position) && self.has_its_lines_inside(position, bytes)
+            self.is_a_comment(position) && self.is_inside(position, bytes)
         })
     }
 
@@ -282,16 +283,11 @@ impl Nodes {
         self.facts.is_leading_kind(kind) || self.facts.is_inner_attribute_kind(kind)
     }
 
-    /// Whether the first and the last line of the node at `position`, its lead left out, are both inside
-    /// `bytes`.
-    fn has_its_lines_inside(&self, position: u32, bytes: &Range<usize>) -> bool {
-        // The start is known at once, and the lines are not.
-        let start = self.file.tree().nodes()[position as usize].range.start;
-        if !bytes.contains(&start) {
-            return false;
-        }
-        let own_lines = bytes_of_lines(&self.file, self.file.lines(position));
-        bytes.start <= own_lines.start && own_lines.end <= bytes.end
+    /// Whether all bytes of the node at `position`, its lead left out, are inside `bytes`. Its last line
+    /// may go on past them, when the line end after it was deleted.
+    fn is_inside(&self, position: u32, bytes: &Range<usize>) -> bool {
+        let node = &self.file.tree().nodes()[position as usize].range;
+        bytes.contains(&node.start) && node.end <= bytes.end
     }
 
     /// `bytes` in one part for each of `nodes`. A part starts at its node's lead and ends where the next
