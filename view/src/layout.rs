@@ -18,22 +18,21 @@ pub struct DocumentLayout {
 }
 
 impl DocumentLayout {
-    /// The layout of `blocks`. A block with the text of one of `previous_blocks` keeps the layout it had
-    /// in `previous`, which is parallel to them, under its own header; every other block is laid out and
-    /// coloured anew.
+    /// The layout of `blocks`. A block that `previous` still lays out (the same number, file and
+    /// version, on the same lines and as long, or out of date) keeps its line starts and colour, under
+    /// its header made again; every other block is laid out and coloured anew.
     pub fn after(
-        previous_blocks: &[WireBlock],
         previous: DocumentLayout,
         blocks: &[WireBlock],
         colours: &dyn Colours,
     ) -> DocumentLayout {
-        let mut kept: Vec<Option<BlockLayout>> = previous.blocks.into_iter().map(Some).collect();
+        let mut previous: Vec<Option<BlockLayout>> =
+            previous.blocks.into_iter().map(Some).collect();
         let blocks = blocks
             .iter()
             .map(|block| {
-                let mut previous = previous_blocks.iter();
-                let old = previous.position(|old| has_the_text_of(old, block));
-                old.and_then(|index| kept.get_mut(index).and_then(Option::take))
+                take_the_layout_of(&mut previous, block)
+                    .filter(|old| old.still_fits(block))
                     .map_or_else(
                         || BlockLayout::of(block, colours),
                         |old| old.with_the_header_of(block),
@@ -95,8 +94,22 @@ impl DocumentLayout {
     }
 }
 
+/// The layout among `previous` of the block that `block` is, taken out of it.
+fn take_the_layout_of(
+    previous: &mut [Option<BlockLayout>],
+    block: &WireBlock,
+) -> Option<BlockLayout> {
+    let of_the_block =
+        |old: &&mut Option<BlockLayout>| old.as_ref().is_some_and(|old| old.is_of(block));
+    previous
+        .iter_mut()
+        .find(of_the_block)
+        .and_then(Option::take)
+}
+
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
+    from: LaidOutFrom,
     header: String,
     /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
@@ -108,6 +121,7 @@ impl BlockLayout {
     fn of(block: &WireBlock, colours: &dyn Colours) -> BlockLayout {
         let has_a_text = is_up_to_date(block);
         BlockLayout {
+            from: LaidOutFrom::block(block),
             header: header_text(block),
             line_starts: if has_a_text {
                 LineStarts::of(&block.text)
@@ -122,7 +136,25 @@ impl BlockLayout {
         }
     }
 
-    /// This under the header of `block`, which has the same text.
+    /// Whether this is the layout of `block`, of its text now or of an earlier one.
+    fn is_of(&self, block: &WireBlock) -> bool {
+        self.from.number == block.number && self.from.file == block.file
+    }
+
+    /// Whether this, a layout of `block`, still lays out its text. A block that is out of date keeps
+    /// the text it had. One that is up to date has the text this was made from when it is at the same
+    /// version, on the same lines and as long: a core that is started again may use a number anew for
+    /// another part of the same file.
+    fn still_fits(&self, block: &WireBlock) -> bool {
+        !is_up_to_date(block) || (self.has_a_text() && self.from == LaidOutFrom::block(block))
+    }
+
+    /// Whether this window had a text of the block to lay out.
+    fn has_a_text(&self) -> bool {
+        self.line_starts.count() > 0
+    }
+
+    /// This under the header of `block`, whose text this still lays out.
     fn with_the_header_of(self, block: &WireBlock) -> BlockLayout {
         BlockLayout {
             header: header_text(block),
@@ -156,11 +188,28 @@ impl BlockLayout {
     }
 }
 
-/// Whether `block` has the text of `old`, or has none where `old` had none. A text that is out of date is
-/// always the one that was there before, as a new text comes only with a block that is up to date.
-fn has_the_text_of(old: &WireBlock, block: &WireBlock) -> bool {
-    let is_the_same_block = old.number == block.number && old.file == block.file;
-    old == block || (is_the_same_block && !is_up_to_date(block))
+/// What a block's layout was made from, kept to tell whether it still lays the block out without keeping
+/// or comparing the text.
+#[derive(PartialEq, Eq)]
+struct LaidOutFrom {
+    number: u64,
+    file: String,
+    version: String,
+    lines: (usize, usize),
+    /// In bytes.
+    length: usize,
+}
+
+impl LaidOutFrom {
+    fn block(block: &WireBlock) -> LaidOutFrom {
+        LaidOutFrom {
+            number: block.number,
+            file: block.file.clone(),
+            version: block.version.clone(),
+            lines: block.lines,
+            length: block.text.len(),
+        }
+    }
 }
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not

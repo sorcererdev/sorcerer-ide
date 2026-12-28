@@ -29,6 +29,15 @@ pub struct Applied {
     /// Those of the changes that were applied, in order.
     pub changes: Vec<WireBlockChange>,
     pub left: Left,
+    pub blocks: Blocks,
+}
+
+/// Whether any block of the copy is shown otherwise than it was. One can be with no change applied:
+/// a lost block whose file is there again with the text it kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocks {
+    AsTheyWere,
+    Changed,
 }
 
 /// Whether the copy is in step with all it was told.
@@ -122,13 +131,17 @@ impl DocumentCopy {
         let nothing_yet = Applied {
             changes: Vec::new(),
             left: Left::Nothing,
+            blocks: Blocks::AsTheyWere,
         };
         changes
             .iter()
             .fold((self, nothing_yet), |(copy, applied), change| {
                 match copy.step_of(change) {
                     Step::Nothing => (copy, applied),
-                    Step::ThereAgain(block) => (copy.moved_on(*block, change), applied),
+                    Step::ThereAgain(block) => (
+                        copy.moved_on(*block, change),
+                        applied.with_a_block_changed(),
+                    ),
                     Step::To(block) => (copy.moved_on(*block, change), applied.with(change)),
                     Step::ToReadAgain => (copy, applied.left_to_read_again()),
                 }
@@ -278,7 +291,14 @@ impl DocumentCopy {
 impl Applied {
     fn with(mut self, change: &WireBlockChange) -> Applied {
         self.changes.push(change.clone());
-        self
+        self.with_a_block_changed()
+    }
+
+    fn with_a_block_changed(self) -> Applied {
+        Applied {
+            blocks: Blocks::Changed,
+            ..self
+        }
     }
 
     fn left_to_read_again(self) -> Applied {

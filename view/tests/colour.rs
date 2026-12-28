@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireEdit,
+};
 use sorcerer_ide_view::colour::capture_names::colour_of_capture;
 use sorcerer_ide_view::colour::colours::{Colour, Colours, Span};
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
@@ -349,5 +351,154 @@ fn the_colour_of_a_block_is_worked_out_once_for_a_version() {
     view.take(document(vec![block(A_PATH, VERSION_A)]));
 
     assert_eq!(first, second);
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+/// A view with 20 rows of `block` alone, coloured by a [`CountingColours`], and the count: 1 once
+/// the view is made.
+fn counting_view_of(block: WireBlock) -> (View, Arc<AtomicUsize>) {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let colours = CountingColours {
+        asked: Arc::clone(&asked),
+    };
+    let mut view = View::opening(None, Box::new(colours), default_mapping());
+    view.take(document(vec![block]));
+    view.take(Input::Resize { rows: 20 });
+    (view, asked)
+}
+
+/// The text of the row above the first block.
+fn header_of(view: &View) -> String {
+    match &view.frame().rows[0] {
+        Row::Header { text } => text.clone(),
+        other => panic!("not a header: {other:?}"),
+    }
+}
+
+fn pushed(push: Push) -> Input {
+    Input::FromCore(Message::Push(push))
+}
+
+#[test]
+fn the_echo_of_an_edit_colours_nothing() {
+    let was = block("src/a.rs", "ab\n");
+    let (mut view, asked) = counting_view_of(was.clone());
+    let change = WireBlockChange {
+        block: 1,
+        number: 1,
+        old: was.version.clone(),
+        new: "1".repeat(32),
+        author: "person".to_string(),
+        edits: vec![WireEdit {
+            range: (0, 0),
+            text: "x".to_string(),
+        }],
+        lines: (1, 1),
+    };
+    let changed = Push::BlockChanged {
+        document: "main".to_string(),
+        change,
+    };
+    view.take(pushed(changed.clone()));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+
+    view.take(pushed(changed));
+    view.take(document(vec![WireBlock {
+        text: "xab\n".to_string(),
+        version: "1".repeat(32),
+        last_change: 1,
+        unsaved: true,
+        ..was
+    }]));
+
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_save_colours_nothing_and_the_header_loses_unsaved() {
+    let unsaved = WireBlock {
+        unsaved: true,
+        ..block("src/a.rs", "ab\n")
+    };
+    let version = unsaved.version.clone();
+    let (mut view, asked) = counting_view_of(unsaved);
+    assert!(header_of(&view).ends_with("  unsaved"));
+
+    view.take(pushed(Push::FileSaved {
+        document: "main".to_string(),
+        file: "src/a.rs".to_string(),
+        version,
+        author: "person".to_string(),
+    }));
+
+    assert_eq!(header_of(&view), "src/a.rs  lines 1-1");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_block_with_another_version_is_coloured() {
+    let was = block("src/a.rs", "ab\n");
+    let (mut view, asked) = counting_view_of(was.clone());
+
+    view.take(document(vec![WireBlock {
+        version: "1".repeat(32),
+        ..was
+    }]));
+
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+/// A rename changes the language of a file and no version.
+#[test]
+fn a_block_of_a_renamed_file_is_coloured() {
+    let was = block("src/a.rs", "ab\n");
+    let (mut view, asked) = counting_view_of(was.clone());
+
+    view.take(document(vec![WireBlock {
+        file: "src/a.toml".to_string(),
+        ..was
+    }]));
+
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_eq!(header_of(&view), "src/a.toml  lines 1-1");
+}
+
+/// A core that is started again may use a number anew for another part of the same file.
+#[test]
+fn a_block_of_other_lines_or_of_another_length_at_the_same_version_is_coloured() {
+    let was = block("src/a.rs", "ab\n");
+    let (mut view, asked) = counting_view_of(was.clone());
+    let lower_down = WireBlock {
+        lines: (3, 3),
+        ..was
+    };
+
+    view.take(document(vec![lower_down.clone()]));
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+
+    view.take(document(vec![WireBlock {
+        text: "abc\n".to_string(),
+        ..lower_down
+    }]));
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+}
+
+/// An empty text has one line, and a block that was lost before this window had a text of it has
+/// none, though all else about the two is the same.
+#[test]
+fn a_block_that_never_had_a_text_gets_its_line_when_an_empty_one_comes() {
+    let empty = WireBlock {
+        lines: (1, 1),
+        ..block("src/a.rs", "")
+    };
+    let (mut view, asked) = counting_view_of(WireBlock {
+        state: "lost".to_string(),
+        ..empty.clone()
+    });
+    assert_eq!(view.frame().rows.len(), 1);
+
+    view.take(document(vec![empty]));
+
+    assert_eq!(view.frame().rows.len(), 2);
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }

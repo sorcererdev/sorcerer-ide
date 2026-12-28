@@ -349,7 +349,7 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
 #[test]
 fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
-    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
 
     let rows = layout.rows(&blocks, 1, usize::MAX, &[]);
 
@@ -359,7 +359,7 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
 #[test]
 fn a_position_and_its_drawn_place_give_each_other_back() {
     let blocks = vec![block("src/a.rs", "\tab\n        x\né\n")];
-    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
     let text = layout.text(&blocks);
 
     for (byte, row, column) in [(0, 1, 0), (1, 1, 4), (3, 1, 6), (8, 2, 4), (14, 3, 0)] {
@@ -373,7 +373,7 @@ fn a_position_and_its_drawn_place_give_each_other_back() {
 #[test]
 fn a_place_with_no_character_gives_the_nearest_one() {
     let blocks = vec![block("src/a.rs", "\tab\r\n")];
-    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
     let text = layout.text(&blocks);
 
     for (place, row, column, byte) in [
@@ -390,7 +390,7 @@ fn a_place_with_no_character_gives_the_nearest_one() {
 #[test]
 fn a_position_no_row_shows_has_no_place() {
     let blocks = vec![block("src/a.rs", "é\n")];
-    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
     let text = layout.text(&blocks);
 
     for (block, byte) in [(1, 1), (1, 9), (2, 0)] {
@@ -403,7 +403,7 @@ fn a_position_no_row_shows_has_no_place() {
 #[test]
 fn the_end_of_the_text_is_drawn_at_the_end_of_its_last_line() {
     let blocks = vec![block(A_PATH, support::VERSION_A)];
-    let layout = DocumentLayout::after(&[], DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
     let text = layout.text(&blocks);
 
     for byte in [1045, 1046] {

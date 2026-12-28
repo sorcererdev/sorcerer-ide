@@ -5,7 +5,7 @@ use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
 
 use crate::actions::action::Target;
 use crate::colour::colours::Colours;
-use crate::copy::{Applied, DocumentCopy};
+use crate::copy::{Applied, Blocks, DocumentCopy};
 use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::Pointer;
 use crate::layout::DocumentLayout;
@@ -31,7 +31,8 @@ impl ShownDocument {
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
     pub(crate) fn take_reply(&mut self, reply: &Reply, colours: &dyn Colours) {
-        self.show_instead(self.copy.clone().after(reply), colours);
+        self.copy = std::mem::take(&mut self.copy).after(reply);
+        self.lay_out_again(colours);
     }
 
     /// Applies `changes` to the text, as [`DocumentCopy::after_changes`] does, and says what was
@@ -41,27 +42,30 @@ impl ShownDocument {
         changes: &[WireBlockChange],
         colours: &dyn Colours,
     ) -> Applied {
-        let (copy, applied) = self.copy.clone().after_changes(changes);
-        self.show_instead(copy, colours);
+        let (copy, applied) = std::mem::take(&mut self.copy).after_changes(changes);
+        self.copy = copy;
+        if applied.blocks == Blocks::Changed {
+            self.lay_out_again(colours);
+        }
         applied
     }
 
     /// Marks the blocks of `file` as saved or not, now that it was written at `version`.
     pub(crate) fn take_save(&mut self, file: &str, version: &str, colours: &dyn Colours) {
-        self.show_instead(self.copy.clone().after_a_save(file, version), colours);
+        self.copy = std::mem::take(&mut self.copy).after_a_save(file, version);
+        self.lay_out_again(colours);
     }
 
     /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.
     pub(crate) fn take_loss(&mut self, block: u64, colours: &dyn Colours) {
-        self.show_instead(self.copy.clone().after_a_loss(block), colours);
+        self.copy = std::mem::take(&mut self.copy).after_a_loss(block);
+        self.lay_out_again(colours);
     }
 
-    /// Makes `copy` the text, lays out again what is not as it was, and pulls the window back to where
-    /// the rows now allow.
-    fn show_instead(&mut self, copy: DocumentCopy, colours: &dyn Colours) {
-        let previous = std::mem::replace(&mut self.copy, copy);
+    /// Lays out again what is not as it was, now that the copy has changed, and pulls the window back to
+    /// where the rows now allow.
+    fn lay_out_again(&mut self, colours: &dyn Colours) {
         self.layout = DocumentLayout::after(
-            previous.blocks(),
             std::mem::take(&mut self.layout),
             self.copy.blocks(),
             colours,
