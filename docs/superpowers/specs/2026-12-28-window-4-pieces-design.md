@@ -1,6 +1,6 @@
 # Part 4 of the window: a document of pieces
 
-2026-12-28. Status: **draft, for the maintainer to approve.** It is the design of part 4 of
+2026-12-28. Status: **approved by the maintainer on 2026-12-28.** It is the design of part 4 of
 [the window](2026-12-25-window-design.md) (its sections 5.4, 5.9 and 8), and it changes that
 design in one place: what a block is.
 
