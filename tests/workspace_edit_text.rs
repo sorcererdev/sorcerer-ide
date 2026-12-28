@@ -8,11 +8,14 @@ use std::ops::Range;
 use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{
     EditTextRequest, Edited, FileEdited, edit_text, edit_text_unless_changed,
 };
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::take_in_from_disk::take_in_from_disk;
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -637,6 +640,206 @@ fn a_typed_edit_never_parses() {
     type_one(&workspace, edit(A_PATH, "00000000", 0..0, "x")).unwrap_err();
 
     assert_eq!(parses.so_far(), 1);
+}
+
+/// A small file with `x` typed at its start and taken out again: changes 1 and 2, nothing unsaved, and
+/// the disk looked at by both keys.
+fn typed_and_taken_out(workspace: &Workspace) {
+    type_one(workspace, edit(NOTES, &version_of(LETTERS), 0..0, "x")).unwrap();
+    let with_x = version_of(&format!("x{LETTERS}"));
+    type_one(workspace, edit(NOTES, &with_x, 0..1, "")).unwrap();
+}
+
+/// Types `text` at the start of the small file, whose text is `now`, and gives the text after it.
+fn type_before(workspace: &Workspace, now: &str, text: &str) -> String {
+    type_one(workspace, edit(NOTES, &version_of(now), 0..0, text)).unwrap();
+    format!("{text}{now}")
+}
+
+fn try_to_save(workspace: &Workspace) -> Result<Vec<Event>, Refusal> {
+    let request = SaveFileRequest {
+        file: None,
+        author: Author::Person,
+    };
+    save_file(workspace, &request)
+}
+
+#[test]
+fn ten_keys_read_the_file_once() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+
+    let after = (0..10).fold(LETTERS.to_string(), |now, _| {
+        type_before(&workspace, &now, "x")
+    });
+
+    assert_eq!(disk.reads_of(NOTES), 1);
+    assert_eq!(text_now(&workspace, NOTES).text, after);
+}
+
+/// The text written has the length of the one before, so only the time of the change tells.
+#[test]
+fn a_key_after_a_write_on_disk_takes_it_in() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    typed_and_taken_out(&workspace);
+    let capitals = LETTERS.to_uppercase();
+    disk.write(NOTES, &capitals);
+
+    let edited = send(
+        &workspace,
+        vec![edit(NOTES, &version_of(LETTERS), 26..26, "!")],
+    )
+    .unwrap();
+
+    let authors_and_numbers: Vec<(Author, u64)> = edited
+        .events
+        .iter()
+        .map(|event| match event {
+            Event::FileChanged { author, number, .. } => (*author, number.get()),
+            other => panic!("not a change: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        authors_and_numbers,
+        [(Author::Disk, 3), (Author::Person, 4)]
+    );
+    assert_eq!(text_now(&workspace, NOTES).text, format!("{capitals}!"));
+}
+
+/// Another program writes the file just after the first key has read it. What the core remembers of the
+/// disk is from before that read, so the write shows, though the edits typed meanwhile hid it at first.
+#[test]
+fn a_write_while_a_key_reads_the_file_is_found_by_a_later_key() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    let capitals = LETTERS.to_uppercase();
+    disk.is_written_after_the_next_read(NOTES, &capitals);
+    typed_and_taken_out(&workspace);
+
+    let edited = send(
+        &workspace,
+        vec![edit(NOTES, &version_of(LETTERS), 26..26, "!")],
+    )
+    .unwrap();
+
+    assert_eq!(edited.events.len(), 2);
+    assert_eq!(text_now(&workspace, NOTES).text, format!("{capitals}!"));
+}
+
+#[test]
+fn a_save_reads_the_file_whatever_the_stamp() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_before(&workspace, LETTERS, "x");
+    let read_by_the_key = disk.reads_of(NOTES);
+
+    save(&workspace);
+
+    assert_eq!((read_by_the_key, disk.reads_of(NOTES)), (1, 2));
+}
+
+/// What lies on the disk after a save may be another program's already, so a save remembers nothing of
+/// it. Nor is anything kept through a rename or a discard. The next key reads the file, and those
+/// after it do not.
+#[test]
+fn the_first_key_after_a_save_a_rename_or_a_discard_reads_the_file() {
+    let x_typed = format!("x{LETTERS}");
+    let renamed = "renamed.txt";
+    let reads_of_two_keys = |happens: &dyn Fn(&Workspace), path: &str, now: &str| {
+        let (workspace, disk) = over(NOTES, LETTERS);
+        type_before(&workspace, LETTERS, "x");
+        happens(&workspace);
+        let before = disk.reads_of(path);
+        type_one(&workspace, edit(path, &version_of(now), 0..0, "y")).unwrap();
+        let first = disk.reads_of(path) - before;
+        type_one(&workspace, edit(path, &version_of(now), 0..0, "z")).unwrap();
+        (first, disk.reads_of(path) - before - first)
+    };
+    let rename = |workspace: &Workspace| {
+        let request = RenameFileRequest {
+            file: file(NOTES),
+            to: file(renamed),
+            author: Author::Person,
+        };
+        rename_file(workspace, &request).unwrap();
+    };
+    let discard = |workspace: &Workspace| {
+        let request = DiscardEditsRequest {
+            file: file(NOTES),
+            author: Author::Person,
+        };
+        discard_edits(workspace, &request).unwrap();
+    };
+
+    assert_eq!(reads_of_two_keys(&save, NOTES, &x_typed), (1, 0), "save");
+    assert_eq!(
+        reads_of_two_keys(&rename, renamed, &x_typed),
+        (1, 0),
+        "rename"
+    );
+    assert_eq!(
+        reads_of_two_keys(&discard, NOTES, LETTERS),
+        (1, 0),
+        "discard"
+    );
+}
+
+/// The disk moved under unsaved edits. That is read once, and still known after keys that read
+/// nothing: the save is refused.
+#[test]
+fn keys_over_a_disk_that_moved_read_it_once_and_the_save_is_refused() {
+    let another_text: &[u8] = b"another text";
+    let not_text: &[u8] = &[0xff, 0xfe];
+    for bytes in [another_text, not_text] {
+        let (workspace, disk) = over(NOTES, LETTERS);
+        let now = type_before(&workspace, LETTERS, "x");
+        disk.write_bytes(NOTES, bytes);
+
+        let now = type_before(&workspace, &now, "y");
+        type_before(&workspace, &now, "z");
+
+        assert_eq!(disk.reads_of(NOTES), 2, "{bytes:?}");
+        let refused = Refusal::ChangedOnDisk { file: file(NOTES) };
+        assert_eq!(try_to_save(&workspace), Err(refused), "{bytes:?}");
+    }
+}
+
+/// The disk moved to `yx…` under `x…`, and then the person types that very `y`. The disk holds the text
+/// held, as the next key finds without a read, so what is typed after it can be saved.
+#[test]
+fn a_key_finds_that_the_disk_holds_the_text_held_by_now() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    let with_x = type_before(&workspace, LETTERS, "x");
+    disk.write(NOTES, &format!("y{with_x}"));
+    let end = with_x.len();
+    type_one(&workspace, edit(NOTES, &version_of(&with_x), end..end, "z")).unwrap();
+    let with_z = version_of(&format!("{with_x}z"));
+    type_one(&workspace, edit(NOTES, &with_z, end..end + 1, "")).unwrap();
+    let as_on_the_disk = type_before(&workspace, &with_x, "y");
+
+    let after = type_before(&workspace, &as_on_the_disk, "w");
+
+    assert_eq!(disk.reads_of(NOTES), 2);
+    assert!(try_to_save(&workspace).is_ok());
+    assert_eq!(disk.read(NOTES), Some(after));
+}
+
+/// The same bytes written again are another state of the disk. The look that finds them is told to
+/// nobody and has no number, and the keys after it read nothing.
+#[test]
+fn a_look_that_finds_the_same_bytes_written_again_is_no_change() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(NOTES, LETTERS);
+    typed_and_taken_out(&workspace);
+    announced.take();
+    disk.write(NOTES, LETTERS);
+    disk.tell_something_changed();
+
+    take_in_from_disk(&workspace).unwrap();
+    let told = announced.take();
+    let read = disk.reads_of(NOTES);
+    let typed = type_one(&workspace, edit(NOTES, &version_of(LETTERS), 0..0, "x")).unwrap();
+
+    assert_eq!(told, []);
+    assert_eq!(typed.number.get(), 3);
+    assert_eq!((read, disk.reads_of(NOTES)), (2, 2));
 }
 
 #[test]

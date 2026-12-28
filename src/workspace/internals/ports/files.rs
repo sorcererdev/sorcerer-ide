@@ -1,6 +1,8 @@
 //! The files port of the workspace feature: reads and writes the bytes of a file under the
 //! repository's root.
 
+use crate::workspace::internals::domain::disk_stamp::DiskStamp;
+
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 
 /// How the writing of a new file ended.
@@ -59,6 +61,13 @@ pub trait Files: Send + Sync {
     /// What is at `file`: a file with its bytes, a folder, or nothing. An `Err` holds the system's
     /// message when the disk cannot answer, such as a file that may not be read.
     fn read(&self, file: &FilePath) -> Result<Found, String>;
+
+    /// What tells the state of the file at `file` from another one, without a read of its bytes: that
+    /// of the file a link leads to, as `read` reads that one. `None` when no file is there: nothing, or
+    /// a folder. An `Err` holds the system's message when the disk cannot say.
+    ///
+    /// Whoever reads the file asks for this before the read, never after it (see `LastRead`).
+    fn stamp(&self, file: &FilePath) -> Result<Option<DiskStamp>, String>;
 
     /// Puts `bytes` at `file`, whole, in place of what was there: after a crash the file holds
     /// either the old bytes or the new, never half of each. An `Err` holds the system's message.

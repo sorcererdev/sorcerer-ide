@@ -23,8 +23,8 @@ use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, FilePath, HeldNode, KEPT_CHANGES, LastChange, LastChanges, Refusal,
-    SessionNumber, TextEdit, TimeOfTheVersion,
+    Author, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, LastChange, LastChanges,
+    Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
 
@@ -861,6 +861,48 @@ fn taking_back_never_parses() {
     undo(&workspace, A_PATH, &[1]).unwrap();
 
     assert_eq!(parses.so_far(), before);
+}
+
+#[test]
+fn ten_undos_do_not_read_the_file_again() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    let counts = type_keys(&workspace, 0, 10);
+    // Typing here asks for the text before each key, and that query reads the file.
+    let read_before = disk.reads_of(NOTES);
+
+    for count in counts.iter().rev() {
+        undo(&workspace, NOTES, &[*count]).unwrap();
+    }
+
+    assert_eq!(disk.reads_of(NOTES), read_before);
+    assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+/// The text written has the length of the one saved, so only the time of the change tells.
+#[test]
+fn an_undo_after_a_write_on_disk_takes_it_in() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "x");
+    save(&workspace);
+    // An undo and a redo: both look at the disk, and nothing is unsaved after them.
+    undo(&workspace, NOTES, &[1]).unwrap();
+    undo(&workspace, NOTES, &[2]).unwrap();
+    let capitals = LETTERS.to_uppercase();
+    disk.write(NOTES, &format!("x{capitals}"));
+
+    let taken_back = undo(&workspace, NOTES, &[3]).unwrap();
+
+    assert_eq!(made(&taken_back), [(3, 5)]);
+    let authors: Vec<Author> = taken_back
+        .events
+        .iter()
+        .map(|event| match event {
+            Event::FileChanged { author, .. } => *author,
+            other => panic!("not a change: {other:?}"),
+        })
+        .collect();
+    assert_eq!(authors, [Author::Disk, PERSON]);
+    assert_eq!(text_now(&workspace, NOTES), capitals);
 }
 
 #[test]

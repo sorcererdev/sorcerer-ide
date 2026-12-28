@@ -1,9 +1,10 @@
 //! The disk files adapter: the files port of the workspace feature, as the running core uses it.
 
-use std::fs::{File, Permissions};
+use std::fs::{File, Metadata, Permissions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
 
@@ -45,6 +46,16 @@ impl Files for DiskFiles {
             Ok(bytes) => Ok(Found::File(bytes)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Found::Nothing),
             Err(_) if path.is_dir() => Ok(Found::Folder),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    /// `metadata` follows a link, as `read` does.
+    fn stamp(&self, file: &FilePath) -> Result<Option<DiskStamp>, String> {
+        match std::fs::metadata(self.root.join(file.as_str())) {
+            Ok(found) if found.is_file() => stamp_of(&found).map(Some),
+            Ok(_) => Ok(None),
+            Err(error) if is_nothing_there(&error) => Ok(None),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -144,6 +155,48 @@ fn longest_front_that_is_there<'a>(
 /// before the last is a file and so has nothing beneath it.
 fn is_nothing_there(error: &std::io::Error) -> bool {
     matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
+/// The stamp of the file that `found` describes.
+///
+/// The time is that of the last change to the file or to what the system keeps of it (`ctime`), which
+/// no program can set. The time of the last write can be put back, as `touch -r` does, and would then
+/// hide another text of the same length. The identity is the file's number on its disk.
+#[cfg(unix)]
+fn stamp_of(found: &Metadata) -> Result<DiskStamp, String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let nanos = i128::from(found.ctime()) * 1_000_000_000 + i128::from(found.ctime_nsec());
+    Ok(DiskStamp {
+        length: found.len(),
+        changed_at_nanos: u128::try_from(nanos).map_err(|error| error.to_string())?,
+        identity: found.ino(),
+    })
+}
+
+/// The stamp of the file that `found` describes.
+///
+/// On Windows the standard library gives no number of a file, so the identity is the time the file was
+/// made, and the time of the change is that of the last write. A program that puts another text of the
+/// same length in the file and then sets the time of the write back is not seen by a key.
+#[cfg(not(unix))]
+fn stamp_of(found: &Metadata) -> Result<DiskStamp, String> {
+    let made_at = nanos_since_1970(found.created())?;
+    Ok(DiskStamp {
+        length: found.len(),
+        changed_at_nanos: nanos_since_1970(found.modified())?,
+        identity: u64::try_from(made_at).map_err(|error| error.to_string())?,
+    })
+}
+
+/// A time that the disk gave, in nanoseconds since the start of 1970. An `Err` says why there is none.
+#[cfg(not(unix))]
+fn nanos_since_1970(time: std::io::Result<std::time::SystemTime>) -> Result<u128, String> {
+    let time = time.map_err(|error| error.to_string())?;
+    let since = time.duration_since(std::time::UNIX_EPOCH);
+    since
+        .map(|since| since.as_nanos())
+        .map_err(|error| error.to_string())
 }
 
 /// The permissions of the file at `target`, to give the new file the same (a script stays

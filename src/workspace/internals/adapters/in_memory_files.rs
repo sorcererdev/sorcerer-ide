@@ -1,8 +1,10 @@
 //! The in-memory files: the test double of the files port of the workspace feature.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
 
@@ -11,18 +13,38 @@ use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNe
 /// also changes the map itself, through `TestDisk`, to play a change made outside the core.
 #[derive(Debug, Default)]
 pub struct InMemoryFiles {
-    files: Mutex<BTreeMap<String, Vec<u8>>>,
+    files: Mutex<BTreeMap<String, Written>>,
+    /// How many writes there were, of any file: the time of this disk.
+    writes: AtomicU64,
     /// The paths whose reading panics, to play a fault in the core.
     panicking: Mutex<BTreeSet<String>>,
     /// The files that appear just before `write_new` or `rename` puts a file at their path, to
     /// play another program that makes the same file at the same time.
     appearing: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// The bytes written just after the next read of their path, to play another program that
+    /// writes the file while the core looks at it.
+    written_after_a_read: Mutex<BTreeMap<String, Vec<u8>>>,
+    /// How often each path was read, whatever was there.
+    reads: Mutex<BTreeMap<String, usize>>,
+}
+
+/// A file as it was last written.
+#[derive(Debug)]
+struct Written {
+    bytes: Vec<u8>,
+    /// Which write of the disk's it was, counted from 1. Each has another, also a write of the same
+    /// bytes, so no two states of a file have one stamp.
+    write: u64,
 }
 
 impl InMemoryFiles {
     /// Puts `bytes` at `path`, in place of what was there.
     pub fn write_bytes(&self, path: &str, bytes: &[u8]) {
-        self.files().insert(path.to_string(), bytes.to_vec());
+        let written = Written {
+            bytes: bytes.to_vec(),
+            write: self.writes.fetch_add(1, Ordering::Relaxed) + 1,
+        };
+        self.files().insert(path.to_string(), written);
     }
 
     /// Takes away the file at `path`, if there is one.
@@ -32,7 +54,7 @@ impl InMemoryFiles {
 
     /// The bytes at `path`, or `None` when there is no file there.
     pub fn bytes(&self, path: &str) -> Option<Vec<u8>> {
-        self.files().get(path).cloned()
+        self.files().get(path).map(|file| file.bytes.clone())
     }
 
     /// From now on `read` of `path` panics.
@@ -47,6 +69,39 @@ impl InMemoryFiles {
     /// Puts `bytes` at `path` when `write_new` or `rename` is next about to put a file there.
     pub fn appears_at_next_new_file(&self, path: &str, bytes: &[u8]) {
         self.appearing().insert(path.to_string(), bytes.to_vec());
+    }
+
+    /// Puts `bytes` at `path` just after the next `read` of it, which still gives the bytes before.
+    pub fn written_after_the_next_read(&self, path: &str, bytes: &[u8]) {
+        self.written_after_a_read()
+            .insert(path.to_string(), bytes.to_vec());
+    }
+
+    /// How often `read` was asked for `path`.
+    pub fn reads_of(&self, path: &str) -> usize {
+        self.reads().get(path).copied().unwrap_or_default()
+    }
+
+    fn written_after_a_read(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
+        self.written_after_a_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn reads(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, usize>> {
+        self.reads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn count_a_read(&self, path: &str) {
+        *self.reads().entry(path.to_string()).or_default() += 1;
+    }
+
+    /// Writes at `path` the bytes set to be written after its next read, if any.
+    fn let_it_be_written(&self, path: &str) {
+        let written = self.written_after_a_read().remove(path);
+        if let Some(bytes) = written {
+            self.write_bytes(path, &bytes);
+        }
     }
 
     fn appearing(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
@@ -91,7 +146,7 @@ impl InMemoryFiles {
         panicking.contains(path)
     }
 
-    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Vec<u8>>> {
+    fn files(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Written>> {
         // A poisoned lock is taken over: a test that panicked has failed already.
         self.files.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -109,16 +164,30 @@ impl Files for InMemoryFiles {
     }
 
     fn read(&self, file: &FilePath) -> Result<Found, String> {
+        let path = file.as_str();
         assert!(
-            !self.reading_panics(file.as_str()),
-            "a read of {} was set to panic",
-            file.as_str()
+            !self.reading_panics(path),
+            "a read of {path} was set to panic"
         );
-        Ok(match self.bytes(file.as_str()) {
+        self.count_a_read(path);
+        let found = match self.bytes(path) {
             Some(bytes) => Found::File(bytes),
-            None if self.is_a_folder(file.as_str()) => Found::Folder,
+            None if self.is_a_folder(path) => Found::Folder,
             None => Found::Nothing,
-        })
+        };
+        self.let_it_be_written(path);
+        Ok(found)
+    }
+
+    /// The number of the write is both the time of the change and the identity: each write makes another
+    /// file, as a save on a real disk does.
+    fn stamp(&self, file: &FilePath) -> Result<Option<DiskStamp>, String> {
+        let files = self.files();
+        Ok(files.get(file.as_str()).map(|written| DiskStamp {
+            length: written.bytes.len() as u64,
+            changed_at_nanos: u128::from(written.write),
+            identity: written.write,
+        }))
     }
 
     fn write(&self, file: &FilePath, bytes: &[u8]) -> Result<(), String> {

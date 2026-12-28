@@ -298,6 +298,18 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
   of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
   While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
+- **A key does not read the file when nothing changed there.** Every look at the disk checks how the disk
+  spells the path, and then reads the file whole, but for the looks of `edit_text` and `take_back`
+  (`look_at_the_disk_for_a_key`). Those ask the `Files` port for the file's **stamp** first: its length, its
+  time of change and its identity (`DiskStamp`). An open file remembers which bytes the last look read, by
+  their version, and the stamp the file had just **before** that read, so a write between the two shows at the
+  next look. With the same stamp the disk holds the same bytes, and the key is answered from the same rows as
+  after a read, "changed on disk" under unsaved edits too. The file is read when there is no such stamp: it is
+  not open, or was set aside; the disk gives none; or the core has itself saved, renamed or discarded since, as
+  another program may have written over that before anybody could ask. A look that only finds a new stamp for
+  the same bytes is no change: it has no number and is not announced. **Known limit:** two writes inside one tick
+  of the disk's clock that keep the length are not seen by a key, nor, on Windows, a write whose time was put
+  back. Any other look finds them: a save, a command on a node, or the round after a hint.
 - **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
   version, the number of the last change it holds, and whether it is unsaved. The command
   `open_lines` gives the whole lines a node stands on, with its lead and the comment after it, in a
