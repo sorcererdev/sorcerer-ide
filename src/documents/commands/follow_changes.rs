@@ -23,6 +23,7 @@ use crate::workspace::{ChangeMade, Event};
 ///   refused. A file made where one went is made with a change of all its text, so there an undo would be
 ///   refused too. That change comes next, as a `FileChanged`, and the lost block follows it.
 /// - A `FileUnreadable` gives nothing: whoever reads the document next finds the block `unreadable`.
+/// - A `FileSettled` gives nothing: it changes no text.
 ///
 /// With `(` typed at byte 1,037 of version A, a block of the whole file is told `1037..1037 "("`,
 /// and the block of `at`, which ends above, is told of the new version and no edits.
@@ -74,6 +75,7 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
         }
         Event::FileDeleted { file, .. } => documents.held.losing(file),
         Event::FileUnreadable { .. } => Vec::new(),
+        Event::FileSettled { .. } => Vec::new(),
         Event::FileRenamed { from, to, .. } => {
             documents.held.forget_edits_in(from);
             documents.held.forget_edits_in(to);

@@ -105,19 +105,25 @@ pub enum Event {
         version: Version,
         author: Author,
     },
+    /// The nodes of a file are those of its text at `version` again, after typed edits, which are not
+    /// parsed: `settle` recorded them, or a command that settled on its way and then did not change the
+    /// file. No text changed, so there is no number and no author.
+    FileSettled { file: FilePath, version: Version },
 }
 
 impl Event {
     /// The file that is to be settled after this event, if there is one: the file that changed, or
     /// the new path of the one that was renamed. A file typed in and then renamed is held under its
-    /// new path only, so it is settled there. A file made, deleted or saved asks for nothing.
+    /// new path only, so it is settled there. A file made, deleted or saved asks for nothing. Neither does
+    /// one whose nodes were just recorded: to settle after that would go round for ever.
     pub fn file_to_settle(&self) -> Option<&FilePath> {
         match self {
             Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
             Event::FileCreated { .. }
             | Event::FileDeleted { .. }
             | Event::FileUnreadable { .. }
-            | Event::FileSaved { .. } => None,
+            | Event::FileSaved { .. }
+            | Event::FileSettled { .. } => None,
         }
     }
 }

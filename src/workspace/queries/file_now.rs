@@ -65,6 +65,9 @@ pub(in crate::workspace) struct Looked<F = OpenFile> {
     /// `Author::Disk`, with the version of the text held;
     /// `now` is then the refusal `NoSuchFile`, that of the folder at its path, or `NotUtf8`.
     pub closed: Option<Event>,
+    /// A `FileSettled` when the look recorded the nodes of typed text in the file it keeps in
+    /// `open` (see `look_in_nodes`). A command that is done tells of its own change instead.
+    pub settled: Option<Event>,
 }
 
 /// The file at `path` as it is now, for a query: [`look_at_the_disk`] without what it took in.
@@ -371,10 +374,12 @@ pub(in crate::workspace) fn deleted_by_the_disk(path: &FilePath, held: &OpenFile
 impl<F> Looked<F> {
     /// What the look took in from the disk, to be announced: the deletion of the file it closed, or
     /// the change in the file, or nothing. A command announces it before its own event, and also
-    /// when it is then refused, since it keeps `open` either way.
+    /// when it is then refused, since it keeps `open` either way. Last comes `settled`, the nodes it
+    /// recorded of typed text.
     pub fn events_taken_in(&self) -> Vec<Event> {
         let changed = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
-        self.closed.clone().into_iter().chain(changed).collect()
+        let closed = self.closed.clone().into_iter();
+        closed.chain(changed).chain(self.settled.clone()).collect()
     }
 }
 
@@ -396,6 +401,7 @@ impl Looked {
                     },
                     now: Ok(FileNow { file, ..now }),
                     closed: self.closed,
+                    settled: self.settled,
                 }
             }
             now => Looked { now, ..self },
@@ -420,6 +426,7 @@ impl Looked {
             now: Ok(now),
             open,
             closed: None,
+            settled: None,
         }
     }
 
@@ -434,6 +441,7 @@ impl Looked {
             now: Ok(now),
             open,
             closed: None,
+            settled: None,
         }
     }
 
@@ -442,6 +450,7 @@ impl Looked {
             now: Err(refusal),
             open,
             closed: None,
+            settled: None,
         }
     }
 }

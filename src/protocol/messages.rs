@@ -245,7 +245,8 @@ pub struct WireSavedFile {
 /// `file_deleted` or `file_unreadable` (with `old` only, the version it held; the second says that the
 /// bytes on the disk are no longer UTF-8) or `file_renamed` (with `to` only, the new
 /// path; `file` is the old one). Each carries `author`: `person`, `disk` or a session such as
-/// `session 1`.
+/// `session 1`. The one exception is `file_settled` (with `new` only, the version whose nodes were
+/// recorded), which has no author and which no reply carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     pub what: String,

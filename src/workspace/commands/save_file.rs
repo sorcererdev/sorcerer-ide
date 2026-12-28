@@ -218,7 +218,8 @@ fn files_saved(events: &[Event]) -> Vec<FilePath> {
             | Event::FileCreated { .. }
             | Event::FileDeleted { .. }
             | Event::FileUnreadable { .. }
-            | Event::FileRenamed { .. } => None,
+            | Event::FileRenamed { .. }
+            | Event::FileSettled { .. } => None,
         })
         .collect()
 }

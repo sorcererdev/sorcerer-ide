@@ -644,5 +644,14 @@ fn wire_event(event: Event) -> WireEvent {
             to: Some(to.as_str().to_string()),
             author: Some(author.to_string()),
         },
+        // No reply carries this one: a command that is done announces its change instead.
+        Event::FileSettled { file, version } => WireEvent {
+            what: "file_settled".to_string(),
+            file: file.as_str().to_string(),
+            old: None,
+            new: Some(version.to_string()),
+            to: None,
+            author: None,
+        },
     }
 }

@@ -304,6 +304,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   since the last tree are one step for the ids. A text that does not parse is not recorded, and the
   edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
   of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
+  Recording the nodes is announced as a `FileSettled`, with the file and the version: by `settle`,
+  and by `open_lines` or a refused command that settled on its way. It changes no text, so it has no
+  number, and there is nothing to settle after it.
+
 - **A file typed broken is one node**, as a file opened broken is. `nodes` gives the file's own
   node, `read_node` reads it, `replace_node` on it puts another text in its place, broken or not,
   and `delete_file` takes the file away. An id of that node from before the last key is refused as
