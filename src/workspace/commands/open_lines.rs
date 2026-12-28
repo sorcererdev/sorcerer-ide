@@ -1,6 +1,7 @@
 //! The `open_lines` command of the workspace feature: opens a file and measures the whole lines of
 //! one of its nodes in it.
 
+use crate::workspace::commands::settle::settle_before_the_lock;
 use crate::workspace::internals::domain::file_text::FileText;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -33,6 +34,7 @@ pub fn open_lines(
     workspace: &Workspace,
     request: &WholeLinesRequest,
 ) -> Result<LinesOpened, Refusal> {
+    settle_before_the_lock(workspace, &request.file)?;
     workspace.change(|open| {
         let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();

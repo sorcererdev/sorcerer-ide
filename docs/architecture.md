@@ -298,6 +298,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
   of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
   While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
+  A command on nodes settles the file before it takes the lock (`settle_before_the_lock`), and again
+  when a key came in meanwhile, at most 3 times. **Known limit:** the command still parses its own new
+  text under the lock, so a key typed just then waits for one parse, about 8 ms in a file of 5,839 lines.
+  It waits for two when keys kept coming in all 3 times, and for one when the typed text does not parse.
 - **A key does not read the file when nothing changed there.** Every look at the disk checks how the disk
   spells the path, and then reads the file whole, but for the looks of `edit_text` and `take_back`
   (`look_at_the_disk_for_a_key`). Those ask the `Files` port for the file's **stamp** first: its length, its
