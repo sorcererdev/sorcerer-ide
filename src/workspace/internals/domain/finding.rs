@@ -141,7 +141,7 @@ impl Nodes {
     /// What the block of `bytes`, whose edges are trusted, holds now. It keeps every byte. With one node
     /// in it, it takes that node's mark. With nothing but comments and attributes it takes that of the
     /// first, so the block of a comment above a function goes on having the comment's mark. With nothing
-    /// that fills whole lines it keeps its own.
+    /// in it, or with two nodes on one line, it keeps its own.
     fn find_inside(&self, bytes: &Range<usize>, mark: &NodeMark) -> NodeFound {
         let whole = |mark: &NodeMark| {
             NodeFound::Here(WholeLines::of_stretch(
@@ -150,7 +150,10 @@ impl Nodes {
                 mark.clone(),
             ))
         };
-        match &self.outermost_inside(bytes)[..] {
+        let Some(inside) = self.outermost_inside(bytes) else {
+            return whole(mark);
+        };
+        match &inside[..] {
             [] => whole(
                 self.first_comment_inside(bytes)
                     .map_or(mark, |node| &node.mark),
@@ -163,9 +166,9 @@ impl Nodes {
         }
     }
 
-    /// The outermost nodes that fill whole lines inside `bytes`, down the file, but for comments and
-    /// attributes.
-    fn outermost_inside(&self, bytes: &Range<usize>) -> Vec<&MarkedNode> {
+    /// The outermost nodes inside `bytes`, which all fill whole lines, down the file, but for comments and
+    /// attributes. `None` when one of them shares its first or last line with another.
+    fn outermost_inside(&self, bytes: &Range<usize>) -> Option<Vec<&MarkedNode>> {
         let mut inside = Vec::new();
         let mut position = 0;
         while let Some(node) = self.file.tree().nodes().get(position as usize) {
@@ -179,12 +182,17 @@ impl Nodes {
                     inside.push(found);
                     node.end
                 }
+                Step::Stop => return None,
             };
         }
-        inside
+        Some(inside)
     }
 
     /// What to do with the node at `position` on the way to the outermost ones inside `bytes`.
+    ///
+    /// It goes only into a node that reaches outside `bytes`. A node inside them is taken, or, when it
+    /// shares its first or last line with another, stops the walk: with `later` typed on the line of
+    /// `now`'s closing bracket, the statements of `now` are no nodes to divide the block by.
     ///
     /// No comment or attribute divides a block. One that leads a node goes with it, and any other is
     /// kept with the part above it: whoever writes the comment first has not begun a new block. It is
@@ -200,10 +208,10 @@ impl Nodes {
         if ends_above || self.is_a_comment(position) {
             return Step::Over;
         }
-        match self.marked.at(position) {
-            Some(found) if self.has_its_lines_inside(position, bytes) => Step::Take(found),
-            _ => Step::Into,
+        if !self.has_its_lines_inside(position, bytes) {
+            return Step::Into;
         }
+        self.marked.at(position).map_or(Step::Stop, Step::Take)
     }
 
     /// The first comment or attribute that fills whole lines inside `bytes`.
@@ -215,9 +223,10 @@ impl Nodes {
     }
 
     /// Whether the node at `position` is a comment or an attribute: of a kind that can lead another node,
-    /// whether it does or not.
+    /// whether it does or not, or of a kind that never does, as an inner attribute.
     fn is_a_comment(&self, position: u32) -> bool {
-        self.facts.is_leading_kind(self.file.tree().kind(position))
+        let kind = self.file.tree().kind(position);
+        self.facts.is_leading_kind(kind) || self.facts.is_inner_attribute_kind(kind)
     }
 
     /// Whether the first and the last line of the node at `position`, its lead left out, are both inside
@@ -258,6 +267,8 @@ enum Step<'a> {
     Over,
     /// The same, with this node taken.
     Take(&'a MarkedNode),
+    /// Nowhere: this node shares a line with another, so the block cannot be parted there.
+    Stop,
 }
 
 /// The index of the one of `nodes`, which are not none, that is the block's own: the first with the kind

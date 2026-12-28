@@ -494,6 +494,42 @@ fn a_block_of_comments_that_lead_nothing_takes_the_mark_of_the_first() {
     assert_eq!(found.mark, desk.mark_of(1, "// one"));
 }
 
+/// An inner attribute leads nothing, whatever stands below it.
+#[test]
+fn an_inner_attribute_stays_with_the_part_above() {
+    let text = "fn a() {}\n\n#![allow(dead_code)]\nfn b() {}\n";
+    let desk = Desk::rust(text);
+    let mark = desk.mark_of(1, "fn a() {}");
+
+    let one = desk.here(within(mark.clone(), 0..32));
+    let (parts, own) = desk.divided(within(mark.clone(), 0..text.len()));
+
+    assert_eq!(one.mark, mark);
+    assert_eq!(bytes_of(&parts), [0..32, 32..42]);
+    assert_eq!(own, 0);
+}
+
+/// Neither function has its lines to itself, so the block cannot be parted between them. It is not
+/// parted into the statements of `now` either.
+#[test]
+fn a_function_typed_on_the_line_of_the_closing_bracket_divides_nothing_until_the_line_is_broken() {
+    let desk = Desk::version_a();
+    let mark = desk.mark_of(1, FN_NOW);
+    let after_the_bracket = END_OF_NOW - 1;
+
+    desk.type_and_settle(after_the_bracket, " fn later(&self) {}");
+    let on_one_line = desk.here(within(mark.clone(), 986..1063));
+    desk.type_in(after_the_bracket..after_the_bracket + 1, "\n    ");
+    settle(&desk.workspace, &desk.path).unwrap();
+    let (parts, own) = desk.divided(within(mark.clone(), 986..1067));
+
+    assert_eq!(on_one_line.bytes, 986..1063);
+    assert_eq!(on_one_line.mark, mark);
+    assert_eq!(bytes_of(&parts), [986..1044, 1044..1067]);
+    assert_eq!(first_lines_of(&parts), [FN_NOW, "fn later(&self) {}"]);
+    assert_eq!(own, 0);
+}
+
 /// The comment leads `a`, which is outside the block. The block takes the comment's new mark all the
 /// same, so that it is found by it when nothing is known of its edges.
 #[test]
@@ -786,5 +822,39 @@ fn every_node_listed_is_found_again_and_the_parts_cover_the_block() {
             part.bytes.end
         });
         assert_eq!(end, text.len(), "{}", desk.path);
+    }
+}
+
+/// In the same files, and in version A, the block of each node listed is whole with trusted edges, and
+/// has the mark of a node on those very lines.
+#[test]
+fn the_block_of_every_node_listed_is_whole() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let small = |file: &std::path::PathBuf| fs::metadata(file).unwrap().len() < 8_000;
+    let of_the_repository = files_of_the_four_languages(root).into_iter().filter(small);
+    let version_a = (A_PATH.to_string(), VERSION_A.to_string());
+    let files = of_the_repository
+        .map(|file| {
+            let text = fs::read_to_string(&file).unwrap();
+            (path_in_the_repository(root, &file), text)
+        })
+        .chain([version_a]);
+    // A mark of none of these files: a block that keeps it was not given one.
+    let old = Desk::rust("enum Old {}\n").mark_of(1, "enum Old {}");
+    for (path, text) in files {
+        let desk = Desk::with(&path, &text);
+        let listed = nodes_of_whole_lines(&desk.workspace, &desk.path).unwrap();
+        let nodes: Vec<WholeLines> = listed.nodes.into_iter().skip(1).map(|(_, it)| it).collect();
+        let blocks = nodes.iter().map(|it| within(old.clone(), it.bytes.clone()));
+
+        let found = desk.found(blocks.collect());
+
+        for (node, found) in nodes.iter().zip(found) {
+            let NodeFound::Here(found) = found else {
+                panic!("{path}: {node:?} is {found:?}");
+            };
+            assert_eq!(found.bytes, node.bytes, "{path}");
+            assert!(nodes.contains(&found), "{path}: {node:?} is {found:?}");
+        }
     }
 }

@@ -363,9 +363,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   at once, from that value alone, and may be called under the documents' lock. A block whose edges were
   kept exactly keeps its bytes, and is divided when it holds several nodes; any other is looked for in the
   whole file, by hash and then by first line. A comment or an attribute never divides a block: it goes
-  with the node it leads, or stays with the part above it. The answer is `NotNow` when the blocks are at
-  another text than the file was marked at. The query `nodes_of_whole_lines` lists the nodes of a file
-  that fill whole lines, the file's own first, for a person who adds one.
+  with the node it leads, or stays with the part above it. Nor is a block divided while two of its nodes
+  share a line. The answer is `NotNow` when the blocks are at another text than the file was marked at.
+  The query `nodes_of_whole_lines` lists the nodes of a file that fill whole lines, the file's own first,
+  for a person who adds one.
 
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The

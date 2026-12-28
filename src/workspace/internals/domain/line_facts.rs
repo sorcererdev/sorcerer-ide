@@ -16,6 +16,9 @@ pub struct LineFacts {
     pub leading_kinds: &'static [&'static str],
     /// Starts of comments that belong to what is around them, so they lead nothing.
     pub inner_comment_starts: &'static [&'static str],
+    /// The kinds of attribute that are about what is around them, so they lead nothing: in Rust
+    /// `inner_attribute_item`, as `#![allow(dead_code)]` is.
+    pub inner_attribute_kinds: &'static [&'static str],
     /// The kinds of comment that may stand after a node on its last line and belong to it: in
     /// Rust `line_comment` and `block_comment`, not an attribute, which applies to the next item.
     pub trailing_kinds: &'static [&'static str],
@@ -67,6 +70,11 @@ impl LineFacts {
     /// Whether nodes of `kind` lead. In Rust `line_comment` does, and `function_item` does not.
     pub fn is_leading_kind(&self, kind: &str) -> bool {
         self.leading_kinds.contains(&kind)
+    }
+
+    /// Whether nodes of `kind` are attributes of what is around them. In Rust `inner_attribute_item` is.
+    pub fn is_inner_attribute_kind(&self, kind: &str) -> bool {
+        self.inner_attribute_kinds.contains(&kind)
     }
 
     /// Whether nodes of `kind` may trail a node on its line. In Rust `line_comment` does.
