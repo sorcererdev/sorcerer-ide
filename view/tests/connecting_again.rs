@@ -17,7 +17,9 @@ use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever, read_with_pauses};
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edits_sent};
-use support::by_hand::{block_after, change, pushed, refusal, refused, text_of_main, typed};
+use support::by_hand::{
+    block_after, change, look_in_vain, pushed, refusal, refused, text_of_main, typed,
+};
 use support::keys::assert_typed;
 use support::{
     A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
@@ -404,12 +406,15 @@ fn a_block_behind_is_not_asked_for_while_the_core_is_gone() {
         ..block(2, "")
     };
     let mut view = view_of(vec![block(1, "one\n"), behind.clone()]);
+    look_in_vain(&mut view);
     assert!(view.wants_a_moment());
 
     view.take(Input::LinkClosed);
     assert_nothing_waits(&mut view);
 
+    // The look asked for on the last connection may have been lost with it.
     opened_with(&mut view, vec![block(1, "one\n"), behind]);
+    look_in_vain(&mut view);
     assert!(view.wants_a_moment());
     view.take(Input::AMomentPassed);
     assert_eq!(view.next_request(), Some(text_of_main()));

@@ -85,6 +85,13 @@ impl Desk {
         }
     }
 
+    /// Has the window become active, as it does when a person comes back to it, and settles the exchange.
+    /// What the core finds on the disk comes after that, as pushes.
+    pub fn become_active(&mut self) {
+        self.view.take(Input::BecameActive);
+        self.settle();
+    }
+
     /// Gives the view the pushes that have come, up to change `number` of the first block's file: until
     /// each block of that file has been told of it. It waits for one that is still on its way, and for
     /// none that came before, as with a reply.

@@ -174,6 +174,7 @@ impl View {
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
+            Input::BecameActive => self.have_the_core_look_if_it_is_there(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),

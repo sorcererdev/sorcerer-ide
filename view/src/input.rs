@@ -26,6 +26,9 @@ pub enum Input {
     Clipboard(Option<String>),
     /// A moment has passed since the view asked for one (`View::wants_a_moment`).
     AMomentPassed,
+    /// The window has become the active one, as when a person comes back to it from another program. The
+    /// core then looks at the disk. It is no key: nothing that has begun ends.
+    BecameActive,
     /// The core has closed the connection. Nothing that was asked for on it is answered any more.
     LinkClosed,
     /// There is another connection, which watches the same document. What comes from the core next is that

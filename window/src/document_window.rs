@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
-//! The window of one document: it holds the view, passes it what the window sees, and follows the
-//! system's light or dark setting.
+//! The window of one document: it holds the view, passes it what the window sees, tells it when a person
+//! comes back to it, and follows the system's light or dark setting.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -60,6 +60,7 @@ pub struct DocumentWindow {
     /// Who is told of each paint, while typing is measured. `None` in ordinary use.
     pub(crate) tells_of_paints: Option<Sender<Paint>>,
     _follows_the_system: Subscription,
+    _hears_of_the_activation: Subscription,
     /// The task that takes what the core tells. It ends with the window.
     _listens: Task<()>,
 }
@@ -83,6 +84,12 @@ impl DocumentWindow {
         let follows_the_system = cx.observe_window_appearance(window, |document, window, cx| {
             document.appearance_changed(window.appearance(), cx);
         });
+        let hears_of_the_activation =
+            cx.observe_window_activation(window, |document, window, cx| {
+                if window.is_window_active() {
+                    document.became_active(window, cx);
+                }
+            });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let arrivals = Rc::new(Arrivals::of(messages));
@@ -102,6 +109,7 @@ impl DocumentWindow {
             painted: None,
             tells_of_paints: None,
             _follows_the_system: follows_the_system,
+            _hears_of_the_activation: hears_of_the_activation,
             _listens: listens,
         }
     }
@@ -114,6 +122,13 @@ impl DocumentWindow {
     ) {
         self.theme = Theme::of_appearance(appearance);
         cx.notify();
+    }
+
+    /// The window has become the active one: the core looks at the disk, as the person may have changed
+    /// files in another program. No reply is waited for, as nothing was typed.
+    pub fn became_active(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        self.give(Input::BecameActive, window, cx);
+        self.ask_what_the_view_asks();
     }
 
     /// The number of rows of text the view was last told the window has: 0 before the first frame.

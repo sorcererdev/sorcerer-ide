@@ -114,6 +114,8 @@ impl View {
                 self.end_the_row_saying(NO_ANSWER_TO_SAVING.to_string());
             }
             (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
+            // What the look finds comes as pushes. A core that refuses is ending, and the link closes.
+            (Some(Asked::ToLook), _) => {}
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -217,6 +219,7 @@ impl View {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
         let says_the_summary = self.status == self.document.copy().summary_text();
+        let to_come_before = self.blocks_known_to_have_a_text_to_come();
         let indents = self.indents_and_the_text_up_to_them();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
@@ -239,6 +242,7 @@ impl View {
         if self.has_opened() {
             self.show_the_notice_from_before_the_close();
         }
+        self.have_the_core_look_for_a_text_to_come(&to_come_before);
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
@@ -409,6 +413,37 @@ impl View {
         let is_in_doubt =
             || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_text_to_come();
         self.has_opened() && is_in_doubt()
+    }
+
+    // --- The disk ---
+
+    /// Has the core look at the disk, once the document is there. Before that and while the core is gone
+    /// nothing is asked.
+    pub(super) fn have_the_core_look_if_it_is_there(&mut self) {
+        if self.has_opened() {
+            self.exchange.have_the_core_look();
+        }
+    }
+
+    /// Has the core look at the disk when a block has a text to come that is not among `before`, those that
+    /// had one to come before the document was read. The core has then not taken in what changed on the disk.
+    ///
+    /// A block that still has a text to come at the next reading asks for no other look, so this ends.
+    fn have_the_core_look_for_a_text_to_come(&mut self, before: &BTreeSet<u64>) {
+        let now = self.document.copy().blocks_with_a_text_to_come();
+        if !now.is_subset(before) {
+            self.exchange.have_the_core_look();
+        }
+    }
+
+    /// The blocks with a text to come, as last read on this connection. On another one all are new: the
+    /// look that was asked for before may have been lost.
+    fn blocks_known_to_have_a_text_to_come(&self) -> BTreeSet<u64> {
+        if self.opening.awaits_the_document() {
+            BTreeSet::new()
+        } else {
+            self.document.copy().blocks_with_a_text_to_come()
+        }
     }
 }
 

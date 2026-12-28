@@ -18,7 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
 use support::by_hand::{
-    answered, change, pushed, refused, replacing, text_of_main, typed, version,
+    answered, change, look_in_vain, pushed, refused, replacing, text_of_main, typed, version,
 };
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
@@ -92,6 +92,16 @@ fn view_in_the_second_with(text: &str) -> View {
     assert_eq!(view.selections()[0].head().block, 2);
     assert_eq!(head(&view), 0);
     view
+}
+
+/// The document is read, now with `second` as the second block. One that is behind has the core look at the
+/// disk, which here finds nothing.
+fn read_with_the_second(view: &mut View, second: WireBlock) {
+    let is_behind = second.state == "behind";
+    view.take(document(vec![block(1, FIRST_TEXT), second]));
+    if is_behind {
+        look_in_vain(view);
+    }
 }
 
 fn lost(block: u64) -> Input {
@@ -772,7 +782,7 @@ fn a_block_read_without_its_text_keeps_what_was_shown_until_it_is_shown_again() 
         let mut view = view_in_the_second();
         press(&mut view, "w i");
 
-        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        read_with_the_second(&mut view, read);
         assert_eq!(headers(&view)[1], header);
         assert_eq!(lines_shown(&view), 3, "{header}");
         press(&mut view, "q");
@@ -812,7 +822,7 @@ fn a_block_first_seen_without_its_text_has_no_lines() {
 fn only_a_block_that_has_changed_is_read_again_in_a_moment() {
     let is_read_again = out_of_date_blocks().map(|(read, header, _)| {
         let mut view = view_in_the_second();
-        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        read_with_the_second(&mut view, read);
         (header, view.wants_a_moment())
     });
 
@@ -841,7 +851,7 @@ fn a_change_to_a_text_that_is_out_of_date_has_it_read_again() {
                 last_change: 4,
                 ..read
             };
-            view.take(document(vec![block(1, FIRST_TEXT), read]));
+            read_with_the_second(&mut view, read);
 
             view.take(pushed(in_the_second(change(number, 0, "x"))));
 
