@@ -35,7 +35,8 @@
 # - How changes are made and told of (scry's `changes-in-one-place-and-in-order`): that a command
 #   changes the open files only in `Workspace::change` (all but `close_workspace`, which ends the
 #   workspace and announces nothing), that `edit_text` and `take_back` never parse
-#   the text they wrote, that `documents`' lock is taken before `workspace`'s,
+#   the text they wrote, that `documents`' lock is taken before `workspace`'s, that `pass_told_on` is
+#   called after each command that may tell something of the documents,
 #   that the thread of `src/main.rs` follows, pushes, settles and looks at the disk in that order, that
 #   only a core that serves starts the watcher of the folder, and that after a panic the thread
 #   catches the documents up before it closes the connections that watch them. They are about

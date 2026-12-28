@@ -405,7 +405,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 - **Where commands are put in order** is settled: one lock inside `workspace`. The second way in
   (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
   them. `documents` has a lock of its own, and there the order of the two is fixed: first
-  `documents`', then `workspace`'s.
+  `documents`', then `workspace`'s. The lock of `tell`, which hands over what waits to be told of the
+  documents, comes before both.
+
 
 - **What the workspace last saw on the disk** is one of four states (`LastSeen`), where it was
   once a version or "nothing". A **version**: the disk held that version, and a save writes over
@@ -576,17 +578,27 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
   that would overlap another is refused and names it. Any other name is `no_such_document` until
   `watch` opens it. `add_block` opens the block's file and it stays open, so that a change of the
-  disk to it can be told of too.
+  disk to it can be told of too. A new block is told of as `BlocksChanged`: the numbers of the
+  document's blocks in their order, and the new block in full.
+- **What is told waits in one line.** More than one thread changes the documents: one follows the
+  changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
+  what is to be told in one line, while it holds the documents' lock, and the line has the order in which
+  things happened. `tell` hands the whole line to a function it is given, one caller at a time, that
+  function included, so what goes out has the order of the line too. Whoever calls a command that may
+  tell something calls `tell` after it, and may pass on what another thread put there. The function runs
+  with the documents' lock free, and may call no command of `documents`.
+
 - **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
-  its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
+  its edge is outside. It tells a `BlockChanged` for every such block, also when nothing inside it
   changed, and a `FileSaved` for each document with a block of a saved file. A `FileDeleted`,
-  whoever its author, gives a `BlockLost` for each block of the file, in the document's order, also
+  whoever its author, tells a `BlockLost` for each block of the file, in the document's order, also
   for one that was left behind. The return of the file is a change like any other, and a lost block is
   shown again by following it. A block keeps the
   number of the last change it followed and the last it told of, so no change moves it twice or is
   told twice, and its bytes in the last 256 versions.
+
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
   the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
   blocks of one file are of one moment, and each block's text, lines, version and last change go
@@ -648,8 +660,12 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   which changes the core's state and so is the person's.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
-  yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
-  (`{"push":"block_lost","document":"main","block":1}`). The view keeps the last text it showed of a
+  yet. `pass_told_on` is `tell` with `push`, which tells what waited as `block_changed`, `file_saved`,
+  `block_lost` (`{"push":"block_lost","document":"main","block":1}`) and `blocks_changed`
+  (`{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[…]}`, with the new blocks in
+  full). `blocks_changed` goes to every connection that watches, the one that added the block too, right
+  after its reply. The view does not take the list from it yet: it reads the document again, as after a
+  change that does not go on from its text. The view keeps the last text it showed of a
   block that is `lost`, or is read as `behind` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
   why. When the file of a `lost` block is back, a `block_changed` goes on from the text kept, with no edits
@@ -658,9 +674,11 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   change that gave the text is then told after the loss, and shows the block again as it is.
   A document read again leaves the text kept as it is until the block is shown, and then brings the
   core's.
+
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
-  above it. It takes the events that `workspace` announced, some at a time. It gives each to
-  `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
+  above it. It takes the events that `workspace` announced, some at a time. For each it calls
+  `follow_changes` and then `pass_told_on`, one event after another. (A connection's thread calls
+  `pass_told_on` too, after `add_block`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
@@ -669,11 +687,15 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
   means for an open window, and goes on with the next. A guard ends the announcements once the core serves
   no more requests, which ends the thread, also while files still wait for their look.
+
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
   the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
   and then `close_watching`, which closes the connections that watch a document. A client that watches
   again gets the document as it is. In that order a connection made between the two misses nothing.
+  A panic in the pushing itself loses what `tell` had handed over, whichever thread pushed, so
+  `pass_told_on` calls `close_watching` before it lets the panic go on.
+
 
 ## The view and the window
 
@@ -883,9 +905,10 @@ sockets). They arrive one at a time, each made with the `feature` generator.
   read it.
 - **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
   most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `catch_up`,
+  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `tell`, `catch_up`,
   `type_in_blocks`, `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that
   keeps blocks between runs.
+
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.

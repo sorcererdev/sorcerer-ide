@@ -63,6 +63,11 @@ impl Document {
         &self.blocks
     }
 
+    /// The number of each block, top first.
+    pub fn order(&self) -> Vec<BlockNumber> {
+        self.blocks.iter().map(Block::number).collect()
+    }
+
     /// The block of that number, or the refusal `NoSuchBlock`.
     pub fn block(&self, number: BlockNumber) -> Result<&Block, DocumentsRefusal> {
         self.blocks

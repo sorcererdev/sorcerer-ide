@@ -14,6 +14,7 @@ use crate::documents::{
     DocumentNow, DocumentsRefusal, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hex_start::{HexStart, HexStartError};
+use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDocument,
@@ -237,7 +238,9 @@ fn document_of(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     Ok(Answer::Document(wire_document(now)))
 }
 
-/// `AddBlock`: the node's whole lines added to the document, and the new block as it is now.
+/// `AddBlock`: the node's whole lines added to the document, and the new block as it is now. Every
+/// connection that watches the document is told of it, the one that asked too: the link holds its pushes
+/// back until it has the reply.
 fn add_a_block(
     protocol: &Protocol,
     document: &str,
@@ -255,6 +258,7 @@ fn add_a_block(
         },
     };
     let block = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    pass_told_on(protocol);
     Ok(Answer::BlockAdded {
         block: wire_block(block),
     })
@@ -411,7 +415,8 @@ fn wire_edit(edit: BlockEdit) -> WireEdit {
     }
 }
 
-fn wire_block(block: BlockNow) -> WireBlock {
+/// A block as a reply and a push both carry it.
+pub(super) fn wire_block(block: BlockNow) -> WireBlock {
     let (state, reason) = wire_state(&block.state);
     WireBlock {
         number: block.number.0,

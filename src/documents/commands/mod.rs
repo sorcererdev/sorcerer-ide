@@ -8,6 +8,7 @@ pub mod follow_changes;
 pub mod open_document;
 pub mod redo;
 pub mod save_document;
+pub mod tell;
 pub mod type_in_blocks;
 pub mod undo;
 // spellbook:end files-of-a-folder

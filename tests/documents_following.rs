@@ -11,7 +11,6 @@ use proptest::sample::{Index, select};
 use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
-use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
@@ -37,7 +36,8 @@ use sorcerer_ide::workspace::{
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
-    A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other,
+    A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held,
+    one_above_the_other, told_after,
 };
 
 /// Nodes of version A, by their position.
@@ -103,7 +103,7 @@ impl Core {
 
     /// Follows all that was announced since the last time.
     fn follow(&self) -> Vec<DocumentEvent> {
-        follow_changes(&self.documents, &self.announced.take())
+        told_after(&self.documents, &self.announced.take())
     }
 
     /// Follows what was announced, and gives the changes told of the blocks of `main`.
@@ -540,9 +540,9 @@ fn a_change_already_passed_is_skipped() {
     core.replace(AT, AT_RENAMED);
     let events = core.announced.take();
 
-    let first = follow_changes(&core.documents, &events);
+    let first = told_after(&core.documents, &events);
     let after_the_first = core.block();
-    let second = follow_changes(&core.documents, &events);
+    let second = told_after(&core.documents, &events);
 
     assert_eq!(first.len(), 2);
     assert_eq!(second, []);
@@ -663,8 +663,8 @@ fn a_change_read_before_it_is_followed_is_still_told_once() {
 
     let read = core.block();
     let events = core.announced.take();
-    let told = changes_in(&follow_changes(&core.documents, &events), "main");
-    let told_again = follow_changes(&core.documents, &events);
+    let told = changes_in(&told_after(&core.documents, &events), "main");
+    let told_again = told_after(&core.documents, &events);
 
     assert_eq!(told.len(), 1);
     assert!(read.last_change.holds(told[0].number));
@@ -710,7 +710,7 @@ fn what_was_caught_up_with_is_not_told_later() {
     let lost = core.announced.take();
 
     catch_up(&core.documents);
-    let told = follow_changes(&core.documents, &lost);
+    let told = told_after(&core.documents, &lost);
 
     assert!(!lost.is_empty());
     assert_eq!(told, []);

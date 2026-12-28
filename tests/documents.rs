@@ -3,16 +3,19 @@
 
 mod support;
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::thread;
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
+use sorcerer_ide::documents::commands::tell::tell;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockState, DocumentName, DocumentNow, DocumentsRefusal, Place,
+    BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, DocumentNow, DocumentsRefusal,
+    Place,
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
@@ -20,7 +23,7 @@ use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lin
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal, SessionNumber};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
-    A_PATH, AT_RENAMED, NOW_COMMENTED, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, held,
+    A_PATH, AT_RENAMED, NOW_COMMENTED, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, held, told,
 };
 
 const AT: u32 = 88;
@@ -204,6 +207,72 @@ fn a_block_goes_at_the_top_or_at_the_bottom() {
     let read = document_text(&documents, &name("main")).unwrap();
     assert_eq!(numbers(&read), vec![3, 1, 2]);
     assert_eq!(read.blocks[0].text, SYSTEM_CLOCK);
+}
+
+#[test]
+fn an_added_block_is_told_with_the_order_of_its_document() {
+    let (documents, workspace, _) = documents_over_version_a();
+    open_document(&documents, &name("notes")).unwrap();
+    let now = held_at(&workspace, A_PATH, NOW);
+    let system_clock = held_at(&workspace, SYSTEM_CLOCK_PATH, 0);
+
+    let first = add(&documents, "main", A_PATH, now.clone(), Place::Top).unwrap();
+    let elsewhere = add(&documents, "notes", A_PATH, now.clone(), Place::Top).unwrap();
+    add(&documents, "main", A_PATH, now, Place::Top).unwrap_err();
+    let above = Place::Top;
+    let second = add(&documents, "main", SYSTEM_CLOCK_PATH, system_clock, above).unwrap();
+
+    let changed = |document: &str, order: &[u64], block: BlockNow| DocumentEvent::BlocksChanged {
+        document: name(document),
+        order: order.iter().copied().map(BlockNumber).collect(),
+        blocks: vec![block],
+    };
+    let expected = [
+        changed("main", &[1], first),
+        changed("notes", &[1], elsewhere),
+        changed("main", &[2, 1], second),
+    ];
+    assert_eq!(told(&documents), expected);
+    assert_eq!(told(&documents), [], "each is told once");
+}
+
+/// Whoever is told may take long. A block can be added all the while, and is told of in its own turn.
+#[test]
+fn a_block_is_added_while_somebody_is_told_of_another() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", AT);
+
+    let mut told_first = Vec::new();
+    tell(&documents, |events| {
+        opened_with(&documents, &workspace, "main", NOW);
+        told_first = events;
+    });
+
+    assert_eq!(orders_in(&told_first), [vec![1]]);
+    assert_eq!(orders_in(&told(&documents)), [vec![1, 2]]);
+}
+
+#[test]
+fn after_a_panic_while_something_is_told_the_next_is_told() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", AT);
+
+    // This panics without a word on the error output.
+    let telling = || tell(&documents, |_| resume_unwind(Box::new("a panic")));
+    let ended = catch_unwind(AssertUnwindSafe(telling));
+    opened_with(&documents, &workspace, "main", NOW);
+
+    assert!(ended.is_err());
+    assert_eq!(orders_in(&told(&documents)), [vec![1, 2]]);
+}
+
+/// The order of the blocks that each of `events` tells.
+fn orders_in(events: &[DocumentEvent]) -> Vec<Vec<u64>> {
+    let order_of = |event: &DocumentEvent| match event {
+        DocumentEvent::BlocksChanged { order, .. } => order.iter().map(|block| block.0).collect(),
+        other => panic!("expected a changed list, got {other:?}"),
+    };
+    events.iter().map(order_of).collect()
 }
 
 #[test]

@@ -3,11 +3,13 @@
 
 mod support;
 
+use sorcerer_ide::protocol::commands::send::send;
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WirePlace};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
 use support::asked::edits_sent;
 use support::keys::{agent_renames_at, assert_typed};
-use support::{Desk, head};
+use support::{Desk, SYSTEM_CLOCK_PATH, head};
 
 /// `j k` is bound where a person types, as the maintainer has it.
 const SEQUENCES: &str = r#"
@@ -162,6 +164,43 @@ fn a_composition_that_ends_while_a_row_waits_joins_the_line() {
     desk.let_the_reply_come();
 
     assert_typed(&desk, "aéèone\n", "aéè".len(), "insert");
+}
+
+/// The system clock's file added to `main` by another client, below the desk's block.
+fn system_clock_added_elsewhere(desk: &Desk) {
+    let file = SYSTEM_CLOCK_PATH.to_string();
+    let own_node = Request::Nodes {
+        file: file.clone(),
+        kind: Some("file".to_string()),
+        lines: None,
+    };
+    let Ok(Reply::Ok(Answer::Nodes(nodes))) = send(&desk.core.protocol, &own_node) else {
+        panic!("expected the file's own node");
+    };
+    let add = Request::AddBlock {
+        document: "main".to_string(),
+        file,
+        node: nodes[0].node.clone(),
+        place: WirePlace::Bottom,
+    };
+    let added = send(&desk.core.protocol, &add).unwrap();
+    assert!(matches!(added, Reply::Ok(Answer::BlockAdded { .. })));
+}
+
+/// The list changes while the reply to `a` is on its way, `b` is in line behind it and an accent is open.
+#[test]
+fn a_block_added_elsewhere_costs_no_key_and_no_composition() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press("i");
+    desk.press_with_the_reply_held("a b");
+    desk.view.take(Input::Composing("´".to_string()));
+    system_clock_added_elsewhere(&desk);
+    desk.let_the_reply_come();
+
+    assert_eq!(desk.view.blocks().len(), 2);
+    assert_eq!(shown_composition(&desk).as_deref(), Some("´"));
+    composed(&mut desk, "é");
+    assert_typed(&desk, "abéone\n", "abé".len(), "insert");
 }
 
 #[test]

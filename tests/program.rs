@@ -879,10 +879,16 @@ fn file_added(watched: &Watched, file: &str) -> WireBlock {
         node: whole_file(watched, file),
         place: WirePlace::Top,
     };
-    match answer_to(watched, &add) {
-        Answer::BlockAdded { block } => block,
-        other => panic!("expected the block, got {other:?}"),
-    }
+    let Answer::BlockAdded { block } = answer_to(watched, &add) else {
+        panic!("expected the block");
+    };
+    // The connection is told of its own block too, right after the reply.
+    let told = next(watched);
+    assert!(
+        matches!(told, Message::Push(Push::BlocksChanged { .. })),
+        "{told:?}"
+    );
+    block
 }
 
 /// The id of the file's own node.

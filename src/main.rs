@@ -29,7 +29,8 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
-    close_watching::close_watching, listen::listen, push::push, send::send, serve::serve,
+    close_watching::close_watching, listen::listen, pass_told_on::pass_told_on, send::send,
+    serve::serve,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -223,8 +224,8 @@ enum Ended {
 
 /// Has the documents follow `event`, and tells the windows that watch them.
 fn tell_of(ways_in: &WaysIn, event: &Event) {
-    let told = follow_changes(&ways_in.documents, std::slice::from_ref(event));
-    push(&ways_in.protocol, told);
+    follow_changes(&ways_in.documents, std::slice::from_ref(event));
+    pass_told_on(&ways_in.protocol);
 }
 
 /// Has the documents follow what they missed, and then every window connect again and read its document.

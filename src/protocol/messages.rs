@@ -412,6 +412,16 @@ pub enum Push {
     /// another program puts a file at the path again, the block is shown again by the `block_changed`
     /// that goes on from its text, with no edits when the text is the same.
     BlockLost { document: String, block: u64 },
+    /// The list of the document's blocks changed, whoever changed it, also when this very connection asked
+    /// for it and has the reply. `order` has the number of each block there is now, top first, and
+    /// `blocks` has in full those that are new. With block 2 added above block 1 it is
+    /// `{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{"number":2,...}]}`. A block
+    /// whose number is not in `order` is no longer in the document.
+    BlocksChanged {
+        document: String,
+        order: Vec<u64>,
+        blocks: Vec<WireBlock>,
+    },
 }
 
 impl Push {
@@ -420,7 +430,8 @@ impl Push {
         match self {
             Push::BlockChanged { document, .. }
             | Push::FileSaved { document, .. }
-            | Push::BlockLost { document, .. } => document,
+            | Push::BlockLost { document, .. }
+            | Push::BlocksChanged { document, .. } => document,
         }
     }
 }

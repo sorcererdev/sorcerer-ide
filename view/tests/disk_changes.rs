@@ -31,7 +31,8 @@ fn version_d() -> String {
         .replacen(at_in_a, at_in_d, 1)
 }
 
-/// Adds the whole of `file` at the bottom of `main`, as another client does. Nothing is pushed of it.
+/// Adds the whole of `file` at the bottom of `main`, as another client does. Only who watches by then is
+/// told of it.
 fn add_block_of(protocol: &Protocol, file: &str) -> WireBlock {
     let files_own_node = Request::Nodes {
         file: file.to_string(),
@@ -86,6 +87,7 @@ fn said(push: &Push) -> String {
         }
         Push::FileSaved { file, author, .. } => format!("{file} saved by {author}"),
         Push::BlockLost { block, .. } => format!("block {block} lost"),
+        Push::BlocksChanged { order, .. } => format!("the blocks are {order:?}"),
     }
 }
 

@@ -15,7 +15,7 @@ use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message, watch::watch};
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Reply, Request, WireBlock, WireBlockEdit, WirePlace,
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WirePlace,
 };
 use sorcerer_ide::workspace::main::Workspace;
 
@@ -160,10 +160,16 @@ fn the_whole_file_added(watched: &Watched) -> WireBlock {
         place: WirePlace::Top,
     };
     ask(watched, &add).expect("the request is written");
-    match next_reply_on(watched) {
-        Answer::BlockAdded { block } => block,
-        other => panic!("expected the block, got {other:?}"),
-    }
+    let Answer::BlockAdded { block } = next_reply_on(watched) else {
+        panic!("expected the block");
+    };
+    // The core tells of the new block right after its reply. Read here, it is not taken for a key's push.
+    let told = next_message(watched, None);
+    assert!(
+        matches!(told, Ok(Some(Message::Push(Push::BlocksChanged { .. })))),
+        "{told:?}"
+    );
+    block
 }
 
 /// The next reply, with the pushes before it read and dropped.

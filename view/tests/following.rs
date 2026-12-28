@@ -313,6 +313,32 @@ fn a_gap_is_closed_by_reading_again() {
 }
 
 #[test]
+fn a_changed_list_has_the_document_read_again() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "ab\ncd\n")]);
+    run(&mut view, "move down");
+    let new = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "new\n")
+    };
+
+    view.take(Input::FromCore(Message::Push(Push::BlocksChanged {
+        document: "main".to_string(),
+        order: vec![2, 1],
+        blocks: vec![new.clone()],
+    })));
+
+    assert_eq!(view.blocks(), [block(1, "ab\ncd\n")]);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    assert_eq!(view.next_request(), None, "once at a time");
+    let read = [new, block(1, "ab\ncd\n")];
+    view.take(document(read.to_vec()));
+    assert_eq!(view.blocks(), read);
+    assert_eq!(view.selections()[0].head().block, 1);
+    assert_eq!(head(&view), 3);
+    assert!(view.settled());
+}
+
+#[test]
 fn a_change_elsewhere_moves_the_version_on() {
     let core = TestCore::with_version_a();
     add_the_block_of_now(&core);

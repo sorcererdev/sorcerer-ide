@@ -3,7 +3,9 @@
 
 use crate::documents::internals::domain::block::BlockNow;
 use crate::documents::internals::domain::document::{Document, Place};
+use crate::documents::internals::domain::document_event::DocumentEvent;
 use crate::documents::internals::domain::document_name::DocumentName;
+use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::workspace::commands::open_lines::open_lines;
@@ -36,7 +38,9 @@ pub struct AddBlockRequest {
 /// follows it, and the same request can then be done.
 ///
 /// The documents' lock is held from the check to the block's place in the list, so two blocks
-/// added at once get two numbers and cannot overlap.
+/// added at once get two numbers and cannot overlap. What is told of a new block, `BlocksChanged` with
+/// the document's order and that block, is put in line under the same lock. It waits there for
+/// `tell`, which the caller calls next.
 pub fn add_block(
     documents: &Documents,
     request: &AddBlockRequest,
@@ -46,12 +50,12 @@ pub fn add_block(
     })
 }
 
-/// The document with the new block, and the block as it is now.
+/// The document with the new block, what is told of that, and the block as it is now.
 fn with_the_block(
     documents: &Documents,
     document: &Document,
     request: &AddBlockRequest,
-) -> Result<(Document, BlockNow), DocumentsRefusal> {
+) -> Result<Changed<BlockNow>, DocumentsRefusal> {
     let lines_request = WholeLinesRequest {
         file: request.file.clone(),
         node: request.node.clone(),
@@ -66,5 +70,13 @@ fn with_the_block(
     let (changed, block) =
         document.with_block(request.file.clone(), opened.lines, request.place)?;
     let now = block.now(&Ok(opened.text))?;
-    Ok((changed, now))
+    Ok(Changed {
+        tells: DocumentEvent::BlocksChanged {
+            document: request.document.clone(),
+            order: changed.order(),
+            blocks: vec![now.clone()],
+        },
+        document: changed,
+        outcome: now,
+    })
 }

@@ -312,6 +312,8 @@ impl View {
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
             Push::BlockLost { block, .. } => self.take_a_loss(*block),
+            // The list is not taken from the push yet: the document that is read has it.
+            Push::BlocksChanged { .. } => self.exchange.read_again(),
         }
     }
 

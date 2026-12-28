@@ -16,7 +16,7 @@ use crate::workspace::main::Workspace;
 pub struct Documents {
     /// The workspace that holds the blocks' files. Every text is read from it, never kept here.
     pub(super) workspace: Arc<Workspace>,
-    /// Every document opened, by name.
+    /// Every document opened, by name, and what waits to be told of them.
     pub(super) held: HeldDocuments,
 }
 

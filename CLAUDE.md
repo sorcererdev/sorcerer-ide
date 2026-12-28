@@ -36,12 +36,15 @@ short form.
   to `settle`. A command on nodes runs in `Workspace::change_worked_out_ahead`, which works it out with no
   lock held and keeps it through `change` only if its file is still the same; so it may run twice and does
   nothing to the disk but read. `delete_file` calls `settle_before_the_lock` and then `change` instead.
-  `documents`' lock is taken before `workspace`'s, never after. One thread in `src/main.rs`
-  joins the features: it follows each event, pushes it to those who watch, then settles the files, then
-  has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed.
-  After a panic in the first two it calls `catch_up` and then `close_watching`, in that order. A change on
-  the disk comes in through that command too: the watcher of the folder only gives a hint, which names no
-  file, and only the core that serves starts it.
+  `documents`' lock is taken before `workspace`'s, never after. A command of `documents` puts what is to
+  be told in one line under that lock; whoever called it then calls `pass_told_on`, which is `tell` with
+  `push`. `tell`'s own lock is taken before both, so no command of `documents` calls `tell`. One thread in
+  `src/main.rs` joins the features: it follows each event, pushes it to those who watch, then settles the
+  files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
+  have changed. After a panic in the first two it calls `catch_up` and then `close_watching`, in that
+  order. A change on the disk comes in through that command too: the watcher of the folder only gives a
+  hint, which names no file, and only the core that serves starts it.
+
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.

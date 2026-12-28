@@ -62,11 +62,15 @@ impl Desk {
         Desk::showing(TEXT_PATH, core, mapping, ROWS)
     }
 
-    /// A desk settled on `file` of `core`, with `rows` rows of text.
+    /// A desk settled on `file` of `core`, with `rows` rows of text. Its link has seen no request yet.
     fn showing(file: &str, core: TestCore, mapping: Mapping, rows: usize) -> Desk {
         let link = core.watching_main();
         let mut view = View::opening(Some(file.to_string()), Box::new(NoColours), mapping);
         settle(&mut view, &link, WAIT).unwrap();
+        // The core tells of the block that the view added right after its reply.
+        view.take(Input::FromCore(link.next_soon()));
+        settle(&mut view, &link, WAIT).unwrap();
+        link.forget_the_requests_seen();
         view.take(Input::Resize { rows });
         Desk { view, link, core }
     }

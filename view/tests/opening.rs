@@ -202,6 +202,11 @@ fn a_push_comes_over_the_in_process_link() {
     let core = TestCore::with_version_a();
     let link = core.watching_main();
     let view = settled(Some(A_PATH), &link);
+    let added = next_message(&link);
+    assert!(
+        matches!(added, Message::Push(Push::BlocksChanged { .. })),
+        "{added:?}"
+    );
 
     let typed = send(&core.protocol, &typed_at(&view.blocks()[0], 1037, "(")).unwrap();
 

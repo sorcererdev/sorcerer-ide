@@ -1,9 +1,10 @@
-//! The documents, by name, behind the feature's own lock.
+//! The documents, by name, behind the feature's own lock, and the line of what waits to be told of them.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::workspace::{ChangeMade, FilePath};
+use crate::kernel::hash::Version;
+use crate::workspace::{Author, ChangeMade, FilePath};
 
 use super::document::Document;
 use super::document_event::DocumentEvent;
@@ -16,9 +17,30 @@ use super::refusal::DocumentsRefusal;
 /// never added between the check that it overlaps nothing and its place in the list. It is
 /// always taken before the workspace's lock, never the other way round, so the two cannot wait
 /// on each other.
+///
+/// What is to be told of the documents is put in line under the same lock, so the line has the order in
+/// which things happened. `telling` is held while a part of the line is handed over
+/// ([`HeldDocuments::tell`]). It is taken before the documents' lock, and never while that is held.
 #[derive(Debug, Default)]
 pub struct HeldDocuments {
-    held: Mutex<BTreeMap<DocumentName, Document>>,
+    held: Mutex<Held>,
+    telling: Mutex<()>,
+}
+
+/// What is behind the documents' lock.
+#[derive(Debug, Default)]
+struct Held {
+    documents: BTreeMap<DocumentName, Document>,
+    /// What nobody was told of yet, oldest first.
+    to_tell: Vec<DocumentEvent>,
+}
+
+/// What a command made of a document: the document to keep, what is told of that, and what the command
+/// gives.
+pub struct Changed<T> {
+    pub document: Document,
+    pub tells: DocumentEvent,
+    pub outcome: T,
 }
 
 /// Why a change to files was refused, and the document to keep. It is most often the document there
@@ -40,7 +62,7 @@ impl HeldDocuments {
     /// Makes `name` an empty document when there is none of that name. A document that is
     /// there keeps its blocks.
     pub fn open(&self, name: &DocumentName) {
-        self.locked().entry(name.clone()).or_default();
+        self.locked().documents.entry(name.clone()).or_default();
     }
 
     /// What `read` gives for the document `name`, the lock held while it runs. Refused as
@@ -51,22 +73,27 @@ impl HeldDocuments {
         read: impl FnOnce(&Document) -> Result<T, DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
         let held = self.locked();
-        read(held.get(name).ok_or_else(|| no_such_document(name))?)
+        let document = held.documents.get(name);
+        read(document.ok_or_else(|| no_such_document(name))?)
     }
 
-    /// Puts the document that `change` makes of the document `name` in its place, the lock held
-    /// while it runs, and gives what else `change` gave. Nothing changes when `change` is
+    /// Puts the document that `change` makes of the document `name` in its place, and what it tells of
+    /// that in line, the lock held while it runs. Gives the outcome. Nothing changes when `change` is
     /// refused, or when no document of that name was opened.
     pub fn change<T>(
         &self,
         name: &DocumentName,
-        change: impl FnOnce(&Document) -> Result<(Document, T), DocumentsRefusal>,
+        change: impl FnOnce(&Document) -> Result<Changed<T>, DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
-        let (changed, outcome) = change(document)?;
-        *document = changed;
-        Ok(outcome)
+        let Held { documents, to_tell } = &mut *held;
+        let document = documents
+            .get_mut(name)
+            .ok_or_else(|| no_such_document(name))?;
+        let changed = change(document)?;
+        *document = changed.document;
+        to_tell.push(changed.tells);
+        Ok(changed.outcome)
     }
 
     /// Has `make` change files for the document `name`, which it does whole or refuses to do, and then
@@ -83,7 +110,8 @@ impl HeldDocuments {
         follow: fn(Made) -> (Document, T),
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let document = held.get_mut(name).ok_or_else(|| no_such_document(name))?;
+        let document = held.documents.get_mut(name);
+        let document = document.ok_or_else(|| no_such_document(name))?;
         match make(document) {
             Ok(made) => {
                 let (changed, outcome) = follow(made);
@@ -100,65 +128,78 @@ impl HeldDocuments {
     /// Puts what `change` makes of each document in its place, in name order, the lock held all the
     /// while.
     pub fn change_each(&self, change: impl Fn(&Document) -> Document) {
-        for document in self.locked().values_mut() {
+        for document in self.locked().documents.values_mut() {
             *document = change(document);
         }
     }
 
     /// Forgets, in every document, the groups with an edit in `file`, made or undone.
     pub fn forget_edits_in(&self, file: &FilePath) {
-        for document in self.locked().values_mut() {
+        for document in self.locked().documents.values_mut() {
             let kept = document.clone();
             *document = kept.with_groups(|groups| groups.without_edits_in(file));
         }
     }
 
     /// Takes the blocks of `file`, in every document, through `change`, which was announced, the
-    /// lock held meanwhile. Gives what is to be told, by document in name order.
-    pub fn follow(&self, file: &FilePath, change: &ChangeMade) -> Vec<DocumentEvent> {
+    /// lock held meanwhile, and puts what is told of them in line, by document in name order.
+    pub fn follow(&self, file: &FilePath, change: &ChangeMade) {
         let mut held = self.locked();
-        let documents = held
+        let Held { documents, to_tell } = &mut *held;
+        let with_a_block = documents
             .iter_mut()
             .filter(|(_, document)| document.has_a_block_of(file));
-        documents
-            .flat_map(|(name, document)| {
-                let (followed, told) = document.follow(file, change);
-                *document = followed;
-                told.into_iter().map(|change| DocumentEvent::BlockChanged {
-                    document: name.clone(),
-                    change,
-                })
-            })
-            .collect()
+        for (name, document) in with_a_block {
+            let (followed, told) = document.follow(file, change);
+            *document = followed;
+            to_tell.extend(told.into_iter().map(|change| DocumentEvent::BlockChanged {
+                document: name.clone(),
+                change,
+            }));
+        }
     }
 
-    /// What is told when `file` is gone from the disk: each block of it, in every document, is lost.
+    /// `file` is gone from the disk: puts in line that each block of it, in every document, is lost.
     /// By document in name order, and in each by the document's order.
-    pub fn losing(&self, file: &FilePath) -> Vec<DocumentEvent> {
-        let held = self.locked();
-        held.iter()
-            .flat_map(|(name, document)| {
-                let numbers = document.numbers_of_blocks_of(file);
-                numbers.into_iter().map(|number| DocumentEvent::BlockLost {
-                    document: name.clone(),
-                    block: number.0,
-                })
+    pub fn lose(&self, file: &FilePath) {
+        let mut held = self.locked();
+        let Held { documents, to_tell } = &mut *held;
+        to_tell.extend(documents.iter().flat_map(|(name, document)| {
+            let numbers = document.numbers_of_blocks_of(file);
+            numbers.into_iter().map(|number| DocumentEvent::BlockLost {
+                document: name.clone(),
+                block: number.0,
             })
-            .collect()
+        }));
     }
 
-    /// The documents that have a block of `file`, in name order.
-    pub fn with_a_block_of(&self, file: &FilePath) -> Vec<DocumentName> {
-        self.locked()
+    /// `file` was saved at `version`, as `author` asked: puts that in line for each document with a block
+    /// of the file, in name order.
+    pub fn saved(&self, file: &FilePath, version: Version, author: Author) {
+        let mut held = self.locked();
+        let Held { documents, to_tell } = &mut *held;
+        let with_a_block = documents
             .iter()
-            .filter(|(_, document)| document.has_a_block_of(file))
-            .map(|(name, _)| name.clone())
-            .collect()
+            .filter(|(_, document)| document.has_a_block_of(file));
+        to_tell.extend(with_a_block.map(|(name, _)| DocumentEvent::FileSaved {
+            document: name.clone(),
+            file: file.clone(),
+            version,
+            author,
+        }));
+    }
+
+    /// Hands `give` the whole line, which is empty from then on. The documents' lock is free again by the
+    /// time `give` runs, and the next caller waits until it has ended, also in a panic.
+    pub fn tell(&self, give: impl FnOnce(Vec<DocumentEvent>)) {
+        let _one_at_a_time = self.telling.lock().unwrap_or_else(PoisonError::into_inner);
+        let line = std::mem::take(&mut self.locked().to_tell);
+        give(line);
     }
 
     /// A poisoned lock is taken over: a panic while holding it leaves the documents whole, as
     /// each change puts one whole document in place of another.
-    fn locked(&self) -> MutexGuard<'_, BTreeMap<DocumentName, Document>> {
+    fn locked(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

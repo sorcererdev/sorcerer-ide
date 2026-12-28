@@ -6,7 +6,9 @@ use std::thread::JoinHandle;
 
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, serve::serve};
+use sorcerer_ide::protocol::commands::{
+    listen::listen, pass_told_on::pass_told_on, send::send, serve::serve,
+};
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -87,8 +89,8 @@ impl Drop for InProcessCore {
 fn pass_events_on(parts: &InProcessParts) {
     while let Some(heard) = parts.announced.wait() {
         for event in &heard.events {
-            let told = follow_changes(&parts.documents, std::slice::from_ref(event));
-            push(&parts.protocol, told);
+            follow_changes(&parts.documents, std::slice::from_ref(event));
+            pass_told_on(&parts.protocol);
         }
         settle_the_files_of(parts, &heard.events);
         if heard.disk_changed {

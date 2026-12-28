@@ -1,8 +1,9 @@
-//! What `follow_changes` tells of a document.
+//! What is told of a document. Whatever command it comes from, it waits in one line for `tell`.
 
 use crate::kernel::hash::Version;
 use crate::workspace::{Author, FilePath};
 
+use super::block::{BlockNow, BlockNumber};
 use super::block_change::BlockChange;
 use super::document_name::DocumentName;
 
@@ -27,4 +28,13 @@ pub enum DocumentEvent {
     /// so the block is lost. A file with two blocks in the document gives two of these, in the
     /// document's order.
     BlockLost { document: DocumentName, block: u64 },
+    /// The list of the document's blocks changed. `order` has the number of each block there is now, top
+    /// first, and `blocks` has in full those that are new, as they were then. With block 2 added above
+    /// block 1 the order is `[2, 1]`, and block 2 is in full. A block whose number is not in the order
+    /// is no longer in the document.
+    BlocksChanged {
+        document: DocumentName,
+        order: Vec<BlockNumber>,
+        blocks: Vec<BlockNow>,
+    },
 }

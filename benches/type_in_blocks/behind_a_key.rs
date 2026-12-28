@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::tell::tell;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::Documents;
@@ -288,6 +289,7 @@ impl DocumentTypedIn {
         self.group = InGroup::Numbered(typed.group);
         self.at += 1;
         follow_changes(&self.documents, &self.announced.take());
+        tell(&self.documents, drop);
     }
 
     /// The function gets a comment after it, on its last line, which moves the place of the next key. The

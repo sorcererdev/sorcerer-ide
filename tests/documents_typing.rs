@@ -10,7 +10,6 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
-use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::save_document::{SavedFile, save_document};
@@ -45,6 +44,7 @@ use sorcerer_ide::workspace::{
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
+    told_after,
 };
 
 /// Nodes of version A, by their position.
@@ -172,7 +172,7 @@ impl Core {
 
     /// Follows all that was announced since the last time.
     fn follow(&self) -> Vec<DocumentEvent> {
-        follow_changes(&self.documents, &self.announced.take())
+        told_after(&self.documents, &self.announced.take())
     }
 
     /// Follows what was announced, and gives the changes told of the blocks of `main`.
@@ -1916,8 +1916,8 @@ fn follow_changes_tells_once_what_type_in_blocks_followed() {
     let after = core.blocks();
     let events = core.announced.take();
 
-    let first = follow_changes(&core.documents, &events);
-    let second = follow_changes(&core.documents, &events);
+    let first = told_after(&core.documents, &events);
+    let second = told_after(&core.documents, &events);
 
     let replied = [typed.changes, undone.changes, redone.changes].concat();
     let told = replied
