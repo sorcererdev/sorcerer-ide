@@ -29,7 +29,8 @@ pub struct WholeLinesRequest {
 ///
 /// An id whose node changed since is refused as `NodeChanged`, a node that shares a line with
 /// other code as `SharesALine`, and a file that is not there as `NoSuchFile`. While typed edits leave
-/// the text broken, every id is refused as `NotParsing`.
+/// the text broken, every id is refused as `NotParsing`, that of the file's own node too, though `nodes`
+/// gives it.
 ///
 /// A query changes nothing and never calls a command: a file that is not open is read from the
 /// disk and stays closed.

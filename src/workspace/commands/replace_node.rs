@@ -6,6 +6,7 @@ use crate::kernel::diff::diff_within;
 use crate::kernel::kept::Kept;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::edited_place::{EditedPlace, PlannedEdit};
+use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::node_now::NodeNow;
@@ -17,7 +18,7 @@ use crate::workspace::internals::domain::unit::node_stood_for;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_after::file_after;
 use crate::workspace::queries::file_now::FileNow;
-use crate::workspace::queries::file_settled::look_and_settle;
+use crate::workspace::queries::file_settled::look_in_nodes;
 
 /// What the caller asks `replace_node` to do: put `text` in place of the node of `file` that
 /// `node` names, as `author` read it.
@@ -46,9 +47,10 @@ pub struct Replaced {
 ///
 /// 1. Take the file as it is now, after a look at the disk; the first command that touches a
 ///    file opens it. What the look took in (a change on the disk, a file gone) is kept even when
-///    the replace is then refused. So are the nodes of the text as typed (see `look_and_settle`): a
-///    text that typed edits broke is refused as `NotParsing`.
-/// 2. Follow the held id to the node it names now (see `SettledFile::unchanged_node`), refusing
+///    the replace is then refused. So are the nodes of the text as typed (see `look_in_nodes`).
+///    A file that typed edits broke is one node, and its edits go on waiting unless the replace is
+///    made.
+/// 2. Follow the held id to the node it names now (see `FileInNodes::unchanged_node`), refusing
 ///    it when the node is gone, changed or followed by a guess, and refusing empty text.
 /// 3. Replace the node's bytes, diffing inside them only, and parse the new text, refusing it
 ///    when it breaks a clean parse, would change a value beside the node, or would land in another
@@ -61,6 +63,11 @@ pub struct Replaced {
 /// sent again is refused: node 107 now has another hash. Had `at` been renamed on the disk
 /// instead (version D), the A id would be refused with "read again", and D kept.
 ///
+/// With `(` typed into version A nothing inside can be named, and the file is mended by a replace of its
+/// own node with version C: 118 nodes, of which only ids read from then on are good. The new text may
+/// be broken too, and the file is then one node still. Had the person typed on since the id was read,
+/// the replace is refused as `NodeChanged`.
+///
 /// A refused command changes nothing but what it took in from the disk. The command is worked out before
 /// it takes the lock, and again when the file changed meanwhile (see `Workspace::change_worked_out_ahead`).
 pub fn replace_node(
@@ -68,7 +75,7 @@ pub fn replace_node(
     request: &ReplaceNodeRequest,
 ) -> Result<Replaced, Refusal> {
     workspace.change_worked_out_ahead(&request.file, |open| {
-        let looked = look_and_settle(workspace, open, &request.file);
+        let looked = look_in_nodes(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let replaced = looked
             .now
@@ -81,8 +88,8 @@ pub fn replace_node(
 }
 
 /// Where the node the request names is now, or why it cannot be replaced.
-fn node_to_replace(file: &SettledFile, request: &ReplaceNodeRequest) -> Result<u32, Refusal> {
-    let position = file.unchanged_node(&request.node)?;
+fn node_to_replace(file: &FileInNodes, request: &ReplaceNodeRequest) -> Result<u32, Refusal> {
+    let position = file.unchanged_node(&request.node, &request.file)?;
     if request.text.is_empty() {
         return Err(Refusal::EmptyText);
     }
@@ -100,10 +107,15 @@ struct FileReplaced {
 /// the node's bytes, so every other byte is kept exactly, `\r\n` line ends included.
 fn file_with_the_node_replaced(
     workspace: &Workspace,
-    now: FileNow<SettledFile>,
+    now: FileNow<FileInNodes>,
     request: &ReplaceNodeRequest,
 ) -> Result<FileReplaced, Refusal> {
     let position = node_to_replace(&now.file, request)?;
+    let now = FileNow {
+        file: now.file.into_file(),
+        taken_in: now.taken_in,
+        disk: now.disk,
+    };
     let edit = replacement_of_the_node(&now.file, position, &request.text);
     let after = file_after(workspace, &request.file, now, edit, request.author)?;
     Ok(FileReplaced {

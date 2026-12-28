@@ -9,6 +9,7 @@ use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::{Changes, LastChange};
 use crate::workspace::internals::domain::disk_stamp::{BytesFound, DiskStamp, LastRead};
+use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
@@ -17,7 +18,7 @@ use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::Found;
 use crate::workspace::main::Workspace;
 
-/// A file as it is now: as held, or a [`SettledFile`] for whatever names a node.
+/// A file as it is now: as held, or for whatever names a node a [`FileInNodes`] or a [`SettledFile`].
 pub(in crate::workspace) struct FileNow<F = OpenFile> {
     /// The file.
     pub file: F,
@@ -315,7 +316,10 @@ pub(in crate::workspace) fn file_taking_in(
     by: Author,
 ) -> ChangedFile {
     // Edits that cannot be settled are left as they are, and end the chain of steps.
-    let held = settled(workspace, path, held.clone()).map_or_else(|_| held.clone(), OpenFile::from);
+    let held = match in_nodes(workspace, path, held.clone()) {
+        FileInNodes::Settled(file) => file.into(),
+        FileInNodes::TypedBroken { .. } => held.clone(),
+    };
     let change = diff(held.text(), disk_text);
     let applied =
         Kept::of_change(held.text(), &change).expect("a diff of the text applies to the text");
@@ -502,25 +506,22 @@ fn stamp_on_the_disk(workspace: &Workspace, path: &FilePath) -> Option<DiskStamp
 
 /// `held`, the file at `path`, with the tree of its text, for whatever needs its nodes.
 /// Every query and every command but `settle` itself, which records what it parsed, settles
-/// typed edits here (see `OpenFile::settled_at`), or learns here why it cannot: a text
-/// that parsed before them and does not now is refused as `NotParsing`, with who typed last. One that
-/// did not parse before them stays one node. With nothing to settle, nothing is parsed.
+/// typed edits here (see `OpenFile::settled_at`), or learns here that they broke a text that parsed
+/// before them: it then gets the file as one node, with who typed last, and the edits wait on in the
+/// open file. One that did not parse before them stays one node. With nothing to settle, nothing is
+/// parsed.
 ///
-/// With `(` typed into version A it is refused. With `)` typed too it is version C, one step after
-/// A, with 118 nodes.
-pub(in crate::workspace) fn settled(
+/// With `(` typed into version A it is one node, lines 1 to 38. With `)` typed too it is version C,
+/// one step after A, with 118 nodes.
+pub(in crate::workspace) fn in_nodes(
     workspace: &Workspace,
     path: &FilePath,
     held: OpenFile,
-) -> Result<SettledFile, Refusal> {
+) -> FileInNodes {
     if held.is_settled() {
-        return Ok(SettledFile::of(held));
+        return FileInNodes::Settled(SettledFile::of(held));
     }
     held.settled_at(tree_of(workspace, path, held.text()))
-        .map_err(|author| Refusal::NotParsing {
-            file: path.clone(),
-            author,
-        })
 }
 
 /// The tree of `text`, the text of the file at `path`, as the workspace names its nodes. A text

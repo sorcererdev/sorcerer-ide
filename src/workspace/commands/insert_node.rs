@@ -46,7 +46,8 @@ pub struct Inserted {
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
 ///    when the insert is then refused. So are the nodes of the text as typed (see
-///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
+///    `look_and_settle`): in a text that typed edits broke every id is refused as `NotParsing`, the
+///    file's own too.
 /// 2. Follow the held id to the node it names now, refusing it when the node is gone or was
 ///    followed by a guess. A node whose text changed inside is still a place: an insert
 ///    overwrites nothing.

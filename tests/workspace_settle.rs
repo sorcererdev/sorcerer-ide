@@ -1,6 +1,6 @@
 //! `settle` (§5.2 of the window design), and what a file's nodes are while typed edits are not
 //! settled: the commands settle first, the queries work on a copy, and a text that does not parse
-//! is refused.
+//! is one node (see `workspace_broken.rs`).
 
 mod support;
 
@@ -9,8 +9,6 @@ use std::sync::Arc;
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::node_id::NodeId;
-use sorcerer_ide::kernel::text::Text;
-use sorcerer_ide::kernel::tree::{Parse, Tree};
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
@@ -182,8 +180,8 @@ fn the_example_of_the_design() {
     let at = id_at(&workspace, A_PATH, AT);
 
     type_the_opening_bracket(&workspace);
+    assert_eq!(node_count(&workspace, A_PATH), 1);
     let refused = not_parsing(A_PATH, Author::Person);
-    assert_eq!(list(&workspace, A_PATH), Err(refused.clone()));
     assert_eq!(replace(&workspace, &at, AT_RENAMED), Err(refused));
 
     let after_the_first = AFTER_SELF_TIME + 1;
@@ -203,10 +201,7 @@ fn b_is_never_recorded() {
     let (workspace, _disk) = over_version_a();
     let at = id_at(&workspace, A_PATH, AT);
     type_the_opening_bracket(&workspace);
-    // Nothing gives an id of B, so the one its lone node would have is worked out here.
-    let text_of_b = Text::new(&file_text(&workspace, &file(A_PATH)).unwrap().text);
-    let tree_of_b = Tree::build(&text_of_b, &[], Parse::Broken).unwrap();
-    let file_node_of_b = held(tree_of_b.id(0));
+    let file_node_of_b = id_at(&workspace, A_PATH, 0);
     let after_the_first = AFTER_SELF_TIME + 1;
     type_in(&workspace, A_PATH, after_the_first..after_the_first, ")");
     settle_a(&workspace);
@@ -226,8 +221,9 @@ fn settle_while_broken_records_nothing() {
     type_the_opening_bracket(&workspace);
 
     assert_eq!(settle_a(&workspace), Settled::NotParsing);
+    assert_eq!(node_count(&workspace, A_PATH), 1);
     let refused = Err(not_parsing(A_PATH, Author::Person));
-    assert_eq!(list(&workspace, A_PATH), refused);
+    assert_eq!(read(&workspace, A_PATH, &at), refused);
 
     let after_the_first = AFTER_SELF_TIME + 1;
     type_in(&workspace, A_PATH, after_the_first..after_the_first, ")");
@@ -487,19 +483,19 @@ fn three_keys_get_in_while_a_replace_settles() {
     assert!(text.contains(AT_RENAMED));
 }
 
-/// Every command and query that takes a node is refused while the text is broken, with who typed
+/// Every command and query that takes a node inside is refused while the text is broken, with who typed
 /// last, and none of them changes the text.
 #[test]
-fn whatever_names_a_node_is_refused_while_the_text_is_broken() {
+fn whatever_names_a_node_inside_is_refused_while_the_text_is_broken() {
     let (workspace, disk) = over_version_a();
     let at = id_at(&workspace, A_PATH, AT);
-    let file_node = id_at(&workspace, A_PATH, 0);
+    let file_node_of_a = id_at(&workspace, A_PATH, 0);
     type_the_opening_bracket(&workspace);
     type_as(&workspace, A_PATH, 0..0, "\n", AGENT);
     let before = file_text(&workspace, &file(A_PATH)).unwrap();
     let refused = not_parsing(A_PATH, AGENT);
 
-    assert_eq!(list(&workspace, A_PATH), Err(refused.clone()));
+    assert_eq!(node_count(&workspace, A_PATH), 1);
     assert_eq!(read(&workspace, A_PATH, &at), Err(refused.clone()));
     let lines = WholeLinesRequest {
         file: file(A_PATH),
@@ -519,13 +515,15 @@ fn whatever_names_a_node_is_refused_while_the_text_is_broken() {
         node: at,
         author: AGENT,
     };
-    assert_eq!(delete_node(&workspace, &delete), Err(refused.clone()));
+    assert_eq!(delete_node(&workspace, &delete), Err(refused));
+    // The file's own node is there to be deleted, and this id is of an older text.
     let delete_all = DeleteFileRequest {
         file: file(A_PATH),
-        node: file_node,
+        node: file_node_of_a,
         author: AGENT,
     };
-    assert_eq!(delete_file(&workspace, &delete_all), Err(refused));
+    let changed = delete_file(&workspace, &delete_all);
+    assert!(matches!(changed, Err(Refusal::NodeChanged { .. })));
 
     assert_eq!(file_text(&workspace, &file(A_PATH)).unwrap(), before);
     assert_eq!(disk.read(A_PATH).unwrap(), VERSION_A);
@@ -688,10 +686,11 @@ fn a_file_that_never_parsed_gets_its_nodes_once_it_does() {
 
     assert_eq!(settled, Ok(Settled::Recorded));
     assert!(node_count(&workspace, BROKEN_PATH) > 1);
+    let inside = id_at(&workspace, BROKEN_PATH, 1);
     // From now on it is a file that parsed.
     type_in(&workspace, BROKEN_PATH, 0..0, "(");
     let refused = Err(not_parsing(BROKEN_PATH, Author::Person));
-    assert_eq!(list(&workspace, BROKEN_PATH), refused);
+    assert_eq!(read(&workspace, BROKEN_PATH, &inside), refused);
 }
 
 #[test]
@@ -758,7 +757,7 @@ fn a_rename_in_one_language_keeps_what_is_not_settled() {
     rename(&workspace, renamed);
 
     let refused = Err(not_parsing(renamed, Author::Person));
-    assert_eq!(list(&workspace, renamed), refused);
+    assert_eq!(read(&workspace, renamed, &at), refused);
 
     let after_the_first = AFTER_SELF_TIME + 1;
     type_in(&workspace, renamed, after_the_first..after_the_first, ")");
