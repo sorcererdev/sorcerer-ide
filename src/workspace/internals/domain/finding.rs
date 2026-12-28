@@ -150,10 +150,10 @@ impl Nodes {
                 mark.clone(),
             ))
         };
-        let Some(inside) = self.outermost_inside(bytes) else {
+        let Some(nodes) = self.nodes_to_divide_by(bytes) else {
             return whole(mark);
         };
-        match &inside[..] {
+        match &nodes[..] {
             [] => whole(
                 self.first_comment_inside(bytes)
                     .map_or(mark, |node| &node.mark),
@@ -166,9 +166,29 @@ impl Nodes {
         }
     }
 
-    /// The outermost nodes inside `bytes`, which all fill whole lines, down the file, but for comments and
-    /// attributes. `None` when one of them shares its first or last line with another.
-    fn outermost_inside(&self, bytes: &Range<usize>) -> Option<Vec<&MarkedNode>> {
+    /// The nodes that the block of `bytes` is divided by: the outermost ones inside it that fill
+    /// their lines, comments and attributes left out. `None` when two of the outermost share a line, as
+    /// the block cannot be parted there: `later` typed on the line of `now`'s closing bracket.
+    ///
+    /// A node that shares its line only with a node around it is passed over. In a block that ends with
+    /// the line `[t2]`, whose pairs are below the block, the key `t2` is such a node.
+    fn nodes_to_divide_by(&self, bytes: &Range<usize>) -> Option<Vec<&MarkedNode>> {
+        let outermost = self.outermost_inside(bytes);
+        if self.two_share_a_line(&outermost) {
+            return None;
+        }
+        let but_for_comments = outermost
+            .into_iter()
+            .filter(|node| !self.is_a_comment(*node));
+        Some(
+            but_for_comments
+                .filter_map(|node| self.marked.at(node))
+                .collect(),
+        )
+    }
+
+    /// The outermost nodes inside `bytes`, down the file, comments and attributes too.
+    fn outermost_inside(&self, bytes: &Range<usize>) -> Vec<u32> {
         let mut inside = Vec::new();
         let mut position = 0;
         while let Some(node) = self.file.tree().nodes().get(position as usize) {
@@ -178,40 +198,47 @@ impl Nodes {
             position = match self.step(position, bytes) {
                 Step::Into => position + 1,
                 Step::Over => node.end,
-                Step::Take(found) => {
-                    inside.push(found);
+                Step::Take => {
+                    inside.push(position);
                     node.end
                 }
-                Step::Stop => return None,
             };
         }
-        Some(inside)
+        inside
     }
 
     /// What to do with the node at `position` on the way to the outermost ones inside `bytes`.
     ///
-    /// It goes only into a node that reaches outside `bytes`. A node inside them is taken, or, when it
-    /// shares its first or last line with another, stops the walk: with `later` typed on the line of
-    /// `now`'s closing bracket, the statements of `now` are no nodes to divide the block by.
+    /// It goes only into a node that reaches outside `bytes`, and takes one that is inside them or is
+    /// a comment.
     ///
     /// No comment or attribute divides a block. One that leads a node goes with it, and any other is
     /// kept with the part above it: whoever writes the comment first has not begun a new block. It is
-    /// stepped over whole, as an attribute may run over several lines with nodes on them.
+    /// taken whole, as an attribute may run over several lines with nodes on them.
     ///
     /// A node is inside by its own lines, without its lead. A doc comment that an agent puts above the
     /// block of `now` is outside the block, and `now` is still inside it.
-    fn step(&self, position: u32, bytes: &Range<usize>) -> Step<'_> {
+    fn step(&self, position: u32, bytes: &Range<usize>) -> Step {
         if is_a_root(&self.file, position) {
             return Step::Into;
         }
-        let ends_above = self.file.tree().nodes()[position as usize].range.end <= bytes.start;
-        if ends_above || self.is_a_comment(position) {
+        if self.file.tree().nodes()[position as usize].range.end <= bytes.start {
             return Step::Over;
         }
-        if !self.has_its_lines_inside(position, bytes) {
-            return Step::Into;
+        if self.is_a_comment(position) || self.has_its_lines_inside(position, bytes) {
+            return Step::Take;
         }
-        self.marked.at(position).map_or(Step::Stop, Step::Take)
+        Step::Into
+    }
+
+    /// Whether two neighbours among the `outermost` nodes stand on one line and cannot be parted, as one
+    /// of them does not fill whole lines. A function and the comment after it can stay together, and so
+    /// can two comments.
+    fn two_share_a_line(&self, outermost: &[u32]) -> bool {
+        let is_unmarked = |node: &u32| !self.is_a_comment(*node) && self.marked.at(*node).is_none();
+        outermost.windows(2).any(|pair| {
+            pair.iter().any(is_unmarked) && self.file.lines(pair[0]).1 == self.file.lines(pair[1]).0
+        })
     }
 
     /// The first comment or attribute that fills whole lines inside `bytes`.
@@ -260,15 +287,13 @@ impl Nodes {
 }
 
 /// Where to go from a node on the way down a tree.
-enum Step<'a> {
+enum Step {
     /// To the first node inside it.
     Into,
     /// To the node after it and all that is inside it.
     Over,
     /// The same, with this node taken.
-    Take(&'a MarkedNode),
-    /// Nowhere: this node shares a line with another, so the block cannot be parted there.
-    Stop,
+    Take,
 }
 
 /// The index of the one of `nodes`, which are not none, that is the block's own: the first with the kind

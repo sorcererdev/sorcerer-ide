@@ -530,6 +530,48 @@ fn a_function_typed_on_the_line_of_the_closing_bracket_divides_nothing_until_the
     assert_eq!(own, 0);
 }
 
+/// The key `t2` shares its line only with its own table, which goes on below the block. The pair above
+/// it is still the block's one node, and an edit of the pair gives the block a new mark.
+#[test]
+fn a_table_header_typed_in_the_block_of_a_pair_leaves_it_the_mark_of_the_pair() {
+    let desk = Desk::with("small.toml", "[t]\nc = 3\nd = 4\n");
+    let mark = desk.mark_of(1, "c = 3");
+
+    desk.type_and_settle(10, "[t2]\n");
+    desk.type_and_settle(9, "0");
+    let found = desk.here(within(mark, 4..16));
+
+    assert_eq!(found.bytes, 4..16);
+    assert_eq!(found.mark, desk.mark_of(1, "c = 30"));
+}
+
+#[test]
+fn a_yaml_key_typed_above_the_pairs_below_leaves_the_block_the_mark_of_its_pair() {
+    let desk = Desk::with("small.yml", "t:\n  c: 3\n  d: 4\n");
+    let mark = desk.mark_of(1, "c: 3");
+
+    desk.type_and_settle(10, "t2:\n");
+    desk.type_and_settle(9, "0");
+    let found = desk.here(within(mark, 3..15));
+
+    assert_eq!(found.bytes, 3..15);
+    assert_eq!(found.mark, desk.mark_of(1, "c: 30"));
+}
+
+/// The `y` of the statement that goes on below the block does not keep the two calls together.
+#[test]
+fn a_statement_that_goes_on_below_the_block_does_not_keep_it_whole() {
+    let desk = Desk::rust("fn f() {\n    a();\n    b();\n    c();\n}\n");
+    let mark = desk.mark_of(1, "a();");
+
+    desk.type_and_settle(27, "    let y =\n");
+    let (parts, own) = desk.divided(within(mark, 9..39));
+
+    assert_eq!(bytes_of(&parts), [9..18, 18..39]);
+    assert_eq!(first_lines_of(&parts), ["a();", "b();"]);
+    assert_eq!(own, 0);
+}
+
 /// The comment leads `a`, which is outside the block. The block takes the comment's new mark all the
 /// same, so that it is found by it when nothing is known of its edges.
 #[test]
