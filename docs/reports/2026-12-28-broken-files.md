@@ -2,7 +2,8 @@
 
 A file that typed edits broke no longer shuts an agent out. It is one node: an agent can list it, read it,
 replace it whole and delete it, as it could a file that did not parse when it was opened. A person who is still
-typing is not written over, since a replace names the text that was read. The design is
+typing is not written over by a text read before their last key, since a replace names the text that was read.
+The design is
 [section 5, "Broken files"](../superpowers/specs/2026-12-27-disk-keys-broken-files-design.md), and the plan is
 [part C of the plan for that design](../superpowers/plans/2026-12-27-disk-keys-broken-files.md).
 
@@ -72,7 +73,7 @@ steps are done in order. `i` starts typing and `escape` ends it.
 |---|---|---|---|
 | 1 | In the window, on the line `self.time`, `A`, type `(`, `escape` | The `(` is shown after `self.time`; the file does not parse now | |
 | 2 | Ask the agent to list the nodes of the file, and to read the one it gets | One node, of kind `file`; its text is the file's, with the `(` | |
-| 3 | Ask the agent to put a comment above that line with `insert_node`, after the file's own node | Refused; the text says who changed the file last and to read and replace it whole. Nothing changes | |
+| 3 | Ask the agent to add a comment with `insert_node`, after the file's own node | Refused; the text says who changed the file last and to read and replace it whole. Nothing changes | |
 | 4 | Ask the agent to read the file again, to wait for your word, and then to replace it whole without the `(`. Before you give the word, type a second `(` in the window | The replace is refused as changed, with the text as it is now. Both `(` stay | |
 | 5 | Ask the agent to go on: replace the file whole, without either `(` | The window shows the mended text | |
 | 6 | Ask the agent to list the nodes again | All the nodes are back | |

@@ -236,9 +236,10 @@ Who settles:
   is good once `settle` has recorded that version, which is the usual case; if the person typed
   again first, the id is answered with `read_again`.
 - A file typed broken is one node: `nodes`, `read_node`, `replace_node` on that node and
-  `delete_file` work, and an id of it from before the last key is refused as changed. What needs a
-  node inside is refused as `not_parsing`, with who last changed the file. The tool's text tells an
-  agent to read the file as one node and replace it whole.
+  `delete_file` work. `replace_node` and `delete_file` refuse an id of it from before the last key
+  as changed; `read_node` answers with the node as it is now. What needs a node inside is refused
+  as `not_parsing`, also when given the file's own node, with who last changed the file. The tool's
+  text tells an agent to read the file as one node and replace it whole.
   ([Disk, keys and broken files](2026-12-27-disk-keys-broken-files-design.md), section 5.)
 - A file that has never parsed since it was opened is one node, as today.
 
@@ -566,9 +567,10 @@ The rest are the author's calls.
 2. **A block follows bytes, not a node** (4.3).
 3. **`edit_text` does not parse; `settle` does, called by `main.rs` after a typed edit and by
    every other command first; a query parses its own copy and records nothing; `not_parsing`
-   for a node inside the file while the text is broken** (5.2). An agent is not held off a file
-   that a person leaves broken: it reads it and replaces it whole, as one node. The rule "a query
-   changes nothing" is kept with no exception.
+   for what needs a node inside the file while the text is broken, also when it is given the
+   file's own node** (5.2). An agent is not held off a file that a person leaves broken: it reads
+   it and replaces it whole, as one node. The rule "a query changes nothing" is kept with no
+   exception.
 4. **Undo is typed edits only, kept in `workspace` as reverses, grouped and ordered by
    `documents`, all or nothing across files**; 256 typed edits a file; redo is taking back the
    taking back (5.3).
