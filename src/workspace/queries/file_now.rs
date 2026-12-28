@@ -501,7 +501,7 @@ fn stamp_on_the_disk(workspace: &Workspace, path: &FilePath) -> Option<DiskStamp
 }
 
 /// `held`, the file at `path`, with the tree of its text, for whatever needs its nodes.
-/// Every query and every command but `settle` itself, which parses with no lock held, settles
+/// Every query and every command but `settle` itself, which records what it parsed, settles
 /// typed edits here (see `OpenFile::settled_at`), or learns here why it cannot: a text
 /// that parsed before them and does not now is refused as `NotParsing`, with who typed last. One that
 /// did not parse before them stays one node. With nothing to settle, nothing is parsed.

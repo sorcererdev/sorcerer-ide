@@ -77,8 +77,10 @@ the order they were made. The one exception is `close_workspace`: it ends the wo
 the same lock, and announces nothing. Any other command that swaps the open files or announces in
 another way is a finding. `edit_text` and `take_back` never parse the text they wrote: `settle` does,
 with no lock held while it parses, and only a `SettledFile` gives nodes and ids. A command that calls
-`look_and_settle` calls `settle_before_the_lock` before `Workspace::change`; one that does not is a
-finding. The lock of `documents`
+`look_and_settle` runs in `Workspace::change_worked_out_ahead`, which works it out with no lock held and
+keeps it through `Workspace::change` only if its file is still the same. Such a command may run more than
+once: one that writes to the disk or changes anything else itself is a finding. `delete_file`, which
+removes the file, calls `settle_before_the_lock` and then `Workspace::change` instead. The lock of `documents`
 is taken before the one of `workspace` and never after: code that calls `documents` while it holds
 `workspace`'s command lock is a finding. Only `src/main.rs` joins the features: its one thread gives
 each event to `follow_changes`, hands what that tells to `push`, then calls `settle`, and then has

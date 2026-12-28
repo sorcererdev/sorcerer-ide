@@ -7,7 +7,7 @@ use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::main::Workspace;
+use crate::workspace::main::{TRIES_BEFORE_THE_LOCK, Workspace};
 use crate::workspace::queries::file_now::tree_of;
 
 /// What became of a file's typed edits.
@@ -48,10 +48,8 @@ pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal
     }
 }
 
-/// How often a command tries to settle a file before it takes the lock.
-const TRIES_BEFORE_THE_LOCK: usize = 3;
-
-/// Settles what was typed in the file before a command on its nodes takes the lock, so that a key does
+/// Settles what was typed in the file before a command that cannot be worked out ahead takes the lock
+/// (see `Workspace::change_worked_out_ahead`; `delete_file` is the one there is), so that a key does
 /// not wait for that parse.
 ///
 /// A key typed during the parse makes it one of an older text, so the file is settled again, at most 3

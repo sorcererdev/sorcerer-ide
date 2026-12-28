@@ -21,6 +21,7 @@ use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
 use crate::workspace::internals::adapters::watched_folder::WatchedFolder;
 use crate::workspace::internals::domain::author::Event;
+use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::{OpenFiles, OpenFilesCell};
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -41,6 +42,10 @@ pub struct Workspace {
     /// The open files. A command replaces them whole; a query reads them as they are.
     pub(super) open: OpenFilesCell,
 }
+
+/// How often a command is worked out with no lock held before it is run under the lock: somebody who types
+/// faster than the file is parsed does not hold it up for longer.
+pub(super) const TRIES_BEFORE_THE_LOCK: usize = 3;
 
 impl Workspace {
     /// The workspace of the repository at `root`, the folder that holds `.git`, as the running
@@ -80,6 +85,58 @@ impl Workspace {
     ) -> Result<T, Refusal> {
         let announce = |events: &[Event]| self.announcements.announce(events);
         self.open.change(announce, command)
+    }
+
+    /// Runs a `command` on the nodes of one `file` as [`Workspace::change`] does, but works it out before it
+    /// takes the command lock, so that a key does not wait for what the command parses.
+    ///
+    /// 1. Run the command on the open files as they are, with no lock held.
+    /// 2. Take the lock. When the file is still the one the command was run on, keep what it made of that
+    ///    file and announce its events.
+    /// 3. Otherwise begin again, at most 3 times in all, and then run the command under the lock.
+    ///
+    /// With a key typed into version A while a replace of `at` is parsed, the replace is run again, on the
+    /// text with the key, and both are in the file. A change in another file is no reason to begin again.
+    ///
+    /// The command may run more than once, so it changes nothing itself: `delete_file`, which removes the
+    /// file from the disk, does not go through here. A file that is not open is worked on under the lock
+    /// at once, as nothing held here would show that another command renamed or deleted it meanwhile.
+    pub(super) fn change_worked_out_ahead<T>(
+        &self,
+        file: &FilePath,
+        command: impl Fn(&OpenFiles) -> Result<Outcome<T>, Refusal>,
+    ) -> Result<T, Refusal> {
+        for _ in 0..TRIES_BEFORE_THE_LOCK {
+            let before = self.open.now()?;
+            if before.get(file).is_none() {
+                break;
+            }
+            let ahead = command(&before)?;
+            if let Some(reply) = self.keep_if_still_so(file, &before, ahead)? {
+                return Ok(reply);
+            }
+        }
+        self.change(command)
+    }
+
+    /// Keeps what a command made `ahead` of `file` in the open files `before`, and gives its reply, or
+    /// `None` when the file is not the same any more: then nothing is kept and nothing announced.
+    fn keep_if_still_so<T>(
+        &self,
+        file: &FilePath,
+        before: &OpenFiles,
+        ahead: Outcome<T>,
+    ) -> Result<Option<T>, Refusal> {
+        self.change(|open| {
+            if !open.has_the_same_file_open(file, before) {
+                return Ok(Outcome::done(open.clone(), Vec::new(), None));
+            }
+            Ok(Outcome {
+                open: open.with_the_file_of(file, &ahead.open),
+                events: ahead.events,
+                reply: ahead.reply.map(Some),
+            })
+        })
     }
 
     /// A workspace on an empty disk in memory, for tests, and the disk, which the test fills and
