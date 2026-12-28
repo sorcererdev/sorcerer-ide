@@ -38,7 +38,7 @@ as one change by `disk`. With unsaved edits the edits stay, the file is marked, 
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,875 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+**Tests:** 1,877 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
 Since macOS can be late just after the start, most make their change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
 the same one, and a longer pause only makes a test slower. Two tests run on Linux only, and CI is their first
@@ -144,7 +144,8 @@ change anywhere in the folder, and when a window gets the focus. What is left:
   one that went stay `lost` until the document is read again. Part 4 decides whether that is to be a return too.
 - **A block of a part of a file can be `behind` for good** where another file was made through the core as above.
   The window then has the document read again every 250 ms, without end. That is older than this work. A change
-  that nobody told of no longer leads to it: a block first read as `behind` has the core look once.
+  that nobody told of no longer leads to it: a block first read as `behind` has the core look once, and once
+  more when it is still `behind` after a change was taken in.
 - **A late `block_lost` can mark a block that is there.** A reading of the document can overtake it. If the
   file is back by then, the reading has the text, and with it the number of the change that the return will
   be. Then the loss is told, and after it that change, which the window takes for one it has. The block says

@@ -14,7 +14,7 @@ use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
-use support::by_hand::answered;
+use support::by_hand::{answered, change, pushed, text_of_main};
 use support::keys::assert_typed;
 use support::recording_link::WAIT;
 use support::{A_PATH, Desk, TestCore, VERSION_A, document, press};
@@ -33,8 +33,12 @@ const FIRST_LINE_OF_AT: &str = "pub fn at(time: SystemTime) -> Self {";
 
 /// Version A with a line put in above everything, and the argument of `at` renamed.
 fn changed_above_and_in_at() -> String {
-    let renamed = VERSION_A.replacen(FIRST_LINE_OF_AT, &renamed_first_line(), 1);
-    format!("// new\n{renamed}")
+    changed_above().replacen(FIRST_LINE_OF_AT, &renamed_first_line(), 1)
+}
+
+/// Version A with a line put in above everything.
+fn changed_above() -> String {
+    format!("// new\n{VERSION_A}")
 }
 
 fn renamed_first_line() -> String {
@@ -259,22 +263,60 @@ fn a_block_read_as_behind_asks_for_a_look_and_is_shown() {
 fn a_block_behind_anew_after_a_change_was_taken_in_asks_for_another_look() {
     let core = TestCore::with_version_a();
     show_the_function_at(&core);
-    core.disk.write(A_PATH, &format!("// new\n{VERSION_A}"));
+    core.disk.write(A_PATH, &changed_above());
     let link = core.watching_main();
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
-    view.take(Input::FromCore(link.next_soon()));
-    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
-    link.ask(&Request::LookAtTheDisk).unwrap();
-    let reply_and_push = [link.next_soon(), link.next_soon()];
-    core.disk.write(A_PATH, &changed_above_and_in_at());
+    let view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut desk = Desk { view, link, core };
+    desk.view.take(Input::FromCore(desk.link.next_soon()));
+
+    assert_is_shown_after_a_change_behind_the_look(&mut desk);
+}
+
+/// The same for a block that the window had a text of, and has kept.
+#[test]
+fn a_block_shown_before_the_core_was_gone_and_behind_anew_asks_for_another_look() {
+    let core = TestCore::with_version_a();
+    show_the_function_at(&core);
+    let mut desk = desk_connecting_to(core);
+    desk.lose_the_connection();
+    change_untold(&desk, &changed_above());
+    desk.link = desk.core.watching_main();
+    desk.view.take(Input::LinkOpened);
+    desk.view.take(Input::FromCore(desk.link.next_soon()));
+
+    assert_is_shown_after_a_change_behind_the_look(&mut desk);
+}
+
+/// The same on one connection. A change that does not go on from the text has the document read again.
+#[test]
+fn a_block_shown_before_and_behind_anew_asks_for_another_look() {
+    let core = TestCore::with_version_a();
+    show_the_function_at(&core);
+    let mut desk = desk_connecting_to(core);
+    change_untold(&desk, &changed_above());
+    desk.view.take(pushed(change(9, 0, "x")));
+    assert_eq!(desk.view.next_request(), Some(text_of_main()));
+    desk.link.ask(&text_of_main()).unwrap();
+    desk.view.take(Input::FromCore(desk.link.next_soon()));
+
+    assert_is_shown_after_a_change_behind_the_look(&mut desk);
+}
+
+/// The first block was just read as behind. The look that is asked for now takes a change in, and the disk
+/// changes again before the view hears of it: there is a second look, and the block is shown.
+fn assert_is_shown_after_a_change_behind_the_look(desk: &mut Desk) {
+    assert_eq!(desk.view.blocks()[0].state, "behind");
+    assert_eq!(desk.view.next_request(), Some(Request::LookAtTheDisk));
+    desk.link.ask(&Request::LookAtTheDisk).unwrap();
+    let reply_and_push = [desk.link.next_soon(), desk.link.next_soon()];
+    change_untold(desk, &changed_above_and_in_at());
 
     for message in reply_and_push {
-        view.take(Input::FromCore(message));
+        desk.view.take(Input::FromCore(message));
     }
-    settle(&mut view, &link, WAIT).unwrap();
+    desk.let_the_reply_come();
 
-    let mut desk = Desk { view, link, core };
-    assert_eq!(looks_asked_for(&desk), 2);
+    assert_eq!(looks_asked_for(desk), 2);
     desk.take_pushes_up_to(2);
     desk.let_the_reply_come();
     assert_shows_the_renamed_at(&desk.view.blocks()[0]);

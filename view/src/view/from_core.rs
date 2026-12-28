@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlock, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireRefusal,
+    WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
@@ -219,7 +220,6 @@ impl View {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
         let says_the_summary = self.status == self.document.copy().summary_text();
-        let to_come_before = self.blocks_known_to_have_a_text_to_come();
         let indents = self.indents_and_the_text_up_to_them();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
@@ -242,7 +242,7 @@ impl View {
         if self.has_opened() {
             self.show_the_notice_from_before_the_close();
         }
-        self.have_the_core_look_for_a_text_to_come(&to_come_before);
+        self.have_the_core_look_for_a_text_to_come(reply);
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
@@ -425,25 +425,14 @@ impl View {
         }
     }
 
-    /// Has the core look at the disk when a block has a text to come that is not among `before`, those that
-    /// had one to come before the document was read. The core has then not taken in what changed on the disk.
+    /// Has the core look at the disk when `reply` is the document, and a block in it has a text to come that
+    /// had none in the last reading, or had followed another change then: the disk has changed, and the
+    /// core has not taken that in.
     ///
-    /// A block that still has a text to come at the next reading asks for no other look, so this ends. One
-    /// that had a change since has fallen behind anew: the disk changed again after the core took that in.
-    fn have_the_core_look_for_a_text_to_come(&mut self, before: &BTreeSet<(u64, u64)>) {
-        let now = self.document.copy().blocks_with_a_text_to_come();
-        if !now.is_subset(before) {
-            self.exchange.have_the_core_look();
-        }
-    }
-
-    /// The blocks with a text to come, as last read on this connection. On another one all are new: the
-    /// look that was asked for before may have been lost.
-    fn blocks_known_to_have_a_text_to_come(&self) -> BTreeSet<(u64, u64)> {
-        if self.opening.awaits_the_document() {
-            BTreeSet::new()
-        } else {
-            self.document.copy().blocks_with_a_text_to_come()
+    /// A block that is read the same again asks for no other look, so this ends.
+    fn have_the_core_look_for_a_text_to_come(&mut self, reply: &Reply) {
+        if let Reply::Ok(Answer::Document(read)) = reply {
+            self.exchange.has_read(blocks_with_a_text_to_come(read));
         }
     }
 }
@@ -465,4 +454,17 @@ fn saved_file_text(saved: &WireSavedFile) -> String {
         Some(refusal) if refusal.text.contains(&saved.file) => refusal.text.clone(),
         Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
+}
+
+/// The blocks that the core has a text to give of in a moment, as `read` came from it: the number of each,
+/// and of the last change it had followed. Block 2 that is behind after change 5 is `(2, 5)`.
+///
+/// They are not asked of the copy: that keeps the text it had of such a block, with the number of that text.
+fn blocks_with_a_text_to_come(read: &WireDocument) -> BTreeSet<(u64, u64)> {
+    let waits =
+        |block: &&WireBlock| why_out_of_date(block).is_some_and(|why| why.passes_in_a_moment());
+    let waiting = read.blocks.iter().filter(waits);
+    waiting
+        .map(|block| (block.number, block.last_change))
+        .collect()
 }

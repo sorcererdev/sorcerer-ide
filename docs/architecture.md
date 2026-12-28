@@ -705,12 +705,14 @@ names them.
 
   **The view has the core look at the disk for two reasons.** When the window becomes the active one
   (`Input::BecameActive`) it asks `look_at_the_disk`, as a person who comes back may have changed files
-  in another program. It asks the same when a block is first read as `behind`: the disk has then changed, and
-  the core has not taken it in. A block still `behind` at the next reading asks for another look only if it
-  had a change since, as the disk then changed once more. So nothing goes round for ever. The request goes
-  after edits and before a reading. It is no key: a sequence that has begun goes on, and a key pressed
-  meanwhile is taken in its turn. While the document is on its way, or the core is gone, an activation asks
-  nothing.
+  in another program. It asks the same when a reading gives a block as `behind` that the last reading on
+  this connection did not give so: the disk has then changed, and the core has not taken it in. The view
+  notes of each reading which blocks the core gave as `behind`, each with the number of the last change it
+  had followed. So a block read the same again asks for no other look, and nothing goes round for ever. One
+  read with another number asks again: the core took a change in, and the disk has changed once more. The
+  request goes after edits and before a reading. It is no key: a sequence that has begun goes on, and a key
+  pressed meanwhile is taken in its turn. While the document is on its way, or the core is gone, an
+  activation asks nothing.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in

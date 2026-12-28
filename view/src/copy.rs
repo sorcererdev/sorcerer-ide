@@ -235,18 +235,8 @@ impl DocumentCopy {
 
     /// Whether the core has a text to give in a moment, of a block that is out of date.
     pub fn has_a_text_to_come(&self) -> bool {
-        !self.blocks_with_a_text_to_come().is_empty()
-    }
-
-    /// The blocks that the core has a text to give of in a moment: the number of each, and of the last
-    /// change it had. Block 2 that waits after change 5 is `(2, 5)`.
-    pub fn blocks_with_a_text_to_come(&self) -> BTreeSet<(u64, u64)> {
-        let waits =
-            |block: &&WireBlock| why_out_of_date(block).is_some_and(|why| why.passes_in_a_moment());
-        let waiting = self.blocks.iter().filter(waits);
-        waiting
-            .map(|block| (block.number, block.last_change))
-            .collect()
+        let mut why = self.blocks.iter().filter_map(why_out_of_date);
+        why.any(|why| why.passes_in_a_moment())
     }
 
     /// The document's name, such as `main`.
