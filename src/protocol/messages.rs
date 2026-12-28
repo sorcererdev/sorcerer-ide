@@ -79,6 +79,9 @@ pub enum Request {
     Redo { document: String },
     /// Write each file of a document that has unsaved edits to the disk.
     SaveDocument { document: String },
+    /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
+    /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
+    LookAtTheDisk,
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -330,6 +333,8 @@ pub enum Answer {
     DocumentSaved {
         files: Vec<WireSavedFile>,
     },
+    /// The files the core holds are about to be looked at.
+    Looking,
     Stopped,
 }
 

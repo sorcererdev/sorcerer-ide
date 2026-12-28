@@ -201,6 +201,11 @@ fn stop_text() {
 }
 
 #[test]
+fn looking_text() {
+    assert_eq!(reply_text(&Reply::Ok(Answer::Looking)).text, "looking");
+}
+
+#[test]
 fn a_refusal_prints_its_text_and_fails() {
     let reply = Reply::Refused(refusal("node_gone", "the node is gone"));
 

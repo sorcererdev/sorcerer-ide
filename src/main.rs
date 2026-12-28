@@ -99,8 +99,8 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// Serves requests and agents, and passes on what changes to the windows, until a client stops the
 /// core; a failure is given in words.
 /// The disk is watched from before "serving" is printed, so what another program changes once that line
-/// is seen is watched for. That is no promise that it is told of: while the disk is busy, macOS loses
-/// changes without a word.
+/// is seen is watched for. That is no promise that it is told of at once: while the disk is busy, macOS
+/// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
@@ -172,13 +172,14 @@ impl Drop for EndsEventsWhenDropped<'_> {
 }
 
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended,
-/// and has the workspace look at the files that changed on the disk, one in each turn.
+/// and once the disk was said to have changed has the workspace look at every file it holds, one in each
+/// turn.
 ///
 /// With `(` typed in a window, each block of that file follows the edit, every window that watches is
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
-/// before any file is settled, since that parses. The look at a changed file comes last: what it
-/// announces is passed on in the next turn, before the next file is looked at. So a checkout that
-/// changes ten open files takes ten looks, and a key typed meanwhile has a chance to go between two.
+/// before any file is settled, since that parses. The look at a file comes last: what it
+/// announces is passed on in the next turn, before the next file is looked at. So with ten files open
+/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(heard) = ways_in.announced.wait() {
         for event in &heard.events {
@@ -186,7 +187,7 @@ fn pass_events_on(ways_in: &WaysIn) {
         }
         settle_the_files_of(ways_in, &heard.events);
         if heard.disk_changed {
-            look_at_one_changed_file(ways_in);
+            look_at_one_held_file(ways_in);
         }
     }
 }
@@ -251,18 +252,18 @@ fn settle_the_files_of(ways_in: &WaysIn, events: &[Event]) {
     }
 }
 
-/// Has the workspace look at one file, open or set aside, that changed on the disk, and sees to it
+/// Has the workspace look at one file it holds, open or set aside, and sees to it
 /// that the next turn looks at another if one may wait.
 ///
-/// After a panic another may wait too. The path of the file that failed is out of the queue already,
+/// After a panic another may wait too. The file that failed has had its turn in the round already,
 /// so the turns end. A workspace that refuses is closed, and has nothing more to look at.
-fn look_at_one_changed_file(ways_in: &WaysIn) {
+fn look_at_one_held_file(ways_in: &WaysIn) {
     let look = || {
         if take_in_from_disk(&ways_in.workspace) == Ok(MoreWaits::Yes) {
             ways_in.announced.nudge();
         }
     };
-    if going_on_after_a_panic(look, changed_file_not_looked_at_text) == Ended::InAPanic {
+    if going_on_after_a_panic(look, held_file_not_looked_at_text) == Ended::InAPanic {
         ways_in.announced.nudge();
     }
 }
@@ -299,9 +300,9 @@ fn file_not_settled_text(file: &FilePath) -> String {
     )
 }
 
-fn changed_file_not_looked_at_text() -> String {
-    "the core failed while it looked at a file that changed on the disk. No edit is lost, but an open \
-     window may not show that change until the file is next edited or changes on the disk again."
+fn held_file_not_looked_at_text() -> String {
+    "the core failed while it looked at a file on the disk. No edit is lost, but if the file changed there, \
+     an open window may not show that until something in this folder changes again."
         .to_string()
 }
 

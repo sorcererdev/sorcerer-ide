@@ -56,7 +56,7 @@ fn add_block_of(protocol: &Protocol, file: &str) -> WireBlock {
 /// Puts `text` at `file` on the disk and tells the core of it, as a watcher does.
 fn changed_by_another_program(core: &TestCore, file: &str, text: &str) {
     core.disk.write(file, text);
-    core.disk.tell_changed(file);
+    core.disk.tell_something_changed();
 }
 
 /// A link that watches `main`, with the document already read.
@@ -112,13 +112,13 @@ fn a_removed_file_reaches_a_watching_window() {
     let link = watching_with_the_document_read(&core);
 
     core.disk.delete(A_PATH);
-    core.disk.tell_changed(A_PATH);
+    core.disk.tell_something_changed();
 
     assert_eq!(next_pushes(&link, 1), ["block 1 lost"]);
 }
 
-/// The ten are told far faster than one is looked at, so the core wakes fewer times than ten: it has
-/// to go on by itself to the files that still wait.
+/// The core is told once and looks at one file in a turn, in the order of the paths: it has to go on by
+/// itself to the files that still wait.
 #[test]
 fn every_file_of_a_checkout_reaches_a_watching_window() {
     let core = TestCore::with_version_a();
@@ -132,14 +132,13 @@ fn every_file_of_a_checkout_reaches_a_watching_window() {
     for file in &files {
         core.disk.write(file, VERSION_A);
     }
-    for file in &files {
-        core.disk.tell_changed(file);
-    }
+    core.disk.tell_something_changed();
 
-    let in_the_order_told: Vec<String> = (1..=10)
+    // `src/f10.rs` comes before `src/f2.rs`.
+    let in_path_order: Vec<String> = [1, 10, 2, 3, 4, 5, 6, 7, 8, 9]
         .map(|block| format!("block {block} changed by disk"))
-        .collect();
-    assert_eq!(next_pushes(&link, 10), in_the_order_told);
+        .to_vec();
+    assert_eq!(next_pushes(&link, 10), in_path_order);
 }
 
 /// A watcher tells of the core's own save too. The core looks at that file before it looks at the
@@ -160,7 +159,7 @@ fn our_own_save_told_as_a_change_on_disk_is_only_a_save() {
         answer(&core.protocol, save),
         Reply::Ok(Answer::DocumentSaved { .. })
     ));
-    core.disk.tell_changed(A_PATH);
+    core.disk.tell_something_changed();
     changed_by_another_program(&core, SYSTEM_CLOCK_PATH, VERSION_A);
 
     assert_eq!(
@@ -172,7 +171,7 @@ fn our_own_save_told_as_a_change_on_disk_is_only_a_save() {
     );
 }
 
-/// The announcements are ended before the core's threads start, with two files told of. The core is to
+/// The announcements are ended before the core's threads start, with two files to look at. The core is to
 /// end all the same, and not wait until it has looked at both. How many it has looked at by then is
 /// not certain, and not checked.
 #[test]
@@ -180,8 +179,8 @@ fn a_core_ends_while_changed_files_still_wait() {
     let (parts, disk) = parts_over_version_a();
     for file in ["src/one.rs", "src/two.rs"] {
         make_file(&parts.workspace, file);
-        disk.tell_changed(file);
     }
+    disk.tell_something_changed();
     parts.announced.end();
     let core = InProcessCore::serving(parts).unwrap();
 

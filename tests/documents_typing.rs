@@ -1630,11 +1630,6 @@ fn the_groups_of_a_file_made_or_renamed_are_forgotten() {
     assert_eq!(undone_first_after(away), GroupNumber(1));
 }
 
-/// Tells the core of the change of `path` on the disk, as its watcher does.
-fn told_of(disk: &TestDisk, path: &str) {
-    disk.tell_changed(path);
-}
-
 /// Has the core take in all that it was told of, and the documents follow it.
 fn taken_in_and_followed(core: &Core) {
     while take_in_from_disk(&core.workspace) == Ok(MoreWaits::Yes) {}
@@ -1646,7 +1641,7 @@ fn version_a_goes(core: &Core, by: Author) {
     core.save();
     if by == Author::Disk {
         core.disk.delete(A_PATH);
-        told_of(&core.disk, A_PATH);
+        core.disk.tell_something_changed();
     } else {
         delete_version_a(core);
     }
@@ -1665,7 +1660,7 @@ fn an_undo_outlives_a_file_that_went_and_came_back() {
 
         version_a_goes(&core, by);
         core.disk.write(A_PATH, &format!("// one\n{typed}"));
-        told_of(&core.disk, A_PATH);
+        core.disk.tell_something_changed();
         taken_in_and_followed(&core);
 
         assert_eq!(core.undo().unwrap().group, GroupNumber(1));

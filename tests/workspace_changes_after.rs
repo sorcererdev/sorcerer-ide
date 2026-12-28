@@ -101,7 +101,7 @@ fn a_file_that_came_back_is_given_as_it_was_held_until_its_return_is_taken_in() 
     disk.write(A_PATH, VERSION_A);
     type_in(&workspace, 0..0, "");
     disk.delete(A_PATH);
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
     while take_in_from_disk(&workspace) == Ok(MoreWaits::Yes) {}
     disk.write(A_PATH, &VERSION_D);
 

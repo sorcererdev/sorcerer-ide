@@ -1,6 +1,6 @@
 //! The open files, and the cell that holds them and the lock commands take.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use super::author::Event;
@@ -23,6 +23,9 @@ pub struct OpenFiles {
     /// The last change of each path that a file was renamed to while nobody had it open. The file
     /// goes on from it when it is opened, so a number never names two changes of one path.
     last_changes_of_the_closed: BTreeMap<FilePath, LastChange>,
+    /// What is left of the round that is on: the files still to be looked at since the disk was last said
+    /// to have changed.
+    still_to_look_at: BTreeSet<FilePath>,
 }
 
 impl OpenFiles {
@@ -35,12 +38,6 @@ impl OpenFiles {
     /// file did, or another one is there since.
     pub fn file_set_aside(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
         self.set_aside.get(path)
-    }
-
-    /// Whether a text of the file at `path` is held, open or set aside, so that a change on the disk
-    /// there is a change to it.
-    pub fn holds(&self, path: &FilePath) -> bool {
-        self.held(path).is_some()
     }
 
     /// The file held at `path`, open or set aside: the text that the next change there starts from.
@@ -92,6 +89,29 @@ impl OpenFiles {
             after.last_changes_of_the_closed.insert(path.clone(), last);
         }
         after
+    }
+
+    /// Whether a round is on: a file is still to be looked at.
+    pub fn is_looking(&self) -> bool {
+        !self.still_to_look_at.is_empty()
+    }
+
+    /// These open files at the start of a round: every file held, open or set aside, is to be looked at.
+    pub fn with_every_file_to_look_at(&self) -> OpenFiles {
+        let held = self.open.keys().chain(self.set_aside.keys());
+        OpenFiles {
+            still_to_look_at: held.cloned().collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The next file to look at, the first in path order, and these open files with that one out of the
+    /// round. With `src/a.rs` and `src/b.rs` still to be looked at it is `src/a.rs`, and `src/b.rs` is left.
+    /// `None` when no round is on.
+    pub fn without_the_next_to_look_at(&self) -> (Option<FilePath>, OpenFiles) {
+        let mut after = self.clone();
+        let next = after.still_to_look_at.pop_first();
+        (next, after)
     }
 }
 

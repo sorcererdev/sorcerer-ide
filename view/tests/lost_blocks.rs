@@ -9,7 +9,6 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade,
 };
-use sorcerer_ide::workspace::main::TestDisk;
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
@@ -875,15 +874,10 @@ fn nothing_is_typed_in_a_file_that_came_back_while_its_block_is_shown_as_lost() 
     );
 }
 
-/// Tells the core of the change of `path` on the disk, as its watcher does.
-fn told_of(disk: &TestDisk, path: &str) {
-    disk.tell_changed(path);
-}
-
 /// Another program takes version A away, the core is told, and gives the push of the loss.
 fn loss_told_of(desk: &Desk) -> Input {
     desk.core.disk.delete(A_PATH);
-    told_of(&desk.core.disk, A_PATH);
+    desk.core.disk.tell_something_changed();
     let push = desk.link.next_soon();
     assert!(
         matches!(push, Message::Push(Push::BlockLost { .. })),
@@ -902,7 +896,7 @@ fn goes(desk: &mut Desk) {
 /// Another program puts `text` at the path of version A, which is change `number` there.
 fn comes_back(desk: &mut Desk, text: &str, number: u64) {
     desk.core.disk.write(A_PATH, text);
-    told_of(&desk.core.disk, A_PATH);
+    desk.core.disk.tell_something_changed();
     desk.take_pushes_up_to(number);
 }
 

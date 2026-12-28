@@ -115,6 +115,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Undone { group, .. } => format!("undone: group {group}"),
         Answer::Redone { group, .. } => format!("redone: group {group}"),
         Answer::DocumentSaved { files } => document_saved_text(files),
+        Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }
 }

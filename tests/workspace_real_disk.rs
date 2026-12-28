@@ -942,6 +942,11 @@ struct Watching {
 impl Watching {
     /// Watches the repository at `root`, once each of `files` is open.
     fn with_open(root: &Path, files: &[&str]) -> Watching {
+        Watching::with_open_and_changed(root, files, || ())
+    }
+
+    /// The same, with `change` made by another program after the files are opened and before the watch.
+    fn with_open_and_changed(root: &Path, files: &[&str], change: impl FnOnce()) -> Watching {
         let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
         for file in files {
             let request = WholeLinesRequest {
@@ -950,12 +955,19 @@ impl Watching {
             };
             open_lines(&workspace, &request).unwrap();
         }
+        change();
         let watch = disk.watch().unwrap();
         Watching {
             workspace,
             announced,
             _watch: watch,
         }
+    }
+
+    /// Looks at every file for the hints that came until now, that of the start of the watch included.
+    fn take_in(&self) -> Vec<Event> {
+        while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
+        self.announced.take()
     }
 
     /// What is taken in from the disk while another program makes `change` again and again, until an
@@ -970,8 +982,7 @@ impl Watching {
             let mut taken_in = Vec::new();
             while !taken_in.iter().any(&awaited) {
                 self.wait_to_be_told();
-                while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
-                taken_in.extend(self.announced.take());
+                taken_in.extend(self.take_in());
             }
             taken_in
         })
@@ -1062,26 +1073,27 @@ fn a_file_another_program_deletes_is_told_as_deleted() {
     });
 }
 
-/// A path into `.git` is no `FilePath`, so no such file is ever open; the write there shows only that
-/// it stops nothing. The file under `target/` is open, so it would be taken in if it were told of.
-#[test]
-fn nothing_under_target_or_the_git_folder_is_told() {
+/// A file under `target/` is held, and a write there is no hint. So it is found changed only once something
+/// else has all that is held looked at: a write to `path`, which nobody has open.
+fn a_file_changed_in_silence_is_taken_in_after_a_write_to(path: &str) {
     let dir = repository();
     fs::create_dir(dir.path().join("target")).unwrap();
     fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
-    let watching = Watching::with_open(dir.path(), &["target/made.rs", "src/a.rs"]);
+    let watching = Watching::with_open(dir.path(), &["target/made.rs"]);
+    watching.take_in();
 
-    let taken_in = watching.taken_in_while_repeating(
+    watching.taken_in_while_repeating(
         || {
-            fs::write(dir.path().join(".git/index"), "changed").unwrap();
             fs::write(dir.path().join("target/made.rs"), "fn b() {}\n").unwrap();
-            fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+            fs::write(dir.path().join(path), "changed").unwrap();
         },
-        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+        |event| is_changed_by_the_disk(event, "target/made.rs", "fn b() {}\n"),
     );
+}
 
-    let of_another_file = |event: &&Event| !matches!(event, Event::FileChanged { file, .. } if file.as_str() == "src/a.rs");
-    assert_eq!(taken_in.iter().find(of_another_file), None);
+#[test]
+fn a_change_to_another_file_has_the_held_ones_looked_at() {
+    a_file_changed_in_silence_is_taken_in_after_a_write_to("src/new.rs");
 }
 
 /// macOS tells of a file by its own path, `/private/var/…` for one in a folder named `/var/…`.
@@ -1099,21 +1111,92 @@ fn a_root_named_through_a_link_is_watched() {
     );
 }
 
-/// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took
-/// that for a change would look for ever. Here the new file, which is not open, is all that is told.
-#[cfg(target_os = "linux")]
+/// Git writes its index after the last file of a checkout.
 #[test]
-fn a_file_that_is_only_read_is_not_told() {
-    let dir = repository();
-    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+fn a_change_under_the_git_folder_is_a_hint() {
+    a_file_changed_in_silence_is_taken_in_after_a_write_to(".git/index");
+}
 
-    let read_one_and_write_another = || {
-        fs::read(dir.path().join("src/a.rs")).unwrap();
-        fs::write(dir.path().join("src/new.rs"), "fn b() {}\n").unwrap();
+/// What changed before the watch is told by nobody.
+#[test]
+fn the_start_of_a_watch_is_a_hint() {
+    let dir = repository();
+    let write = || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+    let watching = Watching::with_open_and_changed(dir.path(), &["src/a.rs"], write);
+
+    let events = watching.take_in();
+
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(is_changed_by_the_disk(
+        &events[0],
+        "src/a.rs",
+        "fn b() {}\n"
+    ));
+}
+
+/// A system may tell of the folder alone, and not of the files in it.
+#[test]
+fn a_folder_renamed_away_is_found_through_the_folder_s_event() {
+    let dir = repository();
+    let (here, away) = (dir.path().join("src/deep"), dir.path().join("away"));
+    fs::create_dir(&here).unwrap();
+    fs::write(here.join("b.rs"), "fn b() {}\n").unwrap();
+    let watching = Watching::with_open(dir.path(), &["src/deep/b.rs"]);
+    watching.take_in();
+
+    // Back again every second time, or there is nothing to rename the next.
+    let away_or_back = || match here.exists() {
+        true => fs::rename(&here, &away).unwrap(),
+        false => fs::rename(&away, &here).unwrap(),
     };
 
-    watching.while_repeating(read_one_and_write_another, || watching.wait_to_be_told());
-    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
+    watching.taken_in_while_repeating(away_or_back, |event| {
+        matches!(event, Event::FileDeleted { file, author: Author::Disk, .. }
+            if file.as_str() == "src/deep/b.rs")
+    });
+}
+
+/// Has another program make `change` until a second watcher, of `target/` alone, was told ten times, and
+/// checks that the watcher of all of `root` gave no hint but the one of its start. So `change` is to write
+/// under `target/`.
+fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
+    let (_workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
+    let _watch = disk.watch().unwrap();
+    assert!(announced.wait().unwrap().disk_changed);
+    let of_target = Watching::with_open(&root.join("target"), &[]);
+
+    of_target.while_repeating(change, || {
+        for _ in 0..10 {
+            of_target.wait_to_be_told();
+        }
+    });
+
+    announced.end();
+    assert_eq!(announced.wait(), None);
+}
+
+/// Here the root is not made anew: macOS may still tell of what was made just before a watch.
+#[test]
+fn a_change_under_target_alone_gives_no_hint() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let made = root.join("target/made.rs");
+    fs::create_dir_all(root.join("target")).unwrap();
+
+    assert_gives_no_hint(root, || fs::write(&made, "fn a() {}\n").unwrap());
+}
+
+/// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took
+/// that for a change would look for ever.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_only_read_gives_no_hint() {
+    let dir = repository();
+    fs::create_dir(dir.path().join("target")).unwrap();
+
+    assert_gives_no_hint(dir.path(), || {
+        fs::read(dir.path().join("src/a.rs")).unwrap();
+        fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
+    });
 }
 
 #[test]

@@ -188,14 +188,14 @@ impl Core {
     /// told of the blocks.
     fn gone(&self) -> Vec<DocumentEvent> {
         self.disk.delete(A_PATH);
-        told_of(&self.disk, A_PATH);
+        self.disk.tell_something_changed();
         self.take_in_and_follow()
     }
 
     /// The same once another program puts `text` at the example file's path.
     fn back_with(&self, text: &str) -> Vec<DocumentEvent> {
         self.disk.write(A_PATH, text);
-        told_of(&self.disk, A_PATH);
+        self.disk.tell_something_changed();
         self.take_in_and_follow()
     }
 
@@ -216,11 +216,6 @@ fn name(name: &str) -> DocumentName {
 
 fn file(path: &str) -> FilePath {
     FilePath::new(path).unwrap()
-}
-
-/// Tells the core of the change of `path` on the disk, as its watcher does.
-fn told_of(disk: &TestDisk, path: &str) {
-    disk.tell_changed(path);
 }
 
 fn lost(document: &str, block: u64) -> DocumentEvent {

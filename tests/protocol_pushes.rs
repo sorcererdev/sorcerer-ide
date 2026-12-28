@@ -17,7 +17,6 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
-use sorcerer_ide::workspace::main::TestDisk;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use support::watched_core::{
@@ -430,11 +429,6 @@ fn a_deleted_file_reaches_a_watcher_as_a_lost_block() {
     );
 }
 
-/// Tells the core of the change of `path` on the disk, as its watcher does.
-fn told_of(disk: &TestDisk, path: &str) {
-    disk.tell_changed(path);
-}
-
 /// Has the core take in all that it was told of, and passes on what that announced.
 fn take_in_and_pass_on(core: &WatchedCore) {
     while take_in_from_disk(&core.workspace) == Ok(MoreWaits::Yes) {}
@@ -449,10 +443,10 @@ fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
         let watched = core.watching("main");
         core.add_version_a("main");
         disk.delete(A_PATH);
-        told_of(&disk, A_PATH);
+        disk.tell_something_changed();
         take_in_and_pass_on(&core);
         disk.write(A_PATH, VERSION_A);
-        told_of(&disk, A_PATH);
+        disk.tell_something_changed();
         take_in_and_pass_on(&core);
         (next(&watched), change_in(next(&watched)))
     });
@@ -467,4 +461,23 @@ fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
     );
     assert!(back.old.starts_with("5613ed51"), "{}", back.old);
     assert_eq!((back.new, back.edits), (back.old, vec![]));
+}
+
+#[test]
+fn a_change_nobody_told_of_reaches_every_watcher_after_look_at_the_disk() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+
+    let told = core.while_serving(|| {
+        let [asking, other] = [core.watching("main"), core.watching("main")];
+        core.add_version_a("main");
+        disk.write(A_PATH, &format!("// one\n{VERSION_A}"));
+        ask(&asking, &Request::LookAtTheDisk).unwrap();
+        assert_eq!(next(&asking), Message::Reply(Reply::Ok(Answer::Looking)));
+        take_in_and_pass_on(&core);
+        [next(&asking), next(&other)].map(change_in)
+    });
+
+    for change in told {
+        assert_eq!((change.number, change.author.as_str()), (1, "disk"));
+    }
 }

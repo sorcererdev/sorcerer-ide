@@ -15,13 +15,12 @@ use std::sync::Arc;
 use crate::workspace::internals::adapters::counting_parser::CountingParser;
 use crate::workspace::internals::adapters::disk_files::DiskFiles;
 use crate::workspace::internals::adapters::in_memory_files::InMemoryFiles;
+use crate::workspace::internals::adapters::noted_disk_changes::NotedDiskChanges;
 use crate::workspace::internals::adapters::queued_announcements::QueuedAnnouncements;
-use crate::workspace::internals::adapters::queued_disk_changes::QueuedDiskChanges;
 use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
 use crate::workspace::internals::adapters::watched_folder::WatchedFolder;
 use crate::workspace::internals::domain::author::Event;
-use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::{OpenFiles, OpenFilesCell};
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -35,7 +34,7 @@ pub struct Workspace {
     // The ports, each filled by `real` and `in_memory` below.
     // (`real` fills them through `real_watchable`, `in_memory` through `in_memory_announcing`.)
     pub(super) announcements: Arc<dyn Announcements>,
-    // Read by the command that takes in a change on disk.
+    // Whether the disk may have changed, for the command that looks.
     pub(super) disk_changes: Arc<dyn DiskChanges>,
     pub(super) files: Arc<dyn Files>,
     pub(super) parser: Arc<dyn Parser>,
@@ -56,7 +55,7 @@ impl Workspace {
     /// has a use for being told of changes there. Nothing is watched until [`RealDisk::watch`] is called.
     pub fn real_watchable(root: PathBuf) -> (Workspace, RealDisk, Announced) {
         let announcements = Arc::new(QueuedAnnouncements::default());
-        let changes = queued_disk_changes(&announcements);
+        let changes = noted_disk_changes(&announcements);
         let workspace = Workspace {
             // Each port's real adapter.
             announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
@@ -119,10 +118,10 @@ impl Workspace {
     fn in_memory_with_parser(parser: Arc<dyn Parser>) -> (Workspace, TestDisk, Announced) {
         let disk = Arc::new(InMemoryFiles::default());
         let announcements = Arc::new(QueuedAnnouncements::default());
-        let disk_changes = queued_disk_changes(&announcements);
+        let disk_changes = noted_disk_changes(&announcements);
         let workspace = Workspace {
             // Each port's in-memory double.
-            // Parsing and the queues of announcements and of disk changes touch nothing outside the
+            // Parsing, the queue of announcements and the note of disk changes touch nothing outside the
             // process, so those three are the real ones, the parser with a count when a test asks
             // for it.
             announcements: Arc::clone(&announcements) as Arc<dyn Announcements>,
@@ -153,7 +152,7 @@ impl Announced {
         self.0.take()
     }
 
-    /// The events that wait, oldest first, and whether a path changed on disk since the last wait,
+    /// The events that wait, oldest first, and whether the disk may have changed since the last wait,
     /// once there is either: it blocks until then. `None` once `end` was called and no event waits.
     pub fn wait(&self) -> Option<Heard> {
         let (events, disk_changed) = self.0.wait()?;
@@ -163,8 +162,8 @@ impl Announced {
         })
     }
 
-    /// Has the next `wait` return with `disk_changed`, as when a path changes on disk. Whoever looks at
-    /// one changed file in each turn calls it when more may wait, so that the next turn comes. Once
+    /// Has the next `wait` return with `disk_changed`, as a hint that the disk changed does. Whoever looks at
+    /// one held file in each turn calls it when more may wait, so that the next turn comes. Once
     /// `end` was called it does nothing.
     pub fn nudge(&self) {
         self.0.nudge();
@@ -187,16 +186,17 @@ impl Drop for Announced {
 /// What one wait of [`Announced::wait`] heard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heard {
-    /// The events announced since the last wait, oldest first. Empty when only a path changed.
+    /// The events announced since the last wait, oldest first. Empty when only the disk was said to have
+    /// changed.
     pub events: Vec<Event>,
-    /// Whether a path changed on the disk since the last wait.
+    /// Whether the disk may have changed since the last wait, or a file still has its turn to be looked at.
     pub disk_changed: bool,
 }
 
-/// The queue of paths that changed on disk, which wakes `announcements` when one is queued.
-fn queued_disk_changes(announcements: &Arc<QueuedAnnouncements>) -> Arc<QueuedDiskChanges> {
+/// The note that the disk may have changed, which wakes `announcements` at each hint.
+fn noted_disk_changes(announcements: &Arc<QueuedAnnouncements>) -> Arc<NotedDiskChanges> {
     let announcements = Arc::clone(announcements);
-    Arc::new(QueuedDiskChanges::new(Box::new(move || {
+    Arc::new(NotedDiskChanges::new(Box::new(move || {
         announcements.nudge();
     })))
 }
@@ -205,19 +205,21 @@ fn queued_disk_changes(announcements: &Arc<QueuedAnnouncements>) -> Arc<QueuedDi
 /// [`TestDisk`] is the disk in memory behind a test's.
 pub struct RealDisk {
     root: PathBuf,
-    changes: Arc<QueuedDiskChanges>,
+    changes: Arc<NotedDiskChanges>,
 }
 
 impl RealDisk {
-    /// Has the workspace told of each file that changes in its folder from now on, and wakes whoever
+    /// Has the workspace told, once at the start and then whenever something changes in its folder, that the
+    /// disk may have changed, and not which file. That wakes whoever
     /// waits on [`Announced::wait`], until what this gives is dropped. So with `src/a.rs` open,
     /// `git checkout` of another version of it gives a `Heard` with `disk_changed`, and
-    /// `take_in_from_disk` then looks at that file.
+    /// `take_in_from_disk` then looks at that file and at every other one held.
     ///
     /// The error is the system's reason why the folder cannot be watched. The workspace works without:
     /// it then sees a change on the disk when something next names the file.
     pub fn watch(&self) -> Result<DiskWatch, String> {
-        let watched = WatchedFolder::start(&self.root, Arc::clone(&self.changes))?;
+        let hints = Arc::clone(&self.changes) as Arc<dyn DiskChanges>;
+        let watched = WatchedFolder::start(&self.root, hints)?;
         Ok(DiskWatch { _watched: watched })
     }
 }
@@ -230,7 +232,7 @@ pub struct DiskWatch {
 /// The in-memory disk behind a workspace built by [`Workspace::in_memory`]. A test writes the
 /// files the workspace will find, and changes them to play a change made outside the core, such
 /// as an editor saving or `git pull`.
-pub struct TestDisk(Arc<InMemoryFiles>, Arc<QueuedDiskChanges>);
+pub struct TestDisk(Arc<InMemoryFiles>, Arc<NotedDiskChanges>);
 
 impl TestDisk {
     /// Puts `text` at `path`, in place of what was there.
@@ -238,11 +240,10 @@ impl TestDisk {
         self.0.write_bytes(path, text.as_bytes());
     }
 
-    /// Tells the workspace that the file at `path` changed on the disk, as a watcher would, and wakes
-    /// whoever waits on [`Announced::wait`]. Panics if `path` is not a path the workspace takes.
-    pub fn tell_changed(&self, path: &str) {
-        let path = FilePath::new(path).expect("a test tells of a path the workspace takes");
-        self.1.changed(path);
+    /// Tells the workspace that something changed on the disk, and not what, as a watcher would, and wakes
+    /// whoever waits on [`Announced::wait`].
+    pub fn tell_something_changed(&self) {
+        self.1.hint();
     }
 
     /// Puts `bytes` at `path`, which need not be UTF-8.

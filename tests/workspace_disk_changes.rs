@@ -1,14 +1,21 @@
-//! What the workspace hears of changes on the disk: one wait for events and for paths told.
+//! What the workspace does once it is told that the disk may have changed: one wait for events and for
+//! that hint, and a round of looks at the files it holds.
 
 mod support;
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use sorcerer_ide::kernel::hash::Version;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::commands::close_workspace::{
+    CloseWorkspaceRequest, Unsaved, close_workspace,
+};
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, Edited, edit_text};
+use sorcerer_ide::workspace::commands::look_again::look_again;
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
@@ -22,10 +29,10 @@ use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal, TextEdit, TimeOf
 use support::{A_PATH, VERSION_A, VERSION_D, held};
 
 #[test]
-fn a_path_told_wakes_the_wait() {
+fn a_hint_wakes_the_wait() {
     let (_workspace, disk, announced) = Workspace::in_memory_announcing();
 
-    disk.tell_changed("src/a.rs");
+    disk.tell_something_changed();
 
     let heard = announced.wait().unwrap();
     assert_eq!(heard.events, Vec::<Event>::new());
@@ -33,11 +40,11 @@ fn a_path_told_wakes_the_wait() {
 }
 
 #[test]
-fn a_path_told_twice_waits_once() {
+fn two_hints_wake_the_wait_once() {
     let (_workspace, disk, announced) = Workspace::in_memory_announcing();
 
-    disk.tell_changed("src/a.rs");
-    disk.tell_changed("src/a.rs");
+    disk.tell_something_changed();
+    disk.tell_something_changed();
 
     assert!(announced.wait().unwrap().disk_changed);
     announced.end();
@@ -45,7 +52,7 @@ fn a_path_told_twice_waits_once() {
 }
 
 #[test]
-fn events_and_a_path_come_in_one_wait() {
+fn events_and_a_hint_come_in_one_wait() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     let request = CreateFileRequest {
         file: FilePath::new("src/one.rs").unwrap(),
@@ -54,7 +61,7 @@ fn events_and_a_path_come_in_one_wait() {
     };
     let created = create_file(&workspace, &request).unwrap();
 
-    disk.tell_changed("src/a.rs");
+    disk.tell_something_changed();
 
     let heard = announced.wait().unwrap();
     assert_eq!(heard.events, created.events);
@@ -137,11 +144,6 @@ fn create(workspace: &Workspace, path: &str, text: &str) -> Result<Created, Refu
     create_file(workspace, &request)
 }
 
-/// Tells the core of the change of `path` on the disk, as its watcher does.
-fn told_of(disk: &TestDisk, path: &str) {
-    disk.tell_changed(path);
-}
-
 /// Has the core take in all that it was told of, and gives what was announced since the last time.
 fn taken_in(workspace: &Workspace, announced: &Announced) -> Vec<Event> {
     while take_in_from_disk(workspace) == Ok(MoreWaits::Yes) {}
@@ -160,7 +162,7 @@ fn over_version_a() -> (Workspace, TestDisk, Announced) {
 fn version_a_gone() -> (Workspace, TestDisk, Announced) {
     let (workspace, disk, announced) = over_version_a();
     disk.delete(A_PATH);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
     assert_eq!(taken_in(&workspace, &announced), gone);
     (workspace, disk, announced)
@@ -169,7 +171,7 @@ fn version_a_gone() -> (Workspace, TestDisk, Announced) {
 /// Puts `text` at the path of version A, and tells the core.
 fn back_with(disk: &TestDisk, text: &str) {
     disk.write(A_PATH, text);
-    told_of(disk, A_PATH);
+    disk.tell_something_changed();
 }
 
 /// What each of `events` says of the text at a path, such as `change 1 by Disk: 5613ed51 to 9ae981a5`
@@ -207,7 +209,7 @@ fn a_change_on_disk_is_taken_in_and_announced_once() {
     disk.write(A_PATH, VERSION_A);
     open(&workspace, A_PATH);
     disk.write(A_PATH, &VERSION_D);
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert!(is_one_change_by_the_disk(
@@ -217,7 +219,7 @@ fn a_change_on_disk_is_taken_in_and_announced_once() {
     ));
 
     // Told again with nothing written: the change was kept, so there is nothing to announce.
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert_eq!(announced.take(), []);
 
@@ -226,30 +228,7 @@ fn a_change_on_disk_is_taken_in_and_announced_once() {
 }
 
 #[test]
-fn a_file_that_is_not_open_is_dropped() {
-    let (workspace, disk, announced) = Workspace::in_memory_announcing();
-    disk.write("src/closed.rs", "fn a() {}\n");
-    disk.write(A_PATH, VERSION_A);
-    open(&workspace, A_PATH);
-    disk.write(A_PATH, &VERSION_D);
-    disk.tell_changed("src/closed.rs");
-    disk.tell_changed(A_PATH);
-
-    // The path of the closed file is passed over, in the same call that looks at the open one.
-    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
-    assert!(is_one_change_by_the_disk(
-        &announced.take(),
-        A_PATH,
-        &VERSION_D
-    ));
-
-    disk.tell_changed("src/closed.rs");
-    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
-    assert_eq!(announced.take(), []);
-}
-
-#[test]
-fn ten_files_are_ten_commands() {
+fn one_hint_has_every_held_file_looked_at_once_in_path_order() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     let paths: Vec<String> = (0..10).map(|number| format!("src/f{number}.rs")).collect();
     for path in &paths {
@@ -258,8 +237,8 @@ fn ten_files_are_ten_commands() {
     }
     for path in &paths {
         disk.write(path, "fn b() {}\n");
-        disk.tell_changed(path);
     }
+    disk.tell_something_changed();
 
     for path in &paths {
         assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
@@ -273,13 +252,13 @@ fn ten_files_are_ten_commands() {
 }
 
 #[test]
-fn a_path_told_twice_before_a_call_is_looked_at_once() {
+fn two_hints_before_a_round_make_one_round() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     open(&workspace, A_PATH);
     disk.write(A_PATH, &VERSION_D);
-    disk.tell_changed(A_PATH);
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert!(is_one_change_by_the_disk(
@@ -298,7 +277,7 @@ fn unsaved_edits_are_kept() {
     type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "(");
     announced.take();
     disk.write(A_PATH, &VERSION_D);
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
 
@@ -311,7 +290,7 @@ fn unsaved_edits_are_kept() {
 }
 
 #[test]
-fn our_own_save_takes_nothing_in() {
+fn our_own_save_is_a_round_that_announces_nothing() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     open(&workspace, A_PATH);
@@ -322,9 +301,10 @@ fn our_own_save_takes_nothing_in() {
     };
     save_file(&workspace, &request).unwrap();
     announced.take();
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
 
     assert_eq!(announced.take(), []);
     assert_eq!(unsaved_files(&workspace).unwrap(), []);
@@ -333,29 +313,27 @@ fn our_own_save_takes_nothing_in() {
 #[test]
 fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
-    for path in ["src/one.rs", "src/two.rs", "src/three.rs"] {
+    for path in ["src/a.rs", "src/b.rs", "src/c.rs"] {
         disk.write(path, "fn a() {}\n");
         open(&workspace, path);
     }
-    disk.write_bytes("src/one.rs", &[0xff, 0xfe, 0x00]);
-    disk.delete("src/two.rs");
-    disk.write("src/two.rs/inner.rs", "fn a() {}\n");
-    disk.write("src/three.rs", "fn b() {}\n");
-    disk.tell_changed("src/one.rs");
-    disk.tell_changed("src/two.rs");
-    disk.tell_changed("src/three.rs");
+    disk.write_bytes("src/a.rs", &[0xff, 0xfe, 0x00]);
+    disk.delete("src/b.rs");
+    disk.write("src/b.rs/inner.rs", "fn a() {}\n");
+    disk.write("src/c.rs", "fn b() {}\n");
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert_eq!(announced.take(), []);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
-    let gone = [gone_from_the_disk("src/two.rs", "fn a() {}\n")];
+    let gone = [gone_from_the_disk("src/b.rs", "fn a() {}\n")];
     assert_eq!(announced.take(), gone);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert!(is_one_change_by_the_disk(
         &announced.take(),
-        "src/three.rs",
+        "src/c.rs",
         "fn b() {}\n"
     ));
 }
@@ -364,13 +342,13 @@ fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
 fn a_file_gone_is_announced_as_deleted_by_the_disk() {
     let (workspace, disk, announced) = over_version_a();
     disk.delete(A_PATH);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
 
     let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
     assert_eq!(taken_in(&workspace, &announced), gone);
 
     // Told again: the file is still not there, so nothing more is announced.
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     assert_eq!(taken_in(&workspace, &announced), []);
 }
 
@@ -395,7 +373,7 @@ fn a_file_gone_under_unsaved_edits_announces_nothing() {
     type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "(");
     announced.take();
     disk.delete(A_PATH);
-    disk.tell_changed(A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
 
@@ -510,7 +488,7 @@ fn a_file_back_with_another_text_is_one_change_from_the_text_that_went() {
     let first = change_by_the_disk(1, VERSION_A, &VERSION_D);
     assert_eq!(in_short(&taken_in(&workspace, &announced)), [first]);
     disk.delete(A_PATH);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     let gone = [gone_from_the_disk(A_PATH, &VERSION_D)];
     assert_eq!(taken_in(&workspace, &announced), gone);
 
@@ -528,7 +506,7 @@ fn a_file_that_went_is_refused_as_no_such_file_and_told_again_announces_nothing(
 
     let typed = try_to_type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "x");
     let read = file_text(&workspace, &file(A_PATH));
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(typed, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
     assert_eq!(read, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
@@ -563,10 +541,10 @@ fn a_query_that_finds_the_file_back_keeps_nothing_and_the_look_announces_once() 
     }
     assert_eq!(announced.take(), []);
 
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     let back = change_by_the_disk(1, VERSION_A, &VERSION_D);
     assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     assert_eq!(taken_in(&workspace, &announced), []);
 }
 
@@ -578,7 +556,7 @@ fn gone_back_and_gone_again_goes_on_from_each_text() {
     let first = change_by_the_disk(1, VERSION_A, &VERSION_D);
     assert_eq!(in_short(&taken_in(&workspace, &announced)), [first]);
     disk.delete(A_PATH);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     let gone = [gone_from_the_disk(A_PATH, &VERSION_D)];
     assert_eq!(taken_in(&workspace, &announced), gone);
     back_with(&disk, VERSION_A);
@@ -599,7 +577,7 @@ fn a_folder_where_a_file_was_is_a_file_gone_and_the_file_again_is_a_change() {
     assert_eq!(refused, Err(Refusal::a_folder(&file(A_PATH))));
     let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
     assert_eq!(announced.take(), gone);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     assert_eq!(taken_in(&workspace, &announced), []);
 
     disk.delete(&inside);
@@ -663,7 +641,7 @@ fn a_file_renamed_to_where_one_went_drops_what_was_set_aside() {
     rename_file(&workspace, &request).unwrap();
     announced.take();
 
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
 
     assert_eq!(taken_in(&workspace, &announced), []);
 }
@@ -675,8 +653,7 @@ fn a_file_renamed_on_the_disk_is_gone_from_its_old_path_until_it_is_put_back() {
     let (workspace, disk, announced) = over_version_a();
     disk.delete(A_PATH);
     disk.write("src/b.rs", VERSION_A);
-    told_of(&disk, A_PATH);
-    told_of(&disk, "src/b.rs");
+    disk.tell_something_changed();
     let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
     assert_eq!(taken_in(&workspace, &announced), gone);
 
@@ -696,7 +673,7 @@ fn an_id_read_before_the_file_went_is_good_when_the_same_text_is_back() {
     };
     let read_before = nodes(&workspace, &functions).unwrap()[0].id;
     disk.delete(A_PATH);
-    told_of(&disk, A_PATH);
+    disk.tell_something_changed();
     taken_in(&workspace, &announced);
     back_with(&disk, VERSION_A);
     taken_in(&workspace, &announced);
@@ -707,4 +684,182 @@ fn an_id_read_before_the_file_went_is_good_when_the_same_text_is_back() {
     };
 
     assert!(open_lines(&workspace, &request).is_ok());
+}
+
+// --- Rounds ----------------------------------------------------------------------------------------
+
+/// Each of `paths` open, holding `fn a() {}`.
+fn over_files(paths: &[&str]) -> (Workspace, TestDisk, Announced) {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    for path in paths {
+        disk.write(path, "fn a() {}\n");
+        open(&workspace, path);
+    }
+    (workspace, disk, announced)
+}
+
+/// Has the core look until nothing is left, and gives how many looks that took.
+fn looks_until_none_is_left(workspace: &Workspace) -> usize {
+    std::iter::repeat_with(|| take_in_from_disk(workspace))
+        .take_while(|more| *more == Ok(MoreWaits::Yes))
+        .count()
+}
+
+#[test]
+fn a_changed_file_nobody_told_of_is_found_at_the_next_hint() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs"]);
+    disk.write("src/b.rs", "fn b() {}\n");
+    assert_eq!(taken_in(&workspace, &announced), []);
+
+    // What the hint is of is a file that nobody has open.
+    disk.write("src/closed.rs", "fn c() {}\n");
+    disk.tell_something_changed();
+
+    let events = taken_in(&workspace, &announced);
+    assert!(is_one_change_by_the_disk(
+        &events,
+        "src/b.rs",
+        "fn b() {}\n"
+    ));
+}
+
+/// `src/a.rs` was looked at already when it changes again, so only another round finds that.
+#[test]
+fn a_hint_during_a_round_makes_one_more_round() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
+    disk.tell_something_changed();
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+
+    disk.write("src/a.rs", "fn b() {}\n");
+    disk.tell_something_changed();
+
+    assert_eq!(looks_until_none_is_left(&workspace), 2 + 3);
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        "src/a.rs",
+        "fn b() {}\n"
+    ));
+}
+
+#[test]
+fn many_hints_during_a_round_make_one_more_round_not_many() {
+    let (workspace, disk, _announced) = over_files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
+    disk.tell_something_changed();
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+
+    for _ in 0..1000 {
+        disk.tell_something_changed();
+    }
+
+    assert_eq!(looks_until_none_is_left(&workspace), 2 + 3);
+}
+
+/// A program that writes without pause gives a hint before every look. Each file still has its turn.
+#[test]
+fn a_hint_before_every_look_leaves_no_file_out() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
+    disk.write("src/c.rs", "fn b() {}\n");
+
+    for _ in 0..3 {
+        disk.tell_something_changed();
+        assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    }
+
+    assert!(is_one_change_by_the_disk(
+        &announced.take(),
+        "src/c.rs",
+        "fn b() {}\n"
+    ));
+}
+
+#[test]
+fn a_round_ends_and_its_looks_give_no_hint() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs"]);
+    disk.tell_something_changed();
+    assert!(announced.wait().unwrap().disk_changed);
+
+    assert_eq!(looks_until_none_is_left(&workspace), 2);
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+    announced.end();
+    assert_eq!(announced.wait(), None);
+}
+
+#[test]
+fn a_look_that_panics_does_not_stop_the_round_nor_come_again() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
+    disk.write("src/a.rs", "fn b() {}\n");
+    disk.write("src/c.rs", "fn b() {}\n");
+    disk.panic_when_read("src/b.rs");
+    disk.tell_something_changed();
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    let looked = catch_unwind(AssertUnwindSafe(|| take_in_from_disk(&workspace)));
+    assert!(looked.is_err());
+    assert_eq!(looks_until_none_is_left(&workspace), 1);
+
+    let changed = change_by_the_disk(1, "fn a() {}\n", "fn b() {}\n");
+    assert_eq!(in_short(&announced.take()), [changed.clone(), changed]);
+}
+
+/// `src/b.rs` went and was set aside. After the round began a file that nobody has open is renamed to
+/// its path, so nothing is held there any more.
+#[test]
+fn a_file_no_longer_held_has_nothing_taken_in() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs"]);
+    disk.delete("src/b.rs");
+    disk.write("src/c.rs", "fn c() {}\n");
+    disk.tell_something_changed();
+    taken_in(&workspace, &announced);
+    disk.tell_something_changed();
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    let request = RenameFileRequest {
+        file: file("src/c.rs"),
+        to: file("src/b.rs"),
+        author: Author::Person,
+    };
+    rename_file(&workspace, &request).unwrap();
+    announced.take();
+    disk.write("src/b.rs", "fn d() {}\n");
+
+    assert_eq!(looks_until_none_is_left(&workspace), 1);
+
+    assert_eq!(announced.take(), []);
+}
+
+#[test]
+fn a_hint_with_nothing_held_looks_at_nothing() {
+    let (workspace, disk, _announced) = over_files(&[]);
+    disk.tell_something_changed();
+
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+}
+
+#[test]
+fn look_again_wakes_the_wait_and_a_round_follows() {
+    let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs"]);
+    disk.write("src/b.rs", "fn b() {}\n");
+
+    look_again(&workspace).unwrap();
+
+    let heard = announced.wait().unwrap();
+    assert_eq!((heard.events, heard.disk_changed), (vec![], true));
+    let events = taken_in(&workspace, &announced);
+    assert!(is_one_change_by_the_disk(
+        &events,
+        "src/b.rs",
+        "fn b() {}\n"
+    ));
+}
+
+#[test]
+fn look_again_is_refused_once_the_workspace_is_closed() {
+    let (workspace, _disk, _announced) = over_files(&[]);
+    let request = CloseWorkspaceRequest {
+        unsaved: Unsaved::Refuse,
+    };
+    close_workspace(&workspace, &request).unwrap();
+
+    assert_eq!(look_again(&workspace), Err(Refusal::Closed));
+    assert_eq!(take_in_from_disk(&workspace), Err(Refusal::Closed));
 }

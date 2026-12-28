@@ -1,17 +1,19 @@
-//! The disk changes port of the workspace feature: tells which files changed on the disk behind the
+//! The disk changes port of the workspace feature: tells that the disk may have changed behind the
 //! core's back.
 
-use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::hinted::Hinted;
 
-/// The disk changes port: the paths of files that changed on the disk, such as when an editor saves
-/// or `git checkout` runs, and that the core has not yet been given.
+/// The disk changes port: whether something said that the disk may have changed, such as when an editor
+/// saves or `git checkout` runs. That is only a hint. It names no file, and what is true is what a look
+/// at the disk finds.
 ///
-/// The feature's commands depend on this trait, never on what implements it. Its method speaks only
+/// The feature's commands depend on this trait, never on what implements it. Its methods speak only
 /// in domain types.
 pub trait DiskChanges: Send + Sync {
-    /// One path that changed on disk and was not yet given, oldest first, or `None`.
-    ///
-    /// After `src/a.rs` and then `src/b.rs` changed, the first call gives `src/a.rs`, the second
-    /// `src/b.rs`, and the third `None`.
-    fn next_changed(&self) -> Option<FilePath>;
+    /// Says that the disk may have changed. It returns at once.
+    fn hint(&self);
+
+    /// Whether a hint came since this was last asked. Asking takes it: after three hints the first call
+    /// gives `Yes` and the second `No`.
+    fn take_hint(&self) -> Hinted;
 }

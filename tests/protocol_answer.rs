@@ -265,6 +265,20 @@ fn a_replace_after_stop_is_refused_as_closed() {
     assert_eq!(refusal_reason(&reply), "closed");
 }
 
+/// The looks come after the answer, on another thread, so a file that cannot be looked at is no refusal.
+#[test]
+fn look_at_the_disk_is_answered_at_once() {
+    let protocol = protocol_with_version_a();
+
+    let reply = answer(&protocol, Request::LookAtTheDisk);
+
+    assert_eq!(reply, Reply::Ok(Answer::Looking));
+    let asked = serde_json::to_string(&Request::LookAtTheDisk).unwrap();
+    assert_eq!(asked, r#"{"ask":"look_at_the_disk"}"#);
+    let answered = serde_json::to_string(&reply).unwrap();
+    assert_eq!(answered, r#"{"ok":"looking"}"#);
+}
+
 #[test]
 fn sessions_with_none_one_and_two() {
     let held = agents_at_1000();

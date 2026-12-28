@@ -78,8 +78,8 @@ impl Drop for InProcessCore {
 
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended.
 /// It takes the four steps of the core's own program, in the same order: the documents follow the
-/// changes, the links that watch are told, the files are settled, and the workspace looks at one file
-/// that changed on the disk, if any did.
+/// changes, the links that watch are told, the files are settled, and the workspace looks at one file it
+/// holds, once the disk was said to have changed.
 ///
 /// With `(` typed on one link, every link that watches is told of it, the one that typed after its
 /// reply. With two files changed on the disk, the links are told of the first before the second is
@@ -92,7 +92,7 @@ fn pass_events_on(parts: &InProcessParts) {
         }
         settle_the_files_of(parts, &heard.events);
         if heard.disk_changed {
-            look_at_one_changed_file(parts);
+            look_at_one_held_file(parts);
         }
     }
 }
@@ -108,10 +108,10 @@ fn settle_the_files_of(parts: &InProcessParts, events: &[Event]) {
     }
 }
 
-/// Has the workspace look at one open file that changed on the disk, and sees to it that the next
+/// Has the workspace look at one file it holds, open or set aside, and sees to it that the next
 /// turn looks at another if one may wait. A workspace that refuses is closed, and has nothing more to
 /// look at.
-fn look_at_one_changed_file(parts: &InProcessParts) {
+fn look_at_one_held_file(parts: &InProcessParts) {
     if take_in_from_disk(&parts.workspace) == Ok(MoreWaits::Yes) {
         parts.announced.nudge();
     }

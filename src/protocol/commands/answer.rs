@@ -28,6 +28,7 @@ use crate::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use crate::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use crate::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use crate::workspace::commands::look_again::look_again;
 use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
@@ -206,6 +207,10 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::Undo { document } => undo_in(protocol, &document),
         Request::Redo { document } => redo_in(protocol, &document),
         Request::SaveDocument { document } => save_a_document(protocol, &document),
+        Request::LookAtTheDisk => {
+            look_again(workspace).map_err(wire_refusal)?;
+            Ok(Answer::Looking)
+        }
         Request::Stop { discard } => {
             let unsaved = if discard {
                 Unsaved::Discard
