@@ -242,7 +242,8 @@ pub struct WireSavedFile {
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
 /// `file_saved` (with `new` only, the version written), `file_created` (with `new` only),
-/// `file_deleted` (with `old` only, the version it held) or `file_renamed` (with `to` only, the new
+/// `file_deleted` or `file_unreadable` (with `old` only, the version it held; the second says that the
+/// bytes on the disk are no longer UTF-8) or `file_renamed` (with `to` only, the new
 /// path; `file` is the old one). Each carries `author`: `person`, `disk` or a session such as
 /// `session 1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

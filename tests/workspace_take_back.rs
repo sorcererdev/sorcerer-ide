@@ -668,24 +668,26 @@ fn a_file_that_comes_back_without_an_edit_refuses_to_take_it_back() {
     assert_eq!(text_now(&workspace, NOTES), LETTERS);
 }
 
-/// A file made through the core where one went is another file: the numbers go on, and the old edits
-/// are gone.
+/// A file made through the core where one went is the next change of the path, change 2 here. It has no
+/// `x`, so it is in the way of the edit before it as any other author's change is.
 #[test]
-fn an_edit_of_a_file_that_another_was_made_in_place_of_is_not_kept() {
+fn a_file_made_in_place_of_one_refuses_to_take_back_an_edit_from_before_it() {
     let (workspace, disk) = over(NOTES, LETTERS);
     type_in(&workspace, NOTES, 0..0, "x");
     save_and_lose(&workspace, &disk, NOTES);
-    let another = CreateFileRequest {
+    let made = CreateFileRequest {
         file: file(NOTES),
         text: LETTERS.to_string(),
         author: PERSON,
     };
-    create_file(&workspace, &another).unwrap();
+    create_file(&workspace, &made).unwrap();
 
-    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
-    assert_eq!(type_in(&workspace, NOTES, 0..0, "y"), 2);
-    assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
-    undo(&workspace, NOTES, &[2]).unwrap();
+    assert_eq!(
+        undo(&workspace, NOTES, &[1]),
+        Err(changed_since(NOTES, PERSON))
+    );
+    assert_eq!(type_in(&workspace, NOTES, 0..0, "y"), 3);
+    undo(&workspace, NOTES, &[3]).unwrap();
     assert_eq!(text_now(&workspace, NOTES), LETTERS);
 }
 

@@ -55,7 +55,7 @@ pub fn delete_file(
             .now
             .and_then(|now| take_away(workspace, now, request));
         Ok(match deleted {
-            Ok(events) => Outcome::told(looked.open.without(&request.file), events),
+            Ok(events) => Outcome::told(looked.open.gone(&request.file), events),
             Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
     })

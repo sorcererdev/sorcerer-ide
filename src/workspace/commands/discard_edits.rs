@@ -58,7 +58,7 @@ pub fn discard_edits(
             OnDisk::NotText => refused(Refusal::NotUtf8 { file: file.clone() }),
             OnDisk::Folder => refused(Refusal::a_folder(file)),
             OnDisk::Nothing => Outcome::refused(
-                open.without(file),
+                open.gone(file),
                 vec![deleted_by_the_disk(file, held)],
                 Refusal::NoSuchFile { file: file.clone() },
             ),
@@ -77,7 +77,7 @@ fn new_file_dropped(
         version: new.text().version(),
         author: request.author,
     };
-    Outcome::told(open.without(&request.file), vec![event])
+    Outcome::told(open.gone(&request.file), vec![event])
 }
 
 /// The open files with `held` changed to the disk's text, and the events.

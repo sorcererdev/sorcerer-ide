@@ -24,6 +24,7 @@ use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_f
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
@@ -172,16 +173,23 @@ impl Core {
         delete_file(&self.workspace, &request).unwrap();
     }
 
-    /// An agent deletes the example file and makes another one with `text` at its path. That is no
+    /// An agent deletes the example file and renames another one, with `text`, to its path. That is no
     /// change of the first one's text.
-    fn make_another(&self, text: &str) {
+    fn put_another_there(&self, text: &str) {
         self.delete();
-        let request = CreateFileRequest {
-            file: file(A_PATH),
+        let another = file("src/another.rs");
+        let made = CreateFileRequest {
+            file: another.clone(),
             text: text.to_string(),
             author: AGENT,
         };
-        create_file(&self.workspace, &request).unwrap();
+        create_file(&self.workspace, &made).unwrap();
+        let renamed = RenameFileRequest {
+            file: another,
+            to: file(A_PATH),
+            author: AGENT,
+        };
+        rename_file(&self.workspace, &renamed).unwrap();
     }
 
     /// The example file goes from the disk, the core is told and takes that in. Gives what is then
@@ -591,14 +599,14 @@ fn a_change_to_another_file_moves_nothing() {
     assert_eq!(core.block(), before);
 }
 
-/// Another file with another text is made at the path. That is no change of the first one's text, so
+/// Another file with another text is renamed to the path. That is no change of the first one's text, so
 /// there is none that leads the block of a part from the one to the other.
 #[test]
 fn a_block_at_another_version_is_left_behind_and_a_whole_file_is_not() {
     let core = Core::over_version_a();
     core.add("main", A_PATH, NOW);
     core.add("whole", A_PATH, WHOLE_FILE);
-    core.make_another(&VERSION_D);
+    core.put_another_there(&VERSION_D);
 
     core.type_in(A_PATH, &[(0..0, "\n")]);
     let before_the_event = core.block();
@@ -956,13 +964,13 @@ fn a_deleted_file_loses_each_of_its_blocks() {
     );
 }
 
-/// A block left behind (another file with another text was made at its path) is lost with
+/// A block left behind (another file with another text was renamed to its path) is lost with
 /// the rest.
 #[test]
 fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
     let core = Core::over_version_a();
     core.add("main", A_PATH, NOW);
-    core.make_another(&VERSION_D);
+    core.put_another_there(&VERSION_D);
     core.type_in(A_PATH, &[(0..0, "\n")]);
     core.follow();
     assert_eq!(core.block().state, BlockState::Behind);

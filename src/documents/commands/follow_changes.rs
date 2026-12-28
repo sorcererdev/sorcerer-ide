@@ -19,8 +19,10 @@ use crate::workspace::{ChangeMade, Event};
 ///   and the lost block follows it as any other. The groups stay, as the edits are kept until then.
 /// - A file made or renamed gives nothing. The numbers of a path's changes never begin
 ///   again, so a block has nothing to forget. The groups with an edit in the file are forgotten:
-///   the workspace no longer keeps those edits under that path, and an undo of them would only be
-///   refused.
+///   the workspace no longer keeps those edits under a new path, and an undo of them would only be
+///   refused. A file made where one went is made with a change of all its text, so there an undo would be
+///   refused too. That change comes next, as a `FileChanged`, and the lost block follows it.
+/// - A `FileUnreadable` gives nothing: whoever reads the document next finds the block `unreadable`.
 ///
 /// With `(` typed at byte 1,037 of version A, a block of the whole file is told `1037..1037 "("`,
 /// and the block of `at`, which ends above, is told of the new version and no edits.
@@ -71,6 +73,7 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
             Vec::new()
         }
         Event::FileDeleted { file, .. } => documents.held.losing(file),
+        Event::FileUnreadable { .. } => Vec::new(),
         Event::FileRenamed { from, to, .. } => {
             documents.held.forget_edits_in(from);
             documents.held.forget_edits_in(to);

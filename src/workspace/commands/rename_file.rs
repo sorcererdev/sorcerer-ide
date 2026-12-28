@@ -32,7 +32,8 @@ pub struct RenameFileRequest {
 ///    disk that ignores case finds the file itself there. A file open at the new path that is gone
 ///    from the disk, with nothing unsaved, is closed by the look, and its deletion is told of first.
 /// 3. Work out the open files with the file under its new path, its unsaved edits still unsaved
-///    (see `under_the_new_name`). A file that is not open is not opened.
+///    (see `under_the_new_name`). A file that is not open is opened only where a file had gone from the
+///    new path.
 /// 4. Rename the file on the disk, making the folders that are missing, unless it is not there
 ///    yet. The disk is touched last, so nothing can fail between the disk and the open files.
 ///    When the disk refuses, the file stays open as it was, under its old path.
@@ -122,8 +123,11 @@ fn rename_on_the_disk(
 }
 
 /// The open files with `file` at its new path and not at its old one. A file that is not open is
-/// left so. Either way the next change at the new path has the number after the higher of the two
-/// paths' last ones, so no number names two changes there.
+/// left so, but for the case below. Either way the next change at the new path has the number after the
+/// higher of the two paths' last ones, so no number names two changes there.
+///
+/// Where a file had gone from the new path, its text is dropped, and the renamed file is open there even
+/// when nobody had it open: a block that was of that path can then be found in its text.
 fn open_under_the_new_path(
     workspace: &Workspace,
     open: &OpenFiles,
@@ -133,11 +137,11 @@ fn open_under_the_new_path(
     let changes = file
         .changes
         .under_a_path_that_had(open.last_change(&request.to));
-    if open.get(&request.file).is_none() {
+    if open.get(&request.file).is_none() && open.held(&request.to).is_none() {
         return open.with_a_closed_file_at(&request.to, changes.last_change());
     }
     let renamed = under_the_new_name(workspace, file, changes, request);
-    open.without(&request.file).with(&request.to, renamed)
+    open.gone(&request.file).with(&request.to, renamed)
 }
 
 /// `file` as it is under its new path: the same text, last seen on the disk as before.

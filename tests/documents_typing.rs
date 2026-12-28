@@ -260,12 +260,18 @@ impl Core {
         replace_node(&self.workspace, &request).unwrap();
     }
 
-    /// Version A deleted by an agent, and another file with `text` made at its path, of which the
+    /// Version A deleted by an agent, and another file with `text` renamed to its path, of which the
     /// workspace knows no edit. The documents have followed neither.
-    fn another_file_is_made(&self, text: &str) {
+    fn another_file_takes_its_place(&self, text: &str) {
         delete_version_a(self);
+        self.make("src/another.rs", text);
+        rename(self, "src/another.rs", A_PATH);
+    }
+
+    /// An agent makes a file at `path`.
+    fn make(&self, path: &str, text: &str) {
         let request = CreateFileRequest {
-            file: file(A_PATH),
+            file: file(path),
             text: text.to_string(),
             author: AGENT,
         };
@@ -1220,13 +1226,13 @@ fn a_lost_block_cannot_be_typed_in() {
     assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
 }
 
-/// Another file with another text was made at the path through the core, so nobody can say
+/// Another file with another text was renamed to the path through the core, so nobody can say
 /// where the block's lines are.
 #[test]
 fn a_block_left_behind_for_good_cannot_be_typed_in() {
     let core = Core::over_version_a();
     let now = core.add(A_PATH, NOW);
-    core.another_file_is_made(&VERSION_D);
+    core.another_file_takes_its_place(&VERSION_D);
 
     let refused = core.type_in(vec![edit_of(&now, 0..0, "x")], InGroup::New);
 
@@ -1563,7 +1569,7 @@ fn an_edit_too_old_to_take_back_is_refused_once_and_its_group_forgotten() {
     let whole = core.add(A_PATH, WHOLE_FILE);
     core.type_one(edit_of(&notes, 0..0, "zero\n"));
     core.type_one(edit_of(&whole, 0..0, "// one\n"));
-    core.another_file_is_made(VERSION_A);
+    core.another_file_takes_its_place(VERSION_A);
 
     let refused = core.undo();
     let next = core.undo().unwrap();
@@ -1583,7 +1589,7 @@ fn a_redo_too_old_is_refused_once_and_its_group_forgotten() {
     let whole = core.add(A_PATH, WHOLE_FILE);
     core.type_one(edit_of(&whole, 1037..1037, "("));
     core.undo().unwrap();
-    core.another_file_is_made(VERSION_A);
+    core.another_file_takes_its_place(VERSION_A);
 
     assert_eq!(core.redo(), Err(not_kept(A_PATH)));
     assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
@@ -1668,7 +1674,10 @@ fn rename(core: &Core, from: &str, to: &str) {
 #[test]
 fn the_groups_of_a_file_made_or_renamed_are_forgotten() {
     assert_eq!(undone_first_after(|_| ()), GroupNumber(2));
-    let made = |core: &Core| core.another_file_is_made(VERSION_A);
+    let made = |core: &Core| {
+        delete_version_a(core);
+        core.make(A_PATH, VERSION_A);
+    };
     assert_eq!(undone_first_after(made), GroupNumber(1));
     let away = |core: &Core| rename(core, A_PATH, "src/other.rs");
     assert_eq!(undone_first_after(away), GroupNumber(1));

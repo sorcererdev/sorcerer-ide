@@ -449,13 +449,14 @@ fn a_file_deleted_and_made_again_goes_on_from_its_last_number() {
     disk.write(ONE, SMALL_TEXT);
     assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
     delete(&workspace, ONE);
+    // The file made is change 2.
     create(&workspace, ONE, SMALL_TEXT).unwrap();
 
-    // Closed once more with no change of its own, it still remembers.
+    // Made once more it is change 3, though the text is the same.
     delete(&workspace, ONE);
     create(&workspace, ONE, SMALL_TEXT).unwrap();
 
-    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 4);
 }
 
 #[test]
@@ -464,9 +465,10 @@ fn a_new_file_discarded_and_made_again_goes_on_from_its_last_number() {
     create(&workspace, ONE, SMALL_TEXT).unwrap();
     assert_eq!(change(&workspace, ONE, OTHER_TEXT), 1);
     discard(&workspace, ONE).unwrap();
+    // The second file is change 2.
     create(&workspace, ONE, SMALL_TEXT).unwrap();
 
-    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 3);
 }
 
 /// The discard closes the file and gives no change, so only the number shows that an edit made
@@ -509,9 +511,10 @@ fn a_file_closed_and_made_again_by_one_create_goes_on_from_its_last_number() {
     save(&workspace).unwrap();
     disk.delete(ONE);
 
+    // The new file is change 2.
     create(&workspace, ONE, SMALL_TEXT).unwrap();
 
-    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 3);
 }
 
 /// The renamed file has 1 change and the new path had 3, and then the other way round.
@@ -528,9 +531,10 @@ fn a_rename_goes_on_from_the_higher_of_the_two_paths_last_numbers() {
         rename(&workspace, ONE, TWO).unwrap();
 
         assert_eq!(change(&workspace, TWO, OTHER_TEXT), 4);
+        // The file made at the old path is a change too, from the text that went from there.
         create(&workspace, ONE, SMALL_TEXT).unwrap();
         let next_at_the_old_path = change(&workspace, ONE, OTHER_TEXT);
-        assert_eq!(next_at_the_old_path, changes_of_the_file + 1);
+        assert_eq!(next_at_the_old_path, changes_of_the_file + 2);
     }
 }
 

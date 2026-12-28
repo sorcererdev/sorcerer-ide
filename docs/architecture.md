@@ -243,16 +243,22 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   exception is `close_workspace`: it drops the open files for good, under the same lock, and announces
   nothing.
 - **A file that goes is a gap in the history of its path, not its end.** Whoever takes an open file away,
-  another program or a command, the workspace sets it aside as it held it: its text, its steps and its
-  changes. A folder at the path is a file gone too. While it is set aside it is closed to everyone, and
-  refused as `no_such_file`. When a look finds a text at the path again, that is the next change from the
-  text set aside, by `disk`, with no edits when the two are the same, and the file is open again. It is the
+  another program or a command, the workspace goes on holding it as it was: its text, its steps and its
+  changes. A folder at the path is a file gone too. Such a file is **set aside**: it is in the one map of
+  held files, last seen as `Gone` with all saved, is closed to everyone, and is
+  refused as `no_such_file`. A file whose bytes are no longer UTF-8, with nothing unsaved, is set aside in the
+  same way, as `NotText`: that is told of by a `FileUnreadable`, and it is refused as `not_utf8`. When a
+  look finds a text at the path again, that is the next change from the
+  text held, by `disk`, with no edits when the two are the same, and the file is open again. It is the
   same change as for any file that moved on the disk, so ids, blocks, typed edits and a window's cursor
   go through it as through any other, and whether a look fell in the gap or not they end up the same. A
   query that finds the file back gives that text and keeps nothing. Under unsaved edits a file that goes
-  is not set aside: it stays open, as `Gone`. A file made through the core where one went, or renamed to
-  that path, is another file, and what was set aside there is dropped; only the numbers go on. Else it is
+  is not set aside: it stays open, as `Gone` with unsaved edits. A file made through the core where one went
+  is the next change too, by whoever made it: a `FileCreated`, and then a `FileChanged` from the text that
+  went. A file renamed to that path is another file: the text that went from there is dropped, only the
+  numbers go on, and the renamed file is open there, also when nobody had it open. Else a file is
   kept until the core ends, as every file the core has open is.
+
 - **What other programs change on the disk is taken in without anybody naming it.** Any sign that
   something may have changed is a **hint**, and names no file. The port `DiskChanges` holds one: `hint` says
   it, and `take_hint` asks whether one came and takes it. After a hint comes a **round**: the command
@@ -381,14 +387,17 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   them. `documents` has a lock of its own, and there the order of the two is fixed: first
   `documents`', then `workspace`'s.
 
-- **What the workspace last saw on the disk** is one of three states (`LastSeen`), where it was
+- **What the workspace last saw on the disk** is one of four states (`LastSeen`), where it was
   once a version or "nothing". A **version**: the disk held that version, and a save writes over
   it only while the disk still does. **Not there yet**: the file was made here with
   `create_file` and never written, so a save is meant to put it there, and writes it only while
-  the path is still empty. **Gone**: the file was there and went missing under unsaved edits, and
-  a save never writes over that. A new file whose path has come to mean another file (a
+  the path is still empty. **Gone**: the file was there and went missing, and a save never writes over
+  that. It says too whether the file had unsaved edits then: with them it stays open and unsaved, and with
+  none it is set aside. **Not text**: the bytes there are no longer UTF-8, with nothing unsaved, and the
+  file is set aside too. A new file whose path has come to mean another file (a
   different spelling, a folder, a part of the path turned into a file) counts as "changed on
   disk", so `status` and `stop` still answer; its discard never looks at the disk.
+
 - **The languages.** The tree-sitter adapter reads `.rs` as Rust, and reads `.toml`, `.md` (blocks
   only), `.json` and `.yml` or `.yaml` with the grammar of each; any other name, and any text that
   does not parse cleanly, gives one node.
@@ -452,7 +461,8 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   under the new name with its unsaved edits, and its steps are kept when that name is of the same
   language, as the parser port says; otherwise (`notes.txt` to `notes.rs`, or `a.md` to `a.yaml`)
   the nodes and the steps are worked out again from the text, as if the file had just been opened.
-  A file that is not open is not opened.
+  A file that is not open is opened only at a path where another was set aside.
+
 - **How an id is told from one read under another name.** The version in an id is of the text alone,
   and two languages can give one text two trees. So `Steps` keeps the hash of every node of each
   version it knows, and an id counts only when its hash is the one at its position there.

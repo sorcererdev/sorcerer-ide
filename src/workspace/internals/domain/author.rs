@@ -70,7 +70,8 @@ pub enum Event {
         /// The text after the change, of version `new`.
         text: Text,
     },
-    /// A new file was made, open and not yet on the disk, with the text of `version`.
+    /// A new file was made, open and not yet on the disk, with the text of `version`. Where a file had
+    /// gone from the path, a `FileChanged` from the text that went comes right after it.
     FileCreated {
         file: FilePath,
         version: Version,
@@ -80,6 +81,13 @@ pub enum Event {
     /// file that was never saved give this. So does a file found gone from the disk and closed, by
     /// `Author::Disk`.
     FileDeleted {
+        file: FilePath,
+        version: Version,
+        author: Author,
+    },
+    /// The bytes at the file's path are not UTF-8 any more, found with nothing unsaved, and the file is
+    /// closed until they are; `version` is the text it held. It is always by `Author::Disk`.
+    FileUnreadable {
         file: FilePath,
         version: Version,
         author: Author,
@@ -106,7 +114,10 @@ impl Event {
     pub fn file_to_settle(&self) -> Option<&FilePath> {
         match self {
             Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
-            Event::FileCreated { .. } | Event::FileDeleted { .. } | Event::FileSaved { .. } => None,
+            Event::FileCreated { .. }
+            | Event::FileDeleted { .. }
+            | Event::FileUnreadable { .. }
+            | Event::FileSaved { .. } => None,
         }
     }
 }
