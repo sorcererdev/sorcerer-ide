@@ -19,7 +19,7 @@ use crate::workspace::{
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
 use super::refusal::DocumentsRefusal;
-use super::stretch::{Edges, TypedIn, edges_after, is_guessed_inside, through_edit};
+use super::stretch::{Edges, TypedIn, edges_after, is_guessed_inside, overlap, through_edit};
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
 /// document: the third block added is block 3, wherever it is placed.
@@ -218,7 +218,7 @@ impl Block {
             return Err(self.overlaps());
         }
         let is_there = self.how_known_in(&new.measured) != Known::NotAtAll;
-        if is_there && share_a_byte(&self.measured.bytes, &new.measured.bytes) {
+        if is_there && overlap(&self.measured.bytes, &new.measured.bytes) {
             return Err(self.overlaps());
         }
         Ok(())
@@ -296,6 +296,40 @@ impl Block {
         } else {
             found.with_all_told()
         }
+    }
+
+    /// This stretch with its node still the one found, over `bytes` of `text`, the text it was found in.
+    pub fn over(self, bytes: Range<usize>, text: &str) -> Block {
+        if self.measured.bytes == bytes {
+            return self;
+        }
+        let measured = WholeLines {
+            lines: lines_in(text, &bytes),
+            bytes,
+            ..self.measured.clone()
+        };
+        self.found_at(measured)
+    }
+
+    /// Whether this is a block of a whole file, and nowhere.
+    pub fn is_a_whole_file_nowhere(&self) -> bool {
+        self.measured.whole_file && self.bytes().is_none()
+    }
+
+    /// This block with all of `text` when it is one of the whole file and was nowhere. It needs no node for
+    /// that, and keeps its label until the nodes of the file are known.
+    pub fn with_its_whole_file(self, text: &FileText) -> Block {
+        if !self.is_a_whole_file_nowhere() {
+            return self;
+        }
+        let measured = WholeLines {
+            bytes: 0..text.text.len(),
+            lines: (1, last_line(&text.text)),
+            version: text.version,
+            last_change: text.last_change,
+            ..self.measured.clone()
+        };
+        self.found_at(measured)
     }
 
     /// This block once it is lost: its file went, or its node was not found in it.
@@ -623,7 +657,7 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: edges_after(&place.bytes, &change.edits),
+            edges: edges_after(&place.bytes, &change.edits, length_before(change)),
         })
     }
 
@@ -717,11 +751,6 @@ impl Block {
     }
 }
 
-/// Whether two ranges of bytes have a byte in common. `986..1044` and `1044..1046` do not.
-fn share_a_byte(one: &Range<usize>, other: &Range<usize>) -> bool {
-    one.start < other.end && other.start < one.end
-}
-
 /// All 32 digits of `version`, as an edit names it.
 fn naming(version: Version) -> HexStart {
     HexStart::parse(&version.to_string()).expect("a version is written as 32 hex digits")
@@ -751,6 +780,14 @@ fn stretch_through(
         })
 }
 
+/// How many bytes the file's text had before `change`: 1,046 when `(` typed in version A made it 1,047.
+fn length_before(change: &ChangeMade) -> usize {
+    let edits = change.edits.iter().rev();
+    edits.fold(change.text.len(), |length, edit| {
+        length - edit.inserted().len() + edit.replaced().len()
+    })
+}
+
 /// `edit` as an edit inside a block of the whole file, where a byte of the block is that byte of the
 /// file.
 fn whole(edit: &Edit) -> BlockEdit {
@@ -772,6 +809,19 @@ fn lines_of(text: &Text, bytes: &Range<usize>) -> (usize, usize) {
     let end = place(bytes.end);
     let ends_with_a_line_end = end.column == 0 && end.line > first;
     (first, end.line - usize::from(ends_with_a_line_end))
+}
+
+/// The same for a text that is not worked out into lines. It counts them, so it is for a block that
+/// seldom needs it.
+fn lines_in(text: &str, bytes: &Range<usize>) -> (usize, usize) {
+    let first = last_line_begun(&text[..bytes.start]);
+    let inside = &text[bytes.clone()];
+    (first, first + last_line(inside) - 1)
+}
+
+/// The number of the line that a place just after `above` is on: 1 at the start of a text.
+fn last_line_begun(above: &str) -> usize {
+    1 + above.matches('\n').count()
 }
 
 /// The number of the line `text` ends on, counted from 1, a last line end not starting a line of

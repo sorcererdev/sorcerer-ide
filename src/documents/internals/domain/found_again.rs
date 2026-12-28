@@ -1,6 +1,8 @@
 //! A document once the nodes of its blocks of one file were looked for again, or the file cannot be read,
 //! and what is told of that (§5.2 of the pieces design).
 
+use std::cmp::{max, min};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::workspace::{FilePath, FileText, NodeFound, NodeSought};
@@ -9,7 +11,7 @@ use super::block::{Block, BlockNow, BlockNumber, Known};
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
-use super::stretch::is_apart;
+use super::stretch::overlap;
 
 impl Document {
     /// The nodes of the blocks of `file` as they are to be looked for in `text`, in the document's order.
@@ -27,16 +29,17 @@ impl Document {
     ///   number, just above it or below it, as the parts lie in the file.
     /// - One that is nowhere is lost, and so is one that a guess put over another (see
     ///   `with_none_over_another`).
-    /// - An empty block beside another block of the file goes, as there is nothing to see of it.
+    /// - One that holds nothing but blanks, beside another block of the file, goes, and that one gets its
+    ///   bytes (see `without_blank_blocks_beside_others`).
     ///
     /// With `later` typed below `now` in block 1, the document `[1]` becomes `[1, 2]`: block 1 is `now`
     /// and the blank line on lines 35 to 38, and block 2 is `later` on line 39.
-    pub fn found_again(self, file: &FilePath, found: Vec<NodeFound>) -> Document {
+    pub fn found_again(self, file: &FilePath, found: Vec<NodeFound>, text: &str) -> Document {
         let looked_for: Vec<&Block> = self.blocks_of(file).collect();
-        let found = with_none_over_another(&looked_for, found);
+        let found = with_none_over_another(&looked_for, found, text);
         self.with_blocks_where_found(file, found)
             .with_their_order_from_the_bytes(file)
-            .without_empty_blocks_beside_others(file)
+            .without_blank_blocks_beside_others(file, text)
     }
 
     fn with_blocks_where_found(self, file: &FilePath, found: Vec<NodeFound>) -> Document {
@@ -82,31 +85,63 @@ impl Document {
         }
     }
 
-    /// The document without the blocks of `file` that have no bytes and border another block of it. Of
-    /// two with no bytes at one place the lower goes.
-    fn without_empty_blocks_beside_others(self, file: &FilePath) -> Document {
-        let down_the_file: Vec<(BlockNumber, &Range<usize>)> = self
-            .down_the_files
+    /// The document without the blocks of `file` that hold nothing but blanks, or nothing at all, and
+    /// border another block of it. Their bytes go to the block they border, the one above first, so no line
+    /// leaves the document. Of several that border each other and no other block the highest stays.
+    ///
+    /// `later` is typed below `now` from the end of its last line, as `o` does it, and undone. All that is
+    /// left in the block of `later` is the line end that `now` had, and `now` gets it back.
+    fn without_blank_blocks_beside_others(self, file: &FilePath, text: &str) -> Document {
+        let bytes_now: BTreeMap<BlockNumber, Range<usize>> = self
+            .placed_down(file, text)
+            .into_iter()
+            .fold(Vec::new(), joined_down_the_file)
+            .into_iter()
+            .map(|placed| (placed.number, placed.bytes))
+            .collect();
+        let has_gone =
+            |block: &&Block| block.bytes().is_some() && !bytes_now.contains_key(&block.number());
+        let gone: Vec<BlockNumber> = self
+            .blocks_of(file)
+            .filter(has_gone)
+            .map(Block::number)
+            .collect();
+        self.without(&gone)
+            .with_blocks_of(file, |block| match bytes_now.get(&block.number()) {
+                Some(bytes) => block.over(bytes.clone(), text),
+                None => block,
+            })
+    }
+
+    /// The blocks of `file` that are in its `text`, from its top down.
+    fn placed_down(&self, file: &FilePath, text: &str) -> Vec<Placed> {
+        self.down_the_files
             .iter()
             .filter_map(|number| self.block(*number).ok())
             .filter(|block| block.file() == file)
-            .filter_map(|block| Some((block.number(), block.bytes()?)))
-            .collect();
-        let goes = |at: usize, bytes: &Range<usize>| {
-            let mut others = down_the_file.iter().enumerate();
-            bytes.is_empty()
-                && others.any(|(other, (_, beside))| {
-                    let borders = beside.start <= bytes.start && bytes.end <= beside.end;
-                    borders && (!beside.is_empty() || other < at)
+            .filter_map(|block| {
+                let bytes = block.bytes()?.clone();
+                Some(Placed {
+                    number: block.number(),
+                    is_blank: is_blank(text, &bytes),
+                    bytes,
                 })
-        };
-        let gone: Vec<BlockNumber> = down_the_file
-            .iter()
-            .enumerate()
-            .filter(|(at, (_, bytes))| goes(*at, bytes))
-            .map(|(_, (number, _))| *number)
-            .collect();
-        self.without(&gone)
+            })
+            .collect()
+    }
+
+    /// The document with its block of the whole of `file` shown again, with all of `text`, when it was
+    /// nowhere. `None` when it has no such block.
+    pub fn with_its_whole_file(&self, file: &FilePath, text: &FileText) -> Option<Document> {
+        self.has_a_whole_file_nowhere(file).then(|| {
+            self.clone()
+                .with_blocks_of(file, |block| block.with_its_whole_file(text))
+        })
+    }
+
+    /// Whether a block of the whole of `file` is nowhere.
+    pub fn has_a_whole_file_nowhere(&self, file: &FilePath) -> bool {
+        self.blocks_of(file).any(Block::is_a_whole_file_nowhere)
     }
 
     fn without(mut self, gone: &[BlockNumber]) -> Document {
@@ -203,23 +238,69 @@ impl Document {
 /// that were nowhere, each kind in the document's order.
 ///
 /// So of two blocks `fn a() {` whose file has one such function left, the upper one is that function and
-/// the lower one is lost. A block that was lost takes no node from one that is shown.
-fn with_none_over_another(blocks: &[&Block], found: Vec<NodeFound>) -> Vec<NodeFound> {
+/// the lower one is lost. A block that was lost takes no node from one that is shown, and an emptied one
+/// takes none from one that has a text. A block with nothing but blanks has no node, so it is in the way
+/// of no other.
+fn with_none_over_another(blocks: &[&Block], found: Vec<NodeFound>, text: &str) -> Vec<NodeFound> {
+    let is_empty = |at: usize| blocks[at].bytes().is_some_and(Range::is_empty);
     let mut best_known_first: Vec<usize> = (0..found.len()).collect();
-    best_known_first.sort_by_key(|at| how_known(blocks[*at], &found[*at]));
+    best_known_first.sort_by_key(|at| (how_known(blocks[*at], &found[*at]), is_empty(*at)));
     let mut placed: Vec<Range<usize>> = Vec::new();
     let mut apart = found;
     for at in best_known_first {
-        let Some(bytes) = bytes_of(&apart[at]) else {
+        let Some(bytes) = bytes_of(&apart[at]).filter(|bytes| !is_blank(text, bytes)) else {
             continue;
         };
-        if placed.iter().all(|other| is_apart(other, &bytes)) {
-            placed.push(bytes);
-        } else {
+        if placed.iter().any(|other| overlap(other, &bytes)) {
             apart[at] = NodeFound::Nowhere;
+        } else {
+            placed.push(bytes);
         }
     }
     apart
+}
+
+/// Whether `bytes` of `text` hold nothing but blanks and line ends, or nothing at all.
+fn is_blank(text: &str, bytes: &Range<usize>) -> bool {
+    text[bytes.clone()].trim().is_empty()
+}
+
+/// A block of a file on the way down that file, as the blank ones are joined to their neighbours.
+struct Placed {
+    number: BlockNumber,
+    bytes: Range<usize>,
+    is_blank: bool,
+}
+
+impl Placed {
+    /// The two in one: the one that is not blank, or else this one, which is the higher.
+    fn joined_with(self, next: Placed) -> Placed {
+        let bytes = self.bytes.start..max(self.bytes.end, next.bytes.end);
+        let stays = if self.is_blank && !next.is_blank {
+            next
+        } else {
+            self
+        };
+        Placed { bytes, ..stays }
+    }
+}
+
+/// `above`, blocks from the top of their file down, and `next`, which begins no higher than the last of
+/// them. Two that touch, one of them blank, are joined.
+fn joined_down_the_file(mut above: Vec<Placed>, next: Placed) -> Vec<Placed> {
+    match above.pop() {
+        None => above.push(next),
+        Some(last) if next.bytes.start <= last.bytes.end && (last.is_blank || next.is_blank) => {
+            above.push(last.joined_with(next));
+        }
+        Some(mut last) => {
+            // A blank block joined to it may have reached into the bytes that `next` was found on.
+
+            last.bytes.end = min(last.bytes.end, next.bytes.start);
+            above.extend([last, next]);
+        }
+    }
+    above
 }
 
 /// How well it was known where `block` is, in the text it was found in.

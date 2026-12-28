@@ -47,10 +47,16 @@ pub enum Edges {
 /// The disk's change of a whole file is a guess over all of it, so nothing is known of the edges of
 /// `986..1044` any more. An agent that replaces the node `990..1043` guesses inside the stretch, and
 /// both edges are kept.
-pub fn edges_after(stretch: &Range<usize>, edits: &[Edit]) -> Edges {
+///
+/// A stretch with no bytes is held by a guess when its place is strictly inside what was diffed, or when
+/// that was the file's whole text, of `length_before` bytes. A guess that ends or begins at its place
+/// leaves it known.
+pub fn edges_after(stretch: &Range<usize>, edits: &[Edit], length_before: usize) -> Edges {
     let is_known_after = |edit: &Edit| match edit {
         Edit::Guessed { diffed, .. } => {
-            is_apart(diffed, stretch) || is_guessed_inside(edit, stretch)
+            let is_of_the_whole_text = *diffed == (0..length_before);
+            let holds_none_of_it = diffed.is_empty() || !overlap(diffed, stretch);
+            !is_of_the_whole_text && (holds_none_of_it || is_guessed_inside(edit, stretch))
         }
         Edit::Exact { .. } | Edit::Moved { .. } => true,
     };
@@ -72,9 +78,10 @@ pub fn is_guessed_inside(edit: &Edit, stretch: &Range<usize>) -> bool {
     !diffed.is_empty() && is_within && diffed != stretch
 }
 
-/// Whether the two have no byte in common. One with no bytes is apart from any other, wherever it is.
-pub fn is_apart(one: &Range<usize>, other: &Range<usize>) -> bool {
-    max(one.start, other.start) >= min(one.end, other.end)
+/// Whether the two share a byte, or one that has no bytes is strictly inside the other. `986..1044` and
+/// `1044..1046` do not overlap, nor does `986..986` with either of them; `990..990` does with the first.
+pub fn overlap(one: &Range<usize>, other: &Range<usize>) -> bool {
+    one.start < other.end && other.start < one.end
 }
 
 /// The stretch after `edit`, and the part of the edit that is inside the stretch, if any is.

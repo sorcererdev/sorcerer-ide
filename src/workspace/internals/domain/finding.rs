@@ -88,6 +88,11 @@ impl MarkedFile {
         MarkedFile { nodes: None }
     }
 
+    /// Whether typed edits waited in the file, so that nothing will be found in it.
+    pub fn has_edits_waiting(&self) -> bool {
+        self.nodes.is_none()
+    }
+
     /// Finds the node of each block `sought`, in their order, for a caller whose blocks are measured in
     /// the text of `version` that holds the changes up to `last_change`. When this file is of another
     /// text, or of the same text at another time, the answer is `NotNow`.

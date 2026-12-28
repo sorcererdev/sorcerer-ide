@@ -190,6 +190,13 @@ impl HeldDocuments {
         held.documents.values().any(|it| it.has_a_block_of(file))
     }
 
+    /// Whether a document has a block of the whole of `file` that is nowhere.
+    pub fn have_a_whole_file_nowhere(&self, file: &FilePath) -> bool {
+        let held = self.locked();
+        let mut documents = held.documents.values();
+        documents.any(|it| it.has_a_whole_file_nowhere(file))
+    }
+
     /// The files that the documents have blocks of.
     pub fn files(&self) -> BTreeSet<FilePath> {
         let held = self.locked();

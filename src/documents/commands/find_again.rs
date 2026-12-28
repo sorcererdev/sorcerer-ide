@@ -19,7 +19,12 @@ use crate::workspace::{FilePath, MarkedFile, NodesFound};
 ///
 /// Between 1 and 2 a key or an agent's command may have changed the file. The blocks are then at another
 /// text than the one marked, and nothing is found: the event of that change, or of the file settled after
-/// it, brings the next finding. So it is while typed edits wait, and while the file cannot be read.
+/// it, brings the next finding. So it is while typed edits wait, and while the file cannot be read. No
+/// key then pays for a copy of the file's text.
+///
+/// A block of the whole file needs no node. One that is nowhere is found as soon as its file has a text,
+/// also while typed edits wait: a reading shows it, so it is told. Its label is as it was until the file
+/// is settled.
 pub(super) fn find_again(documents: &Documents, file: &FilePath) {
     if !documents.held.have_a_block_of(file) {
         return;
@@ -27,13 +32,16 @@ pub(super) fn find_again(documents: &Documents, file: &FilePath) {
     let Ok(marked) = marked_file(&documents.workspace, file) else {
         return;
     };
+    if marked.has_edits_waiting() && !documents.held.have_a_whole_file_nowhere(file) {
+        return;
+    }
     documents.held.change_those_with(file, |name, document| {
         found_in(documents, &marked, file, name, document)
     });
 }
 
 /// The document with its blocks of `file` where they are in `marked`, and what is told of that. `None`
-/// when the file has another text by now.
+/// when the nodes of the file are not known now, and no block of the whole file was nowhere.
 fn found_in(
     documents: &Documents,
     marked: &MarkedFile,
@@ -44,12 +52,10 @@ fn found_in(
     let (followed, text) = with_a_file_read(documents, document.clone(), file);
     let text = text.ok()?;
     let sought = followed.sought_in(file, &text);
-    match marked.nodes_found(text.version, text.last_change, &sought) {
-        NodesFound::NotNow => None,
-        NodesFound::Found(found) => {
-            let found = followed.clone().found_again(file, found);
-            let told = found.told_of_the_finding(name, &followed, file, &text);
-            Some((found, told))
-        }
-    }
+    let found = match marked.nodes_found(text.version, text.last_change, &sought) {
+        NodesFound::NotNow => followed.with_its_whole_file(file, &text)?,
+        NodesFound::Found(found) => followed.clone().found_again(file, found, &text.text),
+    };
+    let told = found.told_of_the_finding(name, &followed, file, &text);
+    Some((found, told))
 }

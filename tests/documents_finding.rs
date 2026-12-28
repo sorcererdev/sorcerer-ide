@@ -124,6 +124,16 @@ impl Core {
         held(alike.nth(nth - 1).unwrap().id)
     }
 
+    /// The id of the file's own node.
+    fn whole_of(&self, path: &str) -> HeldNode {
+        let request = NodesRequest {
+            file: file(path),
+            kind: Some("file".to_string()),
+            lines: None,
+        };
+        held(nodes(&self.workspace, &request).unwrap()[0].id)
+    }
+
     /// The blocks of `main` as they are now.
     fn blocks(&self) -> Vec<BlockNow> {
         document_text(&self.documents, &DocumentName::main())
@@ -396,6 +406,45 @@ fn an_undo_takes_the_new_block_away() {
     assert_eq!(told, [changed(&[1], &[])]);
 }
 
+/// `o` puts its text before the line end of `now`, so that line end becomes the one of `later`. It is all
+/// that the undo leaves of the new block, and it goes back to the block of `now`.
+#[test]
+fn an_undo_takes_away_a_block_typed_before_the_line_end() {
+    let (core, now) = Core::with_now();
+    core.type_in(&now, 57..57, "\n\n    fn later(&self) {}");
+    core.follow();
+    core.settle(A_PATH);
+    assert_eq!(numbers(&core.blocks()), [1, 2]);
+
+    core.undo();
+    core.follow();
+    let told = core.settle(A_PATH);
+
+    let block = core.block();
+    assert_eq!((&block.text, block.lines), (&now.text, now.lines));
+    assert_eq!(told, [changed(&[1], &[block])]);
+}
+
+/// At column 0 the node of the block is all of the block but its line end. An agent's replace of it is
+/// inside the block for as long as the block has that line end.
+#[test]
+fn an_agent_replaces_a_function_after_the_one_typed_below_it_was_undone() {
+    let core = Core::over(OTHER_PATH, "fn a() {}\n");
+    let a = core.add(OTHER_PATH, "fn a() {}");
+    core.type_in(&a, 9..9, "\n\nfn c() {}");
+    core.follow();
+    core.settle(OTHER_PATH);
+    core.undo();
+    core.follow();
+    core.settle(OTHER_PATH);
+
+    core.agent_replaces(OTHER_PATH, "fn a() {}", "fn a() {\n    1;\n}");
+    core.follow();
+
+    assert_eq!(core.block().number, a.number);
+    assert_eq!(core.block().text, "fn a() {\n    1;\n}\n");
+}
+
 /// While the two lines are joined the block ends inside a line. It is one block throughout.
 #[test]
 fn a_line_end_deleted_after_the_bracket_and_put_back_leaves_one_block() {
@@ -618,6 +667,87 @@ fn of_two_emptied_blocks_at_one_byte_the_lower_goes() {
     assert_eq!(told, [changed(&[2], &[])]);
 }
 
+/// Version A with `now` emptied in its block, and saved.
+fn with_now_emptied() -> Core {
+    let (core, now) = Core::with_now();
+    core.type_in(&now, 0..58, "");
+    core.follow();
+    core.settle(A_PATH);
+    core.save();
+    core.follow();
+    core
+}
+
+#[test]
+fn an_emptied_block_shows_its_function_when_a_checkout_brings_it_back() {
+    let core = with_now_emptied();
+
+    let told = core.checkout(A_PATH, VERSION_A);
+
+    let block = core.block();
+    assert_eq!(
+        (&*block.text, block.lines),
+        (&VERSION_A[LINES_OF_NOW], (35, 37))
+    );
+    assert_eq!(but_for_changes(told), [changed(&[1], &[block])]);
+}
+
+/// Its place is gone with the bytes around it, and nothing says where it is once they are back.
+#[test]
+fn an_emptied_block_is_lost_when_its_file_is_seen_half_written() {
+    for half in ["", "//! A cl"] {
+        let core = with_now_emptied();
+
+        let told = core.checkout(A_PATH, half);
+        core.checkout(A_PATH, &without_now());
+
+        assert_eq!(but_for_changes(told), [lost(1)], "{half}");
+        assert_eq!(core.block().state, BlockState::Lost, "{half}");
+        core.checkout(A_PATH, VERSION_A);
+        assert_eq!(core.block().text, VERSION_A[LINES_OF_NOW], "{half}");
+    }
+}
+
+#[test]
+fn an_emptied_block_stays_where_it_is_when_an_agent_replaces_the_function_above() {
+    let core = with_now_emptied();
+    let at = "pub fn at(time: SystemTime) -> Self {\n        Self { time }\n    }";
+    let with_a_line_more = at.replacen("Self { time }", "// one\n        Self { time }", 1);
+
+    core.agent_replaces(A_PATH, FN_AT, &with_a_line_more);
+    core.follow();
+    core.type_in(&core.block(), 0..0, &format!("    {FN_LATER}\n"));
+
+    let with_later = format!(
+        "{}    {FN_LATER}\n{}",
+        &VERSION_A[..LINES_OF_NOW.start],
+        &VERSION_A[LINES_OF_NOW.end..]
+    );
+    assert_eq!(
+        core.text(A_PATH),
+        with_later.replacen(at, &with_a_line_more, 1)
+    );
+}
+
+/// The emptied block is the higher of the two, and both are looked for. The one with a text is first.
+#[test]
+fn an_emptied_block_is_lost_when_another_has_its_node() {
+    let core = Core::over(OTHER_PATH, "fn a() {}\n\nfn b() {}\n");
+    let a = core.add(OTHER_PATH, "fn a() {}");
+    let b = core.add(OTHER_PATH, "fn b() {}");
+    core.try_to_type(&[(&a, 0..10, ""), (&b, 3..4, "a")])
+        .unwrap();
+    core.follow();
+    core.settle(OTHER_PATH);
+    core.save();
+
+    core.checkout(OTHER_PATH, "// top\n\nfn a() {}\n");
+
+    let blocks = core.blocks();
+    assert_eq!(states(&blocks), [BlockState::Lost, BlockState::Shown]);
+    assert_eq!(blocks[1].text, "// top\n\nfn a() {}\n"[8..]);
+}
+
 // Files that do not parse
 
 #[test]
@@ -693,6 +823,47 @@ fn a_rename_loses_the_blocks_of_the_old_path_and_finds_those_of_the_new() {
     let blocks = core.blocks();
     assert_eq!(states(&blocks), [BlockState::Lost, BlockState::Shown]);
     assert_eq!(blocks[1].text, now.text);
+    assert_eq!(told, [lost(1), changed(&[1, 2], &blocks[1..])]);
+}
+
+/// A block of a whole file needs no node. It is shown as soon as its file has a text again, though what
+/// was typed there does not parse.
+#[test]
+fn a_whole_file_that_is_back_is_told_while_what_is_typed_in_it_does_not_parse() {
+    let core = Core::over_version_a();
+    core.try_to_add(A_PATH, core.whole_of(A_PATH)).unwrap();
+    let gone = core.gone(A_PATH);
+    core.disk.write(A_PATH, VERSION_A);
+    core.look();
+    core.type_in(&core.block(), 1037..1037, "(");
+
+    let told = core.follow();
+    let settled = core.settle(A_PATH);
+
+    let block = core.block();
+    assert_eq!(gone, [lost(1)]);
+    assert_eq!((&block.state, block.text.len()), (&BlockState::Shown, 1047));
+    assert_eq!(told, [changed(&[1], &[block])]);
+    assert_eq!(settled, []);
+}
+
+#[test]
+fn a_whole_file_is_told_when_one_broken_by_typing_is_renamed_to_its_path() {
+    let core = Core::over_version_a();
+    core.try_to_add(A_PATH, core.whole_of(A_PATH)).unwrap();
+    core.disk.write(OTHER_PATH, "fn b() {}\n");
+    let other = core.whole_of(OTHER_PATH);
+    core.try_to_add(OTHER_PATH, other).unwrap();
+    core.gone(OTHER_PATH);
+    core.type_in(&core.blocks()[0], 1037..1037, "(");
+    core.follow();
+
+    core.rename(A_PATH, OTHER_PATH);
+    let told = core.follow();
+
+    let blocks = core.blocks();
+    assert_eq!(states(&blocks), [BlockState::Lost, BlockState::Shown]);
+    assert_eq!(blocks[1].text.len(), 1047);
     assert_eq!(told, [lost(1), changed(&[1, 2], &blocks[1..])]);
 }
 
@@ -772,7 +943,7 @@ fn a_lost_block_cannot_be_typed_in_and_is_in_the_way_of_nothing_but_the_whole_fi
     core.checkout(A_PATH, &without_now());
 
     let typed = core.try_to_type(&[(&now, 0..0, "x")]);
-    let whole = held_whole(&core);
+    let whole = core.whole_of(A_PATH);
     let of_the_whole = core.try_to_add(A_PATH, whole);
     let at = core.add(A_PATH, FN_AT);
 
@@ -783,16 +954,6 @@ fn a_lost_block_cannot_be_typed_in_and_is_in_the_way_of_nothing_but_the_whole_fi
         Err(DocumentsRefusal::BlockOverlaps { .. })
     ));
     assert_eq!(at.number, BlockNumber(2));
-}
-
-/// The id of version A's own node.
-fn held_whole(core: &Core) -> HeldNode {
-    let request = NodesRequest {
-        file: file(A_PATH),
-        kind: Some("file".to_string()),
-        lines: None,
-    };
-    held(nodes(&core.workspace, &request).unwrap()[0].id)
 }
 
 /// A change waits to be followed. The new block is measured after it, and the other is taken there first.
@@ -841,25 +1002,6 @@ fn catching_up_loses_the_blocks_of_a_file_that_went() {
     let back = core.checkout(A_PATH, VERSION_A);
 
     assert_eq!(back, [changed(&[1], &[core.block()])]);
-}
-
-/// `now` is emptied and saved, and then a checkout puts it back. The block does not show it: its empty
-/// place is trusted, as it shares no byte with what changed, so its node is not looked for.
-#[test]
-fn an_emptied_block_stays_empty_when_a_checkout_brings_its_function_back() {
-    let (core, now) = Core::with_now();
-    core.type_in(&now, 0..58, "");
-    core.follow();
-    core.settle(A_PATH);
-    core.save();
-
-    core.checkout(A_PATH, VERSION_A);
-    core.settle(A_PATH);
-
-    let block = core.block();
-    assert_eq!(core.text(A_PATH), VERSION_A);
-    assert_eq!(block.state, BlockState::Shown);
-    assert_eq!((block.text.as_str(), block.lines), ("", (35, 35)));
 }
 
 // Whoever watches
