@@ -97,9 +97,9 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
   takes one out with its lead and its trailing comment. Use the id you read (after
   `replace_node` on a whole node, the one its reply gives).
 - **Five kinds of file have nodes:** `.rs`, `.toml`, `.md`, `.json`, `.yml` and `.yaml`. Any
-  other file, and one that does not parse, is one node: replace it whole, exactly (a last line end
-  you leave out is lost). Ask `nodes` for a kind: `section`, `paragraph`, `list_item`,
-  `pipe_table_row` (Markdown); `table`, `pair` (TOML); `block_mapping_pair`,
+  other file, and one that does not parse (also one typed broken), is one node: replace it whole,
+  exactly (a last line end you leave out is lost). Ask `nodes` for a kind: `section`, `paragraph`,
+  `list_item`, `pipe_table_row` (Markdown); `table`, `pair` (TOML); `block_mapping_pair`,
   `block_sequence_item` (YAML); `pair`, `object` (JSON). For a row, a dependency or a list item,
   name its neighbour and `insert_node`; text after the last `use` joins the `use`s: go `before`
   the next item.

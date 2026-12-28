@@ -481,7 +481,7 @@ fn each_refusal_names_the_next_call() {
 
 /// A person has typed `(` after `self.time`, and not yet the `)`.
 #[test]
-fn a_file_that_does_not_parse_as_typed_is_to_be_tried_again() {
+fn a_node_in_a_broken_file_is_refused_with_the_way_to_mend_it() {
     let room = room();
     let bracket = TextEdit {
         file: FilePath::new(A_PATH).unwrap(),
@@ -496,9 +496,15 @@ fn a_file_that_does_not_parse_as_typed_is_to_be_tried_again() {
     };
     edit_text(&room.workspace, &request).unwrap();
 
+    let refusal = room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
+
+    assert!(!refusal.contains("Try again shortly"), "{refusal}");
     assert_eq!(
-        room.refusal_of(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID})),
-        format!("{A_PATH} does not parse as it stands; person changed it last. Try again shortly.")
+        refusal,
+        format!(
+            "{A_PATH} does not parse as it stands; person changed it last. Read the file as one \
+             node (ask nodes for the kind file) and replace it whole."
+        )
     );
 }
 
