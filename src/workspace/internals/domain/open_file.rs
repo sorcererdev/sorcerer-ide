@@ -14,6 +14,7 @@ use crate::kernel::tree::{Parse, Tree};
 use super::author::Author;
 use super::changes::{ChangeNumber, Changes, KeptChange, TimeOfTheVersion};
 use super::disk_stamp::LastRead;
+use super::file_in_nodes::FileInNodes;
 use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
@@ -229,27 +230,43 @@ impl OpenFile {
     /// the tree before them straight to `tree`, over their joined kept bytes, by the author who typed
     /// last. The text and its changes stay as they are. A file with nothing to settle is as it was.
     ///
-    /// Refused, with who typed last, when this file's tree is clean and `tree` is not: nothing leads
-    /// across a broken text, so the edits wait. A file that did not parse before them has no ids to
-    /// lose, and its steps start again at `tree`.
+    /// When this file's tree is clean and `tree` is not, nothing is settled: nothing leads across a
+    /// broken text, so the edits wait here, and the answer is the file as one node, with who typed
+    /// last. A file that did not parse before them has no ids to lose, and its steps start again at
+    /// `tree`.
     ///
     /// With `(` and `)` typed into version A, the step is from A to C, and version B between them
     /// is not known to the steps. Panics if typed edits wait and `tree` is the tree of another text
     /// than this file's text now.
-    pub fn settled_at(&self, tree: Tree) -> Result<SettledFile, Author> {
+    pub fn settled_at(&self, tree: Tree) -> FileInNodes {
         let Some(typed) = &self.unsettled else {
-            return Ok(SettledFile::of(self.clone()));
+            return FileInNodes::Settled(SettledFile::of(self.clone()));
         };
         if self.tree.parse() == Parse::Clean && tree.parse() == Parse::Broken {
-            return Err(typed.by);
+            return FileInNodes::TypedBroken {
+                whole: self.as_one_node(tree),
+                by: typed.by,
+            };
         }
         let map = map_across(&self.tree, &tree, &typed.kept);
-        Ok(SettledFile::of(OpenFile {
+        FileInNodes::Settled(SettledFile::of(OpenFile {
             steps: steps_after(&self.steps, map.as_ref(), &tree, typed.by),
             tree,
             unsettled: None,
             ..self.clone()
         }))
+    }
+
+    /// This file at its text now, with `tree`, the one node of a broken parse of it. The steps start
+    /// there, so only an id read in this text leads anywhere. A change made to it has the file's next
+    /// number, as any other.
+    fn as_one_node(&self, tree: Tree) -> SettledFile {
+        SettledFile::of(OpenFile {
+            steps: Steps::starting_at(&tree),
+            tree,
+            unsettled: None,
+            ..self.clone()
+        })
     }
 
     /// Whether no typed edit waits to be settled.
@@ -318,7 +335,8 @@ impl OpenFile {
 ///
 /// It is made by [`OpenFile::settled_at`], [`SettledFile::of`], [`OpenFile::changed`] and
 /// by [`SettledFile::starting_with`], and nothing changes it afterwards. All that an [`OpenFile`]
-/// gives, its text and lines, it gives too. To be kept open it becomes one again.
+/// gives, its text and lines, it gives too. To be kept open it becomes one again. Only the one node of a
+/// file typed broken is not to be kept: see [`FileInNodes`].
 #[derive(Clone, Debug)]
 pub struct SettledFile(OpenFile);
 

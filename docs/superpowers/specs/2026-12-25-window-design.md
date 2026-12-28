@@ -235,8 +235,14 @@ Who settles:
   parses its own copy and carries ids over the joined kept bytes for its answer. An id it gives
   is good once `settle` has recorded that version, which is the usual case; if the person typed
   again first, the id is answered with `read_again`.
-- A command or query that needs nodes while the text does not parse is refused as `not_parsing`,
-  with who last changed the file. The tool's text tells an agent to try again shortly.
+- A file typed broken is one node: `nodes`, `read_node`, `replace_node` on that node and
+  `delete_file` work. `replace_node` and `delete_file` refuse an id of it from before the last key
+  as changed; `read_node` answers with the node as it is now. What needs a node inside is refused
+  as `not_parsing`, also when given the file's own node, with who last changed the file. The tool's
+  text says that somebody may still be typing, to try again shortly, and if the file stays broken
+  to read it as one node and replace it whole. The tool `nodes` says above the one line that the
+  file does not parse, who changed it last and that somebody may still be typing.
+  ([Disk, keys and broken files](2026-12-27-disk-keys-broken-files-design.md), section 5.)
 - A file that has never parsed since it was opened is one node, as today.
 
 A burst of typing is then a few steps and not one for each key, so the 256 kept steps last
@@ -521,11 +527,11 @@ the prototypes. Licences are checked again when each is added.
 ## 7. Tests
 
 - **Core**: service level as now, with `in_memory()`. The example of section 2 is a test: the two
-  edits, `not_parsing` in B, the agent's two ids in C, `u` back to A. Two watching connections
-  see each other's edits in order. A block follows its text through typed edits, an agent's edit,
-  an outside change, a save, being emptied and refilled by `u`, and its file's deletion (lost). An
-  agent's edit that lands between a window's read and its key is in the reply to that key. An
-  undo across two files that one file refuses changes neither.
+  edits, one node and `not_parsing` for a node inside it in B, the agent's two ids in C, `u` back
+  to A. Two watching connections see each other's edits in order. A block follows its text through
+  typed edits, an agent's edit, an outside change, a save, being emptied and refilled by `u`, and
+  its file's deletion (lost). An agent's edit that lands between a window's read and its key is in
+  the reply to that key. An undo across two files that one file refuses changes neither.
 - **View**: driven by actions and by keys through a mapping, against an in-process core built
   `in_memory()`. No window, no sleeping, all three systems.
 - **The base is not Vim-shaped**: a few rows of two other mappings live in the tests, "delete a
@@ -563,8 +569,10 @@ The rest are the author's calls.
 2. **A block follows bytes, not a node** (4.3).
 3. **`edit_text` does not parse; `settle` does, called by `main.rs` after a typed edit and by
    every other command first; a query parses its own copy and records nothing; `not_parsing`
-   while the text is broken** (5.2). An agent is held off a file for as long as a person leaves it
-   broken. The rule "a query changes nothing" is kept with no exception.
+   for what needs a node inside the file while the text is broken, also when it is given the
+   file's own node** (5.2). An agent is not held off a file that a person leaves broken: it reads
+   it and replaces it whole, as one node. The rule "a query changes nothing" is kept with no
+   exception.
 4. **Undo is typed edits only, kept in `workspace` as reverses, grouped and ordered by
    `documents`, all or nothing across files**; 256 typed edits a file; redo is taking back the
    taking back (5.3).

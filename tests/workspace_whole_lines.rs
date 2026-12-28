@@ -7,9 +7,9 @@ use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, LastChange, Refusal, WholeLines};
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, CLOCK_A, CLOCK_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
 const AT: u32 = 88;

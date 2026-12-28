@@ -175,9 +175,15 @@ language inside another (code in Markdown) has to be handled by hand.
   the id that was read and is refused if the file changed since. No time limit is added.
 - `insert_node`, `delete_node` and `whole_lines` are still refused, because there are no nodes
   inside to name. Adding a block of a stretch of a broken file stays refused; part 4 decides it.
-- **The refusal says what to do.** In place of "Try again shortly": the file does not parse, who
-  changed it last, and that it can be read and replaced whole as one node (`nodes` with kind
-  `file`). The wire name `not_parsing` stays.
+- **The refusal says what to do, and that somebody may still be typing.** The file does not parse,
+  who changed it last, then: "Somebody may still be typing. Try again shortly; if it stays broken,
+  read the file as one node (ask nodes for the kind file) and replace it whole." The wire name
+  `not_parsing` stays.
+- **The tool `nodes` says so too.** Above the one line of a file typed broken stands the same first
+  sentence, then "Somebody may still be typing. Until it parses, the file is one node." A file
+  opened broken, or replaced by text that is still broken, has no such line: it was broken before
+  anybody typed in it, so `nodes` says nothing of it, even when a person then types on.
+  The messages on the wire and the command line's output do not change.
 - The window design's section 5.2 and its call 3 ("an agent is held off a file for as long as a
   person leaves it broken") are changed to say this.
 

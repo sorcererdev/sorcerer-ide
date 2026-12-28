@@ -75,8 +75,9 @@ pub enum Refusal {
     /// went and another was made in its place, or the change was not typed.
     EditNotKept { file: FilePath },
     /// The file parsed before, typed edits broke it, and what was asked needs its nodes. `author`
-    /// typed last. With `(` typed after `self.time` in version A, nobody can name a node until the
-    /// `)` is there too.
+    /// typed last. With `(` typed after `self.time` in version A, no node inside the file
+    /// can be named until the `)` is there too. The file's own node can, to be read, replaced whole
+    /// or deleted.
     NotParsing { file: FilePath, author: Author },
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
     /// path of a new one.

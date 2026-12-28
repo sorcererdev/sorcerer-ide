@@ -298,7 +298,17 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   since the last tree are one step for the ids. A text that does not parse is not recorded, and the
   edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
   of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
-  While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
+- **A file typed broken is one node**, as a file opened broken is. `nodes` gives the file's own
+  node, `read_node` reads it, `replace_node` on it puts another text in its place, broken or not,
+  and `delete_file` takes the file away. An id of that node from before the last key is refused as
+  changed by the last two, so a person still typing loses nothing. What needs a node inside the file
+  is refused: `insert_node`, `delete_node`, `whole_lines` and `open_lines` as `not_parsing`, also
+  when given the file's own node, and `read_node` and `replace_node` as `not_parsing` when given an
+  id inside it (`delete_file` says that such a node is inside the file). A refused call leaves the
+  edits waiting, and once the text parses the older ids are followed again. A replace ends that
+  chain: the file is then as one opened from the new text. The query `nodes` gives who typed last
+  beside its lines, so the tool `nodes` can tell an agent, as the refusal does, that somebody may
+  still be typing.
 - **A key does not wait for the parses of an agent's command either.** `replace_node`, `insert_node`,
   `delete_node` and `open_lines` run in `Workspace::change_worked_out_ahead`: the whole command is worked out
   on the open files as they are, with no lock held, and what it made of its file is kept under the lock only

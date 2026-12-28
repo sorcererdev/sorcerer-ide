@@ -20,11 +20,11 @@ use sorcerer_ide::workspace::commands::settle::{Settled, settle};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal, SessionNumber, TextEdit,
     TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, VERSION_A, held};
 
 /// The function `at` of version A, by its position.

@@ -21,12 +21,12 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::{
     Author, Beside, Event, FilePath, HeldNode, NodeLine, NodeNow, ReadAgain, Refusal, short_id,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, file_changed, held,
 };

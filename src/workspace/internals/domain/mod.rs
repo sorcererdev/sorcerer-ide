@@ -7,6 +7,7 @@ pub mod changes;
 pub mod deletion;
 pub mod disk_stamp;
 pub mod edited_place;
+pub mod file_in_nodes;
 pub mod file_path;
 pub mod file_text;
 pub mod held_node;

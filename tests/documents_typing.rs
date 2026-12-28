@@ -38,11 +38,11 @@ use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, t
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{
     Author, ChangeNumber, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber,
     TextEdit, TimeOfTheVersion,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AT_RENAMED, VERSION_A, VERSION_D, after_edits, held, one_above_the_other, places_of,
 };
@@ -1316,6 +1316,50 @@ fn an_undo_leaves_what_an_agent_did_elsewhere() {
     assert_eq!(core.block_texts(), [now.text]);
     let authors: Vec<Author> = undone.changes.iter().map(|change| change.author).collect();
     assert_eq!(authors, [AGENT, PERSON]);
+}
+
+/// The agent took the person's `(` out, so there is nothing of theirs to take back. It is refused once
+/// and then skipped, as after any change of an agent.
+#[test]
+fn undo_after_an_agent_mended_the_file_is_refused_not_a_panic() {
+    let core = broken_by_the_person_and_mended_with("self.time");
+
+    let first = core.undo();
+    let second = core.undo();
+
+    assert_eq!(first, Err(changed_since(A_PATH, AGENT)));
+    assert_eq!(second, Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+/// An agent that puts `)` beside the `(` leaves the person's own text as it was, so it is taken back as
+/// after any change beside it, though the file is broken again.
+#[test]
+fn undo_after_an_agent_mended_the_file_beside_the_typed_text_takes_it_back() {
+    let core = broken_by_the_person_and_mended_with("self.time()");
+
+    core.undo().unwrap();
+
+    assert_eq!(
+        core.text(A_PATH),
+        VERSION_A.replace("self.time\n", "self.time)\n")
+    );
+}
+
+/// Version A in which the person typed `(` after `self.time`, which broke it, and an agent then put
+/// `mended` in place of `self.time(` by replacing the file whole.
+fn broken_by_the_person_and_mended_with(mended: &str) -> Core {
+    let core = Core::over_version_a();
+    let whole = core.add(A_PATH, WHOLE_FILE);
+    core.type_one(edit_of(&whole, 1037..1037, "("));
+    let request = ReplaceNodeRequest {
+        file: file(A_PATH),
+        node: core.held_at(A_PATH, WHOLE_FILE),
+        text: core.text(A_PATH).replace("self.time(", mended),
+        author: AGENT,
+    };
+    replace_node(&core.workspace, &request).unwrap();
+    core
 }
 
 #[test]

@@ -16,11 +16,11 @@ use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, Deleted,
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, Inserted, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
-use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::{
     Author, Beside, FilePath, HeldNode, NewText, NodeLine, NodeNow, Refusal,
 };
+use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{files_of_the_four_languages, held, path_in_the_repository};
 
 const TOML: &str = "a.toml";

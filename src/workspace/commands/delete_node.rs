@@ -42,7 +42,8 @@ pub struct Deleted {
 ///
 /// 1. Take the file as it is now, after a look at the disk. What the look took in is kept even
 ///    when the delete is then refused. So are the nodes of the text as typed (see
-///    `look_and_settle`): a text that typed edits broke is refused as `NotParsing`.
+///    `look_and_settle`): in a text that typed edits broke every id is refused as `NotParsing`, the
+///    file's own too.
 /// 2. Follow the held id to the node it names now (see `SettledFile::unchanged_node`), refusing it
 ///    when the node is gone, changed or followed by a guess.
 /// 3. Find the lines the node stands on with its attributes and comments (see `unit_of`),

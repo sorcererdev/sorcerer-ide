@@ -3,6 +3,7 @@
 
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
+use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::outcome::Outcome;
@@ -54,7 +55,8 @@ pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal
 ///
 /// A key typed during the parse makes it one of an older text, so the file is settled again, at most 3
 /// times in all: somebody who types faster than the file is parsed does not hold the command up for
-/// longer. What is still not settled then, the command settles under the lock (see `look_and_settle`).
+/// longer. What is still not settled then, the command parses under the lock (see `look_in_nodes`): so
+/// it does with a text that is broken, of which nothing is recorded here.
 ///
 /// It is refused only when the workspace is closed.
 pub(in crate::workspace) fn settle_before_the_lock(
@@ -99,8 +101,8 @@ fn settled_in(open: &OpenFiles, file: &FilePath, tree: Tree) -> (OpenFiles, Sett
     if held.is_settled() {
         return (open.clone(), Settled::NothingToSettle);
     }
-    let settled = held
-        .settled_at(tree)
-        .expect("only a broken tree is not settled at");
-    (open.with(file, settled), Settled::Recorded)
+    match held.settled_at(tree) {
+        FileInNodes::Settled(settled) => (open.with(file, settled), Settled::Recorded),
+        FileInNodes::TypedBroken { .. } => (open.clone(), Settled::NotParsing),
+    }
 }

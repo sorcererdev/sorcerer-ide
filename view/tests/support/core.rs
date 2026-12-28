@@ -107,6 +107,7 @@ impl TestCore {
         };
         nodes(&self.workspace, &every_node)
             .unwrap()
+            .lines
             .into_iter()
             .find(|node| node.first_line == first_line)
             .unwrap_or_else(|| panic!("no node of {file} starts with `{first_line}`"))
