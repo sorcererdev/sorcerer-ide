@@ -230,15 +230,63 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   `Event`, …) live in `internals/domain/` and are re-exported by `mod.rs` with `pub use`; nothing
   else of `internals/` is reachable. `queries/file_now.rs` is the file as it is now (memory, or the
   disk looked at) and is `pub(in crate::workspace)`: commands and the other queries share it,
-  nothing outside does. Its ports are `Files`, `Parser` and `Announcements`.
+  nothing outside does. Its ports are `Files`, `Parser`, `Announcements` and `DiskChanges`.
 - **One way to change the open files.** Every command that changes them runs in `Workspace::change`
   and gives an `Outcome`: the open files after it, its events, and its reply. A refused command may
-  have files and events too: what a look at the disk took in is kept and told. The events are
+  have files and events too: what a look at the disk took in is kept and told. So a command that finds
+  an open file gone from the disk, with nothing unsaved, closes it, sets it aside and tells of a
+  `FileDeleted` by the disk, before an event of its own. The events are
   announced while the command lock is held, so they are told of in the order the changes were made.
   The port `Announcements` is a queue in memory, in the program and in tests, and calls nobody;
   whoever holds its other end, `Announced`, takes them. When nobody does, nothing is kept. The one
   exception is `close_workspace`: it drops the open files for good, under the same lock, and announces
   nothing.
+- **A file that goes is a gap in the history of its path, not its end.** Whoever takes an open file away,
+  another program or a command, the workspace sets it aside as it held it: its text, its steps and its
+  changes. A folder at the path is a file gone too. While it is set aside it is closed to everyone, and
+  refused as `no_such_file`. When a look finds a text at the path again, that is the next change from the
+  text set aside, by `disk`, with no edits when the two are the same, and the file is open again. It is the
+  same change as for any file that moved on the disk, so ids, blocks, typed edits and a window's cursor
+  go through it as through any other, and whether a look fell in the gap or not they end up the same. A
+  query that finds the file back gives that text and keeps nothing. Under unsaved edits a file that goes
+  is not set aside: it stays open, as `Gone`. A file made through the core where one went, or renamed to
+  that path, is another file, and what was set aside there is dropped; only the numbers go on. Else it is
+  kept until the core ends, as every file the core has open is.
+- **What other programs change on the disk is taken in without anybody naming it.** Any sign that
+  something may have changed is a **hint**, and names no file. The port `DiskChanges` holds one: `hint` says
+  it, and `take_hint` asks whether one came and takes it. After a hint comes a **round**: the command
+  `take_in_from_disk` looks once at every held file, open or set aside, in path order, one file for each
+  call, and announces what each look took in. A hint that comes during a round waits, and makes one more round
+  after it, however many came. So a hint can be late or say too little, and no change is missed for that:
+  what is true is what the look finds. Our own save is found to be nothing new. A look reads one file: about
+  30 µs with 50 files held and 65 µs with 500, so a round takes 1.6 ms and 32 ms, and a key can go between two
+  looks (one Mac, in release).
+  **A file seen half written is taken in as it is,** and again after the next hint, as two changes by `disk`.
+  The first takes out of each block what is not written yet, and the second puts it back outside a block that
+  ended at the cut. So a block of a part of the file can stay `shown` and empty, at the cut, though its lines
+  are in the file, and a key typed in it goes into the file there. A block of the whole file has its text
+  again, with the cursor at the top. An undo of what was typed in the file before is refused once and then
+  forgotten. A program that cuts a file to nothing and waits 20 ms before it writes brings this about
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers). How to mend it is not decided.
+- **Who gives a hint.** The adapter `WatchedFolder` has the system's own watcher (the crate `notify`, named in
+  that file alone), and gives a hint once its watch has begun and for each thing it is told: also for an error,
+  a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Two
+  things are none: a change under `target/` alone, and that a file was only opened, read or closed, as the
+  core's own looks would then never end. The close of a file that was open for writing is one: on Linux it is
+  all that tells of a write through a memory map. It reads no file and decides nothing. The command
+  `look_again` gives the same hint, and a client asks for it with `look_at_the_disk`, as a window does when it
+  gets the focus.
+  **Only a core that serves watches.** `Workspace::real_watchable` gives the workspace with its `RealDisk`,
+  and `src/main.rs` calls `RealDisk::watch` before it says that it serves; what that gives is held until the
+  core ends. The command line, the bridge for agents and the window's link build a workspace too, and watch
+  nothing. Where the folder cannot be watched, the core says so once on standard error and works without.
+  **Known limits:** a change shows once the system tells of anything, or a window gets the focus. On macOS the
+  system can be minutes late while many files are made or removed anywhere on the disk
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers), and a window that keeps the focus waits
+  for it. A file under `target/` is looked at in each round, but its own change is no hint. On Linux each
+  folder counts towards a limit of the system, those under `target/` and `.git/` too, and one folder that
+  cannot be read, or that goes while the watch starts, leaves the core without a watch until it is started
+  again: then only the focus gives hints.
 - **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names
@@ -469,7 +517,10 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
   its edge is outside. It gives a `BlockChanged` for every such block, also when nothing inside it
-  changed, and a `FileSaved` for each document with a block of a saved file. A block keeps the
+  changed, and a `FileSaved` for each document with a block of a saved file. A `FileDeleted`,
+  whoever its author, gives a `BlockLost` for each block of the file, in the document's order, also
+  for one that was left behind. The return of the file is a change like any other, and a lost block is
+  shown again by following it. A block keeps the
   number of the last change it followed and the last it told of, so no change moves it twice or is
   told twice, and its bytes in the last 256 versions.
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
@@ -500,7 +551,9 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   author's change is in the way of is refused (`changed_since`), and the group stays. If nothing was
   typed since, a second undo tries it once more, and if it is still refused forgets it and undoes the
   group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
-  longer, and when a file it is in is made, deleted or renamed.
+  longer, and when a file it is in is made or renamed. It outlives a file that goes and comes back; an
+  undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
+  One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
@@ -509,8 +562,8 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   for each the version saved or why it was refused.
 - **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
   at another version than the one the lines were measured in, and the block cannot go through the
-  change: it is on the disk and no command has taken it in yet, or nobody saw it, as when the file went
-  from the disk, which closes it, and came back with another text. `unreadable`: its
+  change: it is on the disk and no command has taken it in yet, or there is none, as when another file with
+  another text was made through the core, or renamed to the path, where the file went. `unreadable`: its
   file is there but cannot be read, and the workspace's refusal is kept as the reason (bytes that
   are not UTF-8, say). `lost`: its file is gone, or a folder stands at its path. Only a `shown`
   block has text; the others keep their place, label and lines. `add_block` is refused as
@@ -523,20 +576,35 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   every other block.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text` and `add_block` have
-  requests of their own. A block's state is the word `shown`, `behind`, `unreadable` (with a
+  requests of their own. `look_at_the_disk` is `look_again` of `workspace`: it is answered at once, with
+  `looking`, and what the looks find comes to every connection that watches as pushes. A block's state is
+  the word `shown`, `behind`, `unreadable` (with a
   `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
   block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
   which changes the core's state and so is the person's.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
-  yet. `push` tells what `follow_changes` gave as `block_changed` and `file_saved`.
+  yet. `push` tells what `follow_changes` gave as `block_changed`, `file_saved` and `block_lost`
+  (`{"push":"block_lost","document":"main","block":1}`). The view keeps the last text it showed of a
+  block that is `lost`, or is read as `behind` or `unreadable`, with the cursor in it, under a header that
+  ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
+  why. When the file of a `lost` block is back, a `block_changed` goes on from the text kept, with no edits
+  when it is the same, and the view applies it as any other: the block is shown, with the cursor on its
+  text. A reading, or the reply to a key, can give the view that text before the push of the loss comes. The
+  change that gave the text is then told after the loss, and shows the block again as it is.
+  A document read again leaves the text kept as it is until the block is shown, and then brings the
+  core's.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
-  of later changes, never the reply to a key. A panic ends the work on that one event, or on that one
-  file: the core says on standard error what it means for an open window, and goes on with the next.
-  A guard ends the announcements once the core serves no more requests, which ends the thread.
+  of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
+  `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
+  more may wait. So what one file's look announced is passed on before the next file is looked at, and a
+  checkout of many files does not hold up the pushes of a key. A panic ends the work on that one
+  event, or on that one file, which has had its turn in the round: the core says on standard error what it
+  means for an open window, and goes on with the next. A guard ends the announcements once the core serves
+  no more requests, which ends the thread, also while files still wait for their look.
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
   the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
@@ -556,7 +624,8 @@ names them.
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
-  size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
+  size, that the window became the active one) and gives a `Frame`: the visible rows as runs of text in a
+  colour, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
   core's next request (`next_request`), and
@@ -613,8 +682,9 @@ names them.
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
-    two threads: one serves, and one follows, pushes and settles as `src/main.rs` does), and
-    `find_core` and `settle` find the repository's socket and make the opening exchange.
+    two threads: one serves, and one follows, pushes, settles and looks at changed files as
+    `src/main.rs` does), and `find_core` and `settle` find the repository's socket and make the
+    opening exchange.
     `own_mapping.rs` finds a person's mapping file (`keys.toml` in the folder `sorcerer-ide` of
     `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
     from text is pure.
@@ -624,14 +694,34 @@ names them.
   still opens.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
-  for the edit, and the text changes when the core has made it. Two things are painted that the core does
+  for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
+  and neither depends on the other. One is the text, which only a text from the core takes the place of.
+  The other is whether that is the text of its file now, and if not, why: the file is gone, it has changed
+  and is being read again, or it cannot be read (`out_of_date.rs`, the one place that names these states).
+  Moving, selecting, copying and painting ask for the text alone. An edit asks for the second fact alone:
+  in a text that is out of date it is refused in one place, `refuse_an_edit_of_a_text_out_of_date`, with the
+  reason in the status row, and never sent. A block that the window never had a text of has no lines. Two
+  things are painted that the core does
   not have, both at the cursor and underlined, and neither is part of the rows: a composition that is still
   open (`composition` in the frame), and what a begun sequence of keys has typed where typed text goes in,
   such as the `j` of `j k` (`typed_so_far`). They are apart so that the system's input method is told only of
   the composition; with one open, that alone is shown. While something is awaited the row of actions waits,
   and what is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
   before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
-  once, by their numbers. Where one is missing, the document is read again.
+  once, by their numbers. Where one is missing, the document is read again. A block whose file is gone is
+  judged by the same rule, from the text it keeps, so the change that says the file is back shows it. For
+  every other reason a change has the document read again, and so it does where the window never had a text.
+
+  **The view has the core look at the disk for two reasons.** When the window becomes the active one
+  (`Input::BecameActive`) it asks `look_at_the_disk`, as a person who comes back may have changed files
+  in another program. It asks the same when a reading gives a block as `behind` that the last reading on
+  this connection did not give so: the disk has then changed, and the core has not taken it in. The view
+  notes of each reading which blocks the core gave as `behind`, each with the number of the last change it
+  had followed. So a block read the same again asks for no other look, and nothing goes round for ever. One
+  read with another number asks again: the core took a change in, and the disk has changed once more. The
+  request goes after edits and before a reading. It is no key: a sequence that has begun goes on, and a key
+  pressed meanwhile is taken in its turn. While the document is on its way, or the core is gone, an
+  activation asks nothing.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in
@@ -698,8 +788,10 @@ names them.
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
   colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
-  or Apache-2.0), in `window/`. The grammars the view uses are the core's own. GPUI brings two
-  packages under MPL-2.0, which is allowed (see CONTRIBUTING.md).
+  or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`. The
+  grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
+  CONTRIBUTING.md). `notify` stays at version 8 while the core is to build with Rust 1.90: version 9 asks
+  for 1.91.
 
 ## The boundaries (planned, not built)
 

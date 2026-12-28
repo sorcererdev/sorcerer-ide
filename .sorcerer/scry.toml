@@ -79,9 +79,12 @@ another way is a finding. `edit_text` and `take_back` never parse the text they 
 with no lock held while it parses, and only a `SettledFile` gives nodes and ids. The lock of `documents`
 is taken before the one of `workspace` and never after: code that calls `documents` while it holds
 `workspace`'s command lock is a finding. Only `src/main.rs` joins the features: its one thread gives
-each event to `follow_changes`, hands what that tells to `push`, and then calls `settle`. When the first
-two end in a panic it calls `catch_up` and then `close_watching`, in that order. No reply waits for a
-client to read a push."""
+each event to `follow_changes`, hands what that tells to `push`, then calls `settle`, and then has
+`take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed. When
+the first two end in a panic it calls `catch_up` and then `close_watching`, in that order. The watcher of
+the folder only gives a hint, and only a core that serves starts it: a watcher that names a file, reads one
+or decides what a change means, or a client that watches, is a finding. No reply waits for a client to read
+a push."""
 
 [[rule]]
 id = "the-view-and-the-window"
@@ -116,9 +119,12 @@ The view shows text that the core has confirmed, and no other: a key that types 
 the copy changes when the reply or a push says so. There are two exceptions, both drawn at the cursor
 and no part of the rows: a composition that is still open, and what a begun sequence of keys has typed
 where typed text goes in (the `j` of `j k`). The frame has the two apart, and the system's input method
-is told only of the first. Code that changes the copy's text by itself is a finding. One request is in
-flight at a time, and what is pressed while a row of actions waits is taken in its turn. An edit that
-was in flight when the connection closed is never sent again.
+is told only of the first. A block whose text is not that of its file now (its state is other than
+`shown`: `lost`, `behind`, `unreadable`) keeps the last text that was shown, to read and copy; an edit in
+it that is sent to the core is a finding, and so is code of the view outside `view/src/out_of_date.rs`
+that asks for such a state by name. Code that changes the copy's text by itself is a finding. One
+request is in flight at a time, and what is pressed while a row of actions waits is taken in its turn.
+An edit that was in flight when the connection closed is never sent again.
 The window reads its link on a thread and writes it on another; code on the window's own thread that
 waits for the core for longer than the 4 ms of the echo, once the window is open, is a finding."""
 

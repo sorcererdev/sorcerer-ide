@@ -37,5 +37,9 @@ fn push_of(event: DocumentEvent) -> Push {
             version: version.to_string(),
             author: author.to_string(),
         },
+        DocumentEvent::BlockLost { document, block } => Push::BlockLost {
+            document: document.to_string(),
+            block,
+        },
     }
 }

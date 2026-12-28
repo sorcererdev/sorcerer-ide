@@ -9,6 +9,7 @@ pub mod edited_place;
 pub mod file_path;
 pub mod file_text;
 pub mod held_node;
+pub mod hinted;
 pub mod insertion;
 pub mod landing;
 pub mod last_seen;

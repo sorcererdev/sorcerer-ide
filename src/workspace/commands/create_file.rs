@@ -28,7 +28,8 @@ pub struct CreateFileRequest {
 pub struct Created {
     /// The file's own node, node 0, whose id names the whole file.
     pub file: NodeLine,
-    /// One `FileCreated`, with the version of the text.
+    /// One `FileCreated`, with the version of the text. Before it comes a `FileDeleted` by the disk
+    /// when the look at the path closed a file that was gone.
     pub events: Vec<Event>,
 }
 
@@ -36,7 +37,8 @@ pub struct Created {
 ///
 /// 1. Look at the path. A file there is refused as `AlreadyThere`, whether it is on the disk (as
 ///    text or not) or only open here. A path that is another name for the place it leads to, as
-///    through a link, is refused with its own name.
+///    through a link, is refused with its own name. A file open here that is gone from the disk,
+///    with nothing unsaved, is closed by the look, and its deletion is told of first.
 /// 2. Parse the text, refusing one that does not parse cleanly as `BreaksTheParse`. A file of a
 ///    language with no grammar, such as `notes.txt`, always parses.
 /// 3. Keep the file open with nothing on the disk yet.
@@ -54,7 +56,7 @@ pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result
             .and_then(|()| new_file(workspace, request, last));
         Ok(match made {
             Ok(file) => {
-                let created = created(&file, request);
+                let created = created(&file, taken_in, request);
                 let open = looked.open.with(&request.file, file);
                 Outcome::done(open, created.events.clone(), created)
             }
@@ -84,14 +86,15 @@ fn new_file(
     ))
 }
 
-fn created(file: &SettledFile, request: &CreateFileRequest) -> Created {
-    let event = Event::FileCreated {
+/// What the create did: `file` made, after what the look took in.
+fn created(file: &SettledFile, taken_in: Vec<Event>, request: &CreateFileRequest) -> Created {
+    let made = Event::FileCreated {
         file: request.file.clone(),
         version: file.text().version(),
         author: request.author,
     };
     Created {
         file: file.node_line(0),
-        events: vec![event],
+        events: taken_in.into_iter().chain([made]).collect(),
     }
 }

@@ -108,11 +108,12 @@ refuses (one that is not there, say) still opens the window, and the refusal is 
 row. `sorcerer-ide document` prints the same document in the terminal.
 
 What you type goes to the core, and the window shows the text once the core has it. Changes that others
-make, an agent say, are shown as they are made. A change that reaches the disk by another way, such as
-`git checkout` or `cargo fmt`, is shown only when a command next looks at that file: there is no file
-watcher yet. When the core ends, the window stays open, says that it is not answering, and connects
-again once a core serves; look then at the last thing you typed, as it may not have arrived. Nothing is on
-the disk until you save (`:w`).
+make, an agent say, are shown as they are made. So is a change that reaches the disk by another way, such
+as `git checkout` or `cargo fmt`: the core watches the folder, and any change in it, but for one under
+`target/`, has the core look at its open files. A file with
+unsaved edits keeps them, and is not saved over what is on the disk. When the core ends, the window stays
+open, says that it is not answering, and connects again once a core serves; look then at the last thing you
+typed, as it may not have arrived. Nothing is on the disk until you save (`:w`).
 
 The core and the window have to be of the same version. After you pull, install both again, and stop the
 core and serve again.
@@ -223,7 +224,7 @@ module, create its file and run `spellbook sync`; never type the `mod` line. Del
 Check the licence of each dependency you add, and of what it brings with it (`cargo tree`). We
 take the licences the Zed editor takes:
 
-- MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and others as permissive are fine.
+- MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CC0-1.0 and others as permissive are fine.
 - MPL-2.0 is fine too. It asks that changes to the package's own files are shared, and that people
   who are given a built program are told where its source is. It asks nothing of our own code.
 - GPL and AGPL are not taken, at any depth. Ask first about any other licence.

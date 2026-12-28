@@ -529,20 +529,20 @@ fn a_window_of_no_rows_does_not_scroll_without_limit() {
 }
 
 #[test]
-fn a_head_whose_block_is_lost_while_another_has_text_goes_to_the_first_text() {
+fn a_head_whose_block_goes_while_another_has_text_goes_to_the_first_text() {
     let mut view = view_of_blocks(ON_A_CHARACTER, vec![block(1, "a\nb\n"), block(2, "c\n")]);
     run(&mut view, "move down");
     run(&mut view, "move down");
     assert_eq!(head_position(&view), Position { block: 2, byte: 0 });
 
-    view.take(document(vec![block(1, "a\nb\n"), lost_block(2)]));
+    view.take(document(vec![block(1, "a\nb\n")]));
 
     assert_eq!(head_position(&view), Position { block: 1, byte: 0 });
     assert!(view.selections()[0].is_empty());
 }
 
 #[test]
-fn an_anchor_whose_block_is_lost_while_another_has_text_goes_to_the_head() {
+fn an_anchor_whose_block_goes_while_another_has_text_goes_to_the_head() {
     let mut view = view_of_blocks(ANYWHERE, vec![block(1, "a\nb\n"), block(2, "c\n")]);
     run(&mut view, "extend down");
     run(&mut view, "extend down");
@@ -551,7 +551,7 @@ fn an_anchor_whose_block_is_lost_while_another_has_text_goes_to_the_head() {
         Position { block: 1, byte: 0 }
     );
 
-    view.take(document(vec![lost_block(1), block(2, "c\n")]));
+    view.take(document(vec![block(2, "c\n")]));
 
     let head = Position { block: 2, byte: 0 };
     assert_eq!(head_position(&view), head);

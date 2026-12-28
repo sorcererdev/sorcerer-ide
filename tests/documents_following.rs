@@ -20,12 +20,14 @@ use sorcerer_ide::documents::{
     DocumentsRefusal, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -160,6 +162,52 @@ impl Core {
         save_file(&self.workspace, &request).unwrap();
     }
 
+    /// An agent deletes the example file.
+    fn delete(&self) {
+        let request = DeleteFileRequest {
+            file: file(A_PATH),
+            node: self.held_at(A_PATH, WHOLE_FILE),
+            author: AGENT,
+        };
+        delete_file(&self.workspace, &request).unwrap();
+    }
+
+    /// An agent deletes the example file and makes another one with `text` at its path. That is no
+    /// change of the first one's text.
+    fn make_another(&self, text: &str) {
+        self.delete();
+        let request = CreateFileRequest {
+            file: file(A_PATH),
+            text: text.to_string(),
+            author: AGENT,
+        };
+        create_file(&self.workspace, &request).unwrap();
+    }
+
+    /// The example file goes from the disk, the core is told and takes that in. Gives what is then
+    /// told of the blocks.
+    fn gone(&self) -> Vec<DocumentEvent> {
+        self.disk.delete(A_PATH);
+        self.take_in_and_follow()
+    }
+
+    /// The same once another program puts `text` at the example file's path.
+    fn back_with(&self, text: &str) -> Vec<DocumentEvent> {
+        self.disk.write(A_PATH, text);
+        self.take_in_and_follow()
+    }
+
+    fn take_in_and_follow(&self) -> Vec<DocumentEvent> {
+        self.look_without_following();
+        self.follow()
+    }
+
+    /// The core is told that something changed, and looks at each file it holds. What it finds waits.
+    fn look_without_following(&self) {
+        self.disk.tell_something_changed();
+        while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
+    }
+
     /// The whole text of the example file as the workspace holds it.
     fn text(&self) -> String {
         file_text(&self.workspace, &file(A_PATH)).unwrap().text
@@ -172,6 +220,13 @@ fn name(name: &str) -> DocumentName {
 
 fn file(path: &str) -> FilePath {
     FilePath::new(path).unwrap()
+}
+
+fn lost(document: &str, block: u64) -> DocumentEvent {
+    DocumentEvent::BlockLost {
+        document: name(document),
+        block,
+    }
 }
 
 /// The changes that `events` tell of the blocks of `document`.
@@ -536,23 +591,19 @@ fn a_change_to_another_file_moves_nothing() {
     assert_eq!(core.block(), before);
 }
 
-/// The file goes from the disk, which closes it, and comes back with another text. Nobody held the
-/// text between the two, so the step is never announced.
+/// Another file with another text is made at the path. That is no change of the first one's text, so
+/// there is none that leads the block of a part from the one to the other.
 #[test]
 fn a_block_at_another_version_is_left_behind_and_a_whole_file_is_not() {
     let core = Core::over_version_a();
-    let read_in_a = core.held_at(A_PATH, NOW);
     core.add("main", A_PATH, NOW);
     core.add("whole", A_PATH, WHOLE_FILE);
-    core.disk.delete(A_PATH);
-    let closed = core.try_to_replace(read_in_a, "fn now() {}");
-    core.disk.write(A_PATH, &VERSION_D);
+    core.make_another(&VERSION_D);
 
     core.type_in(A_PATH, &[(0..0, "\n")]);
     let before_the_event = core.block();
     let events = core.follow();
 
-    assert_eq!(closed, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
     assert_eq!(changes_in(&events, "main"), []);
     assert_eq!(before_the_event.state, BlockState::Behind);
     assert_eq!(before_the_event.text, "");
@@ -725,24 +776,202 @@ fn a_file_deleted_and_there_again_is_followed_once_more() {
     core.type_in(A_PATH, &[(0..0, "\n")]);
     core.type_in(A_PATH, &[(0..1, "")]);
     core.follow();
-    let request = DeleteFileRequest {
-        file: file(A_PATH),
-        node: core.held_at(A_PATH, WHOLE_FILE),
-        author: AGENT,
-    };
 
-    delete_file(&core.workspace, &request).unwrap();
+    core.delete();
     let told_of_the_delete = core.follow();
-    let lost = core.block();
+    let while_gone = core.block();
     core.disk.write(A_PATH, VERSION_A);
     core.type_in(A_PATH, &[(0..0, "// one\n")]);
     let changes = core.follow_in_main();
 
-    assert_eq!(told_of_the_delete, []);
-    assert_eq!(lost.state, BlockState::Lost);
-    assert_eq!(changes.len(), 1);
+    assert_eq!(told_of_the_delete, [lost("main", 1)]);
+    assert_eq!(while_gone.state, BlockState::Lost);
+    let authors: Vec<Author> = changes.iter().map(|change| change.author).collect();
+    assert_eq!(authors, [Author::Disk, PERSON], "the return, and the key");
+    assert_eq!(changes[0].edits, []);
     assert_eq!(core.block().state, BlockState::Shown);
     assert_eq!(core.block().text, VERSION_A[LINES_OF_NOW]);
+}
+
+// A file that comes back
+
+#[test]
+fn a_lost_block_is_shown_by_the_change_that_brings_its_file_back() {
+    let core = Core::over_version_a();
+    let before = core.add("main", A_PATH, NOW);
+
+    assert_eq!(core.gone(), [lost("main", 1)]);
+    assert_eq!(core.block().state, BlockState::Lost);
+    let changes = changes_in(&core.back_with(VERSION_A), "main");
+
+    let [back] = &changes[..] else {
+        panic!("not one change: {changes:?}");
+    };
+    assert_eq!(
+        (back.number, back.author),
+        (ChangeNumber::FIRST, Author::Disk)
+    );
+    assert_eq!((back.old, back.new), (before.version, before.version));
+    assert_eq!(back.edits, []);
+    let shown = core.block();
+    assert_eq!(shown.state, BlockState::Shown);
+    assert_eq!((shown.text, shown.lines), (before.text, before.lines));
+}
+
+/// The text that is back differs in the block's own bytes, in the lines above it, or from inside the
+/// function above to inside the block.
+#[test]
+fn a_block_of_part_of_a_file_follows_a_return_changed_inside_above_and_across_it() {
+    let now = &VERSION_A[LINES_OF_NOW];
+    let inside = VERSION_A.replacen("self.time\n", "SystemTime::now()\n", 1);
+    let above = format!("// one\n{VERSION_A}");
+    let (cut_from, cut_to) = (LINES_OF_NOW.start - 20, LINES_OF_NOW.start + 7);
+    let across = [&VERSION_A[..cut_from], &VERSION_A[cut_to..]].concat();
+    let returns = [
+        (inside, now.replacen("self.time", "SystemTime::now()", 1)),
+        (above, now.to_string()),
+        (across, now[7..].to_string()),
+    ];
+    for (text, expected) in returns {
+        let core = Core::over_version_a();
+        let before = core.add("main", A_PATH, NOW);
+        core.gone();
+
+        let changes = changes_in(&core.back_with(&text), "main");
+
+        assert_eq!(changes.len(), 1);
+        let after = core.block();
+        assert_eq!(after.state, BlockState::Shown);
+        assert_eq!(after.text, expected);
+        assert_eq!(after_edits(&before.text, &changes[0].edits), after.text);
+        assert_eq!(
+            (changes[0].new, changes[0].lines),
+            (after.version, after.lines)
+        );
+    }
+}
+
+#[test]
+fn each_block_in_each_document_is_told_of_the_return() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.add("main", A_PATH, AT);
+    core.add("beside", A_PATH, WHOLE_FILE);
+
+    let gone = core.gone();
+    let back = core.back_with(&VERSION_D);
+
+    assert_eq!(gone, [lost("beside", 1), lost("main", 1), lost("main", 2)]);
+    let blocks_told = |document: &str| -> Vec<BlockNumber> {
+        let changes = changes_in(&back, document);
+        changes.iter().map(|change| change.block).collect()
+    };
+    assert_eq!(back.len(), 3);
+    assert_eq!(blocks_told("beside"), [BlockNumber(1)]);
+    assert_eq!(blocks_told("main"), [BlockNumber(1), BlockNumber(2)]);
+}
+
+/// The file is there again, and nothing has looked. A reading keeps nothing, so it has no change to
+/// take the block of a part through; a whole file needs none.
+#[test]
+fn a_block_of_part_is_behind_only_until_the_return_is_taken_in() {
+    let core = Core::over_version_a();
+    let before = core.add("main", A_PATH, NOW);
+    core.add("whole", A_PATH, WHOLE_FILE);
+    core.gone();
+    core.disk.write(A_PATH, &VERSION_D);
+
+    let read = [core.block().state, core.blocks("whole")[0].state.clone()];
+    core.back_with(&VERSION_D);
+
+    assert_eq!(read, [BlockState::Behind, BlockState::Shown]);
+    assert_eq!(core.block().state, BlockState::Shown);
+    assert_eq!(core.block().text, before.text);
+}
+
+/// The line put in above the block, the loss and the return are not followed yet, but the workspace keeps
+/// them. A reading takes the block through them all: also when the same text is back and no command has
+/// looked, as the file is then held as it was. Another text is a change that nobody has taken in.
+#[test]
+fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back() {
+    let with_a_line = format!("// one\n{VERSION_A}");
+    let with_two_lines = format!("// two\n{with_a_line}");
+    for (back, read_before_the_look, first_line) in [
+        (&with_a_line, BlockState::Shown, 1),
+        (&with_two_lines, BlockState::Behind, 2),
+    ] {
+        let core = Core::over_version_a();
+        let before = core.add("main", A_PATH, NOW);
+        core.type_in(A_PATH, &[(0..0, "// one\n")]);
+        core.save(A_PATH);
+        core.disk.delete(A_PATH);
+        core.look_without_following();
+        core.disk.write(A_PATH, back);
+
+        let not_looked_at = core.block();
+        core.look_without_following();
+        let not_followed = core.block();
+        let told = core.follow();
+        let followed = core.block();
+
+        assert_eq!(not_looked_at.state, read_before_the_look);
+        if not_looked_at.state == BlockState::Shown {
+            assert_eq!(not_looked_at.text, before.text);
+            assert_eq!(not_looked_at.lines, moved_down(before.lines, 1));
+        }
+        assert_eq!(not_followed.state, BlockState::Shown);
+        assert_eq!(not_followed.text, before.text);
+        assert_eq!(not_followed.lines, moved_down(before.lines, first_line));
+        assert_eq!(followed, not_followed);
+        let numbers: Vec<u64> = changes_in(&told, "main")
+            .iter()
+            .map(|change| change.number.get())
+            .collect();
+        assert_eq!(numbers, [1, 2], "the line, and the return");
+        assert!(told.contains(&lost("main", 1)));
+    }
+}
+
+/// `lines` with `count` lines put in above them.
+fn moved_down(lines: (usize, usize), count: usize) -> (usize, usize) {
+    (lines.0 + count, lines.1 + count)
+}
+
+/// A file deleted, by whoever, loses each of its blocks, in the document's order, and the other
+/// file's blocks are not told of.
+#[test]
+fn a_deleted_file_loses_each_of_its_blocks() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.add("main", A_PATH, AT);
+    core.add("beside", A_PATH, WHOLE_FILE);
+    core.follow();
+
+    core.delete();
+    let events = core.follow();
+
+    assert_eq!(
+        events,
+        [lost("beside", 1), lost("main", 1), lost("main", 2)]
+    );
+}
+
+/// A block left behind (another file with another text was made at its path) is lost with
+/// the rest.
+#[test]
+fn a_block_left_behind_is_lost_when_its_file_is_deleted() {
+    let core = Core::over_version_a();
+    core.add("main", A_PATH, NOW);
+    core.make_another(&VERSION_D);
+    core.type_in(A_PATH, &[(0..0, "\n")]);
+    core.follow();
+    assert_eq!(core.block().state, BlockState::Behind);
+
+    core.delete();
+    let events = core.follow();
+
+    assert_eq!(events, [lost("main", 1)]);
+    assert_eq!(core.block().state, BlockState::Lost);
 }
 
 /// The file of the property: `b` is the block of its middle lines, and `c` touches it.

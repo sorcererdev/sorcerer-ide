@@ -11,7 +11,7 @@ use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
-    OnDisk, file_taking_in, refuse_another_spelling, text_on_the_disk,
+    OnDisk, deleted_by_the_disk, file_taking_in, refuse_another_spelling, text_on_the_disk,
 };
 
 /// What the caller asks `discard_edits` to do.
@@ -28,7 +28,8 @@ pub struct DiscardEditsRequest {
 ///   at, so this always works, even when another file has appeared at the path.
 /// - A path that is not the file's own spelling: refused (see `refuse_another_spelling`).
 /// - A file that is not open: nothing to do, no events.
-/// - A file gone from the disk: closed, and refused as `NoSuchFile`.
+/// - A file gone from the disk: closed, and refused as `NoSuchFile`. Its deletion by the disk is
+///   announced, whether or not it had unsaved edits, since the file is open no longer.
 /// - A disk that is not UTF-8: refused as `NotUtf8`, the file kept as it is. A folder at the path
 ///   is refused too, in the same way.
 /// - Otherwise one `FileChanged` from the version held to the disk's, or no event when they are
@@ -51,13 +52,14 @@ pub fn discard_edits(
         let Some(held) = held else {
             return Ok(Outcome::told(open.clone(), Vec::new()));
         };
-        let refused = |open, refusal| Outcome::refused(open, Vec::new(), refusal);
+        let refused = |refusal| Outcome::refused(open.clone(), Vec::new(), refusal);
         Ok(match text_on_the_disk(workspace, file)? {
             OnDisk::Text(text) => file_with_the_disks_text(workspace, open, held, &text, request),
-            OnDisk::NotText => refused(open.clone(), Refusal::NotUtf8 { file: file.clone() }),
-            OnDisk::Folder => refused(open.clone(), Refusal::a_folder(file)),
-            OnDisk::Nothing => refused(
+            OnDisk::NotText => refused(Refusal::NotUtf8 { file: file.clone() }),
+            OnDisk::Folder => refused(Refusal::a_folder(file)),
+            OnDisk::Nothing => Outcome::refused(
                 open.without(file),
+                vec![deleted_by_the_disk(file, held)],
                 Refusal::NoSuchFile { file: file.clone() },
             ),
         })

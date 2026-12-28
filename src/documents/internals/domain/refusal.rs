@@ -28,8 +28,8 @@ pub enum DocumentsRefusal {
     BlockBehind { block: BlockNumber },
     /// The document has no block of this number.
     NoSuchBlock { block: BlockNumber },
-    /// `block` has no text to type in: its file is gone or cannot be read, or went from the disk and
-    /// came back with another text, so that where the block's lines are is not known.
+    /// `block` has no text to type in: its file is gone or cannot be read, or another file with another
+    /// text was made where it went, so that where the block's lines are is not known.
     BlockNotShown { block: BlockNumber },
     /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
     /// does in the 58 bytes of `now`.

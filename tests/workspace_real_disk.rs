@@ -5,6 +5,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -13,12 +15,15 @@ use sorcerer_ide::workspace::commands::close_workspace::{
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
-use sorcerer_ide::workspace::main::{Workspace, repository_root};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::{Announced, DiskWatch, Workspace, repository_root};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
+use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, Refusal};
 use tempfile::TempDir;
 
@@ -917,4 +922,309 @@ fn a_rename_the_disk_refuses_changes_nothing() {
             "fn b() {}"
         );
     }
+}
+
+/// The longest a test waits to be told of a change on the disk, while the change is made again and
+/// again. After much work on the disk macOS has been seen to tell nothing for 15 seconds.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+/// How long a change is left before it is made again. No outcome rests on it: a longer one only makes a
+/// test slower where the first change is not told.
+const BETWEEN_TWO_CHANGES: Duration = Duration::from_millis(100);
+
+/// A workspace whose folder is watched, for as long as this is held.
+struct Watching {
+    workspace: Workspace,
+    announced: Announced,
+    _watch: DiskWatch,
+}
+
+impl Watching {
+    /// Watches the repository at `root`, once each of `files` is open.
+    fn with_open(root: &Path, files: &[&str]) -> Watching {
+        Watching::with_open_and_changed(root, files, || ())
+    }
+
+    /// The same, with `change` made by another program after the files are opened and before the watch.
+    fn with_open_and_changed(root: &Path, files: &[&str], change: impl FnOnce()) -> Watching {
+        let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
+        for file in files {
+            let request = WholeLinesRequest {
+                file: FilePath::new(file).unwrap(),
+                node: first_function(&workspace, file),
+            };
+            open_lines(&workspace, &request).unwrap();
+        }
+        change();
+        let watch = disk.watch().unwrap();
+        Watching {
+            workspace,
+            announced,
+            _watch: watch,
+        }
+    }
+
+    /// Looks at every file for the hints that came until now, that of the start of the watch included.
+    fn take_in(&self) -> Vec<Event> {
+        while take_in_from_disk(&self.workspace) == Ok(MoreWaits::Yes) {}
+        self.announced.take()
+    }
+
+    /// What is taken in from the disk while another program makes `change` again and again, until an
+    /// event is the one `awaited`, that event included. A system may first tell of other things: of a
+    /// folder, or of files made just before the watch.
+    fn taken_in_while_repeating(
+        &self,
+        change: impl Fn() + Send,
+        awaited: impl Fn(&Event) -> bool,
+    ) -> Vec<Event> {
+        self.while_repeating(change, || {
+            let mut taken_in = Vec::new();
+            while !taken_in.iter().any(&awaited) {
+                self.wait_to_be_told();
+                taken_in.extend(self.take_in());
+            }
+            taken_in
+        })
+    }
+
+    fn wait_to_be_told(&self) {
+        let heard = self.announced.wait();
+        assert!(heard.is_some(), "nothing more was told of the disk");
+    }
+
+    /// Does `work` while another thread makes `change`, and makes it again until the work is done: macOS
+    /// may never tell of a change when the disk is busy, or was just before the watch. Nothing is awaited
+    /// once the changes end, so that work which takes too long fails and does not wait for ever.
+    fn while_repeating<T>(&self, change: impl Fn() + Send, work: impl FnOnce() -> T) -> T {
+        let (working, done) = channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _nothing_is_awaited = EndedAtTheEnd(&self.announced);
+                let latest = Instant::now() + LONGEST_WAIT;
+                change();
+                while done.recv_timeout(BETWEEN_TWO_CHANGES) == Err(RecvTimeoutError::Timeout)
+                    && Instant::now() < latest
+                {
+                    change();
+                }
+            });
+            let outcome = work();
+            drop(working);
+            outcome
+        })
+    }
+}
+
+/// Ends the announcements when it is dropped, also by a change that panics.
+struct EndedAtTheEnd<'a>(&'a Announced);
+
+impl Drop for EndedAtTheEnd<'_> {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+/// Whether `event` says that the disk gave the file at `path` the text `now`.
+fn is_changed_by_the_disk(event: &Event, path: &str, now: &str) -> bool {
+    matches!(event, Event::FileChanged { file, author: Author::Disk, text, .. }
+        if file.as_str() == path && text.to_string() == now)
+}
+
+#[test]
+fn a_file_written_by_another_program_is_taken_in() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    watching.taken_in_while_repeating(
+        || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap(),
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
+}
+
+#[test]
+fn a_file_another_program_renames_into_place_is_taken_in() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    watching.taken_in_while_repeating(
+        || {
+            fs::write(dir.path().join("src/new"), "fn b() {}\n").unwrap();
+            fs::rename(dir.path().join("src/new"), dir.path().join("src/a.rs")).unwrap();
+        },
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
+}
+
+#[test]
+fn a_file_another_program_deletes_is_told_as_deleted() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+
+    // Put back each time, or there is nothing to delete the next.
+    let put_back_and_delete = || {
+        fs::write(dir.path().join("src/a.rs"), "fn a() {}\n").unwrap();
+        fs::remove_file(dir.path().join("src/a.rs")).unwrap();
+    };
+
+    watching.taken_in_while_repeating(put_back_and_delete, |event| {
+        matches!(event, Event::FileDeleted { file, author: Author::Disk, .. }
+            if file.as_str() == "src/a.rs")
+    });
+}
+
+/// A file under `target/` is held, and a write there is no hint. So it is found changed only once something
+/// else has all that is held looked at: a write to `path`, which nobody has open.
+fn a_file_changed_in_silence_is_taken_in_after_a_write_to(path: &str) {
+    let dir = repository();
+    fs::create_dir(dir.path().join("target")).unwrap();
+    fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
+    let watching = Watching::with_open(dir.path(), &["target/made.rs"]);
+    watching.take_in();
+
+    watching.taken_in_while_repeating(
+        || {
+            fs::write(dir.path().join("target/made.rs"), "fn b() {}\n").unwrap();
+            fs::write(dir.path().join(path), "changed").unwrap();
+        },
+        |event| is_changed_by_the_disk(event, "target/made.rs", "fn b() {}\n"),
+    );
+}
+
+#[test]
+fn a_change_to_another_file_has_the_held_ones_looked_at() {
+    a_file_changed_in_silence_is_taken_in_after_a_write_to("src/new.rs");
+}
+
+/// macOS tells of a file by its own path, `/private/var/…` for one in a folder named `/var/…`.
+#[test]
+fn a_root_named_through_a_link_is_watched() {
+    let dir = repository();
+    let links = TempDir::new().unwrap();
+    let root = links.path().join("linked");
+    std::os::unix::fs::symlink(dir.path(), &root).unwrap();
+    let watching = Watching::with_open(&root, &["src/a.rs"]);
+
+    watching.taken_in_while_repeating(
+        || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap(),
+        |event| is_changed_by_the_disk(event, "src/a.rs", "fn b() {}\n"),
+    );
+}
+
+/// Git writes its index after the last file of a checkout.
+#[test]
+fn a_change_under_the_git_folder_is_a_hint() {
+    a_file_changed_in_silence_is_taken_in_after_a_write_to(".git/index");
+}
+
+/// What changed before the watch is told by nobody.
+#[test]
+fn the_start_of_a_watch_is_a_hint() {
+    let dir = repository();
+    let write = || fs::write(dir.path().join("src/a.rs"), "fn b() {}\n").unwrap();
+    let watching = Watching::with_open_and_changed(dir.path(), &["src/a.rs"], write);
+
+    let events = watching.take_in();
+
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(is_changed_by_the_disk(
+        &events[0],
+        "src/a.rs",
+        "fn b() {}\n"
+    ));
+}
+
+/// A system may tell of the folder alone, and not of the files in it.
+#[test]
+fn a_folder_renamed_away_is_found_through_the_folder_s_event() {
+    let dir = repository();
+    let (here, away) = (dir.path().join("src/deep"), dir.path().join("away"));
+    fs::create_dir(&here).unwrap();
+    fs::write(here.join("b.rs"), "fn b() {}\n").unwrap();
+    let watching = Watching::with_open(dir.path(), &["src/deep/b.rs"]);
+    watching.take_in();
+
+    // Back again every second time, or there is nothing to rename the next.
+    let away_or_back = || match here.exists() {
+        true => fs::rename(&here, &away).unwrap(),
+        false => fs::rename(&away, &here).unwrap(),
+    };
+
+    watching.taken_in_while_repeating(away_or_back, |event| {
+        matches!(event, Event::FileDeleted { file, author: Author::Disk, .. }
+            if file.as_str() == "src/deep/b.rs")
+    });
+}
+
+/// Has another program make `change` until a second watcher, of `target/` alone, was told ten times, and
+/// checks that the watcher of all of `root` gave no hint but the one of its start. So `change` is to write
+/// under `target/`.
+fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
+    let target = root.join("target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("held.rs"), "fn a() {}\n").unwrap();
+    // With no file held there is no round, and nothing would tell of a hint.
+    let watching = Watching::with_open(root, &["target/held.rs"]);
+    watching.take_in();
+    let of_target = Watching::with_open(&target, &[]);
+
+    of_target.while_repeating(change, || {
+        for _ in 0..10 {
+            of_target.wait_to_be_told();
+        }
+    });
+
+    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
+}
+
+/// Here the root is not made anew: macOS may still tell of what was made just before a watch.
+#[test]
+fn a_change_under_target_alone_gives_no_hint() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let made = root.join("target/made.rs");
+
+    assert_gives_no_hint(root, || fs::write(&made, "fn a() {}\n").unwrap());
+}
+
+/// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took
+/// that for a change would look for ever.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_is_only_read_gives_no_hint() {
+    let dir = repository();
+
+    assert_gives_no_hint(dir.path(), || {
+        fs::read(dir.path().join("src/a.rs")).unwrap();
+        fs::write(dir.path().join("target/made.rs"), "fn a() {}\n").unwrap();
+    });
+}
+
+/// A program that writes through a memory map has Linux tell of the close alone. Here nothing is written, so
+/// that the close is all there is to tell.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_closed_after_it_was_open_for_writing_is_a_hint() {
+    let dir = repository();
+    let watching = Watching::with_open(dir.path(), &["src/a.rs"]);
+    // The hint of the start is taken, so that the next one is of the close.
+    watching.wait_to_be_told();
+    watching.take_in();
+
+    let open_and_close = || {
+        let path = dir.path().join("src/a.rs");
+        drop(fs::OpenOptions::new().write(true).open(path).unwrap());
+    };
+    watching.while_repeating(open_and_close, || watching.wait_to_be_told());
+
+    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::Yes));
+}
+
+#[test]
+fn a_folder_that_is_gone_cannot_be_watched() {
+    let dir = repository();
+    let (_workspace, disk, _announced) = Workspace::real_watchable(dir.path().join("gone"));
+
+    let refused = disk.watch().map(|_| ());
+
+    assert!(refused.is_err(), "{refused:?}");
 }

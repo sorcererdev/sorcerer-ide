@@ -79,6 +79,9 @@ pub enum Request {
     Redo { document: String },
     /// Write each file of a document that has unsaved edits to the disk.
     SaveDocument { document: String },
+    /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
+    /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
+    LookAtTheDisk,
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -330,6 +333,8 @@ pub enum Answer {
     DocumentSaved {
         files: Vec<WireSavedFile>,
     },
+    /// The files the core holds are about to be looked at.
+    Looking,
     Stopped,
 }
 
@@ -400,13 +405,20 @@ pub enum Push {
         version: String,
         author: String,
     },
+    /// The file of one of the document's blocks was deleted, whoever deleted it, so the block is
+    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these. When
+    /// another program puts a file at the path again, the block is shown again by the `block_changed`
+    /// that goes on from its text, with no edits when the text is the same.
+    BlockLost { document: String, block: u64 },
 }
 
 impl Push {
     /// The document it is about: only the connections that watch that one are told.
     pub fn document(&self) -> &str {
         match self {
-            Push::BlockChanged { document, .. } | Push::FileSaved { document, .. } => document,
+            Push::BlockChanged { document, .. }
+            | Push::FileSaved { document, .. }
+            | Push::BlockLost { document, .. } => document,
         }
     }
 }

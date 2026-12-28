@@ -156,12 +156,14 @@ impl Groups {
 
     /// The groups after the newest could not be turned that way.
     ///
-    /// - It is forgotten when it never can be, as it would be in the way of those before it: the file
-    ///   no longer keeps one of its edits (`EditNotKept`), or is gone with nothing unsaved, which
-    ///   closes it and drops its edits (`NoSuchFile`).
+    /// - It is forgotten when it cannot be, as it would be in the way of those before it: the file
+    ///   no longer keeps one of its edits (`EditNotKept`), or is gone (`NoSuchFile`). A file that is
+    ///   back before the group is turned has its edits still, and the group is then turned as ever.
     /// - Refused as `ChangedSince`, it stays the first time, and is remembered as the one refused last
     ///   that way. Refused so again, it is forgotten (see `refused_again`).
-    /// - After any other refusal the groups stay as they are.
+    /// - After any other refusal the groups stay as they are. That of a folder at the path is one: it is
+    ///   the same for a file that is gone and for one held with unsaved edits, and an undo lost is worse
+    ///   than one in the way.
     ///
     /// With groups 1 and 2 made and an agent's change in the way of 2, the first undo leaves both, and
     /// the second leaves group 1 alone, which is then tried.
@@ -180,8 +182,8 @@ impl Groups {
 
     /// Whether `refusal`, which the newest just met that way, is `ChangedSince` for the second time in
     /// a row. Then the person was told why, and the group before it is to be tried. The first refusal
-    /// no longer counts once something was typed, a group was turned either way, or a file with edits
-    /// in the groups may have gone (`without_edits_in`).
+    /// no longer counts once something was typed, a group was turned either way, or a file was made or
+    /// renamed (`without_edits_in`).
     pub fn refused_again(&self, way: Way, refusal: &Refusal) -> bool {
         let newest = self.newest(way).map(|group| group.number);
         matches!(refusal, Refusal::ChangedSince { .. })

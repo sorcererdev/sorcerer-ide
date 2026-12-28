@@ -51,6 +51,11 @@ impl ShownDocument {
         self.show_instead(self.copy.clone().after_a_save(file, version), colours);
     }
 
+    /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.
+    pub(crate) fn take_loss(&mut self, block: u64, colours: &dyn Colours) {
+        self.show_instead(self.copy.clone().after_a_loss(block), colours);
+    }
+
     /// Makes `copy` the text, lays out again what is not as it was, and pulls the window back to where
     /// the rows now allow.
     fn show_instead(&mut self, copy: DocumentCopy, colours: &dyn Colours) {

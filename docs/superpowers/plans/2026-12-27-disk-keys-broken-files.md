@@ -230,6 +230,60 @@ message once and runs without it, as it does today.
 - [ ] **Step 5:** Commit. Write the report `docs/reports/2026-12-27-disk-changes.md` with a hand
   run for the maintainer: `git checkout` of another branch with a window open.
 
+### Task A7: a file that comes back
+
+Added on 2026-12-27, from section 3.4 of the design.
+
+**Files:**
+- Modify: `src/workspace/internals/domain/open_files.rs`, `src/workspace/queries/file_now.rs`,
+  `src/workspace/commands/take_in_from_disk.rs`, `src/documents/commands/follow_changes.rs`,
+  `src/documents/internals/domain/groups.rs`, `view/src/out_of_date.rs`, `view/src/copy.rs`,
+  `docs/architecture.md`, `CONTRIBUTING.md` (CC0-1.0, the licence of `notify`)
+- Test: `tests/workspace_disk_changes.rs`, `tests/documents_following.rs`,
+  `tests/documents_typing.rs`, `tests/protocol_pushes.rs`, `view/tests/lost_blocks.rs`
+
+**Interfaces, produced:** `OpenFiles::file_set_aside(&self, path) -> Option<&Arc<OpenFile>>` and
+`OpenFiles::holds(&self, path) -> bool`; `OpenFiles::without` sets the file aside, and `with` drops
+what was set aside at the path. No new event, push or state.
+
+- [ ] **Step 1:** The workspace sets a file that goes aside, and takes its return in as the next
+  change from its text, by the disk.
+- [ ] **Step 2:** A folder at the path of an open file with nothing unsaved is a file gone.
+- [ ] **Step 3:** Tests that blocks and pushes follow the return, with no code of their own.
+- [ ] **Step 4:** The view applies the return to the text that a lost block kept.
+- [ ] **Step 5:** An undo outlives the gap: `follow_changes` forgets no group on a `FileDeleted`.
+- [ ] **Step 6:** The documents.
+### Task A8: the watcher is a hint
+
+Added on 2026-12-27, from section 3.5 of the design. It takes the place of the queue of paths of tasks A1, A5
+and A6.
+
+**Files:**
+- Create: `src/workspace/internals/domain/hinted.rs`, `src/workspace/commands/look_again.rs`,
+  `view/tests/focus.rs`
+- Rename: `src/workspace/internals/adapters/queued_disk_changes.rs` to `noted_disk_changes.rs`
+- Modify: the port `disk_changes.rs`, `watched_folder.rs`, `open_files.rs`, `take_in_from_disk.rs`,
+  `src/workspace/main.rs`, `src/protocol/messages.rs`, `src/protocol/commands/answer.rs`,
+  `src/cli/queries/reply_text.rs`, `view/src/input.rs`, `view/src/exchange.rs`, `view/src/copy.rs`,
+  `view/src/view/`, `window/src/document_window.rs`, the documents
+- Test: `tests/workspace_disk_changes.rs`, `tests/workspace_real_disk.rs`, `tests/protocol_answer.rs`,
+  `tests/protocol_pushes.rs`, `tests/cli_replies.rs`, `view/tests/focus.rs`, `view/tests/following.rs`,
+  `window/tests/window.rs`
+
+**Interfaces, produced:** `DiskChanges::hint(&self)` and `DiskChanges::take_hint(&self) -> Hinted`;
+`look_again(&Workspace) -> Result<(), Refusal>`; `Request::LookAtTheDisk` and `Answer::Looking`;
+`Input::BecameActive`; `TestDisk::tell_something_changed(&self)` in place of `tell_changed`. `OpenFiles::holds`
+goes.
+
+- [ ] **Step 1:** The port holds a hint, and `take_in_from_disk` makes a round.
+- [ ] **Step 2:** `look_again`.
+- [ ] **Step 3:** The watcher gives hints, one of them at its start.
+- [ ] **Step 4:** The request and its answer.
+- [ ] **Step 5:** The view asks for a look when its window becomes active.
+- [ ] **Step 6:** The window tells it so.
+- [ ] **Step 7:** The view asks for a look when a block is first read as `behind`.
+- [ ] **Step 8:** The documents.
+
 ---
 
 ## Part B: a key in a long file (branch `key-cost`)
@@ -448,9 +502,9 @@ replace it whole.`
 
 ## Known limits, for the reports
 
-- A file removed and put back on disk: its block stays `lost` until the document is read again.
-  Part 4 decides what a lost block does when its file returns.
-- `target/` is dropped by name. A repository that builds elsewhere queues those paths, and each
-  costs one look in a set under the lock.
+- A file made through the core where one went, or renamed to that path: the blocks of the one that
+  went stay `lost` until the document is read again. Part 4 decides whether it is the same file.
+- `target/` is left out by name. In a repository that builds elsewhere each build has every held file looked
+  at, over and over while it lasts.
 - Two writes inside one tick of the disk's clock that keep the length are not seen by a key. A
   save and every agent's command still read the file.

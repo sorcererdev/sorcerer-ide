@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/workspace/internals/ports/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod announcements;
+pub mod disk_changes;
 pub mod files;
 pub mod parser;
 // spellbook:end files-of-a-folder

@@ -40,7 +40,8 @@ use sorcerer_ide::tool_server::commands::{
 use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
 use sorcerer_ide::workspace::commands::settle::settle;
-use sorcerer_ide::workspace::main::{Announced, Workspace, repository_root};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::{Announced, DiskWatch, RealDisk, Workspace, repository_root};
 use sorcerer_ide::workspace::{Event, FilePath};
 
 fn main() -> ExitCode {
@@ -97,12 +98,16 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 
 /// Serves requests and agents, and passes on what changes to the windows, until a client stops the
 /// core; a failure is given in words.
+/// The disk is watched from before "serving" is printed, so what another program changes once that line
+/// is seen is watched for. That is no promise that it is told of at once: while the disk is busy, macOS
+/// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
+    let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
         // Both guards stand before the threads start: a thread that cannot be started is a panic, and
@@ -116,6 +121,18 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         scope.spawn(|| pass_events_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
+}
+
+/// Watches the repository's folder for changes made by other programs, until what this gives is dropped.
+/// A failure is reported once, and the core goes on without.
+fn watch_the_disk(disk: &RealDisk) -> Option<DiskWatch> {
+    match disk.watch() {
+        Ok(watch) => Some(watch),
+        Err(reason) => {
+            report(&disk_not_watched_text(&reason));
+            None
+        }
+    }
 }
 
 /// Ends the agents' sessions when it is dropped: once the core serves no more requests, whichever
@@ -154,24 +171,23 @@ impl Drop for EndsEventsWhenDropped<'_> {
     }
 }
 
-/// Passes on what the workspace announces, some events at a time, until the announcements are ended.
+/// Passes on what the workspace announces, some events at a time, until the announcements are ended,
+/// and once the disk was said to have changed has the workspace look at every file it holds, one in each
+/// turn.
 ///
 /// With `(` typed in a window, each block of that file follows the edit, every window that watches is
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
-/// before any file is settled, since that parses.
+/// before any file is settled, since that parses. The look at a file comes last: what it
+/// announces is passed on in the next turn, before the next file is looked at. So with ten files open
+/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two.
 fn pass_events_on(ways_in: &WaysIn) {
-    while let Some(events) = ways_in.announced.wait() {
-        for event in &events {
+    while let Some(heard) = ways_in.announced.wait() {
+        for event in &heard.events {
             pass_on(ways_in, event);
         }
-        let files_to_settle: BTreeSet<&FilePath> =
-            events.iter().filter_map(Event::file_to_settle).collect();
-        for file in files_to_settle {
-            // What `settle` answers is no fault, whatever it is: a text that does not parse waits for
-            // the next edit, one that has moved on is announced again, and a workspace that refuses is
-            // closed.
-            let settle_it = || drop(settle(&ways_in.workspace, file));
-            going_on_after_a_panic(settle_it, || file_not_settled_text(file));
+        settle_the_files_of(ways_in, &heard.events);
+        if heard.disk_changed {
+            look_at_one_held_file(ways_in);
         }
     }
 }
@@ -223,6 +239,35 @@ fn start_the_windows_again(ways_in: &WaysIn) {
     );
 }
 
+/// Settles each file that `events` changed or renamed, once.
+fn settle_the_files_of(ways_in: &WaysIn, events: &[Event]) {
+    let files_to_settle: BTreeSet<&FilePath> =
+        events.iter().filter_map(Event::file_to_settle).collect();
+    for file in files_to_settle {
+        // What `settle` answers is no fault, whatever it is: a text that does not parse waits for
+        // the next edit, one that has moved on is announced again, and a workspace that refuses is
+        // closed.
+        let settle_it = || drop(settle(&ways_in.workspace, file));
+        going_on_after_a_panic(settle_it, || file_not_settled_text(file));
+    }
+}
+
+/// Has the workspace look at one file it holds, open or set aside, and sees to it
+/// that the next turn looks at another if one may wait.
+///
+/// After a panic another may wait too. The file that failed has had its turn in the round already,
+/// so the turns end. A workspace that refuses is closed, and has nothing more to look at.
+fn look_at_one_held_file(ways_in: &WaysIn) {
+    let look = || {
+        if take_in_from_disk(&ways_in.workspace) == Ok(MoreWaits::Yes) {
+            ways_in.announced.nudge();
+        }
+    };
+    if going_on_after_a_panic(look, held_file_not_looked_at_text) == Ended::InAPanic {
+        ways_in.announced.nudge();
+    }
+}
+
 fn change_not_passed_on_text() -> String {
     "the core failed while it passed a change on. No edit is lost: open windows connect again, and \
      then show the change."
@@ -241,11 +286,25 @@ fn windows_not_closed_text() -> String {
         .to_string()
 }
 
+fn disk_not_watched_text(reason: &str) -> String {
+    format!(
+        "the core cannot watch this folder for changes made by other programs: {reason}. All else \
+         works, but an open window shows such a change only when a window next gets the focus, or a \
+         command names the file."
+    )
+}
+
 fn file_not_settled_text(file: &FilePath) -> String {
     format!(
         "the core failed while it read the nodes of {file} again after a change. No edit is lost, and \
          open windows show the change. It tries again after the next change to the file."
     )
+}
+
+fn held_file_not_looked_at_text() -> String {
+    "the core failed while it looked at a file on the disk. No edit is lost, but if the file changed there, \
+     an open window may not show that until something in this folder changes again."
+        .to_string()
 }
 
 /// The two ways into the core of one repository: requests from the command line, and agents'
@@ -258,6 +317,8 @@ struct WaysIn {
     workspace: Arc<Workspace>,
     documents: Arc<Documents>,
     announced: Announced,
+    // What changes the open files from outside. Only a core that serves watches it.
+    disk: RealDisk,
 }
 
 impl WaysIn {
@@ -265,7 +326,7 @@ impl WaysIn {
     /// it. A client uses only the link of one of them: its workspace, agents and documents stay empty,
     /// and nothing is announced.
     fn to_the_core_at(root: &Path) -> WaysIn {
-        let (workspace, announced) = Workspace::real(root.to_path_buf());
+        let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
         let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
@@ -281,6 +342,7 @@ impl WaysIn {
             workspace,
             documents,
             announced,
+            disk,
         }
     }
 }

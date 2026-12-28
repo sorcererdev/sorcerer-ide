@@ -1,7 +1,7 @@
 //! The exchange with the core once the document is open: what is to be sent, what is awaited, the row of
 //! actions that waits for it, and what was pressed meanwhile.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use sorcerer_ide::protocol::messages::{Request, WireBlockChange, WireRefusal};
 
@@ -25,6 +25,8 @@ pub(crate) enum Asked {
     Saved,
     /// The whole document, to be read again.
     DocumentAgain,
+    /// The core, to look at the disk.
+    ToLook,
 }
 
 /// What the action that paused a row wants of the core.
@@ -76,8 +78,9 @@ pub(crate) enum InLine {
     CompositionBegun,
 }
 
-/// The exchange with the core. One request is in flight at a time: edits before a reading, and a
-/// reading before an undo, a redo or a save.
+/// The exchange with the core. One request is in flight at a time: edits before a look at the disk, a look
+/// before a reading, and a reading before an undo, a redo or a save. Nothing rests on the look being before
+/// the reading: the document read may then have what the look found, which saves reading it again.
 ///
 /// With `x` typed, its edit is to be sent and the row waits. Once it is sent its answer is awaited, and
 /// a `y` pressed then is in line. The answer lets the row go on to its end, and then the `y` is taken.
@@ -86,6 +89,10 @@ pub(crate) struct Exchange {
     /// What is to be sent for the row that waits.
     wanted: Option<Wanted>,
     tries: Tries,
+    look: Look,
+    /// The blocks that the core had a text to give of in a moment, as it said in the last reading on this
+    /// connection: the number of each, and of the last change it had followed.
+    to_come: BTreeSet<(u64, u64)>,
     reading: Reading,
     awaited: Option<Asked>,
     clipboard: Clipboard,
@@ -119,6 +126,15 @@ enum Reading {
     InAMoment,
     /// It is asked for once nothing else is awaited.
     Needed,
+}
+
+/// Whether the core is to look at the disk, as something may have changed there that nobody told of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Look {
+    #[default]
+    NotWanted,
+    /// It is asked for once nothing else is awaited.
+    Wanted,
 }
 
 /// What has become of asking the window for what the clipboard holds. This is apart from what is awaited
@@ -168,6 +184,11 @@ impl Exchange {
                 request_to_type(document, &planned, group),
                 Asked::IndentsOut,
             )),
+            waits if self.look == Look::Wanted => {
+                self.wanted = waits;
+                self.look = Look::NotWanted;
+                Some((Request::LookAtTheDisk, Asked::ToLook))
+            }
             waits if self.reading == Reading::Needed => {
                 self.wanted = waits;
                 self.reading = Reading::NotNeeded;
@@ -184,7 +205,10 @@ impl Exchange {
 
     /// Whether nothing is to be sent and no answer is awaited.
     pub(crate) fn is_settled(&self) -> bool {
-        self.awaited.is_none() && self.wanted.is_none() && self.reading != Reading::Needed
+        self.awaited.is_none()
+            && self.wanted.is_none()
+            && self.look == Look::NotWanted
+            && self.reading != Reading::Needed
     }
 
     /// An answer has come: what it is to. `None` when none was awaited.
@@ -243,6 +267,16 @@ impl Exchange {
             AfterRefusal::IsAskedAgain
         } else {
             AfterRefusal::Ends
+        }
+    }
+
+    /// Whether an edit in block number `block` is to be sent.
+    pub(crate) fn wants_to_edit(&self, block: u64) -> bool {
+        match &self.wanted {
+            Some(Wanted::Edits { planned, .. } | Wanted::IndentsOut { planned, .. }) => {
+                planned.edits.iter().any(|edit| edit.block == block)
+            }
+            Some(Wanted::Turns(_) | Wanted::Save) | None => false,
         }
     }
 
@@ -395,6 +429,25 @@ impl Exchange {
     /// The landings that waited for the document, which wait no more. Mostly there are none.
     pub(crate) fn landings_that_waited(&mut self) -> Vec<Landing> {
         std::mem::take(&mut self.landings)
+    }
+
+    // --- Having the core look at the disk ---
+
+    /// Has the core look at the disk. Asked for twice before it is sent, it is sent once.
+    pub(crate) fn have_the_core_look(&mut self) {
+        self.look = Look::Wanted;
+    }
+
+    /// The document was read, and `to_come` are the blocks in it that the core has a text to give of in a
+    /// moment. Where one of them was not in the last reading, the core is to look at the disk.
+    ///
+    /// Block 2 read as `(2, 0)` has the core look, and read so again it does not. Read as `(2, 1)` it does:
+    /// the core took change 1 in, and the disk has changed again since.
+    pub(crate) fn has_read(&mut self, to_come: BTreeSet<(u64, u64)>) {
+        if !to_come.is_subset(&self.to_come) {
+            self.have_the_core_look();
+        }
+        self.to_come = to_come;
     }
 }
 

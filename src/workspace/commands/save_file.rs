@@ -50,7 +50,7 @@ pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec
         let checked = check_every_target(workspace, open, request);
         Ok(match checked.files {
             Ok(files) => write_each(workspace, checked.open, files, request.author),
-            // No events: the disk's text is never taken in over unsaved edits.
+            // No events: with unsaved edits the disk's text is never taken in, nor the file closed.
             Err(refusal) => Outcome::refused(checked.open, Vec::new(), refusal),
         })
     })

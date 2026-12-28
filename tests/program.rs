@@ -36,8 +36,9 @@ use support::{
 };
 use tempfile::TempDir;
 
-/// The longest any one wait may take. No passing test comes near it.
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// The longest any one wait may take. A passing test comes near it only on a busy disk under macOS, where
+/// all the tests of this file together were seen to take 25 seconds.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
 /// A repository in a temporary folder, with version A in it, and a socket folder of its own so
 /// that no other test or program shares the socket.
@@ -944,6 +945,79 @@ fn an_agents_replace_appears_on_a_watching_connection() {
         version_a_commented()
     );
     repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+/// The one test that runs the program's own look at the disk. The new text is renamed into its place, as
+/// many editors save, so that the file is never seen half written. While the disk is busy, or was just
+/// before the core started, macOS may never tell of a change, so the change is
+/// made again until it is told.
+#[test]
+fn a_file_another_program_changes_appears_on_a_watching_connection() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let block = version_a_added(&watched);
+
+    let told = told_while_repeating(&watched, || {
+        let written_beside = repository.folder.path().join("written_beside");
+        std::fs::write(&written_beside, version_a_commented()).unwrap();
+        std::fs::rename(&written_beside, repository.file()).unwrap();
+    });
+
+    let Message::Push(Push::BlockChanged { change, .. }) = told else {
+        panic!("expected the push of a change, got {told:?}");
+    };
+    assert_eq!((change.block, change.number), (block.number, 1));
+    assert_eq!(change.author, "disk");
+    assert_eq!(
+        with_edits(&block.text, &change.edits),
+        version_a_commented()
+    );
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+}
+
+/// The first message on `watched` while `change` is made, and made again each time nothing has come for a
+/// tenth of a second. No outcome rests on that time: a longer one only makes the test slower.
+fn told_while_repeating(watched: &Watched, change: impl Fn()) -> Message {
+    let latest = Instant::now() + LONGEST_WAIT;
+    while Instant::now() < latest {
+        change();
+        let soon = Instant::now() + Duration::from_millis(100);
+        if let Some(message) = next_message(watched, Some(soon)).unwrap() {
+            return message;
+        }
+    }
+    panic!("nothing was told in {LONGEST_WAIT:?}");
+}
+
+/// One hint has every held file looked at, though the program looks at one in each turn. The file that
+/// changed is the last in path order, and is under `target/`, where a change is no hint: so the one hint is
+/// the look that is asked for.
+#[test]
+fn one_hint_has_each_held_file_looked_at() {
+    let repository = Repository::with_version_a();
+    let last = repository.folder.path().join("target/last.rs");
+    std::fs::create_dir(last.parent().unwrap()).unwrap();
+    std::fs::write(&last, "fn a() {}\n").unwrap();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    version_a_added(&watched);
+    let block = file_added(&watched, "target/last.rs");
+
+    std::fs::write(&last, "fn b() {}\n").unwrap();
+    ask(&watched, &Request::LookAtTheDisk).unwrap();
+
+    // The push can come before the reply.
+    let change = loop {
+        if let Message::Push(Push::BlockChanged { change, .. }) = next(&watched) {
+            break change;
+        }
+    };
+    assert_eq!((change.block, change.number), (block.number, 1));
+    assert_eq!(change.author, "disk");
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     core.ended_well();
 }
 

@@ -14,14 +14,17 @@ use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlockChange, WireNode,
 };
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use support::watched_core::{
     WatchedCore, assert_a_client_can_close_its_connection, assert_closed_watchers_can_watch_again,
     assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
     read_while_typing_200_edits, summary, typed_at,
 };
-use support::{A_PATH, NOW_COMMENTED};
+use support::{A_PATH, NOW_COMMENTED, VERSION_A, held};
 
 /// The most lines that may wait for a connection.
 const MOST_WAITING: usize = 10_000;
@@ -375,4 +378,106 @@ fn a_push_is_marked_as_one_and_a_reply_is_not() {
     let json = serde_json::to_string(&reply).unwrap();
     assert_eq!(json, r#"{"ok":"stopped"}"#);
     assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), reply);
+}
+
+#[test]
+fn block_lost_is_one_line_of_json() {
+    let lost = Push::BlockLost {
+        document: "main".to_string(),
+        block: 1,
+    };
+
+    let line = serde_json::to_string(&lost).unwrap();
+
+    assert_eq!(line, r#"{"push":"block_lost","document":"main","block":1}"#);
+    assert_eq!(lost.document(), "main");
+    assert_eq!(
+        serde_json::from_str::<Message>(&line).unwrap(),
+        Message::Push(lost)
+    );
+}
+
+#[test]
+fn a_deleted_file_reaches_a_watcher_as_a_lost_block() {
+    let core = WatchedCore::in_memory();
+
+    let told = core.while_serving(|| {
+        let watched = core.watching("main");
+        core.add_version_a("main");
+        let the_file = NodesRequest {
+            file: FilePath::new(A_PATH).unwrap(),
+            kind: None,
+            lines: None,
+        };
+        let whole_file = nodes(&core.workspace, &the_file).unwrap().remove(0);
+        let request = DeleteFileRequest {
+            file: FilePath::new(A_PATH).unwrap(),
+            node: held(whole_file.id),
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        delete_file(&core.workspace, &request).unwrap();
+        core.pass_on();
+        next(&watched)
+    });
+
+    assert_eq!(
+        told,
+        Message::Push(Push::BlockLost {
+            document: "main".to_string(),
+            block: 1
+        })
+    );
+}
+
+/// Has the core take in all that it was told of, and passes on what that announced.
+fn take_in_and_pass_on(core: &WatchedCore) {
+    while take_in_from_disk(&core.workspace) == Ok(MoreWaits::Yes) {}
+    core.pass_on();
+}
+
+#[test]
+fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+
+    let (lost, back) = core.while_serving(|| {
+        let watched = core.watching("main");
+        core.add_version_a("main");
+        disk.delete(A_PATH);
+        disk.tell_something_changed();
+        take_in_and_pass_on(&core);
+        disk.write(A_PATH, VERSION_A);
+        disk.tell_something_changed();
+        take_in_and_pass_on(&core);
+        (next(&watched), change_in(next(&watched)))
+    });
+
+    assert!(
+        matches!(lost, Message::Push(Push::BlockLost { block: 1, .. })),
+        "{lost:?}"
+    );
+    assert_eq!(
+        (back.block, back.number, back.author.as_str()),
+        (1, 1, "disk")
+    );
+    assert!(back.old.starts_with("5613ed51"), "{}", back.old);
+    assert_eq!((back.new, back.edits), (back.old, vec![]));
+}
+
+#[test]
+fn a_change_nobody_told_of_reaches_every_watcher_after_look_at_the_disk() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+
+    let told = core.while_serving(|| {
+        let [asking, other] = [core.watching("main"), core.watching("main")];
+        core.add_version_a("main");
+        disk.write(A_PATH, &format!("// one\n{VERSION_A}"));
+        ask(&asking, &Request::LookAtTheDisk).unwrap();
+        assert_eq!(next(&asking), Message::Reply(Reply::Ok(Answer::Looking)));
+        take_in_and_pass_on(&core);
+        [next(&asking), next(&other)].map(change_in)
+    });
+
+    for change in told {
+        assert_eq!((change.number, change.author.as_str()), (1, "disk"));
+    }
 }

@@ -85,6 +85,15 @@ impl TestLink {
             .filter(|request| matches!(request, Request::DocumentText { .. }))
             .count()
     }
+
+    /// How often the core was asked to look at the disk.
+    pub fn looks(&self) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked
+            .iter()
+            .filter(|request| matches!(request, Request::LookAtTheDisk))
+            .count()
+    }
 }
 
 impl CoreLink for TestLink {

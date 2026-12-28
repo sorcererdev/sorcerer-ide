@@ -16,6 +16,7 @@ use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
 use sorcerer_ide_window::theme::Theme;
+use std::sync::Arc;
 use support::{
     A_PATH, TestCore, VERSION_A, character_width, click, cursor_painted, is_near, key_down,
     last_key, last_painted, on_row, press_as_reported, text_of, text_of_the_last_row,
@@ -110,6 +111,25 @@ fn the_system_dark_paints_the_dark_theme_and_light_the_light(cx: &mut TestAppCon
         Theme::Dark.colour(Colour::Keyword),
         Theme::Light.colour(Colour::Keyword)
     );
+}
+
+/// The person goes to another program, and comes back.
+#[gpui::test]
+fn a_window_that_becomes_active_has_the_core_look(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (_window, cx) = window_over(settled, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let looks_at_first = link.looks();
+
+    cx.deactivate_window();
+    assert_eq!(link.looks(), looks_at_first, "nobody looks at it");
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+
+    assert_eq!(link.looks(), looks_at_first + 1);
 }
 
 #[gpui::test]

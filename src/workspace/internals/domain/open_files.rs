@@ -1,6 +1,6 @@
 //! The open files, and the cell that holds them and the lock commands take.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use super::author::Event;
@@ -15,9 +15,17 @@ use super::refusal::Refusal;
 #[derive(Clone, Debug, Default)]
 pub struct OpenFiles {
     open: BTreeMap<FilePath, Arc<OpenFile>>,
-    /// The last change of each file that was changed and then closed. The file goes
-    /// on from it when it is opened or made again, so a number never names two changes of one path.
+    /// Each file that was open and went from its path, as it was held then: its text, its steps and its
+    /// changes. It is closed to everyone. When another program puts a file at the path again, that is
+    /// the next change from the text here, so a path has one history and a file that went is a gap in
+    /// it, not its end. No path is both here and in `open`.
+    set_aside: BTreeMap<FilePath, Arc<OpenFile>>,
+    /// The last change of each path that a file was renamed to while nobody had it open. The file
+    /// goes on from it when it is opened, so a number never names two changes of one path.
     last_changes_of_the_closed: BTreeMap<FilePath, LastChange>,
+    /// What is left of the round that is on: the files still to be looked at since the disk was last said
+    /// to have changed.
+    still_to_look_at: BTreeSet<FilePath>,
 }
 
 impl OpenFiles {
@@ -26,47 +34,84 @@ impl OpenFiles {
         self.open.get(path)
     }
 
+    /// The file that was open at `path`, as it was held when it went from there, or `None` when no
+    /// file did, or another one is there since.
+    pub fn file_set_aside(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
+        self.set_aside.get(path)
+    }
+
+    /// The file held at `path`, open or set aside: the text that the next change there starts from.
+    pub fn held(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
+        self.get(path).or_else(|| self.file_set_aside(path))
+    }
+
     /// The open files with their paths, in path order.
     pub fn iter(&self) -> impl Iterator<Item = (&FilePath, &Arc<OpenFile>)> {
         self.open.iter()
     }
 
-    /// These open files with `file` at `path`, in place of what was there. The other files are
-    /// shared, not copied.
+    /// These open files with `file` at `path`, in place of what was there, open or set aside. The
+    /// other files are shared, not copied.
     pub fn with(&self, path: &FilePath, file: impl Into<OpenFile>) -> OpenFiles {
         let mut after = self.clone();
+        after.set_aside.remove(path);
         after.open.insert(path.clone(), Arc::new(file.into()));
         after
     }
 
-    /// These open files without the one at `path`, which is closed: its changes are dropped, and
-    /// the number of its last one is remembered. The others are shared.
+    /// These open files without the one at `path`, which is closed and set aside as it was held. The
+    /// others are shared.
     pub fn without(&self, path: &FilePath) -> OpenFiles {
-        let mut after = self.remembering(path, self.last_change(path));
-        after.open.remove(path);
+        let mut after = self.clone();
+        after.set_aside.extend(after.open.remove_entry(path));
         after
     }
 
-    /// The last change to the file at `path`, open or closed: none yet when it was
-    /// never changed here. A file just opened or made goes on from it.
+    /// The last change to the file at `path`, open or not: none yet when it was never changed here. A
+    /// file just opened or made goes on from it.
     pub fn last_change(&self, path: &FilePath) -> LastChange {
-        match self.get(path) {
-            Some(file) => file.changes.last_change(),
-            None => {
-                let closed = self.last_changes_of_the_closed.get(path);
-                closed.copied().unwrap_or_default()
-            }
+        if let Some(file) = self.get(path) {
+            return file.changes.last_change();
         }
+        let set_aside = self.file_set_aside(path);
+        let set_aside = set_aside.map(|file| file.changes.last_change());
+        let closed = self.last_changes_of_the_closed.get(path).copied();
+        set_aside.max(closed).unwrap_or_default()
     }
 
-    /// These open files, remembering that the last change at `path`, which is closed or about to
-    /// be, was `last`. For a file never changed there is nothing to remember.
-    pub fn remembering(&self, path: &FilePath, last: LastChange) -> OpenFiles {
+    /// These open files once a file that nobody has open was renamed to `path`: the last change there
+    /// was `last`, and what was set aside there is dropped, as it was another file. For a path never
+    /// changed there is no number to remember.
+    pub fn with_a_closed_file_at(&self, path: &FilePath, last: LastChange) -> OpenFiles {
         let mut after = self.clone();
+        after.set_aside.remove(path);
         if last != LastChange::NoneYet {
             after.last_changes_of_the_closed.insert(path.clone(), last);
         }
         after
+    }
+
+    /// Whether a round is on: a file is still to be looked at.
+    pub fn is_looking(&self) -> bool {
+        !self.still_to_look_at.is_empty()
+    }
+
+    /// These open files at the start of a round: every file held, open or set aside, is to be looked at.
+    pub fn with_every_file_to_look_at(&self) -> OpenFiles {
+        let held = self.open.keys().chain(self.set_aside.keys());
+        OpenFiles {
+            still_to_look_at: held.cloned().collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The next file to look at, the first in path order, and these open files with that one out of the
+    /// round. With `src/a.rs` and `src/b.rs` still to be looked at it is `src/a.rs`, and `src/b.rs` is left.
+    /// `None` when no round is on.
+    pub fn without_the_next_to_look_at(&self) -> (Option<FilePath>, OpenFiles) {
+        let mut after = self.clone();
+        let next = after.still_to_look_at.pop_first();
+        (next, after)
     }
 }
 

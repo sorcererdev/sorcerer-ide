@@ -121,6 +121,11 @@ impl Document {
         self.blocks_of(file).next().is_some()
     }
 
+    /// The numbers of the blocks of `file`, in the document's order, top first.
+    pub fn numbers_of_blocks_of(&self, file: &FilePath) -> Vec<BlockNumber> {
+        self.blocks_of(file).map(Block::number).collect()
+    }
+
     fn blocks_of<'a>(&'a self, file: &'a FilePath) -> impl Iterator<Item = &'a Block> {
         self.blocks.iter().filter(move |block| block.file() == file)
     }

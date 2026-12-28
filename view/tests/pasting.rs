@@ -12,9 +12,7 @@ use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked, edits_in, edits_sent};
 use support::by_hand::{block_after, change, pushed, refused, replacing, text_of_main, typed};
 use support::keys::{agent_renames_at, assert_typed};
-use support::{
-    Desk, VERSION_A, block, document, head, lost_block, press, run, view_of_blocks_with_mapping,
-};
+use support::{Desk, VERSION_A, block, document, head, press, run, view_of_blocks_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
@@ -749,7 +747,7 @@ fn the_block_can_go_while_the_clipboard_is_awaited() {
     let mut view = view_that_waits("ab\n");
     view.take(pushed(change(5, 0, "o")));
     assert_eq!(view.next_request(), Some(text_of_main()));
-    view.take(document(vec![lost_block(1)]));
+    view.take(document(vec![]));
 
     view.take(clipboard("x"));
     assert_eq!(view.status(), "paste after cannot run now");

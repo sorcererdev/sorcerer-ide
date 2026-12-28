@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlock, WireBlockChange, WireMade, WireRefusal, WireSavedFile,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireRefusal,
+    WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
 use crate::copy::{Applied, Left};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::{Awaited, Opening};
+use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
@@ -113,6 +115,8 @@ impl View {
                 self.end_the_row_saying(NO_ANSWER_TO_SAVING.to_string());
             }
             (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
+            // What the look finds comes as pushes. A core that refuses is ending, and the link closes.
+            (Some(Asked::ToLook), _) => {}
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -149,7 +153,7 @@ impl View {
     ) {
         let landings = planned.landings_after(made, changes);
         match self.apply(made, changes).left {
-            Left::Nothing => self.land(&landings),
+            Left::Nothing => self.land_where_the_text_changed(landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
         }
     }
@@ -158,6 +162,19 @@ impl View {
         match self.exchange.refused(planned, refusal) {
             AfterRefusal::IsAskedAgain => {}
             AfterRefusal::Ends => self.end_the_row_saying(refusal.text.clone()),
+        }
+    }
+
+    /// Ends the row that waits when it wants an edit in a text that is out of date, as a refusal by the core
+    /// does. It is so whether the text was so before the edit was planned or only after it.
+    ///
+    /// The core is not asked: the text shown is not the one the edit would be made in. Once the file is back
+    /// the core tells of it by a change, or the document is read, and then the text can be edited again.
+    pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
+        let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
+        let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));
+        if let Some(why) = self.blocks().iter().filter(edited).find_map(refusal) {
+            self.end_the_row_saying(why);
         }
     }
 
@@ -178,8 +195,7 @@ impl View {
         let landings = Vec::from_iter(landing_of_a_turn(&self.document.copy().not_had(changes)));
         match self.take_changes(changes) {
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
-            Left::Nothing if landings.is_empty() => {}
-            Left::Nothing => self.land(&landings),
+            Left::Nothing => self.land_where_the_text_changed(landings),
         }
     }
 
@@ -226,6 +242,7 @@ impl View {
         if self.has_opened() {
             self.show_the_notice_from_before_the_close();
         }
+        self.have_the_core_look_for_a_text_to_come(reply);
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
@@ -241,8 +258,8 @@ impl View {
             Reply::Ok(_) if had_opened && !says_the_summary => {}
             Reply::Ok(_) => self.status = self.document.copy().summary_text(),
         }
-        if !landings.is_empty() && !matches!(reply, Reply::Refused(_)) {
-            self.land(&landings);
+        if !matches!(reply, Reply::Refused(_)) {
+            self.land_where_the_text_changed(landings);
         }
     }
 
@@ -260,6 +277,16 @@ impl View {
     fn show_the_notice_from_before_the_close(&mut self) {
         let before = self.notice_before_the_close.take();
         self.notice = self.notice.take().or(before);
+    }
+
+    /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
+    /// date does not have them, so nothing lands in it, and with no landing left the selections stay.
+    fn land_where_the_text_changed(&mut self, mut landings: Vec<Landing>) {
+        let copy = self.document.copy();
+        landings.retain(|landing| !copy.is_out_of_date(landing.at.block));
+        if !landings.is_empty() {
+            self.land(&landings);
+        }
     }
 
     /// Leaves a selection at each of `landings`, places in the text as it is now, and shows the first.
@@ -284,7 +311,14 @@ impl View {
                 self.take_changes(std::slice::from_ref(change));
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
+            Push::BlockLost { block, .. } => self.take_a_loss(*block),
         }
+    }
+
+    /// Shows block number `block` as lost, with the text it had. All else stays as it is: what is selected,
+    /// the mode, and what waits.
+    fn take_a_loss(&mut self, block: u64) {
+        self.document.take_loss(block, self.colours.as_ref());
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
@@ -366,19 +400,40 @@ impl View {
         self.rest_the_heads();
     }
 
-    /// A moment has passed: a block that is behind may have its text by now, and whoever was changing
-    /// a block whose mark is in doubt may have done.
+    /// A moment has passed: the core may have a text to give by now that it had not, and whoever was
+    /// changing a block whose mark is in doubt may have done.
     pub(super) fn read_what_waited_a_moment(&mut self) {
         if self.has_something_to_read_in_a_moment() {
             self.exchange.read_again();
         }
     }
 
-    /// Whether a block is behind its file, or a mark is in doubt.
+    /// Whether a text is to come, or a mark is in doubt.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
         let is_in_doubt =
-            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_block_behind();
+            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_text_to_come();
         self.has_opened() && is_in_doubt()
+    }
+
+    // --- The disk ---
+
+    /// Has the core look at the disk, once the document is there. Before that and while the core is gone
+    /// nothing is asked.
+    pub(super) fn have_the_core_look_if_it_is_there(&mut self) {
+        if self.has_opened() {
+            self.exchange.have_the_core_look();
+        }
+    }
+
+    /// Has the core look at the disk when `reply` is the document, and a block in it has a text to come that
+    /// had none in the last reading, or had followed another change then: the disk has changed, and the
+    /// core has not taken that in.
+    ///
+    /// A block that is read the same again asks for no other look, so this ends.
+    fn have_the_core_look_for_a_text_to_come(&mut self, reply: &Reply) {
+        if let Reply::Ok(Answer::Document(read)) = reply {
+            self.exchange.has_read(blocks_with_a_text_to_come(read));
+        }
     }
 }
 
@@ -399,4 +454,17 @@ fn saved_file_text(saved: &WireSavedFile) -> String {
         Some(refusal) if refusal.text.contains(&saved.file) => refusal.text.clone(),
         Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
+}
+
+/// The blocks that the core has a text to give of in a moment, as `read` came from it: the number of each,
+/// and of the last change it had followed. Block 2 that is behind after change 5 is `(2, 5)`.
+///
+/// They are not asked of the copy: that keeps the text it had of such a block, with the number of that text.
+fn blocks_with_a_text_to_come(read: &WireDocument) -> BTreeSet<(u64, u64)> {
+    let waits =
+        |block: &&WireBlock| why_out_of_date(block).is_some_and(|why| why.passes_in_a_moment());
+    let waiting = read.blocks.iter().filter(waits);
+    waiting
+        .map(|block| (block.number, block.last_change))
+        .collect()
 }

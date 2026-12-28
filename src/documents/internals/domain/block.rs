@@ -52,8 +52,8 @@ pub enum BlockState {
     /// The block's file is there and can be read, but it is at another version than the one the
     /// block's lines were measured in, so where they are now is not known. `document_text` takes a
     /// block through the changes that wait to be followed, so this is only for a change that it cannot
-    /// go through: one on the disk that no command has taken in yet, or one that nobody saw, as when
-    /// the file went from the disk, which closes it, and came back with another text.
+    /// go through: one on the disk that no command has taken in yet, or none at all, as when another
+    /// file with another text was made through the core, or renamed to the path, where the file went.
     Behind,
     /// The block's file is there but cannot be read, and `reason` is the workspace's refusal:
     /// `NotUtf8` once its bytes are not UTF-8 text, or `Disk` with the system's message. It is
@@ -61,7 +61,8 @@ pub enum BlockState {
     /// file is back at its version.
     Unreadable { reason: Refusal },
     /// The block's file is not there: it was deleted or moved away, or a folder stands at its
-    /// path.
+    /// path. When another program puts a file there again, the change that makes from the text that went
+    /// shows the block again.
     Lost,
 }
 

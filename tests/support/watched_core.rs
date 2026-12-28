@@ -23,7 +23,7 @@ use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireNode, WirePlace,
 };
-use sorcerer_ide::workspace::main::{Announced, Workspace};
+use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber};
 
 use super::{A_PATH, VERSION_A};
@@ -38,13 +38,18 @@ pub struct WatchedCore {
 
 impl WatchedCore {
     pub fn in_memory() -> WatchedCore {
+        WatchedCore::in_memory_and_its_disk().0
+    }
+
+    pub fn in_memory_and_its_disk() -> (WatchedCore, TestDisk) {
         let (workspace, disk, announced) = Workspace::in_memory_announcing();
         disk.write(A_PATH, VERSION_A);
         let clock = Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH));
         let agents = Arc::new(Agents::in_memory(clock));
-        WatchedCore::over(workspace, announced, |workspace, documents| {
+        let core = WatchedCore::over(workspace, announced, |workspace, documents| {
             Protocol::in_memory(workspace, agents, documents)
-        })
+        });
+        (core, disk)
     }
 
     /// A core over `workspace`, with the protocol that `protocol_over` builds.
@@ -82,7 +87,7 @@ impl WatchedCore {
     pub fn while_passing_on<T>(&self, test: impl FnOnce() -> T) -> T {
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                while let Some(events) = self.announced.wait() {
+                while let Some(Heard { events, .. }) = self.announced.wait() {
                     push(&self.protocol, follow_changes(&self.documents, &events));
                 }
             });

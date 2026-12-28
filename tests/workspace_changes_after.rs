@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -86,6 +87,22 @@ fn a_change_of_the_disk_that_no_command_took_in_is_not_given() {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
     type_in(&workspace, 0..0, "");
+    disk.write(A_PATH, &VERSION_D);
+
+    let version_a = "5613ed51".to_string();
+    assert_eq!(numbers_after(&workspace, 0), (vec![1], version_a));
+}
+
+/// A file that went and is back is one that moved on the disk: its return has no number either until a
+/// command takes it in, and what is given is the text that went.
+#[test]
+fn a_file_that_came_back_is_given_as_it_was_held_until_its_return_is_taken_in() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, 0..0, "");
+    disk.delete(A_PATH);
+    disk.tell_something_changed();
+    while take_in_from_disk(&workspace) == Ok(MoreWaits::Yes) {}
     disk.write(A_PATH, &VERSION_D);
 
     let version_a = "5613ed51".to_string();

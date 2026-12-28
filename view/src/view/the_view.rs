@@ -174,13 +174,27 @@ impl View {
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
+            Input::BecameActive => self.have_the_core_look_if_it_is_there(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),
             Input::Composed(text) => self.take_the_composed(text),
         }
-        self.list_the_keys_anew();
-        self.take_what_is_in_line();
+        self.go_on_after_an_input();
+    }
+
+    /// Does what is to be done after each input and each action run by name: what the view refuses by
+    /// itself is refused, and what is in line has its turn, until the line is empty, a row pauses again
+    /// or the document is to be read.
+    fn go_on_after_an_input(&mut self) {
+        loop {
+            self.refuse_an_edit_of_a_text_out_of_date();
+            self.list_the_keys_anew();
+            let Some(next) = self.next_in_line() else {
+                break;
+            };
+            self.take_now(next);
+        }
         self.give_up_a_composition_with_no_place();
     }
 
@@ -202,14 +216,6 @@ impl View {
             self.notice_before_the_close = None;
         }
         self.take_now(next);
-    }
-
-    /// Takes what is in line, until it is empty, a row pauses again or the document is to be read.
-    fn take_what_is_in_line(&mut self) {
-        while let Some(next) = self.next_in_line() {
-            self.take_now(next);
-            self.list_the_keys_anew();
-        }
     }
 
     fn next_in_line(&mut self) -> Option<InLine> {
@@ -235,8 +241,7 @@ impl View {
     /// actions waits for the core, `action` waits behind it.
     pub fn run(&mut self, action: Action) {
         self.take_in_turn(InLine::Action(action));
-        self.list_the_keys_anew();
-        self.give_up_a_composition_with_no_place();
+        self.go_on_after_an_input();
     }
 
     pub(super) fn run_now(&mut self, action: Action) {

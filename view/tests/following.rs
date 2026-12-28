@@ -18,10 +18,11 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::following::{TextAtThePlace, byte_after};
 use sorcerer_ide_view::view::View;
+use support::by_hand::look_in_vain;
 use support::recording_link::{RecordingLink, WAIT};
 use support::{
-    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, lost_block, press,
-    run, typed_at, view_of_blocks_with_mapping,
+    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
+    typed_at, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -455,15 +456,14 @@ fn each_block_of_a_file_follows_its_own_changes() {
 }
 
 #[test]
-fn a_lost_block_and_one_that_is_not_there_change_nothing() {
-    let blocks = vec![lost_block(1), block(2, "two\n")];
+fn a_change_to_a_block_that_is_not_there_changes_nothing() {
+    let blocks = vec![block(1, "one\n")];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
     let elsewhere = WireBlockChange {
         block: 9,
         ..change(1, (0, 0), "x")
     };
 
-    view.take(pushed(change(1, (0, 0), "x")));
     view.take(pushed(elsewhere));
 
     assert_eq!(view.blocks(), blocks);
@@ -722,6 +722,7 @@ fn a_push_leaves_the_keys_so_far_and_the_notice() {
 #[test]
 fn a_block_that_is_behind_is_read_again_after_a_moment() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1)]);
+    look_in_vain(&mut view);
     assert!(view.settled());
     assert!(view.wants_a_moment());
     assert_eq!(view.next_request(), None);
@@ -745,9 +746,37 @@ fn a_block_that_is_behind_is_read_again_after_a_moment() {
     assert_eq!(view.next_request(), None);
 }
 
+/// The core looks once, however often the block is read as behind after that. One that was shown in between,
+/// and another block, are behind anew.
+#[test]
+fn a_block_still_behind_after_the_look_asks_for_no_other() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1), block(2, "two\n")]);
+    look_in_vain(&mut view);
+    for _ in 0..3 {
+        read_after_a_moment(&mut view, vec![behind(1), block(2, "two\n")]);
+        assert_eq!(view.next_request(), None);
+    }
+
+    read_after_a_moment(&mut view, vec![behind(1), behind(2)]);
+    look_in_vain(&mut view);
+    read_after_a_moment(&mut view, vec![block(1, "one\n"), behind(2)]);
+    assert_eq!(view.next_request(), None);
+    read_after_a_moment(&mut view, vec![behind(1), behind(2)]);
+    look_in_vain(&mut view);
+    assert_eq!(view.next_request(), None);
+}
+
+/// A moment passes, and the document is read again, now with `blocks`.
+fn read_after_a_moment(view: &mut View, blocks: Vec<WireBlock>) {
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document(blocks));
+}
+
 #[test]
 fn a_push_for_a_block_that_is_behind_has_it_read_again() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1)]);
+    look_in_vain(&mut view);
 
     view.take(pushed(change(1, (0, 0), "x")));
 

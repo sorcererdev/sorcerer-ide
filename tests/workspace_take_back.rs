@@ -8,6 +8,7 @@ use std::ops::Range;
 use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -638,23 +639,62 @@ fn a_file_with_no_changes_here_has_no_edit_to_take_back() {
     assert_eq!(undo(&workspace, A_PATH, &[1]), Err(not_there));
 }
 
-/// The file was saved, deleted on the disk, looked at (which closes it), and is there again. Its
-/// numbers go on, and its old edits are gone.
+/// The file was saved, deleted on the disk, looked at, and is there again with more text. Its return is
+/// change 2, and the edit before it can still be taken back.
 #[test]
-fn an_edit_from_before_its_file_was_closed_is_not_kept() {
+fn an_edit_from_before_its_file_went_is_taken_back_once_it_is_there_again() {
     let (workspace, disk) = over(NOTES, LETTERS);
     type_in(&workspace, NOTES, 0..0, "x");
-    save(&workspace);
-    disk.delete(NOTES);
-    file_text(&workspace, &file(NOTES)).unwrap_err();
-    undo(&workspace, NOTES, &[1]).unwrap_err();
+    save_and_lose(&workspace, &disk, NOTES);
+    disk.write(NOTES, &format!("x{LETTERS}, more"));
+
+    assert_eq!(made(&undo(&workspace, NOTES, &[1]).unwrap()), [(1, 3)]);
+    assert_eq!(text_now(&workspace, NOTES), format!("{LETTERS}, more"));
+}
+
+/// The file comes back without the `x` that was typed. That is a change by the disk, in the way as
+/// any other author's would be.
+#[test]
+fn a_file_that_comes_back_without_an_edit_refuses_to_take_it_back() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "x");
+    save_and_lose(&workspace, &disk, NOTES);
     disk.write(NOTES, LETTERS);
+
+    assert_eq!(
+        undo(&workspace, NOTES, &[1]),
+        Err(changed_since(NOTES, Author::Disk))
+    );
+    assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+/// A file made through the core where one went is another file: the numbers go on, and the old edits
+/// are gone.
+#[test]
+fn an_edit_of_a_file_that_another_was_made_in_place_of_is_not_kept() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "x");
+    save_and_lose(&workspace, &disk, NOTES);
+    let another = CreateFileRequest {
+        file: file(NOTES),
+        text: LETTERS.to_string(),
+        author: PERSON,
+    };
+    create_file(&workspace, &another).unwrap();
 
     assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
     assert_eq!(type_in(&workspace, NOTES, 0..0, "y"), 2);
     assert_eq!(undo(&workspace, NOTES, &[1]), Err(not_kept(NOTES)));
     undo(&workspace, NOTES, &[2]).unwrap();
     assert_eq!(text_now(&workspace, NOTES), LETTERS);
+}
+
+/// Saves everything, removes the file at `path` from the disk, and has the workspace find it gone.
+fn save_and_lose(workspace: &Workspace, disk: &TestDisk, path: &str) {
+    save(workspace);
+    disk.delete(path);
+    file_text(workspace, &file(path)).unwrap_err();
+    undo(workspace, path, &[1]).unwrap_err();
 }
 
 /// A file renamed to a path that had changes of its own brings its changes, whose numbers may be

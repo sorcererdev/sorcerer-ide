@@ -23,4 +23,8 @@ pub enum DocumentEvent {
         version: Version,
         author: Author,
     },
+    /// The file of the document's block number `block` is gone from the disk, whoever took it away,
+    /// so the block is lost. A file with two blocks in the document gives two of these, in the
+    /// document's order.
+    BlockLost { document: DocumentName, block: u64 },
 }

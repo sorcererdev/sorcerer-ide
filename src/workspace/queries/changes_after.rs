@@ -35,16 +35,19 @@ pub struct ChangesAfter {
 /// With `(` and `)` typed into version A as changes 1 and 2, those after 1 are change 2 alone, and
 /// the version is C, `f7dc094e`.
 ///
-/// An open file is given as it is held, and the disk is not looked at: a change of the disk has no
-/// number until a command takes it in. A file that is not open keeps no changes, so there are none,
-/// and the version is the disk's. It is refused as `NoSuchFile` when it is not there, and in the
+/// A file that is held is given so, and the disk is not looked at: a change of the disk has no number
+/// until a command takes it in. That holds for a file that went from the disk too, there again or not:
+/// it is given as it was set aside, and whoever then edits it finds out. A file that is not held has no
+/// changes, and the version is the disk's.
+///
+/// The file is refused as `NoSuchFile` when it is not held and not there either, and in the
 /// other ways a file cannot be read.
 pub fn changes_after(
     workspace: &Workspace,
     request: &ChangesAfterRequest,
 ) -> Result<ChangesAfter, Refusal> {
     let open = workspace.open.now()?;
-    let version = match open.get(&request.file) {
+    let version = match open.held(&request.file) {
         Some(held) => held.text().version(),
         None => file_now(workspace, &open, &request.file)?
             .file
@@ -59,12 +62,12 @@ pub fn changes_after(
 }
 
 /// The changes asked for, as far as the files `open` keep them, oldest first: none for a file that is
-/// not open.
+/// not held.
 pub(in crate::workspace) fn changes_kept(
     open: &OpenFiles,
     request: &ChangesAfterRequest,
 ) -> Vec<ChangeMade> {
-    let held = open.get(&request.file).into_iter();
+    let held = open.held(&request.file).into_iter();
     held.flat_map(|held| held.changes.after(request.after))
         .map(|change| change.made.clone())
         .collect()
