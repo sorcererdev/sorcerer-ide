@@ -44,14 +44,13 @@ read the file.
 
 ### 3.1 What is built
 
-- **A port of `workspace`, `DiskChanges`,** named for what the feature needs: the paths that
-  changed on disk since they were last asked for. Its real adapter watches the repository's
-  folder with the system's watcher and only queues paths, each once. Its in-memory double is told
-  by a test that a path changed. Nothing waits for time: there is no debounce.
-- **A command, `take_in_from_disk`,** given paths. It runs in `Workspace::change`. It drops the
-  paths of files that are not open, runs the look that exists (`look_at_the_disk`) on **one** open
-  file, announces what the look took in, and returns the paths still to look at. One file for
-  each hold of the lock, so a key waits for one file at most, never for a whole checkout.
+- **A port of `workspace`, `DiskChanges`,** named for what the feature needs: whether the disk may have
+  changed since that was last asked (3.5). Its real adapter is told by the system's watcher of the
+  repository's folder. Its in-memory double is told by a test. Nothing waits for time: there is no
+  debounce.
+- **A command, `take_in_from_disk`.** It runs in `Workspace::change`. Once a hint has come it runs the look that
+  exists (`look_at_the_disk`) on **one** held file, announces what the look took in, and says whether more may
+  wait. One file for each hold of the lock, so a key waits for one file at most, never for a whole checkout.
 - **The one thread in `src/main.rs` drains the port** and calls the command until nothing is
   left, between its other work. No second thread joins the features. It must wake for a change on
   disk as it wakes for an event; how the two waits become one is the builder's.
@@ -70,9 +69,8 @@ look finds the disk as last seen and does nothing.
 
 - The watcher is the `notify` crate if its licences pass the dependency check; otherwise the
   system's own interface behind the same port.
-- The whole repository is watched, and the command drops what is not open. A build writes
-  thousands of files under `target/`: the adapter drops paths under the Git folder and `target/`
-  before it queues, and the queue holds each path once.
+- The whole repository is watched, and any sign of a change is a hint that names no file (3.5). A build writes
+  thousands of files under `target/`: a sign of those alone is no hint.
 - A file seen half-written is taken in as it is and again when the write ends. That costs one
   more change and is accepted.
 
@@ -95,6 +93,26 @@ there refuses the undo too, but forgets nothing: unsaved edits may still be held
 Left out: a file made through the core where one went, or renamed to that path, is another file. The
 blocks of the one that went stay `lost` until the document is read again. Part 4 decides whether that is to
 be a return too. A rename on the disk is not followed: the old path has lost its file.
+
+### 3.5 The watcher is a hint
+
+Added on 2026-12-27, decided with the maintainer. It takes the place of a queue of paths.
+
+A system's watcher can tell late, tell of a folder only, or lose count. So what it tells is only a **hint**
+that something may have changed, and names no file. After a hint the core makes a **round**: it looks once at
+every held file, open or set aside, one for each hold of the lock. A hint during a round makes one more round
+after it. A change nobody told of is then found at the next hint of any kind.
+
+Any sign is a hint: an event with no path, an error and a lost count too, and what happens under `.git/`, as
+every git operation ends there. Only what happens under `target/` alone, and that a file was read, are none. The
+start of a watch is a hint.
+
+A window that becomes active gives the same hint, by the new request `look_at_the_disk`, and so does one that
+first reads a block as `behind`. It is not enough for that window to read the document again: a query keeps
+nothing, so no other window would be told.
+
+Left out: a pause between rounds, a check of a file's time and size before it is read, and looks by the clock.
+A round takes milliseconds.
 
 ## 4. A key in a long file
 

@@ -252,33 +252,37 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   is not set aside: it stays open, as `Gone`. A file made through the core where one went, or renamed to
   that path, is another file, and what was set aside there is dropped; only the numbers go on. Else it is
   kept until the core ends, as every file the core has open is.
-- **What other programs change on the disk is taken in without anybody naming it.** The port `DiskChanges`
-  gives the paths that changed, each once, oldest first. In the program and in tests it is a queue in
-  memory. In the program the adapter `WatchedFolder` fills it, with the watcher of the system (the crate
-  `notify`, named in that file alone): it only queues paths, on a thread of its own, with no wait to see
-  whether more comes. It leaves out what is under `target/`, every path that is no `FilePath` (so all of
-  `.git/`), and what says that a file was only opened, read or closed: the core's own look opens the file,
-  so it would look for ever. The command `take_in_from_disk` drops the paths of files neither open nor set
-  aside, looks at one that is, and announces what the look took in. So the watcher only says when to look. What
-  is true is what the look finds, our own save is found to be nothing new, and a file seen half written is
-  looked at again when the rest is told. **Only a core that serves watches.** `Workspace::real_watchable`
-  gives the workspace with its `RealDisk`, and `src/main.rs` calls `RealDisk::watch` before it says that it
-  serves; what that gives is held until the core ends. The command line, the bridge for agents and the
-  window's link build a workspace too, and watch nothing. Where the folder cannot be watched, the core says
-  so once on standard error and works without. **Known limits:** some changes are never told of, and the
-  open files concerned are then found changed when something next names them, as they all were before there
-  was a watcher. On macOS changes are lost without a word while many files are made or removed anywhere on
-  the disk, as by a build, and in the first seconds of a watch that starts just after
-  ([the report](reports/2026-12-27-disk-changes.md) has the numbers). When a folder is renamed or removed
-  whole, a system may tell of the folder only. A watcher that lost count says on Linux, and at times on
-  macOS, that everything is to be looked at, which is dropped, and on Windows it says nothing. On Linux
-  each folder counts towards a limit of the system, those under `target/` and `.git/` too, and one folder
-  that cannot be read, or that goes while the watch starts, leaves the core without a watch until it is
-  started again.
+- **What other programs change on the disk is taken in without anybody naming it.** Any sign that
+  something may have changed is a **hint**, and names no file. The port `DiskChanges` holds one: `hint` says
+  it, and `take_hint` asks whether one came and takes it. After a hint comes a **round**: the command
+  `take_in_from_disk` looks once at every held file, open or set aside, in path order, one file for each
+  call, and announces what each look took in. A hint that comes during a round waits, and makes one more round
+  after it, however many came. So a hint can be late or say too little, and no change is missed for that:
+  what is true is what the look finds. Our own save is found to be nothing new, and a file seen half written
+  is looked at again after the next hint. A look reads one file: about 30 µs with 50 files held and 65 µs with
+  500, so a round takes 1.6 ms and 32 ms, and a key can go between two looks (one Mac, in release).
+- **Who gives a hint.** The adapter `WatchedFolder` has the system's own watcher (the crate `notify`, named in
+  that file alone), and gives a hint once its watch has begun and for each thing it is told: also for an error,
+  a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Two
+  things are none: a change under `target/` alone, and that a file was only opened, read or closed, as the
+  core's own looks would then never end. It reads no file and decides nothing. The command `look_again` gives
+  the same hint, and a client asks for it with `look_at_the_disk`, as a window does when it gets the focus.
+  **Only a core that serves watches.** `Workspace::real_watchable` gives the workspace with its `RealDisk`,
+  and `src/main.rs` calls `RealDisk::watch` before it says that it serves; what that gives is held until the
+  core ends. The command line, the bridge for agents and the window's link build a workspace too, and watch
+  nothing. Where the folder cannot be watched, the core says so once on standard error and works without.
+  **Known limits:** a change shows once the system tells of anything, or a window gets the focus. On macOS the
+  system can be minutes late while many files are made or removed anywhere on the disk
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers), and a window that keeps the focus waits
+  for it. A file under `target/` is looked at in each round, but its own change is no hint. On Linux each
+  folder counts towards a limit of the system, those under `target/` and `.git/` too, and one folder that
+  cannot be read, or that goes while the watch starts, leaves the core without a watch until it is started
+  again: then only the focus gives hints.
 - **Changes have numbers.** Each change to a file has the number after the last one, from 1, with its
   edits and its author. The numbers of a path never begin again while the core runs, also when the
   file is closed and opened, or another file is renamed to that path. So a number never names
   another author's change.
+
 - **Typing does not wait for a parse.** `edit_text` leaves the file with the tree of an older text,
   and `settle` parses the new one: it takes the text under the command lock, parses with no lock
   held, and records the nodes under the lock again if the text is still the same. All the edits typed
@@ -564,7 +568,9 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   every other block.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text` and `add_block` have
-  requests of their own. A block's state is the word `shown`, `behind`, `unreadable` (with a
+  requests of their own. `look_at_the_disk` is `look_again` of `workspace`: it is answered at once, with
+  `looking`, and what the looks find comes to every connection that watches as pushes. A block's state is
+  the word `shown`, `behind`, `unreadable` (with a
   `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
   block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
   which changes the core's state and so is the person's.
@@ -582,13 +588,13 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   above it. It takes the events that `workspace` announced, some at a time. It gives each to
   `follow_changes` and hands what that tells to `push`, one event after another. Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
-  of later changes, never the reply to a key. Last, if a file changed on the disk, it calls
-  `take_in_from_disk` once, which looks at one file, open or set aside, and has itself woken again if more
-  may wait. So what one file's look announced is passed on before the next file is looked at, and a
+  of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
+  `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
+  more may wait. So what one file's look announced is passed on before the next file is looked at, and a
   checkout of many files does not hold up the pushes of a key. A panic ends the work on that one
-  event, or on that one file: the core says on standard error what it means for an open window, and
-  goes on with the next. A guard ends the announcements once the core serves no more requests, which
-  ends the thread, also while changed files still wait.
+  event, or on that one file, which has had its turn in the round: the core says on standard error what it
+  means for an open window, and goes on with the next. A guard ends the announcements once the core serves
+  no more requests, which ends the thread, also while files still wait for their look.
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
   the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
@@ -608,7 +614,8 @@ names them.
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
-  size) and gives a `Frame`: the visible rows as runs of text in a colour, the columns
+  size, that the window became the active one) and gives a `Frame`: the visible rows as runs of text in a
+  colour, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
   core's next request (`next_request`), and
@@ -694,6 +701,14 @@ names them.
   once, by their numbers. Where one is missing, the document is read again. A block whose file is gone is
   judged by the same rule, from the text it keeps, so the change that says the file is back shows it. For
   every other reason a change has the document read again, and so it does where the window never had a text.
+
+  **The view has the core look at the disk for two reasons.** When the window becomes the active one
+  (`Input::BecameActive`) it asks `look_at_the_disk`, as a person who comes back may have changed files
+  in another program. It asks the same when a block is first read as `behind`: the disk has then changed, and
+  the core has not taken it in. A block still `behind` at the next reading asks for no other look, so nothing
+  goes round for ever. The request goes after edits and before a reading. It is no key: a sequence that has
+  begun goes on, and a key pressed meanwhile is taken in its turn. While the document is on its way, or the
+  core is gone, an activation asks nothing.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in

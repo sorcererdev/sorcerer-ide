@@ -16,9 +16,10 @@ real program. All was run on macOS only.
    ISC, Zlib and Unicode-3.0.
 2. **Version 8 of it, not 9.** Version 9 asks for Rust 1.91, and the core promises 1.90. *Cost to change:*
    small, once the core may ask for more.
-3. **Is it enough that macOS loses changes while a build runs?** A checkout made then may not show until
-   something names the file, as before this work. Nothing was built against it. One way would be to look at the
-   open files again from time to time; that is a wait on the clock, which the design leaves out.
+3. **The watcher as a hint is taken:** settled by the maintainer on 2026-12-27, as macOS can tell of a change
+   minutes late while a build runs. Any sign of a change now has the core look at every file it holds, and so
+   does a window that gets the focus. One call in it is new to the maintainer: for the focus there is a new
+   message, `look_at_the_disk`. Reading the document again would have shown the change in that window alone.
 4. **The hand run** is at the end. It is best done before the merge: what a checkout looks like in the window
    is not tested.
 
@@ -26,22 +27,23 @@ real program. All was run on macOS only.
 
 | Part | Built |
 |---|---|
-| The watcher | The core that serves watches its folder with the system's own watcher. It queues the path of each file that changed, once, and does nothing else. |
-| `workspace` | The port `DiskChanges`; the command `take_in_from_disk`, which looks at one file, open or set aside; a file gone from the disk is announced as deleted by `disk` and set aside, and its return is one change by `disk`. |
-| `documents`, `protocol` | Each block of a deleted file is told as `block_lost`, and follows the file's return as any other change. |
-| `src/main.rs` | The one thread that passes changes on also has one changed file looked at in each turn, so a key can go between two files of a checkout. |
-| The view | A block whose file is gone, `behind` or `unreadable` keeps its text and the cursor. It can be read and copied, and an edit in it is refused with the reason. A block whose file is back is shown again, with the cursor on its text. |
+| The watcher | The core that serves watches its folder with the system's own watcher. Whatever that tells is a hint that something may have changed, and names no file: also an error, a lost count, a folder alone, or work under `.git/`. Only changes under `target/` alone, and files only read, are no hint. |
+| `workspace` | The port `DiskChanges`, which holds one hint; the command `take_in_from_disk`, which after a hint looks once at every held file, open or set aside, one for each call; the command `look_again`, which gives a hint; a file gone from the disk is announced as deleted by `disk` and set aside, and its return is one change by `disk`. |
+| `documents`, `protocol` | Each block of a deleted file is told as `block_lost`, and follows the file's return as any other change. The request `look_at_the_disk` is answered at once, and what is found is pushed to every window. |
+| `src/main.rs` | The one thread that passes changes on also has one held file looked at in each turn, so a key can go between two files of a checkout. |
+| The view, the window | A block whose file is gone, `behind` or `unreadable` keeps its text and the cursor. It can be read and copied, and an edit in it is refused with the reason. A block whose file is back is shown again, with the cursor on its text. A window that gets the focus has the core look at the disk, and so has a block when it is first read as `behind`. |
 
 What a change on the disk does to an open file has not changed. With nothing unsaved the disk's text is taken in,
 as one change by `disk`. With unsaved edits the edits stay, the file is marked, and the person settles it.
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,845 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
-Since macOS can lose a change made just after the start, each makes its change again every tenth of a second
+**Tests:** 1,872 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+Since macOS can be late just after the start, most make their change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
 the same one, and a longer pause only makes a test slower. One test runs on Linux only: that a file which is
-only read is not told of.
+only read gives no hint. That a lost count and an error are hints is known from the code only, as no test can
+bring them about.
 
 ## Calls made on the way
 
@@ -56,8 +58,9 @@ only read is not told of.
    they build the same parts. *If wrong:* nothing; they would only watch for no use.
 3. **A folder that cannot be watched is no reason to end.** The core says so once and goes on as it did before.
    *If wrong:* a person who does not read the terminal wonders why a checkout does not show.
-4. **`.git/` and `target/` are left out,** `target/` only at the top of the repository. *If wrong:* a file under
-   `target/` that is open in a window shows a change late.
+4. **What happens under `target/` is no hint,** at the top of the repository only, and what happens under `.git/`
+   is one. So a build causes no looks, and every git operation ends with one round. *If wrong:* a file under
+   `target/` that is open in a window shows a change late, and a commit costs one to three rounds.
 5. **There is no waiting to see whether more comes.** A file seen half written is taken in, and again when the
    rest is there. *If wrong:* a block that flickers, and two changes by `disk` where one was made.
 6. **Links are not followed.** What a link leads to inside the repository is watched where it is. *If wrong:*
@@ -95,26 +98,38 @@ more when the document was read again. The last row says nothing about lost bloc
 | `cargo build` of this repository's core from nothing, over and over | 40 | 12 | 16 of them after 10 s or more, the slowest after 82 s |
 | Nothing, before and after those loads | 40 | 0 | up to 19 s |
 
-In no case did the system say that it had lost something.
+In no case did the system say that it had lost something. A later look at the changes that were not told, on the
+same Mac, found those that could be followed on their way still, minutes late, and none lost for good. After a
+restart of that Mac, with the disk idle, all of 20 changes were told within 12 ms. So the times in this section
+are those of an unwell machine under load.
+
+**What does a look cost?** The core in release, on the real disk of one Mac, with files of 7 KB on average that
+nobody had changed, each round 41 times:
+
+| Files held | One look, half / nine in ten / longest | One round, half / longest |
+|---|---|---|
+| 50 | 30 / 43 / 105 µs | 1.6 / 1.8 ms |
+| 500 | 64 / 79 / 208 µs | 32 / 34 ms |
+
+Finding the file and reading it is 21 µs of that. The rest grows with the number of files held.
 
 ## Known limits
 
-**What the watcher does not tell.** In each of these the file is found changed when something next names it, as
-all files were before.
+**When a change is seen late.** The core finds every change at its next look, and it looks after any sign of a
+change anywhere in the folder, and when a window gets the focus. What is left:
 
-- **A folder renamed or removed whole** may be told as the folder only, and not as the files in it.
-- **On macOS changes are lost for good while the disk is busy,** also with work in another folder, such as a
-  build. The system tells neither of the change nor that it lost one. The same holds for the first seconds of a
-  watch that starts just after such work: in the review's trial, in 10 of 10 starts, up to the first 13 seconds
-  were lost. The numbers are under "What was measured".
-- **A watcher that lost count** says on Linux, and at times on macOS, that everything is to be looked at, and that
-  is dropped. On Windows it says nothing at all.
+- **On macOS the system can be minutes late while the disk is busy,** also with work in another folder, such as a
+  build, and in the first seconds of a watch that starts just after such work. A window that keeps the focus
+  shows the change when the system tells of anything. Going to another program and back shows it at once. The
+  numbers are under "What was measured".
+- **A watcher that lost count** says so on Linux and macOS, and that is a hint. On Windows it says nothing at all.
+- **A file under `target/`** that is open is looked at like any other, but its own change is no hint.
 - **On Linux each folder counts towards a limit of the system** (`fs.inotify.max_user_watches`), those under
-  `target/` and `.git/` too, as they are left out only once they are told of. A folder made when the limit is
-  reached is missed without a word. The first files put into a new folder can be missed as well.
+  `target/` and `.git/` too. What changes in a folder made when the limit is reached is no hint. Nor are the
+  first files put into a new folder at times; a git operation ends with a hint all the same.
 - **On Linux one folder can keep the watch from starting:** one that may not be read, one that goes while the
   folders are gone through, as under `target/` during a build, or one over the limit. The core then says so
-  once and has no watch until it is started again.
+  once and has no watch until it is started again. Only the focus of a window has it look then.
 - **A disk on a network** may tell nothing.
 
 **What the window shows**
@@ -124,9 +139,9 @@ all files were before.
   read again. A folder put where an open file was is a file gone, and is told.
 - **A file made through the core where one went,** or renamed to that path, is another file. The blocks of the
   one that went stay `lost` until the document is read again. Part 4 decides whether that is to be a return too.
-- **A block of a part of a file can be `behind` for good:** where the watcher never tells of a change, and where
-  another file was made through the core as above. The window then has the document read again every
-  250 ms, without end. That is older than this work. The return of a file no longer leads to it.
+- **A block of a part of a file can be `behind` for good** where another file was made through the core as above.
+  The window then has the document read again every 250 ms, without end. That is older than this work. A change
+  that nobody told of no longer leads to it: a block first read as `behind` has the core look once.
 - **A late `block_lost` can mark a block that is there.** A reading of the document can overtake it. If the
   file is back by then, the reading has the text, and with it the number of the change that the return will
   be. Then the loss is told, and after it that change, which the window takes for one it has. The block says
@@ -142,15 +157,18 @@ all files were before.
 
 - **A file that went is kept as it was,** until a file is made at its path through the core, or the core ends. It
   costs what the open file cost. A core started again has nothing kept.
-- **A repository that builds elsewhere than in `target/`** has those paths queued. Each costs one look in a set,
-  and one in the open files under the lock.
+- **Work in the folder outside `target/`** has every held file looked at, over and over for as long as it lasts: a
+  build that writes elsewhere, a generator, a log. With 50 files held a round is under 2 ms, and with 500 it is
+  32 ms, on one Mac. It would show with hundreds of files held, very large ones, or a disk on a network. A program
+  that writes into the folder each time the core reads a file would keep it looking without end.
 - **A key waits while a changed file is looked at.** The lock is not given out in turn, so it may wait for more
   than one, but the core does other work between two files.
 - **On macOS the start can take a moment,** when many files were just made: 1 to 2 ms as a rule, and up to 3
   seconds was seen. `serving` is printed after it.
 
-**Not run:** the tests on Linux and Windows; CI will show them. The code was checked for both, without the C
-parts, and the core was built and its program tested with Rust 1.90.
+**Not run:** the tests on Linux and Windows; CI will show them. Before the watcher became a hint the code was
+checked for both, without the C parts, and the core was built and its program tested with Rust 1.90. That was
+not done again since.
 
 ## Hand run
 
@@ -174,5 +192,5 @@ Begin with nothing unsaved and `git status` clean.
 | 4 | With nothing unsaved, delete the open file (`rm`) | The block says `lost` and keeps its text; a key that types is refused, with the reason | |
 | 5 | Put the file back (`git checkout -- src/platform/adapters/fixed_clock.rs`) | The block shows again by itself, with the cursor where it was, and can be typed in; `u` still takes back what was typed before 4 | |
 | 6 | Have an agent change files and run `cargo build` meanwhile, and type in the window | No letter is slow or lost; the agent's changes show | |
-| 7 | Do 1 again while the agent and the build go on | As 1, but the new text may come a minute late or not at all (see the known limits); the core's terminal says nothing | |
+| 7 | Do 1 again while the agent and the build go on, then go to another program and back to the window | As 1. The new text may come late by itself, and shows at once when the window gets the focus; the core's terminal says nothing | |
 | 8 | Leave all alone for a minute and look at the core in Activity Monitor | It uses no processor time | |

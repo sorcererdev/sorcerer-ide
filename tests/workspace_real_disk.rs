@@ -1160,10 +1160,13 @@ fn a_folder_renamed_away_is_found_through_the_folder_s_event() {
 /// checks that the watcher of all of `root` gave no hint but the one of its start. So `change` is to write
 /// under `target/`.
 fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
-    let (_workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
-    let _watch = disk.watch().unwrap();
-    assert!(announced.wait().unwrap().disk_changed);
-    let of_target = Watching::with_open(&root.join("target"), &[]);
+    let target = root.join("target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("held.rs"), "fn a() {}\n").unwrap();
+    // With no file held there is no round, and nothing would tell of a hint.
+    let watching = Watching::with_open(root, &["target/held.rs"]);
+    watching.take_in();
+    let of_target = Watching::with_open(&target, &[]);
 
     of_target.while_repeating(change, || {
         for _ in 0..10 {
@@ -1171,8 +1174,7 @@ fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
         }
     });
 
-    announced.end();
-    assert_eq!(announced.wait(), None);
+    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
 }
 
 /// Here the root is not made anew: macOS may still tell of what was made just before a watch.
@@ -1180,7 +1182,6 @@ fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
 fn a_change_under_target_alone_gives_no_hint() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let made = root.join("target/made.rs");
-    fs::create_dir_all(root.join("target")).unwrap();
 
     assert_gives_no_hint(root, || fs::write(&made, "fn a() {}\n").unwrap());
 }
@@ -1191,7 +1192,6 @@ fn a_change_under_target_alone_gives_no_hint() {
 #[test]
 fn a_file_that_is_only_read_gives_no_hint() {
     let dir = repository();
-    fs::create_dir(dir.path().join("target")).unwrap();
 
     assert_gives_no_hint(dir.path(), || {
         fs::read(dir.path().join("src/a.rs")).unwrap();

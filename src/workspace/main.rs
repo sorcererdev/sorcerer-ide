@@ -216,7 +216,7 @@ impl RealDisk {
     /// `take_in_from_disk` then looks at that file and at every other one held.
     ///
     /// The error is the system's reason why the folder cannot be watched. The workspace works without:
-    /// it then sees a change on the disk when something next names the file.
+    /// it then sees a change on the disk when something next names the file, or a window gets the focus.
     pub fn watch(&self) -> Result<DiskWatch, String> {
         let hints = Arc::clone(&self.changes) as Arc<dyn DiskChanges>;
         let watched = WatchedFolder::start(&self.root, hints)?;

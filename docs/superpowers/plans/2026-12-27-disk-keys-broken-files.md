@@ -253,6 +253,36 @@ what was set aside at the path. No new event, push or state.
 - [ ] **Step 4:** The view applies the return to the text that a lost block kept.
 - [ ] **Step 5:** An undo outlives the gap: `follow_changes` forgets no group on a `FileDeleted`.
 - [ ] **Step 6:** The documents.
+### Task A8: the watcher is a hint
+
+Added on 2026-12-27, from section 3.5 of the design. It takes the place of the queue of paths of tasks A1, A5
+and A6.
+
+**Files:**
+- Create: `src/workspace/internals/domain/hinted.rs`, `src/workspace/commands/look_again.rs`,
+  `view/tests/focus.rs`
+- Rename: `src/workspace/internals/adapters/queued_disk_changes.rs` to `noted_disk_changes.rs`
+- Modify: the port `disk_changes.rs`, `watched_folder.rs`, `open_files.rs`, `take_in_from_disk.rs`,
+  `src/workspace/main.rs`, `src/protocol/messages.rs`, `src/protocol/commands/answer.rs`,
+  `src/cli/queries/reply_text.rs`, `view/src/input.rs`, `view/src/exchange.rs`, `view/src/copy.rs`,
+  `view/src/view/`, `window/src/document_window.rs`, the documents
+- Test: `tests/workspace_disk_changes.rs`, `tests/workspace_real_disk.rs`, `tests/protocol_answer.rs`,
+  `tests/protocol_pushes.rs`, `tests/cli_replies.rs`, `view/tests/focus.rs`, `view/tests/following.rs`,
+  `window/tests/window.rs`
+
+**Interfaces, produced:** `DiskChanges::hint(&self)` and `DiskChanges::take_hint(&self) -> Hinted`;
+`look_again(&Workspace) -> Result<(), Refusal>`; `Request::LookAtTheDisk` and `Answer::Looking`;
+`Input::BecameActive`; `TestDisk::tell_something_changed(&self)` in place of `tell_changed`. `OpenFiles::holds`
+goes.
+
+- [ ] **Step 1:** The port holds a hint, and `take_in_from_disk` makes a round.
+- [ ] **Step 2:** `look_again`.
+- [ ] **Step 3:** The watcher gives hints, one of them at its start.
+- [ ] **Step 4:** The request and its answer.
+- [ ] **Step 5:** The view asks for a look when its window becomes active.
+- [ ] **Step 6:** The window tells it so.
+- [ ] **Step 7:** The view asks for a look when a block is first read as `behind`.
+- [ ] **Step 8:** The documents.
 
 ---
 
@@ -474,7 +504,7 @@ replace it whole.`
 
 - A file made through the core where one went, or renamed to that path: the blocks of the one that
   went stay `lost` until the document is read again. Part 4 decides whether it is the same file.
-- `target/` is dropped by name. A repository that builds elsewhere queues those paths, and each
-  costs one look in a set under the lock.
+- `target/` is left out by name. In a repository that builds elsewhere each build has every held file looked
+  at, over and over while it lasts.
 - Two writes inside one tick of the disk's clock that keep the length are not seen by a key. A
   save and every agent's command still read the file.

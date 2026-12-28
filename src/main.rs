@@ -289,7 +289,8 @@ fn windows_not_closed_text() -> String {
 fn disk_not_watched_text(reason: &str) -> String {
     format!(
         "the core cannot watch this folder for changes made by other programs: {reason}. All else \
-         works, but an open window shows such a change only when a command next names the file."
+         works, but an open window shows such a change only when a window next gets the focus, or a \
+         command names the file."
     )
 }
 
