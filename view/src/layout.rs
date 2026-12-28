@@ -110,14 +110,10 @@ impl DocumentLayout {
             .find_map(BlockLayout::take_the_colours_owed)
     }
 
-    /// Shows a block in the colours that were worked out for it, if its file still has the name and the block
-    /// the version that they are of.
+    /// Shows a block in the colours that were worked out for it, if they are of its text: if its file still
+    /// has the name, and the block the version and the lines, that they were asked for.
     pub fn take_colours(&mut self, coloured: Coloured) {
-        let is_of_them = |layout: &&mut BlockLayout| {
-            layout.from.number == coloured.block
-                && layout.from.file == coloured.file
-                && layout.from.version == coloured.version
-        };
+        let is_of_them = |layout: &&mut BlockLayout| layout.from.is_the_text_of(&coloured);
         if let Some(layout) = self.blocks.iter_mut().find(is_of_them) {
             layout.colours.take_the_answer(coloured.spans);
         }
@@ -152,7 +148,7 @@ impl BlockLayout {
     fn of(block: &WireBlock, before: ShownColours, colours: &dyn Colours) -> BlockLayout {
         let has_a_text = is_up_to_date(block);
         BlockLayout {
-            from: LaidOutFrom::block(block),
+            from: LaidOutFrom::of(block),
             header: header_text(block),
             line_starts: if has_a_text {
                 LineStarts::of(&block.text)
@@ -177,7 +173,7 @@ impl BlockLayout {
     /// version, on the same lines and as long: a core that is started again may use a number anew for
     /// another part of the same file.
     fn still_fits(&self, block: &WireBlock) -> bool {
-        !is_up_to_date(block) || (self.has_a_text() && self.from == LaidOutFrom::block(block))
+        !is_up_to_date(block) || (self.has_a_text() && self.from == LaidOutFrom::of(block))
     }
 
     /// Whether this window had a text of the block to lay out.
@@ -193,19 +189,15 @@ impl BlockLayout {
         }
     }
 
-    /// The colours to ask for, when some are due: those of the block's text now, and what changed in it since
-    /// the last colours a colourer gave. They are due no more after this.
+    /// The colours to ask for, when some are due: those of the block's text now. They are due no more after
+    /// this.
     fn take_the_colours_owed(&mut self) -> Option<ColoursOwed> {
-        self.colours.take_what_is_due().then(|| {
-            let (replaced, new_length) = self.colours.changed_since_a_colourer_gave_any();
-            ColoursOwed {
-                block: self.from.number,
-                version: self.from.version.clone(),
-                file: self.from.file.clone(),
-                text: self.colours.text.to_string(),
-                replaced,
-                new_length,
-            }
+        self.colours.take_what_is_due().then(|| ColoursOwed {
+            block: self.from.number,
+            version: self.from.version.clone(),
+            file: self.from.file.clone(),
+            lines: self.from.lines,
+            text: self.colours.text.to_string(),
         })
     }
 
@@ -235,20 +227,22 @@ impl BlockLayout {
     }
 }
 
-/// What a block's layout was made from, kept to tell whether it still lays the block out without
-/// comparing the text.
+/// What a block's layout was made from, kept to tell, without comparing the text, whether it still lays
+/// the block out and whether an answer for colours is of its text.
 #[derive(PartialEq, Eq)]
 struct LaidOutFrom {
     number: u64,
     file: String,
     version: String,
     lines: (usize, usize),
-    /// In bytes.
+    /// In bytes. With all of the above the same, the text is the same but for one case: a block whose
+    /// lines were all deleted has no text, and gives the number of the line where they were, as a block of
+    /// what stands on that line now does. A core that is started again may give its number to that one.
     length: usize,
 }
 
 impl LaidOutFrom {
-    fn block(block: &WireBlock) -> LaidOutFrom {
+    fn of(block: &WireBlock) -> LaidOutFrom {
         LaidOutFrom {
             number: block.number,
             file: block.file.clone(),
@@ -257,13 +251,21 @@ impl LaidOutFrom {
             length: block.text.len(),
         }
     }
+
+    /// Whether `coloured` is of the text this was made from: the same block of the same file, at the same
+    /// version and on the same lines.
+    fn is_the_text_of(&self, coloured: &Coloured) -> bool {
+        self.number == coloured.block
+            && self.file == coloured.file
+            && self.version == coloured.version
+            && self.lines == coloured.lines
+    }
 }
 
-/// The colours that a block is shown in, and what is still to be asked for to have them right.
+/// The colours that a block is shown in, and whether those of its text are still to be asked for.
 ///
 /// The spans are always in the text of the block now: they are carried over each edit, from one text to the
-/// next. So two edits far from each other leave the colours between them. What a colourer is told has
-/// changed goes from another text, the one of the last colours that a colourer gave.
+/// next. So two edits far from each other leave the colours between them.
 ///
 /// The default is that of a block with no text yet. From there a new block is one more edit: its whole text is
 /// put into an empty one.
@@ -272,9 +274,6 @@ struct ShownColours {
     text: Arc<str>,
     /// In `text`, in order and apart.
     spans: Vec<Span>,
-    /// The text of the last colours that a colourer gave, empty when none did. It is `text` where `spans` are
-    /// those colours.
-    coloured_text: Arc<str>,
     asking: Asking,
 }
 
@@ -296,7 +295,6 @@ impl ShownColours {
         if !is_long(&text) {
             return ShownColours {
                 spans: colours.colour(&block.file, &text),
-                coloured_text: Arc::clone(&text),
                 text,
                 asking: Asking::Done,
             };
@@ -305,31 +303,22 @@ impl ShownColours {
         ShownColours {
             spans: carried(&self.spans, replaced, new_length),
             text,
-            coloured_text: self.coloured_text,
             asking: Asking::Due,
         }
     }
 
     /// Takes the answer for the text that is shown. A short text has its colours, and nobody was asked for
-    /// them. A core that is started again may use a number and a version for another part of the same file,
-    /// so the answer can be about another text: spans that do not fit this one are dropped.
+    /// them. Spans that do not fit the text are dropped, so that no colourer can have a paint cut a
+    /// character.
     fn take_the_answer(&mut self, spans: Vec<Span>) {
         if is_long(&self.text) && fit(&spans, &self.text) {
             self.spans = spans;
-            self.coloured_text = Arc::clone(&self.text);
         }
     }
 
     /// Whether the colours are to be asked for. They are not any more after this.
     fn take_what_is_due(&mut self) -> bool {
         matches!(std::mem::take(&mut self.asking), Asking::Due)
-    }
-
-    /// The stretch that was replaced in the text of the last colours that a colourer gave, and how long its
-    /// replacement is in the text now. For a block that never had such colours it is `(0..0, 20480)`, with a
-    /// text of 20 KiB.
-    fn changed_since_a_colourer_gave_any(&self) -> (Range<usize>, usize) {
-        replaced_stretch(&self.coloured_text, &self.text)
     }
 }
 

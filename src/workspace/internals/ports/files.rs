@@ -2,7 +2,6 @@
 //! repository's root.
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
-
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 
 /// How the writing of a new file ended.

@@ -27,23 +27,28 @@ fn count_of_the_same(one: impl Iterator<Item = u8>, other: impl Iterator<Item = 
         .count()
 }
 
-/// The `spans` of a text after its bytes `replaced` made place for `new_length` others. A span before them
-/// stays, and one after them moves. One that holds them with text of its own on both sides keeps its colour,
-/// over the new bytes too. Any other that they touch is dropped, so its text is plain.
+/// The `spans` of a text after its bytes `replaced` made place for `new_length` others. A span keeps its
+/// colour, and changes its length with the edit, when the edit starts after the span's start and ends at or
+/// before its end: the new bytes are then in its colour. So a letter typed at the end of a comment, or its
+/// last letter deleted, leaves the comment in one colour. A span before the edit stays, and one after it
+/// moves. Any other that the edit touches is dropped, so its text is plain. Where two spans meet and
+/// something is typed between them, the one before takes it and the other only moves.
 ///
 /// In `fn at()` the `fn` is `0..2` and the `(` is `5..6`. With an `x` typed at the byte 3 they are `0..2` and
-/// `6..7`. With an `x` typed at the byte 5 of the comment `// some`, `0..7`, it is `0..8`. The colour can be
-/// wrong until the text is coloured again, as when a quote typed in a string ends it.
+/// `6..7`. The comment `// some`, `0..7`, is `0..8` with an `x` typed at the byte 5, and with one typed at
+/// the byte 7, its end. The rule is the same for every colour, so an `x` typed right after `fn` is in the
+/// keyword's colour. A colour can be wrong like that until the text is coloured again, as it can when a
+/// quote typed in a string ends it.
 pub fn carried(spans: &[Span], replaced: Range<usize>, new_length: usize) -> Vec<Span> {
     let moved = |byte: usize| byte - replaced.end + replaced.start + new_length;
     let what_is_left_of = |span: &Span| {
         let Range { start, end } = span.bytes;
-        let bytes = if end <= replaced.start {
+        let bytes = if start < replaced.start && replaced.end <= end {
+            start..moved(end)
+        } else if end <= replaced.start {
             start..end
         } else if start >= replaced.end {
             moved(start)..moved(end)
-        } else if start < replaced.start && replaced.end < end {
-            start..moved(end)
         } else {
             return None;
         };

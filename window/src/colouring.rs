@@ -40,8 +40,9 @@ fn answer_until_the_window_is_gone(
     answers: &Sender<Coloured>,
 ) {
     while let Some(owed) = waiting.next() {
-        let answer = coloured(colours, owed);
-        if answer.is_some_and(|answer| answers.try_send(answer).is_err()) {
+        if let Some(answer) = coloured(colours, owed)
+            && answers.try_send(answer).is_err()
+        {
             return;
         }
     }
@@ -55,6 +56,7 @@ fn coloured(colours: &dyn Colours, owed: ColoursOwed) -> Option<Coloured> {
         block: owed.block,
         version: owed.version,
         file: owed.file,
+        lines: owed.lines,
         spans,
     })
 }

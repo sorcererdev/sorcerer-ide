@@ -9,7 +9,6 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use sorcerer_ide::kernel::hex_start::HexStart;
-
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,

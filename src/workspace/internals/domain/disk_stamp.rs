@@ -11,7 +11,9 @@ use crate::kernel::hash::Version;
 ///
 /// Known limit: two writes inside one tick of the disk's clock that keep the length leave one stamp,
 /// so a key typed after them does not see the second. Some disks have ticks of a few milliseconds,
-/// and a few of two seconds. A save, and every look that is not a key's, reads the file all the same.
+/// and a few of two seconds. A write can also go unseen where the disk tells of it late: through a memory
+/// map, on a network disk that answers from a cache, or on Windows until the writer closes the file. A
+/// save, and every look that is not a key's, reads the file all the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiskStamp {
     /// The file's length in bytes.

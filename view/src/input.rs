@@ -41,9 +41,8 @@ pub enum Input {
     /// The composition has ended with this text, which is typed as if keys had typed it. Empty: nothing is.
     Composed(String),
     /// The colours of a long block, once the view has asked for them ([`Effect::ColourBlock`]). They are
-    /// taken only when the block, its file's name and its version are all those of the block now, and when
-    /// they fit its text. Otherwise they are dropped. The answers come in the order they were asked for, so
-    /// that the last one taken is of the newest text.
+    /// taken only when the block, its file's name, its version and its lines are all those of the block now,
+    /// and when they fit its text. Otherwise they are dropped. So they may come in any order.
     ///
     /// [`Effect::ColourBlock`]: crate::effect::Effect::ColourBlock
     Coloured(Coloured),
@@ -68,5 +67,9 @@ pub struct Coloured {
     pub version: String,
     /// The file's name when the colours were asked for: a rename changes its language, and no version.
     pub file: String,
+    /// The block's first and last line when the colours were asked for, as [`ColoursOwed::lines`] had them.
+    ///
+    /// [`ColoursOwed::lines`]: crate::effect::ColoursOwed::lines
+    pub lines: (usize, usize),
     pub spans: Vec<Span>,
 }

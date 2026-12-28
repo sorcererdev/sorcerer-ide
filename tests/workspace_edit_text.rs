@@ -736,8 +736,8 @@ fn a_save_reads_the_file_whatever_the_stamp() {
 }
 
 /// What lies on the disk after a save may be another program's already, so a save remembers nothing of
-/// it. Nor is anything kept through a rename or a discard. The next key reads the file, and those
-/// after it do not.
+/// it, nor is anything kept through a discard. The next key reads the file, after a rename too, and those
+/// that follow it do not.
 #[test]
 fn the_first_key_after_a_save_a_rename_or_a_discard_reads_the_file() {
     let x_typed = format!("x{LETTERS}");

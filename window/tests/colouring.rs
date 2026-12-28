@@ -73,6 +73,7 @@ fn of_a_renamed_file_only_the_new_name_is_coloured() {
             block: 1,
             version: "a1".to_string(),
             file: "src/a.toml".to_string(),
+            lines: (1, 1),
             spans: vec![keyword()],
         }
     );
@@ -121,9 +122,8 @@ fn owed(block: u64, text: &str) -> ColoursOwed {
         block,
         version: text.to_string(),
         file: "src/a.rs".to_string(),
+        lines: (1, 1),
         text: text.to_string(),
-        replaced: 0..0,
-        new_length: text.len(),
     }
 }
 

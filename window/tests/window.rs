@@ -722,6 +722,7 @@ fn first_letter_coloured(owed: ColoursOwed) -> Coloured {
         block: owed.block,
         version: owed.version,
         file: owed.file,
+        lines: owed.lines,
         spans: vec![Span {
             bytes: 0..1,
             colour: Colour::Keyword,
