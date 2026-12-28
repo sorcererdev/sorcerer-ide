@@ -33,7 +33,9 @@ short form.
   runs in `Workspace::change`, which announces its events through the port `Announcements` while the
   command lock is held. The one exception is `close_workspace`, which ends the workspace under the same
   lock and announces nothing. A key never waits for the parse of what it typed: `edit_text` leaves that
-  to `settle`, and a command on nodes calls `settle_before_the_lock` before `Workspace::change`.
+  to `settle`. A command on nodes runs in `Workspace::change_worked_out_ahead`, which works it out with no
+  lock held and keeps it through `change` only if its file is still the same; so it may run twice and does
+  nothing to the disk but read. `delete_file` calls `settle_before_the_lock` and then `change` instead.
   `documents`' lock is taken before `workspace`'s, never after. One thread in `src/main.rs`
   joins the features: it follows each event, pushes it to those who watch, then settles the files, then
   has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed.

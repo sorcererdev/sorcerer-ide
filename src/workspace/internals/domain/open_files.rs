@@ -67,6 +67,31 @@ impl OpenFiles {
         after
     }
 
+    /// Whether the file at `path` is open here and is the very one that is open in `other`. Every change
+    /// makes a new file, also a save, or a look that found another stamp on the disk, so a file that is the
+    /// same was not touched since.
+    pub fn has_the_same_file_open(&self, path: &FilePath, other: &OpenFiles) -> bool {
+        match (self.get(path), other.get(path)) {
+            (Some(here), Some(there)) => Arc::ptr_eq(here, there),
+            _ => false,
+        }
+    }
+
+    /// These open files with the file at `path` as `other` holds it: open, set aside or neither. The
+    /// others stay as they are here.
+    pub fn with_the_file_of(&self, path: &FilePath, other: &OpenFiles) -> OpenFiles {
+        let mut after = self.clone();
+        after.open.remove(path);
+        after.set_aside.remove(path);
+        let open = other.open.get(path).cloned();
+        let set_aside = other.set_aside.get(path).cloned();
+        after.open.extend(open.map(|file| (path.clone(), file)));
+        after
+            .set_aside
+            .extend(set_aside.map(|file| (path.clone(), file)));
+        after
+    }
+
     /// The last change to the file at `path`, open or not: none yet when it was never changed here. A
     /// file just opened or made goes on from it.
     pub fn last_change(&self, path: &FilePath) -> LastChange {
@@ -117,7 +142,7 @@ impl OpenFiles {
 
 /// Holds the current open files, or that the workspace is closed. A query takes the current
 /// value and works from it, so it never waits for a command and never sees one half done.
-/// Commands run one at a time.
+/// Commands change the files one at a time.
 ///
 /// Once `close` has succeeded the workspace stays closed: every later command, and every later
 /// query, is refused as `Closed`. The order is kept by the command lock alone, so a replace that
@@ -126,7 +151,8 @@ impl OpenFiles {
 #[derive(Debug, Default)]
 pub struct OpenFilesCell {
     current: RwLock<Held>,
-    /// Held by a command from start to end, so two commands never work from the same files.
+    /// Held by a command while it changes the files, so two commands never change the same ones. What a
+    /// command worked out before it took the lock counts only if its file is still the same.
     commands: Mutex<()>,
 }
 
