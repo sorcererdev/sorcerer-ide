@@ -1,10 +1,12 @@
 # Where the time of a key goes in a long file, 2026-12-28
 
-A key typed in `view/tests/neovim/cases.toml` (5,839 lines, 111,268 bytes) is about 8 ms of work, nearly all
-on the window's own thread. This is a sample of that thread while the keys are typed.
+A key typed in `view/tests/neovim/cases.toml` (5,839 lines, 111,268 bytes) takes about 8.3 ms: about 7.7 ms of
+colouring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core. This is a sample of the
+window's own thread while the keys are typed.
 
-**Colouring the block is 96 % of that work.** It is parsed and highlighted whole, once for each key. So the
-colouring is well over half of a key, and the work to colour on a thread goes ahead.
+**Colouring the block is 96 % of the work on that thread.** By the code, the block is parsed and highlighted
+whole, once for each key. So the colouring is well over half of a key, and the work to colour on a thread goes
+ahead.
 
 - **Machine:** Apple M5 Pro, 18 cores, macOS 27.0.1. The load was 1 to 2.
 - **Build:** release (`cargo build --release --workspace`), of commit `743d7d9`. No setting was changed.
@@ -24,7 +26,8 @@ until grep -q ' paints ' "$scratch/keys" || ! kill -0 $window 2>/dev/null; do sl
 /usr/bin/sample $window 30 1 -mayDie -file "$out/sample.txt"
 ```
 
-The sampler starts at the first timed key and ends with the window.
+The sampler starts at the first timed key and ends with the window. `$out` is a folder for the samples, set in
+`measure.sh` first. It must be outside `$scratch`, which the script removes.
 
 Only the window's main thread is counted. A sample is **waiting** when the thread sleeps: in the run loop for the
 next event or timer, or on a semaphore or condition variable, which is where it waits for the core's reply.
@@ -42,8 +45,9 @@ In milliseconds, as p50 / p90 / p99 / greatest.
 | 2 | 8.31 / 8.52 / 8.87 / 9.03 | 9.67 / 9.94 / 10.18 / 11.38 |
 | 3 | 8.31 / 8.49 / 8.88 / 9.13 | 9.70 / 9.98 / 10.25 / 13.64 |
 
-The window's thread was held by the key for all but 0.1 ms of that. Every key was in the first paint. The
-sampler makes a key about 15 % slower, so only the shares are taken from the sampled runs.
+The window's thread was held by the key for all but 0.1 ms of that, the wait for the core's reply included.
+Every key was in the first paint. The sampler makes a key about 15 % slower, so only the shares are taken from
+the sampled runs.
 
 ## The gate
 
@@ -79,8 +83,10 @@ The runs differ in how many samples the sampler took, not in their shares.
   the window's thread waits for that reply: the reply is taken in within the wait, so the limit of 4 ms on the
   wait does not cut it short.
 
-By these shares the colouring is about 8 ms of a key, and all the rest about 0.3 ms. That is worked out from the
-shares and the timed runs, not timed by itself.
+The work and the wait for the reply make up the time the key holds the thread. Of the two together, in the
+sampled runs, the colouring is 92 to 93 %, other work 4 % and the wait 4 %. Applied to the timed key of 8.3 ms,
+that is about 7.7 ms of colouring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core: about
+0.6 ms outside the colouring. These are worked out from the shares, not timed by themselves.
 
 ## Not measured
 
