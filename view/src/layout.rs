@@ -1,15 +1,24 @@
 //! The layout of the copy's blocks into rows. Each block's line starts and colour are found once,
-//! when the block arrives, so that a frame costs the rows it shows and nothing more.
+//! when the block arrives, so that a frame costs the rows it shows and nothing more. The colour of a long
+//! block is found elsewhere and comes later: here it is only owed, and carried over the edits until then.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
+use crate::colour::carried::{carried, replaced_stretch};
 use crate::colour::colours::{Colour, Colours, Span};
+use crate::effect::ColoursOwed;
 use crate::frame::{Row, Run};
+use crate::input::Coloured;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
+
+/// The bytes of a block's text from which on it is not coloured at once, as a key would wait for that. A
+/// shorter text costs little, and is never shown plain first.
+const COLOURED_AT_ONCE_BELOW: usize = 16 * 1024;
 
 /// The layout of every block of the copy, in the copy's order.
 #[derive(Default)]
@@ -18,26 +27,24 @@ pub struct DocumentLayout {
 }
 
 impl DocumentLayout {
-    /// The layout of `blocks`. A block with the text of one of `previous_blocks` keeps the layout it had
-    /// in `previous`, which is parallel to them, under its own header; every other block is laid out and
-    /// coloured anew.
+    /// The layout of `blocks`. A block that `previous` still lays out (the same number, file and
+    /// version, on the same lines and as long, or out of date) keeps its line starts and colour, under
+    /// its header made again. The text of every other block is laid out anew. If it is short it is coloured
+    /// here, and otherwise it is shown in what is left of the colours the block had, and its own are owed
+    /// (see [`DocumentLayout::next_colours_owed`]).
     pub fn after(
-        previous_blocks: &[WireBlock],
         previous: DocumentLayout,
         blocks: &[WireBlock],
         colours: &dyn Colours,
     ) -> DocumentLayout {
-        let mut kept: Vec<Option<BlockLayout>> = previous.blocks.into_iter().map(Some).collect();
+        let mut previous: Vec<Option<BlockLayout>> =
+            previous.blocks.into_iter().map(Some).collect();
         let blocks = blocks
             .iter()
-            .map(|block| {
-                let mut previous = previous_blocks.iter();
-                let old = previous.position(|old| has_the_text_of(old, block));
-                old.and_then(|index| kept.get_mut(index).and_then(Option::take))
-                    .map_or_else(
-                        || BlockLayout::of(block, colours),
-                        |old| old.with_the_header_of(block),
-                    )
+            .map(|block| match take_the_layout_of(&mut previous, block) {
+                Some(old) if old.still_fits(block) => old.with_the_header_of(block),
+                Some(old) => BlockLayout::of(block, old.colours, colours),
+                None => BlockLayout::of(block, ShownColours::default(), colours),
             })
             .collect();
         DocumentLayout { blocks }
@@ -93,41 +100,105 @@ impl DocumentLayout {
                 }),
         )
     }
+
+    /// The colours that the first of the blocks is owed that were not asked for yet. Asked again, it gives
+    /// those of the next such block. They are always of the text that the block has now, so of two edits only
+    /// the last is asked for.
+    pub fn next_colours_owed(&mut self) -> Option<ColoursOwed> {
+        self.blocks
+            .iter_mut()
+            .find_map(BlockLayout::take_the_colours_owed)
+    }
+
+    /// Shows a block in the colours that were worked out for it, if they are of its text: if its file still
+    /// has the name, and the block the version and the lines, that they were asked for.
+    pub fn take_colours(&mut self, coloured: Coloured) {
+        let is_of_them = |layout: &&mut BlockLayout| layout.from.is_the_text_of(&coloured);
+        if let Some(layout) = self.blocks.iter_mut().find(is_of_them) {
+            layout.colours.take_the_answer(coloured.spans);
+        }
+    }
+}
+
+/// The layout among `previous` of the block that `block` is, taken out of it.
+fn take_the_layout_of(
+    previous: &mut [Option<BlockLayout>],
+    block: &WireBlock,
+) -> Option<BlockLayout> {
+    let of_the_block =
+        |old: &&mut Option<BlockLayout>| old.as_ref().is_some_and(|old| old.is_of(block));
+    previous
+        .iter_mut()
+        .find(of_the_block)
+        .and_then(Option::take)
 }
 
 /// The header text, where each line starts, and the colour of one block.
 struct BlockLayout {
+    from: LaidOutFrom,
     header: String,
     /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
-    spans: Vec<Span>,
+    colours: ShownColours,
 }
 
 impl BlockLayout {
-    /// The layout of a block that nothing is kept for. A text comes only with a block that is up to date.
-    fn of(block: &WireBlock, colours: &dyn Colours) -> BlockLayout {
+    /// The layout of a block whose text is not the one laid out before. `before` is the colours that it was
+    /// shown in, the default for a block that is new. A text comes only with a block that is up to date.
+    fn of(block: &WireBlock, before: ShownColours, colours: &dyn Colours) -> BlockLayout {
         let has_a_text = is_up_to_date(block);
         BlockLayout {
+            from: LaidOutFrom::of(block),
             header: header_text(block),
             line_starts: if has_a_text {
                 LineStarts::of(&block.text)
             } else {
                 LineStarts::default()
             },
-            spans: if has_a_text {
-                colours.colour(&block.file, &block.text)
+            colours: if has_a_text {
+                before.of_the_next_text(block, colours)
             } else {
-                vec![]
+                before
             },
         }
     }
 
-    /// This under the header of `block`, which has the same text.
+    /// Whether this is the layout of `block`, of its text now or of an earlier one.
+    fn is_of(&self, block: &WireBlock) -> bool {
+        self.from.number == block.number && self.from.file == block.file
+    }
+
+    /// Whether this, a layout of `block`, still lays out its text. A block that is out of date keeps
+    /// the text it had. One that is up to date has the text this was made from when it is at the same
+    /// version, on the same lines and as long: a core that is started again may use a number anew for
+    /// another part of the same file.
+    fn still_fits(&self, block: &WireBlock) -> bool {
+        !is_up_to_date(block) || (self.has_a_text() && self.from == LaidOutFrom::of(block))
+    }
+
+    /// Whether this window had a text of the block to lay out.
+    fn has_a_text(&self) -> bool {
+        self.line_starts.count() > 0
+    }
+
+    /// This under the header of `block`, whose text this still lays out.
     fn with_the_header_of(self, block: &WireBlock) -> BlockLayout {
         BlockLayout {
             header: header_text(block),
             ..self
         }
+    }
+
+    /// The colours to ask for, when some are due: those of the block's text now. They are due no more after
+    /// this.
+    fn take_the_colours_owed(&mut self) -> Option<ColoursOwed> {
+        self.colours.take_what_is_due().then(|| ColoursOwed {
+            block: self.from.number,
+            version: self.from.version.clone(),
+            file: self.from.file.clone(),
+            lines: self.from.lines,
+            text: self.colours.text.to_string(),
+        })
     }
 
     fn row_count(&self) -> usize {
@@ -146,7 +217,7 @@ impl BlockLayout {
             },
             Some(line) => Row::Line {
                 line: block.lines.0 + row - 1,
-                runs: runs_of(&block.text, line.bytes(), &self.spans),
+                runs: runs_of(&block.text, line.bytes(), &self.colours.spans),
                 selected: selected
                     .iter()
                     .filter_map(|bytes| line.columns_in(bytes))
@@ -156,11 +227,111 @@ impl BlockLayout {
     }
 }
 
-/// Whether `block` has the text of `old`, or has none where `old` had none. A text that is out of date is
-/// always the one that was there before, as a new text comes only with a block that is up to date.
-fn has_the_text_of(old: &WireBlock, block: &WireBlock) -> bool {
-    let is_the_same_block = old.number == block.number && old.file == block.file;
-    old == block || (is_the_same_block && !is_up_to_date(block))
+/// What a block's layout was made from, kept to tell, without comparing the text, whether it still lays
+/// the block out and whether an answer for colours is of its text.
+#[derive(PartialEq, Eq)]
+struct LaidOutFrom {
+    number: u64,
+    file: String,
+    version: String,
+    lines: (usize, usize),
+    /// In bytes. With all of the above the same, the text is the same but for one case: a block whose
+    /// lines were all deleted has no text, and gives the number of the line where they were, as a block of
+    /// what stands on that line now does. A core that is started again may give its number to that one.
+    length: usize,
+}
+
+impl LaidOutFrom {
+    fn of(block: &WireBlock) -> LaidOutFrom {
+        LaidOutFrom {
+            number: block.number,
+            file: block.file.clone(),
+            version: block.version.clone(),
+            lines: block.lines,
+            length: block.text.len(),
+        }
+    }
+
+    /// Whether `coloured` is of the text this was made from: the same block of the same file, at the same
+    /// version and on the same lines.
+    fn is_the_text_of(&self, coloured: &Coloured) -> bool {
+        self.number == coloured.block
+            && self.file == coloured.file
+            && self.version == coloured.version
+            && self.lines == coloured.lines
+    }
+}
+
+/// The colours that a block is shown in, and whether those of its text are still to be asked for.
+///
+/// The spans are always in the text of the block now: they are carried over each edit, from one text to the
+/// next. So two edits far from each other leave the colours between them.
+///
+/// The default is that of a block with no text yet. From there a new block is one more edit: its whole text is
+/// put into an empty one.
+#[derive(Default)]
+struct ShownColours {
+    text: Arc<str>,
+    /// In `text`, in order and apart.
+    spans: Vec<Span>,
+    asking: Asking,
+}
+
+/// Whether the colours of a block's text are to be asked for.
+#[derive(Default)]
+enum Asking {
+    /// They were asked for, or are not needed.
+    #[default]
+    Done,
+    /// They are, by the next effect.
+    Due,
+}
+
+impl ShownColours {
+    /// The colours of the text that `block` has now, which goes on from these. A short text is coloured at
+    /// once. A long one is shown in what is left of these, and its own colours are to be asked for.
+    fn of_the_next_text(self, block: &WireBlock, colours: &dyn Colours) -> ShownColours {
+        let text = Arc::from(block.text.as_str());
+        if !is_long(&text) {
+            return ShownColours {
+                spans: colours.colour(&block.file, &text),
+                text,
+                asking: Asking::Done,
+            };
+        }
+        let (replaced, new_length) = replaced_stretch(&self.text, &text);
+        ShownColours {
+            spans: carried(&self.spans, replaced, new_length),
+            text,
+            asking: Asking::Due,
+        }
+    }
+
+    /// Takes the answer for the text that is shown. A short text has its colours, and nobody was asked for
+    /// them. Spans that do not fit the text are dropped, so that no colourer can have a paint cut a
+    /// character.
+    fn take_the_answer(&mut self, spans: Vec<Span>) {
+        if is_long(&self.text) && fit(&spans, &self.text) {
+            self.spans = spans;
+        }
+    }
+
+    /// Whether the colours are to be asked for. They are not any more after this.
+    fn take_what_is_due(&mut self) -> bool {
+        matches!(std::mem::take(&mut self.asking), Asking::Due)
+    }
+}
+
+/// Whether `text` is coloured away from the keys: one of 16 KiB is, and one a byte shorter is not.
+fn is_long(text: &str) -> bool {
+    text.len() >= COLOURED_AT_ONCE_BELOW
+}
+
+/// Whether `spans` are of `text`: in order, apart, and each of whole characters of it.
+fn fit(spans: &[Span], text: &str) -> bool {
+    let is_in_the_text = |span: &Span| text.get(span.bytes.clone()).is_some();
+    let are_apart = |pair: &[Span]| pair[0].bytes.end <= pair[1].bytes.start;
+    spans.iter().all(is_in_the_text) && spans.windows(2).all(are_apart)
 }
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not

@@ -25,6 +25,7 @@ use sorcerer_ide_view::sorcerer_ide::cli::queries::reply_text::link_error_text;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 use sorcerer_ide_view::view::View;
 
+use crate::colouring::colour_on_a_thread;
 use crate::document_window::{DocumentWindow, title_of};
 use crate::measuring::{MEASURE_TYPING, Measuring};
 use crate::messages::read_on_a_thread;
@@ -156,14 +157,16 @@ fn run_the_window(
 ) {
     let Standing { root, repository } = standing;
     let messages = read_on_a_thread(Arc::clone(&link), move || watching_main(&root));
+    let colouring = colour_on_a_thread(Box::new(GrammarColours::new()));
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             let options = window_options(&repository, cx);
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
-                let document =
-                    cx.new(|cx| DocumentWindow::new(view, link, messages, &repository, window, cx));
+                let document = cx.new(|cx| {
+                    DocumentWindow::new(view, link, messages, colouring, &repository, window, cx)
+                });
                 once_open(document.clone(), window, cx);
                 document
             })

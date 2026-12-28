@@ -7,7 +7,7 @@ use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::look_at_the_disk;
+use crate::workspace::queries::file_now::look_at_the_disk_for_a_key;
 
 /// The parts of a request that are about one file, in the order they were sent.
 pub(in crate::workspace) struct AskedOfAFile<'a, T> {
@@ -34,8 +34,11 @@ pub(in crate::workspace) struct AllLooked<'a, T> {
 /// The `files_asked` query: the files that the `parts` of a request name, each once and as it is now,
 /// in the order they are first named. `file_of` gives the file that a part is about.
 ///
-/// It looks at the files one after the other (see `look_at_the_disk`), up to the first that cannot
-/// be had. For typed edits of `src/a.rs`, `src/b.rs` and `src/a.rs` again, it gives `src/a.rs` with
+/// It looks at the files one after the other, up to the first that cannot be had, and reads none that is
+/// as the last look left it (see `look_at_the_disk_for_a_key`): the two commands that use it are a typed
+/// key and an undo.
+///
+/// For typed edits of `src/a.rs`, `src/b.rs` and `src/a.rs` again, it gives `src/a.rs` with
 /// its two edits, and then `src/b.rs` with one.
 pub(in crate::workspace) fn files_asked<'a, T>(
     workspace: &Workspace,
@@ -48,7 +51,7 @@ pub(in crate::workspace) fn files_asked<'a, T>(
     let now = parts_of_each_file(parts, file_of)
         .into_iter()
         .map(|asked| {
-            let looked = look_at_the_disk(workspace, &open, asked.path);
+            let looked = look_at_the_disk_for_a_key(workspace, &open, asked.path);
             taken_in.extend(looked.events_taken_in());
             open = looked.open;
             looked.now.map(|now| FileAsked {

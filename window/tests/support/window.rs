@@ -1,19 +1,21 @@
 //! The window a test makes over a settled view, what it has painted, and a click on it.
 
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use async_channel::Receiver;
 use gpui::{Entity, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+use sorcerer_ide_view::input::Coloured;
 use sorcerer_ide_view::keys::key::KeyPress;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
+use sorcerer_ide_window::colouring::Colouring;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
 use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 
-use super::core::Settled;
+use super::core::{Settled, WAIT};
 
 /// A window made over `view`, for a repository folder named `sorcerer-ide`, drawn once.
 pub fn window_over(
@@ -35,11 +37,50 @@ pub fn window_on(
     messages: Receiver<FromTheLink>,
     cx: &mut TestAppContext,
 ) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    window_of(view, link, messages, coloured_by_nobody(), cx)
+}
+
+/// The window over `settled` whose long blocks are coloured at the other ends of `colouring`.
+pub fn window_coloured_by(
+    colouring: Colouring,
+    settled: Settled,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    let Settled {
+        view,
+        link,
+        messages,
+    } = settled;
+    window_of(view, link, messages, colouring, cx)
+}
+
+fn window_of(
+    view: View,
+    link: Arc<dyn CoreLink>,
+    messages: Receiver<FromTheLink>,
+    colouring: Colouring,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
     // The wait for the echo looks once at what has come, and takes no time.
     cx.executor().set_block_on_ticks(1..=1);
     cx.add_window_view(|window, cx| {
-        DocumentWindow::new(view, link, messages, "sorcerer-ide", window, cx)
+        DocumentWindow::new(view, link, messages, colouring, "sorcerer-ide", window, cx)
     })
+}
+
+/// The window's ends of a thread that has ended: a long block stays as it is.
+fn coloured_by_nobody() -> Colouring {
+    (async_channel::unbounded().0, async_channel::unbounded().1)
+}
+
+/// The next answer of a thread that colours, once it is there.
+pub fn next_answer(answers: &Receiver<Coloured>) -> Coloured {
+    let answers = answers.clone();
+    let (tells, told) = mpsc::channel();
+    std::thread::spawn(move || tells.send(answers.recv_blocking()));
+    told.recv_timeout(WAIT)
+        .expect("an answer comes")
+        .expect("the thread is there")
 }
 
 /// The same in a window of 20 rows: 19 of text and the status row.

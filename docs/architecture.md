@@ -298,6 +298,18 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   edits wait. Only a `SettledFile` gives nodes and ids, so nobody reads a new text with the ranges
   of an old tree: a query on nodes that comes before `settle` parses for itself and keeps nothing.
   While typed edits leave a file broken, every command on its nodes is refused as `not_parsing`.
+- **A key does not read the file when nothing changed there.** Every look at the disk checks how the disk
+  spells the path, and then reads the file whole, but for the looks of `edit_text` and `take_back`
+  (`look_at_the_disk_for_a_key`). Those ask the `Files` port for the file's **stamp** first: its length, its
+  time of change and its identity (`DiskStamp`). An open file remembers which bytes the last look read, by
+  their version, and the stamp the file had just **before** that read, so a write between the two shows at the
+  next look. With the same stamp the disk holds the same bytes, and the key is answered from the same rows as
+  after a read, "changed on disk" under unsaved edits too. The file is read when there is no such stamp: it is
+  not open, or was set aside; the disk gives none; or the core has itself saved, renamed or discarded since, as
+  another program may have written over that before anybody could ask. A look that only finds a new stamp for
+  the same bytes is no change: it has no number and is not announced. **Known limit:** two writes inside one tick
+  of the disk's clock that keep the length are not seen by a key, nor, on Windows, a write whose time was put
+  back. Any other look finds them: a save, a command on a node, or the round after a hint.
 - **What `workspace` has for `documents`.** The query `file_text` gives a file's whole text, its
   version, the number of the last change it holds, and whether it is unsaved. The command
   `open_lines` gives the whole lines a node stands on, with its lead and the comment after it, in a
@@ -624,14 +636,16 @@ names them.
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
-  size, that the window became the active one) and gives a `Frame`: the visible rows as runs of text in a
+  size, that the window became the active one, the colours of a long block) and gives a `Frame`: the
+  visible rows as runs of text in a
   colour, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
   core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
-  window has said what it holds) and to close the window. Its parts:
+  window has said what it holds), to close the window, and to work out the colours of a long block while
+  the keys go on (`ColourBlock`). Its parts:
   - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
     and has the document read again when one is missing). It works out by itself whether a block is
     unsaved, from the version on the disk. That version is not known where the block came unsaved in the
@@ -642,7 +656,10 @@ names them.
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
     **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **colour** (`colour/`: the
     grammars' own highlight queries, behind a trait; worked out once for each version of a block's
-    text; a file over 512 KiB is shown uncoloured);
+    text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
+    shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
+    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file,
+    at that version and on those lines, and the spans fit its text. Answers may come in any order;
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
@@ -751,13 +768,20 @@ names them.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
   clipboard through GPUI, closing the window) and follows the system's light or dark setting
   (`theme.rs`). It decides nothing about what a key means.
-  - **Three threads.** One reads the link for as long as the window is there (`messages.rs`,
+  - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
-    is asked (`AskedOnAThread`). The window's own thread takes what was read (`Arrivals`), gives it to
-    the view, and never waits for the core longer than the echo below. It takes messages for 4 ms at a
-    time, then pauses for 1 ms, so that a flood of changes does not hold up a key or a frame. A window
-    that is covered gets no frames, and takes in changes all the same. The threads end when the window
-    closes its link.
+    is asked (`AskedOnAThread`). One works out the colours of long blocks (below). The window's own thread
+    takes what was read (`Arrivals`), gives it to the view, and never waits for the core longer than the echo
+    below. It takes messages for 4 ms at a time, then pauses for 1 ms, so that a flood of changes does not
+    hold up a key or a frame. A window that is covered gets no frames, and takes in changes all the same. The
+    threads end when the window closes its link and drops its ends of their channels.
+  - **The colours of a long block** (`colouring.rs`, `colour_on_a_thread`). The window sends each
+    `ColourBlock` to the thread, which has a `GrammarColours` of its own, and never waits for it. Before each
+    text the thread takes in all that was asked meanwhile and keeps the newest of each block. It answers in
+    the order it was asked. A task on the window's own thread gives each answer to the view as
+    `Input::Coloured`, and the window then paints again. A text on which the colouring panics gets no answer
+    and is not tried again: the block keeps the colours it has until its text changes, and the thread goes on
+    with the next.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
     is, and the reply is painted when it comes.

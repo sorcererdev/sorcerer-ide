@@ -179,6 +179,7 @@ impl View {
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),
             Input::Composed(text) => self.take_the_composed(text),
+            Input::Coloured(coloured) => self.document.take_colours(coloured),
         }
         self.go_on_after_an_input();
     }
@@ -325,9 +326,11 @@ impl View {
         self.changes.recorded()
     }
 
-    /// The next thing for the window to do, the oldest first. Taking it means it is done.
+    /// The next thing for the window to do, the oldest first. Taking it means it is done. The colours that
+    /// long blocks are owed come last, each block's once for each text that is there when this is asked.
     pub fn next_effect(&mut self) -> Option<Effect> {
-        self.effects.pop_front()
+        let done_by_an_action = self.effects.pop_front();
+        done_by_an_action.or_else(|| self.document.next_colours_owed().map(Effect::ColourBlock))
     }
 
     /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`

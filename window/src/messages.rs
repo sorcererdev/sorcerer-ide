@@ -288,7 +288,7 @@ impl DocumentWindow {
 ///
 /// GPUI refuses a change while another is being made, although the window is there. This one is then
 /// made after a pause: a task that took the refusal for the end would hear nothing more.
-async fn change(
+pub(crate) async fn change(
     document: &WeakEntity<DocumentWindow>,
     cx: &mut AsyncWindowContext,
     to_make: impl Fn(&mut DocumentWindow, &mut Window, &mut Context<DocumentWindow>),

@@ -62,8 +62,13 @@ impl TestCore {
 
     /// The same with `text` in place of version A.
     pub fn holding(text: &str) -> TestCore {
+        TestCore::holding_at(A_PATH, text)
+    }
+
+    /// The same with `text` in a file at `path`, and no other file.
+    pub fn holding_at(path: &str, text: &str) -> TestCore {
         let (workspace, disk, announced) = Workspace::in_memory_announcing();
-        disk.write(A_PATH, text);
+        disk.write(path, text);
         let workspace = Arc::new(workspace);
         let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
         let agents = Arc::new(Agents::in_memory(Arc::new(clock)));

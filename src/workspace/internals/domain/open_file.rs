@@ -13,6 +13,7 @@ use crate::kernel::tree::{Parse, Tree};
 
 use super::author::Author;
 use super::changes::{ChangeNumber, Changes, KeptChange, TimeOfTheVersion};
+use super::disk_stamp::LastRead;
 use super::held_node::HeldNode;
 use super::last_seen::LastSeen;
 use super::node_line::NodeLine;
@@ -38,6 +39,9 @@ pub struct OpenFile {
     /// What was on the disk at the file's path when the workspace last looked. Edits are unsaved
     /// when it is not `text`'s version.
     pub disk: LastSeen,
+    /// What the last look that read the file at its path found there, or `None` when that is not known
+    /// for certain: the file was never read, or something else was done to it since.
+    last_read: Option<LastRead>,
     /// The maps from the version the file was opened at to `tree`'s, one per change that gave a
     /// tree.
     steps: Steps,
@@ -110,17 +114,36 @@ impl OpenFile {
 
     /// This file with `disk` as what the workspace last saw on the disk. Typed edits that wait still
     /// do: a save asks for no parse.
+    ///
+    /// What the last look read is forgotten. After a save, the bytes at the path may already be another
+    /// program's, written over ours before anybody could ask for a stamp: so nobody asks, and the next
+    /// look reads the file.
     pub fn last_seen_as(&self, disk: LastSeen) -> OpenFile {
         OpenFile {
             disk,
+            last_read: None,
             ..self.clone()
         }
     }
 
-    /// This file with `changes` in place of its own, as a rename gives it.
+    /// What the last look that read the file found on the disk, for a look that need not read it again
+    /// while its stamp is the same. It says nothing of what is unsaved: under unsaved edits the disk may
+    /// hold another version than the one in `disk`.
+    pub fn last_read(&self) -> Option<LastRead> {
+        self.last_read
+    }
+
+    /// This file with `last_read` as what a look has just read of it.
+    pub fn with_last_read(self, last_read: Option<LastRead>) -> OpenFile {
+        OpenFile { last_read, ..self }
+    }
+
+    /// This file with `changes` in place of its own, as a rename gives it. What the last look read is
+    /// forgotten, as it was read at the old path.
     pub fn with_changes(&self, changes: Changes) -> OpenFile {
         OpenFile {
             changes,
+            last_read: None,
             ..self.clone()
         }
     }
@@ -144,6 +167,7 @@ impl OpenFile {
             tree,
             unsettled: None,
             disk: self.disk,
+            last_read: self.last_read,
             steps,
             changes: self.changes.clone().then(Arc::clone(&change)),
         });
@@ -334,6 +358,7 @@ impl SettledFile {
             tree,
             unsettled: None,
             disk,
+            last_read: None,
             changes,
         })
     }

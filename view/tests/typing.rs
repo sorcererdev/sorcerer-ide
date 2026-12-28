@@ -9,6 +9,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireBlock, WireBlockChange,
 };
 use sorcerer_ide_view::actions::edits::{MadeOf, PlannedEdits, Replaced};
+use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -420,6 +421,21 @@ fn typing_can_be_left_with_two_keys_while_a_reply_is_held() {
         desk.let_the_reply_come();
 
         assert_typed(&desk, text, at, "normal");
+    }
+}
+
+/// Nobody answers for the colours of the 20,000 bytes here, so they are owed the whole time.
+#[test]
+fn j_then_k_loses_no_j_while_colours_are_owed() {
+    let long = "one\n".repeat(5_000);
+    for (keys, typed, at, mode) in [("i j x", "jx", 2, "insert"), ("i j j k", "j", 0, "normal")] {
+        let mut desk = Desk::with_mapping(SEQUENCES, &long);
+
+        desk.press(keys);
+
+        assert_typed(&desk, &format!("{typed}{long}"), at, mode);
+        let owed = desk.view.next_effect();
+        assert!(matches!(owed, Some(Effect::ColourBlock(_))), "{owed:?}");
     }
 }
 

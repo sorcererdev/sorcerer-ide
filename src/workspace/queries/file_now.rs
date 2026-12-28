@@ -8,6 +8,7 @@ use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::{Changes, LastChange};
+use crate::workspace::internals::domain::disk_stamp::{BytesFound, DiskStamp, LastRead};
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::last_seen::LastSeen;
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
@@ -93,7 +94,7 @@ pub(in crate::workspace) fn file_now(
 ///   disk version now, so nothing is unsaved (`disk_holds_what_is_held`);
 /// - the disk moved under unsaved edits: the file as held, edits and all;
 /// - the disk holds bytes that are not UTF-8 under unsaved edits: the same, a move
-///   (`bytes_that_are_not_text`); with nothing unsaved it is refused as `NotUtf8`;
+///   (`held_file_beside`); with nothing unsaved it is refused as `NotUtf8`;
 /// - the file is gone and nothing is unsaved: it is closed, and refused as `NoSuchFile`, with its
 ///   deletion by the disk to be told of (`closed`). With a folder at its path it is gone too, and the
 ///   refusal names the folder;
@@ -116,6 +117,35 @@ pub(in crate::workspace) fn look_at_the_disk(
     open: &OpenFiles,
     path: &FilePath,
 ) -> Looked {
+    look(workspace, open, path, held_file_now)
+}
+
+/// [`look_at_the_disk`] for a typed key or an undo: it does not read the file again when nothing
+/// changed there.
+///
+/// The spelling is checked as in every look. Then an open file is asked for its stamp only. When that
+/// is the one it had just before the last read, the disk holds the bytes that read found, and the
+/// answer comes from the same rows as after a read: ten keys typed into version A read it once. The
+/// file is read as in every look when it is not open, when no stamp is remembered or none can be had,
+/// and when the disk's text is to be taken in.
+///
+/// What a stamp cannot tell (see `DiskStamp`) is found by the next look that reads the file, and a save
+/// is one.
+pub(in crate::workspace) fn look_at_the_disk_for_a_key(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    path: &FilePath,
+) -> Looked {
+    look(workspace, open, path, held_file_for_a_key)
+}
+
+/// A look at the disk that finds how it stands to an open file with `held_file`.
+fn look(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    path: &FilePath,
+    held_file: impl FnOnce(&Workspace, &OpenFiles, &FilePath, &OpenFile) -> Looked,
+) -> Looked {
     let spelling = match spelling_on_the_disk(workspace, path) {
         Ok(spelling) => spelling,
         Err(refusal) => return Looked::refused(open.clone(), refusal),
@@ -127,7 +157,7 @@ pub(in crate::workspace) fn look_at_the_disk(
         };
     }
     match open.get(path) {
-        Some(held) => held_file_now(workspace, open, path, held),
+        Some(held) => held_file(workspace, open, path, held),
         None => file_not_open_now(workspace, open, path),
     }
 }
@@ -135,21 +165,28 @@ pub(in crate::workspace) fn look_at_the_disk(
 /// The rows for a file that is not open. Where one is set aside, the disk's text is the next change
 /// from its text, as for any file that moved on the disk, and the file is open again.
 fn file_not_open_now(workspace: &Workspace, open: &OpenFiles, path: &FilePath) -> Looked {
-    let refusal = match (text_on_the_disk(workspace, path), open.file_set_aside(path)) {
-        (Ok(OnDisk::Text(text)), Some(held)) => {
-            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
-            return Looked::taken_in(open, path, changed);
-        }
-        (Ok(OnDisk::Text(text)), None) => {
-            let file = file_first_read(workspace, path, text, open.last_change(path));
-            return Looked::kept(open.clone(), file, DiskNow::AsLastSeen);
-        }
-        (Ok(OnDisk::NotText), _) => Refusal::NotUtf8 { file: path.clone() },
-        (Ok(OnDisk::Folder), _) => Refusal::a_folder(path),
-        (Ok(OnDisk::Nothing), _) => Refusal::NoSuchFile { file: path.clone() },
-        (Err(refusal), _) => refusal,
+    let (on_disk, last_read) = match read_after_its_stamp(workspace, path) {
+        Ok(read) => read,
+        Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
-    Looked::refused(open.clone(), refusal)
+    let looked = match (on_disk, open.file_set_aside(path)) {
+        (OnDisk::Text(text), Some(held)) => {
+            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
+            Looked::taken_in(open, path, changed)
+        }
+        (OnDisk::Text(text), None) => {
+            let file = file_first_read(workspace, path, text, open.last_change(path));
+            Looked::kept(open.clone(), file, DiskNow::AsLastSeen)
+        }
+        (OnDisk::NotText, _) => {
+            Looked::refused(open.clone(), Refusal::NotUtf8 { file: path.clone() })
+        }
+        (OnDisk::Folder, _) => Looked::refused(open.clone(), Refusal::a_folder(path)),
+        (OnDisk::Nothing, _) => {
+            Looked::refused(open.clone(), Refusal::NoSuchFile { file: path.clone() })
+        }
+    };
+    looked.remembering(path, last_read)
 }
 
 /// The file at `path` with the `text` the disk holds, of which nothing is held here. `last` is the
@@ -172,23 +209,23 @@ fn held_file_now(
     path: &FilePath,
     held: &OpenFile,
 ) -> Looked {
-    let on_disk = match text_on_the_disk(workspace, path) {
-        Ok(on_disk) => on_disk,
+    let (on_disk, last_read) = match read_after_its_stamp(workspace, path) {
+        Ok(read) => read,
         Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
-    match on_disk {
-        OnDisk::Text(text) if LastSeen::Version(text.version()) == held.disk => {
-            Looked::as_held(open, held)
+    let looked = match on_disk {
+        OnDisk::Text(text) => {
+            let found = BytesFound::Text(text.version());
+            held_file_beside(open, path, held, found).unwrap_or_else(|| {
+                let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
+                Looked::taken_in(open, path, changed)
+            })
         }
-        OnDisk::Text(text) if text.version() == held.text().version() => {
-            disk_holds_what_is_held(open, path, held)
+        OnDisk::NotText => {
+            held_file_beside(open, path, held, BytesFound::NotText).unwrap_or_else(|| {
+                Looked::refused(open.clone(), Refusal::NotUtf8 { file: path.clone() })
+            })
         }
-        OnDisk::Text(text) if !held.unsaved() => {
-            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
-            Looked::taken_in(open, path, changed)
-        }
-        OnDisk::Text(_) => Looked::moved(open, held, DiskNow::Moved),
-        OnDisk::NotText => bytes_that_are_not_text(open, path, held),
         OnDisk::Folder if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::Folder if held.unsaved() => Looked::refused(open.clone(), Refusal::a_folder(path)),
         OnDisk::Folder => gone(open, path, held, Refusal::a_folder(path)),
@@ -201,6 +238,48 @@ fn held_file_now(
             let refusal = Refusal::NoSuchFile { file: path.clone() };
             gone(open, path, held, refusal)
         }
+    };
+    looked.remembering(path, last_read)
+}
+
+/// The same rows for a key, without a read of the file when its stamp is the one it had before the last
+/// read and the rows ask for no more than what that read found.
+fn held_file_for_a_key(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    path: &FilePath,
+    held: &OpenFile,
+) -> Looked {
+    held.last_read()
+        .filter(|last| stamp_on_the_disk(workspace, path) == Some(last.stamp))
+        .and_then(|last| {
+            let looked = held_file_beside(open, path, held, last.found)?;
+            Some(looked.remembering(path, Some(last)))
+        })
+        .unwrap_or_else(|| held_file_now(workspace, open, path, held))
+}
+
+/// The rows for a file that is open with a file on the disk, as far as they can be told from which bytes
+/// were `found` there. `None` when nothing is unsaved and the disk holds other bytes: then the text
+/// itself is needed, to be taken in, or the file is refused.
+///
+/// Bytes that are not UTF-8 under unsaved edits are a move, like any other change of the disk: the
+/// edits are kept and a save is refused.
+fn held_file_beside(
+    open: &OpenFiles,
+    path: &FilePath,
+    held: &OpenFile,
+    found: BytesFound,
+) -> Option<Looked> {
+    match found {
+        BytesFound::Text(version) if LastSeen::Version(version) == held.disk => {
+            Some(Looked::as_held(open, held))
+        }
+        BytesFound::Text(version) if version == held.text().version() => {
+            Some(disk_holds_what_is_held(open, path, held))
+        }
+        _ if held.unsaved() => Some(Looked::moved(open, held, DiskNow::Moved)),
+        _ => None,
     }
 }
 
@@ -220,17 +299,6 @@ fn gone(open: &OpenFiles, path: &FilePath, held: &OpenFile, refusal: Refusal) ->
 fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
     let file = held.last_seen_as(LastSeen::Version(held.text().version()));
     Looked::kept(open.with(path, file.clone()), file, DiskNow::AsLastSeen)
-}
-
-/// The disk holds bytes that are not UTF-8. Under unsaved edits that is a move, like any other
-/// change of the disk: the edits are kept and a save is refused. With nothing unsaved the file
-/// cannot be read as text, and is refused as `NotUtf8`.
-fn bytes_that_are_not_text(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
-    if held.unsaved() {
-        Looked::moved(open, held, DiskNow::Moved)
-    } else {
-        Looked::refused(open.clone(), Refusal::NotUtf8 { file: path.clone() })
-    }
 }
 
 /// `held` changed to the disk's text, as one step by `by`: the disk, or the author who drops the
@@ -281,6 +349,29 @@ impl<F> Looked<F> {
 }
 
 impl Looked {
+    /// This look with `last_read`, what it read of the file at `path`, remembered in the file it gives,
+    /// and in the open file that a command keeps. That is no change of the file: it has no number and
+    /// nobody is told. A look that is refused remembers nothing, and what was remembered before stays: it
+    /// goes with a stamp the file no longer has, or is as true as it was.
+    fn remembering(self, path: &FilePath, last_read: Option<LastRead>) -> Looked {
+        match self.now {
+            Ok(now) if now.file.last_read() != last_read => {
+                let file = now.file.with_last_read(last_read);
+                let is_open = self.open.get(path).is_some();
+                Looked {
+                    open: if is_open {
+                        self.open.with(path, file.clone())
+                    } else {
+                        self.open
+                    },
+                    now: Ok(FileNow { file, ..now }),
+                    closed: self.closed,
+                }
+            }
+            now => Looked { now, ..self },
+        }
+    }
+
     fn as_held(open: &OpenFiles, held: &OpenFile) -> Looked {
         Looked::kept(open.clone(), held.clone(), DiskNow::AsLastSeen)
     }
@@ -381,6 +472,32 @@ pub(in crate::workspace) fn text_on_the_disk(
             Err(_) => OnDisk::NotText,
         },
     })
+}
+
+/// What the disk holds at `path`, and what to remember of it: `None` when there is no file, or the disk
+/// gives no stamp. The stamp is taken before the read, so that a write between the two shows at the next
+/// look: the file then has another stamp than the one remembered.
+fn read_after_its_stamp(
+    workspace: &Workspace,
+    path: &FilePath,
+) -> Result<(OnDisk, Option<LastRead>), Refusal> {
+    let stamp = stamp_on_the_disk(workspace, path);
+    let on_disk = text_on_the_disk(workspace, path)?;
+    let found = match &on_disk {
+        OnDisk::Text(text) => Some(BytesFound::Text(text.version())),
+        OnDisk::NotText => Some(BytesFound::NotText),
+        OnDisk::Nothing | OnDisk::Folder => None,
+    };
+    let last_read = stamp
+        .zip(found)
+        .map(|(stamp, found)| LastRead { stamp, found });
+    Ok((on_disk, last_read))
+}
+
+/// The stamp of the file at `path`, or `None` when no file is there or the disk cannot say. That is no
+/// refusal: the file is then read, and the read says what is wrong.
+fn stamp_on_the_disk(workspace: &Workspace, path: &FilePath) -> Option<DiskStamp> {
+    workspace.files.stamp(path).ok().flatten()
 }
 
 /// `held`, the file at `path`, with the tree of its text, for whatever needs its nodes.

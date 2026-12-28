@@ -269,6 +269,18 @@ impl TestDisk {
         self.0.panic_when_read(path);
     }
 
+    /// Puts `text` at `path` just after the workspace next reads it, which still finds the text before:
+    /// another program wrote the file while the workspace looked at it.
+    pub fn is_written_after_the_next_read(&self, path: &str, text: &str) {
+        self.0.written_after_the_next_read(path, text.as_bytes());
+    }
+
+    /// How often the workspace has read the file at `path`, bytes and all. Ten keys typed one after
+    /// the other into a file that nobody else writes read it once.
+    pub fn reads_of(&self, path: &str) -> usize {
+        self.0.reads_of(path)
+    }
+
     /// The text at `path`, or `None` when there is no file there. Panics if the bytes there are
     /// not UTF-8: a test reads back only the text it or the workspace wrote.
     pub fn read(&self, path: &str) -> Option<String> {

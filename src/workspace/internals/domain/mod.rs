@@ -5,6 +5,7 @@
 pub mod author;
 pub mod changes;
 pub mod deletion;
+pub mod disk_stamp;
 pub mod edited_place;
 pub mod file_path;
 pub mod file_text;

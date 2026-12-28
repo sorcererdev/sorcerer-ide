@@ -3,18 +3,20 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
@@ -24,7 +26,9 @@ use sorcerer_ide::workspace::main::{Announced, DiskWatch, Workspace, repository_
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Event, FilePath, HeldNode, NodeLine, Refusal, TextEdit, TimeOfTheVersion,
+};
 use tempfile::TempDir;
 
 /// A temporary repository: a `.git` folder and `src/a.rs`, holding one function.
@@ -188,6 +192,98 @@ fn save_writes_the_file_whole() {
         "fn a() { 1; }\n"
     );
     assert_eq!(names_in(&folder), ["a.rs"], "no temporary file is left");
+}
+
+/// Types `text` at the start of `src/a.rs`, whose text is `now`, and gives what was announced of it.
+fn type_before(workspace: &Workspace, now: &str, text: &str) -> Vec<Event> {
+    replace_the_start(workspace, now, 0, text)
+}
+
+/// Takes out the first `length` bytes of `src/a.rs`, whose text is `now`.
+fn take_out_the_start(workspace: &Workspace, now: &str, length: usize) -> Vec<Event> {
+    replace_the_start(workspace, now, length, "")
+}
+
+fn replace_the_start(workspace: &Workspace, now: &str, length: usize, text: &str) -> Vec<Event> {
+    let edit = TextEdit {
+        file: FilePath::new("src/a.rs").unwrap(),
+        version: HexStart::parse(&Text::new(now).version().to_string()).unwrap(),
+        range: 0..length,
+        time: TimeOfTheVersion::Latest,
+        text: text.to_string(),
+    };
+    let request = EditTextRequest {
+        edits: vec![edit],
+        author: Author::Person,
+    };
+    edit_text(workspace, &request).unwrap().events
+}
+
+/// When the file at `path` was last changed, as the disk keeps it: no program can put this time back.
+fn changed_at(path: &Path) -> (i64, i64) {
+    let found = fs::metadata(path).unwrap();
+    (found.ctime(), found.ctime_nsec())
+}
+
+/// Another program writes `text`, of the length of the text before, to the file at `path`, and puts the
+/// time of its last write back. It is written again until the disk's clock has moved on, as two writes
+/// inside one tick of it cannot be told apart.
+fn written_with_the_old_time(path: &Path, text: &str) {
+    let last_written = fs::metadata(path).unwrap().modified().unwrap();
+    let before = changed_at(path);
+    while changed_at(path) == before {
+        fs::write(path, text).unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(last_written).unwrap();
+    }
+}
+
+/// A key asks the disk for the file's stamp and does not read the file when that is as it was. Neither
+/// the length nor the time of the last write tells of this change, whether the root is named by its
+/// own path or through a link, where the stamp is that of the file the link leads to.
+#[test]
+fn a_key_takes_in_a_text_of_the_same_length_with_the_old_time() {
+    for through_a_link in [false, true] {
+        let dir = repository();
+        let links = TempDir::new().unwrap();
+        let link = links.path().join("linked");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        let root = if through_a_link { &link } else { dir.path() };
+        let (workspace, _) = Workspace::real(root.to_path_buf());
+        type_before(&workspace, "fn a() {}\n", "x");
+        take_out_the_start(&workspace, "xfn a() {}\n", 1);
+        written_with_the_old_time(&dir.path().join("src/a.rs"), "fn b() {}\n");
+
+        let events = type_before(&workspace, "fn a() {}\n", "x");
+
+        assert_eq!(events.len(), 2, "through a link: {through_a_link}");
+        assert!(is_changed_by_the_disk(
+            &events[0],
+            "src/a.rs",
+            "fn b() {}\n"
+        ));
+    }
+}
+
+/// Another program puts another file of the same length in the place of ours, as many editors save.
+#[test]
+fn a_key_takes_in_another_file_of_the_same_length_put_in_its_place() {
+    let dir = repository();
+    let workspace = workspace_on(&dir);
+    let new = dir.path().join("src/new");
+    fs::write(&new, "fn b() {}\n").unwrap();
+    type_before(&workspace, "fn a() {}\n", "x");
+    take_out_the_start(&workspace, "xfn a() {}\n", 1);
+    fs::rename(&new, dir.path().join("src/a.rs")).unwrap();
+
+    let events = type_before(&workspace, "fn a() {}\n", "x");
+
+    assert_eq!(events.len(), 2);
+    assert!(is_changed_by_the_disk(
+        &events[0],
+        "src/a.rs",
+        "fn b() {}\n"
+    ));
 }
 
 #[test]

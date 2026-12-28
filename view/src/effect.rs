@@ -13,4 +13,28 @@ pub enum Effect {
     /// [`Input::Clipboard`]: crate::input::Input::Clipboard
     ReadClipboard,
     CloseWindow,
+    /// Work out the colours of a long block, away from the keys, and give them to the view as one
+    /// [`Input::Coloured`]. Nothing waits for it: the block is shown meanwhile, in the colours it had. A
+    /// later one for the same block takes the place of this one, which then needs no answer.
+    ///
+    /// The newest of each block must be answered. Answers may come in any order, as each says which text
+    /// it is of. One that cannot be worked out is left without an answer. The block keeps the colours it
+    /// has, and the view asks again only when its text changes.
+    ///
+    /// [`Input::Coloured`]: crate::input::Input::Coloured
+    ColourBlock(ColoursOwed),
+}
+
+/// The colours that a block is still to get: those of `text`, which is block number `block` of `file` at
+/// `version`, on the lines `lines`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColoursOwed {
+    pub block: u64,
+    pub version: String,
+    pub file: String,
+    /// The first and the last line of the block in its file, counted from 1. With `file` and `version` they
+    /// say which text `text` is: a core that is started again may use a number and a version anew for
+    /// another part of the same file.
+    pub lines: (usize, usize),
+    pub text: String,
 }
