@@ -1,4 +1,4 @@
-//! The `nodes_found` and `nodes_of_whole_lines` queries of `workspace` (§5.2 and §5.4 of the pieces
+//! The `marked_file` and `nodes_of_whole_lines` queries of `workspace` (§5.2 and §5.4 of the pieces
 //! design): where the nodes of a document's blocks are now, and which nodes a person may add.
 
 mod support;
@@ -7,18 +7,19 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
+use sorcerer_ide::kernel::hash::Version;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
 use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::queries::nodes_found::nodes_found;
+use sorcerer_ide::workspace::queries::marked_file::marked_file;
 use sorcerer_ide::workspace::queries::nodes_of_whole_lines::nodes_of_whole_lines;
 use sorcerer_ide::workspace::queries::whole_lines::{WholeLinesRequest, whole_lines};
 use sorcerer_ide::workspace::{
-    Author, EdgesKept, FilePath, LastChange, NodeFound, NodeLine, NodeMark, NodeSought, NodesFound,
-    NodesFoundRequest, Rank, Refusal, TextEdit, TimeOfTheVersion, WholeLines,
+    Author, EdgesKept, FilePath, LastChange, MarkedFile, NodeFound, NodeLine, NodeMark, NodeSought,
+    NodesFound, Rank, Refusal, TextEdit, TimeOfTheVersion, WholeLines,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, files_of_the_four_languages, held, path_in_the_repository};
@@ -132,18 +133,22 @@ impl Desk {
         assert_eq!(settled, Settled::Recorded);
     }
 
-    fn request(&self, sought: Vec<NodeSought>) -> NodesFoundRequest {
+    /// Blocks measured in the text of the file as it is now.
+    fn blocks(&self, sought: Vec<NodeSought>) -> Blocks {
         let now = file_text(&self.workspace, &self.path).unwrap();
-        NodesFoundRequest {
-            file: self.path.clone(),
+        Blocks {
             version: now.version,
             last_change: now.last_change,
             sought,
         }
     }
 
+    fn marked(&self) -> MarkedFile {
+        marked_file(&self.workspace, &self.path).unwrap()
+    }
+
     fn found(&self, sought: Vec<NodeSought>) -> Vec<NodeFound> {
-        match nodes_found(&self.workspace, &self.request(sought)).unwrap() {
+        match self.blocks(sought).found_in(&self.marked()) {
             NodesFound::Found(found) => found,
             NodesFound::NotNow => panic!("the text is the one asked of, and it is settled"),
         }
@@ -167,6 +172,19 @@ impl Desk {
             NodeFound::Divided { parts, own } => (parts, own),
             other => panic!("not divided: {other:?}"),
         }
+    }
+}
+
+/// What is sought, and the text that the blocks are measured in.
+struct Blocks {
+    version: Version,
+    last_change: LastChange,
+    sought: Vec<NodeSought>,
+}
+
+impl Blocks {
+    fn found_in(&self, file: &MarkedFile) -> NodesFound {
+        file.nodes_found(self.version, self.last_change, &self.sought)
     }
 }
 
@@ -410,18 +428,98 @@ fn an_attribute_of_several_lines_divides_nothing() {
     assert_eq!(found.mark, mark);
 }
 
-/// The two lines above `b` are its lead. The two at the end have nothing below them to lead.
+/// Somebody who writes the comment first, and then the function, has not begun a block with it.
 #[test]
-fn comments_are_parts_only_when_they_lead_nothing() {
-    let text = "fn a() {}\n\n/// About b.\n#[test]\nfn b() {}\n\n// one\n// two\n";
+fn comments_that_lead_nothing_stay_with_the_part_above() {
+    let desk = Desk::version_a();
+    let mark = desk.mark_of(1, FN_NOW);
+    desk.type_and_settle(END_OF_NOW, "\n    // one\n    // two\n");
+
+    let found = desk.here(within(mark.clone(), 986..1067));
+
+    assert_eq!(found.bytes, 986..1067);
+    assert_eq!(found.lines, (35, 40));
+    assert_eq!(found.mark, mark);
+}
+
+#[test]
+fn comments_are_one_part_with_the_function_typed_below_them() {
+    let desk = Desk::version_a();
+    let mark = desk.mark_of(1, FN_NOW);
+    let typed = "\n    // one\n    // two\n    fn later(&self) {}\n";
+    desk.type_and_settle(END_OF_NOW, typed);
+
+    let (parts, own) = desk.divided(within(mark, 986..1090));
+
+    assert_eq!(bytes_of(&parts), [986..1045, 1045..1090]);
+    assert_eq!(parts[1].lines, (39, 41));
+    assert_eq!(first_lines_of(&parts), [FN_NOW, "fn later(&self) {}"]);
+    assert_eq!(own, 0);
+}
+
+#[test]
+fn a_comment_with_a_blank_line_below_it_stays_with_the_part_above() {
+    let desk = Desk::version_a();
+    let mark = desk.mark_of(1, FN_NOW);
+    desk.type_and_settle(END_OF_NOW, "\n    // one\n\n    fn later(&self) {}\n");
+
+    let (parts, own) = desk.divided(within(mark, 986..1080));
+
+    assert_eq!(bytes_of(&parts), [986..1057, 1057..1080]);
+    assert_eq!(first_lines_of(&parts), [FN_NOW, "fn later(&self) {}"]);
+    assert_eq!(own, 0);
+}
+
+#[test]
+fn a_comment_above_every_part_is_in_the_first() {
+    let text = "// one\n\nfn a() {}\n\nfn b() {}\n";
     let desk = Desk::rust(text);
-    let mark = desk.mark_of(1, "fn a() {}");
+    let mark = desk.mark_of(1, "fn b() {}");
 
     let (parts, own) = desk.divided(within(mark, 0..text.len()));
 
-    let lines: Vec<_> = parts.iter().map(|part| part.lines).collect();
-    assert_eq!(lines, [(1, 2), (3, 6), (7, 7), (8, 8)]);
-    assert_eq!(own, 0);
+    assert_eq!(bytes_of(&parts), [0..19, 19..29]);
+    assert_eq!(own, 1);
+}
+
+#[test]
+fn a_block_of_comments_that_lead_nothing_takes_the_mark_of_the_first() {
+    let text = "// one\n// two\n";
+    let desk = Desk::rust(text);
+    let mark = desk.mark_of(1, "// two");
+
+    let found = desk.here(within(mark, 0..text.len()));
+
+    assert_eq!(found.lines, (1, 2));
+    assert_eq!(found.mark, desk.mark_of(1, "// one"));
+}
+
+/// The comment leads `a`, which is outside the block. The block takes the comment's new mark all the
+/// same, so that it is found by it when nothing is known of its edges.
+#[test]
+fn a_block_of_a_comment_that_leads_a_node_outside_it_takes_its_new_mark() {
+    let desk = Desk::rust("// old\nfn a() {}\n");
+    let old = desk.mark_of(1, "// old");
+    desk.type_in(3..6, "new");
+    settle(&desk.workspace, &desk.path).unwrap();
+
+    let edited = desk.here(within(old, 0..7));
+    let again = desk.here(anywhere(edited.mark.clone()));
+
+    assert_eq!(edited.bytes, 0..7);
+    assert_eq!(edited.mark.first_line.trim_end(), "// new");
+    assert_eq!(again, edited);
+}
+
+#[test]
+fn a_block_of_several_comments_that_lead_a_node_outside_it_is_not_divided() {
+    let desk = Desk::rust("/// one\n#[test]\nfn a() {}\n");
+    let mark = desk.mark_of(1, "#[test]");
+
+    let found = desk.here(within(mark, 0..16));
+
+    assert_eq!(found.lines, (1, 2));
+    assert_eq!(found.mark.first_line, "/// one");
 }
 
 #[test]
@@ -474,11 +572,11 @@ fn text_that_waits_to_be_settled_is_not_now() {
     let desk = Desk::version_a();
     let mark = desk.mark_of(1, FN_NOW);
     desk.type_at(END_OF_NOW, "\n");
-    let request = desk.request(vec![within(mark, 986..1045)]);
+    let blocks = desk.blocks(vec![within(mark, 986..1045)]);
 
-    let before = nodes_found(&desk.workspace, &request).unwrap();
+    let before = blocks.found_in(&desk.marked());
     settle(&desk.workspace, &desk.path).unwrap();
-    let after = nodes_found(&desk.workspace, &request).unwrap();
+    let after = blocks.found_in(&desk.marked());
 
     assert_eq!(before, NodesFound::NotNow);
     assert!(matches!(after, NodesFound::Found(_)));
@@ -488,12 +586,24 @@ fn text_that_waits_to_be_settled_is_not_now() {
 fn another_version_is_not_now() {
     let desk = Desk::version_a();
     let mark = desk.mark_of(1, FN_NOW);
-    let request = desk.request(vec![within(mark, NOW)]);
+    let blocks = desk.blocks(vec![within(mark, NOW)]);
     desk.type_and_settle(END_OF_NOW, "\n");
 
-    let found = nodes_found(&desk.workspace, &request).unwrap();
+    assert_eq!(blocks.found_in(&desk.marked()), NodesFound::NotNow);
+}
 
-    assert_eq!(found, NodesFound::NotNow);
+/// Between the marking and the lock of whoever asked, the text moved on and the blocks followed it.
+#[test]
+fn a_file_marked_before_a_change_is_not_now_for_blocks_after_it() {
+    let desk = Desk::version_a();
+    let mark = desk.mark_of(1, FN_NOW);
+    let marked_in_a = desk.marked();
+    let in_a = desk.blocks(vec![within(mark.clone(), NOW)]);
+    desk.type_and_settle(END_OF_NOW, "\n");
+    let after_it = desk.blocks(vec![within(mark, 986..1045)]);
+
+    assert_eq!(after_it.found_in(&marked_in_a), NodesFound::NotNow);
+    assert!(matches!(in_a.found_in(&marked_in_a), NodesFound::Found(_)));
 }
 
 /// The text is version A again, but two changes later.
@@ -501,28 +611,27 @@ fn another_version_is_not_now() {
 fn another_last_change_is_not_now() {
     let desk = Desk::version_a();
     let mark = desk.mark_of(1, FN_NOW);
-    let request = desk.request(vec![within(mark, NOW)]);
+    let blocks = desk.blocks(vec![within(mark, NOW)]);
     desk.type_and_settle(END_OF_NOW, "\n");
     desk.type_in(END_OF_NOW..END_OF_NOW + 1, "");
     settle(&desk.workspace, &desk.path).unwrap();
-    let now = desk.request(Vec::new());
-    assert_eq!(now.version, request.version);
-    assert_ne!(now.last_change, request.last_change);
+    let now = desk.blocks(Vec::new());
+    assert_eq!(now.version, blocks.version);
+    assert_ne!(now.last_change, blocks.last_change);
 
-    let found = nodes_found(&desk.workspace, &request).unwrap();
-
-    assert_eq!(found, NodesFound::NotNow);
+    assert_eq!(blocks.found_in(&desk.marked()), NodesFound::NotNow);
 }
 
 #[test]
 fn it_neither_parses_nor_looks_at_the_disk() {
     let desk = Desk::version_a();
     let mark = desk.mark_of(1, FN_NOW);
-    let request = desk.request(vec![within(mark.clone(), NOW), anywhere(mark)]);
+    let blocks = desk.blocks(vec![within(mark.clone(), NOW), anywhere(mark)]);
     let (parses, reads) = (desk.parses.so_far(), desk.disk.reads_of(A_PATH));
 
-    nodes_found(&desk.workspace, &request).unwrap();
+    let found = blocks.found_in(&desk.marked());
 
+    assert!(matches!(found, NodesFound::Found(_)));
     assert_eq!(desk.parses.so_far(), parses);
     assert_eq!(desk.disk.reads_of(A_PATH), reads);
 }
@@ -530,23 +639,22 @@ fn it_neither_parses_nor_looks_at_the_disk() {
 #[test]
 fn a_file_closed_to_everyone_is_refused() {
     let desk = Desk::version_a();
-    let mark = desk.mark_of(1, FN_NOW);
-    let request = desk.request(vec![anywhere(mark)]);
     let look = WholeLinesRequest {
         file: desk.path.clone(),
         node: held(desk.nodes()[0].id),
     };
+    let refusal = || marked_file(&desk.workspace, &desk.path).unwrap_err();
 
     desk.disk.delete(A_PATH);
     open_lines(&desk.workspace, &look).unwrap_err();
-    let gone = nodes_found(&desk.workspace, &request);
+    let gone = refusal();
     desk.disk.write_bytes(A_PATH, &[0xff]);
     open_lines(&desk.workspace, &look).unwrap_err();
-    let not_text = nodes_found(&desk.workspace, &request);
+    let not_text = refusal();
 
     let file = || desk.path.clone();
-    assert_eq!(gone, Err(Refusal::NoSuchFile { file: file() }));
-    assert_eq!(not_text, Err(Refusal::NotUtf8 { file: file() }));
+    assert_eq!(gone, Refusal::NoSuchFile { file: file() });
+    assert_eq!(not_text, Refusal::NotUtf8 { file: file() });
 }
 
 #[test]
@@ -554,14 +662,10 @@ fn a_file_that_was_never_opened_is_refused() {
     let desk = Desk::version_a();
     let file = FilePath::new("src/other.rs").unwrap();
     desk.disk.write("src/other.rs", TWO_ALIKE);
-    let request = NodesFoundRequest {
-        file: file.clone(),
-        ..desk.request(Vec::new())
-    };
 
-    let refused = nodes_found(&desk.workspace, &request);
+    let refused = marked_file(&desk.workspace, &file).unwrap_err();
 
-    assert_eq!(refused, Err(Refusal::NoSuchFile { file }));
+    assert_eq!(refused, Refusal::NoSuchFile { file });
 }
 
 #[test]
@@ -637,14 +741,8 @@ fn a_held_file_is_listed_as_held_and_another_from_the_disk() {
     assert_eq!(held.nodes[0].1.lines, (1, 38));
     assert_eq!(desk.disk.reads_of(A_PATH), reads);
     assert_eq!(from_the_disk.nodes.len(), 4);
-    let kept = nodes_found(
-        &desk.workspace,
-        &NodesFoundRequest {
-            file: other.clone(),
-            ..desk.request(Vec::new())
-        },
-    );
-    assert_eq!(kept, Err(Refusal::NoSuchFile { file: other }));
+    let still_closed = marked_file(&desk.workspace, &other).unwrap_err();
+    assert_eq!(still_closed, Refusal::NoSuchFile { file: other });
 }
 
 #[test]

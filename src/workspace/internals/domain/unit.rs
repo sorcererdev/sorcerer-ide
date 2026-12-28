@@ -103,24 +103,6 @@ pub fn node_led_by(file: &SettledFile, position: u32, facts: &LineFacts) -> u32 
         .unwrap_or(position)
 }
 
-/// For each node of `file`, by its position, whether it leads another: whether [`node_led_by`] gives
-/// another node than itself.
-///
-/// It is worked out from the last node up, once for the whole file. Asked one node at a time, each
-/// comment of a run of 6,000 would go through all those below it.
-pub fn nodes_that_lead(file: &SettledFile, facts: &LineFacts) -> Vec<bool> {
-    let is_of_a_leading_kind = |position: &u32| facts.is_leading_kind(file.tree().kind(*position));
-    let count = file.tree().nodes().len();
-    let mut leads_another = vec![false; count];
-    for position in (0..count as u32).rev().filter(is_of_a_leading_kind) {
-        let led =
-            sibling_below(file, position).filter(|below| leads(file, position, *below, facts));
-        leads_another[position as usize] =
-            led.is_some_and(|below| !is_of_a_leading_kind(&below) || leads_another[below as usize]);
-    }
-    leads_another
-}
-
 /// The parent of the node at `position`, or the refusal of a root.
 fn node_around(file: &SettledFile, position: u32) -> Result<u32, Refusal> {
     file.tree().nodes()[position as usize]
@@ -180,9 +162,10 @@ fn sibling_below(file: &SettledFile, position: u32) -> Option<u32> {
 /// and then `fn b() {}`, text put before `b` lands below the blank line, so `#[test]` applies to
 /// the new text and `b` is no longer a test.
 fn leads(file: &SettledFile, above: u32, below: u32, facts: &LineFacts) -> bool {
-    let lines_down = file.lines(below).0 - file.lines(above).1;
+    // The kind is asked first, as it is known at once and the lines are not.
+    let lines_down = || file.lines(below).0 - file.lines(above).1;
     is_of_a_leading_kind(file, above, facts)
-        && lines_down <= 1
+        && lines_down() <= 1
         && only_leading_nodes_before(file, above, facts)
 }
 

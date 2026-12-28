@@ -4,11 +4,14 @@
 use std::iter;
 use std::ops::Range;
 
+use crate::kernel::hash::Version;
+
+use super::changes::LastChange;
 use super::deletion::bytes_of_lines;
 use super::line_facts::LineFacts;
 use super::node_mark::{MarkedNode, MarkedNodes, NodeMark, Rank};
 use super::open_file::SettledFile;
-use super::unit::{is_a_root, nodes_that_lead};
+use super::unit::is_a_root;
 use super::whole_lines::WholeLines;
 
 /// A block whose node is to be found again.
@@ -32,6 +35,16 @@ pub enum EdgesKept {
     Unknown,
 }
 
+/// What [`MarkedFile::nodes_found`] found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodesFound {
+    /// The text is another than the one asked of, or typed edits waited in it. A later event brings the
+    /// finding.
+    NotNow,
+    /// For each node sought, in their order.
+    Found(Vec<NodeFound>),
+}
+
 /// Where a block is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NodeFound {
@@ -48,55 +61,100 @@ pub enum NodeFound {
     Nowhere,
 }
 
-/// Finds the node of each block `sought` in `file`, in their order.
-///
-/// With `later` typed below `now` in version A, the block of `now` is bytes 986 to 1,068. It is divided:
-/// `now` and the blank line, 986 to 1,045, are its own part, and `later` is 1,045 to 1,068. After a
-/// checkout nothing is known of the edges, and `now` is wherever a node has its hash, or else its first
-/// line.
-pub fn find_nodes(file: &SettledFile, facts: &LineFacts, sought: &[NodeSought]) -> Vec<NodeFound> {
-    let nodes = Nodes {
-        file,
-        marked: MarkedNodes::of(file, facts),
-        leads_another: nodes_that_lead(file, facts),
-    };
-    sought.iter().map(|block| nodes.find(block)).collect()
+/// A file as it was at one moment, with all that finding needs worked out: its nodes that fill whole
+/// lines, each with its mark. It is a value, and what is done to the file
+/// later does not change it.
+#[derive(Clone, Debug)]
+pub struct MarkedFile {
+    /// `None` when typed edits waited in the file, whose nodes were not known then.
+    nodes: Option<Nodes>,
+}
+
+impl MarkedFile {
+    /// `file` with its nodes marked. This is where the time of a finding goes: it grows with the file,
+    /// and not with the blocks that are then looked for.
+    pub fn of(file: SettledFile, facts: &LineFacts) -> MarkedFile {
+        let nodes = Nodes {
+            marked: MarkedNodes::of(&file, facts),
+            facts: *facts,
+            file,
+        };
+        MarkedFile { nodes: Some(nodes) }
+    }
+
+    /// A file that typed edits waited in, with nothing marked. Nothing is found in it.
+    pub fn with_edits_waiting() -> MarkedFile {
+        MarkedFile { nodes: None }
+    }
+
+    /// Finds the node of each block `sought`, in their order, for a caller whose blocks are measured in
+    /// the text of `version` that holds the changes up to `last_change`. When this file is of another
+    /// text, or of the same text at another time, the answer is `NotNow`.
+    ///
+    /// With `later` typed below `now` in version A, the block of `now` is bytes 986 to 1,068. It is
+    /// divided: `now` and the blank line, 986 to 1,045, are its own part, and `later` is 1,045 to 1,068.
+    /// After a checkout nothing is known of the edges, and `now` is wherever a node has its hash, or else
+    /// its first line.
+    ///
+    /// It takes no lock and reads nothing but this value.
+    pub fn nodes_found(
+        &self,
+        version: Version,
+        last_change: LastChange,
+        sought: &[NodeSought],
+    ) -> NodesFound {
+        match &self.nodes {
+            Some(nodes) if nodes.are_of(version, last_change) => {
+                NodesFound::Found(sought.iter().map(|block| nodes.find(block)).collect())
+            }
+            _ => NodesFound::NotNow,
+        }
+    }
 }
 
 /// The nodes that a block is looked for among.
-struct Nodes<'a> {
-    file: &'a SettledFile,
+#[derive(Clone, Debug)]
+struct Nodes {
+    file: SettledFile,
     marked: MarkedNodes,
-    /// For each node of the file, by its position, whether it leads another.
-    leads_another: Vec<bool>,
+    facts: LineFacts,
 }
 
-impl Nodes<'_> {
+impl Nodes {
+    fn are_of(&self, version: Version, last_change: LastChange) -> bool {
+        self.file.changes.last_change() == last_change && self.file.text().version() == version
+    }
+
     fn find(&self, block: &NodeSought) -> NodeFound {
         if block.whole_file {
-            return NodeFound::Here(WholeLines::of_the_file(self.file));
+            return NodeFound::Here(WholeLines::of_the_file(&self.file));
         }
         match &block.edges {
             EdgesKept::Trusted(bytes) => self.find_inside(bytes, &block.mark),
             EdgesKept::Unknown => match most_like(&self.marked, &block.mark) {
-                Some(node) => NodeFound::Here(WholeLines::of_node(self.file, node)),
+                Some(node) => NodeFound::Here(WholeLines::of_node(&self.file, node)),
                 None => NodeFound::Nowhere,
             },
         }
     }
 
-    /// What the block of `bytes`, whose edges are trusted, holds now. It keeps every byte: with one node
-    /// in it, it takes that node's mark, and with none it keeps its own.
+    /// What the block of `bytes`, whose edges are trusted, holds now. It keeps every byte. With one node
+    /// in it, it takes that node's mark. With nothing but comments and attributes it takes that of the
+    /// first, so the block of a comment above a function goes on having the comment's mark. With nothing
+    /// that fills whole lines it keeps its own.
     fn find_inside(&self, bytes: &Range<usize>, mark: &NodeMark) -> NodeFound {
         let whole = |mark: &NodeMark| {
             NodeFound::Here(WholeLines::of_stretch(
-                self.file,
+                &self.file,
                 bytes.clone(),
                 mark.clone(),
             ))
         };
         match &self.outermost_inside(bytes)[..] {
-            [] => whole(mark),
+            [] => whole(
+                self.first_comment_inside(bytes)
+                    .map_or(mark, |node| &node.mark),
+            ),
             [only] => whole(&only.mark),
             several => NodeFound::Divided {
                 parts: self.parts_of(bytes, several),
@@ -105,7 +163,8 @@ impl Nodes<'_> {
         }
     }
 
-    /// The outermost nodes that fill whole lines inside `bytes`, down the file.
+    /// The outermost nodes that fill whole lines inside `bytes`, down the file, but for comments and
+    /// attributes.
     fn outermost_inside(&self, bytes: &Range<usize>) -> Vec<&MarkedNode> {
         let mut inside = Vec::new();
         let mut position = 0;
@@ -127,25 +186,50 @@ impl Nodes<'_> {
 
     /// What to do with the node at `position` on the way to the outermost ones inside `bytes`.
     ///
-    /// A node that leads another goes with it, so it is stepped over whole: of an attribute that runs
-    /// over several lines, none of those lines is a node to divide the block by.
+    /// No comment or attribute divides a block. One that leads a node goes with it, and any other is
+    /// kept with the part above it: whoever writes the comment first has not begun a new block. It is
+    /// stepped over whole, as an attribute may run over several lines with nodes on them.
     ///
     /// A node is inside by its own lines, without its lead. A doc comment that an agent puts above the
     /// block of `now` is outside the block, and `now` is still inside it.
     fn step(&self, position: u32, bytes: &Range<usize>) -> Step<'_> {
-        if is_a_root(self.file, position) {
+        if is_a_root(&self.file, position) {
             return Step::Into;
         }
         let ends_above = self.file.tree().nodes()[position as usize].range.end <= bytes.start;
-        if ends_above || self.leads_another[position as usize] {
+        if ends_above || self.is_a_comment(position) {
             return Step::Over;
         }
-        let own_lines = bytes_of_lines(self.file, self.file.lines(position));
-        let is_inside = bytes.start <= own_lines.start && own_lines.end <= bytes.end;
         match self.marked.at(position) {
-            Some(found) if is_inside => Step::Take(found),
+            Some(found) if self.has_its_lines_inside(position, bytes) => Step::Take(found),
             _ => Step::Into,
         }
+    }
+
+    /// The first comment or attribute that fills whole lines inside `bytes`.
+    fn first_comment_inside(&self, bytes: &Range<usize>) -> Option<&MarkedNode> {
+        self.marked.iter().find(|node| {
+            let position = node.unit.node;
+            self.is_a_comment(position) && self.has_its_lines_inside(position, bytes)
+        })
+    }
+
+    /// Whether the node at `position` is a comment or an attribute: of a kind that can lead another node,
+    /// whether it does or not.
+    fn is_a_comment(&self, position: u32) -> bool {
+        self.facts.is_leading_kind(self.file.tree().kind(position))
+    }
+
+    /// Whether the first and the last line of the node at `position`, its lead left out, are both inside
+    /// `bytes`.
+    fn has_its_lines_inside(&self, position: u32, bytes: &Range<usize>) -> bool {
+        // The start is known at once, and the lines are not.
+        let start = self.file.tree().nodes()[position as usize].range.start;
+        if !bytes.contains(&start) {
+            return false;
+        }
+        let own_lines = bytes_of_lines(&self.file, self.file.lines(position));
+        bytes.start <= own_lines.start && own_lines.end <= bytes.end
     }
 
     /// `bytes` in one part for each of `nodes`. A part starts at its node's lead and ends where the next
@@ -160,7 +244,7 @@ impl Nodes<'_> {
             .zip(ends)
             .zip(nodes)
             .map(|((start, end), node)| {
-                WholeLines::of_stretch(self.file, start..end, node.mark.clone())
+                WholeLines::of_stretch(&self.file, start..end, node.mark.clone())
             })
             .collect()
     }

@@ -355,13 +355,17 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   last 10,000 changes for as long as it is open.
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
-  when a mark is made and when it is looked for. The query `nodes_found` finds the nodes of all the
-  blocks of one open file at once. A block whose edges were kept exactly keeps its bytes, and is divided
-  when it holds several nodes; any other is looked for in the whole file, by hash and then by first line.
-  It never parses or looks at the disk, and answers `NotNow` for a text that has moved on or is not
-  settled. It takes the command lock for a moment, to read the open files after the change it was told
-  of, so no command may call it. The query `nodes_of_whole_lines` lists the nodes of a file that fill
-  whole lines, the file's own first, for a person who adds one.
+  when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
+  open file with its nodes marked, which takes a few milliseconds in a long file, so it is asked before
+  the documents' lock is taken. It never parses or looks at the disk, and marks nothing while typed edits
+  wait. It takes the command lock for a moment, to read the open files after the change it was told of,
+  so no command may call it. `MarkedFile::nodes_found` then finds the nodes of all the blocks of the file
+  at once, from that value alone, and may be called under the documents' lock. A block whose edges were
+  kept exactly keeps its bytes, and is divided when it holds several nodes; any other is looked for in the
+  whole file, by hash and then by first line. A comment or an attribute never divides a block: it goes
+  with the node it leads, or stays with the part above it. The answer is `NotNow` when the blocks are at
+  another text than the file was marked at. The query `nodes_of_whole_lines` lists the nodes of a file
+  that fill whole lines, the file's own first, for a person who adds one.
 
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The

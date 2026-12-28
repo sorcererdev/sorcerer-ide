@@ -77,6 +77,7 @@ pub struct MarkedNode {
 ///
 /// In version A `now` is in it, and the `SystemTime` on line 35 is not. A file that does not parse
 /// has none.
+#[derive(Clone, Debug)]
 pub struct MarkedNodes(Vec<MarkedNode>);
 
 impl MarkedNodes {
