@@ -8,7 +8,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 /// The state of a block whose text the core gave.
-const SHOWN: &str = "shown";
+pub(crate) const SHOWN: &str = "shown";
 
 /// The state of a block whose file is gone.
 pub(crate) const LOST: &str = "lost";
@@ -47,9 +47,10 @@ impl OutOfDate<'_> {
         matches!(self, OutOfDate::FileHasChanged)
     }
 
-    /// Whether there is nothing to read again, even when a change to the file is told of: that change is
-    /// from before the file went.
-    pub(crate) fn has_nothing_to_read(&self) -> bool {
+    /// Whether the next change to the file ends it. The core tells of a file that goes and of its return in
+    /// order, and the return is a change from the text that went, which is the one kept. Any other reason is
+    /// read and not told of, so a change says nothing of the text kept, and the document is read again.
+    pub(crate) fn ends_with_a_change(&self) -> bool {
         matches!(self, OutOfDate::FileIsGone)
     }
 

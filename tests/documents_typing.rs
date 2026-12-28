@@ -35,6 +35,7 @@ use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -259,21 +260,16 @@ impl Core {
         replace_node(&self.workspace, &request).unwrap();
     }
 
-    /// The file saved, gone from the disk, looked at by a command, which closes it and drops its
-    /// changes, and there again with the same text.
-    fn goes_and_comes_back(&self, path: &str) {
-        self.save();
-        let text = self.text(path);
-        let node = self.held_at(path, WHOLE_FILE);
-        self.disk.delete(path);
-        let request = ReplaceNodeRequest {
-            file: file(path),
-            node,
-            text: "x".to_string(),
+    /// Version A deleted by an agent, and another file with `text` made at its path, of which the
+    /// workspace knows no edit. The documents have followed neither.
+    fn another_file_is_made(&self, text: &str) {
+        delete_version_a(self);
+        let request = CreateFileRequest {
+            file: file(A_PATH),
+            text: text.to_string(),
             author: AGENT,
         };
-        replace_node(&self.workspace, &request).unwrap_err();
-        self.disk.write(path, &text);
+        create_file(&self.workspace, &request).unwrap();
     }
 
     fn now(&self, path: &str) -> FileText {
@@ -1224,14 +1220,13 @@ fn a_lost_block_cannot_be_typed_in() {
     assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
 }
 
-/// The file went from the disk, which closed it, and came back with another text: nobody can say
+/// Another file with another text was made at the path through the core, so nobody can say
 /// where the block's lines are.
 #[test]
 fn a_block_left_behind_for_good_cannot_be_typed_in() {
     let core = Core::over_version_a();
     let now = core.add(A_PATH, NOW);
-    core.goes_and_comes_back(A_PATH);
-    core.disk.write(A_PATH, &VERSION_D);
+    core.another_file_is_made(&VERSION_D);
 
     let refused = core.type_in(vec![edit_of(&now, 0..0, "x")], InGroup::New);
 
@@ -1516,7 +1511,7 @@ fn what_is_refused_changed_nothing_also_when_a_file_goes_meanwhile() {
     });
 }
 
-/// The edits of a file that was closed are kept no longer, so the group can never be undone.
+/// The file at the path is another one, which has no such edit, so the group can never be undone.
 #[test]
 fn an_edit_too_old_to_take_back_is_refused_once_and_its_group_forgotten() {
     let core = Core::over_version_a();
@@ -1524,13 +1519,13 @@ fn an_edit_too_old_to_take_back_is_refused_once_and_its_group_forgotten() {
     let whole = core.add(A_PATH, WHOLE_FILE);
     core.type_one(edit_of(&notes, 0..0, "zero\n"));
     core.type_one(edit_of(&whole, 0..0, "// one\n"));
-    core.goes_and_comes_back(A_PATH);
+    core.another_file_is_made(VERSION_A);
 
     let refused = core.undo();
     let next = core.undo().unwrap();
 
     assert_eq!(refused, Err(not_kept(A_PATH)));
-    assert_eq!(core.text(A_PATH), format!("// one\n{VERSION_A}"));
+    assert_eq!(core.text(A_PATH), VERSION_A);
     assert_eq!(next.group, GroupNumber(1));
     assert_eq!(core.text(NOTES), NOTES_TEXT);
     // It is not among those undone either.
@@ -1544,7 +1539,7 @@ fn a_redo_too_old_is_refused_once_and_its_group_forgotten() {
     let whole = core.add(A_PATH, WHOLE_FILE);
     core.type_one(edit_of(&whole, 1037..1037, "("));
     core.undo().unwrap();
-    core.goes_and_comes_back(A_PATH);
+    core.another_file_is_made(VERSION_A);
 
     assert_eq!(core.redo(), Err(not_kept(A_PATH)));
     assert_eq!(core.redo(), Err(DocumentsRefusal::NothingToRedo));
@@ -1552,7 +1547,7 @@ fn a_redo_too_old_is_refused_once_and_its_group_forgotten() {
     assert_eq!(core.text(A_PATH), VERSION_A);
 }
 
-/// A file that is gone, with nothing unsaved, is closed, so its edits are kept no longer either.
+/// No command has looked since the file went: the undo itself finds it gone.
 #[test]
 fn a_group_whose_file_is_gone_does_not_stay_in_the_way() {
     let core = Core::over_version_a();
@@ -1627,11 +1622,83 @@ fn rename(core: &Core, from: &str, to: &str) {
 }
 
 #[test]
-fn the_groups_of_a_file_deleted_made_or_renamed_are_forgotten() {
+fn the_groups_of_a_file_made_or_renamed_are_forgotten() {
     assert_eq!(undone_first_after(|_| ()), GroupNumber(2));
-    assert_eq!(undone_first_after(delete_version_a), GroupNumber(1));
+    let made = |core: &Core| core.another_file_is_made(VERSION_A);
+    assert_eq!(undone_first_after(made), GroupNumber(1));
     let away = |core: &Core| rename(core, A_PATH, "src/other.rs");
     assert_eq!(undone_first_after(away), GroupNumber(1));
+}
+
+/// Tells the core of the change of `path` on the disk, as its watcher does.
+fn told_of(disk: &TestDisk, path: &str) {
+    disk.tell_changed(path);
+}
+
+/// Has the core take in all that it was told of, and the documents follow it.
+fn taken_in_and_followed(core: &Core) {
+    while take_in_from_disk(&core.workspace) == Ok(MoreWaits::Yes) {}
+    core.follow();
+}
+
+/// Has version A saved and then taken away by another program, or by an agent. The documents follow that.
+fn version_a_goes(core: &Core, by: Author) {
+    core.save();
+    if by == Author::Disk {
+        core.disk.delete(A_PATH);
+        told_of(&core.disk, A_PATH);
+    } else {
+        delete_version_a(core);
+    }
+    taken_in_and_followed(core);
+}
+
+/// The file is back with a line above what was typed. The typed text is found where it is now, both to
+/// be undone and to be made again.
+#[test]
+fn an_undo_outlives_a_file_that_went_and_came_back() {
+    for by in [Author::Disk, AGENT] {
+        let core = Core::over_version_a();
+        let whole = core.add(A_PATH, WHOLE_FILE);
+        core.type_one(edit_of(&whole, 1037..1037, "()"));
+        let typed = core.text(A_PATH);
+
+        version_a_goes(&core, by);
+        core.disk.write(A_PATH, &format!("// one\n{typed}"));
+        told_of(&core.disk, A_PATH);
+        taken_in_and_followed(&core);
+
+        assert_eq!(core.undo().unwrap().group, GroupNumber(1));
+        assert_eq!(core.text(A_PATH), format!("// one\n{VERSION_A}"));
+        core.redo().unwrap();
+        assert_eq!(core.text(A_PATH), format!("// one\n{typed}"));
+    }
+}
+
+/// The person is told why once, and the next undo takes back what was typed before. A folder at the path
+/// is a file gone too.
+#[test]
+fn an_undo_while_the_file_is_gone_is_refused_and_forgotten() {
+    let gone = Refusal::NoSuchFile { file: file(A_PATH) };
+    let a_folder = Refusal::a_folder(&file(A_PATH));
+    for (is_a_folder_there, refusal) in [(false, gone), (true, a_folder)] {
+        let core = Core::over_version_a();
+        let notes = core.add(NOTES, WHOLE_FILE);
+        let whole = core.add(A_PATH, WHOLE_FILE);
+        core.type_one(edit_of(&notes, 0..0, "zero\n"));
+        core.type_one(edit_of(&whole, 1037..1037, "("));
+        version_a_goes(&core, Author::Disk);
+        if is_a_folder_there {
+            core.disk.write(&format!("{A_PATH}/a.rs"), "");
+        }
+
+        let refused = core.undo();
+        let next = core.undo().unwrap();
+
+        assert_eq!(refused, Err(DocumentsRefusal::Workspace(refusal)));
+        assert_eq!(next.group, GroupNumber(1));
+        assert_eq!(core.undo(), Err(DocumentsRefusal::NothingToUndo));
+    }
 }
 
 /// Another file at the path is not the one that was typed in.

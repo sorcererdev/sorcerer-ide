@@ -56,8 +56,8 @@ read the file.
   left, between its other work. No second thread joins the features. It must wake for a change on
   disk as it wakes for an event; how the two waits become one is the builder's.
 - **A file that goes is announced.** A file found gone with nothing unsaved is closed, as today,
-  and now announces `FileDeleted` by `Author::Disk`. `documents` follows it: each block of the file
-  becomes `lost` and is pushed as a `BlockChanged`, so a window shows `lost` at once.
+  and set aside (3.4), and now announces `FileDeleted` by `Author::Disk`. `documents` follows it: each
+  block of the file becomes `lost` and is pushed as a `BlockLost`, so a window shows `lost` at once.
 
 ### 3.2 What stays
 
@@ -75,6 +75,25 @@ look finds the disk as last seen and does nothing.
   before it queues, and the queue holds each path once.
 - A file seen half-written is taken in as it is and again when the write ends. That costs one
   more change and is accepted.
+
+### 3.4 A file that comes back
+
+Added on 2026-12-27, decided with the maintainer.
+
+A path's text has one history, and a file that goes from the disk is a gap in it, not its end. The
+workspace **sets aside** the file as it held it: its text, its steps and its changes. While it is set
+aside, the path is refused as `no_such_file`. A folder at the path is a file gone too. When a look finds a
+text at the path again, that is **the next change from the text set aside**, by `disk`, with the next
+number, and with no edits when the text is the same.
+
+So a block follows the return as it follows any change, and a window applies it to the text that a lost
+block kept: the block is shown again, with the cursor on its text. No event, push or state is new.
+Whether a look fell in the gap or not, everyone ends with the same text, blocks and cursor. An undo
+outlives the gap; one asked for while the file is gone is refused, and forgets its group.
+
+Left out: a file made through the core where one went, or renamed to that path, is another file. The
+blocks of the one that went stay `lost` until the document is read again. Part 4 decides whether that is to
+be a return too. A rename on the disk is not followed: the old path has lost its file.
 
 ## 4. A key in a long file
 

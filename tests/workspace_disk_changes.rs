@@ -349,7 +349,8 @@ fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
     assert_eq!(announced.take(), []);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
-    assert_eq!(announced.take(), []);
+    let gone = [gone_from_the_disk("src/two.rs", "fn a() {}\n")];
+    assert_eq!(announced.take(), gone);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     assert!(is_one_change_by_the_disk(

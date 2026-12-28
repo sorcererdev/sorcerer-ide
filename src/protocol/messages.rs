@@ -401,7 +401,9 @@ pub enum Push {
         author: String,
     },
     /// The file of one of the document's blocks was deleted, whoever deleted it, so the block is
-    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these.
+    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these. When
+    /// another program puts a file at the path again, the block is shown again by the `block_changed`
+    /// that goes on from its text, with no edits when the text is the same.
     BlockLost { document: String, block: u64 },
 }
 

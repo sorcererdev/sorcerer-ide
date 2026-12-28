@@ -10,12 +10,10 @@ real program. All was run on macOS only.
 
 ## To decide first
 
-1. **Is `notify` taken?** It is the crate that watches the folder. Its licence is CC0-1.0, which gives up the
-   rights of its authors as far as the law allows, and says in so many words that it grants no patents.
-   CONTRIBUTING.md does not name it. It is on the list of the Zed editor, whose licences we take, and the plans
-   of the kernel and of the thin path name it as fine. What it brings comes under MIT, Apache-2.0, ISC, Zlib
-   and Unicode-3.0. *Recommended:* take it, and add CC0-1.0 to the list in CONTRIBUTING.md. *Cost to
-   overrule:* one file, the adapter, written on each system's own interface.
+1. **`notify` is taken:** settled by the maintainer on 2026-12-27. It is the crate that watches the folder. Its
+   licence is CC0-1.0, which gives up the rights of its authors as far as the law allows, and says in so many
+   words that it grants no patents. CONTRIBUTING.md now names it. What it brings comes under MIT, Apache-2.0,
+   ISC, Zlib and Unicode-3.0.
 2. **Version 8 of it, not 9.** Version 9 asks for Rust 1.91, and the core promises 1.90. *Cost to change:*
    small, once the core may ask for more.
 3. **Is it enough that macOS loses changes while a build runs?** A checkout made then may not show until
@@ -29,17 +27,17 @@ real program. All was run on macOS only.
 | Part | Built |
 |---|---|
 | The watcher | The core that serves watches its folder with the system's own watcher. It queues the path of each file that changed, once, and does nothing else. |
-| `workspace` | The port `DiskChanges`; the command `take_in_from_disk`, which looks at one open file; a file gone from the disk is announced as deleted by `disk`. |
-| `documents`, `protocol` | Each block of a deleted file is told as `block_lost`. |
+| `workspace` | The port `DiskChanges`; the command `take_in_from_disk`, which looks at one open file; a file gone from the disk is announced as deleted by `disk` and set aside, and its return is one change by `disk`. |
+| `documents`, `protocol` | Each block of a deleted file is told as `block_lost`, and follows the file's return as any other change. |
 | `src/main.rs` | The one thread that passes changes on also has one changed file looked at in each turn, so a key can go between two files of a checkout. |
-| The view | A block whose file is gone, `behind` or `unreadable` keeps its text and the cursor. It can be read and copied, and an edit in it is refused with the reason. |
+| The view | A block whose file is gone, `behind` or `unreadable` keeps its text and the cursor. It can be read and copied, and an edit in it is refused with the reason. A block whose file is back is shown again, with the cursor on its text. |
 
 What a change on the disk does to an open file has not changed. With nothing unsaved the disk's text is taken in,
 as one change by `disk`. With unsaved edits the edits stay, the file is marked, and the person settles it.
 
 [The architecture document](../architecture.md) says how the parts work together.
 
-**Tests:** 1,813 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
+**Tests:** 1,840 pass and none fail, on macOS. Those of the watcher change real files in a folder of their own.
 Since macOS can lose a change made just after the start, each makes its change again every tenth of a second
 until it is told, for 60 seconds at most. No outcome rests on the tenth of a second: the change made again is
 the same one, and a longer pause only makes a test slower. One test runs on Linux only: that a file which is
@@ -51,7 +49,9 @@ only read is not told of.
 
 1. **A lost block keeps its text.** Decided by the maintainer on 2026-12-27. The window shows the last text it
    had of a file that is gone, and refuses edits in it. *If wrong:* a text that is on no disk is still on the
-   screen, under a header that says `lost`.
+   screen, under a header that says `lost`. When the file is back, its return is one change from the text that
+   went, and an undo reaches back past it. An undo asked for while the file is gone is refused, and what it
+   would have undone can no longer be undone.
 2. **Only the core that serves watches.** The command line, the bridge for agents and the window do not, though
    they build the same parts. *If wrong:* nothing; they would only watch for no use.
 3. **A folder that cannot be watched is no reason to end.** The core says so once and goes on as it did before.
@@ -119,19 +119,23 @@ all files were before.
 
 **What the window shows**
 
-- **A folder put where an open file was, a folder of an open file that becomes a file, and bytes that are not
-  text** are not told to the window. The look is refused, and the window goes on showing the old text as if it
-  were the file's, until the document is read again.
-- **A lost block whose file returns stays `lost`** until the document is read again. Part 4 decides what it
-  should do.
-- **A file that is away for a moment can lose its blocks.** `git checkout` and some editors remove a file and then
-  write it anew. A look between the two closes the file, and its block is `lost` as above. The numbers are
-  under "What was measured": it was not seen on macOS. Linux tells sooner, so it is likelier there.
-- **A block of a part of a file can be `behind` for good.** The window then has the document read again every
-  250 ms, without end. That is older than this work, but likelier now.
+- **A folder of an open file that becomes a file, and bytes that are not text** are not told to the window. The
+  look is refused, and the window goes on showing the old text as if it were the file's, until the document is
+  read again. A folder put where an open file was is a file gone, and is told.
+- **A file made through the core where one went,** or renamed to that path, is another file. The blocks of the
+  one that went stay `lost` until the document is read again. Part 4 decides whether that is to be a return too.
+- **A block of a part of a file can be `behind` for good:** where the watcher never tells of a change, and where
+  another file was made through the core as above. The window then has the document read again every
+  250 ms, without end. That is older than this work. The return of a file no longer leads to it.
+- **A late `block_lost` can mark a block that is there.** It needs a command that takes the return of a file in
+  before the window was told of the loss, and a reading of the document in that instant. The block then says
+  `lost` until its next change or reading.
+- **A window that connects while a file is gone** shows no text of it until the file is back.
 
 **What it costs**
 
+- **A file that went is kept as it was,** until a file is made at its path through the core, or the core ends. It
+  costs what the open file cost. A core started again has nothing kept.
 - **A repository that builds elsewhere than in `target/`** has those paths queued. Each costs one look in a set,
   and one in the open files under the lock.
 - **A key waits while a changed file is looked at.** The lock is not given out in turn, so it may wait for more
@@ -162,7 +166,7 @@ Begin with nothing unsaved and `git status` clean.
 | 2 | `git checkout` back | The first text shows again | |
 | 3 | Type a letter, do not save, and do 1 again (git may refuse; then change the file with another editor) | The letter stays; `:w` is refused and says that the file changed on the disk | |
 | 4 | With nothing unsaved, delete the open file (`rm`) | The block says `lost` and keeps its text; a key that types is refused, with the reason | |
-| 5 | Put the file back (`git checkout -- src/platform/adapters/fixed_clock.rs`), then close the window and open it again | It may say `lost` until it is opened again; then it is as before | |
+| 5 | Put the file back (`git checkout -- src/platform/adapters/fixed_clock.rs`) | The block shows again by itself, with the cursor where it was, and can be typed in; `u` still takes back what was typed before 4 | |
 | 6 | Have an agent change files and run `cargo build` meanwhile, and type in the window | No letter is slow or lost; the agent's changes show | |
 | 7 | Do 1 again while the agent and the build go on | As 1, but the new text may come a minute late or not at all (see the known limits); the core's terminal says nothing | |
 | 8 | Leave all alone for a minute and look at the core in Activity Monitor | It uses no processor time | |

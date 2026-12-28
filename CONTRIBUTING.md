@@ -223,7 +223,7 @@ module, create its file and run `spellbook sync`; never type the `mod` line. Del
 Check the licence of each dependency you add, and of what it brings with it (`cargo tree`). We
 take the licences the Zed editor takes:
 
-- MIT, Apache-2.0, BSD, ISC, Zlib, Unicode and others as permissive are fine.
+- MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CC0-1.0 and others as permissive are fine.
 - MPL-2.0 is fine too. It asks that changes to the package's own files are shared, and that people
   who are given a built program are told where its source is. It asks nothing of our own code.
 - GPL and AGPL are not taken, at any depth. Ask first about any other licence.

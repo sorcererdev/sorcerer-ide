@@ -196,7 +196,7 @@ impl KeptChange {
 }
 
 /// The latest changes of an open file, oldest first, at most [`KEPT_CHANGES`] of them. A file
-/// just opened has none, but it may have a last number, from before it was closed. A clone shares
+/// just opened has none, but it may have a last number, from another that was at its path. A clone shares
 /// the changes.
 #[derive(Clone, Debug, Default)]
 pub struct Changes {

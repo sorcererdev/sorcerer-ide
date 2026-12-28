@@ -1,7 +1,7 @@
 //! A block whose file is gone from the disk: the window keeps the text it showed last, with the cursor in
 //! it. It can be read and copied, and nothing typed in it changes any file. Two files are shown, so that
 //! there is another one to be hurt. The same holds for every other reason why the core gives no text of a
-//! block. The core's messages are made by hand, but for the last test.
+//! block. The core's messages are made by hand, but for most tests of a file that comes back.
 
 mod support;
 
@@ -9,6 +9,7 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade,
 };
+use sorcerer_ide::workspace::main::TestDisk;
 use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
@@ -20,8 +21,8 @@ use support::by_hand::{
     answered, change, pushed, refused, replacing, text_of_main, typed, version,
 };
 use support::{
-    A_PATH, Desk, anchor_and_head, block, document, head, lost_block, press, run, typed_at,
-    view_of_blocks_with_mapping,
+    A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
+    typed_at, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -116,6 +117,16 @@ fn made(change: WireBlockChange) -> Input {
         }],
         changes: vec![change],
     })
+}
+
+/// The change of the second block's file that says it is back with the text that went: change 1 there, by
+/// the disk, with no edits.
+fn back_with_the_same_text() -> WireBlockChange {
+    WireBlockChange {
+        author: "disk".to_string(),
+        edits: Vec::new(),
+        ..in_the_second(change(1, 0, ""))
+    }
 }
 
 /// Presses `keys`, the last of which edits, and has the edit sent and not answered.
@@ -220,10 +231,16 @@ fn the_cursor_stays_in_an_empty_file_that_is_lost() {
     assert_eq!(view.status(), GONE);
 }
 
-/// A save told of late, and a change, are of a file that is there no more.
+/// Both are told of late. The change is in the text already, and the save is of a file that is gone.
 #[test]
-fn a_change_and_a_save_told_of_after_the_loss_do_nothing() {
+fn a_change_it_has_and_a_save_told_of_after_the_loss_do_nothing() {
     let mut view = view_in_the_second();
+    let at_change_1 = WireBlock {
+        version: version(1),
+        last_change: 1,
+        ..second(SECOND_TEXT)
+    };
+    view.take(document(vec![block(1, FIRST_TEXT), at_change_1]));
     view.take(lost(2));
     let before = view.frame();
 
@@ -505,65 +522,59 @@ fn a_given_indent_is_not_taken_out_of_a_lost_block() {
 
 // --- An edit on its way at the loss ----------------------------------------------------------------
 
-/// Whether the core made the edit or refused it, the text is that of before it, and no later action of
+/// The core refuses an edit while the file is gone. The text is that of before it, and no later action of
 /// the row or key in line changes a file.
 #[test]
-fn an_edit_in_flight_moves_no_text_and_nothing_behind_it_changes_a_file() {
+fn an_edit_refused_after_the_loss_moves_no_text_and_nothing_behind_it_changes_a_file() {
     for keys in ["i q", "x", "d w", "c w", "o", "p"] {
-        for is_made in [true, false] {
-            let mut view = view_in_the_second();
-            press_with_an_edit_in_flight(&mut view, keys);
-            press(&mut view, "y z");
-            view.take(lost(2));
+        let mut view = view_in_the_second();
+        press_with_an_edit_in_flight(&mut view, keys);
+        press(&mut view, "y z");
+        view.take(lost(2));
 
-            view.take(if is_made {
-                made(change(1, 0, "some text"))
-            } else {
-                refused("block_not_shown")
-            });
-            press(&mut view, "escape i r");
+        view.take(refused("block_not_shown"));
+        press(&mut view, "escape i r");
 
-            assert_refused_as_gone(&mut view, &format!("{keys}, made: {is_made}"));
-        }
+        assert_refused_as_gone(&mut view, keys);
     }
 }
 
+/// The core made the edit after the loss, so the file was back by then. `P` puts text in before the cursor,
+/// and `o` opens a line.
 #[test]
-fn the_cursor_stays_where_it_was_when_the_edit_in_flight_was_made() {
-    let mut view = view_in_the_second();
-    press_with_an_edit_in_flight(&mut view, "w i q");
-
-    view.take(lost(2));
-    view.take(made(change(1, 4, "q")));
-
-    assert_eq!(anchor_and_head(&view), (4, 4));
-    assert_nothing_changed(&mut view, "i q");
-}
-
-/// `P` puts text in before the cursor, and `o` opens a line: the text shown has neither, so the cursor
-/// does not go where they would have left it.
-#[test]
-fn the_cursor_does_not_go_where_an_edit_made_at_the_loss_would_have_left_it() {
-    for (keys, made_of_it) in [("w P", change(1, 4, "two ")), ("w o", change(1, 9, "\n"))] {
+fn the_cursor_goes_where_an_edit_leaves_it_that_was_made_once_the_file_was_back() {
+    for (keys, made_of_it, expected) in [
+        ("w i q", change(2, 4, "q"), 5),
+        ("w P", change(2, 4, "two "), 7),
+        ("w o", change(2, 9, "\n"), 10),
+    ] {
         let mut view = view_in_the_second();
         press_with_an_edit_in_flight(&mut view, keys);
 
         view.take(lost(2));
-        view.take(made(made_of_it));
-
         assert_eq!(anchor_and_head(&view), (4, 4), "{keys}");
-        assert_nothing_changed(&mut view, keys);
+        view.take(answered(Answer::Typed {
+            group: 1,
+            made: vec![WireMade {
+                block: 2,
+                number: 2,
+            }],
+            changes: vec![back_with_the_same_text(), in_the_second(made_of_it)],
+        }));
+
+        assert_eq!(view.blocks()[1].state, "shown", "{keys}");
+        assert_eq!(anchor_and_head(&view), (expected, expected), "{keys}");
     }
 }
 
-/// The two blanks are the file's own: `o` was made and the text here does not show it. They stay when the
-/// file is back and `escape` takes out what `o` gave.
+/// The two blanks are the file's own: it is back as it was before the `o`, whose line went with it. They
+/// stay when `escape` takes out what `o` gave.
 #[test]
 fn blanks_the_file_had_are_not_taken_for_a_given_indent() {
     let mut view = view_in_the_second_with("  \n");
     press_with_an_edit_in_flight(&mut view, "o");
-    view.take(lost(2));
     view.take(made(change(1, 2, "\n  ")));
+    view.take(lost(2));
 
     view.take(document(vec![block(1, FIRST_TEXT), second("  \n")]));
     press(&mut view, "escape");
@@ -589,24 +600,31 @@ fn a_given_indent_on_its_way_out_at_the_loss_is_not_taken_out() {
     assert_eq!(view.blocks()[1].text, "  two\n  \n");
 }
 
-/// The undo took back a change to the lost file: no text here changed, so the cursor stays.
+/// The undo is of a change to the lost file. Refused, it changed no text here, so the cursor stays.
 #[test]
-fn an_undo_in_the_lost_file_moves_no_cursor() {
-    let mut view = view_in_the_second();
-    press(&mut view, "w u");
-    assert!(view.next_request().is_some());
+fn an_undo_in_the_lost_file_moves_the_cursor_only_once_the_file_is_back() {
+    for (is_back, expected) in [(false, (4, 4)), (true, (0, 0))] {
+        let mut view = view_in_the_second();
+        press(&mut view, "w u");
+        assert!(view.next_request().is_some());
+        view.take(lost(2));
 
-    view.take(lost(2));
-    view.take(answered(Answer::Undone {
-        group: 1,
-        changes: vec![in_the_second(change(1, 0, "x"))],
-    }));
+        if is_back {
+            view.take(answered(Answer::Undone {
+                group: 1,
+                changes: vec![back_with_the_same_text(), in_the_second(change(2, 0, "x"))],
+            }));
+            assert_eq!(view.blocks()[1].text, format!("x{SECOND_TEXT}"));
+        } else {
+            view.take(refused("no_such_file"));
+            assert_nothing_changed(&mut view, "u");
+        }
 
-    assert_eq!(anchor_and_head(&view), (4, 4));
-    assert_nothing_changed(&mut view, "u");
+        assert_eq!(anchor_and_head(&view), expected);
+    }
 }
 
-/// The rest of the repeat, which types `n`, comes after the edit that was in flight.
+/// The rest of the repeat, which types `n`, comes after the edit that was in flight, and the loss before it.
 #[test]
 fn the_rest_of_a_repeat_in_flight_changes_no_file() {
     let mut view = view_in_the_second();
@@ -617,12 +635,12 @@ fn the_rest_of_a_repeat_in_flight_changes_no_file() {
     press(&mut view, "escape");
     press_with_an_edit_in_flight(&mut view, ".");
 
-    view.take(lost(2));
     view.take(made(replacing(3, (0, 1), "")));
+    view.take(lost(2));
 
     assert_eq!(view.next_request(), None);
     assert_eq!(view.blocks()[0].text, FIRST_TEXT);
-    assert_eq!(view.blocks()[1].text, "n words\n  more\n");
+    assert_eq!(view.blocks()[1].text, " words\n  more\n");
     assert_eq!(view.status(), GONE);
     assert_eq!(view.context("mode"), Some("normal"));
 }
@@ -842,11 +860,7 @@ fn a_change_to_a_text_that_is_out_of_date_has_it_read_again() {
 fn nothing_is_typed_in_a_file_that_came_back_while_its_block_is_shown_as_lost() {
     let mut desk = Desk::on_version_a();
     let shown = desk.view.blocks()[0].clone();
-    desk.core.disk.delete(A_PATH);
-    desk.core.disk.tell_changed(A_PATH);
-    let push = desk.link.next_soon();
-    assert!(matches!(push, Message::Push(Push::BlockLost { .. })));
-    desk.view.take(Input::FromCore(push));
+    goes(&mut desk);
     desk.core.disk.write(A_PATH, &shown.text);
 
     run(&mut desk.view, "insert_text x");
@@ -858,4 +872,168 @@ fn nothing_is_typed_in_a_file_that_came_back_while_its_block_is_shown_as_lost() 
         matches!(taken, Reply::Ok(Answer::Typed { .. })),
         "{taken:?}"
     );
+}
+
+/// Tells the core of the change of `path` on the disk, as its watcher does.
+fn told_of(disk: &TestDisk, path: &str) {
+    disk.tell_changed(path);
+}
+
+/// Another program takes version A away, the core is told, and gives the push of the loss.
+fn loss_told_of(desk: &Desk) -> Input {
+    desk.core.disk.delete(A_PATH);
+    told_of(&desk.core.disk, A_PATH);
+    let push = desk.link.next_soon();
+    assert!(
+        matches!(push, Message::Push(Push::BlockLost { .. })),
+        "{push:?}"
+    );
+    Input::FromCore(push)
+}
+
+/// The same, and the view takes the push.
+fn goes(desk: &mut Desk) {
+    let loss = loss_told_of(desk);
+    desk.view.take(loss);
+    assert_eq!(desk.view.blocks()[0].state, "lost");
+}
+
+/// Another program puts `text` at the path of version A, which is change `number` there.
+fn comes_back(desk: &mut Desk, text: &str, number: u64) {
+    desk.core.disk.write(A_PATH, text);
+    told_of(&desk.core.disk, A_PATH);
+    desk.take_pushes_up_to(number);
+}
+
+/// The first block is shown with `text`, and the document was read once only, as the link opened.
+fn assert_shown_with_nothing_read(desk: &Desk, text: &str) {
+    assert_eq!(desk.view.blocks()[0].state, "shown");
+    assert_eq!(desk.text(), text);
+    assert!(desk.view.settled() && !desk.view.wants_a_moment());
+    assert!(!desk.link.requests_seen().contains(&text_of_main()));
+}
+
+#[test]
+fn a_lost_block_is_shown_again_when_the_same_text_is_back_and_can_be_typed_in() {
+    let mut desk = Desk::on_version_a().at(1033);
+
+    goes(&mut desk);
+    comes_back(&mut desk, VERSION_A, 1);
+
+    assert_shown_with_nothing_read(&desk, VERSION_A);
+    assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
+    desk.press("i q");
+    let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
+    assert_eq!(desk.text(), typed);
+}
+
+#[test]
+fn the_cursor_follows_the_text_that_came_back_changed() {
+    let mut desk = Desk::on_version_a().at(1033);
+    let changed = format!("// one\n{VERSION_A}");
+
+    goes(&mut desk);
+    comes_back(&mut desk, &changed, 1);
+
+    assert_shown_with_nothing_read(&desk, &changed);
+    assert_eq!(anchor_and_head(&desk.view), (1040, 1040));
+}
+
+#[test]
+fn a_change_that_does_not_go_on_from_the_kept_text_has_the_document_read_again() {
+    let mut view = view_in_the_second();
+    view.take(lost(2));
+
+    view.take(pushed(in_the_second(change(5, 0, "x"))));
+
+    assert_eq!(view.blocks()[1].text, SECOND_TEXT);
+    assert_eq!(view.blocks()[1].state, "lost");
+    assert_eq!(view.next_request(), Some(text_of_main()));
+}
+
+/// The window connected while the file was gone, so it has no text for the change to go on from, though the
+/// numbers fit. It stays so when the document is read once more meanwhile.
+#[test]
+fn a_block_never_seen_with_its_text_is_read_again_when_its_file_is_back() {
+    for times_read in [1, 2] {
+        let blocks = vec![block(1, FIRST_TEXT), second_read_as_lost()];
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
+        for _ in 1..times_read {
+            view.take(document(blocks.clone()));
+        }
+        view.take(lost(2));
+
+        let back = back_with_the_same_text();
+        view.take(pushed(back));
+        assert_eq!(view.blocks()[1].state, "lost");
+        assert_eq!(view.next_request(), Some(text_of_main()));
+
+        view.take(document(vec![block(1, FIRST_TEXT), second(SECOND_TEXT)]));
+        assert_eq!(view.blocks()[1].text, SECOND_TEXT);
+        view.take(pushed(in_the_second(change(1, 0, "x"))));
+        assert_eq!(view.blocks()[1].text, format!("x{SECOND_TEXT}"));
+        assert_eq!(view.next_request(), None);
+    }
+}
+
+/// The `j` may be the start of `j k`. It is typed with the next key, in the text that is back.
+#[test]
+fn a_begun_j_is_not_lost_when_the_file_comes_back_before_the_next_key() {
+    let toml = format!(
+        "{BUILT_IN}[[layer]]\nwhen = \"mode == insert\"\nkeys.\"j k\" = \"set mode normal\"\n"
+    );
+    for is_begun_before_the_loss in [true, false] {
+        let mut desk = Desk::with_mapping(&toml, VERSION_A).at(1033);
+        desk.press("i");
+        if is_begun_before_the_loss {
+            desk.press("j");
+            goes(&mut desk);
+        } else {
+            goes(&mut desk);
+            desk.press("j");
+        }
+        comes_back(&mut desk, VERSION_A, 1);
+        assert_eq!(desk.view.keys_so_far(), "j");
+
+        desk.press("a");
+
+        let typed = [&VERSION_A[..1033], "ja", &VERSION_A[1033..]].concat();
+        assert_eq!(desk.text(), typed);
+    }
+}
+
+/// The key was asked for before the view knew of the loss, and the core took it once the file was back. Its
+/// reply tells of the return and of the key.
+#[test]
+fn an_edit_in_flight_when_the_file_went_lands_once_it_is_back() {
+    let mut desk = Desk::on_version_a().at(1033);
+    let loss = loss_told_of(&desk);
+    desk.core.disk.write(A_PATH, VERSION_A);
+    desk.press_with_the_reply_held("i q");
+
+    desk.view.take(loss);
+    assert_eq!(desk.view.blocks()[0].state, "lost");
+    desk.let_the_reply_come();
+
+    let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
+    assert_shown_with_nothing_read(&desk, &typed);
+    assert_eq!(head(&desk.view), 1034);
+    desk.take_pushes_up_to(2);
+    assert_shown_with_nothing_read(&desk, &typed);
+}
+
+#[test]
+fn gone_back_and_gone_again_is_lost_shown_and_lost() {
+    let mut desk = Desk::on_version_a().at(1033);
+    let changed = format!("// one\n{VERSION_A}");
+
+    goes(&mut desk);
+    comes_back(&mut desk, &changed, 1);
+    assert_shown_with_nothing_read(&desk, &changed);
+    goes(&mut desk);
+    assert_eq!(desk.text(), changed);
+    comes_back(&mut desk, VERSION_A, 2);
+
+    assert_shown_with_nothing_read(&desk, VERSION_A);
+    assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
 }

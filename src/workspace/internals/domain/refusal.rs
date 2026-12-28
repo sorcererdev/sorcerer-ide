@@ -72,7 +72,7 @@ pub enum Refusal {
     /// that was taken back already is refused so too, with who did that.
     ChangedSince { file: FilePath, author: Author },
     /// The file keeps no typed edit with that number: 10,000 or more changes came after it, the file
-    /// was closed since, or the change was not typed.
+    /// went and another was made in its place, or the change was not typed.
     EditNotKept { file: FilePath },
     /// The file parsed before, typed edits broke it, and what was asked needs its nodes. `author`
     /// typed last. With `(` typed after `self.time` in version A, nobody can name a node until the

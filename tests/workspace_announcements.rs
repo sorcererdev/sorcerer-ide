@@ -480,7 +480,8 @@ fn a_file_closed_by_a_discard_as_it_is_gone_goes_on_from_its_last_number() {
     assert_eq!(discard(&workspace, ONE), Err(no_such_file(ONE)));
     disk.write(ONE, SMALL_TEXT);
 
-    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+    // The return of the file is change 2.
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 3);
 }
 
 #[test]
@@ -495,7 +496,8 @@ fn a_file_closed_by_a_look_as_it_is_gone_goes_on_from_its_last_number() {
     assert_eq!(refused, Err(no_such_file(ONE)));
     disk.write(ONE, SMALL_TEXT);
 
-    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 2);
+    // The return of the file is change 2.
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 3);
 }
 
 /// The look finds the file gone and closes it, and the same create then makes it again.
@@ -546,9 +548,25 @@ fn a_rename_to_another_language_goes_on_from_the_higher_number_too() {
     assert_eq!(change(&workspace, "a.yaml", "a: 2\n"), 4);
 }
 
-/// The file has a last number though it is closed: it went from the disk and came back.
+/// The file was never open, and the path it went to had 2 changes, of a file that was deleted. So the
+/// path has a last number though its file is closed.
 #[test]
 fn a_rename_of_a_file_not_open_takes_its_last_number_along() {
+    let (workspace, disk) = Workspace::in_memory();
+    disk.write(ONE, SMALL_TEXT);
+    disk.write(TWO, SMALL_TEXT);
+    change_times(&workspace, TWO, 2);
+    delete(&workspace, TWO);
+    rename(&workspace, ONE, TWO).unwrap();
+
+    rename(&workspace, TWO, ONE).unwrap();
+
+    assert_eq!(change(&workspace, ONE, OTHER_TEXT), 3);
+}
+
+/// The rename finds the file there again. That is change 3, and the file is open from then on.
+#[test]
+fn a_rename_of_a_file_that_came_back_goes_on_from_its_return() {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(ONE, SMALL_TEXT);
     change_times(&workspace, ONE, 2);
@@ -558,7 +576,7 @@ fn a_rename_of_a_file_not_open_takes_its_last_number_along() {
 
     rename(&workspace, ONE, TWO).unwrap();
 
-    assert_eq!(change(&workspace, TWO, OTHER_TEXT), 3);
+    assert_eq!(change(&workspace, TWO, OTHER_TEXT), 4);
 }
 
 #[test]

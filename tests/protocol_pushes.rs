@@ -16,6 +16,8 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::TestDisk;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use support::watched_core::{
@@ -23,7 +25,7 @@ use support::watched_core::{
     assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
     read_while_typing_200_edits, summary, typed_at,
 };
-use support::{A_PATH, NOW_COMMENTED, held};
+use support::{A_PATH, NOW_COMMENTED, VERSION_A, held};
 
 /// The most lines that may wait for a connection.
 const MOST_WAITING: usize = 10_000;
@@ -426,4 +428,43 @@ fn a_deleted_file_reaches_a_watcher_as_a_lost_block() {
             block: 1
         })
     );
+}
+
+/// Tells the core of the change of `path` on the disk, as its watcher does.
+fn told_of(disk: &TestDisk, path: &str) {
+    disk.tell_changed(path);
+}
+
+/// Has the core take in all that it was told of, and passes on what that announced.
+fn take_in_and_pass_on(core: &WatchedCore) {
+    while take_in_from_disk(&core.workspace) == Ok(MoreWaits::Yes) {}
+    core.pass_on();
+}
+
+#[test]
+fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+
+    let (lost, back) = core.while_serving(|| {
+        let watched = core.watching("main");
+        core.add_version_a("main");
+        disk.delete(A_PATH);
+        told_of(&disk, A_PATH);
+        take_in_and_pass_on(&core);
+        disk.write(A_PATH, VERSION_A);
+        told_of(&disk, A_PATH);
+        take_in_and_pass_on(&core);
+        (next(&watched), change_in(next(&watched)))
+    });
+
+    assert!(
+        matches!(lost, Message::Push(Push::BlockLost { block: 1, .. })),
+        "{lost:?}"
+    );
+    assert_eq!(
+        (back.block, back.number, back.author.as_str()),
+        (1, 1, "disk")
+    );
+    assert!(back.old.starts_with("5613ed51"), "{}", back.old);
+    assert_eq!((back.new, back.edits), (back.old, vec![]));
 }

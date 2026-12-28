@@ -165,8 +165,8 @@ impl View {
     /// Ends the row that waits when it wants an edit in a text that is out of date, as a refusal by the core
     /// does. It is so whether the text was so before the edit was planned or only after it.
     ///
-    /// The core is not asked: with the same text at the path again, after a checkout there and back, it would
-    /// make the edit, and the block would go on showing the text without it.
+    /// The core is not asked: the text shown is not the one the edit would be made in. Once the file is back
+    /// the core tells of it by a change, or the document is read, and then the text can be edited again.
     pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
         let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
         let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));

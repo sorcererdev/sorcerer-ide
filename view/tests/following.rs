@@ -20,8 +20,8 @@ use sorcerer_ide_view::selections::following::{TextAtThePlace, byte_after};
 use sorcerer_ide_view::view::View;
 use support::recording_link::{RecordingLink, WAIT};
 use support::{
-    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, lost_block, press,
-    run, typed_at, view_of_blocks_with_mapping,
+    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
+    typed_at, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -455,15 +455,14 @@ fn each_block_of_a_file_follows_its_own_changes() {
 }
 
 #[test]
-fn a_lost_block_and_one_that_is_not_there_change_nothing() {
-    let blocks = vec![lost_block(1), block(2, "two\n")];
+fn a_change_to_a_block_that_is_not_there_changes_nothing() {
+    let blocks = vec![block(1, "one\n")];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
     let elsewhere = WireBlockChange {
         block: 9,
         ..change(1, (0, 0), "x")
     };
 
-    view.take(pushed(change(1, (0, 0), "x")));
     view.take(pushed(elsewhere));
 
     assert_eq!(view.blocks(), blocks);
