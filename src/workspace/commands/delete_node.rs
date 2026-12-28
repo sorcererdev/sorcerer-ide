@@ -1,6 +1,7 @@
 //! The `delete_node` command of the workspace feature: removes a node, with its lead and the
 //! lines they stand on.
 
+use crate::workspace::commands::settle::settle_before_the_lock;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::deletion::Deletion;
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -64,6 +65,7 @@ pub struct Deleted {
 /// `#[test]` on line 37, leaves the function below it. An insert takes that id for the whole test
 /// (see `insert_node`), a delete does not.
 pub fn delete_node(workspace: &Workspace, request: &DeleteNodeRequest) -> Result<Deleted, Refusal> {
+    settle_before_the_lock(workspace, &request.file)?;
     workspace.change(|open| {
         let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();

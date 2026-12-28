@@ -17,11 +17,12 @@ use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_n
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
+use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
-use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
@@ -358,6 +359,132 @@ fn a_refused_command_keeps_the_settled_file() {
     assert_eq!(settle_a(&workspace), Settled::NothingToSettle);
     type_in(&workspace, A_PATH, 0..0, "\n");
     replace(&workspace, &at_in_c, AT_RENAMED).unwrap();
+}
+
+/// The text of version A after `command`, on the node at `position`, was run over both brackets typed
+/// and not settled, with a line end typed during its first parse. If the command holds its lock while
+/// it parses what was typed, the line end never gets in and the test hangs.
+fn text_after_a_key_typed_while_it_settles(
+    position: u32,
+    command: impl FnOnce(&Workspace, HeldNode),
+) -> String {
+    let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
+    let workspace = Arc::new(workspace);
+    disk.write(A_PATH, VERSION_A);
+    let node = id_at(&workspace, A_PATH, position);
+    type_both_brackets(&workspace);
+    let typist = Arc::clone(&workspace);
+    parses.during_the_next(move || type_in(&typist, A_PATH, 0..0, "\n"));
+
+    command(&workspace, node);
+
+    file_text(&workspace, &file(A_PATH)).unwrap().text
+}
+
+#[test]
+fn a_key_gets_in_while_a_replace_settles() {
+    let text = text_after_a_key_typed_while_it_settles(AT, |workspace, at| {
+        replace(workspace, &at, AT_RENAMED).unwrap();
+    });
+
+    assert!(text.starts_with('\n'));
+    assert!(text.contains("self.time()"));
+    assert!(text.contains(AT_RENAMED));
+}
+
+#[test]
+fn a_key_gets_in_while_an_insert_settles() {
+    let text = text_after_a_key_typed_while_it_settles(AT, |workspace, at| {
+        let insert = InsertNodeRequest {
+            file: file(A_PATH),
+            beside: Beside::After(at),
+            text: "fn more() {}".to_string(),
+            author: AGENT,
+        };
+        insert_node(workspace, &insert).unwrap();
+    });
+
+    assert!(text.starts_with('\n'));
+    assert!(text.contains("fn more() {}"));
+}
+
+#[test]
+fn a_key_gets_in_while_a_delete_settles() {
+    let text = text_after_a_key_typed_while_it_settles(AT, |workspace, at| {
+        let delete = DeleteNodeRequest {
+            file: file(A_PATH),
+            node: at,
+            author: AGENT,
+        };
+        delete_node(workspace, &delete).unwrap();
+    });
+
+    assert!(text.starts_with('\n'));
+    assert!(!text.contains("fn at("));
+}
+
+/// The key changed the file after the agent read it, so the file is not deleted.
+#[test]
+fn a_key_gets_in_while_the_delete_of_a_file_settles() {
+    let text = text_after_a_key_typed_while_it_settles(0, |workspace, whole_file| {
+        let delete = DeleteFileRequest {
+            file: file(A_PATH),
+            node: whole_file,
+            author: AGENT,
+        };
+        delete_file(workspace, &delete).unwrap_err();
+    });
+
+    assert!(text.starts_with('\n'));
+}
+
+#[test]
+fn a_key_gets_in_while_the_lines_of_a_node_are_opened() {
+    let text = text_after_a_key_typed_while_it_settles(AT, |workspace, at| {
+        let lines = WholeLinesRequest {
+            file: file(A_PATH),
+            node: at,
+        };
+        // Lines 28 to 31 of version A, one further down.
+        let opened = open_lines(workspace, &lines).unwrap();
+        assert_eq!(opened.lines.lines, (29, 32));
+    });
+
+    assert!(text.starts_with('\n'));
+}
+
+/// Has a line end typed at the start of the file during each of the next `keys` parses.
+fn type_during_each_of_the_next_parses(
+    workspace: &Arc<Workspace>,
+    parses: &Arc<ParsesCounted>,
+    keys: usize,
+) {
+    if keys == 0 {
+        return;
+    }
+    let (typist, later) = (Arc::clone(workspace), Arc::clone(parses));
+    parses.during_the_next(move || {
+        type_in(&typist, A_PATH, 0..0, "\n");
+        type_during_each_of_the_next_parses(&typist, &later, keys - 1);
+    });
+}
+
+/// Somebody types faster than the file is parsed, so each of the first parses is of a text that has moved
+/// on. The command settles again, still with no lock held: if it does not, the test hangs.
+#[test]
+fn three_keys_get_in_while_a_replace_settles() {
+    let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
+    let (workspace, parses) = (Arc::new(workspace), Arc::new(parses));
+    disk.write(A_PATH, VERSION_A);
+    let at = id_at(&workspace, A_PATH, AT);
+    type_both_brackets(&workspace);
+    type_during_each_of_the_next_parses(&workspace, &parses, 3);
+
+    replace(&workspace, &at, AT_RENAMED).unwrap();
+
+    let text = file_text(&workspace, &file(A_PATH)).unwrap().text;
+    assert!(text.starts_with("\n\n\n"));
+    assert!(text.contains(AT_RENAMED));
 }
 
 /// Every command and query that takes a node is refused while the text is broken, with who typed

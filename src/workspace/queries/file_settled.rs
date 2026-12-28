@@ -29,6 +29,10 @@ pub(in crate::workspace) fn file_settled(
 /// nothing to settle is not opened by it.
 ///
 /// A file that cannot be settled is refused as `NotParsing`, and stays open as it was.
+///
+/// This runs under the command lock, so a command calls `settle_before_the_lock` first, and a key then
+/// does not wait for the parse of what was typed. It is parsed here only when keys kept coming while
+/// that parsed, or when the text does not parse.
 pub(in crate::workspace) fn look_and_settle(
     workspace: &Workspace,
     open: &OpenFiles,

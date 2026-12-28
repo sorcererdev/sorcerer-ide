@@ -1,6 +1,7 @@
 //! The `delete_file` command of the workspace feature: takes a file away, from the disk and from
 //! the open files.
 
+use crate::workspace::commands::settle::settle_before_the_lock;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
@@ -46,6 +47,7 @@ pub fn delete_file(
     workspace: &Workspace,
     request: &DeleteFileRequest,
 ) -> Result<Vec<Event>, Refusal> {
+    settle_before_the_lock(workspace, &request.file)?;
     workspace.change(|open| {
         let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();

@@ -1,6 +1,7 @@
 //! The `insert_node` command of the workspace feature: puts new code beside a node, on lines of
 //! its own.
 
+use crate::workspace::commands::settle::settle_before_the_lock;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::Beside;
@@ -80,6 +81,7 @@ pub fn insert_node(
     workspace: &Workspace,
     request: &InsertNodeRequest,
 ) -> Result<Inserted, Refusal> {
+    settle_before_the_lock(workspace, &request.file)?;
     workspace.change(|open| {
         let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();

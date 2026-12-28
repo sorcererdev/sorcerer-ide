@@ -48,6 +48,29 @@ pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal
     }
 }
 
+/// How often a command tries to settle a file before it takes the lock.
+const TRIES_BEFORE_THE_LOCK: usize = 3;
+
+/// Settles what was typed in the file before a command on its nodes takes the lock, so that a key does
+/// not wait for that parse.
+///
+/// A key typed during the parse makes it one of an older text, so the file is settled again, at most 3
+/// times in all: somebody who types faster than the file is parsed does not hold the command up for
+/// longer. What is still not settled then, the command settles under the lock (see `look_and_settle`).
+///
+/// It is refused only when the workspace is closed.
+pub(in crate::workspace) fn settle_before_the_lock(
+    workspace: &Workspace,
+    file: &FilePath,
+) -> Result<(), Refusal> {
+    for _ in 0..TRIES_BEFORE_THE_LOCK {
+        if settle(workspace, file)? != Settled::TextMovedOn {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// The text of the file when typed edits wait in it, or `None`.
 ///
 /// It is read under the command lock. A change is announced a moment before the open files have it,

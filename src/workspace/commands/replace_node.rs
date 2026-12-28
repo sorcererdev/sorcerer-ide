@@ -4,6 +4,7 @@
 use crate::kernel::carry::Map;
 use crate::kernel::diff::diff_within;
 use crate::kernel::kept::Kept;
+use crate::workspace::commands::settle::settle_before_the_lock;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::edited_place::{EditedPlace, PlannedEdit};
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -66,6 +67,7 @@ pub fn replace_node(
     workspace: &Workspace,
     request: &ReplaceNodeRequest,
 ) -> Result<Replaced, Refusal> {
+    settle_before_the_lock(workspace, &request.file)?;
     workspace.change(|open| {
         let looked = look_and_settle(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
