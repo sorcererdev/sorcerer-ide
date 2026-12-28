@@ -863,7 +863,8 @@ names them.
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
   colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
-  or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`. The
+  or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`;
+  `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`. The
   grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
   CONTRIBUTING.md). `notify` stays at version 8 while the core is to build with Rust 1.90: version 9 asks
   for 1.91.

@@ -7,6 +7,7 @@ pub mod file_after;
 pub mod file_now;
 pub mod file_settled;
 pub mod file_text;
+pub mod files;
 pub mod files_asked;
 pub mod marked_file;
 pub mod nodes;

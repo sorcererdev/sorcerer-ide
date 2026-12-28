@@ -517,6 +517,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
         Refusal::Unsaved { .. } => "unsaved",
         Refusal::Disk { .. } => "disk",
+        Refusal::FilesNotListed { .. } => "files_not_listed",
         Refusal::TextChanged { .. } => "text_changed",
         Refusal::NoSuchRange { .. } => "no_such_range",
         Refusal::EditsOverlap { .. } => "edits_overlap",

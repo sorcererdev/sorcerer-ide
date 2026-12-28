@@ -227,4 +227,13 @@ impl Files for InMemoryFiles {
         self.delete(file.as_str());
         Ok(())
     }
+
+    /// Every path the map holds, but for one that is no [`FilePath`]. The map has no ignore rules.
+    fn list(&self) -> Result<Vec<FilePath>, String> {
+        let files = self.files();
+        Ok(files
+            .keys()
+            .filter_map(|path| FilePath::new(path).ok())
+            .collect())
+    }
 }

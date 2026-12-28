@@ -99,4 +99,10 @@ pub trait Files: Send + Sync {
     /// The caller looks at the file before it removes it, and another program that rewrites it in
     /// between loses its new text with the file: the gap `rm` has too.
     fn remove(&self, file: &FilePath) -> Result<(), String>;
+
+    /// The plain files of the repository that are on the disk, in no order: hidden ones too, but
+    /// not what Git ignores and nothing in `.git`. A link is neither given nor followed, and a
+    /// name that is no [`FilePath`] is left out. A folder that cannot be read is passed over. An
+    /// `Err` holds the system's message when the root itself cannot be read.
+    fn list(&self) -> Result<Vec<FilePath>, String>;
 }
