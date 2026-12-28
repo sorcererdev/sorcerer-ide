@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 mod support;
+
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;

@@ -47,7 +47,7 @@ impl FileInNodes {
         }
     }
 
-    /// The same, for a change to be made to it.
+    /// The file with the nodes it has now, for a change to be made to it.
     ///
     /// The one node of a file typed broken is to be used and never kept in the open files: only the
     /// file with a change made to it may take the open file's place. Kept as it is, it would end the

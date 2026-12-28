@@ -59,6 +59,9 @@ nothing: what was typed still waits, and once the text parses, ids read before t
 - **`read_node` does not say that a file is broken by typing**, nor who typed last. `nodes` and the refusal of
   a node inside it do. So an agent that reads the file's own node with an id it already had, between `(` and `)`,
   gets the text and no reason.
+- **`nodes` says nothing of a file that was broken before anybody typed in it**: one opened broken, or one
+  replaced by text that is still broken. That holds also when a person then types on in it, though they may be
+  typing just then. A replace is still refused when the file changed since it was read.
 
 ## Hand run
 

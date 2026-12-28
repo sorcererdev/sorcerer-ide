@@ -181,7 +181,8 @@ language inside another (code in Markdown) has to be handled by hand.
   `not_parsing` stays.
 - **The tool `nodes` says so too.** Above the one line of a file typed broken stands the same first
   sentence, then "Somebody may still be typing. Until it parses, the file is one node." A file
-  opened broken, or replaced by text that is still broken, has no such line: nobody is typing in it.
+  opened broken, or replaced by text that is still broken, has no such line: it was broken before
+  anybody typed in it, so `nodes` says nothing of it, even when a person then types on.
   The messages on the wire and the command line's output do not change.
 - The window design's section 5.2 and its call 3 ("an agent is held off a file for as long as a
   person leaves it broken") are changed to say this.

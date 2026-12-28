@@ -24,7 +24,8 @@ pub struct NodesFound {
     /// The nodes asked for, in pre-order.
     pub lines: Vec<NodeLine>,
     /// Who typed last, when typed edits broke the file and it is one node until it parses. A file
-    /// opened broken, or replaced by text that is still broken, has nobody here.
+    /// opened broken, or replaced by text that is still broken, has nobody here, even when a person
+    /// then types on in it: it was broken before they typed.
     pub typed_broken_by: Option<Author>,
 }
 

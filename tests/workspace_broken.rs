@@ -204,7 +204,7 @@ fn a_file_typed_broken_has_one_node() {
     assert!(nodes[0].id.version.to_string().starts_with("769010e9"));
 }
 
-/// Only a file typed broken has somebody who broke it: not one that parses, one opened broken, or one
+/// Only a file typed broken names who typed last: not one that parses, one opened broken, or one
 /// replaced by text that is still broken.
 #[test]
 fn nodes_gives_who_typed_last_while_a_file_is_typed_broken() {

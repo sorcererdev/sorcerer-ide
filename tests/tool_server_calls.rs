@@ -555,7 +555,7 @@ fn nodes_narrowed_to_nothing_still_says_that_a_file_is_typed_broken() {
     );
 }
 
-/// Nobody is typing in a file that was broken when it was opened.
+/// A file that was broken when it was opened was not broken by typing.
 #[test]
 fn nodes_says_nothing_of_a_file_opened_broken() {
     let room = room();
