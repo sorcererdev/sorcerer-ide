@@ -153,9 +153,10 @@ change anywhere in the folder, and when a window gets the focus. What is left:
     above the function that the block was of.
   - An undo of what was typed and saved in that file before is refused once, and then forgotten.
 
-  A block of the whole file, which is what the window opens, has its text again, but the cursor goes to the top.
-  A key pressed in the empty moment leaves the file held as that one letter, unsaved, and marked as changed on
-  the disk. Those two are known from the code.
+  A block of the whole file, which is what the window opens, has its text again, but the cursor goes to the top,
+  and an undo of what was typed and saved there before is refused once and then forgotten, as above. The undo was
+  seen in a trial. A key pressed in the empty moment leaves the file held as that one letter, unsaved, and marked
+  as changed on the disk. That and the cursor are known from the code.
 
   It needs a program that pauses between cutting and writing, as `some-tool > src/a.rs` does when the tool takes
   a moment. With the real watcher on an idle Mac the file was taken in empty in 0 of 20 writes with a pause of
