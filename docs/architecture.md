@@ -853,7 +853,8 @@ names them.
     blocks, a header row for each block, only the visible rows made, lines not wrapped, a tab drawn
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
     **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **colour** (`colour/`: the
-    grammars' own highlight queries, behind a trait; worked out once for each version of a block's
+    grammars' own highlight queries, with more rules for Rust in `rust_highlights.scm`, as its grammar's own
+    tell too few kinds of code apart; behind a trait; worked out once for each version of a block's
     text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
     shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
     with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file,
@@ -976,7 +977,8 @@ names them.
   `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
-  and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the open
+  and paints the colours behind code, the selected columns, the cursor, the rows of text
+  (`painted_rows.rs`), the open
   composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
   from, just above the status row, and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
   column and back through the shaped row, so a wide character does not throw it off; a row of the list has
@@ -985,8 +987,12 @@ names them.
   (name, modifiers and the character typed, never a control character), a left press a click and a move
   with the button held a drag, sent only when the character under the pointer changes.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
-  clipboard through GPUI, closing the window) and follows the system's light or dark setting
-  (`theme.rs`). It decides nothing about what a key means.
+  clipboard through GPUI, closing the window) and follows the system's light or dark setting. It decides
+  nothing about what a key means. A **theme** (`theme.rs`) is data: a name and two palettes, one for a
+  light system and one for a dark one. A palette has every colour of the window, and for each kind of code
+  the colour of its letters and, if the theme wants one, a colour behind them. What paints is given the
+  palette alone. The themes that come with the window have a file each in `built_in_themes/`; the window
+  uses flatwhite, and there is no way to choose another yet.
   - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
     is asked (`AskedOnAThread`). One works out the colours of long blocks (below). The window's own thread

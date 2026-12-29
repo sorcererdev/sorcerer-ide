@@ -121,8 +121,8 @@ fn text_now(
     window: &Window,
     cx: &App,
 ) -> ShownText {
-    let (frame, theme) = document.read(cx).frame_now();
-    ShownText::of(&frame, theme, bounds, window)
+    let (frame, palette) = document.read(cx).frame_now();
+    ShownText::of(&frame, &palette, bounds, window)
 }
 
 /// Any button counts: GPUI reports the left one as the right one while Control is held.

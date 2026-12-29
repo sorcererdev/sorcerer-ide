@@ -13,4 +13,5 @@ pub mod text_input;
 pub mod theme;
 // spellbook:end window-top-level-files
 // spellbook:region window-top-level-folders (from window/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod built_in_themes;
 // spellbook:end window-top-level-folders

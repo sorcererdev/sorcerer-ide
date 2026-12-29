@@ -5,27 +5,39 @@ use crate::colour::colours::Colour;
 
 /// The listed capture names and their colours. Every other name takes the colour of its longest
 /// start in this list, counted in whole parts between dots.
-const LISTED: [(&str, Colour); 20] = [
+const LISTED: [(&str, Colour); 32] = [
     ("attribute", Colour::Attribute),
     ("boolean", Colour::Constant),
     ("comment", Colour::Comment),
+    ("comment.documentation", Colour::DocComment),
     ("constant", Colour::Constant),
     ("constructor", Colour::Type),
-    ("escape", Colour::Constant),
+    ("escape", Colour::Escape),
     ("function", Colour::Function),
+    ("function.definition", Colour::Definition),
+    ("function.macro", Colour::Macro),
     ("keyword", Colour::Keyword),
+    ("keyword.control", Colour::Control),
+    ("label", Colour::Label),
+    ("module", Colour::Module),
     ("number", Colour::Number),
     ("operator", Colour::Operator),
     ("property", Colour::Property),
     ("punctuation", Colour::Punctuation),
+    ("punctuation.special", Colour::Operator),
     ("string", Colour::Text),
-    ("string.escape", Colour::Constant),
+    ("string.escape", Colour::Escape),
     ("string.special.key", Colour::Property),
     ("text.literal", Colour::Text),
+    ("text.reference", Colour::Label),
     ("text.title", Colour::Heading),
     ("text.uri", Colour::Text),
     ("type", Colour::Type),
-    ("variable.builtin", Colour::Keyword),
+    ("type.builtin", Colour::BuiltInType),
+    ("type.definition", Colour::TypeDefinition),
+    ("type.variant", Colour::Variant),
+    ("variable.builtin", Colour::Myself),
+    ("variable.parameter", Colour::Parameter),
 ];
 
 /// The colour of the capture name `name`: the colour of its longest start in the list, counted in

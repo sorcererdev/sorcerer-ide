@@ -131,14 +131,14 @@ fn line_35_of_version_a_has_its_keyword_function_and_type_and_line_1_is_a_commen
 
     let colour_of = |word| colours_of(&spans, word_bytes(VERSION_A, line_35.clone(), word));
     assert_eq!(colour_of("fn"), [Colour::Keyword; 2]);
-    assert_eq!(colour_of("now"), [Colour::Function; 3]);
+    assert_eq!(colour_of("now"), [Colour::Definition; 3]);
     assert_eq!(colour_of("SystemTime"), [Colour::Type; 10]);
     let line_1 = line_bytes(VERSION_A, 1);
     assert!(VERSION_A[line_1.clone()].starts_with("//!"));
     assert!(
         colours_of(&spans, line_1)
             .iter()
-            .all(|colour| *colour == Colour::Comment)
+            .all(|colour| *colour == Colour::DocComment)
     );
 }
 
@@ -160,7 +160,7 @@ fn the_frame_of_version_a_has_those_colours_in_the_runs_of_line_35() {
     };
     assert_eq!(*line, 35);
     assert!(runs.contains(&run("fn", Colour::Keyword)), "{runs:?}");
-    assert!(runs.contains(&run("now", Colour::Function)), "{runs:?}");
+    assert!(runs.contains(&run("now", Colour::Definition)), "{runs:?}");
     assert!(runs.contains(&run("SystemTime", Colour::Type)), "{runs:?}");
     let source: Vec<&str> = VERSION_A.lines().collect();
     for row in &frame.rows[1..] {
@@ -281,7 +281,102 @@ fn a_capture_name_maps_by_its_longest_listed_start_of_whole_parts() {
     assert_eq!(colour_of_capture("string.special"), Some(Colour::Text));
     assert_eq!(colour_of_capture("text.title"), Some(Colour::Heading));
     assert_eq!(colour_of_capture("functional"), None);
-    assert_eq!(colour_of_capture("variable.parameter"), None);
+    assert_eq!(colour_of_capture("variable"), None);
+}
+
+/// Asserts what each word of a Rust text is, where the word stands first in it.
+fn assert_words_are(text: &str, expected: &[(&str, Colour)]) {
+    let spans = GrammarColours::new().colour("src/a.rs", text);
+
+    assert_well_formed(text, &spans);
+    for &(word, colour) in expected {
+        assert!(
+            word_has(text, &spans, word, colour),
+            "{word} is not {colour:?}: {spans:?}"
+        );
+    }
+}
+
+#[test]
+fn rust_tells_control_flow_from_other_keywords() {
+    assert_words_are(
+        "impl Clock for Fixed { fn at() { match x { _ => return } } }",
+        &[
+            ("impl", Colour::Keyword),
+            ("for", Colour::Keyword),
+            ("match", Colour::Control),
+            ("return", Colour::Control),
+        ],
+    );
+    assert_words_are(
+        "fn a() { for x in y {} }",
+        &[("for", Colour::Control), ("in", Colour::Control)],
+    );
+}
+
+#[test]
+fn rust_tells_the_parts_of_a_path_apart() {
+    assert_words_are(
+        "use std::time::Duration;\nfn a() { Ordering::Less; Some(LONGEST); None }",
+        &[
+            ("std", Colour::Module),
+            ("time", Colour::Module),
+            ("Duration", Colour::Type),
+            ("Ordering", Colour::Type),
+            ("Less", Colour::Variant),
+            ("Some", Colour::Variant),
+            ("LONGEST", Colour::Constant),
+            ("None", Colour::Variant),
+        ],
+    );
+}
+
+#[test]
+fn rust_tells_a_definition_from_a_call_a_macro_and_a_parameter() {
+    assert_words_are(
+        "fn made(of: usize) { called(2); assert!(checked(self.held)); }",
+        &[
+            ("made", Colour::Definition),
+            ("of", Colour::Parameter),
+            ("usize", Colour::BuiltInType),
+            ("called", Colour::Function),
+            ("2", Colour::Number),
+            ("assert!", Colour::Macro),
+            ("checked", Colour::Function),
+        ],
+    );
+}
+
+#[test]
+fn a_function_that_is_not_closed_yet_is_still_a_definition() {
+    assert_words_are(
+        "pub fn begun(line: &Line) {\n    match line {\n",
+        &[("fn", Colour::Keyword), ("begun", Colour::Definition)],
+    );
+}
+
+#[test]
+fn rust_tells_a_type_where_it_is_defined_from_one_that_is_used() {
+    assert_words_are(
+        "struct Made(Used);\nenum Either { Left }\ntrait Port { type Output; }\ntype Short = Made;",
+        &[
+            ("Made", Colour::TypeDefinition),
+            ("Used", Colour::Type),
+            ("Either", Colour::TypeDefinition),
+            ("Left", Colour::Variant),
+            ("Port", Colour::TypeDefinition),
+            ("Output", Colour::TypeDefinition),
+            ("Short", Colour::TypeDefinition),
+        ],
+    );
+}
+
+#[test]
+fn a_type_that_is_not_closed_yet_is_still_a_definition() {
+    assert_words_are(
+        "pub struct Begun {\n    held: Used,\n",
+        &[("Begun", Colour::TypeDefinition), ("Used", Colour::Type)],
+    );
 }
 
 #[test]
@@ -312,7 +407,7 @@ fn a_line_ended_by_a_carriage_return_keeps_its_colours_and_drops_the_return() {
 
     assert_eq!(first[0], run("fn", Colour::Keyword));
     assert_eq!(first.last(), Some(&run("}", Colour::Punctuation)));
-    assert!(second.contains(&run("b", Colour::Function)), "{second:?}");
+    assert!(second.contains(&run("b", Colour::Definition)), "{second:?}");
     assert_eq!(joined(&first), "fn a() {}");
     assert_eq!(joined(&second), "fn b() {}");
 }
@@ -325,7 +420,7 @@ fn an_accent_and_an_emoji_before_a_coloured_token_leave_the_token_its_colour() {
 
     assert_eq!(runs[0], run("/* é 🦀 */", Colour::Comment));
     assert!(runs.contains(&run("fn", Colour::Keyword)), "{runs:?}");
-    assert!(runs.contains(&run("now", Colour::Function)), "{runs:?}");
+    assert!(runs.contains(&run("now", Colour::Definition)), "{runs:?}");
     assert_eq!(joined(&runs), "/* é 🦀 */ fn now() {}");
 }
 

@@ -9,18 +9,17 @@ use gpui::{
     App, Bounds, Element, ElementId, Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId,
     Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point, px, size,
 };
-use sorcerer_ide_view::colour::colours::Colour;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 
 use crate::document_window::DocumentWindow;
 use crate::listeners::{
     listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
 };
-use crate::painted_rows::{PaintedRun, Places, placed_rows};
+use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows};
 use crate::shaped_rows::{
     LINE_HEIGHT, rows_that_fit, shaped, shaped_open_text, width_of_a_space, x_of_column,
 };
-use crate::theme::Theme;
+use crate::theme::Palette;
 
 /// The width of a cursor drawn as a bar.
 const BAR_WIDTH: Pixels = px(2.);
@@ -39,6 +38,8 @@ const BAR_WIDTH: Pixels = px(2.);
 pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
+    /// The colours behind code. What is selected and the cursor are painted over them.
+    pub tints: Vec<PaintedTint>,
     pub selected: Vec<PaintedSpan>,
     /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
     /// composition open, or something typed by a begun sequence of keys, it is a bar at the end of that.
@@ -83,6 +84,13 @@ pub struct PaintedSpan {
     pub to_x: Pixels,
 }
 
+/// The colour behind a stretch of code as it was painted, one row high. In flatwhite each keyword has one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedTint {
+    pub span: PaintedSpan,
+    pub colour: Hsla,
+}
+
 /// Text that is not in the document yet as it was painted, underlined, over what stands after the cursor:
 /// an open composition, or what a begun sequence of keys has typed. It has its row
 /// from 0 at the top, how far it starts from the element's left edge, how wide it is, and the text.
@@ -108,11 +116,11 @@ impl FrameElement {
     }
 }
 
-/// What prepainting worked out for paint: what is to be painted, the theme, which rows hold what,
+/// What prepainting worked out for paint: what is to be painted, the palette, which rows hold what,
 /// each row shaped, in place, and shaped too what is open at the cursor.
 pub struct Prepainted {
     painted: Painted,
-    theme: Theme,
+    palette: Palette,
     places: Places,
     lines: Vec<PlacedLine>,
     open_text_line: Option<ShapedLine>,
@@ -164,10 +172,10 @@ impl Element for FrameElement {
         let focus = self.window.read(cx).focus_handle().clone();
         window.set_focus_handle(&focus, cx);
         let rows = rows_that_fit(bounds.size.height);
-        let (frame, theme) = self.window.update(cx, |document, cx| {
+        let (frame, palette) = self.window.update(cx, |document, cx| {
             document.frame_of_rows(rows.saturating_sub(1), window, cx)
         });
-        prepainted_of(frame, theme, rows, window)
+        prepainted_of(frame, palette, rows, window)
     }
 
     /// Paints what is behind the rows, the rows and the open text, listens to the wheel, the keys, the
@@ -195,10 +203,10 @@ impl Element for FrameElement {
     }
 }
 
-/// Everything `frame` needs to be painted in `theme` where `rows` rows fit.
-fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Prepainted {
+/// Everything `frame` needs to be painted in `palette` where `rows` rows fit.
+fn prepainted_of(frame: Frame, palette: Palette, rows: usize, window: &Window) -> Prepainted {
     let places = Places::of(&frame, rows);
-    let placed = placed_rows(&frame, theme, &places);
+    let placed = placed_rows(&frame, &palette, &places);
     let lines: Vec<PlacedLine> = placed
         .iter()
         .map(|placed| PlacedLine {
@@ -208,7 +216,7 @@ fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Pr
         .collect();
     let space = width_of_a_space(window);
     let cursor = painted_cursor(&frame, &places, &lines, space);
-    let open_text_line = line_of_the_open_text(&frame, theme, window);
+    let open_text_line = line_of_the_open_text(&frame, &palette, window);
     let open_text = painted_open_text(cursor.as_ref(), open_text_line.as_ref());
     let cursor = open_text.as_ref().map(cursor_after).or(cursor);
     let (composition, typed_so_far) = match frame.composition {
@@ -217,7 +225,8 @@ fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Pr
     };
     Prepainted {
         painted: Painted {
-            background: theme.background(),
+            background: palette.background,
+            tints: painted_tints(&placed, &lines),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
             cursor,
             composition,
@@ -225,15 +234,15 @@ fn prepainted_of(frame: Frame, theme: Theme, rows: usize, window: &Window) -> Pr
             rows: placed.into_iter().map(|placed| placed.runs).collect(),
             frame,
         },
-        theme,
+        palette,
         places,
         lines,
         open_text_line,
     }
 }
 
-fn line_of_the_open_text(frame: &Frame, theme: Theme, window: &Window) -> Option<ShapedLine> {
-    let colour = theme.colour(Colour::Plain);
+fn line_of_the_open_text(frame: &Frame, palette: &Palette, window: &Window) -> Option<ShapedLine> {
+    let colour = palette.code.plain.letters;
     Some(shaped_open_text(open_text_of(frame)?, colour, window))
 }
 
@@ -282,6 +291,42 @@ fn painted_spans(frame: &Frame, text: &[PlacedLine], space: Pixels) -> Vec<Paint
                 })
         })
         .collect()
+}
+
+/// Where the colours behind the runs of each row go. `lines` are the same rows, shaped.
+fn painted_tints(placed: &[PlacedRow], lines: &[PlacedLine]) -> Vec<PaintedTint> {
+    placed
+        .iter()
+        .zip(lines)
+        .flat_map(|(placed, shaped)| tints_of_row(placed, &shaped.line))
+        .collect()
+}
+
+/// The tints of one row, measured on its shaped `line`: with a colour behind keywords alone, the row
+/// `use std;` has one, from the start of the row to the end of `use`.
+fn tints_of_row(placed: &PlacedRow, line: &ShapedLine) -> Vec<PaintedTint> {
+    bytes_of_the_runs(&placed.runs)
+        .zip(&placed.runs)
+        .filter_map(|(bytes, run)| {
+            Some(PaintedTint {
+                colour: run.behind?,
+                span: PaintedSpan {
+                    row: placed.row,
+                    from_x: line.x_for_index(bytes.start),
+                    to_x: line.x_for_index(bytes.end),
+                },
+            })
+        })
+        .collect()
+}
+
+/// The bytes of the row that each run takes: `use` and ` std` are `0..3` and `3..7`.
+fn bytes_of_the_runs(runs: &[PaintedRun]) -> impl Iterator<Item = Range<usize>> {
+    runs.iter().scan(0, |end, run| {
+        let start = *end;
+        *end += run.text.len();
+        Some(start..*end)
+    })
 }
 
 fn selected_columns(row: &Row) -> &[Range<usize>] {
@@ -336,28 +381,35 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
     })
 }
 
-/// Paints the background, then what is selected, then the cursor, then the ground of the list of
-/// keys or of the list to add from. All of it goes before the rows, so that every character is read on top.
+/// Paints the background, then the colours behind code, then what is selected, then the cursor, then the
+/// ground of the list of keys or of the list to add from. All of it goes before the rows, so that every
+/// character is read on top.
 fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
     let Prepainted {
         painted,
-        theme,
+        palette,
         places,
         ..
     } = prepainted;
     window.paint_quad(fill(bounds, painted.background));
+    for tint in &painted.tints {
+        window.paint_quad(fill(covered_by(&tint.span, bounds), tint.colour));
+    }
     for span in &painted.selected {
-        let covered = on_row(span.row, span.from_x, span.to_x - span.from_x, bounds);
-        window.paint_quad(fill(covered, theme.selection()));
+        window.paint_quad(fill(covered_by(span, bounds), palette.selection));
     }
     if let Some(cursor) = &painted.cursor {
         let covered = on_row(cursor.row, cursor.x, cursor.width, bounds);
-        window.paint_quad(fill(covered, theme.cursor(cursor.shape)));
+        window.paint_quad(fill(covered, palette.cursor(cursor.shape)));
     }
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
-        window.paint_quad(fill(covered, theme.key_list()));
+        window.paint_quad(fill(covered, palette.key_list));
     }
+}
+
+fn covered_by(span: &PaintedSpan, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    on_row(span.row, span.from_x, span.to_x - span.from_x, bounds)
 }
 
 /// The part of row `row` from `x` on, `width` wide, in an element at `bounds`.

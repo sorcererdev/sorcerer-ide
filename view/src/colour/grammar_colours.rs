@@ -12,6 +12,10 @@ use crate::colour::language_of_file::{Language, language_of_file};
 /// huge file cannot hold up the view.
 const LONGEST_TEXT: usize = 512 * 1024;
 
+/// Our own rules for Rust, read after the grammar's: enum values, modules, control flow, operators, and
+/// functions and types where they are defined.
+const MORE_OF_RUST: &str = include_str!("rust_highlights.scm");
+
 /// Colour from each language's own highlight query. The language is chosen by the file's ending
 /// (`rs`, `toml`, `json`, `md`, `yml`, `yaml`); a file of any other kind, or a text over 512 KiB,
 /// gives no spans. Where captures nest, the innermost listed one wins. Each grammar's query is
@@ -74,8 +78,8 @@ impl Grammar {
     /// The grammar of `language`, told to report only the capture names that have a colour.
     fn of(language: Language) -> Grammar {
         let (grammar, highlights) = grammar_and_highlights(language);
-        let mut query = HighlightConfiguration::new(grammar, "", highlights, "", "")
-            .expect("a grammar's own highlight query compiles");
+        let mut query = HighlightConfiguration::new(grammar, "", &highlights, "", "")
+            .expect("the highlight query of a language compiles");
         let coloured: Vec<String> = query
             .names()
             .iter()
@@ -120,28 +124,29 @@ impl Grammar {
     }
 }
 
-/// The grammar of `language` and its own highlight query; for Markdown, the query of its blocks.
-fn grammar_and_highlights(language: Language) -> (tree_sitter::Language, &'static str) {
+/// The grammar of `language` and its highlight query: the grammar's own, with more rules for Rust. For
+/// Markdown it is the query of its blocks.
+fn grammar_and_highlights(language: Language) -> (tree_sitter::Language, String) {
     match language {
         Language::Rust => (
             tree_sitter_rust::LANGUAGE.into(),
-            tree_sitter_rust::HIGHLIGHTS_QUERY,
+            [tree_sitter_rust::HIGHLIGHTS_QUERY, MORE_OF_RUST].join("\n"),
         ),
         Language::Toml => (
             tree_sitter_toml_ng::LANGUAGE.into(),
-            tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+            tree_sitter_toml_ng::HIGHLIGHTS_QUERY.to_string(),
         ),
         Language::Json => (
             tree_sitter_json::LANGUAGE.into(),
-            tree_sitter_json::HIGHLIGHTS_QUERY,
+            tree_sitter_json::HIGHLIGHTS_QUERY.to_string(),
         ),
         Language::Markdown => (
             tree_sitter_md::LANGUAGE.into(),
-            tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
+            tree_sitter_md::HIGHLIGHT_QUERY_BLOCK.to_string(),
         ),
         Language::Yaml => (
             tree_sitter_yaml::LANGUAGE.into(),
-            tree_sitter_yaml::HIGHLIGHTS_QUERY,
+            tree_sitter_yaml::HIGHLIGHTS_QUERY.to_string(),
         ),
     }
 }

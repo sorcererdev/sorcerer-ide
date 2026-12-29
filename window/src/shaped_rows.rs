@@ -8,7 +8,7 @@ use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Pointer;
 
 use crate::painted_rows::{PaintedRun, Places, placed_rows};
-use crate::theme::Theme;
+use crate::theme::Palette;
 
 /// The font the text is painted in, at [`FONT_SIZE`].
 pub const FONT_FAMILY: &str = "Menlo";
@@ -37,6 +37,7 @@ pub(crate) fn shaped_open_text(text: &str, colour: Hsla, window: &Window) -> Sha
     let run = PaintedRun {
         text: on_one_row(text),
         colour,
+        behind: None,
     };
     let underline = UnderlineStyle {
         thickness: px(1.),
@@ -119,18 +120,18 @@ pub(crate) struct ShownText {
 }
 
 impl ShownText {
-    /// The rows of text of `frame` in an element at `bounds`. The colours of `theme` do not matter
+    /// The rows of text of `frame` in an element at `bounds`. The colours of `palette` do not matter
     /// here; shaping a row takes them.
     pub(crate) fn of(
         frame: &Frame,
-        theme: Theme,
+        palette: &Palette,
         bounds: Bounds<Pixels>,
         window: &Window,
     ) -> ShownText {
         let places = Places::of(frame, rows_that_fit(bounds.size.height));
         ShownText {
             origin: bounds.origin,
-            lines: placed_rows(frame, theme, &places)[places.text.clone()]
+            lines: placed_rows(frame, palette, &places)[places.text.clone()]
                 .iter()
                 .map(|placed| shaped(&placed.runs, window))
                 .collect(),

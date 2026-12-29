@@ -8,14 +8,39 @@ use std::ops::Range;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Colour {
     Plain,
+    /// `fn`, `pub`, `let`: every keyword that is not `Control`.
     Keyword,
+    /// A keyword that says where the program goes next: `if`, `match`, `for`, `return`.
+    Control,
+    /// The word `self`.
+    Myself,
     Text,
+    /// A part of a string that stands for another character, such as `\n`.
+    Escape,
     Comment,
+    /// A comment that documents what is below it, such as `/// A clock.`
+    DocComment,
     Type,
+    /// A type of the language itself, such as `usize`.
+    BuiltInType,
+    /// One of the values of an enum, such as `Some` and `Ordering::Less`.
+    Variant,
+    /// A part of a path that holds other names: `std` and `time` in `std::time::SystemTime`.
+    Module,
+    /// The name of a function where it is defined.
+    Definition,
+    /// The name of a type where it is defined: `Theme` in `struct Theme`, and not in `-> Theme`.
+    TypeDefinition,
+    /// The name of a function where it is called.
     Function,
+    Macro,
+    /// The name of a parameter where it is declared.
+    Parameter,
     Number,
     Constant,
     Property,
+    /// The name of a lifetime, such as `static`, and other names that mark a place.
+    Label,
     Operator,
     Punctuation,
     Attribute,

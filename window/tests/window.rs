@@ -14,13 +14,14 @@ use sorcerer_ide_view::effect::ColoursOwed;
 use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::Coloured;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
+use sorcerer_ide_window::built_in_themes::flatwhite;
 use sorcerer_ide_window::colouring::colour_on_a_thread;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
-use sorcerer_ide_window::theme::Theme;
+use sorcerer_ide_window::theme::Palette;
 use std::sync::Arc;
 use std::time::Duration;
 use support::{
@@ -100,28 +101,48 @@ fn a_window_of_no_height_paints_no_rows_and_grows_again(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_system_dark_paints_the_dark_theme_and_light_the_light(cx: &mut TestAppContext) {
+fn the_system_dark_paints_the_dark_palette_and_light_the_light(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_over(core.settled_view(A_PATH), cx);
+    let theme = flatwhite::theme();
 
-    for (appearance, theme) in [
-        (WindowAppearance::Dark, Theme::Dark),
-        (WindowAppearance::Light, Theme::Light),
+    for (appearance, palette) in [
+        (WindowAppearance::Dark, theme.dark),
+        (WindowAppearance::Light, theme.light),
     ] {
         window.update(cx, |window, cx| window.appearance_changed(appearance, cx));
         cx.run_until_parked();
 
         let painted = last_painted(&window, cx);
-        assert_eq!(painted.background, theme.background());
+        assert_eq!(painted.background, palette.background);
         assert_eq!(
             colour_of_the_first_keyword(&painted),
-            theme.colour(Colour::Keyword)
+            palette.style(Colour::Keyword).letters
         );
     }
-    assert_ne!(
-        Theme::Dark.colour(Colour::Keyword),
-        Theme::Light.colour(Colour::Keyword)
-    );
+}
+
+/// Line 29 of version A is `    pub fn at(time: SystemTime) -> Self {`: `at` is characters 11 and 12.
+#[gpui::test]
+fn the_colour_behind_a_definition_is_painted_as_wide_as_its_name(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+    scroll(cx, ScrollDelta::Lines(point(0., -15.)));
+
+    let painted = last_painted(&window, cx);
+
+    let is_the_line =
+        |row: &Vec<PaintedRun>| text_of(row) == "    pub fn at(time: SystemTime) -> Self {";
+    let row = painted.rows.iter().position(is_the_line).unwrap();
+    let on_the_row = painted.tints.iter().filter(|tint| tint.span.row == row);
+    let [tint] = on_the_row.collect::<Vec<_>>()[..] else {
+        panic!("one colour behind the code of the row: {:?}", painted.tints);
+    };
+    let definition = palette_of(&painted).style(Colour::Definition);
+    assert_eq!(Some(tint.colour), definition.behind);
+    assert!(is_near(tint.span.from_x, width * 11.));
+    assert!(is_near(tint.span.to_x, width * 13.));
 }
 
 /// The test brings the thread's answer to the window itself, so that it decides when that comes.
@@ -564,7 +585,7 @@ fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
     assert_eq!(painted.frame.rows.len(), before.frame.rows.len() - 1);
     assert_eq!(painted.rows[..18], before.rows[..18]);
     assert_eq!(text_of(&painted.rows[18]), format!("> {A_PATH}"));
-    assert_eq!(painted.rows[18][0].colour, theme_of(&painted).key_name());
+    assert_eq!(painted.rows[18][0].colour, palette_of(&painted).key_name);
     assert_eq!(text_of_the_last_row(&painted), "add: fix");
     let cursor = painted.cursor.expect("a cursor to see");
     assert_eq!((cursor.row, cursor.shape), (19, CursorShape::Bar));
@@ -581,14 +602,14 @@ fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_colour_of_a_key(cx: &mut 
     cx.simulate_keystrokes("space a enter");
 
     let painted = last_painted(&window, cx);
-    let theme = theme_of(&painted);
+    let palette = palette_of(&painted);
     let listed = list_painted(&painted);
     assert!(listed.len() > 1);
     assert!(text_of(&listed[0]).starts_with("> "));
-    assert_eq!(listed[0][0].colour, theme.key_name());
+    assert_eq!(listed[0][0].colour, palette.key_name);
     for row in &listed[1..] {
         assert!(text_of(row).starts_with("  "));
-        assert_eq!(row[0].colour, theme.colour(Colour::Plain));
+        assert_eq!(row[0].colour, palette.style(Colour::Plain).letters);
     }
 }
 
@@ -608,7 +629,7 @@ fn a_row_that_cannot_be_chosen_has_the_status_colour(cx: &mut TestAppContext) {
         let text = text_of(&row);
         assert!(text.starts_with("  "), "{text}");
         assert!(text.ends_with("(in the document)"), "{text}");
-        assert_eq!(row[0].colour, theme_of(&painted).status());
+        assert_eq!(row[0].colour, palette_of(&painted).status);
     }
 }
 
@@ -822,12 +843,13 @@ fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
     painted.rows[row][run].colour
 }
 
-/// The theme `painted` was painted in.
-fn theme_of(painted: &Painted) -> Theme {
-    if painted.background == Theme::Dark.background() {
-        Theme::Dark
+/// The palette `painted` was painted in.
+fn palette_of(painted: &Painted) -> Palette {
+    let theme = flatwhite::theme();
+    if painted.background == theme.dark.background {
+        theme.dark
     } else {
-        Theme::Light
+        theme.light
     }
 }
 

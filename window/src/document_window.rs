@@ -18,12 +18,13 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
 
+use crate::built_in_themes::flatwhite;
 use crate::colouring::Colouring;
 use crate::frame_element::{FrameElement, Painted};
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Arrivals, Asked};
 use crate::shaped_rows::LINE_HEIGHT;
-use crate::theme::Theme;
+use crate::theme::{Palette, Theme};
 
 /// The window's title for the repository folder named `repository`: for `sorcerer-ide`, it is
 /// `sorcerer-ide — Sorcerer IDE`.
@@ -59,6 +60,8 @@ pub struct DocumentWindow {
     focus: FocusHandle,
     last_key: Option<KeyPress>,
     theme: Theme,
+    /// The system's light or dark setting, which says which palette of the theme is painted in.
+    appearance: WindowAppearance,
     painted: Option<Painted>,
     /// Who is told of each paint, while typing is measured. `None` in ordinary use.
     pub(crate) tells_of_paints: Option<Sender<Paint>>,
@@ -115,7 +118,8 @@ impl DocumentWindow {
             held_at: None,
             focus,
             last_key: None,
-            theme: Theme::of_appearance(window.appearance()),
+            theme: flatwhite::theme(),
+            appearance: window.appearance(),
             painted: None,
             tells_of_paints: None,
             _follows_the_system: follows_the_system,
@@ -125,13 +129,13 @@ impl DocumentWindow {
         }
     }
 
-    /// The system's setting is now `appearance`: the window paints again in its theme.
+    /// The system's setting is now `appearance`: the window paints again in that palette of its theme.
     pub fn appearance_changed(
         &mut self,
         appearance: WindowAppearance,
         cx: &mut Context<DocumentWindow>,
     ) {
-        self.theme = Theme::of_appearance(appearance);
+        self.appearance = appearance;
         cx.notify();
     }
 
@@ -162,14 +166,14 @@ impl DocumentWindow {
         &self.focus
     }
 
-    /// The frame for a window of `rows` rows of text, and the theme to paint it in. The view is
+    /// The frame for a window of `rows` rows of text, and the palette to paint it in. The view is
     /// told the number of rows only when it is not the one it was told last.
     pub(crate) fn frame_of_rows(
         &mut self,
         rows: usize,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
-    ) -> (Frame, Theme) {
+    ) -> (Frame, Palette) {
         if self.rows_told != Some(rows) {
             // It is painted at once, so there is no other frame to ask for.
             self.give(Input::Resize { rows }, window, cx);
@@ -178,10 +182,10 @@ impl DocumentWindow {
         self.frame_now()
     }
 
-    /// The view's frame as it is now, and the theme to paint it in. It can be a frame that is not
+    /// The view's frame as it is now, and the palette to paint it in. It can be a frame that is not
     /// painted yet.
-    pub(crate) fn frame_now(&self) -> (Frame, Theme) {
-        (self.view.frame(), self.theme)
+    pub(crate) fn frame_now(&self) -> (Frame, Palette) {
+        (self.view.frame(), self.theme.palette_for(self.appearance))
     }
 
     /// Keeps what the element painted, for [`DocumentWindow::painted`].
