@@ -11,7 +11,7 @@ use sorcerer_ide_view::view::View;
 use support::asked::{edit_asked, edits_sent};
 use support::by_hand::{block_after, change, list_changed, pushed, replacing, typed};
 use support::keys::assert_typed;
-use support::{Desk, block, head, press, put_the_head_at, view_of_blocks_with_mapping};
+use support::{Clipboard, Desk, block, head, press, put_the_head_at, view_of_blocks_with_mapping};
 
 /// The built-in mapping, with the two keys that leave typing for the person who asked for this.
 const KEYS: &str = r#"
@@ -473,7 +473,7 @@ fn a_copy_fits_the_block_it_is_pasted_into() {
     ] {
         let blocks = vec![block(1, METHOD), block(2, text)];
         let mut view = view_of_blocks_with_mapping(KEYS, blocks);
-        press(&mut view, "V j j j y j j j j p");
+        Clipboard::default().press(&mut view, "V j j j y j j j j p");
         assert_eq!(view.selections()[0].head().block, 2);
         assert_eq!(edit_asked(&mut view), ((at, at), pasted));
     }

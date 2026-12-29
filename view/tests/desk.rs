@@ -19,7 +19,7 @@ fn about_to_ask() -> Desk {
     let show = Some(A_PATH.to_string());
     let mut view = View::opening(show, Box::new(NoColors), default_mapping());
     view.take(Input::FromCore(link.next_soon()));
-    Desk { view, link, core }
+    Desk::of(view, link, core)
 }
 
 /// `at` of version A renamed by an agent.

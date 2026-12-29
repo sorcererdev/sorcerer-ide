@@ -22,8 +22,8 @@ use support::by_hand::{
 };
 use support::recording_link::WAIT;
 use support::{
-    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, anchor_and_head, block, document, document_at,
-    head, press, put_the_head_at, run, view_of_blocks_with_mapping,
+    A_PATH, Clipboard, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, anchor_and_head, block, document,
+    document_at, head, press, put_the_head_at, run, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -791,6 +791,25 @@ fn a_text_to_paste_over_that_went_with_its_block_is_not_another() {
     assert_eq!(view.status(), "the text to paste over is gone");
 }
 
+/// The cursor is in another file then, which the text was not meant for.
+#[test]
+fn a_paste_whose_block_went_is_not_made_in_another() {
+    for keys in ["cmd-v", "i cmd-v", "p"] {
+        let blocks = vec![
+            part_of("src/a.rs", 1, (1, 1), "one\n"),
+            part_of("src/b.rs", 2, (1, 1), "two\n"),
+        ];
+        let mut view = view_at(0, blocks);
+        press(&mut view, keys);
+
+        view.take(list_changed(1, &[2], Vec::new()));
+        view.take(Input::Clipboard(Some("new\n".to_string())));
+
+        assert_eq!(view.next_request(), None, "{keys}");
+        assert_eq!(view.blocks()[0].text, "two\n", "{keys}");
+    }
+}
+
 /// The reply to an `x` has a gap, so the head waits for the document. The block is divided before that comes.
 #[test]
 fn a_head_that_waits_for_the_document_goes_with_its_line() {
@@ -820,7 +839,7 @@ fn a_head_that_waits_for_the_document_goes_with_its_line() {
 #[test]
 fn a_head_on_a_paste_that_was_divided_is_on_its_first_line() {
     let mut view = view_with_the_head_at(FOUR_LINES, 0);
-    press(&mut view, "V j y j p");
+    Clipboard::default().press(&mut view, "V j y j p");
     let (_, range, text) = edit_in_a_block_asked(&mut view);
     assert_eq!((range, text.as_str()), ((THREE, THREE), "one\ntwo\n"));
 

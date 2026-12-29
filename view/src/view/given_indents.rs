@@ -127,7 +127,7 @@ impl View {
         self.set_the_given_indents(all);
     }
 
-    fn heads(&self) -> Vec<Position> {
+    pub(crate) fn heads(&self) -> Vec<Position> {
         self.selections().iter().map(Selection::head).collect()
     }
 }

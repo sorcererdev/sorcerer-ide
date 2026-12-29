@@ -15,14 +15,14 @@ use crate::choosing::Accepted;
 use crate::effect::Effect;
 use crate::exchange::Way;
 use crate::prompt::Prompt;
-use crate::register::RegisterName;
+use crate::register::is_a_register;
 use crate::selections::selection::Selection;
 use crate::view::View;
 use crate::waiting::WaitingOperator;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
-/// needs a selection that covers something, `paste` a register that holds text, `count_digit 0` a
+/// needs a selection that covers something, `register` the name of one that there is, `count_digit 0` a
 /// number to go on with, `prompt_accept` an open prompt, and `set pane left` a mapping that declared `pane`
 /// with `left`. An action that wants a character and has none cannot run, nor can `place_cursor`
 /// when it is not the pointer that asks. Nothing can be asked of the core while a row waits for
@@ -71,6 +71,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::HideKeys
         | Action::AskAction
         | Action::InsertText(_)
+        | Action::InsertClipboard
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
@@ -114,8 +115,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Copy | Action::Delete | Action::Change => {
             view.covered().iter().any(|covered| !covered.is_empty())
         }
-        Action::Paste(_) => has_a_cursor && view.has_something_to_paste(),
-        Action::Register(name) => name.is_none_or(|name| RegisterName::of(name).is_some()),
+        Action::Paste(_) => has_a_cursor,
+        Action::Register(name) => name.is_none_or(is_a_register),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
         Action::Cancel
@@ -129,7 +130,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Quit => true,
         Action::HideKeys => view.has_the_key_list_open(),
         Action::AskAction | Action::AddToDocument => view.prompt().is_none(),
-        Action::InsertText(_) => view.prompt().is_some() || has_a_cursor,
+        Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
         }
@@ -153,7 +154,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Save
         | Action::AddToDocument
         | Action::RemoveFromDocument => true,
-        Action::InsertText(_) => view.prompt().is_none(),
+        Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
         Action::PromptAccept => view.is_choosing(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
@@ -205,7 +206,11 @@ pub(crate) enum RowIs {
 /// core has answered: of `insert_text x`, `insert_text y` that is `insert_text y`. An action that the
 /// prompt's line asks for is the next one of the row. An `undo` with an indent to be taken out first
 /// pauses the row for that, and then runs again. So does a `paste` that must first have from the window
-/// what the clipboard holds. A `repeat` puts the actions of the recorded change next.
+/// what the clipboard holds, and an `insert_clipboard`, which then puts an `insert_text` of that next. A
+/// `repeat` puts the actions of the recorded change next.
+///
+/// A copy that leaves the cursor where it was has moved no head: a person who copies a line while they type goes
+/// on with their change.
 ///
 /// What runs is kept with the row, for the record of the change it may be part of. An edit counts once
 /// the core has made it, and an operator that waits once it has its text.
@@ -217,7 +222,9 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             return RowIs::AtItsEnd;
         }
         let step = step_of(&action, row, view);
-        let ran = match view.waiting().operator().cloned() {
+        let operator = view.waiting().operator().cloned();
+        let heads_of_the_operator = operator.as_ref().map(|_| view.heads());
+        let ran = match operator {
             None => Some(run(&action, view)),
             Some(operator) => run_for_an_operator(&action, operator, row, view),
         };
@@ -245,6 +252,9 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
         }
         view.rest_the_heads();
         match to_the_heads(&action) {
+            ToTheHeads::MovesThem if heads_of_the_operator == Some(view.heads()) => {
+                view.show_the_head();
+            }
             ToTheHeads::MovesThem => {
                 row.has_moved_a_head();
                 view.show_the_head();
@@ -352,6 +362,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::HideKeys
         | Action::AskAction
         | Action::InsertText(_)
+        | Action::InsertClipboard
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
@@ -367,7 +378,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
 /// What an action is to the record of a change, which `repeat` runs.
 enum ToARecord {
     /// It asks nothing of the text, or asks for what a repeat cannot give: it needs the pointer, or it
-    /// acts on a whole change.
+    /// acts on a whole change. Nor is `insert_clipboard`: the `insert_text` it puts next is.
     NeverInOne,
     /// It is in the record of the change it runs in.
     IsInIt,
@@ -396,6 +407,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
         Action::Register(_)
         | Action::CountDigit(_)
+        | Action::InsertClipboard
         | Action::Undo
         | Action::Redo
         | Action::Repeat
@@ -455,11 +467,10 @@ fn as_recorded(action: &Action, view: &View) -> Action {
     }
 }
 
-/// An edit `on` this, with the count and the register that wait now.
+/// An edit `on` this, with the count that waits now.
 fn edit_on(on: EditOn, view: &View) -> FirstEdit {
     FirstEdit {
         count: view.waiting().count(),
-        register: view.waiting().register(),
         on,
     }
 }
@@ -517,6 +528,7 @@ impl ToAnOperator<'_> {
             | Action::Save
             | Action::AskAction
             | Action::InsertText(_)
+            | Action::InsertClipboard
             | Action::PromptAccept
             | Action::PromptCancel
             | Action::PromptDeleteBack
@@ -545,11 +557,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Delete => return view.act_on_the_selections(OperatorName::Delete),
         Action::Change => return view.act_on_the_selections(OperatorName::Change),
         Action::Paste(place) => return view.paste(*place),
-        Action::Register(name) => {
-            if let Some(name) = name.and_then(RegisterName::of) {
-                view.wait_for(view.waiting().clone().with_register(name));
-            }
-        }
+        Action::Register(_) => view.wait_for(view.waiting().clone().with_the_number_finished()),
         Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {
@@ -575,6 +583,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
             }
             change_the_prompt(view, |prompt| Some(prompt.with(text)));
         }
+        Action::InsertClipboard => return view.insert_the_clipboard(),
         Action::PromptAccept => return accept_the_prompt(view),
         Action::PromptCancel => change_the_prompt(view, Prompt::back),
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
@@ -611,7 +620,7 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
 }
 
 /// Puts what `changed` gives in the place of the prompt. When that is `None` the prompt closes with
-/// nothing run, and a count or a register typed before it is given up.
+/// nothing run, and a count typed before it is given up.
 fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Prompt>) {
     let prompt = view.take_prompt().and_then(changed);
     if prompt.is_none() {

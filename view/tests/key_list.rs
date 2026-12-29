@@ -225,6 +225,20 @@ fn the_pointers_bindings_are_listed_by_name() {
 }
 
 #[test]
+fn the_keys_of_the_clipboard_are_listed() {
+    let view = opened(BUILT_IN);
+
+    for (keys, actions) in [
+        ("cmd-c", "operator copy, select line"),
+        ("cmd-x", "operator delete, select line"),
+        ("cmd-v", "insert_clipboard"),
+    ] {
+        let listed = actions_for(&view, keys);
+        assert_eq!(listed.as_deref(), Some(actions), "{keys}");
+    }
+}
+
+#[test]
 fn the_open_prompt_lists_its_own_keys() {
     let mut view = opened(BUILT_IN);
 
@@ -232,7 +246,7 @@ fn the_open_prompt_lists_its_own_keys() {
 
     let lines = view.frame().keys.unwrap();
     let keys: Vec<&str> = lines.iter().map(|line| line.keys.as_str()).collect();
-    assert_eq!(keys, ["enter", "escape", "backspace", "wheel"]);
+    assert_eq!(keys, ["enter", "escape", "backspace", "wheel", "cmd-v"]);
 }
 
 #[test]

@@ -22,8 +22,8 @@ use support::by_hand::{
     answered, change, list_changed, pushed, refused, replacing, text_of_main, typed, version,
 };
 use support::{
-    A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
-    typed_at, view_of_blocks_with_mapping,
+    A_PATH, Clipboard, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press,
+    run, typed_at, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -37,6 +37,9 @@ const SECOND_TEXT: &str = "two words\n  more\n";
 /// What the status row says of it.
 const GONE: &str =
     "no text for this block is found in src/b.rs now: mend the file, or take the block out";
+
+/// The first word of the first file, which is on the clipboard.
+const COPIED: &str = "one";
 
 /// Block 2, which shows `text` of `src/b.rs`.
 fn second(text: &str) -> WireBlock {
@@ -85,7 +88,9 @@ fn view_in_the_second() -> View {
 fn view_in_the_second_with(text: &str) -> View {
     let blocks = vec![block(1, FIRST_TEXT), second(text)];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
-    press(&mut view, "y w j");
+    let mut clipboard = Clipboard::default();
+    clipboard.press(&mut view, "y w j");
+    assert_eq!(clipboard.text.as_deref(), Some(COPIED));
     assert_eq!(view.selections()[0].head().block, 2);
     assert_eq!(head(&view), 0);
     view
@@ -132,7 +137,7 @@ fn back_with_the_same_text() -> WireBlockChange {
 
 /// Presses `keys`, the last of which edits, and has the edit sent and not answered.
 fn press_with_an_edit_in_flight(view: &mut View, keys: &str) {
-    press(view, keys);
+    Clipboard::holding(COPIED).press(view, keys);
     let request = view.next_request();
     assert!(
         matches!(request, Some(Request::TypeInBlocks { .. })),
@@ -299,17 +304,17 @@ fn a_text_it_has_that_the_list_gives_after_the_loss_shows_the_block_again() {
 #[test]
 fn moving_selecting_and_copying_work_in_a_lost_block() {
     let mut view = view_in_the_second();
+    let mut clipboard = Clipboard::default();
     view.take(lost(2));
 
     press(&mut view, "w");
     assert_eq!(head(&view), 4);
-    press(&mut view, "y w");
-    assert_eq!(view.register().unwrap().text, "words");
-    press(&mut view, "j ^ v e y");
-    assert_eq!(view.register().unwrap().text, "more");
-    press(&mut view, "\" + y w");
-    let copied = Effect::ToClipboard("more".to_string());
-    assert_eq!(view.next_effect(), Some(copied));
+    clipboard.press(&mut view, "y w");
+    assert_eq!(clipboard.text.as_deref(), Some("words"));
+    clipboard.press(&mut view, "j ^ v e y");
+    assert_eq!(clipboard.text.as_deref(), Some("more"));
+    clipboard.press(&mut view, "cmd-c");
+    assert_eq!(clipboard.text.as_deref(), Some("  more\n"));
     assert_nothing_changed(&mut view, "copies");
 }
 
@@ -362,13 +367,16 @@ fn no_edit_in_a_lost_block_changes_a_file() {
         "v d",
         "v c",
         "v p",
+        "cmd-x",
+        "cmd-v",
+        "i cmd-v",
     ];
     for keys in edits {
         let mut view = view_in_the_second();
         press(&mut view, "l");
         view.take(lost(2));
 
-        press(&mut view, keys);
+        Clipboard::holding(COPIED).press(&mut view, keys);
 
         assert_refused_as_gone(&mut view, keys);
     }
@@ -455,7 +463,7 @@ fn a_composition_goes_on_and_its_end_changes_no_file() {
 
 #[test]
 fn a_paste_that_waited_for_the_clipboard_changes_no_file() {
-    for keys in ["\" + p", "v \" + p"] {
+    for keys in ["p", "v p", "v P", "cmd-v", "i cmd-v", "v cmd-v"] {
         let mut view = view_in_the_second();
         press(&mut view, keys);
         assert_eq!(view.next_effect(), Some(Effect::ReadClipboard));

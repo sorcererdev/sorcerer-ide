@@ -74,7 +74,7 @@ pub struct View {
     pub(super) keys: KeyState,
     /// What the keys or the row that are taken now were typed for.
     pub(super) key_target: KeyTarget,
-    /// What was last copied.
+    /// What was last copied here, to know its text by when the clipboard has the same.
     pub(super) register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
     pub(super) effects: VecDeque<Effect>,
@@ -152,7 +152,7 @@ impl View {
     /// An action that edits waits for the core's reply, and the rest of its row with it. A key, a click
     /// or a drag that comes meanwhile is taken after that row, and shows nothing until then. The place
     /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
-    /// from the clipboard waits for the window in the same way.
+    /// waits for the window, which reads the clipboard, in the same way.
     ///
     /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
     /// person can go on moving in the copy. With another connection the document is read as at the start,
@@ -232,7 +232,7 @@ impl View {
         self.exchange.next_in_line()
     }
 
-    /// Takes `next`, which was in line and typed for `key_target`. An operator, a count or a register that only
+    /// Takes `next`, which was in line and typed for `key_target`. An operator or a count that only
     /// keys for a gone text have begun is given up behind the last of those: a `w` pressed now is for the text
     /// that is shown, and is no end of their `d`.
     fn take_from_the_line(&mut self, next: InLine, key_target: KeyTarget) {

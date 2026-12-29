@@ -1,5 +1,5 @@
-//! `paste`: where the register's text goes, what it takes the place of, and the wait for the window when
-//! the text is on the clipboard. What `p` and `P` give key by key is measured in `neovim.rs`.
+//! `paste`: where the clipboard's text goes, what it takes the place of, and the wait for the window to
+//! read it. What `p` and `P` give key by key is measured in `neovim.rs`.
 
 mod support;
 
@@ -12,7 +12,9 @@ use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked, edits_in, edits_sent};
 use support::by_hand::{block_after, change, pushed, refused, replacing, text_of_main, typed};
 use support::keys::{agent_renames_at, assert_typed};
-use support::{Desk, VERSION_A, block, document, head, press, run, view_of_blocks_with_mapping};
+use support::{
+    Clipboard, Desk, VERSION_A, block, document, head, press, run, view_of_blocks_with_mapping,
+};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
@@ -25,13 +27,29 @@ fn after(text: &str, byte: usize, keys: &str) -> Desk {
     desk
 }
 
+/// The same, with `held` on the clipboard before the keys.
+fn after_holding(text: &str, byte: usize, held: &str, keys: &str) -> Desk {
+    let mut desk = Desk::on_text(text).at(byte);
+    desk.clipboard = Clipboard::holding(held);
+    desk.press(keys);
+    desk
+}
+
+/// The same, but the window has not read the clipboard yet, and nothing was sent to the core.
+fn waiting_after(text: &str, byte: usize, keys: &str) -> Desk {
+    let mut desk = Desk::on_text(text).at(byte);
+    press(&mut desk.view, keys);
+    desk
+}
+
 /// The window's answer: the clipboard holds `text`.
 fn clipboard(text: &str) -> Input {
     Input::Clipboard(Some(text.to_string()))
 }
 
+/// The window reads the clipboard now, and `text` is on it.
 fn give_the_clipboard(desk: &mut Desk, text: &str) {
-    desk.view.take(clipboard(text));
+    desk.clipboard = Clipboard::holding(text);
     desk.let_the_reply_come();
 }
 
@@ -51,25 +69,26 @@ fn effects(view: &mut View) -> Vec<Effect> {
     std::iter::from_fn(|| view.next_effect()).collect()
 }
 
-/// A view of one block, `text`, that waits for the clipboard after `" + p`.
+/// A view of one block, `text`, that waits for the clipboard after `p`.
 fn view_that_waits(text: &str) -> View {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, text)]);
-    press(&mut view, "\" + p");
+    press(&mut view, "p");
     assert_eq!(effects(&mut view), [Effect::ReadClipboard]);
     view
 }
 
-// --- The register ----------------------------------------------------------------------------------
+// --- What was copied here --------------------------------------------------------------------------
 
 #[test]
-fn with_nothing_in_the_register_there_is_nothing_to_paste() {
+fn with_nothing_on_the_clipboard_there_is_nothing_to_paste() {
     let mut desk = Desk::on_text("ab\n");
 
     desk.press("p P");
     assert_eq!(desk.text(), "ab\n");
     run(&mut desk.view, "paste before");
+    desk.let_the_reply_come();
 
-    assert_eq!(desk.view.status(), "paste before cannot run now");
+    assert_eq!(desk.view.status(), "the clipboard holds no text");
     assert!(edits_sent(&desk).is_empty());
 }
 
@@ -83,11 +102,11 @@ fn a_count_is_one_request_and_one_undo() {
     assert_eq!(desk.text(), "a\nb\n");
 }
 
-/// What was there goes in the register once the core has made the edit: until then it is in the text.
+/// What was there is copied once the core has made the edit: until then it is in the text.
 #[test]
 fn a_paste_over_a_selection_is_one_edit() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\ndef\n")]);
-    press(&mut view, "y i w j v l p");
+    Clipboard::default().press(&mut view, "y i w j v l p");
 
     assert_eq!(edit_asked(&mut view), ((4, 6), "abc".to_string()));
     assert_eq!(register(&view), Some(("abc", Characters)));
@@ -144,7 +163,7 @@ fn edit(block: u64, range: (usize, usize), text: &str) -> Edit {
 fn pasted_in_two_blocks(first: &str, second: &str, keys: &str) -> (Vec<Edit>, View) {
     let blocks = vec![block(1, first), block(2, second)];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
-    press(&mut view, keys);
+    Clipboard::default().press(&mut view, keys);
     let edits = view.next_request().and_then(edits_in).unwrap();
     let edits: Vec<Edit> = edits
         .into_iter()
@@ -165,7 +184,7 @@ fn change_that_makes((block, range, text): &Edit) -> WireBlockChange {
 #[test]
 fn a_refused_paste_leaves_the_text_and_the_queue_goes_on() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
-    press(&mut view, "y l v l p escape i q");
+    Clipboard::default().press(&mut view, "y l v l p escape i q");
     edit_asked(&mut view);
     view.take(refused("no_such_block"));
 
@@ -178,31 +197,40 @@ fn a_refused_paste_leaves_the_text_and_the_queue_goes_on() {
 #[test]
 fn a_paste_that_was_refused_can_be_made_again() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\nthree\n")]);
-    press(&mut view, "d d V p");
+    let mut on_it = Clipboard::default();
+    on_it.press(&mut view, "d d V p");
     edit_asked(&mut view);
     view.take(typed(vec![replacing(1, (0, 4), "")]));
+    on_it.serve(&mut view);
     assert_eq!(edit_asked(&mut view), ((0, 4), "one\n".to_string()));
     view.take(refused("text_changed"));
-    assert_eq!(register(&view), Some(("one\n", Lines)));
+    on_it.serve(&mut view);
+    assert_eq!(on_it.text.as_deref(), Some("one\n"));
 
-    press(&mut view, "p");
+    on_it.press(&mut view, "p");
     assert_eq!(edit_asked(&mut view), ((0, 4), "one\n".to_string()));
     view.take(typed(vec![replacing(2, (0, 4), "one\n")]));
+    on_it.serve(&mut view);
     assert_eq!(view.blocks()[0].text, "one\nthree\n");
     assert_eq!(register(&view), Some(("two\n", Lines)));
+    assert_eq!(on_it.text.as_deref(), Some("two\n"));
 }
 
 /// The core had closed the group, and the edit is asked for once more.
 #[test]
-fn a_paste_that_is_asked_for_twice_fills_the_register_once_it_is_made() {
+fn a_paste_that_is_asked_for_twice_copies_once_it_is_made() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
-    press(&mut view, "y l l v l p");
+    let mut on_it = Clipboard::default();
+    on_it.press(&mut view, "y l l v l p");
     edit_asked(&mut view);
     view.take(refused("group_closed"));
-    assert_eq!(register(&view), Some(("a", Characters)));
+    on_it.serve(&mut view);
+    assert_eq!(on_it.text.as_deref(), Some("a"));
 
     assert_eq!(edit_asked(&mut view), ((1, 3), "a".to_string()));
     view.take(typed(vec![replacing(1, (1, 3), "a")]));
+    on_it.serve(&mut view);
+    assert_eq!(on_it.text.as_deref(), Some("bc"));
     assert_eq!(register(&view), Some(("bc", Characters)));
 }
 
@@ -214,7 +242,7 @@ fn an_operator_is_only_given_up() {
 
         assert_typed(&desk, "ab\ncd\n", 0, "normal");
         assert_eq!(desk.view.context("waiting"), Some("nothing"), "{keys}");
-        assert_eq!(effects(&mut desk.view), [], "{keys}");
+        assert_eq!(desk.clipboard.times_read, 0, "{keys}");
     }
 }
 
@@ -342,9 +370,9 @@ fn the_clipboard_brings_no_line_ends_of_its_own() {
     for text in WITH_BOTH_BYTES {
         for held in ["x\n", "x\ny", "x\r\ny\n", "\n", "\nx"] {
             for before in BEFORE_THE_KEY {
-                let mut desk = after(text, 0, &format!("{before}\" + p"));
-                give_the_clipboard(&mut desk, held);
+                let desk = after_holding(text, 0, held, &format!("{before}p"));
                 let left = desk.text();
+                assert_eq!(desk.clipboard.times_read, 1);
                 assert!(
                     has_only_whole_line_ends(&left),
                     "{held:?} pasted after {before:?} in {text:?} leaves {left:?}"
@@ -360,33 +388,32 @@ fn the_clipboard_brings_no_line_ends_of_its_own() {
 fn pasted_text_takes_the_line_ends_of_the_line_it_is_pasted_at() {
     for (text, keys, held, left, at) in [
         // Whole lines beside the cursor, also with a count and at a last line with no line end.
-        ("a\r\nb", "\" + p", "x\ny\n", "a\r\nx\r\ny\r\nb", 3),
-        ("a\nb", "\" + p", "x\r\ny\r\n", "a\nx\ny\nb", 2),
-        ("a\r\nb", "\" + p", "\t x\ny\n", "a\r\n\t x\r\ny\r\nb", 5),
-        ("a\r\nb", "2 \" + p", "x\n", "a\r\nx\r\nx\r\nb", 3),
-        ("a\nb", "2 \" + P", "x\r\n", "x\nx\na\nb", 0),
-        ("a\r\nb", "j \" + p", "x\ny\n", "a\r\nb\r\nx\r\ny", 6),
-        ("a\nb", "j \" + P", "x\r\ny\r\n", "a\nx\ny\nb", 2),
+        ("a\r\nb", "p", "x\ny\n", "a\r\nx\r\ny\r\nb", 3),
+        ("a\nb", "p", "x\r\ny\r\n", "a\nx\ny\nb", 2),
+        ("a\r\nb", "p", "\t x\ny\n", "a\r\n\t x\r\ny\r\nb", 5),
+        ("a\r\nb", "2 p", "x\n", "a\r\nx\r\nx\r\nb", 3),
+        ("a\nb", "2 P", "x\r\n", "x\nx\na\nb", 0),
+        ("a\r\nb", "j p", "x\ny\n", "a\r\nb\r\nx\r\ny", 6),
+        ("a\nb", "j P", "x\r\ny\r\n", "a\nx\ny\nb", 2),
         // Characters.
-        ("ab\r\n", "\" + p", "x\ny", "ax\r\nyb\r\n", 1),
-        ("ab\n", "\" + P", "x\r\ny", "x\nyab\n", 0),
-        ("ab\r\n", "2 \" + p", "x\ny", "ax\r\nyx\r\nyb\r\n", 1),
+        ("ab\r\n", "p", "x\ny", "ax\r\nyb\r\n", 1),
+        ("ab\n", "P", "x\r\ny", "x\nyab\n", 0),
+        ("ab\r\n", "2 p", "x\ny", "ax\r\nyx\r\nyb\r\n", 1),
         // Over a selection: characters, then whole lines, by each kind of text.
-        ("abc\r\n", "v l \" + p", "x\ny", "x\r\nyc\r\n", 0),
-        ("abc\r\n", "l v \" + p", "x\ny\n", "a\r\nx\r\ny\r\nc\r\n", 3),
-        ("abc\n", "l v \" + p", "x\r\n", "a\nx\nc\n", 2),
-        ("a\r\nb\r\nc", "j V \" + p", "x\ny", "a\r\nx\r\ny\r\nc", 3),
-        ("a\nb\nc", "j V 2 \" + p", "x\r\n", "a\nx\nx\nc", 2),
-        ("a\r\nb", "j V \" + p", "x\ny\n", "a\r\nx\r\ny", 3),
+        ("abc\r\n", "v l p", "x\ny", "x\r\nyc\r\n", 0),
+        ("abc\r\n", "l v p", "x\ny\n", "a\r\nx\r\ny\r\nc\r\n", 3),
+        ("abc\n", "l v p", "x\r\n", "a\nx\nc\n", 2),
+        ("a\r\nb\r\nc", "j V p", "x\ny", "a\r\nx\r\ny\r\nc", 3),
+        ("a\nb\nc", "j V 2 p", "x\r\n", "a\nx\nx\nc", 2),
+        ("a\r\nb", "j V p", "x\ny\n", "a\r\nx\r\ny", 3),
         // Where there is no line end the text stays as it is.
-        ("a", "\" + p", "x\r\ny\r\n", "a\r\nx\r\ny", 3),
-        ("a", "\" + p", "x\ny\n", "a\nx\ny", 2),
+        ("a", "p", "x\r\ny\r\n", "a\r\nx\r\ny", 3),
+        ("a", "p", "x\ny\n", "a\nx\ny", 2),
         // A `\r` alone is no line end.
-        ("a\r\nb", "\" + p", "x\ry\n", "a\r\nx\ry\r\nb", 3),
-        ("a\nb", "\" + p", "x\ry\r\n", "a\nx\ry\nb", 2),
+        ("a\r\nb", "p", "x\ry\n", "a\r\nx\ry\r\nb", 3),
+        ("a\nb", "p", "x\ry\r\n", "a\nx\ry\nb", 2),
     ] {
-        let mut desk = after(text, 0, keys);
-        give_the_clipboard(&mut desk, held);
+        let desk = after_holding(text, 0, held, keys);
 
         assert_eq!(desk.text(), left, "{held:?} pasted with {keys} in {text:?}");
         assert_eq!(
@@ -463,25 +490,25 @@ fn a_text_from_the_clipboard_is_lines_when_it_ends_in_a_line_end() {
 
 #[test]
 fn the_clipboard_is_asked_of_the_window_once() {
-    let mut desk = after("a\nb\n", 0, "\" + p");
+    let mut desk = waiting_after("a\nb\n", 0, "p");
 
     assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard]);
     assert!(desk.view.settled());
     assert_eq!(desk.view.next_request(), None);
-    give_the_clipboard(&mut desk, "x\n");
+    desk.view.take(clipboard("x\n"));
+    desk.let_the_reply_come();
 
     assert_typed(&desk, "a\nx\nb\n", 2, "normal");
-    assert_eq!(effects(&mut desk.view), []);
+    assert_eq!(desk.clipboard.times_read, 0);
     assert_eq!(register(&desk.view), None);
     desk.press("u");
     assert_eq!(desk.text(), "a\nb\n");
 }
 
 #[test]
-fn the_clipboard_with_a_count_before_or_after_its_name() {
-    for keys in ["3 \" + p", "\" + 3 p"] {
-        let mut desk = after("a\n", 0, keys);
-        give_the_clipboard(&mut desk, "x");
+fn the_clipboard_by_its_names_with_a_count_before_or_after() {
+    for keys in ["3 p", "3 \" + p", "\" + 3 p", "3 \" \" p"] {
+        let desk = after_holding("a\n", 0, "x", keys);
 
         assert_typed(&desk, "axxx\n", 3, "normal");
         assert_eq!(desk.view.context("count"), Some("none"), "{keys}");
@@ -489,36 +516,74 @@ fn the_clipboard_with_a_count_before_or_after_its_name() {
 }
 
 #[test]
-fn the_clipboard_with_what_the_register_has_is_of_its_kind() {
+fn the_clipboard_with_what_was_copied_last_is_of_its_kind() {
     // The line end of `a` and nothing more, as characters.
-    let mut desk = after("a\nb\n", 0, "v $ y \" + p");
+    let mut desk = after("a\nb\n", 0, "v $ y");
     assert_eq!(register(&desk.view), Some(("a\n", Characters)));
+    assert_eq!(desk.clipboard.text.as_deref(), Some("a\n"));
 
-    give_the_clipboard(&mut desk, "a\n");
+    desk.press("p");
     assert_eq!(desk.text(), "aa\n\nb\n");
 }
 
-/// What was selected goes in the register once the core has made the edit, and never on the clipboard.
+/// What was selected goes on the clipboard once the core has made the edit: until then it is in the text.
 #[test]
 fn the_clipboard_pasted_over_a_selection() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
-    press(&mut view, "v l \" + p");
+    press(&mut view, "v l p");
     assert_eq!(effects(&mut view), [Effect::ReadClipboard]);
     view.take(clipboard("x"));
 
     assert_eq!(edit_asked(&mut view), ((0, 2), "x".to_string()));
     assert_eq!(register(&view), None);
+    assert_eq!(effects(&mut view), []);
     view.take(typed(vec![replacing(1, (0, 2), "x")]));
 
     assert_eq!(view.blocks()[0].text, "xc\n");
     assert_eq!(register(&view), Some(("ab", Characters)));
-    assert_eq!(effects(&mut view), []);
+    assert_eq!(effects(&mut view), [Effect::ToClipboard("ab".to_string())]);
+}
+
+/// What another program has put there since the copy goes in, and by its own kind.
+#[test]
+fn a_clipboard_that_another_program_has_changed() {
+    for (copy, held, left) in [
+        ("y y", "x", "axb\ncd\n"),
+        ("y y", "x\n", "ab\nx\ncd\n"),
+        ("y l", "x\ny\n", "ab\nx\ny\ncd\n"),
+        ("v $ y", "x\n", "ab\nx\ncd\n"),
+    ] {
+        let mut desk = after("ab\ncd\n", 0, copy);
+        desk.clipboard = Clipboard::holding(held);
+        desk.press("p");
+
+        assert_eq!(desk.text(), left, "{copy} and then {held:?}");
+    }
+}
+
+/// A person types ahead of a slow core and a slow window. What is pasted is what was copied just before.
+#[test]
+fn a_copy_and_a_paste_in_one_breath() {
+    for (keys, left) in [
+        ("y y p", "ab\nab\ncd\n"),
+        ("d d p", "cd\nab\n"),
+        ("x p", "ba\ncd\n"),
+        ("y l d d P", "ab\ncd\n"),
+    ] {
+        let mut desk = Desk::on_text("ab\ncd\n");
+        desk.clipboard = Clipboard::holding("older");
+        desk.press_with_the_reply_held(keys);
+        desk.let_the_reply_come();
+
+        assert_eq!(desk.text(), left, "{keys}");
+        assert_eq!(desk.clipboard.times_read, 1, "{keys}");
+    }
 }
 
 #[test]
 fn a_refused_paste_leaves_the_clipboard_as_it_was() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
-    press(&mut view, "v l \" + p");
+    press(&mut view, "v l p");
     effects(&mut view);
     view.take(clipboard("x"));
     edit_asked(&mut view);
@@ -528,21 +593,18 @@ fn a_refused_paste_leaves_the_clipboard_as_it_was() {
     assert_eq!(register(&view), None);
 }
 
-/// The paste leaves the clipboard alone, so that one text can take the place of several.
+/// `P` leaves the clipboard alone, so that one text can take the place of several.
 #[test]
 fn the_clipboard_pasted_over_one_selection_after_another() {
     let mut desk = Desk::on_text("one two three\n");
-    for (keys, left, replaced) in [
-        ("v i w \" + p", "X two three\n", "one"),
-        ("w v i w \" + p", "X X three\n", "two"),
-    ] {
+    desk.clipboard = Clipboard::holding("X");
+
+    for (keys, left) in [("v i w P", "X two three\n"), ("w v i w P", "X X three\n")] {
         desk.press(keys);
-        assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard], "{keys}");
-        give_the_clipboard(&mut desk, "X");
 
         assert_eq!(desk.text(), left);
-        assert_eq!(register(&desk.view), Some((replaced, Characters)));
-        assert_eq!(effects(&mut desk.view), [], "{keys}");
+        assert_eq!(desk.clipboard.text.as_deref(), Some("X"), "{keys}");
+        assert_eq!(register(&desk.view), None, "{keys}");
     }
 }
 
@@ -594,20 +656,21 @@ fn two_pastes_in_one_row_are_both_made() {
          keys.\"z\" = [\"paste after\", \"set mode normal\", \"paste after\"]\n"
     );
     let mut view = view_of_blocks_with_mapping(&toml, vec![block(1, "abcd\n")]);
-    press(&mut view, "v l \" + z");
-    view.take(clipboard("x"));
+    let mut on_it = Clipboard::holding("x");
+    on_it.press(&mut view, "v l z");
     assert_eq!(edit_asked(&mut view), ((0, 2), "x".to_string()));
     view.take(typed(vec![replacing(1, (0, 2), "x")]));
+    on_it.serve(&mut view);
 
     assert_eq!(edit_asked(&mut view), ((1, 1), "ab".to_string()));
 }
 
 #[test]
 fn what_comes_while_the_clipboard_is_awaited_runs_after_it() {
-    let mut desk = after("ab\ncd\n", 0, "\" + p x j i q");
+    let mut desk = waiting_after("ab\ncd\n", 0, "p x j i q");
     assert_typed(&desk, "ab\ncd\n", 0, "normal");
     desk.view.take(Input::Click(Pointer { row: 1, column: 0 }));
-    desk.press("z escape");
+    press(&mut desk.view, "z escape");
     assert_eq!(desk.text(), "ab\ncd\n");
 
     // `x` takes the `X` out, `q` goes before the `d`, and `z` where the click was.
@@ -618,7 +681,7 @@ fn what_comes_while_the_clipboard_is_awaited_runs_after_it() {
 
 #[test]
 fn a_drag_waits_for_the_clipboard_too() {
-    let mut desk = after("abcd\n", 0, "\" + P");
+    let mut desk = waiting_after("abcd\n", 0, "P");
     desk.view.take(Input::Drag(Pointer { row: 1, column: 2 }));
     assert_eq!(desk.view.context("mode"), Some("normal"));
 
@@ -629,10 +692,11 @@ fn a_drag_waits_for_the_clipboard_too() {
 
 #[test]
 fn a_clipboard_with_no_text_ends_the_row() {
-    for (keys, mode) in [("\" + p", "normal"), ("v l 2 \" + p", "visual")] {
+    for (keys, mode) in [("p", "normal"), ("P", "normal"), ("v l 2 p", "visual")] {
         for holds in [None, Some(String::new())] {
-            let mut desk = after("abc\n", 0, keys);
-            desk.view.take(Input::Clipboard(holds));
+            let mut desk = Desk::on_text("abc\n");
+            desk.clipboard.text = holds;
+            desk.press(keys);
 
             assert_eq!(desk.view.status(), "the clipboard holds no text");
             assert_eq!(desk.view.context("mode"), Some(mode), "{keys}");
@@ -640,9 +704,8 @@ fn a_clipboard_with_no_text_ends_the_row() {
             assert_eq!(register(&desk.view), None, "{keys}");
             assert!(edits_sent(&desk).is_empty(), "{keys}");
             // The next one asks again.
-            effects(&mut desk.view);
-            desk.press("\" + p");
-            assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard], "{keys}");
+            desk.press("p");
+            assert_eq!(desk.clipboard.times_read, 2, "{keys}");
         }
     }
 }
@@ -653,22 +716,25 @@ fn a_clipboard_that_nobody_asked_for_does_nothing() {
     run(&mut desk.view, "prompt_accept");
     let (frame, status) = (desk.view.frame(), "prompt_accept cannot run now");
 
-    give_the_clipboard(&mut desk, "x");
+    desk.view.take(clipboard("x"));
+    desk.let_the_reply_come();
     assert_eq!(desk.view.status(), status);
     assert_eq!(desk.view.frame(), frame);
 
     // It is not kept for the next paste, and a second answer to one is nobody's either.
-    desk.press("\" + p");
-    assert_eq!(desk.text(), "abc\n");
-    give_the_clipboard(&mut desk, "y");
-    give_the_clipboard(&mut desk, "z");
+    press(&mut desk.view, "p");
+    assert_eq!(effects(&mut desk.view), [Effect::ReadClipboard]);
+    assert_eq!(desk.view.next_request(), None);
+    desk.view.take(clipboard("y"));
+    desk.view.take(clipboard("z"));
+    desk.let_the_reply_come();
     assert_eq!(desk.text(), "aybc\n");
 }
 
 #[test]
 fn an_agent_edits_above_while_the_clipboard_is_awaited() {
     let mut desk = Desk::on_version_a().at(1036);
-    desk.press("\" + p");
+    press(&mut desk.view, "p");
     agent_renames_at(&desk);
     desk.take_pushes_up_to(1);
 
@@ -738,7 +804,7 @@ fn a_reading_that_is_refused_after_the_clipboard_has_come() {
 
     assert_eq!(edit_asked(&mut view), ((0, 0), "q".to_string()));
     view.take(refused("no."));
-    press(&mut view, "escape \" + p");
+    press(&mut view, "escape p");
     assert_eq!(effects(&mut view), [Effect::ReadClipboard]);
 }
 
@@ -761,7 +827,7 @@ fn the_block_can_go_while_the_clipboard_is_awaited() {
 /// The wheel does not wait, and leaves alone what the paste waits with.
 #[test]
 fn the_wheel_turns_while_the_clipboard_is_awaited() {
-    let mut desk = after("a\n", 0, "2 \" + p");
+    let mut desk = waiting_after("a\n", 0, "2 p");
     desk.view.take(Input::Wheel { rows: 1 });
 
     give_the_clipboard(&mut desk, "x");

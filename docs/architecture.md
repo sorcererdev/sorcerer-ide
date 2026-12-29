@@ -840,7 +840,8 @@ names them.
   (at most 10 rows, those around the chosen one; the key list is not shown with it), and the status row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
-  the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
+  the system clipboard (`ToClipboard`: every copy, and what is taken out, goes there), to read it
+  (`ReadClipboard`: every paste asks, and waits until the
   window has said what it holds), to close the window, and to work out the colors of a long block while
   the keys go on (`ColorBlock`). Its parts:
   - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
@@ -896,8 +897,12 @@ names them.
     is open the view works it out after each input, not for each frame. The built-in mapping is
     `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a person's own
     mapping when there is one, or sets it aside whole, with the first fault as a notice;
-  - what waits and what is held: `waiting.rs` (a count, a register name, and an operator with the rest
-    of the row it stands in; counts multiply), `register.rs` (the unnamed register and `+`),
+  - what waits and what is held: `waiting.rs` (a count, and an operator with the rest
+    of the row it stands in; counts multiply), `register.rs` (the text last copied here and whether it was
+    lines, which the clipboard does not say; `"+` and `""` are names of the clipboard, and there are no more
+    registers), `view/pasting.rs` (what goes to the clipboard and comes from it: `paste` puts it in by the
+    rules of `p`, and `insert_clipboard` has the row go on with an `insert_text` of it, so that `cmd-v` is
+    typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
     `delete` or `change`, and `count`, `prompt` and `list`), `prompt.rs`, `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions

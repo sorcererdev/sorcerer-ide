@@ -1,16 +1,13 @@
-//! What waits for a later action: a count, the name of a register, and an operator.
+//! What waits for a later action: a count and an operator.
 
 use crate::actions::action::{Action, OperatorName};
-use crate::register::RegisterName;
 
 /// What has been typed first and is used by a later action. Nothing at the start.
 ///
-/// After `2`, the register `+`, an operator and `3`, the operator waits for a motion, the count is
-/// 6 and what it takes will go to the clipboard too.
+/// After `2`, an operator and `3`, the operator waits for a motion, and the count is 6.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Waiting {
     count: Count,
-    register: Option<RegisterName>,
     operator: Option<WaitingOperator>,
 }
 
@@ -34,15 +31,13 @@ struct Count {
 }
 
 impl Waiting {
-    /// What waits for a change that is repeated: its `count` and its `register`. A digit after them
-    /// begins another number.
-    pub fn with(count: Option<usize>, register: Option<RegisterName>) -> Waiting {
+    /// What waits for a change that is repeated: its `count`. A digit after it begins another number.
+    pub fn with(count: Option<usize>) -> Waiting {
         Waiting {
             count: Count {
                 finished: count,
                 being_typed: None,
             },
-            register,
             operator: None,
         }
     }
@@ -59,11 +54,10 @@ impl Waiting {
         }
     }
 
-    /// With `register` for the next operator. A digit after it begins another number.
-    pub fn with_register(self, register: RegisterName) -> Waiting {
+    /// The same, but a digit begins another number: `3`, the name of a register and `2` are 6 and not 32.
+    pub fn with_the_number_finished(self) -> Waiting {
         Waiting {
             count: self.count.with_the_number_finished(),
-            register: Some(register),
             ..self
         }
     }
@@ -71,9 +65,8 @@ impl Waiting {
     /// With `operator` waiting for a motion. A digit after it begins another number.
     pub fn with_operator(self, operator: WaitingOperator) -> Waiting {
         Waiting {
-            count: self.count.with_the_number_finished(),
             operator: Some(operator),
-            ..self
+            ..self.with_the_number_finished()
         }
     }
 
@@ -93,10 +86,6 @@ impl Waiting {
     /// Whether the last thing typed was a digit, so that a 0 goes on with its number.
     pub fn is_typing_a_number(&self) -> bool {
         self.count.being_typed.is_some()
-    }
-
-    pub fn register(&self) -> Option<RegisterName> {
-        self.register
     }
 
     pub fn operator(&self) -> Option<&WaitingOperator> {

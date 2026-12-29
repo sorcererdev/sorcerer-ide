@@ -4,14 +4,12 @@
 mod support;
 
 use sorcerer_ide::protocol::messages::{Message, Request};
-use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::{Input, Pointer};
-use sorcerer_ide_view::register::RegisterName;
 use sorcerer_ide_view::view::View;
 use support::asked::edits_sent;
 use support::by_hand::list_changed;
 use support::keys::{agent_renames_at, assert_typed};
-use support::{Desk, press};
+use support::{Clipboard, Desk, press};
 
 /// The built-in mapping with some keys more: `j k` leaves typing, as a person may have it, `ctrl-z`
 /// repeats while typing, `Q` makes two edits with a move between them, `K` deletes a word that it
@@ -194,8 +192,8 @@ fn text_that_was_taken_back_whole() {
     assert_eq!(recorded(&desk.view)[3], "insert_text z");
 }
 
-/// The count and the register are what waited when the first edit was made, and what only shows or
-/// asks something is in no record.
+/// The count is what waited when the first edit was made, and what only shows or asks something, or names the
+/// clipboard, is in no record.
 #[test]
 fn what_waited_and_what_is_never_recorded() {
     let mut desk = desk_on("a b c d e f g h\n");
@@ -204,7 +202,6 @@ fn what_waited_and_what_is_never_recorded() {
 
     let record = desk.view.recorded_change().unwrap().clone();
     assert_eq!(record.count, Some(6));
-    assert_eq!(record.register, Some(RegisterName::Clipboard));
     assert_eq!(
         recorded(&desk.view),
         [
@@ -459,11 +456,11 @@ fn a_repeat_while_typing() {
     assert_eq!(desk.text(), "  a\nc\n");
 }
 
-// --- The register and the clipboard ----------------------------------------------------------------
+// --- The clipboard ---------------------------------------------------------------------------------
 
-/// The register is used as it is then: `x` of another letter came between.
+/// The clipboard is read as it is then: another letter was copied between.
 #[test]
-fn a_paste_uses_the_register_as_it_is_then() {
+fn a_paste_uses_what_was_copied_since() {
     let mut desk = desk_on("abc\n");
     desk.press("y l p");
     assert_eq!(desk.text(), "aabc\n");
@@ -474,50 +471,18 @@ fn a_paste_uses_the_register_as_it_is_then() {
 }
 
 #[test]
-fn a_paste_from_the_clipboard_reads_it_again() {
+fn a_paste_reads_the_clipboard_again() {
     let mut desk = desk_on("ab\n");
-    desk.press("3 \" + p");
-    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
-    desk.view.take(Input::Clipboard(Some("x".to_string())));
-    desk.let_the_reply_come();
+    desk.clipboard = Clipboard::holding("x");
+    desk.press("3 p");
     assert_eq!(desk.text(), "axxxb\n");
 
-    desk.press(". $");
-    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
-    assert_eq!(desk.view.next_effect(), None);
-    desk.view.take(Input::Clipboard(Some("y".to_string())));
+    desk.clipboard = Clipboard::holding("y");
+    desk.press_with_the_reply_held(". $");
     desk.let_the_reply_come();
 
+    assert_eq!(desk.clipboard.times_read, 1);
     assert_typed(&desk, "axxxyyyb\n", 7, "normal");
-}
-
-/// It takes the place of the recorded one, as a count does, and for this once.
-#[test]
-fn a_register_replaces_the_recorded_one() {
-    let mut desk = desk_on("ab\n");
-    desk.press("y l p \" + .");
-    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
-    desk.view.take(Input::Clipboard(Some("x".to_string())));
-    desk.let_the_reply_come();
-    assert_eq!(desk.text(), "aaxb\n");
-    desk.press(".");
-    assert_eq!(desk.view.next_effect(), None);
-    assert_eq!(desk.text(), "aaxab\n");
-
-    let mut desk = desk_on("abc\n");
-    desk.press("x \" + .");
-    assert_eq!(
-        desk.view.next_effect(),
-        Some(Effect::ToClipboard("b".to_string()))
-    );
-
-    let mut desk = desk_on("abc\n");
-    desk.press("\" + x \" \" .");
-    assert_eq!(
-        desk.view.next_effect(),
-        Some(Effect::ToClipboard("a".to_string()))
-    );
-    assert_eq!(desk.view.next_effect(), None);
 }
 
 // --- What others do meanwhile, and refusals --------------------------------------------------------

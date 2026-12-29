@@ -3,8 +3,8 @@
 /// One thing only the window can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// Put this text on the system's clipboard: `time` after a copy of that word to the register
-    /// `+`.
+    /// Put this text on the system's clipboard: `time` after a copy of that word. Every copy, delete and
+    /// change asks for this.
     ToClipboard(String),
     /// Read the system's clipboard, and give the view what it holds as one [`Input::Clipboard`]. A paste
     /// waits for it, and the keys pressed meanwhile wait behind that, so the answer must come, also when

@@ -5,8 +5,9 @@
 mod support;
 
 use gpui::{
-    Entity, Hsla, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point,
-    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
+    ClipboardItem, Entity, Hsla, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels,
+    Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point,
+    px, size,
 };
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::color::colors::{Color, Span};
@@ -805,15 +806,49 @@ fn the_list_goes_into_a_small_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_copy_to_plus_reaches_the_clipboard(cx: &mut TestAppContext) {
+fn a_copy_reaches_the_clipboard(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (_window, cx) = window_over(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("\" + y y");
+    cx.simulate_keystrokes("y y");
 
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
     let line_1 = VERSION_A.split_inclusive('\n').next();
-    assert_eq!(copied.as_deref(), line_1);
+    assert_eq!(clipboard_text(cx).as_deref(), line_1);
+}
+
+#[gpui::test]
+fn command_c_copies_to_the_clipboard(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\ntwo\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("cmd-c");
+    assert_eq!(clipboard_text(cx).as_deref(), Some("one\n"));
+
+    cx.simulate_keystrokes("v l cmd-c");
+    assert_eq!(clipboard_text(cx).as_deref(), Some("on"));
+    assert_eq!(row_painted(1, &window, cx), "one");
+}
+
+#[gpui::test]
+fn command_x_takes_out_what_it_copies(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\ntwo\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("cmd-x");
+
+    assert_eq!(clipboard_text(cx).as_deref(), Some("one\n"));
+    assert_eq!(row_painted(1, &window, cx), "two");
+}
+
+#[gpui::test]
+fn command_v_puts_in_what_another_program_copied(cx: &mut TestAppContext) {
+    let core = TestCore::holding("one\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.write_to_clipboard(ClipboardItem::new_string("x".to_string()));
+
+    cx.simulate_keystrokes("cmd-v i cmd-v y");
+
+    assert_eq!(row_painted(1, &window, cx), "xxyone");
 }
 
 #[gpui::test]
@@ -905,6 +940,10 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
 }
 
 // --- What a test does and reads --------------------------------------------------------------------
+
+fn clipboard_text(cx: &VisualTestContext) -> Option<String> {
+    cx.read_from_clipboard().and_then(|item| item.text())
+}
 
 /// Has `milliseconds` pass, and what was timed to happen by then.
 fn pass(cx: &mut VisualTestContext, milliseconds: u64) {

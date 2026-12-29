@@ -172,7 +172,7 @@ impl View {
         self.keys.wait_for(waiting);
     }
 
-    /// Forgets the count, the register and the operator that wait.
+    /// Forgets the count and the operator that wait.
     pub(crate) fn drop_what_waits(&mut self) {
         self.wait_for(Waiting::default());
     }
@@ -200,11 +200,15 @@ impl View {
     // --- Typing ---
 
     /// Has `planned` sent to the core, for which the row that asks for it waits, or does nothing when
-    /// it has no edit. A count and a register that wait are given up.
+    /// it has no edit. A count that waits is given up. Edits that are longer than the core can be sent are not
+    /// made, whatever their text comes from: the clipboard, or a repeat of what that held.
     pub(crate) fn have_made(&mut self, planned: PlannedEdits) -> Ran {
         self.drop_what_waits();
         if planned.edits.is_empty() {
             return Ran::GoesOn;
+        }
+        if planned.are_too_long() {
+            return self.give_up_a_text_too_long();
         }
         self.exchange.ask_to_type(planned, self.changes.group());
         Ran::Pauses
@@ -242,9 +246,9 @@ impl View {
         Ran::Pauses
     }
 
-    /// Has the row go on with the recorded change, with its count and register waiting. A count or a
-    /// register that waits now takes the place of the recorded one. A change that is open closes first, as
-    /// before an undo, and is then the one to repeat.
+    /// Has the row go on with the recorded change, with its count waiting. A count that waits now takes the
+    /// place of the recorded one. A change that is open closes first, as before an undo, and is then the one to
+    /// repeat.
     pub(crate) fn repeat(&mut self) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
@@ -255,9 +259,7 @@ impl View {
             self.give_notice(cannot_run_text(&Action::Repeat));
             return Ran::GivesUp;
         };
-        let count = self.waiting().count().or(record.count);
-        let register = self.waiting().register().or(record.register);
-        self.wait_for(Waiting::with(count, register));
+        self.wait_for(Waiting::with(self.waiting().count().or(record.count)));
         Ran::Repeats(Repeated {
             contexts_before: self.contexts_set_by(&record.actions),
             actions: record.actions,

@@ -6,11 +6,15 @@ pub mod asked;
 
 pub mod by_hand;
 
+pub mod clipboard;
+
 pub mod core;
 
 pub mod documents;
 pub mod keys;
 pub mod recording_link;
+
+pub use clipboard::Clipboard;
 
 pub use core::{A_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
 

@@ -117,9 +117,9 @@ pub enum End {
 /// What an operator does with the text it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorName {
-    /// Puts it in the register.
+    /// Puts it on the clipboard.
     Copy,
-    /// Puts it in the register and takes it out. Whole lines go with their line ends.
+    /// Puts it on the clipboard and takes it out. Whole lines go with their line ends.
     Delete,
     /// As `Delete`, but whole lines leave one line to type on, which has the indent of the first.
     Change,
@@ -133,7 +133,8 @@ pub enum Side {
 }
 
 /// Where text is pasted at a cursor: characters after or before the one it is on, and lines below or
-/// above its line. Over a selection it makes no difference.
+/// above its line. Over a selection both put it in the same place, and `after` copies what it takes the place
+/// of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     After,
@@ -154,9 +155,10 @@ pub enum Action {
     /// Takes out what the selections cover, but of whole lines leaves one to type on. It never waits for
     /// a motion.
     Change,
-    /// Puts the text of the register beside each cursor, or in place of what is selected.
+    /// Puts the text of the clipboard beside each cursor, or in place of what is selected.
     Paste(Place),
-    /// The register the next copy, delete, change or paste uses. `None` until a character is given.
+    /// Names the clipboard, `+` or `"`, for the next copy, delete, change or paste, which uses it anyway: there is
+    /// no other. `None` until a character is given.
     Register(Option<char>),
     CountDigit(u8),
     /// Sets a context the mapping declared: `set prompt open`.
@@ -186,6 +188,8 @@ pub enum Action {
     /// Text for the prompt while it is open, and otherwise for the document. `None` until a
     /// character is given.
     InsertText(Option<String>),
+    /// Has the text of the clipboard typed: the row goes on with an `InsertText` of it.
+    InsertClipboard,
     PromptAccept,
     PromptCancel,
     PromptDeleteBack,
@@ -231,6 +235,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("show_keys", Action::ShowKeys),
     ("hide_keys", Action::HideKeys),
     ("ask_action", Action::AskAction),
+    ("insert_clipboard", Action::InsertClipboard),
     ("prompt_accept", Action::PromptAccept),
     ("prompt_cancel", Action::PromptCancel),
     ("prompt_delete_back", Action::PromptDeleteBack),
@@ -468,6 +473,7 @@ impl Action {
             Action::InsertText(None) => Action::InsertText(Some(character.to_string())),
             Action::Register(Some(_))
             | Action::InsertText(Some(_))
+            | Action::InsertClipboard
             | Action::Select(_)
             | Action::Collapse(_)
             | Action::Operator(_)

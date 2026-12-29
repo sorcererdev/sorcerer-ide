@@ -1,13 +1,12 @@
-//! Operators: what one takes from a selection, the edits that take it out, and what the register then
-//! holds.
+//! Operators: what one takes from a selection, the edits that take it out, and what is then on the
+//! clipboard.
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::{Object, OperatorName, Target};
 use crate::actions::edits::{Indent, Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
-use crate::effect::Effect;
 use crate::keys::mapping::Covers;
-use crate::register::{Register, RegisterKind, RegisterName};
+use crate::register::{Register, RegisterKind};
 use crate::selections::objects::range_of;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -236,7 +235,7 @@ fn without_its_line_end(text: &str) -> &str {
         .unwrap_or(text)
 }
 
-/// The register once `covered` is copied or taken out, or `None` when that covers nothing. Each text
+/// What goes on the clipboard once `covered` is copied or taken out, or `None` when that covers nothing. Each text
 /// begins a line of its own below the one before, and whole lines end in a line end where the document
 /// has none: line 2 of `a\nb` is `b\n`, and line 2 of `a\r\nb` is `b\r\n`, as the line above it. What a block
 /// hides is not copied: the text is as it is drawn.
@@ -262,12 +261,6 @@ pub fn copied(covered: &[Covered], text: &DocumentText) -> Option<Register> {
             kind: RegisterKind::Characters,
         }
     })
-}
-
-/// What the window must do once `copied` is in the register `name`: put the text on the clipboard for
-/// `+`, and otherwise nothing.
-pub fn effect_of_copying(name: Option<RegisterName>, copied: &Register) -> Option<Effect> {
-    (name == Some(RegisterName::Clipboard)).then(|| Effect::ToClipboard(copied.text.clone()))
 }
 
 /// The text of `piece`, a stretch of `text`, as it is drawn, with a line end where it has none.

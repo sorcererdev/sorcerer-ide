@@ -121,6 +121,12 @@ open, says that it is not answering, and connects again once a core serves; look
 typed, as it may not have arrived. Nothing is on the disk until you save (`:w`), so a core that dies loses the
 edits that were not saved. The window then says in which file they were.
 
+Copy and paste go through the system's clipboard. What `y`, `d`, `c` and `x` take is on it for every other
+program, and `p` pastes what is on it, whoever copied it. `P` over a selection does not copy what it replaces, so
+one text can be pasted over several. `cmd-c` copies the selection, or the whole line with nothing selected, and
+`cmd-x` takes it out too. `cmd-v` puts the text in at the cursor, or in place of the selection, as if you had
+typed it. All three work while you type, and `cmd-v` in the prompt puts in the first line of the text.
+
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
 - `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down

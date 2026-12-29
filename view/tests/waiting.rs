@@ -14,7 +14,7 @@ use sorcerer_ide_view::register::RegisterKind::{self, Characters, Lines};
 use sorcerer_ide_view::selections::targets::{Reach, reach_of};
 use sorcerer_ide_view::view::View;
 use support::{
-    VERSION_A, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
+    Clipboard, VERSION_A, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
     view_of_blocks_with_mapping, view_with_mapping,
 };
 
@@ -490,17 +490,17 @@ fn a_selection_across_two_blocks_copies_both_texts() {
 }
 
 #[test]
-fn the_plus_register_also_goes_to_the_clipboard() {
-    let (mut view, copied) = after(1033, "\" + y i w");
-    assert_eq!(copied, characters("time"));
-    assert_eq!(
-        view.next_effect(),
-        Some(Effect::ToClipboard("time".to_string()))
-    );
-    assert_eq!(view.next_effect(), None);
-
-    press(&mut view, "y i w");
-    assert_eq!(view.next_effect(), None, "the register was used");
+fn every_copy_goes_to_the_clipboard_once() {
+    for keys in ["y i w", "\" + y i w", "\" \" y i w", "v e y", "v e cmd-c"] {
+        let (mut view, copied) = after(1033, keys);
+        assert_eq!(copied, characters("time"), "{keys}");
+        assert_eq!(
+            view.next_effect(),
+            Some(Effect::ToClipboard("time".to_string())),
+            "{keys}"
+        );
+        assert_eq!(view.next_effect(), None, "{keys}");
+    }
 }
 
 #[test]
@@ -549,7 +549,7 @@ fn giving_up_leaves_nothing_waiting() {
         "y ctrl-u",
     ] {
         let mut view = view_of_version_a();
-        press(&mut view, "y y");
+        Clipboard::default().press(&mut view, "y y");
         let register = copied(&view);
         press(&mut view, keys);
 
@@ -564,7 +564,7 @@ fn giving_up_leaves_nothing_waiting() {
 fn a_copy_of_a_selection_drops_a_count() {
     let mut view = view_of_version_a();
 
-    press(&mut view, "v 3 y");
+    Clipboard::default().press(&mut view, "v 3 y");
 
     assert_eq!(copied(&view), characters("/"));
     assert_the_next_keys_find_nothing_waiting(&mut view, "v 3 y");
@@ -750,12 +750,10 @@ fn assert_nothing_waits(view: &View, keys: &str) {
     assert_eq!(view.pending_keys(), "", "{keys}");
 }
 
-/// Nothing waits, and from the first line `j` goes one line down and a copy stays off the
-/// clipboard.
+/// Nothing waits and nothing was copied, and from the first line `j` goes one line down.
 fn assert_the_next_keys_find_nothing_waiting(view: &mut View, keys: &str) {
     assert_nothing_waits(view, keys);
+    assert_eq!(view.next_effect(), None, "{keys}");
     press(view, "j");
     assert_eq!(head(view), start_of_line(2), "{keys}");
-    press(view, "y y");
-    assert_eq!(view.next_effect(), None, "{keys}");
 }

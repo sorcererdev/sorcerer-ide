@@ -78,6 +78,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Operator(OperatorName::Change),
         Action::Copy,
         Action::Delete,
+        Action::InsertClipboard,
         Action::Change,
         Action::Register(None),
         Action::Register(Some('+')),

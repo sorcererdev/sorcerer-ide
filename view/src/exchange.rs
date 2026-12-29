@@ -457,10 +457,6 @@ impl Exchange {
         }
     }
 
-    pub(crate) fn has_the_clipboard(&self) -> bool {
-        matches!(self.clipboard, Clipboard::HasCome(_))
-    }
-
     /// What the clipboard held, for the row that waited for it. `None` when the window has not said, and
     /// from then on: another paste is to ask again.
     pub(crate) fn use_the_clipboard(&mut self) -> Option<Option<String>> {

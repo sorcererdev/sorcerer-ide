@@ -18,6 +18,10 @@ use crate::selections::selection::{Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 use crate::selections::through_the_list::ThroughTheList;
 
+/// The most bytes that the edits of one action put in, 2 MiB. The core reads no request of over 16 MiB, and a
+/// byte takes up to six in one, so that a paste of this length always fits.
+pub(crate) const LONGEST_TEXT: usize = 2 * 1024 * 1024;
+
 /// The edits of one action, and where each selection is left once they are made.
 ///
 /// `(` typed after `time` in version A of `fixed_clock.rs` is one edit, `(` at 1037..1037, and one
@@ -28,8 +32,8 @@ pub struct PlannedEdits {
     pub edits: Vec<WireBlockEdit>,
     /// One for each selection, in their order.
     pub landings: Vec<Landing>,
-    /// What goes in the register once the core has made the edits: for a paste, what was selected.
-    /// `None` leaves the register alone, as for a delete, which has filled it already.
+    /// What goes on the clipboard once the core has made the edits: for a `paste after`, what was selected.
+    /// `None` leaves the clipboard alone, as for a delete, which has put its text there already.
     pub copied: Option<Register>,
 }
 
@@ -162,7 +166,13 @@ impl PlannedEdits {
         }
     }
 
-    /// The same edits, with `copied` to go in the register once they are made.
+    /// Whether the core cannot be sent the edits: they put in more than [`LONGEST_TEXT`] together.
+    pub(crate) fn are_too_long(&self) -> bool {
+        let lengths = self.edits.iter().map(|edit| edit.text.len());
+        lengths.sum::<usize>() > LONGEST_TEXT
+    }
+
+    /// The same edits, with `copied` to go on the clipboard once they are made.
     pub(crate) fn copying(self, copied: Option<Register>) -> PlannedEdits {
         PlannedEdits { copied, ..self }
     }

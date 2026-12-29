@@ -14,6 +14,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 
+use super::clipboard::Clipboard;
 use super::core::{A_PATH, TestCore, VERSION_A};
 use super::documents::{head, put_the_head_at};
 use super::recording_link::{RecordingLink, WAIT};
@@ -32,9 +33,21 @@ pub struct Desk {
     pub view: View,
     pub link: RecordingLink,
     pub core: TestCore,
+    /// What the keys of [`Desk::press`] copy is on it, and what they paste comes from it.
+    pub clipboard: Clipboard,
 }
 
 impl Desk {
+    /// A desk of these, with nothing on its clipboard.
+    pub fn of(view: View, link: RecordingLink, core: TestCore) -> Desk {
+        Desk {
+            view,
+            link,
+            core,
+            clipboard: Clipboard::default(),
+        }
+    }
+
     /// A desk with the built-in mapping on version A of `fixed_clock.rs`, at [`A_PATH`].
     pub fn on_version_a() -> Desk {
         Desk::on_text(VERSION_A)
@@ -98,7 +111,7 @@ impl Desk {
         settle(&mut view, &link, WAIT).unwrap();
         link.forget_the_requests_seen();
         view.take(Input::Resize { rows });
-        Desk { view, link, core }
+        Desk::of(view, link, core)
     }
 
     /// The desk with the cursor at `byte` of the first block, by moves from its first line.
@@ -175,7 +188,7 @@ impl Desk {
     /// [`Desk::refuse_what_is_asked`].
     pub fn press_with_the_reply_held(&mut self, keys: &str) {
         for spelling in keys.split(' ') {
-            press(&mut self.view, spelling);
+            self.clipboard.press(&mut self.view, spelling);
             if let Some(request) = self.view.next_request() {
                 self.link.ask(&request).unwrap();
             }
@@ -247,8 +260,15 @@ impl Desk {
         self.view.blocks()[0].text.clone()
     }
 
+    /// Settles the exchange with the core, and does what the view asks the window for, until it asks neither
+    /// for more.
     fn settle(&mut self) {
-        settle(&mut self.view, &self.link, WAIT).unwrap();
+        loop {
+            settle(&mut self.view, &self.link, WAIT).unwrap();
+            if !self.clipboard.serve(&mut self.view) {
+                return;
+            }
+        }
     }
 }
 

@@ -176,23 +176,18 @@ fn a_click_and_a_drag_drop_the_pending_keys_and_the_operator() {
     }
 }
 
-/// After a click `j` goes one line down, not three, and `y y` stays off the clipboard.
+/// After a click `j` goes one line down, not three.
 #[test]
-fn a_click_drops_a_count_and_a_register_in_every_mode() {
+fn a_click_drops_a_count_in_every_mode() {
     for mode in ["escape", "v", "V"] {
-        let mut view = view_of_version_a(40);
-        press(&mut view, mode);
-        press(&mut view, "3");
-        click(&mut view, 5, 0);
-        press(&mut view, "j");
-        assert_eq!(line_of_the_head(&view), 6, "{mode}");
-
-        press(&mut view, mode);
-        press(&mut view, "\" +");
-        click(&mut view, 5, 0);
-        press(&mut view, "y y");
-        assert!(view.register().is_some(), "{mode}");
-        assert_eq!(view.next_effect(), None, "{mode}");
+        for count in ["3", "3 \" +"] {
+            let mut view = view_of_version_a(40);
+            press(&mut view, mode);
+            press(&mut view, count);
+            click(&mut view, 5, 0);
+            press(&mut view, "j");
+            assert_eq!(line_of_the_head(&view), 6, "{mode} {count}");
+        }
     }
 }
 

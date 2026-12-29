@@ -2,9 +2,8 @@
 //! takes once it has waited for one.
 
 use crate::actions::action::{Object, OperatorName, Target};
-use crate::actions::operators::{Taken, TakenFromAll, copied, edits_of, effect_of_copying};
+use crate::actions::operators::{Taken, TakenFromAll, copied, edits_of};
 use crate::actions::row::Ran;
-use crate::register::RegisterName;
 use crate::selections::selection::Covered;
 use crate::view::View;
 
@@ -65,13 +64,13 @@ impl View {
         ran
     }
 
-    /// Fills the register, and has the edits made that `operator` makes of `taken`. Nothing waits then.
+    /// Copies what is `taken`, and has the edits made that `operator` makes of it. Nothing waits then.
     fn act(&mut self, operator: OperatorName, taken: &[Taken]) -> Ran {
         if self.lets_go_of_edits() && operator != OperatorName::Copy {
             return self.let_go_of_an_edit();
         }
         let covered: Vec<Covered> = taken.iter().map(|taken| taken.covered).collect();
-        self.fill_the_register(&covered, self.waiting().register());
+        self.copy(&covered);
         self.drop_what_waits();
         if operator == OperatorName::Copy {
             return Ran::GoesOn;
@@ -84,12 +83,10 @@ impl View {
         self.have_made(planned)
     }
 
-    /// Puts the text that is `covered` in the register, and on the clipboard when the register `name`
-    /// is that one. Where there is no text the register stays as it was.
-    fn fill_the_register(&mut self, covered: &[Covered], name: Option<RegisterName>) {
+    /// Copies the text that is `covered`. Where there is none the clipboard stays as it was.
+    fn copy(&mut self, covered: &[Covered]) {
         if let Some(copied) = copied(covered, &self.text()) {
-            self.effects.extend(effect_of_copying(name, &copied));
-            self.register = Some(copied);
+            self.put_on_the_clipboard(copied);
         }
     }
 }

@@ -1,9 +1,9 @@
-//! The edits of `paste`: the register's text beside each cursor, or in place of what is selected.
+//! The edits of `paste`: the clipboard's text beside each cursor, or in place of what is selected.
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Place;
-use crate::actions::edits::{Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
+use crate::actions::edits::{LONGEST_TEXT, Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
 use crate::actions::last_line::line_end_of;
 use crate::actions::operators::Taken;
 use crate::keys::mapping::Covers;
@@ -12,10 +12,6 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::text::DocumentText;
 use crate::view::View;
-
-/// The most bytes that one paste puts in, 2 MiB. The core reads no request of over 16 MiB, and a byte
-/// takes up to six in one, so that a paste of this length always fits.
-const LONGEST_PASTE: usize = 2 * 1024 * 1024;
 
 /// What is pasted, and where: the text of `register`, `count` times, at each of the `selections`, which
 /// cover text as `covers` says, in the `text` of `blocks`.
@@ -97,7 +93,7 @@ impl Pasting<'_> {
     }
 
     /// Whether the `registers` to put in, one for each selection, each as often as the count says and
-    /// with a line end more for each time, are at most [`LONGEST_PASTE`], with the blanks that are hidden where
+    /// with a line end more for each time, are at most [`LONGEST_TEXT`], with the blanks that are hidden where
     /// they go. The count can be any number.
     fn are_short_enough(&self, registers: &[Register]) -> bool {
         let mut each = self.selections.iter().zip(registers);
@@ -107,7 +103,7 @@ impl Pasting<'_> {
                 .checked_mul(self.count)?
                 .checked_add(above)
         });
-        length.is_some_and(|length| length <= LONGEST_PASTE)
+        length.is_some_and(|length| length <= LONGEST_TEXT)
     }
 
     /// How many hidden blanks go with the text of `register`, pasted once at `head`, at most: those of the

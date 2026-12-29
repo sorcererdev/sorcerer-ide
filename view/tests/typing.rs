@@ -443,7 +443,7 @@ fn j_then_k_loses_no_j_while_colors_are_owed() {
         desk.press(keys);
 
         assert_typed(&desk, &format!("{typed}{long}"), at, mode);
-        let owed = desk.view.next_effect();
+        let owed = desk.clipboard.other_effects.first();
         assert!(matches!(owed, Some(Effect::ColorBlock(_))), "{owed:?}");
     }
 }

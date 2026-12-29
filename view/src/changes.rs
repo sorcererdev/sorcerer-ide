@@ -7,7 +7,6 @@ use sorcerer_ide::protocol::messages::WireBlockChange;
 
 use crate::actions::action::Action;
 use crate::keys::mapping::Typed;
-use crate::register::RegisterName;
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;
@@ -75,14 +74,12 @@ pub(crate) struct RowDone {
 /// A change as `repeat` runs it: never keys.
 ///
 /// After `c w n o w escape` on `time` it is `operator change`, `move end_of_the_run_or_next_word_start`,
-/// `set mode insert`, `insert_text now`, `move left` and `set mode normal`, with no count and no
-/// register.
+/// `set mode insert`, `insert_text now`, `move left` and `set mode normal`, with no count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub actions: Vec<Action>,
-    /// The count that waited when the change's first edit was asked for, and below it the register.
+    /// The count that waited when the change's first edit was asked for.
     pub count: Option<usize>,
-    pub register: Option<RegisterName>,
 }
 
 /// What has run of a change so far, or of a row: the record it may come to be.
@@ -97,7 +94,6 @@ pub(crate) struct Recording {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FirstEdit {
     pub count: Option<usize>,
-    pub register: Option<RegisterName>,
     pub on: EditOn,
 }
 
@@ -279,7 +275,6 @@ impl Recording {
         (first.on == EditOn::TheCursor).then_some(Record {
             actions: self.actions,
             count: first.count,
-            register: first.register,
         })
     }
 }

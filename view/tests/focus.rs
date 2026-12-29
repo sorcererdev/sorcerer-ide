@@ -86,7 +86,7 @@ fn desk_connecting_to(core: TestCore) -> Desk {
     let link = core.watching_main();
     let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     settle(&mut view, &link, WAIT).unwrap();
-    Desk { view, link, core }
+    Desk::of(view, link, core)
 }
 
 /// The first block shows `at` as the disk has it.

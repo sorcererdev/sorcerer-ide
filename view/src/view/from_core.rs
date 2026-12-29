@@ -178,11 +178,11 @@ impl View {
         self.exchange.the_paused_row_has_edited();
     }
 
-    /// Puts what the edits of `planned` took the place of in the register, now that they are made. The
-    /// clipboard stays as it is: a paste only reads it.
+    /// Puts what the edits of `planned` took the place of on the clipboard, now that they are made. The
+    /// paste that took it out has read the clipboard before.
     fn keep_what_was_replaced(&mut self, planned: &PlannedEdits) {
         if let Some(copied) = &planned.copied {
-            self.register = Some(copied.clone());
+            self.put_on_the_clipboard(copied.clone());
         }
     }
 

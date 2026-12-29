@@ -126,7 +126,7 @@ fn the_clipboard_is_pasted(cx: &mut TestAppContext) {
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
     cx.write_to_clipboard(ClipboardItem::new_string("x\n".to_string()));
 
-    cx.simulate_keystrokes("\" + p");
+    cx.simulate_keystrokes("p");
 
     assert_eq!(row_painted(1, &window, cx), "one");
     assert_eq!(row_painted(2, &window, cx), "x");
@@ -138,7 +138,7 @@ fn a_clipboard_with_no_text_holds_nothing_up(cx: &mut TestAppContext) {
     let core = TestCore::holding("one\n");
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("\" + p i x");
+    cx.simulate_keystrokes("p cmd-v i x");
 
     assert_eq!(row_painted(1, &window, cx), "xone");
 }

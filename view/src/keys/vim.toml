@@ -3,11 +3,20 @@ context.mode = ["normal", "insert", "visual", "visual_line"]
 names.q = "quit"
 names.w = "save"
 
-# Always, also while a line is typed in the prompt: how the cursor looks and rests, and the wheel.
+# Always, also while a line is typed in the prompt: how the cursor looks and rests, the wheel, and
+# the clipboard's text typed at the cursor.
 [[layer]]
 cursor = "block"
 rests = "on_a_character"
 wheel = "scroll_with_wheel"
+keys."cmd-v" = "insert_clipboard"
+
+# Copying and taking out as other programs do it, in every mode. With nothing selected it is the
+# cursor's line, and a person who types goes on typing.
+[[layer]]
+when = "prompt == closed"
+keys."cmd-c" = ["operator copy", "select line"]
+keys."cmd-x" = ["operator delete", "select line"]
 
 # What takes text out or puts it in, and the ways to type other than `i`. It is before the layer
 # below so that the list of keys has it after that one's.
@@ -149,10 +158,11 @@ selection = "with_its_ends"
 when = "mode == visual_line"
 selection = "whole_lines"
 
-# The keys of both visual modes. Leaving one also drops a count or a register that waits. The mode
+# The keys of both visual modes. Leaving one also drops a count that waits. The mode
 # is set before the selection collapses, which it cannot do where no text is shown. An object
 # makes a selection of characters, also from whole lines. The four operators here are for one with
-# nothing to take, on an empty last line: the layers below bind them for every other.
+# nothing to take, on an empty last line: the layers below bind them for every other. `P` leaves the
+# clipboard as it is, and `p` copies the text it takes the place of.
 [[layer]]
 when = "mode != normal and mode != insert and prompt == closed"
 keys."escape" = ["cancel", "set mode normal", "collapse head"]
@@ -161,7 +171,10 @@ keys."d" = ["cancel", "set mode normal", "collapse head"]
 keys."x" = ["cancel", "set mode normal", "collapse head"]
 keys."c" = ["cancel", "set mode insert", "collapse head"]
 keys."p" = ["paste after", "set mode normal"]
-keys."P" = ["paste after", "set mode normal"]
+keys."P" = ["paste before", "set mode normal"]
+keys."cmd-c" = "copy"
+keys."cmd-x" = ["delete", "set mode normal"]
+keys."cmd-v" = ["insert_clipboard", "set mode normal"]
 keys."i w" = ["select inside_word", "set mode visual"]
 keys."a w" = ["select around_word", "set mode visual"]
 keys."i (" = ["select inside (", "set mode visual"]

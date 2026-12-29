@@ -5144,8 +5144,6 @@ keys = "y i w j v l p"
 name = "P over characters with characters"
 text = "abc\ndef\nghi\n"
 keys = "y i w j v l P"
-differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
-gives = '2:2 n "de" v "abc\nabcf\nghi"'
 
 [[case]]
 name = "2 p over characters with characters"
@@ -5230,8 +5228,6 @@ keys = "y i w j V p"
 name = "P over whole lines with characters"
 text = "abc\ndef\n"
 keys = "y i w j V P"
-differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
-gives = '2:0 n "def\n" V "abc\nabc"'
 
 [[case]]
 name = "2 p over whole lines with characters"
@@ -5263,8 +5259,6 @@ keys = "y y j V p"
 name = "P over whole lines with a line"
 text = "abc\ndef\nghi\n"
 keys = "y y j V P"
-differs = "`P` over a selection does as `p` does, and in Neovim it leaves the register as it was"
-gives = '2:0 n "def\n" V "abc\nabc\nghi"'
 
 [[case]]
 name = "p over two whole lines with a line"

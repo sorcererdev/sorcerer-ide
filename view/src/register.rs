@@ -1,4 +1,5 @@
-//! The register: the text last copied, and whether it was made of characters or of lines.
+//! The register: the text last copied here, and whether it was made of characters or of lines. What is pasted
+//! comes from the system's clipboard, where every copy goes, and that does not say what its text is made of.
 
 /// What was copied.
 ///
@@ -43,23 +44,8 @@ impl Register {
     }
 }
 
-/// The register a copy or a paste may name. The view holds one register, and each copy goes there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RegisterName {
-    /// `"`, which is also what a copy and a paste use when none was named.
-    Unnamed,
-    /// `+`: the copy goes to the system's clipboard too, and what is pasted comes from there.
-    Clipboard,
-}
-
-impl RegisterName {
-    /// The register that `character` names: `+` or `"`. `None` for any other, as there are no
-    /// more registers.
-    pub fn of(character: char) -> Option<RegisterName> {
-        match character {
-            '"' => Some(RegisterName::Unnamed),
-            '+' => Some(RegisterName::Clipboard),
-            _ => None,
-        }
-    }
+/// Whether a copy or a paste may name the register `name`: `+` or `"`. Both are the clipboard, which is also
+/// what is used when none was named. There are no more registers.
+pub fn is_a_register(name: char) -> bool {
+    matches!(name, '+' | '"')
 }

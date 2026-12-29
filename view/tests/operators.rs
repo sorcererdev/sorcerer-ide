@@ -455,18 +455,21 @@ fn after_whole_lines_the_cursor_keeps_its_column() {
 }
 
 #[test]
-fn what_is_taken_out_is_in_the_register_before_the_request_is_sent() {
-    let mut desk = Desk::on_version_a().at(1033);
+fn what_is_taken_out_is_copied_before_the_request_is_sent() {
+    for keys in ["d i w", "c i w", "v e d", "v e cmd-x"] {
+        let mut desk = Desk::on_version_a().at(1033);
 
-    press(&mut desk.view, "\" + d i w");
+        press(&mut desk.view, keys);
 
-    assert_eq!(register(&desk.view), Some(("time", Characters)));
-    assert_eq!(
-        desk.view.next_effect(),
-        Some(Effect::ToClipboard("time".to_string()))
-    );
-    assert_eq!(desk.view.next_effect(), None);
-    assert!(edits_sent(&desk).is_empty());
+        assert_eq!(register(&desk.view), Some(("time", Characters)));
+        assert_eq!(
+            desk.view.next_effect(),
+            Some(Effect::ToClipboard("time".to_string())),
+            "{keys}"
+        );
+        assert_eq!(desk.view.next_effect(), None, "{keys}");
+        assert!(edits_sent(&desk).is_empty());
+    }
 }
 
 #[test]
@@ -604,7 +607,7 @@ fn desk_on_two_tables(text: &str) -> Desk {
     let mut view = View::opening(None, Box::new(NoColors), mapping);
     settle(&mut view, &link, WAIT).unwrap();
     view.take(Input::Resize { rows: 20 });
-    Desk { view, link, core }
+    Desk::of(view, link, core)
 }
 
 /// Of `abcdef` the first two of them touch, so their edits are made one.

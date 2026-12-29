@@ -162,21 +162,24 @@ fn a_save_in_flight_is_not_an_edit() {
 /// The row ends with the connection. What the window then says of the clipboard is for nobody.
 #[test]
 fn a_paste_that_waits_for_the_clipboard() {
-    let mut desk = Desk::on_text("one\n");
-    desk.press("y l \" + p");
-    assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
+    for (paste, mode) in [("p", "normal"), ("cmd-v", "normal"), ("i cmd-v", "insert")] {
+        let mut desk = Desk::on_text("one\n");
+        desk.press("y l");
+        press(&mut desk.view, paste);
+        assert_eq!(desk.view.next_effect(), Some(Effect::ReadClipboard));
 
-    desk.lose_the_connection();
-    assert_eq!(desk.view.status(), GONE);
-    assert_eq!(desk.view.context("count"), Some("none"));
-    desk.view.take(Input::Clipboard(Some("late".to_string())));
-    assert_nothing_waits(&mut desk.view);
+        desk.lose_the_connection();
+        assert_eq!(desk.view.status(), GONE);
+        assert_eq!(desk.view.context("count"), Some("none"));
+        desk.view.take(Input::Clipboard(Some("late".to_string())));
+        assert_nothing_waits(&mut desk.view);
 
-    desk.connect_again();
-    desk.view.take(Input::Clipboard(Some("late".to_string())));
-    assert_typed(&desk, "one\n", 0, "normal");
-    desk.press("p");
-    assert_eq!(desk.text(), "oone\n");
+        desk.connect_again();
+        desk.view.take(Input::Clipboard(Some("late".to_string())));
+        assert_typed(&desk, "one\n", 0, mode);
+        desk.press("escape p");
+        assert_eq!(desk.text(), "oone\n");
+    }
 }
 
 // --- Look at the last thing you typed --------------------------------------------------------------
@@ -268,7 +271,7 @@ fn nothing_is_in_doubt_when_nothing_was_typed() {
 
 /// The text it took out is in the register only once the core has said that it made the edit.
 #[test]
-fn a_paste_in_flight_leaves_the_register() {
+fn a_paste_in_flight_leaves_the_clipboard() {
     let mut desk = Desk::on_text("one two\n");
     desk.press("y l w v e");
     desk.press_with_the_reply_held("p");
@@ -278,7 +281,7 @@ fn a_paste_in_flight_leaves_the_register() {
     desk.connect_again();
 
     assert_eq!(desk.text(), "one o\n");
-    assert_eq!(desk.view.register().unwrap().text, "o");
+    assert_eq!(desk.clipboard.text.as_deref(), Some("o"));
 }
 
 // --- While there is no core ------------------------------------------------------------------------
@@ -304,6 +307,9 @@ fn moving_works_while_the_core_is_gone() {
         ": w enter",
         "\" + p",
         "v d escape",
+        "cmd-v",
+        "cmd-x",
+        "i cmd-v escape",
     ] {
         press(&mut desk.view, keys);
         assert_eq!(desk.view.status(), GONE, "{keys}");
@@ -315,7 +321,8 @@ fn moving_works_while_the_core_is_gone() {
     assert_eq!(desk.view.next_effect(), None);
 
     press(&mut desk.view, "k w y i w");
-    assert_eq!(desk.view.register().unwrap().text, "two");
+    let copied = Effect::ToClipboard("two".to_string());
+    assert_eq!(desk.view.next_effect(), Some(copied));
     desk.view.take(Input::Click(Pointer { row: 1, column: 1 }));
     assert_eq!(head(&desk.view), 1);
     press(&mut desk.view, ": q enter");
@@ -889,6 +896,7 @@ fn the_connection_closes_at_any_key() {
         "v e y V p d d 3 P",
         "g g f t d t r : w enter",
         "\" + 2 x \" + . : u n d o enter",
+        "i a cmd-v cmd-c cmd-x escape V cmd-c cmd-v v cmd-x",
     ];
     for keys in rows_of_keys {
         let keys: Vec<&str> = keys.split(' ').collect();

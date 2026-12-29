@@ -47,26 +47,26 @@ static REGISTRY: &[Entry] = &[
         "<name>",
         "Acts on the selections, or waits for a motion when all are empty, and the rest of its row with it.",
     ),
-    entry("copy", "", "Puts the selected text in the register."),
+    entry("copy", "", "Puts the selected text on the clipboard."),
     entry(
         "delete",
         "",
-        "Puts the selected text in the register and takes it out, whole lines with their line ends.",
+        "Puts the selected text on the clipboard and takes it out, whole lines with their line ends.",
     ),
     entry(
         "change",
         "",
-        "Puts the selected text in the register and takes it out, but of whole lines leaves one to type on.",
+        "Puts the selected text on the clipboard and takes it out, but of whole lines leaves one to type on.",
     ),
     entry(
         "paste",
         "<place>",
-        "Puts the register's text after or before the cursor, or in place of what is selected, as often as the count says.",
+        "Puts the clipboard's text after or before the cursor, as often as the count says, or in place of what is selected, which `after` copies.",
     ),
     entry(
         "register",
         "<character>",
-        "Names the register the next copy, delete, change or paste uses.",
+        "Names the clipboard, `+` or `\"`, for the next copy or paste, which uses it anyway.",
     ),
     entry(
         "count_digit",
@@ -81,7 +81,7 @@ static REGISTRY: &[Entry] = &[
     entry(
         "cancel",
         "",
-        "Drops the keys so far, and the waiting count, register and operator.",
+        "Drops the keys so far, and the waiting count and operator.",
     ),
     entry("show_keys", "", "Opens or closes the list of keys."),
     entry("hide_keys", "", "Closes the list of keys."),
@@ -90,6 +90,11 @@ static REGISTRY: &[Entry] = &[
         "insert_text",
         "<text>",
         "Puts text at the cursor, or in the prompt while it is open.",
+    ),
+    entry(
+        "insert_clipboard",
+        "",
+        "Types the clipboard's text at the cursor, or its first line in the prompt while it is open.",
     ),
     entry(
         "delete_back",
