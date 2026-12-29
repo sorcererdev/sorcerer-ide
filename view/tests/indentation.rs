@@ -395,6 +395,100 @@ fn a_repeat_does_what_the_keys_would_do_there() {
     }
 }
 
+// --- `tab` and `backspace` ---
+
+#[test]
+fn tab_goes_to_the_next_stop() {
+    assert_leaves(
+        RUST,
+        &[
+            ("|a\n", "tab", "    |a\n"),
+            ("|a\n", "tab tab", "        |a\n"),
+            ("  |a\n    b\nc\n", "tab", "    |a\n    b\nc\n"),
+            // Behind text it is still a stop.
+            ("abcde|\n", "tab", "abcde   |\n"),
+            ("abcd|\n", "tab", "abcd    |\n"),
+            // The column is counted in characters.
+            ("éb|\n", "tab", "éb  |\n"),
+            ("a\n  b|\n", "tab", "a\n  b |\n"),
+            ("a\n\tb\n|\n", "tab", "a\n\tb\n\t|\n"),
+            ("a\n\tbc|\n", "tab", "a\n\tbc\t|\n"),
+            // A block that hides its indentation counts from its left edge.
+            ("  a\n  |b\n", "tab", "  a\n      |b\n"),
+        ],
+    );
+}
+
+#[test]
+fn tab_takes_the_place_of_what_is_selected() {
+    let mut desk = desk_at(RUST, "a|bcd\n");
+    desk.press("v l");
+    run(&mut desk.view, "indent");
+    desk.let_the_reply_come();
+    assert_eq!(desk.text(), "a   d\n");
+}
+
+#[test]
+fn backspace_goes_back_to_the_stop_before() {
+    assert_leaves(
+        RUST,
+        &[
+            (
+                "b\n        c\n        |a\n",
+                "backspace",
+                "b\n        c\n|a\n",
+            ),
+            ("b\n    c\n        |a\n", "backspace", "b\n    c\n    |a\n"),
+            (
+                "b\n    c\nd\n      |a\n",
+                "backspace",
+                "b\n    c\nd\n    |a\n",
+            ),
+            ("b\n    |a\n", "backspace", "b\n|a\n"),
+            // At the left edge the line end goes.
+            ("b\n    |a\n", "backspace backspace", "b|a\n"),
+            // Blanks behind text go one by one.
+            ("a    |\n", "backspace", "a   |\n"),
+            // Those behind the cursor stay.
+            ("b\n    |    a\n", "backspace", "b\n|    a\n"),
+            // A tab is one step, and so are the blanks behind it.
+            ("a\n\t\t|b\n", "backspace", "a\n\t|b\n"),
+            ("a\n\t  |b\n", "backspace", "a\n\t|b\n"),
+            ("a\n    \t|b\n", "backspace", "a\n    |b\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_tab_counts_as_typed() {
+    for (keys, left) in [
+        ("o tab j k", "a\n    \n"),
+        ("o tab escape", "a\n    \n"),
+        ("o tab x escape", "a\n    x\n"),
+        ("o tab backspace escape", "a\n\n"),
+    ] {
+        let mut desk = desk_at(RUST, "|a\n");
+        desk.press(keys);
+        assert_eq!(desk.text(), left, "{keys}");
+        desk.press("u");
+        assert_eq!(desk.text(), "a\n", "{keys}");
+    }
+}
+
+/// The blanks that the keys gave are not what is recorded.
+#[test]
+fn a_repeat_of_tab_and_backspace_goes_by_the_level_there() {
+    let mut desk = desk_at(RUST, "|abc\n");
+    desk.press("i tab x escape l .");
+    assert_eq!(desk.text(), "    x   xabc\n");
+
+    let mut desk = desk_at(RUST, "|a {\n    b {\n    }\n}\n");
+    desk.press("o tab backspace backspace x escape j .");
+    assert_eq!(desk.text(), "a {\nx\n    b {\n    x\n    }\n}\n");
+}
+
+// --- `>` and `<` ---
+
 // --- Two blocks of one file ---
 
 /// The line end between `a {` and `}` is taken out, and the file does not parse: the line is in two blocks then.

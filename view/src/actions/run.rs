@@ -61,6 +61,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::Indent
         | Action::BreakLine
         | Action::OpenLine(_)
         | Action::Undo
@@ -107,6 +108,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Collapse(_)
         | Action::Operator(_)
         | Action::DeleteBack
+        | Action::Indent
         | Action::BreakLine
         | Action::OpenLine(_)
         | Action::PlaceCursor
@@ -146,6 +148,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Change
         | Action::Paste(_)
         | Action::DeleteBack
+        | Action::Indent
         | Action::BreakLine
         | Action::OpenLine(_)
         | Action::Undo
@@ -355,6 +358,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::Set { .. }
         | Action::Cancel
         | Action::DeleteBack
+        | Action::Indent
         | Action::BreakLine
         | Action::OpenLine(_)
         | Action::Undo
@@ -405,6 +409,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         Action::Operator(OperatorName::Delete | OperatorName::Change)
         | Action::Delete
         | Action::Change
+        | Action::Indent
         | Action::Paste(_)
         | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
         Action::Operator(OperatorName::Copy)
@@ -524,6 +529,7 @@ impl ToAnOperator<'_> {
             | Action::Paste(_)
             | Action::Set { .. }
             | Action::DeleteBack
+            | Action::Indent
             | Action::BreakLine
             | Action::OpenLine(_)
             | Action::Undo
@@ -569,6 +575,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
             view.drop_what_waits();
         }
         Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),
+        Action::Indent => return view.have_made(Typing::in_view(view).indent()),
         Action::BreakLine => return view.have_made(Typing::in_view(view).break_line()),
         Action::OpenLine(side) => {
             return view.have_made(Typing::in_view(view).open_line(*side));

@@ -167,8 +167,12 @@ pub enum Action {
         value: String,
     },
     Cancel,
-    /// Takes out the character before the cursor, or the line end before it at a line's start.
+    /// Takes out the character before the cursor, or the line end before it at a line's start. With only blanks
+    /// before it on its line they go back to the last stop of the indentation.
     DeleteBack,
+    /// Puts blanks before the cursor up to the next stop of the indentation, as typed text: up to column 8 from
+    /// column 5 with a level of 4. In a block that is indented by tabs it is one tab.
+    Indent,
     /// Ends the line at the cursor and goes on typing on a new one, indented as its place calls for. Between an
     /// opening bracket and its closing one that is a line of its own, and the closing one goes below it.
     BreakLine,
@@ -228,6 +232,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("change", Action::Change),
     ("cancel", Action::Cancel),
     ("delete_back", Action::DeleteBack),
+    ("indent", Action::Indent),
     ("break_line", Action::BreakLine),
     ("undo", Action::Undo),
     ("redo", Action::Redo),
@@ -486,6 +491,7 @@ impl Action {
             | Action::Set { .. }
             | Action::Cancel
             | Action::DeleteBack
+            | Action::Indent
             | Action::BreakLine
             | Action::OpenLine(_)
             | Action::Undo

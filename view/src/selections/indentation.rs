@@ -64,6 +64,26 @@ impl Level {
             Level::Blanks(count) => less_at_the_end(indent, count),
         }
     }
+
+    /// What goes in at `column` to come to the next stop. Stops are a level apart, counted from the left edge: with
+    /// a level of 4 it is two blanks at column 6.
+    pub(crate) fn up_to_the_next_stop(self, column: usize) -> String {
+        match self {
+            Level::Tab => "\t".to_string(),
+            Level::Blanks(count) => " ".repeat(count - column % count),
+        }
+    }
+
+    /// What of `indent`, which is not empty, is before the last stop in it: with a level of 4, four of six blanks,
+    /// and none of four. A tab is one step.
+    pub(crate) fn up_to_the_stop_before(self, indent: &str) -> &str {
+        let width = match self {
+            Level::Tab => TAB_WIDTH,
+            Level::Blanks(count) => count,
+        };
+        let past_the_stop = (width_of(indent) - 1) % width + 1;
+        less_at_the_end(indent, past_the_stop)
+    }
 }
 
 /// `indent` less the tab at its end, or less at most `count` blanks there.

@@ -90,6 +90,7 @@ fn one_of_every_action() -> Vec<Action> {
         },
         Action::Cancel,
         Action::DeleteBack,
+        Action::Indent,
         Action::BreakLine,
         Action::OpenLine(Side::Below),
         Action::OpenLine(Side::Above),

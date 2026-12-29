@@ -106,7 +106,8 @@ fn an_indent_nobody_typed_after_goes() {
     }
 }
 
-/// `backspace` takes one blank of the indent. What is left of it is still what the editor gave.
+/// `backspace` takes the blanks of the indent from its last stop on, here one of three and then two. What is left
+/// is still what the editor gave.
 #[test]
 fn what_backspace_leaves_of_an_indent_is_still_given() {
     for (keys, left, at) in [
@@ -118,12 +119,8 @@ fn what_backspace_leaves_of_an_indent_is_still_given() {
         // The next line gets what is left.
         ("o backspace enter x escape", "   a\n\n  x\nb", 8),
         // The whole indent goes, and then the line.
-        ("o backspace backspace backspace escape", "   a\n\nb", 5),
-        (
-            "o backspace backspace backspace backspace escape",
-            "   a\nb",
-            3,
-        ),
+        ("o backspace backspace backspace escape", "   a\nb", 3),
+        ("A enter backspace backspace backspace escape", "   a\nb", 3),
         // Somebody has typed after it.
         ("o backspace x escape", "   a\n  x\nb", 7),
         ("o backspace x backspace escape", "   a\n  \nb", 6),
@@ -140,7 +137,7 @@ fn what_backspace_leaves_of_an_indent_is_still_given() {
 fn and_one_somebody_typed_after_stays() {
     for (keys, left) in [
         ("o x backspace escape", "  a\n  \nb"),
-        ("o x backspace backspace escape", "  a\n \nb"),
+        ("o x backspace backspace escape", "  a\n\nb"),
         ("o space escape", "  a\n   \nb"),
         ("o x backspace enter x escape", "  a\n  \n  x\nb"),
         // The line that is broken off keeps it, as it holds more.

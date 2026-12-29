@@ -225,7 +225,7 @@ when = "mode == insert and prompt == closed"
 keys."escape" = ["move left", "set mode normal"]
 keys."backspace" = "delete_back"
 keys."enter" = "break_line"
-keys."tab" = "insert_text \t"
+keys."tab" = "indent"
 click = "place_cursor"
 drag = ["drag_selection", "set mode visual"]
 

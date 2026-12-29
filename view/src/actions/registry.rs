@@ -99,7 +99,12 @@ static REGISTRY: &[Entry] = &[
     entry(
         "delete_back",
         "",
-        "Deletes the character before the cursor, or the line end before it.",
+        "Deletes the character before the cursor, or the line end before it, or in the indentation all back to the stop before.",
+    ),
+    entry(
+        "indent",
+        "",
+        "Puts blanks at the cursor up to the next stop of the indentation, or a tab where that is of tabs.",
     ),
     entry(
         "break_line",

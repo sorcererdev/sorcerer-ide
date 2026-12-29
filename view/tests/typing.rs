@@ -195,12 +195,12 @@ fn backspace_stops_at_the_start_of_a_block() {
 }
 
 #[test]
-fn a_tab_is_typed_as_a_tab() {
+fn a_tab_is_typed_as_a_level_of_the_indentation() {
     let mut desk = Desk::on_text("b\n");
 
     desk.press("i tab");
 
-    assert_eq!((desk.text().as_str(), head(&desk.view)), ("\tb\n", 1));
+    assert_eq!((desk.text().as_str(), head(&desk.view)), ("  b\n", 2));
 }
 
 /// As in Neovim: `down` on the last line goes nowhere, and `up` then comes back to the column.

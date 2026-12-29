@@ -1,4 +1,4 @@
-//! The edits of the actions that type: `insert_text`, `delete_back`, `break_line` and `open_line`.
+//! The edits of the actions that type: `insert_text`, `indent`, `delete_back`, `break_line` and `open_line`.
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
@@ -48,6 +48,27 @@ impl Typing<'_> {
         let (replaced, landings): (Vec<_>, _) =
             covered.map(|covered| self.replaced(&covered, text)).unzip();
         PlannedEdits::of(replaced.concat(), landings, &self.text, self.blocks)
+    }
+
+    /// The blanks up to the next stop of the indentation, or a tab in a block that is indented by tabs, in place of
+    /// what each selection covers. A person has typed them, as they have the text of [`Typing::insert`].
+    pub(crate) fn indent(&self) -> PlannedEdits {
+        let covered = self.selections.iter().map(|one| self.taken(one));
+        let (replaced, landings): (Vec<_>, _) = covered
+            .map(|covered| self.replaced(&covered, &self.up_to_the_next_stop(covered.start)))
+            .unzip();
+        PlannedEdits::of(replaced.concat(), landings, &self.text, self.blocks)
+    }
+
+    /// What goes in at `at` to come to the next stop.
+    fn up_to_the_next_stop(&self, at: Position) -> String {
+        let column = self.text.line_at(at).map(|line| line.column_of(at.byte));
+        let indentation = self.indentation_around(at);
+        column
+            .zip(indentation)
+            .map_or(String::new(), |(column, indentation)| {
+                indentation.level().up_to_the_next_stop(column)
+            })
     }
 
     /// What `selection` covers, which for a cursor and nothing more is no text at its head.
@@ -126,7 +147,8 @@ impl Typing<'_> {
     }
 
     /// Takes out the character before each head, or at a line's start the line end before it, `\n` or
-    /// `\r\n`. At a block's start there is nothing to take, and with no other head there is no edit.
+    /// `\r\n`. In the indentation it is all from the last stop on. At a block's start there is nothing to take, and
+    /// with no other head there is no edit.
     pub(crate) fn delete_back(&self) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
         let (replaced, landings) = heads.map(|head| self.taken_before(head)).unzip();
@@ -134,9 +156,10 @@ impl Typing<'_> {
     }
 
     /// Nothing in place of what goes before `head`. What that leaves of an indent that nobody typed after
-    /// is still the editor's: of four blanks, three are given then.
+    /// is still the editor's: of six blanks, four are given then where a level is four.
     fn taken_before(&self, head: Position) -> (Replaced, Landing) {
-        let start = self.text.one_back_in_its_block(head);
+        let one_back = self.text.one_back_in_its_block(head);
+        let start = self.stop_before(head).unwrap_or(one_back);
         let line = self.text.line_at(head);
         let is_given = self.indent_given_at(head).is_some();
         let left_of_an_indent = line
@@ -147,6 +170,20 @@ impl Typing<'_> {
             ..Landing::at(start)
         };
         (Replaced::by_nothing(start, head.byte - start.byte), landing)
+    }
+
+    /// The last stop before `head` on its line, where only blanks are before that. `None` at the left edge, behind
+    /// text, and on a line that is begun in the block above.
+    fn stop_before(&self, head: Position) -> Option<Position> {
+        let number = self.text.number_of_line_at(head)?;
+        let line = self.text.line(number)?;
+        let is_in_its_indent = line.edge() < head.byte && head.byte <= line.first_non_blank();
+        if !is_in_its_indent || self.text.is_begun_above(number) {
+            return None;
+        }
+        let level = self.indentation_around(head)?.level();
+        let left = level.up_to_the_stop_before(line.drawn_blanks_before(head.byte));
+        Some(line.at(line.edge() + left.len()))
     }
 
     /// Ends the line at each head, and begins one below it with the same line end, indented as
