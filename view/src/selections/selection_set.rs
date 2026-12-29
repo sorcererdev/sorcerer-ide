@@ -8,6 +8,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{Ground, gone_to};
 use crate::selections::text::DocumentText;
+use crate::selections::through_the_list::ThroughTheList;
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
 /// The selections there are, of which the first has the cursor that is drawn. There is none until
@@ -59,6 +60,13 @@ impl SelectionSet {
         text: &DocumentText,
     ) -> SelectionSet {
         self.each(|selection| selection.followed(changes, text))
+    }
+
+    /// Each with its ends where `through` has them, now that the blocks are others. Two that come to one place
+    /// are one from then on.
+    pub(crate) fn carried(&self, through: &ThroughTheList) -> SelectionSet {
+        let carried = self.0.iter().filter_map(|one| one.carried(through));
+        carried.collect::<SelectionSet>().without_repeats()
     }
 
     /// Those that `text`, which has changed, still has a place for. When none is left there is one,

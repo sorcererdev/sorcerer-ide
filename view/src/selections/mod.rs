@@ -9,6 +9,7 @@ pub mod selection_set;
 pub mod spots;
 pub mod targets;
 pub mod text;
+pub mod through_the_list;
 pub mod whole_lines;
 pub mod words;
 // spellbook:end view-files-of-a-folder

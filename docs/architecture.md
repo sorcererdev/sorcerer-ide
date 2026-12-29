@@ -755,6 +755,16 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
   why. When the block is found again, the `blocks_changed` that says so brings its text.
+
+  Every place that the view holds goes through a list, or a document read again, by one function
+  (`selections/through_the_list.rs`): the ends of each selection, the clicks in line, the landings that wait for
+  a document, the given indents and what the clipboard is to be pasted over. A place stays on its line of its file,
+  in whichever block shows that line now. With `later` typed below `now`, the cursor on line 38 is so in the new
+  block once `now` is divided. Where the line is in no block at that version the place keeps its byte in its
+  own block; where that is gone it goes to the nearest line of its file, and with none left to the block
+  that has the place of its own in the order. An indent or a text to paste over that is not known to be
+  the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
+  open composition are no places.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
@@ -820,7 +830,8 @@ names them.
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
     which also say what an operator takes from them. Movement is by `char`, not by grapheme. A
-    change that somebody else made leaves each selection on its text (`following.rs`);
+    change that somebody else made leaves each selection on its text (`following.rs`), and so does a change
+    of which blocks there are (`through_the_list.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
     the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. A key is bound to a
     **row** of them, which pauses at one that asks the core for something and goes on with the answer

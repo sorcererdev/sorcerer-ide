@@ -15,6 +15,7 @@ use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
+use crate::selections::through_the_list::ThroughTheList;
 use crate::view::View;
 use crate::view::the_view::LastTyped;
 
@@ -220,17 +221,14 @@ impl View {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
         let says_the_summary = self.says_the_summary();
-        let indents = self.indents_and_the_text_up_to_them();
+        let before = self.blocks().to_vec();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
-            view.put_the_selections_in_the_new_blocks();
-            let of_before = view.blocks_of_before();
-            view.move_the_clicks_in_line(|at| {
-                let is_there = !is_of_another_connection || of_before.contains(&at.block);
-                is_there.then_some(at)
-            });
+            view.carry_the_places(&before);
         });
-        self.keep_the_indents_still_there(indents);
+        if is_of_another_connection {
+            self.keep_the_clicks_in_the_blocks_of_before();
+        }
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
         if self.has_opened() {
@@ -264,6 +262,13 @@ impl View {
             |block: &&WireBlock| self.files_before.get(&block.number) == Some(&block.file);
         let blocks = self.blocks().iter().filter(same_file);
         blocks.map(|block| block.number).collect()
+    }
+
+    /// The document came from another connection, which may give the numbers anew: a click or a drag in line
+    /// that is in any other block has no place any more.
+    fn keep_the_clicks_in_the_blocks_of_before(&mut self) {
+        let of_before = self.blocks_of_before();
+        self.move_the_clicks_in_line(|at| of_before.contains(&at.block).then_some(at));
     }
 
     /// The opening exchange is over. A notice that the close of a connection put away is shown again, as
@@ -330,31 +335,28 @@ impl View {
         }
     }
 
-    /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] has them. The selections, the clicks
-    /// in line and the given indents stay with their blocks, as after a reading. A status that said how many
+    /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] has them. Every place that the view
+    /// holds stays on its line, as after a reading. A status that said how many
     /// blocks there are says it anew.
     fn take_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) {
         let says_the_summary = self.says_the_summary();
-        let indents = self.indents_and_the_text_up_to_them();
         match self.show_the_list(list, order, blocks) {
             Told::HadIt => {}
             Told::ToReadAgain => self.exchange.read_again(),
-            Told::Taken => {
-                self.keep_the_indents_still_there(indents);
-                if says_the_summary {
-                    self.status = self.document.copy().summary_text();
-                }
+            Told::Taken if says_the_summary => {
+                self.status = self.document.copy().summary_text();
             }
+            Told::Taken => {}
         }
     }
 
     fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
+        let before = self.blocks().to_vec();
         self.keeping_the_head_in_the_window(|view| {
             let colours = view.colours.as_ref();
             let told = view.document.take_list(list, order, blocks, colours);
             if told == Told::Taken {
-                view.put_the_selections_in_the_new_blocks();
-                view.move_the_clicks_in_line(Some);
+                view.carry_the_places(&before);
             }
             told
         })
@@ -365,17 +367,26 @@ impl View {
         self.status == self.document.copy().summary_text()
     }
 
-    /// Brings every selection to a place in the blocks, which are others now. Until the opening exchange is
-    /// done a block may still go in above, and the cursor starts there: so only the blocks that were here
-    /// before the connection closed keep theirs until then.
-    fn put_the_selections_in_the_new_blocks(&mut self) {
-        if !self.has_opened() {
+    /// Brings every place that the view holds to the blocks there are now, `before` being those there were: each
+    /// where `ThroughTheList` has it. The keys so far, what waits, the mode and an open composition are no
+    /// places, and stay as they are.
+    ///
+    /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
+    /// blocks that were here before the connection closed keep a selection until then.
+    fn carry_the_places(&mut self, before: &[WireBlock]) {
+        if self.has_opened() {
+            let through = ThroughTheList::of(before, self.document.blocks());
+            self.selections = self.selections.carried(&through);
+            self.exchange.carry_the_places(&through);
+            self.changes = std::mem::take(&mut self.changes).carried(&through);
+        } else {
             let of_before = self.blocks_of_before();
             self.selections = self
                 .selections
                 .in_blocks(|block| of_before.contains(&block));
         }
         self.put_the_selections_in_the_text();
+        self.move_the_clicks_in_line(Some);
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

@@ -8,18 +8,20 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock, WireBlockChange};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::frame::Row;
-use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::settle::settle;
+use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::view::View;
-use support::asked::edit_asked;
+use support::asked::{edit_asked, edits_in};
 use support::by_hand::{
-    block_after, change, list_changed, lost, pushed, refused, text_of_main, typed,
+    block_after, change, list_changed, lost, pushed, refused, replacing, text_of_main, typed,
+    version,
 };
 use support::recording_link::WAIT;
 use support::{
-    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, block, document, document_at, head, press, run,
-    view_of_blocks_with_mapping,
+    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, anchor_and_head, block, document, document_at,
+    head, press, put_the_head_at, run, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -444,4 +446,498 @@ fn a_window_that_opens_with_a_file_above_another_shows_the_top() {
     let at = view.selections()[0].head();
     assert_eq!((at.block, at.byte), (top.number, 0));
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
+}
+
+// --- Every place goes with its line, by hand -------------------------------------------------------
+
+/// `j k` is bound where a person types, as the maintainer has it.
+const J_K: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+"#;
+
+const FOUR_LINES: &str = "one\ntwo\nthree\nfour\n";
+
+/// Where `three` starts in it.
+const THREE: usize = 8;
+
+/// A view of block 1, which is `text`, with the cursor at the byte `byte`.
+fn view_with_the_head_at(text: &str, byte: usize) -> View {
+    let mut view = view_at(0, vec![block(1, text)]);
+    put_the_head_at(&mut view, byte);
+    view
+}
+
+/// The first list: the core has divided block 1 of `view` below its second line, at the version it has.
+/// Block 1 keeps lines 1 and 2, and block 2 has the lines from 3 on.
+fn divided(view: &View) -> Input {
+    let whole = view.blocks()[0].clone();
+    let below = whole.text.match_indices('\n').nth(1).unwrap().0 + 1;
+    let part = |number: u64, text: &str, lines: (usize, usize)| WireBlock {
+        number,
+        text: text.to_string(),
+        lines,
+        finding: 1,
+        ..whole.clone()
+    };
+    let upper = part(1, &whole.text[..below], (1, 2));
+    let lower = part(2, &whole.text[below..], (3, whole.text.lines().count()));
+    list_changed(1, &[1, 2], vec![upper, lower])
+}
+
+/// Block `number`, which is the lines `lines` of `file`.
+fn part_of(file: &str, number: u64, lines: (usize, usize), text: &str) -> WireBlock {
+    WireBlock {
+        file: file.to_string(),
+        lines,
+        ..block(number, text)
+    }
+}
+
+fn at(block: u64, byte: usize) -> Position {
+    Position { block, byte }
+}
+
+fn head_of(view: &View) -> Position {
+    view.selections()[0].head()
+}
+
+/// The block, the bytes and the text of the one edit that the view asks for now.
+fn edit_in_a_block_asked(view: &mut View) -> (u64, (usize, usize), String) {
+    let edits = view.next_request().and_then(edits_in).expect("no edit");
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    (edits[0].block, edits[0].range, edits[0].text.clone())
+}
+
+#[test]
+fn a_selection_over_the_division_keeps_both_ends() {
+    let mut view = view_with_the_head_at(FOUR_LINES, 5);
+    press(&mut view, "v j");
+    assert_eq!(anchor_and_head(&view), (5, THREE + 1));
+
+    let list = divided(&view);
+    view.take(list);
+
+    assert_eq!(view.selections()[0].anchor(), at(1, 5));
+    assert_eq!(head_of(&view), at(2, 1));
+    assert_eq!(view.context("mode"), Some("visual"));
+}
+
+/// `$` has the cursor go to the end of each line it comes to, also after the division.
+#[test]
+fn the_column_that_is_wanted_is_wanted_still() {
+    let mut view = view_with_the_head_at("one\ntwo\nyes\nthree\n", THREE);
+    press(&mut view, "$");
+
+    let list = divided(&view);
+    view.take(list);
+    press(&mut view, "j");
+
+    assert_eq!(head_of(&view), at(2, "yes\nthre".len()));
+}
+
+/// The core divides the block while the edit of `x` is in flight, and tells of that first. The click behind
+/// the `x` is on the last `e` of `three`.
+#[test]
+fn a_click_in_line_goes_with_its_line() {
+    let mut view = view_with_the_head_at(FOUR_LINES, 0);
+    press(&mut view, "x");
+    view.next_request().unwrap();
+    view.take(Input::Click(Pointer { row: 3, column: 4 }));
+
+    let list = divided(&view);
+    view.take(list);
+    view.take(typed(vec![WireBlockChange {
+        finding: 1,
+        ..replacing(1, (0, 1), "")
+    }]));
+
+    assert_eq!(view.blocks()[0].text, "ne\ntwo\n");
+    assert_eq!(head_of(&view), at(2, 4));
+    assert_eq!(view.next_request(), None);
+}
+
+#[test]
+fn a_begun_j_holds_and_k_ends_it() {
+    let mut view = view_of_blocks_with_mapping(J_K, vec![block(1, FOUR_LINES)]);
+    put_the_head_at(&mut view, THREE + 1);
+    press(&mut view, "i j");
+    assert_eq!(view.frame().typed_so_far.as_deref(), Some("j"));
+
+    let list = divided(&view);
+    view.take(list);
+    assert_eq!(view.frame().typed_so_far.as_deref(), Some("j"));
+    assert_eq!(head_of(&view), at(2, 1));
+    press(&mut view, "k");
+
+    assert_eq!(view.context("mode"), Some("normal"));
+    assert_eq!(view.frame().typed_so_far, None);
+    assert_eq!(head_of(&view), at(2, 0));
+    assert_eq!(view.next_request(), None);
+}
+
+/// Another letter makes the `j` text, in the block that has the cursor now.
+#[test]
+fn a_begun_j_is_typed_where_the_cursor_is_now() {
+    let mut view = view_of_blocks_with_mapping(J_K, vec![block(1, FOUR_LINES)]);
+    put_the_head_at(&mut view, THREE + 1);
+    press(&mut view, "i j");
+
+    let list = divided(&view);
+    view.take(list);
+    press(&mut view, "b");
+
+    let typed = (2, (1, 1), "j".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), typed);
+}
+
+#[test]
+fn an_operator_that_waits_takes_its_word() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE);
+    press(&mut view, "d");
+
+    let list = divided(&view);
+    view.take(list);
+    press(&mut view, "w");
+
+    let taken_out = (2, (0, "three".len()), String::new());
+    assert_eq!(edit_in_a_block_asked(&mut view), taken_out);
+}
+
+#[test]
+fn the_record_of_the_last_change_holds() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE);
+    press(&mut view, "i a");
+    view.next_request().unwrap();
+    view.take(typed(vec![change(1, THREE, "a")]));
+    press(&mut view, "escape");
+    let recorded = view.recorded_change().cloned();
+    assert!(recorded.is_some());
+
+    let list = divided(&view);
+    view.take(list);
+    assert_eq!(view.recorded_change().cloned(), recorded);
+    press(&mut view, ".");
+
+    let typed = (2, (0, 0), "a".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), typed);
+}
+
+#[test]
+fn an_open_composition_stays_at_the_cursor() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE + 1);
+    press(&mut view, "i");
+    view.take(Input::Composing("´".to_string()));
+
+    let list = divided(&view);
+    view.take(list);
+    let frame = view.frame();
+    let cursor = frame.cursor.unwrap();
+    assert_eq!(frame.composition.unwrap().text, "´");
+    // Two headers and two lines are above it.
+    assert_eq!((cursor.row, cursor.column), (4, 1));
+    view.take(Input::Composed("é".to_string()));
+
+    let typed = (2, (1, 1), "é".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), typed);
+}
+
+/// The node of the block has one more line above, at the same version of the file.
+#[test]
+fn a_block_found_again_has_its_text_and_the_cursor_keeps_its_line() {
+    let was = part_of("src/a.rs", 1, (3, 4), "three\nfour\n");
+    let is = WireBlock {
+        finding: 1,
+        ..part_of("src/a.rs", 1, (2, 4), "two\nthree\nfour\n")
+    };
+    let mut view = view_at(0, vec![was]);
+    put_the_head_at(&mut view, "three\nfo".len());
+
+    view.take(list_changed(1, &[1], vec![is.clone()]));
+
+    assert_eq!(view.blocks(), [is]);
+    assert_eq!(head_of(&view), at(1, "two\nthree\nfo".len()));
+}
+
+/// The document that is read after a push was missed divides the block too.
+#[test]
+fn a_document_that_is_read_keeps_the_line_too() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE + 2);
+    view.take(list_changed(2, &[1], Vec::new()));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+
+    let upper = part_of("src/a.rs", 1, (1, 2), "one\ntwo\n");
+    let lower = part_of("src/a.rs", 2, (3, 4), "three\nfour\n");
+    view.take(document_at(2, vec![upper, lower]));
+
+    assert_eq!(head_of(&view), at(2, 2));
+}
+
+/// Of three blocks the cursor's goes, and no other shows its file. The one that is second then has the
+/// cursor, or the last one where none is.
+#[test]
+fn a_cursor_whose_file_has_no_block_left_goes_to_the_block_in_its_place() {
+    for (gone, order, now) in [(2, [1, 3], 3), (3, [1, 2], 2)] {
+        let block_of = |(number, file)| part_of(file, number, (1, 2), "one\ntwo\n");
+        let blocks = [(1, "src/a.rs"), (2, "src/b.rs"), (3, "src/c.rs")].map(block_of);
+        let mut view = view_at(0, blocks.to_vec());
+        while head_of(&view).block != gone {
+            run(&mut view, "move down");
+        }
+        run(&mut view, "move right");
+
+        view.take(list_changed(1, &order, Vec::new()));
+
+        assert_eq!(head_of(&view), at(now, 0), "block {gone} went");
+    }
+}
+
+/// The lines 10 to 12 went. Line 11 is nearer to 13 than to 5, and as far from 9 as from 13.
+#[test]
+fn a_cursor_whose_line_is_not_shown_goes_to_the_nearest_that_is() {
+    let gone = || part_of("src/a.rs", 2, (10, 12), "ten\neleven\ntwelve\n");
+    let below = || part_of("src/a.rs", 3, (13, 14), "13\n14\n");
+    for (lines, now) in [((4, 5), at(3, 0)), ((8, 9), at(1, 3))] {
+        let above = part_of("src/a.rs", 1, lines, "up\nup\n");
+        let mut view = view_at(0, vec![above, gone(), below()]);
+        for _ in 0..3 {
+            run(&mut view, "move down");
+        }
+        assert_eq!(head_of(&view), at(2, "ten\n".len()));
+
+        view.take(list_changed(1, &[1, 3], Vec::new()));
+
+        assert_eq!(head_of(&view), now, "{lines:?}");
+    }
+}
+
+/// `o` gave the new line two blanks, and nobody has typed after them. `escape` takes them out where they
+/// are now.
+#[test]
+fn an_indent_that_was_given_goes_with_its_line() {
+    let mut view = view_with_the_head_at("one\ntwo\n  three\nfour\n", THREE);
+    press(&mut view, "o");
+    view.next_request().unwrap();
+    view.take(typed(vec![change(1, THREE + "  three".len(), "\n  ")]));
+    assert_eq!(view.blocks()[0].text, "one\ntwo\n  three\n  \nfour\n");
+
+    let list = divided(&view);
+    view.take(list);
+    press(&mut view, "escape");
+
+    let start = "  three\n".len();
+    let taken_out = (2, (start, start + 2), String::new());
+    assert_eq!(edit_in_a_block_asked(&mut view), taken_out);
+}
+
+/// The block of the new line goes, and another block of the file has a line of blanks where the cursor comes
+/// to. Nobody gave that line its blanks, and they stay.
+#[test]
+fn an_indent_whose_block_went_is_given_no_longer() {
+    let above = part_of("src/a.rs", 2, (1, 1), "  \n");
+    let mut view = view_at(0, vec![above, part_of("src/a.rs", 1, (2, 2), "  one\n")]);
+    run(&mut view, "move down");
+    press(&mut view, "o");
+    view.next_request().unwrap();
+    view.take(typed(vec![WireBlockChange {
+        lines: (2, 3),
+        ..change(1, 5, "\n  ")
+    }]));
+
+    view.take(list_changed(1, &[2], Vec::new()));
+    press(&mut view, "escape");
+
+    assert_eq!(head_of(&view).block, 2);
+    assert_eq!(view.next_request(), None);
+}
+
+/// The window reads the clipboard to paste it over the line `three`.
+#[test]
+fn a_text_that_is_pasted_over_goes_with_its_line() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE);
+    press(&mut view, "V \" + p");
+
+    let list = divided(&view);
+    view.take(list);
+    view.take(Input::Clipboard(Some("new\n".to_string())));
+
+    let (block, range, _) = edit_in_a_block_asked(&mut view);
+    assert_eq!((block, range.0), (2, 0));
+}
+
+/// The block between two others goes. What is between the places its ends come to was never chosen.
+#[test]
+fn a_text_to_paste_over_that_went_with_its_block_is_not_another() {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 2), "one\ntwo\n"),
+        part_of("src/a.rs", 2, (3, 6), "3\n4\n5\n6\n"),
+        part_of("src/a.rs", 3, (7, 8), "seven\neight\n"),
+    ];
+    let mut view = view_at(0, blocks);
+    run(&mut view, "move down");
+    run(&mut view, "move down");
+    press(&mut view, "V 3 j \" + p");
+
+    view.take(list_changed(1, &[1, 3], Vec::new()));
+    view.take(Input::Clipboard(Some("new\n".to_string())));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.status(), "the text to paste over is gone");
+}
+
+/// The reply to an `x` has a gap, so the head waits for the document. The block is divided before that comes.
+#[test]
+fn a_head_that_waits_for_the_document_goes_with_its_line() {
+    let mut view = view_with_the_head_at(FOUR_LINES, THREE + 2);
+    press(&mut view, "i x");
+    view.next_request().unwrap();
+    view.take(typed(vec![change(5, THREE + 2, "x")]));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+
+    let list = divided(&view);
+    view.take(list);
+    let read = |number, lines, text| WireBlock {
+        version: version(5),
+        last_change: 5,
+        finding: 1,
+        ..part_of("src/a.rs", number, lines, text)
+    };
+    let upper = read(1, (1, 2), "one\ntwo\n");
+    let lower = read(2, (3, 4), "thxree\nfour\n");
+    view.take(document_at(1, vec![upper, lower]));
+
+    assert_eq!(head_of(&view), at(2, 3));
+}
+
+// --- Every place goes with its line, on a core -----------------------------------------------------
+
+/// `fn later(&self) {}` as it is typed after `o`, which gives the four blanks before it.
+const LATER: &str = "f n space l a t e r ( & s e l f ) space { }";
+
+/// Where the `}` of line 37, the last of `now`, is in the block of `now`.
+const END_OF_NOW: usize = 56;
+
+/// The block and the text of the line that the head is on, and how far into it the head is.
+fn line_of_the_head(view: &View) -> (u64, String, usize) {
+    let head = head_of(view);
+    let mut blocks = view.blocks().iter();
+    let text = &blocks.find(|one| one.number == head.block).unwrap().text;
+    let start = text[..head.byte].rfind('\n').map_or(0, |at| at + 1);
+    let line = text[start..].lines().next().unwrap_or("");
+    (head.block, line.to_string(), head.byte - start)
+}
+
+fn headers(view: &View) -> Vec<String> {
+    let rows = view.frame().rows.into_iter();
+    rows.filter_map(|row| match row {
+        Row::Header { text } => Some(text),
+        Row::Line { .. } => None,
+    })
+    .collect()
+}
+
+/// A desk on the block of `now`, with [`LATER`] typed below it and the block divided.
+fn desk_with_later_typed() -> Desk {
+    let mut desk = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+    desk.press("o");
+    desk.press(LATER);
+    desk.take_pushes_until_blocks(2);
+    desk
+}
+
+#[test]
+fn typing_a_function_below_puts_the_cursor_in_its_block() {
+    let mut desk = desk_with_later_typed();
+
+    let later = "    fn later(&self) {}";
+    let new = desk.view.blocks()[1].number;
+    let at_its_end = (new, later.to_string(), later.len());
+    assert_eq!(line_of_the_head(&desk.view), at_its_end);
+    let headers = headers(&desk.view);
+    assert!(headers[0].contains("lines 35-37"), "{headers:?}");
+    assert!(headers[1].contains("lines 38-38"), "{headers:?}");
+    assert_eq!(desk.view.context("mode"), Some("insert"));
+
+    desk.press("x");
+    assert_eq!(line_of_the_head(&desk.view).1, format!("{later}x"));
+    assert_eq!(readings(&desk), 0);
+}
+
+#[test]
+fn undo_takes_the_block_away_and_redo_brings_one_back() {
+    let mut desk = desk_with_later_typed();
+    let (now, first) = (desk.view.blocks()[0].number, desk.view.blocks()[1].number);
+
+    desk.press("escape u");
+    desk.take_pushes_until_blocks(1);
+    let (block, line, _) = line_of_the_head(&desk.view);
+    assert_eq!((block, line.as_str()), (now, "    }"));
+
+    desk.press("ctrl-r");
+    desk.take_pushes_until_blocks(2);
+    assert_ne!(desk.view.blocks()[1].number, first);
+    assert_eq!(desk.view.blocks()[1].text, "    fn later(&self) {}\n");
+    // The change begins with the line end that `o` put behind line 37, and a redo leaves the cursor where
+    // the change begins.
+    let (block, line, _) = line_of_the_head(&desk.view);
+    assert_eq!((block, line.as_str()), (now, "    }"));
+    desk.press("j");
+    let (block, line, _) = line_of_the_head(&desk.view);
+    let second = desk.view.blocks()[1].number;
+    assert_eq!((block, line.as_str()), (second, "    fn later(&self) {}"));
+    assert_eq!(readings(&desk), 0);
+}
+
+#[test]
+fn a_block_removed_by_somebody_else_leaves_the_cursor_where_it_was() {
+    let mut desk = Desk::on_nodes(&[FN_NOW, FN_AT]);
+    let numbers = numbers(&desk.view);
+    for _ in 0..4 {
+        run(&mut desk.view, "move down");
+    }
+    run(&mut desk.view, "move right");
+    let before = head_of(&desk.view);
+    assert_eq!(before.block, numbers[1]);
+
+    desk.core.remove_elsewhere(numbers[0]);
+    desk.take_pushes_until_blocks(1);
+
+    assert_eq!(head_of(&desk.view), before);
+}
+
+/// `later` is below `now` in the file too, so its first line is the nearest that is left.
+#[test]
+fn the_cursors_block_removed_by_somebody_else_goes_to_the_one_in_its_place() {
+    let mut desk = desk_with_later_typed();
+    let numbers = numbers(&desk.view);
+    desk.press("escape k");
+    assert_eq!(head_of(&desk.view).block, numbers[0]);
+
+    desk.core.remove_elsewhere(numbers[0]);
+    desk.take_pushes_until_blocks(1);
+
+    // Its byte 0 is a blank, where the cursor can rest.
+    assert_eq!(head_of(&desk.view), at(numbers[1], 0));
+}
+
+/// The block has gone when the core gets the `x`, and the window has not heard of it.
+#[test]
+fn an_edit_in_a_block_that_somebody_removed_is_refused_and_said() {
+    let mut desk = Desk::on_nodes(&[FN_NOW, FN_AT]);
+    let numbers = numbers(&desk.view);
+    desk.core.remove_elsewhere(numbers[0]);
+
+    desk.press_with_the_reply_held("x");
+    let asked = desk.link.requests_seen().pop().unwrap();
+    let Reply::Refused(refusal) = answer(&desk.core.protocol, asked) else {
+        panic!("the core made the edit");
+    };
+    desk.let_the_reply_come();
+    desk.take_pushes_until_blocks(1);
+
+    assert_eq!(desk.view.status(), refusal.text);
+    assert_eq!(head_of(&desk.view).block, numbers[1]);
 }

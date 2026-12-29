@@ -1,0 +1,165 @@
+//! Following a place in the text through a change of which blocks there are: a block is divided, two are made
+//! one, or a block goes or is found again.
+
+use sorcerer_ide::protocol::messages::WireBlock;
+
+use crate::out_of_date::is_up_to_date;
+use crate::selections::position::Position;
+use crate::selections::text::LineStarts;
+
+/// Where a place in the blocks there were is in the blocks there are. A person's cursor stays on its line of
+/// its file, whichever block shows that line now.
+///
+/// Block 1 has the lines 35 to 38 of a file, and is divided: it keeps 35 to 37, and line 38 is the new
+/// block 2. A place 22 bytes into line 38 is then in block 2, at byte 22.
+pub(crate) struct ThroughTheList<'a> {
+    before: &'a [WireBlock],
+    after: &'a [WireBlock],
+}
+
+/// A line of a file, counted from 1, and how many bytes into it a place is.
+struct PlaceInFile {
+    line: usize,
+    bytes_in: usize,
+}
+
+impl<'a> ThroughTheList<'a> {
+    pub(crate) fn of(before: &'a [WireBlock], after: &'a [WireBlock]) -> ThroughTheList<'a> {
+        ThroughTheList { before, after }
+    }
+
+    /// Where `at` is now: on the same line of the same text, or else as near to where it was as there is a
+    /// place. `None` only where no block of `after` shows a text.
+    ///
+    /// With its line in no block any more it is at the start of the nearest line of its file, the one above
+    /// where two are as near. With no block left of its file it is at the start of the block that has the
+    /// place of its block in the order, or of the last block.
+    ///
+    /// A place in a block that is not in `before` is of a text that is newer than these, and stays.
+    pub(crate) fn place(&self, at: Position) -> Option<Position> {
+        let Some(index) = self.before.iter().position(|one| one.number == at.block) else {
+            return Some(at);
+        };
+        let was = &self.before[index];
+        self.on_its_line(was, at)
+            .or_else(|| self.in_its_block(at))
+            .or_else(|| self.on_the_nearest_line(was, at))
+            .or_else(|| self.where_its_block_was(index))
+    }
+
+    /// Where the stretch from `start` to `end` is now, or `None` where it is no longer known to be the same
+    /// text. It is for what is changed later and not looked at again before that.
+    ///
+    /// It is known where the version of the file is the same, and where all of the block up to the stretch is
+    /// as it was.
+    pub(crate) fn stretch(&self, start: Position, end: Position) -> Option<(Position, Position)> {
+        let now = (self.known_place(start)?, self.known_place(end)?);
+        let is_the_same =
+            text_between(self.before, start, end)? == text_between(self.after, now.0, now.1)?;
+        is_the_same.then_some(now)
+    }
+
+    fn known_place(&self, at: Position) -> Option<Position> {
+        let was = self.before.iter().find(|one| one.number == at.block)?;
+        self.on_its_line(was, at).or_else(|| {
+            let is = self.after.iter().find(|one| one.number == at.block)?;
+            let is_as_it_was = is.text.get(..at.byte)? == was.text.get(..at.byte)?;
+            is_as_it_was.then_some(at)
+        })
+    }
+
+    /// The same line in a block that shows it at the same version of the file: in its own block, where that
+    /// still has it, and otherwise in the first that does.
+    fn on_its_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
+        let place = PlaceInFile::of(was, at.byte)?;
+        let is_of_the_same_text =
+            |one: &&WireBlock| one.file == was.file && one.version == was.version;
+        let its_own = self.after.iter().filter(|one| one.number == was.number);
+        its_own
+            .chain(self.after)
+            .filter(is_of_the_same_text)
+            .find_map(|one| place.in_block(one))
+    }
+
+    /// The same byte of the block with the same number, or the end of its text where that is nearer. A block
+    /// that had a text here keeps one, though it may be empty and out of date.
+    fn in_its_block(&self, at: Position) -> Option<Position> {
+        let is = self.after.iter().find(|one| one.number == at.block)?;
+        Some(Position {
+            byte: is.text.floor_char_boundary(at.byte),
+            ..at
+        })
+    }
+
+    /// The start of the line nearest to its own among those of its file.
+    fn on_the_nearest_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
+        let line = PlaceInFile::of(was, at.byte)?.line;
+        let nearest_of = |one: &'a WireBlock| {
+            let last = one.lines.0 + LineStarts::of(&one.text).count() - 1;
+            (one, line.clamp(one.lines.0, last))
+        };
+        let of_its_file = self.shown().filter(|one| one.file == was.file);
+        let (block, line) = of_its_file
+            .map(nearest_of)
+            .min_by_key(|(_, nearest)| (nearest.abs_diff(line), *nearest))?;
+        PlaceInFile { line, bytes_in: 0 }.in_block(block)
+    }
+
+    /// The first byte of the block that is number `index` in the order now, counted from 0, or of the next
+    /// one that shows a text, or else of the last.
+    fn where_its_block_was(&self, index: usize) -> Option<Position> {
+        let from_there_on = self.after.iter().skip(index).find(|one| shows_a_text(one));
+        let block = from_there_on.or_else(|| self.shown().last())?;
+        Some(Position {
+            block: block.number,
+            byte: 0,
+        })
+    }
+
+    fn shown(&self) -> impl Iterator<Item = &'a WireBlock> + use<'a> {
+        self.after.iter().filter(|one| shows_a_text(one))
+    }
+}
+
+impl PlaceInFile {
+    /// Where byte `byte` of `block` is in its file. The end of a text is on its last line, behind the line end.
+    fn of(block: &WireBlock, byte: usize) -> Option<PlaceInFile> {
+        let starts = LineStarts::of(&block.text);
+        let index = starts.index_of(byte)?;
+        let start = starts.line(block.number, &block.text, index)?.start();
+        Some(PlaceInFile {
+            line: block.lines.0 + index,
+            bytes_in: byte - start,
+        })
+    }
+
+    /// The same place in `block`, or `None` where that does not show the line.
+    fn in_block(&self, block: &WireBlock) -> Option<Position> {
+        let index = self.line.checked_sub(block.lines.0)?;
+        let starts = LineStarts::of(&block.text);
+        let line = starts.line(block.number, &block.text, index)?;
+        shows_a_text(block).then(|| line.at(line.start() + self.bytes_in))
+    }
+}
+
+/// Whether the window has a text of `block`: one that is out of date keeps the last, if there was one.
+fn shows_a_text(block: &WireBlock) -> bool {
+    is_up_to_date(block) || !block.text.is_empty()
+}
+
+/// The text of `blocks` from `start` to `end`, which is not before it. `None` where one of them is no place.
+fn text_between(blocks: &[WireBlock], start: Position, end: Position) -> Option<String> {
+    let index_of = |at: Position| blocks.iter().position(|one| one.number == at.block);
+    let (first, last) = (index_of(start)?, index_of(end)?);
+    if first == last {
+        return blocks[first]
+            .text
+            .get(start.byte..end.byte)
+            .map(str::to_string);
+    }
+    let between = blocks.get(first + 1..last)?;
+    let mut text = blocks[first].text.get(start.byte..)?.to_string();
+    text.extend(between.iter().map(|one| one.text.as_str()));
+    text.push_str(blocks[last].text.get(..end.byte)?);
+    Some(text)
+}

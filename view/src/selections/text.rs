@@ -38,7 +38,7 @@ impl LineStarts {
     }
 
     /// Which line `byte` is on, from 0. The end of the text is on the last line.
-    fn index_of(&self, byte: usize) -> Option<usize> {
+    pub(crate) fn index_of(&self, byte: usize) -> Option<usize> {
         self.0
             .partition_point(|start| *start <= byte)
             .checked_sub(1)

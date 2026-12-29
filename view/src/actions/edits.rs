@@ -10,6 +10,7 @@ use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::{Selection, WantedColumn};
 use crate::selections::text::DocumentText;
+use crate::selections::through_the_list::ThroughTheList;
 
 /// The edits of one action, and where each selection is left once they are made.
 ///
@@ -190,6 +191,13 @@ impl Landing {
             then: OnItsLine::Stays,
             indent: 0,
         }
+    }
+
+    /// The same with its place where `through` has it, now that the blocks are others. `None` where no block
+    /// shows a text.
+    pub(crate) fn carried(self, through: &ThroughTheList) -> Option<Landing> {
+        let at = through.place(self.at)?;
+        Some(Landing { at, ..self })
     }
 
     /// The empty selection it leaves in `text`, the text after the edit, `at` being a place in it.

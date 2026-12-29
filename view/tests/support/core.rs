@@ -148,6 +148,20 @@ impl TestCore {
             .clone()
     }
 
+    /// Has another client take block number `block` out of `main`. Every link that watches `main` is told of
+    /// it.
+    pub fn remove_elsewhere(&self, block: u64) {
+        let remove = Request::RemoveBlock {
+            document: "main".to_string(),
+            block,
+        };
+        let removed = send(&self.protocol, &remove).unwrap();
+        assert!(
+            matches!(removed, Reply::Ok(Answer::BlockRemoved { .. })),
+            "{removed:?}"
+        );
+    }
+
     /// The core's own refusal when asked for the file's own node of `file`, as the view asks it.
     pub fn refusal_of_the_file(&self, file: &str) -> WireRefusal {
         let request = Request::Nodes {

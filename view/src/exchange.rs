@@ -12,6 +12,7 @@ use crate::keys::lookup::Pressed;
 use crate::pointed::Pointed;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
+use crate::selections::through_the_list::ThroughTheList;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -393,6 +394,19 @@ impl Exchange {
                 *pointed = pointed.with_its_place(&moved);
             }
         }
+    }
+
+    /// Has every place kept here go where `through` has it, now that the blocks are others: the clicks and
+    /// drags in line, what the clipboard is to be pasted over, and the landings that wait for a document.
+    pub(crate) fn carry_the_places(&mut self, through: &ThroughTheList) {
+        self.move_the_places_in_line(|at| through.place(at));
+        for covered in &mut self.to_paste_over {
+            *covered = covered.and_then(|covered| covered.carried(through));
+        }
+        let landings = std::mem::take(&mut self.landings).into_iter();
+        self.landings = landings
+            .filter_map(|landing| landing.carried(through))
+            .collect();
     }
 
     // --- Reading the document again ---
