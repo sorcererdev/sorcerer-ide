@@ -2214,12 +2214,14 @@ fn a_key_in_bytes_no_block_holds_is_refused_as_text_changed() {
     let text = core.text(A_PATH);
     assert_eq!(core.block_texts(), [now.text.as_str()]);
 
-    // The last is in the block still. It is refused too, as the block was found again after a guess.
-    for range in [59..59, 58..59, 50..59, 51..51] {
+    for range in [59..59, 58..59, 50..59] {
         let typed = core.type_in(vec![edit_of(&with_the_line, range, "x")], InGroup::New);
         assert_eq!(typed, Err(text_changed(A_PATH)));
     }
     assert_eq!(core.text(A_PATH), text);
+
+    core.type_one(edit_of(&with_the_line, 51..51, "x"));
+    assert_eq!(core.block_texts()[0].find('x'), Some(51));
 }
 
 /// 59 is where the two parts meet, and strictly inside `50..70` of the text that both edits name.
@@ -2904,6 +2906,14 @@ struct Traced {
     touched: bool,
 }
 
+/// Where a text is put whose place is just where some bytes that an edit replaced began.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AtAHunksStart {
+    /// Before the new text, beside the byte that was kept.
+    Before,
+    EitherSide,
+}
+
 impl Traced {
     fn starting_at(range: &Range<usize>) -> Traced {
         Traced {
@@ -2914,20 +2924,20 @@ impl Traced {
         }
     }
 
-    fn through_all(self, changes: &[ChangeMade]) -> Traced {
-        let edits = changes.iter().flat_map(|change| &change.edits);
-        edits.fold(self, Traced::through)
-    }
-
-    fn through(self, edit: &Edit) -> Traced {
+    fn through(self, edit: &Edit, at_a_hunks_start: AtAHunksStart) -> Traced {
         let (replaced, put) = (edit.replaced(), edit.inserted().len());
         let moved = |at: usize| at - replaced.len() + put;
         let is_there = |at: &usize| !replaced.contains(at);
         let ends = self.bytes.first().zip(self.bytes.last());
         let is_between =
             ends.is_some_and(|(first, last)| *first < replaced.start && replaced.start <= *last);
+        let stays = |at: usize| {
+            at_a_hunks_start == AtAHunksStart::Before
+                && at == replaced.start
+                && !replaced.is_empty()
+        };
         let place = |at: usize, where_it_was: usize| match at {
-            at if at < replaced.start => at,
+            at if at < replaced.start || stays(at) => at,
             at if at <= replaced.end => where_it_was,
             at => moved(at),
         };
@@ -2987,10 +2997,11 @@ fn type_as_read(
     }
     let since = reading.changes_since(core);
     let mut in_between = since.iter().flat_map(|change| &change.edits);
-    let traced: Vec<Traced> = edits
+    let followed: Vec<Followed> = edits
         .iter()
-        .map(|(_, range)| Traced::starting_at(range).through_all(&since))
+        .map(|(_, range)| Followed::since(readings, range, &since))
         .collect();
+    let traced = || followed.iter().map(|followed| &followed.traced);
     let was_guessed = in_between.any(|edit| matches!(edit, Edit::Guessed { .. }));
     let before = core.text(A_PATH);
     let asked: Vec<BlockTextEdit> = edits.iter().map(|(edit, _)| edit.clone()).collect();
@@ -2998,26 +3009,25 @@ fn type_as_read(
     let typed = match core.type_in(asked.clone(), InGroup::New) {
         Ok(typed) => typed,
         Err(refusal) => {
-            let was_touched = traced.iter().any(|traced| traced.touched);
+            let was_touched = traced().any(|traced| traced.touched);
             assert!(was_guessed || was_touched, "{refusal:?} for {asked:?}");
             assert_eq!(core.text(A_PATH), before);
             return;
         }
     };
 
-    for (edit, range) in &edits {
-        let is_lost = lost_its_place_to_a_guess(readings, range, &since);
-        assert!(!is_lost, "{edit:?} was made, after a guess");
+    for (edit, followed) in asked.iter().zip(&followed) {
+        assert!(!followed.lost_its_place, "{edit:?} was made after a guess");
     }
     let now = reading.changes_since(core);
     assert_eq!(now.len(), since.len() + 1, "one change");
     let (taken, put) = taken_and_put(&now[since.len()].edits);
-    let meant: BTreeSet<usize> = traced.iter().flat_map(|it| it.bytes.clone()).collect();
+    let meant: BTreeSet<usize> = traced().flat_map(|it| it.bytes.clone()).collect();
     assert_eq!(taken, meant);
-    assert!(traced.iter().all(Traced::is_in_one_piece));
+    assert!(traced().all(Traced::is_in_one_piece));
     let texts: Vec<(&str, &RangeInclusive<usize>)> = asked
         .iter()
-        .zip(&traced)
+        .zip(traced())
         .filter(|(edit, _)| !edit.text.is_empty())
         .map(|(edit, traced)| (edit.text.as_str(), &traced.first))
         .collect();
@@ -3025,12 +3035,17 @@ fn type_as_read(
         are_each_at_their_place(&texts, &put),
         "{texts:?} are at {put:?}"
     );
-    assert_texts_are_in_blocks(&typed, &asked, readings.last().unwrap());
+    assert_texts_are_in_blocks(&typed, &asked, &followed, readings.last().unwrap());
 }
 
 /// Checks that each text of `asked` was put in a block, and in the one it was typed in when no edge moved
-/// between that and `just_before`.
-fn assert_texts_are_in_blocks(typed: &Typed, asked: &[BlockTextEdit], just_before: &Reading) {
+/// between that and `just_before`. After a guess that touched its block it is in that one still.
+fn assert_texts_are_in_blocks(
+    typed: &Typed,
+    asked: &[BlockTextEdit],
+    followed: &[Followed],
+    just_before: &Reading,
+) {
     let own = typed.made[0].1;
     let texts_in_blocks: Vec<(BlockNumber, &str)> = typed
         .changes
@@ -3039,57 +3054,101 @@ fn assert_texts_are_in_blocks(typed: &Typed, asked: &[BlockTextEdit], just_befor
         .flat_map(|change| change.edits.iter().map(|edit| (change.block, &*edit.text)))
         .filter(|(_, text)| !text.is_empty())
         .collect();
-    let texts: Vec<&BlockTextEdit> = asked.iter().filter(|edit| !edit.text.is_empty()).collect();
+    let with_a_text = asked.iter().zip(followed);
+    let with_a_text: Vec<_> = with_a_text
+        .filter(|(edit, _)| !edit.text.is_empty())
+        .collect();
     assert_eq!(
         texts_in_blocks.len(),
-        texts.len(),
+        with_a_text.len(),
         "each text is in a block"
     );
-    for edit in texts {
+    for (edit, followed) in with_a_text {
+        let is_in_one_of = |blocks: &[BlockNumber]| {
+            let mut texts = texts_in_blocks.iter();
+            texts.any(|(block, text)| *text == edit.text && blocks.contains(block))
+        };
         let no_edge_moved = just_before.finding() == Some(edit.finding);
         assert!(
-            !no_edge_moved || texts_in_blocks.contains(&(edit.block, &*edit.text)),
+            !no_edge_moved || is_in_one_of(&[edit.block]),
             "{edit:?} is in {texts_in_blocks:?}"
         );
+        for blocks in &followed.in_blocks_at_guesses {
+            assert!(
+                is_in_one_of(blocks),
+                "{edit:?} left {blocks:?} after a guess, and is in {texts_in_blocks:?}"
+            );
+        }
     }
 }
 
-/// Whether nobody can say any more where the first byte of `range` is, for a guess of `since` that held
-/// or crossed its block, so that an edit there must be refused: the place was
-/// strictly inside what the guess replaced, or the nodes were then found and an edge moved.
-fn lost_its_place_to_a_guess(
-    readings: &[Reading],
-    range: &Range<usize>,
-    since: &[ChangeMade],
-) -> bool {
-    since.iter().enumerate().any(|(before, change)| {
-        let earlier = Traced::starting_at(range).through_all(&since[..before]);
-        let is_before = |reading: &Reading| !reading.last_change.holds(change.number);
-        let last_before = readings.iter().rposition(is_before).unwrap();
-        let Some(holders) = readings[last_before].blocks_reaching(&earlier.first) else {
-            return false;
+/// Where the bytes of an earlier text are after some changes, as the workspace's own history has it, and what
+/// the guesses among the changes did to the edit that named them.
+struct Followed {
+    traced: Traced,
+    /// For each guess that touched the block the bytes were in, the blocks it may have been: two where they
+    /// touch each other. The edit may not leave them any more.
+    in_blocks_at_guesses: Vec<Vec<BlockNumber>>,
+    /// Whether a guess that held or crossed the block replaced the bytes on both sides of the first.
+    lost_its_place: bool,
+}
+
+impl Followed {
+    /// `range` of the file's text through `since`, all the changes after that text.
+    fn since(readings: &[Reading], range: &Range<usize>, since: &[ChangeMade]) -> Followed {
+        let start = Followed {
+            traced: Traced::starting_at(range),
+            in_blocks_at_guesses: Vec::new(),
+            lost_its_place: false,
         };
-        let is_held_or_crossed = |(_, block): &(BlockNumber, Range<usize>)| {
-            change.edits.iter().any(|edit| match edit {
-                Edit::Guessed { diffed, .. } => {
-                    let is_inside = block.start <= diffed.start && diffed.end <= block.end;
-                    reach_into_each_other(diffed, block) && (!is_inside || diffed == block)
-                }
-                _ => false,
-            })
+        since.iter().fold(start, |followed, change| {
+            let mut earlier = readings.iter().rev();
+            let before = earlier.find(|reading| !reading.last_change.holds(change.number));
+            let holders = before.unwrap().blocks_reaching(&followed.traced.first);
+            followed.through(change, &holders.unwrap_or_default())
+        })
+    }
+
+    /// The same after `change`, before which `holders` had the first byte or touched it. When it is not known
+    /// who did there are none, and nothing is said of a guess.
+    fn through(mut self, change: &ChangeMade, holders: &[(BlockNumber, Range<usize>)]) -> Followed {
+        let is_for_all = |does: fn(&Range<usize>, &Range<usize>) -> bool| {
+            let mut blocks = holders.iter().map(|(_, block)| block);
+            let is_done_to = |block| guessed_in(change).any(|diffed| does(diffed, block));
+            !holders.is_empty() && blocks.all(is_done_to)
         };
-        if holders.is_empty() || !holders.iter().all(is_held_or_crossed) {
-            return false;
+        if is_for_all(reach_into_each_other) {
+            let numbers = holders.iter().map(|(number, _)| *number);
+            self.in_blocks_at_guesses.push(numbers.collect());
         }
-        let was_taken_out = ranges_replaced(&change.edits).iter().any(|replaced| {
-            replaced.start < *earlier.first.start() && *earlier.first.end() < replaced.end
+        let at_a_hunks_start = if is_for_all(holds_or_crosses) {
+            let place = &self.traced.first;
+            let took_the_place = |replaced: &Range<usize>| {
+                replaced.start < *place.start() && *place.end() < replaced.end
+            };
+            self.lost_its_place |= ranges_replaced(&change.edits).iter().any(took_the_place);
+            AtAHunksStart::Before
+        } else {
+            AtAHunksStart::EitherSide
+        };
+        let edits = change.edits.iter();
+        self.traced = edits.fold(self.traced, |traced, edit| {
+            traced.through(edit, at_a_hunks_start)
         });
-        // Two readings follow each step: before the nodes are looked for, and after.
-        let after = readings.get(last_before + 2);
-        let is_found_anew =
-            after.is_some_and(|after| after.finding() != readings[last_before].finding());
-        was_taken_out || is_found_anew
+        self
+    }
+}
+
+fn guessed_in(change: &ChangeMade) -> impl Iterator<Item = &Range<usize>> {
+    change.edits.iter().filter_map(|edit| match edit {
+        Edit::Guessed { diffed, .. } => Some(diffed),
+        _ => None,
     })
+}
+
+fn holds_or_crosses(diffed: &Range<usize>, block: &Range<usize>) -> bool {
+    let is_inside = block.start <= diffed.start && diffed.end <= block.end;
+    reach_into_each_other(diffed, block) && (!is_inside || diffed == block)
 }
 
 /// What each of `edits`, from the top down, replaced, by its place in the text before all of them.
@@ -3150,8 +3209,9 @@ proptest! {
 
     /// A person types in the blocks as they were read at any time before, while the file changes and the
     /// nodes of its blocks are found again after each change that parses. Every edit made is at the byte
-    /// that the workspace's own history gives for it, and in the block it was typed in, or after a finding
-    /// between known edges in the block that has the byte now. None is made whose place a guess took out.
+    /// that the workspace's own history gives for it. It is in the block it was typed in or, as long as no
+    /// guess has touched the block it is in, in the one that a finding gave the byte to. None is made whose
+    /// place a guess took out.
     #[test]
     fn an_edit_of_an_earlier_reading_is_made_at_the_bytes_it_named(
         steps in prop::collection::vec(happens(), 1..16),

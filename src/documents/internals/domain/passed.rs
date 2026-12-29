@@ -10,8 +10,8 @@ use crate::workspace::{LastChange, WholeLines};
 
 use super::block_change::BlockChange;
 use super::block_text_edit::BlockTextEdit;
-use super::finding::{BytesFound, FindingNumber};
-use super::stretch::Edges;
+use super::finding::{BytesFound, FindingNumber, InABlock};
+use super::stretch::{Edges, Guess};
 
 /// How many changes and findings, counted together, an edit in a stretch may have been measured before.
 const KEPT: usize = 256;
@@ -46,9 +46,8 @@ pub struct Step {
     pub measured: WholeLines,
     /// What is known of the block's edges after the change.
     pub edges: Edges,
-    /// The places in the block before the change that a guess took: both the bytes beside such a place are
-    /// gone. None when no guess held the block or crossed an edge.
-    pub places_taken: Vec<Range<usize>>,
+    /// What a guess in the change did to the block, whatever was known of the edges before.
+    pub guess: Guess,
 }
 
 impl Step {
@@ -57,14 +56,21 @@ impl Step {
     ///
     /// A point is never touched by an edit seen as it happened, as it stays where the text was. A guess says
     /// only what bytes went and came. When it takes a function and puts another there, a key from inside the
-    /// first would land in the second.
+    /// first would land in the second. So through a guess that reached over the block's edges a point stays
+    /// beside a byte that was kept, or is touched.
     fn moves(&self, range: Range<usize>) -> Option<Range<usize>> {
-        let mut taken = self.places_taken.iter();
-        if taken.any(|places| places.contains(&range.start)) {
-            return None;
-        }
         let mut edits = self.change.edits.iter();
-        edits.try_fold(range, |range, edit| edit.moves(&range))
+        match &self.guess {
+            Guess::Elsewhere | Guess::Inside => {
+                edits.try_fold(range, |range, edit| edit.moves(&range))
+            }
+            Guess::HeldOrCrossed { places_taken } => {
+                let mut taken = places_taken.iter();
+                let is_taken = taken.any(|places| places.contains(&range.start));
+                let start = (!is_taken).then_some(range)?;
+                edits.try_fold(start, |range, edit| edit.moves_beside_what_is_kept(&range))
+            }
+        }
     }
 }
 
@@ -155,9 +161,9 @@ pub struct StillToPass<'a>(vec_deque::Iter<'a, Passed>);
 /// Where a range is that went as far as its stretch can tell.
 pub enum Brought<'a> {
     /// In the stretch's text now.
-    ToNow(Range<usize>),
+    ToNow(InABlock),
     /// In its text just before this finding, which says who holds the bytes after it.
-    ToAFinding(&'a BytesFound, Range<usize>),
+    ToAFinding(&'a BytesFound, OnItsWay),
 }
 
 impl<'a> StillToPass<'a> {
@@ -169,14 +175,67 @@ impl<'a> StillToPass<'a> {
 
     /// `range` taken through the changes there are up to the next finding. `None` when one of them touched
     /// it (see `Step::moves`).
-    pub fn bring(mut self, range: Range<usize>) -> Option<Brought<'a>> {
+    pub fn bring(mut self, range: OnItsWay) -> Option<Brought<'a>> {
         match self.0.next() {
-            None => Some(Brought::ToNow(range)),
+            None => Some(Brought::ToNow(range.at)),
             Some(Passed::Finding(finding)) => Some(Brought::ToAFinding(&finding.found, range)),
             Some(Passed::Change(step)) => {
-                let moved = step.moves(range)?;
+                let moved = range.through(step)?;
                 self.bring(moved)
             }
         }
+    }
+}
+
+/// A range on its way from the text it was measured in to the text now, and the block it is in so far.
+pub struct OnItsWay {
+    pub at: InABlock,
+    a_finding_may_put_it: InWhichBlock,
+}
+
+/// Where a finding may put a range.
+#[derive(Clone, Copy)]
+enum InWhichBlock {
+    /// In whichever block has its bytes.
+    Any,
+    /// In the one it is in. A guess touched that block: it says what bytes went and came, and those it kept
+    /// may be alike by chance. When an agent takes a helper out of the function of a block, some letters of
+    /// the function are then in the helper, and a key from before does not belong there.
+    TheSame,
+}
+
+impl OnItsWay {
+    pub fn starting_at(at: InABlock) -> OnItsWay {
+        OnItsWay {
+            at,
+            a_finding_may_put_it: InWhichBlock::Any,
+        }
+    }
+
+    /// Where it is after `step`, or `None` when that touched it.
+    fn through(self, step: &Step) -> Option<OnItsWay> {
+        let range = step.moves(self.at.range)?;
+        Some(OnItsWay {
+            at: InABlock { range, ..self.at },
+            a_finding_may_put_it: match step.guess {
+                Guess::Elsewhere => self.a_finding_may_put_it,
+                Guess::Inside | Guess::HeldOrCrossed { .. } => InWhichBlock::TheSame,
+            },
+        })
+    }
+
+    /// The parts it is in after a finding, down the file. `None` when one is nowhere, or in a block that it may
+    /// not be put in.
+    pub fn after_the_finding(self, found: &BytesFound) -> Option<Vec<OnItsWay>> {
+        let parts = found.where_is(&self.at.range)?;
+        let may_be_there = |part: &InABlock| match self.a_finding_may_put_it {
+            InWhichBlock::Any => true,
+            InWhichBlock::TheSame => part.block == self.at.block,
+        };
+        let on_their_way = |at| OnItsWay { at, ..self };
+        parts
+            .iter()
+            .all(may_be_there)
+            .then(|| parts.into_iter().map(on_their_way).collect())
     }
 }

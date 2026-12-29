@@ -43,29 +43,56 @@ pub enum Edges {
     Guessed,
 }
 
-/// What is known of the edges of `stretch` after the change of `edits`. The stretch is measured in the
+/// What the guesses of one change did to a stretch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Guess {
+    /// None diffed a byte of it.
+    Elsewhere,
+    /// One diffed some of the stretch and nothing else.
+    Inside,
+    /// One reached over an edge, or held the whole stretch. `places_taken` are the places in the stretch before
+    /// the change that lost the bytes on both sides, counted from its first byte.
+    HeldOrCrossed { places_taken: Vec<Range<usize>> },
+}
+
+impl Guess {
+    /// What is known of the stretch's edges after the change.
+    pub fn edges(&self) -> Edges {
+        match self {
+            Guess::Elsewhere | Guess::Inside => Edges::Kept,
+            Guess::HeldOrCrossed { .. } => Edges::Guessed,
+        }
+    }
+}
+
+/// What the guesses among `edits`, one change, did to `stretch`. The stretch is measured in the
 /// text before the change, as is what a guessed edit diffed.
 ///
-/// The disk's change of a whole file is a guess over all of it, so nothing is known of the edges of
-/// `986..1044` any more. An agent that replaces the node `990..1043` guesses inside the stretch, and
-/// both edges are kept.
+/// The disk's change of a whole file is a guess over all of it, so it holds the stretch
+/// `986..1044` and every other. An agent that replaces the node `990..1043` guesses inside that
+/// stretch.
 ///
 /// A stretch with no bytes is held by a guess when its place is strictly inside what was diffed, or when
 /// that was the file's whole text, of `length_before` bytes. A guess that ends or begins at its place
-/// leaves it known.
-pub fn edges_after(stretch: &Range<usize>, edits: &[Edit], length_before: usize) -> Edges {
-    let is_known_after = |edit: &Edit| match edit {
+/// is elsewhere.
+pub fn guess_on(stretch: &Range<usize>, edits: &[Edit], length_before: usize) -> Guess {
+    let holds_or_crosses = |edit: &Edit| match edit {
         Edit::Guessed { diffed, .. } => {
             let is_of_the_whole_text = *diffed == (0..length_before);
-            let holds_none_of_it = diffed.is_empty() || !overlap(diffed, stretch);
-            !is_of_the_whole_text && (holds_none_of_it || is_guessed_inside(edit, stretch))
+            let reaches_it = !diffed.is_empty() && overlap(diffed, stretch);
+            is_of_the_whole_text || (reaches_it && !is_guessed_inside(edit, stretch))
         }
-        Edit::Exact { .. } | Edit::Moved { .. } => true,
+        Edit::Exact { .. } | Edit::Moved { .. } => false,
     };
-    if edits.iter().all(is_known_after) {
-        Edges::Kept
+    let is_inside = |edit: &Edit| is_guessed_inside(edit, stretch);
+    if edits.iter().any(holds_or_crosses) {
+        Guess::HeldOrCrossed {
+            places_taken: places_inside_what_was_replaced(stretch, edits),
+        }
+    } else if edits.iter().any(is_inside) {
+        Guess::Inside
     } else {
-        Edges::Guessed
+        Guess::Elsewhere
     }
 }
 
@@ -74,10 +101,7 @@ pub fn edges_after(stretch: &Range<usize>, edits: &[Edit], length_before: usize)
 ///
 /// In `986..1044`, `x` in place of `1040..1046` takes the places 1,041 to 1,044, the stretch's end with them:
 /// `55..59`. A key at 1,040 is still beside the byte 1,039, and its place is not taken.
-pub fn places_inside_what_was_replaced(
-    stretch: &Range<usize>,
-    edits: &[Edit],
-) -> Vec<Range<usize>> {
+fn places_inside_what_was_replaced(stretch: &Range<usize>, edits: &[Edit]) -> Vec<Range<usize>> {
     let places = replaced_in_the_text_before(edits).into_iter();
     let in_the_stretch = places.filter_map(|replaced| {
         let first = max(replaced.start + 1, stretch.start);

@@ -7,11 +7,10 @@ use std::ops::Range;
 
 use crate::workspace::{FilePath, LastChange, Refusal};
 
-use super::block::BlockNumber;
 use super::block_text_edit::{BlockTextEdit, EditInFile};
 use super::document::Document;
 use super::finding::InABlock;
-use super::passed::{Brought, StillToPass};
+use super::passed::{Brought, OnItsWay, StillToPass};
 use super::refusal::DocumentsRefusal;
 use super::stretch::overlap;
 
@@ -109,9 +108,9 @@ impl Document {
     /// range that reaches past the block's text is refused as `OutsideTheBlock`.
     ///
     /// An edit is refused as `TextChanged` too when a guess that held or crossed its block replaced
-    /// the bytes on both sides of its place (see `Step::moves`). So is one that goes through a finding
-    /// with a number that came while the block's edges were a guess, as it is not known what
-    /// bytes the block had before it. An edit beside a byte that the guess kept goes on otherwise.
+    /// the bytes on both sides of its place (see `Step::moves`). And once any guess
+    /// touched the block it was in, no later finding puts the edit in another block (see `OnItsWay`):
+    /// it stays there or is refused.
     fn where_it_is_now(&self, edit: &BlockTextEdit) -> Result<Vec<InABlock>, DocumentsRefusal> {
         let block = self.block_or_one_that_went(edit.block)?;
         let file = || block.file().clone();
@@ -124,7 +123,11 @@ impl Document {
         if edit.range.end > length.unwrap_or_else(|| block.length()) {
             return Err(DocumentsRefusal::OutsideTheBlock { block: edit.block });
         }
-        let now = self.brought_to_now(edit.block, edit.range.clone(), since);
+        let as_typed = OnItsWay::starting_at(InABlock {
+            block: edit.block,
+            range: edit.range.clone(),
+        });
+        let now = self.brought_to_now(as_typed, since);
         let in_one_piece = now.filter(|parts| self.touch_each_other(parts));
         Ok(in_one_piece.ok_or_else(text_changed)?)
     }
@@ -142,21 +145,20 @@ impl Document {
         })
     }
 
-    /// `range` of the block `block` after `still_to_pass`, and after what happened then to each block that a
-    /// finding put a part of it in. `None` when a part is nowhere.
+    /// `range` after `still_to_pass`, and after what happened then to each block that a finding put
+    /// a part of it in. `None` when a part is nowhere, or may not go where its bytes are.
     fn brought_to_now(
         &self,
-        block: BlockNumber,
-        range: Range<usize>,
+        range: OnItsWay,
         still_to_pass: StillToPass<'_>,
     ) -> Option<Vec<InABlock>> {
         match still_to_pass.bring(range)? {
-            Brought::ToNow(range) => Some(vec![InABlock { block, range }]),
+            Brought::ToNow(range) => Some(vec![range]),
             Brought::ToAFinding(found, range) => {
-                let parts = found.where_is(&range)?.into_iter().map(|part| {
-                    let holder = self.block_or_one_that_went(part.block).ok()?;
+                let parts = range.after_the_finding(found)?.into_iter().map(|part| {
+                    let holder = self.block_or_one_that_went(part.at.block).ok()?;
                     let after_it = holder.passed_after(found.number)?;
-                    self.brought_to_now(part.block, part.range, after_it)
+                    self.brought_to_now(part, after_it)
                 });
                 Some(parts.collect::<Option<Vec<_>>>()?.concat())
             }

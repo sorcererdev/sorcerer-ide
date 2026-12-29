@@ -22,8 +22,7 @@ use super::finding::{BytesFound, FindingNumber};
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
 use super::stretch::{
-    Edges, TypedIn, edges_after, has_a_text_typed_in_it, is_guessed_inside, overlap,
-    places_inside_what_was_replaced, through_edit,
+    Edges, TypedIn, guess_on, has_a_text_typed_in_it, is_guessed_inside, overlap, through_edit,
 };
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
@@ -487,11 +486,6 @@ impl Block {
         self
     }
 
-    /// Whether it is only a guess where the block's edges are.
-    pub fn is_at_a_guess(&self) -> bool {
-        matches!(self.whereabouts, Whereabouts::InTheText(Edges::Guessed))
-    }
-
     /// What `change` did to a block of the whole file, which remembers no changes. `None` for a
     /// stretch.
     pub fn whole_file_through(&self, change: &ChangeMade) -> Option<BlockChange> {
@@ -647,7 +641,7 @@ impl Block {
             return None;
         };
         let lines = lines_of(&change.text, &bytes);
-        let of_the_change = edges_after(&place.bytes, &change.edits, length_before(change));
+        let guess = guess_on(&place.bytes, &change.edits, length_before(change));
         Some(Step {
             change: BlockChange {
                 block: self.number,
@@ -668,11 +662,8 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: self.edges_after(of_the_change, change, typed_in),
-            places_taken: match of_the_change {
-                Edges::Kept => Vec::new(),
-                Edges::Guessed => places_inside_what_was_replaced(&place.bytes, &change.edits),
-            },
+            edges: self.edges_after(guess.edges(), change, typed_in),
+            guess,
         })
     }
 

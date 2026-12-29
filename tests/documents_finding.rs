@@ -594,56 +594,64 @@ fn typing_after_a_swap_lands_in_each() {
 }
 
 /// A key inside `1;` or `2;`, read before the swap, may be of bytes that the diff took out and put elsewhere.
-/// Where it was meant is not known, and it is never put in the other function.
+/// Where it was meant is not known then, and it is refused. The diff kept the other function as it was, and a
+/// key in that is made in its own block, beside the byte it was typed at.
 #[test]
-fn a_key_named_before_a_swap_is_refused() {
+fn a_key_named_before_a_swap_is_not_put_in_the_other_function() {
     let by_a_checkout = |core: &Core, text: &str| drop(core.checkout(OTHER_PATH, text));
     let by_an_agent = |core: &Core, text: &str| {
         core.agent_replaces(OTHER_PATH, "impl Clock {", text.trim_end());
         core.follow();
     };
-    for (before, after) in [(AT_THEN_NOW, NOW_THEN_AT), (NOW_THEN_AT, AT_THEN_NOW)] {
+    for (before, after, moved) in [(AT_THEN_NOW, NOW_THEN_AT, 1), (NOW_THEN_AT, AT_THEN_NOW, 0)] {
         for swap in [by_a_checkout as fn(&Core, &str), by_an_agent] {
             let core = Core::over(OTHER_PATH, before);
-            let at = core.add(OTHER_PATH, "fn at(&self) {");
-            let now = core.add(OTHER_PATH, "fn now(&self) {");
+            let named = [
+                core.add(OTHER_PATH, "fn at(&self) {"),
+                core.add(OTHER_PATH, "fn now(&self) {"),
+            ];
+            let (moved, kept) = (&named[moved], &named[1 - moved]);
 
             swap(&core, after);
 
-            for block in [&at, &now] {
-                let inside = block.text.find(';').unwrap();
-                let typed = core.try_to_type(&[(block, inside..inside, "0")]);
-                assert_eq!(typed, Err(text_changed(OTHER_PATH)));
-            }
+            let inside = moved.text.find(';').unwrap();
+            let typed = core.try_to_type(&[(moved, inside..inside, "0")]);
+            assert_eq!(typed, Err(text_changed(OTHER_PATH)));
             assert_eq!(core.text(OTHER_PATH), after);
-            assert_eq!(core.blocks()[0].text, at.text);
-            assert_eq!(core.blocks()[1].text, now.text);
+
+            let inside = kept.text.find(';').unwrap();
+            core.type_in(kept, inside..inside, "0");
+            let blocks = core.blocks();
+            let text_of = |named: &BlockNow| {
+                let mut blocks = blocks.iter();
+                &blocks
+                    .find(|block| block.number == named.number)
+                    .unwrap()
+                    .text
+            };
+            assert_eq!(*text_of(moved), moved.text);
+            assert_eq!(*text_of(kept), kept.text.replace(';', "0;"));
         }
     }
 }
 
 /// What is typed in a block after a guess says that its edges are right, for that text. It says nothing
-/// of a key from before the guess. That one is made only beside a byte that the diff kept, in the block that
-/// the finding gave the byte to.
+/// of a key from before the guess. The swap took the bytes of the one key. Those of the other that
+/// the diff kept are in a new block then, and it is not put there.
 #[test]
-fn a_key_whose_bytes_a_swap_took_is_refused_also_once_a_text_was_typed_after_it() {
+fn a_key_named_before_a_swap_is_refused_also_once_a_text_was_typed_after_it() {
     for (before, after, typed_in) in [(AT_THEN_NOW, NOW_THEN_AT, 0), (NOW_THEN_AT, AT_THEN_NOW, 1)]
     {
         let (core, named) = swapped_and_typed_in(before, after, typed_in);
         let text = core.text(OTHER_PATH);
-        let (kept, moved) = (&named[typed_in], &named[1 - typed_in]);
-        assert_ne!(core.blocks()[typed_in].finding, kept.finding);
+        assert_ne!(core.blocks()[typed_in].finding, named[typed_in].finding);
 
-        let inside = moved.text.find(';').unwrap();
-        let typed = core.try_to_type(&[(moved, inside..inside, "0")]);
-        assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+        for block in &named {
+            let inside = block.text.find(';').unwrap();
+            let typed = core.try_to_type(&[(block, inside..inside, "0")]);
+            assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+        }
         assert_eq!(core.text(OTHER_PATH), text);
-
-        let inside = kept.text.find(';').unwrap();
-        core.try_to_type(&[(kept, inside..inside, "0")]).unwrap();
-        let line = kept.text.lines().nth(1).unwrap();
-        let expected = text.replace(line, &line.replace(';', "0;"));
-        assert_eq!(core.text(OTHER_PATH), expected);
     }
 }
 
@@ -708,6 +716,79 @@ fn swapped_by_an_agent(before: &str, after: &str) -> (Core, [BlockNow; 2]) {
     let now = core.add(OTHER_PATH, "fn now(&self) {");
     core.agent_replaces(OTHER_PATH, "impl Clock {", after.trim_end());
     (core, [at, now])
+}
+
+/// An agent takes a helper out of the function that a person types in. What the diff kept of the function by
+/// chance is in the helper, and no key goes there.
+#[test]
+fn a_key_named_before_a_helper_was_taken_out_is_not_put_in_the_helper() {
+    for before_the_key in ["    ", "    on", "    one()"] {
+        let core = Core::over(OTHER_PATH, "fn a() {\n    one();\n}\n");
+        let a = core.add(OTHER_PATH, "fn a() {");
+        let with_a_helper = "fn a() {\n    helper()\n}\n\nfn helper() {\n    1\n}";
+        core.agent_replaces(OTHER_PATH, "fn a() {", with_a_helper);
+        core.follow();
+        core.settle(OTHER_PATH);
+        assert_eq!(numbers(&core.blocks()), [1, 2]);
+        let text = core.text(OTHER_PATH);
+
+        let place = a.text.find(before_the_key).unwrap() + before_the_key.len();
+        let typed = core.try_to_type(&[(&a, place..place, "X")]);
+
+        assert_eq!(typed, Err(text_changed(OTHER_PATH)), "{before_the_key:?}");
+        assert_eq!(core.text(OTHER_PATH), text);
+    }
+}
+
+/// Another program changes the file beside the key, in its block or elsewhere, and the blocks are found again.
+/// A blank line that was typed at the end of the block goes then, so that an edge moves.
+#[test]
+fn a_key_named_before_a_harmless_change_is_made_at_the_same_text() {
+    let changes = [
+        ("fn b", "/// Doc.\nfn b"),
+        ("fn a", "use x::y;\n\nfn a"),
+        ("2;", "3;"),
+        ("    2;\n}\n", "    2;\n}\n\nfn c() {}\n"),
+        ("    one();\n", "    one();\n    two();\n"),
+    ];
+    for (from, to) in changes {
+        for typed_below in ["", "\n"] {
+            let two_functions = "fn a() {\n    one();\n}\n\nfn b() {\n    2;\n}\n";
+            let core = Core::over(OTHER_PATH, two_functions);
+            let a = core.add(OTHER_PATH, "fn a() {");
+            core.add(OTHER_PATH, "fn b() {");
+            core.type_in(&a, a.text.len()..a.text.len(), typed_below);
+            core.follow();
+            core.save();
+            let a = core.blocks().remove(0);
+
+            let changed = core.text(OTHER_PATH).replace(from, to);
+            core.checkout(OTHER_PATH, &changed);
+            core.settle(OTHER_PATH);
+            assert_eq!(core.text(OTHER_PATH), changed);
+
+            let place = a.text.find("e();").unwrap();
+            let typed = core.try_to_type(&[(&a, place..place, "X")]);
+            assert_eq!(typed, Ok(()), "{to:?} with {typed_below:?}");
+            assert_eq!(core.text(OTHER_PATH), changed.replace("one", "onXe"));
+        }
+    }
+}
+
+/// The byte before the key was kept, and those after it were replaced by the end of `a` and a new function.
+/// The key itself takes that in.
+#[test]
+fn a_key_where_a_guess_begins_to_replace_stays_beside_the_byte_before_it() {
+    let core = Core::over(OTHER_PATH, "fn a() {\n    one();\n}\n");
+    let a = core.add(OTHER_PATH, "fn a() {");
+    // The `n` of `one` is kept as that of the new `fn`.
+    let changed = "fn a() {\n    1 + 2;\n    3;\n}\n\nfn k() {\n    4;\n}\n";
+    core.disk.write(OTHER_PATH, changed);
+
+    let place = a.text.find("one").unwrap();
+    core.type_in(&a, place..place, "X");
+
+    assert_eq!(core.text(OTHER_PATH), changed.replace("1 + 2", "X1 + 2"));
 }
 
 fn text_changed(path: &str) -> DocumentsRefusal {
@@ -826,6 +907,33 @@ fn texts_typed_at_one_byte_keep_their_order_once_a_block_went() {
             }
         }
     }
+}
+
+/// The block of another file that is above in the order says nothing of the place, as a finding in its own
+/// file moves it.
+#[test]
+fn texts_typed_at_one_byte_keep_their_order_whatever_is_found_in_another_file() {
+    let core = Core::over(OTHER_PATH, "\nfn a() {}\nfn b() {}\n");
+    core.make("src/third.rs", "fn c() {}\n");
+    core.follow();
+    core.add(OTHER_PATH, "fn a() {}");
+    core.add(OTHER_PATH, "fn b() {}");
+    core.add("src/third.rs", "fn c() {}");
+    core.type_in(&core.blocks()[0], 0..10, "");
+    core.follow();
+    let [upper, lower, c] = &core.blocks()[..] else {
+        panic!("three blocks");
+    };
+    core.settle(OTHER_PATH);
+    core.type_in(c, 10..10, "\nfn d() {}\n");
+    core.follow();
+    core.settle("src/third.rs");
+    assert_eq!(numbers(&core.blocks()), [2, 3, 4]);
+
+    core.try_to_type(&[(upper, 0..0, "// 1\n"), (lower, 0..0, "// 2\n")])
+        .unwrap();
+
+    assert_eq!(core.text(OTHER_PATH), "\n// 1\n// 2\nfn b() {}\n");
 }
 
 // The number of a finding

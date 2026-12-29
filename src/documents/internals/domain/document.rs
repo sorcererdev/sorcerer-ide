@@ -63,7 +63,7 @@ pub struct Document {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Gone {
     pub block: Block,
-    /// The block that was just above it down the files. It may have gone too.
+    /// The block that was just above it in its file. It may have gone too.
     pub above: Option<BlockNumber>,
 }
 
@@ -193,10 +193,15 @@ impl Document {
         place_of(block, &self.down_the_files)
     }
 
-    /// The block just above `block` down the files, whatever file it is of.
-    pub(super) fn block_above(&self, block: BlockNumber) -> Option<BlockNumber> {
-        let above = self.place_down_the_files(block)?.checked_sub(1)?;
-        self.down_the_files.get(above).copied()
+    /// The block just above `block` in its file. One of another file says nothing: a finding there moves it
+    /// down the order.
+    pub(super) fn block_above_in_its_file(&self, block: &Block) -> Option<BlockNumber> {
+        let place = self.place_down_the_files(block.number())?;
+        let mut above = self.down_the_files[..place].iter().rev().copied();
+        above.find(|number| {
+            self.block(*number)
+                .is_ok_and(|above| above.file() == block.file())
+        })
     }
 
     /// The place of a block among all of them and those that went, to sort by. One that went comes right after

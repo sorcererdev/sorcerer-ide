@@ -158,8 +158,8 @@ impl Document {
     /// those that went, which the document keeps for the keys that still name them. The block of a whole
     /// file needs neither: its bytes are the file's whatever is found.
     ///
-    /// Of a block whose edges were a guess it is not known what bytes it had, so nothing is said of where they
-    /// went. A key pressed before is refused then, whether the block was found, went or is lost.
+    /// Where the bytes went is said of a block whose edges were a guess too. What an edit
+    /// measured before went through says whether it may go there (see `OnItsWay`).
     fn with_the_finding_counted(
         self,
         before: &Document,
@@ -181,19 +181,17 @@ impl Document {
             if block.is_a_whole_file() {
                 return block;
             }
-            let before = before.block(block.number()).ok();
-            let is_sure = before.is_some_and(|before| !before.is_at_a_guess());
-            let mut had = had.iter();
-            let held = had.find(|held| is_sure && held.block == block.number());
+            let held = had.iter().find(|held| held.block == block.number());
             let found = held.map_or_else(
-                || BytesFound::nowhere(number),
+                || BytesFound::of_no_text(number),
                 |held| BytesFound::of(number, held, &has),
             );
+            let before = before.block(block.number()).ok();
             block.after_the_finding(found, before)
         };
         let went = went.into_iter().map(|block| Gone {
             block: after_it(block.clone()),
-            above: before.block_above(block.number()),
+            above: before.block_above_in_its_file(block),
         });
         let mut gone = self.gone.clone();
         gone.extend(went.map(Arc::new));
