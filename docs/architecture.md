@@ -932,7 +932,9 @@ names them.
   wait: the `j` of `j k` where a person types has no menu. A binding may have a `name` in the mapping file, which
   the list shows in place of the text of its actions. A list opened by hand (`show_keys`) takes the rows it needs
   and leaves the text at least 3; the menu takes at most 12. The view works that out (`KeyListState::most_rows`)
-  and the frame says it (`key_rows`), so the window has no limit of its own.
+  and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
+  hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
+
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,

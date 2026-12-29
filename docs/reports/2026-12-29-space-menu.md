@@ -17,9 +17,9 @@ window with a tool that controls the desktop failed: the tool found no window of
 | The menu | The list of keys is also shown when the keys that have begun have waited 250 ms. The next key narrows or closes it. |
 | Text does not wait | The `j` of `j k` while typing, or in the prompt, has no menu. |
 | Names | A binding may be written `{ do = "save", name = "save" }`. The list shows the name in place of the actions. |
-| The full list | It takes the rows it needs and leaves the text at least 3. The menu takes at most 12. |
+| The full list | It takes the rows it needs and leaves the text at least 3. The menu takes at most 12. `escape` closes the list once nothing else has begun. |
 
-**Tests:** 2,387 pass and none fail: 1,354 in the core, 936 in the view, 97 in the window. All was run on macOS.
+**Tests:** 2,389 pass and none fail: 1,354 in the core, 938 in the view, 97 in the window. All was run on macOS.
 
 ## What differs from the plan
 
@@ -46,7 +46,7 @@ The core did not change, so one that serves may go on. Leave typing before each 
 | 5 | `d`, then wait | No menu |
 | 6 | `d i`, then wait | The objects: `i w`, `i (` and the others |
 | 7 | With `j k` bound for typing in your own [mapping file](../../CONTRIBUTING.md#keys-and-recording-the-neovim-files): `i`, `j`, wait, `k` | No menu, however long the pause. The `j` is underlined at the cursor, and `k` leaves typing with no `j` in the text |
-| 8 | `space ?`, then `space ?` again | Every key that can be reached, or as many as leave 3 rows of text. Then the list is closed |
+| 8 | `space ?`, then `escape`. The same with `space ?` in place of `escape` | Every key that can be reached, or as many as leave 3 rows of text. Then the list is closed |
 
 The tests that hold these rows: `view/tests/menu.rs` for rows 1 to 7, `view/tests/key_list.rs` for row 8, and
 `window/tests/window.rs` for the 250 ms, the painted names and the painted full list.

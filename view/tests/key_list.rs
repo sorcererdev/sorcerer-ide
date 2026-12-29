@@ -35,13 +35,39 @@ fn space_questionmark_opens_and_closes_the_list() {
     assert_eq!(view.frame().keys, None);
 }
 
-/// A window of 15 rows shows 12 rows of the list, the last of them for what is left out.
+#[test]
+fn escape_closes_the_list() {
+    let mut view = opened(BUILT_IN);
+
+    press(&mut view, "escape");
+    assert_eq!(view.frame().keys, None);
+
+    press(&mut view, "escape");
+    assert_eq!(view.frame().keys, None);
+}
+
+/// What has begun is given up first, and the next `escape` closes the list.
+#[test]
+fn escape_gives_up_what_has_begun_before_it_closes_the_list() {
+    for begun in ["g", "d", "3", "v", "V", "i", ":"] {
+        let mut view = opened(BUILT_IN);
+
+        press(&mut view, begun);
+        press(&mut view, "escape");
+        assert!(view.frame().keys.is_some(), "{begun}");
+
+        press(&mut view, "escape");
+        assert_eq!(view.frame().keys, None, "{begun}");
+    }
+}
+
+/// A window of 20 rows shows 17 rows of the list, the last of them for what is left out.
 #[test]
 fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
     let lines = listed(BUILT_IN, "space ?");
 
-    let first: Vec<&str> = lines[..11].iter().map(|line| line.keys.as_str()).collect();
-    for keys in ["space ?", ":", "w"] {
+    let first: Vec<&str> = lines[..16].iter().map(|line| line.keys.as_str()).collect();
+    for keys in ["escape", "space ?", ":", "w"] {
         assert!(first.contains(&keys), "{keys} is not in {first:?}");
     }
 }

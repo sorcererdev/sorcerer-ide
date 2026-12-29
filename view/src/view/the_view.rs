@@ -615,6 +615,15 @@ impl View {
         self.key_list = self.key_list.toggled();
     }
 
+    pub(crate) fn close_the_key_list(&mut self) {
+        self.key_list = KeyListState::Closed;
+    }
+
+    /// Whether a person has the list of keys open. The menu does not count.
+    pub(crate) fn has_the_key_list_open(&self) -> bool {
+        self.key_list == KeyListState::Open
+    }
+
     /// The lines of the list of keys: while a person has it open, and as the menu, once the keys that have begun
     /// have waited. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {

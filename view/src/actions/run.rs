@@ -68,6 +68,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Repeat
         | Action::Save
         | Action::ShowKeys
+        | Action::HideKeys
         | Action::AskAction
         | Action::InsertText(_)
         | Action::PromptAccept
@@ -126,6 +127,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
+        Action::HideKeys => view.has_the_key_list_open(),
         Action::AskAction | Action::AddToDocument => view.prompt().is_none(),
         Action::InsertText(_) => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
@@ -165,6 +167,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Set { .. }
         | Action::Cancel
         | Action::ShowKeys
+        | Action::HideKeys
         | Action::AskAction
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -346,6 +349,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::Repeat
         | Action::Save
         | Action::ShowKeys
+        | Action::HideKeys
         | Action::AskAction
         | Action::InsertText(_)
         | Action::PromptAccept
@@ -397,6 +401,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Repeat
         | Action::Save
         | Action::ShowKeys
+        | Action::HideKeys
         | Action::AskAction
         | Action::PromptAccept
         | Action::PromptCancel
@@ -491,6 +496,7 @@ impl ToAnOperator<'_> {
             Action::CountDigit(_)
             | Action::Register(_)
             | Action::ShowKeys
+            | Action::HideKeys
             | Action::ScrollWithWheel => ToAnOperator::NoMatter,
             Action::Cancel | Action::PlaceCursor | Action::DragSelection => {
                 ToAnOperator::GiveUpFirst
@@ -560,6 +566,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Repeat => return view.repeat(),
         Action::Save => return view.save_the_files(),
         Action::ShowKeys => view.toggle_the_key_list(),
+        Action::HideKeys => view.close_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
         Action::InsertText(text) => {
             let text = text.as_deref().unwrap_or_default();

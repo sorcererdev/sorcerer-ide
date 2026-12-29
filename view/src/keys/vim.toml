@@ -218,6 +218,12 @@ drag = ["drag_selection", "set mode visual"]
 when = "mode != insert and prompt == closed"
 keys."space ?" = { do = "show_keys", name = "show all keys" }
 
+# `escape` closes the list too, once there is nothing else for it to give up. With the list closed
+# `hide_keys` cannot run, and `escape` is that of the layers above.
+[[layer]]
+when = "mode == normal and waiting == nothing and count == none and prompt == closed"
+keys."escape" = { do = ["hide_keys", "cancel"], name = "close this list" }
+
 # The prompt. A character that is typed goes into its line, without a binding.
 [[layer]]
 when = "prompt == open"

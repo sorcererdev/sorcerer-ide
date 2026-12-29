@@ -84,6 +84,7 @@ static REGISTRY: &[Entry] = &[
         "Drops the keys so far, and the waiting count, register and operator.",
     ),
     entry("show_keys", "", "Opens or closes the list of keys."),
+    entry("hide_keys", "", "Closes the list of keys."),
     entry("ask_action", "", "Opens the prompt for an action."),
     entry(
         "insert_text",
