@@ -92,11 +92,16 @@ impl View {
     /// Takes the answer to that. Where it is a refusal the blanks stay, and nobody is told: asked for
     /// once more, in a group of their own, they would take an undo of their own.
     pub(super) fn take_what_became_of_the_indents(&mut self, reply: &Reply) {
-        let Reply::Ok(Answer::Typed { group, changes, .. }) = reply else {
+        let Reply::Ok(Answer::Typed {
+            group,
+            made,
+            changes,
+        }) = reply
+        else {
             return;
         };
         self.changes = std::mem::take(&mut self.changes).edited(*group);
-        if self.apply(&[], changes).left == Left::ToReadAgain {
+        if self.apply(made, changes).left == Left::ToReadAgain {
             self.exchange.read_again();
         }
     }

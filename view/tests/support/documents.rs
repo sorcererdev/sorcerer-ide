@@ -8,7 +8,9 @@ use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
+use sorcerer_ide_view::selections::hidden_indent::HiddenIndent;
 use sorcerer_ide_view::selections::text::{BlockText, LineStarts};
+use std::sync::LazyLock;
 
 use sorcerer_ide_view::view::View;
 
@@ -81,10 +83,12 @@ pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
 
 /// The text of a block that is a whole file, for a test to make a [`DocumentText`] of.
 pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -> BlockText<'a> {
+    static NOTHING: LazyLock<HiddenIndent> = LazyLock::new(HiddenIndent::default);
     BlockText {
         number,
         text,
         line_starts,
+        hidden: &NOTHING,
         first_line_in_file: 1,
     }
 }
@@ -95,6 +99,7 @@ pub fn put_the_head_at(view: &mut View, byte: usize) {
     let before = &text[..byte];
     let line_start = before.rfind('\n').map_or(0, |at| at + 1);
     let downs = before.matches('\n').count();
+    // As many as the line has at most: what the block hides is not gone over.
     let rights = text[line_start..byte].chars().count();
     for action in ["collapse head", "move first_line", "move line_start"] {
         run(view, action);
@@ -103,7 +108,9 @@ pub fn put_the_head_at(view: &mut View, byte: usize) {
         run(view, "move down");
     }
     for _ in 0..rights {
-        run(view, "move right");
+        if head(view) < byte {
+            run(view, "move right");
+        }
     }
     assert_eq!(anchor_and_head(view), (byte, byte));
 }

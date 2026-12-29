@@ -1,5 +1,5 @@
 //! Keys pressed at random moments, while functions are divided off a block and joined to it again, leave the
-//! text that the same keys leave one by one in a block of the whole file.
+//! text that the same keys leave one by one: in a block of the whole file, and with a pause after each key.
 //!
 //! The keys and the moments come from fixed seeds. How fast the core is may change which messages have come at a
 //! moment, and never what the text is in the end.
@@ -7,11 +7,12 @@
 mod support;
 
 use std::iter::repeat_n;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
-use support::{A_PATH, Desk, VERSION_A, press, run};
+use support::{A_PATH, Desk, press, run};
 
 /// Among these are some that leave another text without the rule for a cursor in a block that begins inside a line.
 const SEEDS: std::ops::Range<u64> = 60..80;
@@ -19,10 +20,19 @@ const SEEDS: std::ops::Range<u64> = 60..80;
 /// How long the core is quiet before a pause is over. A shorter one only has fewer divisions told in it.
 const QUIET: Duration = Duration::from_millis(5);
 
-const FN_NOW: &str = "fn now(&self) -> SystemTime {";
+/// A file with a function at column 0, so that a block of it hides nothing, as a block of the whole file does.
+const AT_COLUMN_0: &str = "\
+use std::time::SystemTime;
 
-/// The end of line 37 in a block that starts with line 35.
-const END_OF_NOW: usize = 56;
+fn now() -> SystemTime {
+    SystemTime::UNIX_EPOCH
+}
+";
+
+const FN_AT_COLUMN_0: &str = "fn now() -> SystemTime {";
+
+/// The function `now` of version A, which is in an `impl`. A block of it hides four blanks.
+const FN_NOW: &str = "fn now(&self) -> SystemTime {";
 
 /// What is typed on one line. The first two are nodes from their `}` on.
 const LINES: [&str; 4] = [
@@ -38,18 +48,42 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_pressed_one_by_one() {
         let mut chance = Chance(seed);
         let keys = keys_by(&mut chance);
 
-        let at_random = text_after_keys_at_random(&keys, &mut chance);
-        let one_by_one = text_after_keys_one_by_one(&keys);
+        let node = Desk::on_nodes_of(AT_COLUMN_0, &[FN_AT_COLUMN_0]);
+        let at_random = text_after_keys_at_random(node, &keys, &mut chance);
+        let whole_file = Desk::on_the_file(AT_COLUMN_0);
+        let one_by_one = text_after_keys_one_by_one(whole_file, &keys);
 
         let keys = keys.join(" ");
         assert_eq!(at_random, one_by_one, "seed {seed}, keys {keys}");
     }
 }
 
-/// The file after `keys`, in a block of `now`. Requests are sent and messages taken between them, or not. A
+/// In a block that hides four blanks nobody can say from the whole file what the keys should leave, as they mean
+/// another thing there.
+#[test]
+fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each() {
+    let is_the_same = |seed: u64| {
+        let mut chance = Chance(seed);
+        let keys = keys_by(&mut chance);
+
+        let at_random = text_after_keys_at_random(Desk::on_nodes(&[FN_NOW]), &keys, &mut chance);
+        let with_pauses = text_after_keys_with_pauses(Desk::on_nodes(&[FN_NOW]), &keys);
+
+        let keys = keys.join(" ");
+        assert_eq!(at_random, with_pauses, "seed {seed}, keys {keys}");
+    };
+    // Most of the time goes by in pauses, so the seeds go side by side.
+    thread::scope(|side_by_side| {
+        for seed in SEEDS {
+            side_by_side.spawn(move || is_the_same(seed));
+        }
+    });
+}
+
+/// The file after `keys`, from the `}` of `now` on. Requests are sent and messages taken between them, or not. A
 /// person pauses most often before and after `escape`.
-fn text_after_keys_at_random(keys: &[String], chance: &mut Chance) -> Option<String> {
-    let mut desk = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -> Option<String> {
+    let mut desk = at_the_brace_of_now(desk);
     for key in keys {
         let is_escape = key == "escape";
         if is_escape && chance.is_one_in(2) {
@@ -64,6 +98,14 @@ fn text_after_keys_at_random(keys: &[String], chance: &mut Chance) -> Option<Str
         }
     }
     text_once_saved(desk)
+}
+
+/// The cursor at the `}` that ends the function `now`.
+fn at_the_brace_of_now(desk: Desk) -> Desk {
+    let text = desk.text();
+    let now = text.find("fn now").unwrap();
+    let to_the_brace = text[now..].find('}').unwrap();
+    desk.at(now + to_the_brace)
 }
 
 fn send_or_take(desk: &mut Desk, chance: &mut Chance) {
@@ -84,11 +126,20 @@ fn pause(desk: &mut Desk) {
     }
 }
 
-/// The file after `keys`, in a block of the whole of it, which is never divided.
-fn text_after_keys_one_by_one(keys: &[String]) -> Option<String> {
-    let start_of_now = VERSION_A.find("    fn now").unwrap();
-    let mut desk = Desk::on_version_a().at(start_of_now + END_OF_NOW);
+/// The file after `keys`, each done before the next. A block of a whole file is never divided meanwhile.
+fn text_after_keys_one_by_one(desk: Desk, keys: &[String]) -> Option<String> {
+    let mut desk = at_the_brace_of_now(desk);
     desk.press(&keys.join(" "));
+    text_once_saved(desk)
+}
+
+/// The file after `keys`, with all that the core tells of each taken before the next.
+fn text_after_keys_with_pauses(desk: Desk, keys: &[String]) -> Option<String> {
+    let mut desk = at_the_brace_of_now(desk);
+    for key in keys {
+        press(&mut desk.view, key);
+        pause(&mut desk);
+    }
     text_once_saved(desk)
 }
 

@@ -182,13 +182,13 @@ fn a_backspace_that_took_nothing_is_not_recorded() {
 /// text takes the place of both.
 #[test]
 fn text_that_was_taken_back_whole() {
-    let mut desk = desk_on("  a\n  b\n");
+    let mut desk = desk_on("  a\n  b\nc\n");
     desk.press("o x backspace escape");
-    assert_eq!(desk.text(), "  a\n  \n  b\n");
+    assert_eq!(desk.text(), "  a\n  \n  b\nc\n");
     assert_eq!(recorded(&desk.view)[2..4], ["insert_text x", "delete_back"]);
 
     desk.press("j .");
-    assert_typed(&desk, "  a\n  \n  b\n  \n", 12, "normal");
+    assert_typed(&desk, "  a\n  \n  b\n  \nc\n", 12, "normal");
 
     desk.press("A x backspace y backspace z escape");
     assert_eq!(recorded(&desk.view)[3], "insert_text z");

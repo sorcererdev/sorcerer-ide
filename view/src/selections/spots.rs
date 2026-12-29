@@ -61,7 +61,7 @@ impl Spot {
         let line = text.line(number)?;
         Some(Spot {
             line: number,
-            at: line.at(line.start()),
+            at: line.at(line.edge()),
         })
     }
 
@@ -88,7 +88,7 @@ impl Spot {
     /// Whether the spot is on a line with no characters.
     pub(crate) fn is_on_an_empty_line(self, text: &DocumentText) -> bool {
         text.line(self.line)
-            .is_some_and(|line| line.bytes().is_empty())
+            .is_some_and(|line| line.is_drawn_empty())
     }
 
     /// The spot after this one: the next character, then the line's end, then the start of the

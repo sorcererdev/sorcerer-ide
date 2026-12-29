@@ -99,7 +99,9 @@ fn an_indent_nobody_typed_after_goes() {
         ("a\nb", "o j k", "a\n\nb", 2),
         ("  a\nb", "A enter enter j k", "  a\n\n\nb", 5),
     ] {
-        let desk = desk_after(text, 0, keys);
+        // The cursor is at the first place there is: behind the blanks where they are all hidden.
+        let mut desk = Desk::with_mapping(NEW_LINES, text);
+        desk.press(keys);
         assert_typed(&desk, left, at, "normal");
     }
 }
@@ -454,7 +456,7 @@ fn a_change_of_a_line_of_blanks_gives_it_its_indent() {
 
 #[test]
 fn a_count_makes_one_line() {
-    let desk = desk_after("  a\n", 0, "3 o x escape");
+    let desk = desk_after("  a\n", 2, "3 o x escape");
 
     assert_eq!(desk.text(), "  a\n  x\n");
     assert_eq!(desk.view.context("count"), Some("none"));

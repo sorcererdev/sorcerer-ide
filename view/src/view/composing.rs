@@ -44,7 +44,7 @@ impl View {
     }
 
     /// The text of the line the system's input method is to compose in, and the byte in it where the
-    /// composition goes.
+    /// composition goes. It is the line as it is drawn, without the indentation its block hides.
     ///
     /// In the document it is the first head's line, without its line end, and the head's byte in it: with
     /// the head on the `t` of `étoile` that is `("étoile", 2)`. An empty line gives `("", 0)`. It is
@@ -58,8 +58,9 @@ impl View {
         }
         let head = self.first_head()?;
         let line = self.text().line_at(head)?;
-        let byte = head.byte.checked_sub(line.start())?;
-        Some((line.text().to_string(), byte.min(line.text().len())))
+        let byte = head.byte.checked_sub(line.edge())?;
+        let drawn = line.drawn_text();
+        Some((drawn.to_string(), byte.min(drawn.len())))
     }
 
     /// A composition is open, or has changed: `text` is all of it. Empty text, or no place to type it, gives

@@ -35,9 +35,11 @@ fn main() {
 
 ### The model: the text as it is drawn
 
-**The hidden indentation of a block is the run of blanks that all its lines share**, lines of only blanks
-not counted. It is not drawn. For a person the block starts at the left edge, and everything a person does is
-done to the text as drawn:
+**Each block knows its hidden indentation: the run of blanks that all its lines shared when it came**, lines of
+only blanks not counted. The text as drawn and the text of the file are translations of each other: a line of
+the file is the hidden indentation and the drawn line, and a drawn line with nothing on it is an empty line. A
+person edits the drawn text, and each edit is translated once, on its way to the core. So for a person the block
+starts at the left edge:
 
 - `0`, `h`, `^` and backspace treat the left edge as the start of the line. The cursor is never inside the
   hidden part. Backspace at the edge joins the line to the one above, as at the start of any line.
@@ -52,14 +54,18 @@ done to the text as drawn:
   ends of lines.
 - A block whose lines are all blank keeps the hidden indentation it had last. So `cc` on a block of one line
   types at the same place in the file.
+- What a person types in the block never changes its hidden indentation. So `c w static` on `const A: u8 = 1;`
+  types at the right place, although the line starts with a blank in between.
 
 The file keeps its indentation; only the edits above ever change it.
 
 Consequences to know:
 
 - A block with a line at column 0, such as one in a raw string, has nothing to hide and is drawn as it is.
-- Moving *all* lines of a block in or out changes the file and not the picture. So a shift says in the status
-  row what it did: `3 lines moved in, now at column 8`.
+- `>` on all lines of a block is seen, as the hidden indentation does not follow. `<` moves nothing further left
+  than the left edge: to give a definition less indentation than it came with, open the whole file. An edit
+  by somebody else, an undo or a new reading works the hidden indentation out again, and the block may then
+  move once.
 - Text pasted between blocks of different depth may need a `>>`.
 
 ### Where

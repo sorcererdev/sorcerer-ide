@@ -66,7 +66,7 @@ impl Taken {
         let cursor = match object {
             Object::Line => head,
             _ if is_a_word => range_of(&Object::InsideWord, head, 1, text)?.start,
-            _ => covered.start,
+            _ => text.not_before_the_edge(covered.start),
         };
         let ends_at_a_line_start =
             is_a_word && range_of(&Object::InsideWordOrWholeLines, head, times, text)?.whole_lines;

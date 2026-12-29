@@ -129,7 +129,7 @@ fn an_undo_in_flight_is_not_sent_again() {
 /// What a row still had to do goes with it, and so do the keys behind it.
 #[test]
 fn the_rest_of_the_row_and_the_line_are_dropped() {
-    let mut desk = Desk::on_text("one two\n");
+    let mut desk = Desk::on_text("one two\nend\n");
     desk.press_with_the_reply_held("c w a b : q enter");
     desk.view.take(Input::Click(Pointer { row: 1, column: 5 }));
     desk.wait_until_the_core_has_answered();
@@ -139,7 +139,7 @@ fn the_rest_of_the_row_and_the_line_are_dropped() {
     assert_nothing_waits(&mut desk.view);
 
     desk.connect_again();
-    assert_typed(&desk, " two\n", 0, "normal");
+    assert_typed(&desk, " two\nend\n", 0, "normal");
     assert_eq!(desk.view.next_effect(), None, "`q` was in line");
     assert!(edits_sent(&desk).is_empty());
 }
@@ -422,7 +422,7 @@ fn a_mark_in_doubt_is_not_asked_for_while_the_core_is_gone() {
 /// The blanks that `o` gave stay when the connection closes: they were given in a change that has closed.
 #[test]
 fn a_given_indent_when_the_connection_closes() {
-    let mut desk = Desk::on_text("  a\n");
+    let mut desk = Desk::on_text("  a\nb\n");
     desk.press("o");
     desk.lose_the_connection();
 
@@ -430,7 +430,7 @@ fn a_given_indent_when_the_connection_closes() {
     assert_nothing_waits(&mut desk.view);
 
     desk.connect_again();
-    assert_typed(&desk, "  a\n  \n", 5, "normal");
+    assert_typed(&desk, "  a\n  \nb\n", 5, "normal");
 }
 
 // --- Keys that began before ------------------------------------------------------------------------

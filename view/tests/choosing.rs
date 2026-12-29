@@ -28,6 +28,9 @@ const TO_AT: &str = "space a f i x enter p u b space f n space a t";
 
 const IN_THE_DOCUMENT: &str = "  (in the document)";
 
+/// Where the text of both functions begins: they are in an `impl`, and the four blanks before them are hidden.
+const THE_LEFT_EDGE: usize = 4;
+
 fn choices(view: &View) -> Choices {
     view.frame().choices.expect("the list is open")
 }
@@ -89,7 +92,7 @@ fn an_empty_document_gets_its_first_block() {
     desk.press("enter");
 
     assert_eq!(desk.view.blocks()[0].first_line, AT);
-    assert_eq!(head(&desk.view), 0);
+    assert_eq!(head(&desk.view), THE_LEFT_EDGE);
     assert_eq!(desk.view.status(), "main  1 block");
 }
 
@@ -211,7 +214,10 @@ fn enter_on_a_node_adds_it_at_the_top_with_the_cursor_in_it() {
     assert_eq!(desk.view.blocks().len(), 2);
     assert_eq!(desk.view.blocks()[0].first_line, AT);
     let at = desk.view.selections()[0].head();
-    assert_eq!((at.block, at.byte), (desk.view.blocks()[0].number, 0));
+    assert_eq!(
+        (at.block, at.byte),
+        (desk.view.blocks()[0].number, THE_LEFT_EDGE)
+    );
     assert_eq!(desk.view.selections().len(), 1);
     assert_closed(&desk.view);
     assert_eq!(desk.view.status(), "main  2 blocks");
@@ -377,7 +383,7 @@ fn keys_typed_ahead_go_to_the_files_the_nodes_and_the_added_block() {
 
     assert_eq!(desk.view.blocks().len(), 2);
     // The block begins at the comment above `at`, which is part of it.
-    let first = "jx    /// A clock that always says `time`.";
+    let first = "    jx/// A clock that always says `time`.";
     assert_eq!(desk.text().lines().next(), Some(first));
     assert_eq!(
         desk.view.blocks()[1].text.lines().next(),
@@ -565,7 +571,7 @@ fn space_x_takes_the_block_under_the_cursor_out() {
 
     assert_eq!(numbers(&desk.view), [now]);
     assert_eq!(desk.view.blocks()[0].first_line, NOW);
-    assert_eq!(first_head(&desk.view), (now, 0));
+    assert_eq!(first_head(&desk.view), (now, THE_LEFT_EDGE));
     assert_eq!(desk.view.status(), "main  1 block");
     assert_eq!(desk.view.context("mode"), Some("normal"));
 }
@@ -574,9 +580,9 @@ fn space_x_takes_the_block_under_the_cursor_out() {
 fn the_last_block_of_a_file_with_unsaved_edits_stays_and_the_refusal_is_said() {
     let desk = with_an_unsaved_edit_and_space_x_pressed();
 
-    assert!(desk.text().starts_with('x'));
+    assert!(desk.text().starts_with("    x"));
     assert_eq!(desk.view.blocks().len(), 1);
-    assert_eq!(head(&desk.view), 0);
+    assert_eq!(head(&desk.view), THE_LEFT_EDGE);
     assert_eq!(
         desk.view.status(),
         format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")

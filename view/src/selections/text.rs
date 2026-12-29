@@ -4,13 +4,14 @@
 
 use std::ops::{Range, RangeInclusive};
 
+use crate::selections::hidden_indent::HiddenIndent;
 use crate::selections::position::Position;
 
 /// How many columns a tab stop is apart.
 const TAB_WIDTH: usize = 4;
 
 /// A place in the drawn document: a row, counted from 0 at the first block's header, and a column,
-/// counted as the row is drawn (a tab runs to the next stop of 4).
+/// counted from the left edge as the row is drawn (a tab runs to the next stop of 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub row: usize,
@@ -45,27 +46,46 @@ impl LineStarts {
     }
 
     /// Line `index`, from 0, of `text`, which these starts were found in and which is the text of
-    /// the block numbered `block`.
-    pub(crate) fn line<'a>(&self, block: u64, text: &'a str, index: usize) -> Option<Line<'a>> {
-        let start = *self.0.get(index)?;
-        let past_the_line_end = self.0.get(index + 1).copied().unwrap_or(text.len());
+    /// the block numbered `block`, that hides `hidden`.
+    pub(crate) fn line<'a>(
+        &self,
+        block: u64,
+        text: &'a str,
+        index: usize,
+        hidden: &HiddenIndent,
+    ) -> Option<Line<'a>> {
+        let start = self.start_of(index)?;
+        let past_the_line_end = self.start_of(index + 1).unwrap_or(text.len());
         let line = text[start..past_the_line_end].trim_end_matches('\n');
+        let line = line.strip_suffix('\r').unwrap_or(line);
         Some(Line {
             block,
             start,
-            text: line.strip_suffix('\r').unwrap_or(line),
+            hidden: hidden.length_in(line),
+            text: line,
             past_the_line_end,
         })
+    }
+
+    /// The byte that line `index`, from 0, starts at.
+    pub(crate) fn start_of(&self, index: usize) -> Option<usize> {
+        self.0.get(index).copied()
     }
 }
 
 /// One line of a block. Line 36 of version A of `fixed_clock.rs` starts at byte 1020, ends at 1037,
 /// where its line end is, and byte 1038 is past its line end. Its bytes are those of the block's
 /// text.
+///
+/// It begins at two places. Its start is where it begins in the file, and its edge where it is drawn from, behind
+/// what its block hides. What a person sees or moves on goes by the edge, and what is taken or put in as whole
+/// lines by the start.
 #[derive(Clone, Copy, Debug)]
 pub struct Line<'a> {
     block: u64,
     start: usize,
+    /// How many of its first bytes are hidden.
+    hidden: usize,
     /// Without its line end, `\n` or `\r\n`.
     text: &'a str,
     past_the_line_end: usize,
@@ -80,14 +100,26 @@ impl Line<'_> {
         }
     }
 
-    /// The bytes of the line without its line end.
+    /// The bytes of the line in the file, without its line end.
     pub fn bytes(&self) -> Range<usize> {
         self.start..self.end()
     }
 
-    /// Where the line starts.
+    /// The bytes of the line that are drawn: from its left edge up to its line end.
+    pub fn drawn_bytes(&self) -> Range<usize> {
+        self.edge()..self.end()
+    }
+
+    /// Where the line starts in the file. It is for what takes or puts in whole lines, and for what an indent
+    /// in the file is.
     pub fn start(&self) -> usize {
         self.start
+    }
+
+    /// Where the line is drawn from: its start, and the hidden blanks it has. For a person the line begins
+    /// here, and no cursor is before it.
+    pub fn edge(&self) -> usize {
+        self.start + self.hidden
     }
 
     /// Where the line's characters end, which is where its line end is, if it has one.
@@ -95,9 +127,14 @@ impl Line<'_> {
         self.start + self.text.len()
     }
 
-    /// The line's characters, without its line end.
-    pub fn text(&self) -> &str {
-        self.text
+    /// The line's characters as they are drawn, without its line end and without what is hidden.
+    pub fn drawn_text(&self) -> &str {
+        &self.text[self.hidden..]
+    }
+
+    /// Whether nothing of the line is drawn: it is empty, or has no more than hidden blanks.
+    pub fn is_drawn_empty(&self) -> bool {
+        self.drawn_text().is_empty()
     }
 
     /// Where the next line starts, or where the text ends.
@@ -112,10 +149,11 @@ impl Line<'_> {
             .map_or(self.end(), |at| self.start + at)
     }
 
-    /// The blanks at the line's start, but no more than those before `byte`: four of them for byte 1024
-    /// on line 36 of version A, and all eight for any byte from 1028 on.
+    /// The blanks at the line's start in the file, but no more than those before `byte`: four of them for byte
+    /// 1024 on line 36 of version A, and all eight for any byte from 1028 on. The hidden ones are among them.
     pub(crate) fn blanks_before(&self, byte: usize) -> &str {
-        &self.text[..self.within(byte.min(self.first_non_blank()))]
+        let up_to = byte.min(self.first_non_blank());
+        &self.text[..up_to.saturating_sub(self.start)]
     }
 
     /// `byte`, or the first character after it that is no blank, or the line's end.
@@ -125,16 +163,16 @@ impl Line<'_> {
             .map_or(self.end(), |(at, _)| at)
     }
 
-    /// `count` characters before `byte`, or the line's start when it is nearer. `None` at the
-    /// line's start. `byte` must be at a character boundary of the block's text: inside a
+    /// `count` characters before `byte`, or the line's left edge when it is nearer. `None` at the
+    /// left edge. `byte` must be at a character boundary of the block's text: inside a
     /// character, this panics.
     pub fn back(&self, byte: usize, count: usize) -> Option<usize> {
-        self.text[..self.within(byte)]
+        self.drawn_text()[..self.within(byte)]
             .char_indices()
             .rev()
             .take(count)
             .last()
-            .map(|(at, _)| self.start + at)
+            .map(|(at, _)| self.edge() + at)
     }
 
     /// `count` characters after `byte`, or the line's end when it is nearer. `None` at the line's
@@ -142,69 +180,72 @@ impl Line<'_> {
     /// panics.
     pub fn forward(&self, byte: usize, count: usize) -> Option<usize> {
         let within = self.within(byte);
-        self.text[within..]
+        self.drawn_text()[within..]
             .char_indices()
             .take(count)
             .last()
-            .map(|(at, character)| self.start + within + at + character.len_utf8())
+            .map(|(at, character)| self.edge() + within + at + character.len_utf8())
     }
 
     /// `byte`, pulled back from the line's end onto its last character. A line with no characters
-    /// has only its start to rest on.
+    /// has only its left edge to rest on.
     pub fn on_a_character(&self, byte: usize) -> usize {
         if byte < self.end() {
             byte
         } else {
-            self.back(self.end(), 1).unwrap_or(self.start)
+            self.back(self.end(), 1).unwrap_or(self.edge())
         }
     }
 
     /// The character that starts at `byte`, or `None` at the line's end. `byte` must be at a
     /// character boundary of the block's text. On line 36 of version A, byte 1033 is `t`.
     pub fn character_at(&self, byte: usize) -> Option<char> {
-        self.text[self.within(byte)..].chars().next()
+        self.drawn_text()[self.within(byte)..].chars().next()
     }
 
-    /// The characters of the line, each with the byte it starts at, but not its line end. Line 36
-    /// of version A gives 1020 for the first of its blanks and 1036 for its last character, `e`.
+    /// The characters of the line that are drawn, each with the byte it starts at, but not its line end. Line
+    /// 36 of version A, where nothing is hidden, gives 1020 for the first of its blanks and 1036 for its last
+    /// character, `e`.
     pub fn characters(&self) -> impl Iterator<Item = (usize, char)> + '_ {
-        self.text
+        self.drawn_text()
             .char_indices()
-            .map(|(at, character)| (self.start + at, character))
+            .map(|(at, character)| (self.edge() + at, character))
     }
 
-    /// The column `byte` is drawn at. The line end has one column and all of it is there: in
-    /// `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
+    /// The column `byte` is drawn at, counted from the left edge. The line end has one column and all of it is
+    /// there: in `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
     /// block's text: inside a character, this panics.
     pub fn column_of(&self, byte: usize) -> usize {
-        self.text[..self.within(byte)].chars().fold(0, column_after)
+        self.drawn_text()[..self.within(byte)]
+            .chars()
+            .fold(0, column_after)
     }
 
     /// The byte of the character drawn at `column`, or the line's end when the line is shorter.
     pub fn byte_at(&self, column: usize) -> usize {
-        self.text
-            .char_indices()
+        self.characters()
             .scan(0, |end, (at, character)| {
                 *end = column_after(*end, character);
                 Some((at, *end))
             })
             .find(|(_, end)| *end > column)
-            .map_or(self.end(), |(at, _)| self.start + at)
+            .map_or(self.end(), |(at, _)| at)
     }
 
-    /// The columns of this line that `bytes` of its block take, or `None` when they take none. A
-    /// line end is one column past the last character: the whole of line 36 of version A, which
+    /// The columns of this line that `bytes` of its block take, or `None` when they take none of what is
+    /// drawn. A line end is one column past the last character: the whole of line 36 of version A, which
     /// has 17 characters, is `0..18`.
     pub fn columns_in(&self, bytes: &Range<usize>) -> Option<Range<usize>> {
-        let from = bytes.start.max(self.start);
+        let from = bytes.start.max(self.edge());
         let to = bytes.end.min(self.past_the_line_end);
         let line_end = usize::from(to > self.end());
         (from < to).then(|| self.column_of(from)..self.column_of(to) + line_end)
     }
 
-    /// How far into the line's characters `byte` is.
+    /// How far into the characters that are drawn `byte` is.
     fn within(&self, byte: usize) -> usize {
-        byte.saturating_sub(self.start).min(self.text.len())
+        let drawn = self.drawn_bytes();
+        byte.clamp(drawn.start, drawn.end) - drawn.start
     }
 }
 
@@ -235,6 +276,8 @@ pub struct BlockText<'a> {
     pub text: &'a str,
     /// Those of `text`, or none for a block that shows no text.
     pub line_starts: &'a LineStarts,
+    /// The indentation of `text` that is not drawn.
+    pub hidden: &'a HiddenIndent,
     pub first_line_in_file: usize,
 }
 
@@ -249,6 +292,7 @@ struct BlockInDocument<'a> {
     number: u64,
     text: &'a str,
     line_starts: &'a LineStarts,
+    hidden: &'a HiddenIndent,
     first_line_in_file: usize,
     /// The row of its header.
     first_row: usize,
@@ -270,6 +314,7 @@ impl<'a> DocumentText<'a> {
                     number: block.number,
                     text: block.text,
                     line_starts: block.line_starts,
+                    hidden: block.hidden,
                     first_line_in_file: block.first_line_in_file,
                     first_row,
                     first_line,
@@ -289,9 +334,10 @@ impl<'a> DocumentText<'a> {
     /// Line `number` of the document, from 0.
     pub fn line(&self, number: usize) -> Option<Line<'a>> {
         let block = self.block_of_line(number)?;
+        let index = number - block.first_line;
         block
             .line_starts
-            .line(block.number, block.text, number - block.first_line)
+            .line(block.number, block.text, index, block.hidden)
     }
 
     /// The number of the line `position` is on. `None` when there is no such position: its block is
@@ -310,19 +356,20 @@ impl<'a> DocumentText<'a> {
         self.line(self.number_of_line_at(position)?)
     }
 
-    /// The start of the first line; `None` when no block shows its text.
+    /// The left edge of the first line; `None` when no block shows its text.
     pub fn first_position(&self) -> Option<Position> {
-        self.line(0).map(|line| line.at(line.start()))
+        self.line(0).map(|line| line.at(line.edge()))
     }
 
     /// The place of the character just before `position`: the line end counts as one, so before
     /// byte 1038 of version A, the start of line 37, it is byte 1037, and before byte 1037 it is
-    /// 1036. `None` at the start of the document, and where `position` is no place.
+    /// 1036. Before a line's left edge it is the end of the line above. `None` at the left edge of the document's
+    /// first line, and where `position` is no place.
     pub fn character_before(&self, position: Position) -> Option<Position> {
         let line = self.line_at(position)?;
         if position.byte > line.end() {
             Some(line.at(line.end()))
-        } else if position.byte > line.start() {
+        } else if position.byte > line.edge() {
             line.back(position.byte, 1).map(|byte| line.at(byte))
         } else {
             let above = self.line(self.number_of_line_at(position)?.checked_sub(1)?)?;
@@ -353,27 +400,51 @@ impl<'a> DocumentText<'a> {
 
     /// The place past the character at `position`. A line end counts as one, but not that of the
     /// document's last line, which has no line below it: from byte 1037 of version A it is 1038,
-    /// and from byte 1045, the end of line 38, it is 1045. `None` where `position` is no place.
+    /// and from byte 1045, the end of line 38, it is 1045. What a line below hides is passed over. `None` where
+    /// `position` is no place.
     pub(crate) fn past_the_character_at(&self, position: Position) -> Option<Position> {
         let number = self.number_of_line_at(position)?;
         let line = self.line(number)?;
-        let past_the_line = if number + 1 == self.line_count() {
-            position.byte.max(line.end())
-        } else {
-            line.past_the_line_end()
+        let past_the_line = || {
+            if number + 1 == self.line_count() {
+                line.at(position.byte.max(line.end()))
+            } else {
+                self.past_the_line(number, &line)
+            }
         };
-        Some(line.at(line.forward(position.byte, 1).unwrap_or(past_the_line)))
+        let next_on_the_line = line.forward(position.byte, 1).map(|byte| line.at(byte));
+        Some(next_on_the_line.unwrap_or_else(past_the_line))
+    }
+
+    /// Where the drawn text goes on behind the line end of `line`, which has the number `number`: the left edge
+    /// of the line below it in its block, or the end of its block's text.
+    pub(crate) fn past_the_line(&self, number: usize, line: &Line) -> Position {
+        let end = line.at(line.past_the_line_end());
+        let below = self.line(number + 1);
+        below
+            .map(|below| below.at(below.edge()))
+            .filter(|edge| edge.block == end.block)
+            .unwrap_or(end)
     }
 
     /// `position` while there is such a place, and otherwise the nearest one before it in its
     /// block: with the block cut to its first two lines, byte 1044 of version A becomes 56, the end
     /// of line 2. No place lies inside a character or a line end, or behind that of the last line: in
-    /// `ab\r\nx` byte 3 becomes 2. `None` when the block is gone or shows no text.
+    /// `ab\r\nx` byte 3 becomes 2. One in what a line hides goes on to the line's left edge. `None` when the
+    /// block is gone or shows no text.
     pub fn nearest(&self, position: Position) -> Option<Position> {
         let block = self.block_of(position)?;
         let byte = block.text.floor_char_boundary(position.byte);
         let line = self.line_at(Position { byte, ..position })?;
-        Some(line.at(byte.min(line.end())))
+        let drawn = line.drawn_bytes();
+        Some(line.at(byte.clamp(drawn.start, drawn.end)))
+    }
+
+    /// `position`, or the left edge of its line where it is in what that hides. So the start of a whole line is
+    /// where a cursor can be.
+    pub(crate) fn not_before_the_edge(&self, position: Position) -> Position {
+        self.line_at(position)
+            .map_or(position, |line| line.at(position.byte.max(line.edge())))
     }
 
     /// The two positions, the one nearer the document's top first.

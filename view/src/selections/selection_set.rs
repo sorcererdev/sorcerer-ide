@@ -114,11 +114,15 @@ impl SelectionSet {
 
     /// Each cursor on the line that it is in: from a block that has only the end of that line to the one above, as
     /// [`on_the_line_it_is_in`] says. A selection that covers something stays.
-    pub(crate) fn on_the_lines_they_are_in(&self, blocks: &[WireBlock]) -> SelectionSet {
+    pub(crate) fn on_the_lines_they_are_in(
+        &self,
+        blocks: &[WireBlock],
+        text: &DocumentText,
+    ) -> SelectionSet {
         self.each(|selection| {
             let its_place = on_the_line_it_is_in(selection.head(), blocks);
             if selection.is_empty() && its_place != selection.head() {
-                Selection::empty_at(its_place)
+                Selection::empty_at(text.not_before_the_edge(its_place))
             } else {
                 *selection
             }

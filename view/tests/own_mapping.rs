@@ -117,11 +117,11 @@ fn the_example_of_contributing_works() {
     assert_eq!(mapping_at_start(Some(example)).1, None);
 
     for (keys, text, at) in [
-        ("$ H", "  one\n", 2),
-        ("i j a H j k", "jaH  one\n", 2),
-        ("i a j escape", "aj  one\n", 1),
+        ("$ H", "  one\ntwo\n", 2),
+        ("i j a H j k", "jaH  one\ntwo\n", 2),
+        ("i a j escape", "aj  one\ntwo\n", 1),
     ] {
-        let mut desk = Desk::with_mapping(example, "  one\n");
+        let mut desk = Desk::with_mapping(example, "  one\ntwo\n");
         desk.press(keys);
         assert_typed(&desk, text, at, "normal");
     }

@@ -60,7 +60,7 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::LastCharacterOfTheCount => line
             .forward(head.byte, times.saturating_sub(1))
             .map(|byte| line.at(byte)),
-        Target::LineStart => Some(line.at(line.start())),
+        Target::LineStart => Some(line.at(line.edge())),
         Target::FirstNonBlank => Some(line.at(line.on_a_character(line.first_non_blank()))),
         Target::FirstNonBlankOrLineEnd => Some(line.at(line.first_non_blank())),
         Target::LineEnd | Target::LineEndOrLinesLeftBlank if number == last && times > 1 => None,
@@ -246,7 +246,7 @@ pub(crate) fn up_to_or_whole_lines(
 ) -> Option<Covered> {
     let first_line = text.number_of_line_at(first)?;
     let last_line = text.number_of_line_at(last)?;
-    let is_at_a_line_start = text.line(last_line)?.start() == last.byte;
+    let is_at_a_line_start = last.byte <= text.line(last_line)?.edge();
     if first_line == last_line || !is_at_a_line_start {
         return Some(characters(first, last));
     }

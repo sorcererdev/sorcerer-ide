@@ -122,7 +122,7 @@ fn blanks_before(first: Run, last: Run, text: &DocumentText) -> Option<Run> {
     let line = text.line(first.line)?;
     let before = line.back(first.from, 1)?;
     let blanks = Run::containing(Spot::of(line.at(before), text)?, text)?;
-    (blanks.class == Class::Blank && blanks.from > line.start()).then_some(blanks)
+    (blanks.class == Class::Blank && blanks.from > line.edge()).then_some(blanks)
 }
 
 /// What the runs from `first` to `last` cover.
@@ -174,12 +174,12 @@ impl Run {
     fn containing(spot: Spot, text: &DocumentText) -> Option<Run> {
         let line = text.line(spot.line_number())?;
         let (block, line_number) = (spot.position().block, spot.line_number());
-        if line.bytes().is_empty() {
+        if line.is_drawn_empty() {
             return Some(Run {
                 block,
                 line: line_number,
-                from: line.start(),
-                to: line.past_the_line_end(),
+                from: line.edge(),
+                to: text.past_the_line(line_number, &line).byte,
                 class: Class::Blank,
             });
         }
@@ -218,7 +218,7 @@ impl Run {
         }
         let below = text.line(self.line + 1)?;
         let second_character = below
-            .forward(below.start(), 1)
+            .forward(below.edge(), 1)
             .filter(|byte| *byte < below.end());
         let spot = match second_character {
             Some(byte) => Spot::of(below.at(byte), text)?,
@@ -229,7 +229,7 @@ impl Run {
 
     fn is_an_empty_line(self, text: &DocumentText) -> bool {
         text.line(self.line)
-            .is_some_and(|line| line.bytes().is_empty())
+            .is_some_and(|line| line.is_drawn_empty())
     }
 
     fn start(self) -> Position {

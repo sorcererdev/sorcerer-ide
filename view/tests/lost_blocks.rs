@@ -87,7 +87,9 @@ fn view_in_the_second_with(text: &str) -> View {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
     press(&mut view, "y w j");
     assert_eq!(view.selections()[0].head().block, 2);
-    assert_eq!(head(&view), 0);
+    // It has one line, whose blanks are hidden.
+    let hidden = text.len() - text.trim_start_matches(' ').len();
+    assert_eq!(head(&view), hidden);
     view
 }
 

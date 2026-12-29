@@ -131,7 +131,7 @@ fn a_window_started_on_a_file_that_has_a_block_adds_nothing_and_goes_to_it() {
     assert_eq!(link.requests_seen().len(), 1, "only `Watch`");
     assert_eq!(view.blocks().len(), 2);
     let now = view.blocks()[1].number;
-    assert_eq!(heads(&view), [(now, 0)]);
+    assert_eq!(heads(&view), [(now, 4)], "behind the blanks it hides");
     assert!(view.selections()[0].is_empty());
     // The header of the block is the first row of the window, and the cursor is on the next.
     let frame = view.frame();

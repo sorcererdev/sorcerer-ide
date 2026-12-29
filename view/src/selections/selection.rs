@@ -115,8 +115,8 @@ impl Selection {
             }
         };
         Some(Selection {
-            anchor: covered.start,
-            head,
+            anchor: text.not_before_the_edge(covered.start),
+            head: text.not_before_the_edge(head),
             wanted: None,
         })
     }
@@ -185,7 +185,7 @@ impl Selection {
         let head_is_above = text.number_of_line_at(self.head) < text.number_of_line_at(self.anchor);
         text.line_at(self.anchor)
             .filter(|_| !head_is_above)
-            .map_or(self.head, |line| line.at(line.start()))
+            .map_or(self.head, |line| line.at(line.edge()))
     }
 
     /// The selection with its head where `settings` let it rest: with `on_a_character`, pulled back

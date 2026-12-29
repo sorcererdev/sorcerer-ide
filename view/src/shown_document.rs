@@ -1,7 +1,7 @@
 //! The document as the window shows it: its text, the rows it is drawn as, and where the window
 //! stands in them.
 
-use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
+use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange, WireMade};
 
 use crate::actions::action::Target;
 use crate::color::colors::Colors;
@@ -9,7 +9,7 @@ use crate::copy::{Applied, Blocks, DocumentCopy, Told};
 use crate::effect::ColorsOwed;
 use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Colored, Pointer};
-use crate::layout::DocumentLayout;
+use crate::layout::{Arrival, DocumentLayout};
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -33,20 +33,43 @@ impl ShownDocument {
     /// back to where the rows now allow.
     pub(crate) fn take_reply(&mut self, reply: &Reply, colors: &dyn Colors) {
         self.copy = std::mem::take(&mut self.copy).after(reply);
-        self.lay_out_again(colors);
+        self.lay_out_again(Arrival::FromElsewhere, colors);
     }
 
     /// Applies `changes` to the text, as [`DocumentCopy::after_changes`] does, and says what was
-    /// applied.
+    /// applied. `made` numbers those that are the view's own edits. The text is laid out at each step from those to
+    /// the changes of others and back, as only the others' have a block find anew what it hides.
     pub(crate) fn take_changes(
         &mut self,
+        made: &[WireMade],
         changes: &[WireBlockChange],
+        colors: &dyn Colors,
+    ) -> Applied {
+        let arrival_of = |change: &WireBlockChange| match self.copy.is_own(change, made) {
+            true => Arrival::TypedHere,
+            false => Arrival::FromElsewhere,
+        };
+        let runs: Vec<(Arrival, &[WireBlockChange])> = changes
+            .chunk_by(|one, next| arrival_of(one) == arrival_of(next))
+            .map(|run| (arrival_of(&run[0]), run))
+            .collect();
+        runs.into_iter()
+            .fold(Applied::nothing(), |applied, (arrival, run)| {
+                applied.and_then(self.take_a_run(run, arrival, colors))
+            })
+    }
+
+    /// Applies `changes`, all of which came as `arrival` says.
+    fn take_a_run(
+        &mut self,
+        changes: &[WireBlockChange],
+        arrival: Arrival,
         colors: &dyn Colors,
     ) -> Applied {
         let (copy, applied) = std::mem::take(&mut self.copy).after_changes(changes);
         self.copy = copy;
         if applied.blocks == Blocks::Changed {
-            self.lay_out_again(colors);
+            self.lay_out_again(arrival, colors);
         }
         applied
     }
@@ -54,7 +77,7 @@ impl ShownDocument {
     /// Marks the blocks of `file` as saved or not, now that it was written at `version`.
     pub(crate) fn take_save(&mut self, file: &str, version: &str, colors: &dyn Colors) {
         self.copy = std::mem::take(&mut self.copy).after_a_save(file, version);
-        self.lay_out_again(colors);
+        self.lay_out_again(Arrival::FromElsewhere, colors);
     }
 
     /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.
@@ -78,16 +101,16 @@ impl ShownDocument {
     fn show_what_was_told(&mut self, copy: DocumentCopy, told: Told, colors: &dyn Colors) -> Told {
         self.copy = copy;
         if told == Told::Taken {
-            self.lay_out_again(colors);
+            self.lay_out_again(Arrival::WithTheList, colors);
         }
         told
     }
 
     /// Lays out again what is not as it was, now that the copy has changed, and pulls the window back to
-    /// where the rows now allow.
-    fn lay_out_again(&mut self, colors: &dyn Colors) {
-        self.layout =
-            DocumentLayout::after(std::mem::take(&mut self.layout), self.copy.blocks(), colors);
+    /// where the rows now allow. `arrival` says how the texts that are new have come.
+    fn lay_out_again(&mut self, arrival: Arrival, colors: &dyn Colors) {
+        let before = std::mem::take(&mut self.layout);
+        self.layout = DocumentLayout::after(before, self.copy.blocks(), arrival, colors);
         self.scroll = self.scroll.within(self.layout.total_rows());
     }
 

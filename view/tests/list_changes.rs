@@ -1006,13 +1006,13 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
 #[test]
 fn keys_at_the_front_of_a_block_that_begins_inside_a_line_stay_in_it() {
     let each = [
-        ("0 x x x", " fn later(&self) {}\n"),
-        ("0 d w d w", "later(&self) {}\n"),
-        ("0 a backspace z", "z   fn later(&self) {}\n"),
+        ("0 x x x", "    later(&self) {}\n"),
+        ("0 d w d w", "    (&self) {}\n"),
+        ("0 a backspace z", "    zn later(&self) {}\n"),
     ];
     for (keys, left) in each {
         let mut desk = desk_with_later_typed();
-        desk.press("escape k 0 w v $ d j");
+        desk.press("escape k 0 v $ d j");
         let above = desk.view.blocks()[0].text.clone();
         assert!(above.ends_with("        self.time\n    "), "{above}");
 
@@ -1057,8 +1057,8 @@ fn the_cursors_block_removed_by_somebody_else_goes_to_the_one_in_its_place() {
     desk.core.remove_elsewhere(numbers[0]);
     desk.take_pushes_until_blocks(1);
 
-    // Its byte 0 is a blank, where the cursor can rest.
-    assert_eq!(head_of(&desk.view), at(numbers[1], 0));
+    // Its first four blanks are hidden, so its byte 4 is the first place where the cursor can rest.
+    assert_eq!(head_of(&desk.view), at(numbers[1], 4));
 }
 
 /// The block has gone when the core gets the `x`, and the window has not heard of it.

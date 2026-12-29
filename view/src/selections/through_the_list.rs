@@ -151,7 +151,7 @@ impl PlaceInFile {
     fn of(block: &WireBlock, byte: usize, blocks: &[WireBlock]) -> Option<PlaceInFile> {
         let starts = LineStarts::of(&block.text);
         let index = starts.index_of(byte)?;
-        let start = starts.line(block.number, &block.text, index)?.start();
+        let start = starts.start_of(index)?;
         Some(PlaceInFile {
             line: block.lines.0 + index,
             bytes_in: byte - start + bytes_of_the_line_above(blocks, block, index),
@@ -162,10 +162,12 @@ impl PlaceInFile {
     /// that are in a block above are at its start.
     fn in_block(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<Position> {
         let index = self.line.checked_sub(block.lines.0)?;
-        let starts = LineStarts::of(&block.text);
-        let line = starts.line(block.number, &block.text, index)?;
+        let start = LineStarts::of(&block.text).start_of(index)?;
         let above = bytes_of_the_line_above(blocks, block, index);
-        shows_a_text(block).then(|| line.at(line.start() + self.bytes_in.saturating_sub(above)))
+        shows_a_text(block).then(|| Position {
+            block: block.number,
+            byte: start + self.bytes_in.saturating_sub(above),
+        })
     }
 }
 

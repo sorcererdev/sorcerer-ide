@@ -164,24 +164,18 @@ impl DocumentCopy {
     /// is out of date for any other reason, or that never was here, has it read again. One to a block that
     /// the copy does not have does nothing.
     pub fn after_changes(self, changes: &[WireBlockChange]) -> (DocumentCopy, Applied) {
-        let nothing_yet = Applied {
-            changes: Vec::new(),
-            left: Left::Nothing,
-            blocks: Blocks::AsTheyWere,
-        };
-        changes
-            .iter()
-            .fold((self, nothing_yet), |(copy, applied), change| {
-                match copy.step_of(change) {
-                    Step::Nothing => (copy, applied),
-                    Step::ThereAgain(block) => (
-                        copy.moved_on(*block, change),
-                        applied.with_a_block_changed(),
-                    ),
-                    Step::To(block) => (copy.moved_on(*block, change), applied.with(change)),
-                    Step::ToReadAgain => (copy, applied.left_to_read_again()),
-                }
-            })
+        changes.iter().fold(
+            (self, Applied::nothing()),
+            |(copy, applied), change| match copy.step_of(change) {
+                Step::Nothing => (copy, applied),
+                Step::ThereAgain(block) => (
+                    copy.moved_on(*block, change),
+                    applied.with_a_block_changed(),
+                ),
+                Step::To(block) => (copy.moved_on(*block, change), applied.with(change)),
+                Step::ToReadAgain => (copy, applied.left_to_read_again()),
+            },
+        )
     }
 
     /// This copy once the core told that block number `block` is lost: the block is marked so, and keeps
@@ -400,6 +394,16 @@ impl DocumentCopy {
             .collect()
     }
 
+    /// Whether `change` is one of those that `made` numbers: the view's own edit, and nobody else's.
+    pub(crate) fn is_own(&self, change: &WireBlockChange, made: &[WireMade]) -> bool {
+        let is_of_its_file = |made: &WireMade| {
+            let file = self.file_of(made.block);
+            file.is_none_or(|file| Some(file) == self.file_of(change.block))
+        };
+        made.iter()
+            .any(|made| made.number == change.number && is_of_its_file(made))
+    }
+
     /// The file of block number `block`.
     pub(crate) fn file_of(&self, block: u64) -> Option<&str> {
         self.block(block).map(|block| block.file.as_str())
@@ -471,6 +475,15 @@ impl DocumentCopy {
 }
 
 impl Applied {
+    /// What no changes do.
+    pub(crate) fn nothing() -> Applied {
+        Applied {
+            changes: Vec::new(),
+            left: Left::Nothing,
+            blocks: Blocks::AsTheyWere,
+        }
+    }
+
     fn with(mut self, change: &WireBlockChange) -> Applied {
         self.changes.push(change.clone());
         self.with_a_block_changed()
@@ -486,6 +499,24 @@ impl Applied {
     fn left_to_read_again(self) -> Applied {
         Applied {
             left: Left::ToReadAgain,
+            ..self
+        }
+    }
+
+    /// What this did, and then `later`.
+    pub(crate) fn and_then(mut self, later: Applied) -> Applied {
+        self.changes.extend(later.changes);
+        let left = match self.left {
+            Left::Nothing => later.left,
+            Left::ToReadAgain => Left::ToReadAgain,
+        };
+        let blocks = match self.blocks {
+            Blocks::AsTheyWere => later.blocks,
+            Blocks::Changed => Blocks::Changed,
+        };
+        Applied {
+            left,
+            blocks,
             ..self
         }
     }

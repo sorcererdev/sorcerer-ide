@@ -488,7 +488,7 @@ impl View {
             .collect();
         self.selections = landed
             .kept_in(&text)
-            .on_the_lines_they_are_in(self.blocks())
+            .on_the_lines_they_are_in(self.blocks(), &text)
             .without_repeats();
         self.take_the_indents_given_at(landings);
         self.show_the_head();
@@ -678,7 +678,8 @@ impl View {
     pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
             let own = view.document.copy().own_changes(made);
-            let applied = view.document.take_changes(changes, view.colors.as_ref());
+            let colors = view.colors.as_ref();
+            let applied = view.document.take_changes(made, changes, colors);
             view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
@@ -732,7 +733,7 @@ impl View {
             .selections
             .kept_in(&text)
             .not_past_their_line_ends(&text)
-            .on_the_lines_they_are_in(self.blocks());
+            .on_the_lines_they_are_in(self.blocks(), &text);
         if !self.has_a_paused_row() {
             self.rest_the_heads();
         }

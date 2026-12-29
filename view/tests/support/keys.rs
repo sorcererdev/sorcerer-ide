@@ -71,11 +71,24 @@ impl Desk {
     /// `first_lines`, the first at the top, and no file to show. Of several that start so the outermost is
     /// taken.
     pub fn on_nodes(first_lines: &[&str]) -> Desk {
+        Desk::on_nodes_of(VERSION_A, first_lines)
+    }
+
+    /// The same with `rust` as the text of the file at [`A_PATH`], in place of version A.
+    pub fn on_nodes_of(rust: &str, first_lines: &[&str]) -> Desk {
         let core = TestCore::with_version_a();
+        core.disk.write(A_PATH, rust);
         for first_line in first_lines {
             core.add_at_the_bottom(A_PATH, first_line);
         }
         Desk::settled(None, core, built_in("vim").unwrap(), ROWS)
+    }
+
+    /// A desk on the whole of the file at [`A_PATH`], with `rust` as its text.
+    pub fn on_the_file(rust: &str) -> Desk {
+        let core = TestCore::with_version_a();
+        core.disk.write(A_PATH, rust);
+        Desk::showing(A_PATH, core, built_in("vim").unwrap(), ROWS)
     }
 
     /// A desk of a window that was opened on `core` with `show`, once its opening is done.

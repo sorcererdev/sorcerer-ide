@@ -294,7 +294,7 @@ fn inside_brackets(open: Spot, close: Spot, text: &DocumentText) -> Option<Cover
         after_open
     };
     let end = if closing_begins_its_line {
-        closing_line.at(closing_line.start())
+        closing_line.at(closing_line.edge())
     } else {
         close.position()
     };
@@ -318,7 +318,7 @@ fn lines_between(open: Spot, close: Spot, text: &DocumentText) -> Option<Covered
         Some(last) => whole_lines(first, last, text),
         None => {
             let closing_line = text.line(close.line_number())?;
-            let start = closing_line.at(closing_line.start());
+            let start = closing_line.at(closing_line.edge());
             Some(Covered {
                 start,
                 end: start,

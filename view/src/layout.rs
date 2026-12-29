@@ -14,12 +14,25 @@ use crate::effect::ColorsOwed;
 use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
+use crate::selections::hidden_indent::HiddenIndent;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
 const COLORED_AT_ONCE_BELOW: usize = 16 * 1024;
+
+/// How the texts that a layout is made anew for have come. It says whether a block goes on with the
+/// indentation it hides: what a person types here never changes that, and any other text has its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrival {
+    /// They were typed here.
+    TypedHere,
+    /// With the blocks there are now: one was divided, or two were made one, and nobody changed the text.
+    WithTheList,
+    /// Somebody else changed them, an undo did, or they were read.
+    FromElsewhere,
+}
 
 /// The layout of every block of the copy, in the copy's order.
 #[derive(Default)]
@@ -32,23 +45,72 @@ impl DocumentLayout {
     /// version, on the same lines and as long, or out of date) keeps its line starts and color, under
     /// its header made again. The text of every other block is laid out anew. If it is short it is colored
     /// here, and otherwise it is shown in what is left of the colors the block had, and its own are owed
-    /// (see [`DocumentLayout::next_colors_owed`]).
+    /// (see [`DocumentLayout::next_colors_owed`]). `arrival` says how the texts that are new have come.
     pub fn after(
         previous: DocumentLayout,
         blocks: &[WireBlock],
+        arrival: Arrival,
         colors: &dyn Colors,
     ) -> DocumentLayout {
+        let hidden_still: Vec<Option<HiddenIndent>> = blocks
+            .iter()
+            .map(|block| previous.hidden_still(block, blocks, arrival))
+            .collect();
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
         let blocks = blocks
             .iter()
-            .map(|block| match take_the_layout_of(&mut previous, block) {
-                Some(old) if old.still_fits(block) => old.with_the_header_of(block),
-                Some(old) => BlockLayout::of(block, old.colors, colors),
-                None => BlockLayout::of(block, ShownColors::default(), colors),
-            })
+            .zip(hidden_still)
+            .map(
+                |(block, hidden_still)| match take_the_layout_of(&mut previous, block) {
+                    Some(old) if old.still_fits(block) => old.with_the_header_of(block),
+                    old => BlockLayout::of(block, old, hidden_still, colors),
+                },
+            )
             .collect();
         DocumentLayout { blocks }
+    }
+
+    /// The indentation that `block`, one of the `blocks` there are now, goes on hiding, or `None` where that is
+    /// to be found in its text: in a text from elsewhere, and where a line with text does not have it any more.
+    ///
+    /// With `    fn a() {}` and `    fn b() {}` in one block that hides four blanks, the block that the second
+    /// is divided off as hides four too.
+    fn hidden_still(
+        &self,
+        block: &WireBlock,
+        blocks: &[WireBlock],
+        arrival: Arrival,
+    ) -> Option<HiddenIndent> {
+        let old = self.blocks.iter().find(|old| old.is_of(block));
+        let goes_on_from = match arrival {
+            Arrival::TypedHere => old,
+            Arrival::WithTheList => match old {
+                Some(old) => Some(old).filter(|old| old.from.version == block.version),
+                None => self.divided_to_give(block, blocks),
+            },
+            Arrival::FromElsewhere => None,
+        };
+        goes_on_from
+            .filter(|old| old.has_a_text())
+            .map(|old| &old.hidden)
+            .filter(|hidden| hidden.is_in_every_line_of(&block.text))
+            .cloned()
+    }
+
+    /// The layout of the block that `block`, a new one among `blocks`, was divided off: it had the first line of
+    /// it, and has it no more. A block of the whole file, beside which a person adds one of its functions, has
+    /// that still, and gave nothing.
+    fn divided_to_give(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<&BlockLayout> {
+        let first_line = block.lines.0;
+        let has_it = |lines: (usize, usize)| (lines.0..=lines.1).contains(&first_line);
+        let has_it_still = |old: &BlockLayout| {
+            let now = blocks.iter().find(|now| old.is_of(now));
+            now.is_some_and(|now| has_it(now.lines))
+        };
+        self.blocks
+            .iter()
+            .find(|old| old.from.file == block.file && has_it(old.from.lines) && !has_it_still(old))
     }
 
     /// The number of rows of every block together: one header, and a row for each line of the
@@ -97,6 +159,7 @@ impl DocumentLayout {
                     number: block.number,
                     text: &block.text,
                     line_starts: &layout.line_starts,
+                    hidden: &layout.hidden,
                     first_line_in_file: block.lines.0,
                 }),
         )
@@ -140,27 +203,42 @@ struct BlockLayout {
     header: String,
     /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
+    /// What is not drawn of each line.
+    hidden: HiddenIndent,
     colors: ShownColors,
 }
 
 impl BlockLayout {
-    /// The layout of a block whose text is not the one laid out before. `before` is the colors that it was
-    /// shown in, the default for a block that is new. A text comes only with a block that is up to date.
-    fn of(block: &WireBlock, before: ShownColors, colors: &dyn Colors) -> BlockLayout {
-        let has_a_text = is_up_to_date(block);
+    /// The layout of a block whose text is not the one laid out before. `before` is the layout it had, which
+    /// has the colors that it was shown in, and the indentation it hides where the new text has no line to tell
+    /// one by. It is `None` for a block that is new. `hidden_still` is the indentation that the block goes on
+    /// hiding, if it does. A text comes only with a block that is up to date.
+    fn of(
+        block: &WireBlock,
+        before: Option<BlockLayout>,
+        hidden_still: Option<HiddenIndent>,
+        colors: &dyn Colors,
+    ) -> BlockLayout {
+        let had_a_text = before.as_ref().is_some_and(BlockLayout::has_a_text);
+        let (hidden, shown) = before
+            .map(|before| (before.hidden, before.colors))
+            .unwrap_or_default();
+        if !is_up_to_date(block) {
+            return BlockLayout {
+                from: LaidOutFrom::of(block),
+                header: header_text(block),
+                line_starts: LineStarts::default(),
+                hidden,
+                colors: shown,
+            };
+        }
         BlockLayout {
             from: LaidOutFrom::of(block),
             header: header_text(block),
-            line_starts: if has_a_text {
-                LineStarts::of(&block.text)
-            } else {
-                LineStarts::default()
-            },
-            colors: if has_a_text {
-                before.of_the_next_text(block, colors)
-            } else {
-                before
-            },
+            line_starts: LineStarts::of(&block.text),
+            hidden: hidden_still
+                .unwrap_or_else(|| HiddenIndent::of(&block.text, had_a_text.then_some(&hidden))),
+            colors: shown.of_the_next_text(block, colors),
         }
     }
 
@@ -209,16 +287,17 @@ impl BlockLayout {
     /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `selected` is the
     /// stretches of the block's bytes that are selected.
     fn row(&self, block: &WireBlock, row: usize, selected: &[Range<usize>]) -> Row {
-        let line = row
-            .checked_sub(1)
-            .and_then(|index| self.line_starts.line(block.number, &block.text, index));
+        let line = row.checked_sub(1).and_then(|index| {
+            self.line_starts
+                .line(block.number, &block.text, index, &self.hidden)
+        });
         match line {
             None => Row::Header {
                 text: self.header.clone(),
             },
             Some(line) => Row::Line {
                 line: block.lines.0 + row - 1,
-                runs: runs_of(&block.text, line.bytes(), &self.colors.spans),
+                runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
                 selected: selected
                     .iter()
                     .filter_map(|bytes| line.columns_in(bytes))

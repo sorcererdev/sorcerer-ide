@@ -1,6 +1,7 @@
 //! Selections: positions in the document's text, and the stretches between them.
 // spellbook:region view-files-of-a-folder (from view/src/selections/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod following;
+pub mod hidden_indent;
 pub mod objects;
 pub mod pair_objects;
 pub mod position;
