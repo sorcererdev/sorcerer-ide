@@ -785,49 +785,49 @@ fn a_block_removed_is_told_with_the_order_that_is_left() {
 fn one_of_two_blocks_goes_with_edits_unsaved() {
     let core = WithNow::new();
     let at = held_at(&core.workspace, A_PATH, AT);
-    add(&core.documents, "main", A_PATH, at, Place::Top).unwrap();
-    type_at(&core.documents, &core.now, 51, "(");
+    let at = add(&core.documents, "main", A_PATH, at, Place::Top).unwrap();
+    type_at(&core.documents, &at, 0, "(");
 
-    let removed = remove(&core.documents, 2);
-    let undone = undo(&core.documents, &name("main"), Author::Person);
+    assert_eq!(remove(&core.documents, 1), Ok(()));
 
-    assert_eq!(removed, Ok(()));
-    assert!(undone.is_ok(), "{undone:?}");
-    assert_eq!(blocks_of_main(&core.documents)[0].text, core.now.text);
+    let blocks = blocks_of_main(&core.documents);
+    assert_eq!(blocks[0].text, format!("({}", at.text));
+    assert_eq!(remove(&core.documents, 2), unsaved_edits(A_PATH));
 }
 
-/// `now` as block 1 and `at` as block 2. One text is typed in each, and then one in both, each in a group.
-fn with_a_text_typed_in_each() -> (WithNow, BlockNow) {
+/// `now` as block 1, `at` as block 2 and `notes.txt` as block 3. Group 1 typed in `notes.txt`, group 2 in `at`, and
+/// group 3 in both `now` and `notes.txt`.
+fn with_a_group_in_notes_and_two_in_version_a() -> WithNow {
     let core = WithNow::new();
+    core.disk.write("notes.txt", "one\n");
     let at = held_at(&core.workspace, A_PATH, AT);
     let at = add(&core.documents, "main", A_PATH, at, Place::Top).unwrap();
-    type_at(&core.documents, &core.now, 51, "1");
+    let whole = held_at(&core.workspace, "notes.txt", 0);
+    let notes = add(&core.documents, "main", "notes.txt", whole, Place::Bottom).unwrap();
+    type_at(&core.documents, &notes, 0, "1");
     type_at(&core.documents, &at, 0, "2");
-    try_to_type(&core.documents, &[(&core.now, 51, "3"), (&at, 0, "4")]).unwrap();
-    (core, at)
+    try_to_type(&core.documents, &[(&core.now, 51, "3"), (&notes, 3, "3")]).unwrap();
+    core
 }
 
 /// An undo would change text that nobody sees, also while another block of the file is there.
 #[test]
-fn a_block_removed_takes_the_undo_of_what_was_typed_in_it() {
-    let (core, at) = with_a_text_typed_in_each();
+fn a_block_removed_takes_the_undo_of_its_file_and_of_no_other() {
+    let core = with_a_group_in_notes_and_two_in_version_a();
 
     remove(&core.documents, 1).unwrap();
     let undone = undo(&core.documents, &name("main"), Author::Person);
     let again = undo(&core.documents, &name("main"), Author::Person);
 
-    // The group that typed in both blocks is gone whole, and so is the one of `now`.
-    assert_eq!(undone.map(|it| it.group), Ok(GroupNumber(2)));
+    // The group typed in `at` is gone too, and the one that typed in both files is gone whole.
+    assert_eq!(undone.map(|it| it.group), Ok(GroupNumber(1)));
     assert_eq!(again, Err(DocumentsRefusal::NothingToUndo));
-    assert_eq!(
-        blocks_of_main(&core.documents)[0].text,
-        format!("4{}", at.text)
-    );
+    assert_eq!(blocks_of_main(&core.documents)[1].text, "one3\n");
 }
 
 #[test]
-fn a_block_removed_takes_the_redo_of_what_was_typed_in_it() {
-    let (core, at) = with_a_text_typed_in_each();
+fn a_block_removed_takes_the_redo_of_its_file_and_of_no_other() {
+    let core = with_a_group_in_notes_and_two_in_version_a();
     for _ in 0..3 {
         undo(&core.documents, &name("main"), Author::Person).unwrap();
     }
@@ -836,12 +836,9 @@ fn a_block_removed_takes_the_redo_of_what_was_typed_in_it() {
     let redone = redo(&core.documents, &name("main"), Author::Person);
     let again = redo(&core.documents, &name("main"), Author::Person);
 
-    assert_eq!(redone.map(|it| it.group), Ok(GroupNumber(2)));
+    assert_eq!(redone.map(|it| it.group), Ok(GroupNumber(1)));
     assert_eq!(again, Err(DocumentsRefusal::NothingToRedo));
-    assert_eq!(
-        blocks_of_main(&core.documents)[0].text,
-        format!("2{}", at.text)
-    );
+    assert_eq!(blocks_of_main(&core.documents)[1].text, "1one\n");
 }
 
 #[test]

@@ -17,15 +17,15 @@ use crate::workspace::queries::held_unsaved::held_unsaved;
 ///
 /// The last block that the document has of a file is refused as `UnsavedEdits` while the file has
 /// edits that are not saved, whoever made them and whatever the block's state: nobody would see them.
-/// Once it goes, every undo group of the document with an edit in the file is forgotten whole, as an
-/// undo would else change a file that is not shown. A group that typed in `src/a.rs` and in
-/// `notes.txt` goes with the last block of either.
 ///
-/// While another block of the file stays, each undo group with an edit typed in the block is forgotten whole,
-/// to undo and to redo. An undo would change text that nobody sees any more. The groups that typed only in
-/// other blocks stay. What counts is the block that a text was typed in: a function typed below another is
-/// typed in that one's block, also once it is a block of its own. A block that a finding takes out, as one that
-/// was emptied, forgets nothing: nobody asked for it to go, and the undo brings its text back.
+/// Every undo group of the document with an edit in the block's file is forgotten whole, to undo and to redo,
+/// also while another block of the file stays. An undo could else change text that nobody sees: `later`, typed
+/// below `now`, was typed in the block of `now`, and its own block may be the one that goes. The cost is that
+/// what was typed in the file's other blocks cannot be undone either. A group that typed in `src/a.rs` and in
+/// `notes.txt` goes with a block of either, and one that typed in other files only stays.
+///
+/// A block that a finding takes out, as one that was emptied, forgets nothing: nobody asked for it to go, and
+/// the undo brings its text back.
 ///
 /// With `(` typed into the only block of a file, it is refused until the file is saved. With two blocks
 /// of the file, either goes at once.
@@ -53,34 +53,25 @@ fn without_the_block(
     block: BlockNumber,
 ) -> Result<Changed<()>, DocumentsRefusal> {
     let file = held.block(block)?.file().clone();
-    let without = held
-        .without_block(block)
-        .with_groups(|groups| groups.without_edits_typed_in(block));
-    let kept = if without.has_a_block_of(&file) {
-        without
-    } else {
-        without_the_last_of_its_file(documents, without, &file)?
-    };
+    let without = held.without_block(block);
+    if !without.has_a_block_of(&file) {
+        may_go_unseen(documents, &file)?;
+    }
     Ok(Changed {
         tells: DocumentEvent::BlocksChanged {
             document: name.clone(),
-            order: kept.order(),
+            order: without.order(),
             blocks: Vec::new(),
         },
-        document: kept,
+        document: without.with_groups(|groups| groups.without_edits_in(&file)),
         outcome: (),
     })
 }
 
-/// `document`, which has no block of `file` any more, without the groups that typed in it. Refused while
-/// the file has unsaved edits.
-fn without_the_last_of_its_file(
-    documents: &Documents,
-    document: Document,
-    file: &FilePath,
-) -> Result<Document, DocumentsRefusal> {
+/// `Ok` when `file` may be in no block of the document any more. Refused while it has unsaved edits.
+fn may_go_unseen(documents: &Documents, file: &FilePath) -> Result<(), DocumentsRefusal> {
     if held_unsaved(&documents.workspace, file)? {
         return Err(DocumentsRefusal::UnsavedEdits { file: file.clone() });
     }
-    Ok(document.with_groups(|groups| groups.without_edits_in(file)))
+    Ok(())
 }

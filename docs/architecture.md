@@ -586,9 +586,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   change of the disk to it can be told of too.
 - **`remove_block`** takes a block out. The last block that the document has of a file is refused as
   `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody would see
-  them. Every undo group with an edit typed in the block is forgotten whole, to undo and to redo, also while
-  another block of the file stays: an undo would change text that nobody sees. With the last block of a file go
-  all groups with an edit in the file. The file stays held.
+  them. Every undo group with an edit in the block's file is forgotten whole, to undo and to redo, also while
+  another block of the file stays: an undo could change text that nobody sees. The file stays held.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -672,9 +671,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   An undo that another author's change is in the way of is refused (`changed_since`), and the group stays. If
   nothing was typed since, a second undo tries it once more, and if it is still refused forgets it and undoes
   the group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
-  longer, when a file it is in is renamed, or another to its path, and when a person removes a block that one of
-  its edits was typed in, or the last block of a file it is in. A block that a finding takes out forgets
-  nothing. A group outlives a file that goes and comes back, or is made again; an
+  longer, when a file it is in is renamed, or another to its path, and when a person removes a block of a file it
+  is in. A block that a finding takes out forgets nothing. A group outlives a file that goes and comes back, or is
+  made again; an
   undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
   One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves

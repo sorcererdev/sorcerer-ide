@@ -108,7 +108,7 @@ by, ends with `keep_documents`, with the documents' lock free: the lock of the s
 never after, and `workspace` is asked last. Only the core that serves reads and writes the store, by calling
 `restore_documents` once before it serves; a client or an agent's bridge that calls it is a finding. So is code
 that moves or writes over a store of a later format, or one that was set aside. A person who removes a block
-forgets the undo groups that typed in it; a finding that takes one out forgets none."""
+forgets every undo group with an edit in its file; a finding that takes one out forgets none."""
 
 [[rule]]
 id = "the-view-and-the-window"

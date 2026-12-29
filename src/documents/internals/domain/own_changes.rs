@@ -25,13 +25,9 @@ pub enum WhoseText {
     /// The change was typed: its first edit in the first of these blocks, its second in the second,
     /// and so on.
     TypedIn(Vec<BlockNumber>),
-    /// The change took another one back. `held_before` are the bytes that the blocks of the file had before that
-    /// one. What comes back goes into the block that had it, or into the one that is there now.
-    BackTo {
-        held_before: Vec<BlockBytes>,
-        /// The blocks that the change it took back was typed in.
-        typed_in: BTreeSet<BlockNumber>,
-    },
+    /// The change took another one back, and these are the bytes that the blocks of the file had before
+    /// that one. What comes back goes into the block that had it, or into the one that is there now.
+    BackTo(Vec<BlockBytes>),
 }
 
 /// The bytes a block had in a text of its file.
@@ -73,15 +69,7 @@ impl WhoseText {
                     .map(|(edit, block)| EditOfABlock { edit, block })
                     .collect()
             }
-            WhoseText::BackTo { held_before, .. } => back_in_blocks(held_before, edits, blocks),
-        }
-    }
-
-    /// The blocks that the change was typed in, or the one that it took back.
-    pub fn typed_in(&self) -> BTreeSet<BlockNumber> {
-        match self {
-            WhoseText::TypedIn(blocks) => blocks.iter().copied().collect(),
-            WhoseText::BackTo { typed_in, .. } => typed_in.clone(),
+            WhoseText::BackTo(held) => back_in_blocks(held, edits, blocks),
         }
     }
 }

@@ -253,9 +253,10 @@ Commands
   forgotten whole, as the code does today for a file made or renamed. An undo would else change
   a file nobody sees, and half a group taken back is not one undo. The cost: a group that also
   typed in another file is lost for that file too. Such a group comes only from one edit over
-  several blocks. Decided while building, 2026-12-28: for the same reason every group with an edit typed in the
-  block is forgotten whole, for undo and redo, also while another block of the file stays. The groups that typed
-  only in other blocks stay. A block that a finding takes out forgets nothing.
+  several blocks. Decided while building, 2026-12-28: the same holds when any block of the file goes, also while
+  another stays. `later`, typed below `now`, was typed in the block of `now`, so no rule by block would keep an
+  undo from changing it once its own block is removed. The cost: what was typed in the file's other blocks cannot
+  be undone either. A block that a finding takes out forgets nothing.
 - `follow_changes`: follows as now, then finds again (5.2). It asks `workspace` under the
   `documents` lock, which is the order the locks allow.
 - At the start, in the core that serves and in no other program (a command-line client and an
@@ -424,8 +425,8 @@ The first four came from the reviewer's reading and change what a person sees.
 22. One core alone keeps the store of a repository: it holds a lock for as long as it runs. A second core
     serves, and keeps nothing (5.4).
 23. After a guess that touched its block, an edit is made only when its whole line was kept (5.2).
-24. Removing a block forgets every undo group with an edit typed in it, whole, also while another block of the
-    file stays. This widens call 4 (5.4).
+24. Removing any block of a file forgets every undo group that touches the file, whole. This widens call 4 from
+    the last block to each (5.4).
 25. The store of a newer core is left where it is, and nothing is kept in that run. Letters typed in a body are
     written once they are saved (5.4).
 

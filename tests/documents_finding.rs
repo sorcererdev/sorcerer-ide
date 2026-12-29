@@ -1006,6 +1006,32 @@ fn a_block_that_a_finding_took_out_leaves_its_undo() {
     assert_eq!(core.text(OTHER_PATH), "\nfn a() {}\nfn b() {}\n");
 }
 
+/// `later` was typed in the block of `now` and got a block of its own, which a person removes. An undo would take
+/// it out of the file, where nobody sees it.
+#[test]
+fn a_function_whose_new_block_was_removed_is_not_undone() {
+    let core = Core::with_now_and_later();
+    let before = core.text(A_PATH);
+
+    remove_block(&core.documents, &DocumentName::main(), BlockNumber(2)).unwrap();
+
+    assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.text(A_PATH), before);
+}
+
+#[test]
+fn what_was_undone_is_not_redone_once_a_new_block_of_the_file_was_removed() {
+    let core = Core::with_now_and_later();
+    core.type_in(&core.blocks()[0], 0..0, "    // Why.\n");
+    core.undo();
+    let before = core.text(A_PATH);
+
+    remove_block(&core.documents, &DocumentName::main(), BlockNumber(2)).unwrap();
+
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(core.text(A_PATH), before);
+}
+
 /// One of the two is emptied and goes. A text typed in each as it was read before that is put at one byte, and
 /// the upper block's is above, whichever is sent first.
 #[test]

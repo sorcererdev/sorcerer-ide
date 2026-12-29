@@ -26,7 +26,7 @@ carry the cursor of a person into a block that was divided off. All was run on m
 
 ## The numbers
 
-**Tests:** 2,201 pass and none fail: 1,342 in the core, 778 in the view, 81 in the window.
+**Tests:** 2,203 pass and none fail: 1,344 in the core, 778 in the view, 81 in the window.
 
 **Random runs.** One test makes up to 31 steps for each of 256 cases: a person types, undoes and redoes, an
 agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. It checks:
@@ -109,8 +109,9 @@ overrule. The design is marked where one changes a rule.
 8. **"The last block of a file" is judged in each document,** not over all of them.
 9. **`files` does not list** an ignored file that was added to Git by force, nor one gone from the disk with
    unsaved edits.
-10. **Removing a block forgets the undo of what was typed in it,** also while another block of the file stays. Else
-    `u` would change text that nobody sees. A group that typed in more blocks goes whole. This is decided for now,
+10. **Removing a block forgets every undo and redo that touches its file,** also while another block of the file
+    stays. Else `u` could change text that nobody sees. The cost: what was typed in the file's other blocks cannot
+    be undone either, and a group that also typed in another file is gone for that one too. This is decided for now,
     and the maintainer may overrule it.
 11. **A store of a later format is left alone.** A newer core wrote it. The older one keeps nothing in that run, and
     says so. An unreadable store is set aside under a free name, so none is replaced.
