@@ -35,6 +35,20 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
 tree-sitter-typescript = "0.23"
 
+# The core's tests parse and edit text thousands of times. Without this, two of them take 112 seconds, and with
+# it 13. The other dependencies stay as they are: the toolkit of the window is long to build.
+[profile.dev.package]
+sorcerer-ide.opt-level = 1
+blake3.opt-level = 1
+crop.opt-level = 1
+similar.opt-level = 1
+tree-sitter.opt-level = 1
+tree-sitter-json.opt-level = 1
+tree-sitter-md.opt-level = 1
+tree-sitter-rust.opt-level = 1
+tree-sitter-toml-ng.opt-level = 1
+tree-sitter-yaml.opt-level = 1
+
 [[bench]]
 name = "kernel"
 harness = false
