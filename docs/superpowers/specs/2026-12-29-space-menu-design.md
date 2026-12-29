@@ -1,7 +1,8 @@
 # The menu of keys
 
-2026-12-29. Status: **proposed.** Issue
+2026-12-29. Status: **approved.** Issue
 [#32](https://github.com/sorcererdev/sorcerer-ide/issues/32).
+
 
 ## 1. Why
 
