@@ -393,6 +393,11 @@ impl DocumentCopy {
         self.block(block).is_some_and(|block| !is_up_to_date(block))
     }
 
+    /// Whether block number `block` is here with the text that its file has now.
+    pub(crate) fn is_up_to_date(&self, block: u64) -> bool {
+        self.block(block).is_some_and(is_up_to_date)
+    }
+
     /// Whether block number `block` is here with no text of its file, and the list of the blocks is what
     /// gives it the next one: its file is gone, or cannot be read. A change that is told of meanwhile was
     /// made before that, and there is nothing here for it to go on from.

@@ -4,6 +4,7 @@
 
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WireNodeLine, WirePlace};
 
+use crate::choosing::WHOLE_FILE;
 use crate::copy::DocumentCopy;
 use crate::exchange::request_to_read;
 
@@ -95,7 +96,7 @@ impl Opening {
 fn own_node_of(file: &str) -> Request {
     Request::Nodes {
         file: file.to_string(),
-        kind: Some("file".to_string()),
+        kind: Some(WHOLE_FILE.to_string()),
         lines: None,
     }
 }
@@ -103,7 +104,7 @@ fn own_node_of(file: &str) -> Request {
 fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
     lines
         .iter()
-        .find(|line| line.kind == "file")
+        .find(|line| line.kind == WHOLE_FILE)
         .map(|line| line.node.clone())
 }
 

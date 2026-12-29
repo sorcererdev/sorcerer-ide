@@ -295,9 +295,11 @@ impl View {
         self.end_the_row_saying(why);
     }
 
-    /// Closes the list to add from, if it is open. A prompt that asks for an action stays.
+    /// Closes the list to add from, if it is open, with a `j` that has begun `j k` in its line. A prompt that asks
+    /// for an action stays.
     fn close_the_list(&mut self) {
         if self.is_choosing() {
+            self.drop_the_keys_so_far();
             self.set_prompt(None);
         }
     }
@@ -327,19 +329,31 @@ impl View {
         let landings = self.exchange.landings_that_waited();
         match reply {
             Reply::Refused(refusal) => {
-                self.status = refusal.text.clone();
-                // A row that waited for nothing else ends.
-                if let Some(row) = self.exchange.row_to_go_on_with() {
-                    self.take_the_end_of(row);
-                }
+                self.take_a_refusal_to_read(&refusal.text, &landings);
             }
             // Reading again is nobody's action: what the status says of one stays.
-            Reply::Ok(_) if had_opened && !says_the_summary => {}
-            Reply::Ok(_) => self.status = self.document.copy().summary_text(),
+            Reply::Ok(_) if had_opened && !says_the_summary => {
+                self.land_where_the_text_changed(landings);
+            }
+            Reply::Ok(_) => {
+                self.status = self.document.copy().summary_text();
+                self.land_where_the_text_changed(landings);
+            }
         }
-        if !matches!(reply, Reply::Refused(_)) {
-            self.land_where_the_text_changed(landings);
+    }
+
+    /// Says `why` the document is not read, and lands at none of `landings`. Where one waited, `why` is said
+    /// before anything that is let go for want of it.
+    fn take_a_refusal_to_read(&mut self, why: &str, landings: &[Landing]) {
+        self.status = why.to_string();
+        if !landings.is_empty() {
+            self.give_notice(why.to_string());
         }
+        // A row that waited for nothing else ends.
+        if let Some(row) = self.exchange.row_to_go_on_with() {
+            self.take_the_end_of(row);
+        }
+        self.stay_with_no_landing(landings);
     }
 
     /// The blocks that the document had, of the same file, when the last connection closed, too. In a
@@ -367,11 +381,26 @@ impl View {
 
     /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
     /// date does not have them, so nothing lands in it, and with no landing left the selections stay.
-    fn land_where_the_text_changed(&mut self, mut landings: Vec<Landing>) {
+    fn land_where_the_text_changed(&mut self, landings: Vec<Landing>) {
         let copy = self.document.copy();
-        landings.retain(|landing| !copy.is_out_of_date(landing.at.block));
-        if !landings.is_empty() {
-            self.land(&landings);
+        let (here, not_here): (Vec<Landing>, Vec<Landing>) = landings
+            .into_iter()
+            .partition(|landing| copy.is_up_to_date(landing.at.block));
+        if here.is_empty() {
+            self.stay_with_no_landing(&not_here);
+        } else {
+            self.land(&here);
+        }
+    }
+
+    /// Nothing lands at `landings`, and the selections stay. What waits in line was typed for the first of them. So
+    /// it is let go, unless the cursor is in that block already: an edit there is refused with the reason.
+    fn stay_with_no_landing(&mut self, landings: &[Landing]) {
+        let head = self.first_head();
+        let is_elsewhere =
+            |landing: &Landing| head.is_none_or(|head| head.block != landing.at.block);
+        if landings.first().is_some_and(is_elsewhere) {
+            self.let_go_of_what_was_typed_for_it();
         }
     }
 
@@ -467,7 +496,7 @@ impl View {
 
     /// Brings every place that the view holds to the blocks there are now, `before` being those there were: each
     /// where `ThroughTheList` has it. The keys so far, what waits, the mode and an open composition are no
-    /// places, and stay as they are.
+    /// places, and stay as they are, but for what was typed for a text that is gone.
     ///
     /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
     /// blocks that were here before the connection closed keep a selection until then.
@@ -475,44 +504,67 @@ impl View {
         if self.has_opened() {
             self.carry_them_through_the_list(before);
         } else {
-            let of_before = self.blocks_of_before();
-            self.selections = self
-                .selections
-                .in_blocks(|block| of_before.contains(&block));
+            self.keep_them_in_the_blocks_of_before();
         }
         self.put_the_selections_in_the_text();
         self.move_the_clicks_in_line(Some);
     }
 
     fn carry_them_through_the_list(&mut self, before: DocumentCopy) {
-        let first_head = self.first_head();
+        let typed_for = self.place_typed_for();
         let after = self.document.copy();
         let through = ThroughTheList::of(before.blocks(), after.blocks());
         self.selections = self.selections.carried(&through);
         self.exchange.carry_the_places(&through);
         self.changes = std::mem::take(&mut self.changes).carried(&through);
-        let is_gone = first_head.is_some_and(|head| !through.still_shows(head));
+        let is_gone = typed_for.is_some_and(|place| !through.still_shows(place));
         if self.exchange.has_edits_with_no_answer() {
             let list = ListInFlight::of(before, after.clone());
             self.exchange.remember_the_list(list);
         }
-        // While the prompt is open, what waits in line was typed for its line.
-        let was_typed_at_the_head = self.prompt().is_none();
-        if was_typed_at_the_head && is_gone {
-            self.let_go_of_the_edits_typed_for_it();
+        if is_gone {
+            self.let_go_of_what_was_typed_for_it();
         }
     }
 
-    /// The text that the first cursor was in is shown no more, and what waits in line was typed for it. It is
+    /// The selections and what waits after the connection had closed: those in blocks that were here before.
+    fn keep_them_in_the_blocks_of_before(&mut self) {
+        let of_before = self.blocks_of_before();
+        let typed_for = self.place_typed_for();
+        self.selections = self
+            .selections
+            .in_blocks(|block| of_before.contains(&block));
+        if typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
+            self.let_go_of_what_was_typed_for_it();
+        }
+    }
+
+    /// The place that what waits is typed for: where the first cursor goes once the document has been read, or
+    /// else where it is. While a block is being added it is in that one, and in no block that is here.
+    fn place_typed_for(&self) -> Option<Position> {
+        if self.exchange.is_adding_a_block() {
+            return None;
+        }
+        self.exchange.first_landing().or_else(|| self.first_head())
+    }
+
+    /// The text that [`View::place_typed_for`] is in is not shown, and what waits in line was typed for it. It is
     /// done all the same, but for its edits: they would be in another text. So an `escape` in line leaves typing, and
-    /// a `j` that has begun `j k` is ended by the `k` and typed by no other key.
+    /// a `j` that has begun `j k` is ended by the `k` and typed by no other key. An operator that waits gives up: the
+    /// motion that comes next is for the text that is shown.
     ///
     /// Only the first cursor is asked, as no action makes a second one yet.
-    fn let_go_of_the_edits_typed_for_it(&mut self) {
-        self.exchange.what_waits_was_typed_for_what_is_gone();
-        let begun = self.keys.take_the_keys_so_far();
-        self.keys
-            .keep_the_keys(begun.map(KeysSoFar::for_what_is_gone));
+    fn let_go_of_what_was_typed_for_it(&mut self) {
+        if self.waiting().operator().is_some() {
+            self.drop_what_waits();
+        }
+        // While the prompt is open, what waits in line was typed for its line.
+        if self.prompt().is_none() {
+            self.exchange.what_waits_was_typed_for_what_is_gone();
+            let begun = self.keys.take_the_keys_so_far();
+            self.keys
+                .keep_the_keys(begun.map(KeysSoFar::for_what_is_gone));
+        }
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

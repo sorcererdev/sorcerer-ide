@@ -13,10 +13,10 @@ use crate::narrowed::narrowed;
 pub const CHOICE_ROWS: usize = 10;
 
 /// What the core calls the node that is a whole file.
-const WHOLE_FILE: &str = "file";
+pub(crate) const WHOLE_FILE: &str = "file";
 
-/// The list, and which of its rows is chosen. What is typed to narrow it is the prompt's line, which each
-/// method that asks for it is given.
+/// The list, the rows that what is typed leaves of it, and which of them is chosen. What is typed is the
+/// prompt's line.
 ///
 /// It begins as the files. Once `src/platform/adapters/fixed_clock.rs` is accepted it has the nodes of that
 /// file, and going back gives the files again.
@@ -26,6 +26,10 @@ pub(crate) struct Choosing {
     files: Vec<String>,
     /// The file that was accepted, while the rows are its nodes.
     opened: Option<OpenedFile>,
+    /// The rows that the line leaves, by their index among all, the best first. They are worked out once for each
+    /// line and for new rows, and not where the choice moves or a frame is made: a repository may have many
+    /// thousand files.
+    left: Vec<usize>,
     /// How many rows that can be chosen are before the chosen one. Rows that cannot be are so stepped over.
     choosable_before: usize,
 }
@@ -60,11 +64,13 @@ impl Choosing {
         Choosing::default()
     }
 
-    pub(crate) fn with_files(self, files: Vec<String>) -> Choosing {
-        Choosing { files, ..self }
+    /// The list with `files` for its rows, and `typed` in the line.
+    pub(crate) fn with_files(self, typed: &str, files: Vec<String>) -> Choosing {
+        Choosing { files, ..self }.narrowed_by(typed)
     }
 
-    /// The list with the `nodes` of `file` for its rows. `typed` is the line that the file was found with.
+    /// The list with the `nodes` of `file` for its rows, and nothing typed for them yet. `typed` is the line that
+    /// the file was found with.
     pub(crate) fn with_nodes(
         self,
         typed: String,
@@ -78,35 +84,41 @@ impl Choosing {
             nodes,
             line_of_the_files: typed,
         };
-        Choosing {
+        let of_nodes = Choosing {
             opened: Some(opened),
-            ..self.with_the_first_chosen()
-        }
+            ..self
+        };
+        of_nodes.narrowed_by("")
     }
 
     /// From the nodes back to the files, with the line that was typed for them. `None` from the files, where
     /// there is nothing to go back to.
     pub(crate) fn back(self) -> Option<(Choosing, String)> {
-        let opened = self.opened?;
-        let of_files = Choosing::of_files().with_files(self.files);
-        Some((of_files, opened.line_of_the_files))
+        let line = self.opened?.line_of_the_files;
+        let of_files = Choosing::of_files().with_files(&line, self.files);
+        Some((of_files, line))
     }
 
-    /// The same with the first row chosen that can be, as after each change of the line.
-    pub(crate) fn with_the_first_chosen(self) -> Choosing {
+    /// The list with the rows that `typed` leaves, and the first of them chosen that can be.
+    pub(crate) fn narrowed_by(self, typed: &str) -> Choosing {
+        let left = match &self.opened {
+            None => narrowed(typed, &self.files),
+            Some(opened) => narrowed(typed, &opened.texts_to_narrow()),
+        };
         Choosing {
+            left,
             choosable_before: 0,
             ..self
         }
     }
 
     /// The next row that can be chosen is chosen. At the last one that is the same.
-    pub(crate) fn next(self, typed: &str) -> Choosing {
+    pub(crate) fn next(self) -> Choosing {
         let next = Choosing {
             choosable_before: self.choosable_before + 1,
             ..self
         };
-        if next.chosen_of(&next.left_by(typed)).is_some() {
+        if next.chosen().is_some() {
             next
         } else {
             next.previous()
@@ -121,48 +133,40 @@ impl Choosing {
         }
     }
 
-    /// What is taken when the chosen row is accepted, with `typed` in the line.
-    pub(crate) fn accepted(&self, typed: &str) -> Accepted {
-        let left = self.left_by(typed);
-        let Some(place) = self.chosen_of(&left) else {
+    /// What is taken when the chosen row is accepted.
+    pub(crate) fn accepted(&self) -> Accepted {
+        let Some(place) = self.chosen() else {
             return Accepted::Nothing;
         };
+        let index = self.left[place];
         match &self.opened {
-            None => Accepted::AFile(self.files[left[place]].clone()),
+            None => Accepted::AFile(self.files[index].clone()),
             Some(opened) => Accepted::ANode {
                 file: opened.file.clone(),
-                node: opened.nodes[left[place]].node.clone(),
+                node: opened.nodes[index].node.clone(),
             },
         }
     }
 
     /// What the window shows of the list: the rows around the chosen one, or the first where none is.
-    pub(crate) fn choices(&self, typed: &str) -> Choices {
-        let left = self.left_by(typed);
-        let chosen = self.chosen_of(&left);
-        let shown = shown_around(chosen.unwrap_or(0), left.len());
+    pub(crate) fn choices(&self) -> Choices {
+        let chosen = self.chosen();
+        let shown = shown_around(chosen.unwrap_or(0), self.left.len());
         Choices {
             label: self.label(),
             rows: shown
                 .map(|place| Choice {
-                    text: self.text_of(left[place]),
-                    is: self.what_is(left[place], chosen == Some(place)),
+                    text: self.text_of(self.left[place]),
+                    is: self.what_is(self.left[place], chosen == Some(place)),
                 })
                 .collect(),
         }
     }
 
-    /// The rows that `typed` leaves, by their index among all, the best first.
-    fn left_by(&self, typed: &str) -> Vec<usize> {
-        match &self.opened {
-            None => narrowed(typed, &self.files),
-            Some(opened) => narrowed(typed, &opened.texts_to_narrow()),
-        }
-    }
-
-    /// Which of the rows `left` is chosen, by its place among them. `None` where none can be.
-    fn chosen_of(&self, left: &[usize]) -> Option<usize> {
-        let mut choosable = (0..left.len()).filter(|place| self.can_be_chosen(left[*place]));
+    /// Which row is chosen, by its place among those that are left. `None` where none can be.
+    fn chosen(&self) -> Option<usize> {
+        let mut choosable =
+            (0..self.left.len()).filter(|place| self.can_be_chosen(self.left[*place]));
         choosable.nth(self.choosable_before)
     }
 

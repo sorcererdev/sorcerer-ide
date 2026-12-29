@@ -769,7 +769,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   row that waits, the keys in line and a begun sequence were typed for that text (`typed_for.rs`). They still run
   through the mapping, but the edits they would make are let go, and the status row says so. So an `escape` in line
   leaves typing, no letter goes into another block, and a `j` that has begun `j k` is ended by a `k` and typed by
-  no other key.
+  no other key. An operator that waits gives up then, so that a `w` pressed next deletes nothing. While the cursor
+  is to land in another place once the document has been read, as in a block that was just added, that place is
+  asked instead of the cursor's: keys typed ahead go on when only the old block goes, and make no edit when the
+  added one does not come.
 
   A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
   heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the

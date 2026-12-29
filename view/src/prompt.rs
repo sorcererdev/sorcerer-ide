@@ -66,15 +66,15 @@ impl Prompt {
     /// The first row that can be is chosen in the list, as the rows are others now.
     fn with_the_line(self, line: String) -> Prompt {
         Prompt {
+            list: self.list.map(|list| list.narrowed_by(&line)),
             line,
-            list: self.list.map(Choosing::with_the_first_chosen),
         }
     }
 
     /// With the next row of its list chosen. One that has no list is as it was.
     pub(crate) fn with_the_next_chosen(self) -> Prompt {
         Prompt {
-            list: self.list.map(|list| list.next(&self.line)),
+            list: self.list.map(Choosing::next),
             line: self.line,
         }
     }
@@ -90,7 +90,7 @@ impl Prompt {
     /// With the `files` that the core has given in its list.
     pub(crate) fn with_files(self, files: Vec<String>) -> Prompt {
         Prompt {
-            list: self.list.map(|list| list.with_files(files)),
+            list: self.list.map(|list| list.with_files(&self.line, files)),
             line: self.line,
         }
     }
@@ -107,12 +107,12 @@ impl Prompt {
 
     /// What the chosen row of its list stands for. `None` where the line asks for an action.
     pub(crate) fn accepted(&self) -> Option<Accepted> {
-        Some(self.list()?.accepted(&self.line))
+        Some(self.list()?.accepted())
     }
 
     /// What the window shows of its list. `None` where the line asks for an action.
     pub(crate) fn choices(&self) -> Option<Choices> {
-        Some(self.list()?.choices(&self.line))
+        Some(self.list()?.choices())
     }
 
     /// The action the line asks for. It is the text of an action, such as `move line`, or a short

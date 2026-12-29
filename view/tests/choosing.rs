@@ -3,11 +3,14 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Answer, Request, WireNode, WireNodeToAdd, WirePlace};
+use sorcerer_ide::protocol::messages::{
+    Answer, Request, WireBlock, WireNode, WireNodeToAdd, WirePlace,
+};
 use sorcerer_ide_view::frame::{ChoiceIs, Choices};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, list_changed, text_of_main};
+use support::asked::{edit_asked, edits_in};
+use support::by_hand::{answered, list_changed, lost, refused, text_of_main};
 use support::{
     A_PATH, Desk, SYSTEM_CLOCK_PATH, block, document_at, head, press, view_of_blocks_with_mapping,
 };
@@ -112,6 +115,25 @@ fn a_changed_line_chooses_the_first_row_again() {
     assert_eq!(chosen(&desk.view), texts(&desk.view)[1]);
     desk.press("backspace");
     assert_eq!(chosen(&desk.view), A_PATH);
+}
+
+/// A dead key's accent is shown apart from the line until it is typed, and narrows the list then.
+#[test]
+fn a_composition_goes_into_the_lists_line() {
+    let mut desk = Desk::on_text("one\n");
+    desk.core.disk.write("src/été.txt", "two\n");
+    desk.press("space a");
+
+    desk.view.take(Input::Composing("´".to_string()));
+    let shown = desk.view.frame().composition.map(|shown| shown.text);
+    assert_eq!(shown.as_deref(), Some("´"));
+    assert_eq!(line(&desk.view).as_deref(), Some(""));
+    desk.view.take(Input::Composed("é".to_string()));
+
+    assert_eq!(desk.view.frame().composition, None);
+    assert_eq!(line(&desk.view).as_deref(), Some("é"));
+    assert_eq!(texts(&desk.view), ["src/été.txt"]);
+    assert_eq!(desk.text(), "one\n");
 }
 
 #[test]
@@ -377,42 +399,160 @@ fn keys_for_the_list_are_kept_when_somebody_removes_the_cursors_block() {
 /// The list of the blocks may be told of before the document is read again, and after.
 #[test]
 fn the_cursor_is_in_the_added_block_whichever_comes_first() {
-    for the_list_is_first in [true, false] {
-        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-        press(&mut view, "space a");
-        view.next_request().unwrap();
-        view.take(answered(Answer::Files(vec!["src/b.rs".to_string()])));
-        press(&mut view, "enter");
-        view.next_request().unwrap();
-        view.take(answered(Answer::NodesToAdd(vec![to_add("file", "", None)])));
-        press(&mut view, "enter");
-        assert!(matches!(
-            view.next_request(),
-            Some(Request::AddBlock { .. })
-        ));
-
-        let mut added = block(2, "two\n");
-        added.file = "src/b.rs".to_string();
-        let told = || list_changed(1, &[2, 1], vec![added.clone()]);
-        let block_added = answered(Answer::BlockAdded {
-            block: added.clone(),
-        });
-        let read = document_at(1, vec![added.clone(), block(1, "one\n")]);
-        if the_list_is_first {
-            view.take(told());
+    for the_list_comes in [
+        "before the reply",
+        "before the reading",
+        "after the reading",
+    ] {
+        let mut view = view_that_adds_a_block("i x");
+        let read = document_at(1, vec![two(), block(1, "one\n")]);
+        if the_list_comes == "before the reply" {
+            view.take(two_added(1));
         }
-        view.take(block_added);
+        view.take(two_is_added());
         assert_eq!(view.next_request(), Some(text_of_main()));
+        if the_list_comes == "before the reading" {
+            view.take(two_added(1));
+        }
         view.take(read);
-        if !the_list_is_first {
-            view.take(told());
+        if the_list_comes == "after the reading" {
+            view.take(two_added(1));
         }
 
         let at = view.selections()[0].head();
-        assert_eq!((at.block, at.byte), (2, 0), "{the_list_is_first}");
+        assert_eq!((at.block, at.byte), (2, 0), "{the_list_comes}");
         assert_eq!(view.blocks().len(), 2);
-        assert!(view.settled());
+        assert_eq!(edits_asked(&mut view), [(2, (0, 0), "x".to_string())]);
     }
+}
+
+/// `enter i x` is typed at once, and the block is not there to type in once the document is read. The `x` is
+/// typed in no other block. All else that the keys do is done, as where the cursor's own block goes.
+#[test]
+fn keys_typed_ahead_for_a_block_that_does_not_come_edit_no_other() {
+    let removed = "the block is gone, and so are the keys typed after that";
+    let only_one = || document_at(2, vec![block(1, "one\n")]);
+    let lost_two = WireBlock {
+        state: "lost".to_string(),
+        ..two()
+    };
+    let cases = [
+        (
+            "removed, as told",
+            vec![two_added(1), list_changed(2, &[1], Vec::new()), only_one()],
+            removed,
+        ),
+        ("removed, as read", vec![only_one()], removed),
+        (
+            "lost, as told",
+            vec![
+                two_added(1),
+                lost(2, 2),
+                document_at(2, vec![lost_two.clone(), block(1, "one\n")]),
+            ],
+            removed,
+        ),
+        (
+            "lost, as read",
+            vec![document_at(2, vec![lost_two, block(1, "one\n")])],
+            removed,
+        ),
+        (
+            "the reading refused",
+            vec![refused("no_such_document")],
+            "no.",
+        ),
+    ];
+    for (case, from_the_core, why) in cases {
+        let mut view = view_that_adds_a_block("i x");
+        view.take(two_is_added());
+        assert_eq!(view.next_request(), Some(text_of_main()));
+        for input in from_the_core {
+            view.take(input);
+        }
+
+        assert_eq!(edits_asked(&mut view), [], "{case}");
+        assert_eq!(view.status(), why, "{case}");
+        assert_eq!(view.context("mode"), Some("insert"), "{case}");
+        // What is pressed from now on is meant for what the window shows.
+        press(&mut view, "y");
+        let y = (1, (0, 0), "y".to_string());
+        assert_eq!(edits_asked(&mut view), [y], "{case}");
+    }
+}
+
+/// The cursor was in the block that goes, but the keys are for the added one.
+#[test]
+fn keys_typed_ahead_for_the_added_block_go_there_when_the_old_one_goes() {
+    for goes_before_the_reply in [true, false] {
+        let mut view = view_that_adds_a_block("i x");
+        if goes_before_the_reply {
+            view.take(two_added(1));
+            view.take(list_changed(2, &[2], Vec::new()));
+            view.take(two_is_added());
+        } else {
+            view.take(two_is_added());
+            view.take(two_added(1));
+            view.take(list_changed(2, &[2], Vec::new()));
+        }
+        assert_eq!(view.next_request(), Some(text_of_main()));
+        view.take(document_at(2, vec![two()]));
+
+        let x = (2, (0, 0), "x".to_string());
+        assert_eq!(edits_asked(&mut view), [x], "{goes_before_the_reply}");
+        assert_eq!(view.status(), "main  1 block", "{goes_before_the_reply}");
+    }
+}
+
+/// A view of block 1, `one`, that has just asked for all of `src/b.rs` as block 2, with `keys` pressed behind that.
+fn view_that_adds_a_block(keys: &str) -> View {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
+    press(&mut view, "space a");
+    view.next_request().unwrap();
+    view.take(answered(Answer::Files(vec!["src/b.rs".to_string()])));
+    press(&mut view, "enter");
+    view.next_request().unwrap();
+    view.take(answered(Answer::NodesToAdd(vec![to_add("file", "", None)])));
+    press(&mut view, "enter");
+    press(&mut view, keys);
+    let asked = view.next_request();
+    assert!(matches!(asked, Some(Request::AddBlock { .. })), "{asked:?}");
+    view
+}
+
+/// The block that is added: number 2, all of `src/b.rs`.
+fn two() -> WireBlock {
+    WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "two\n")
+    }
+}
+
+fn two_is_added() -> Input {
+    answered(Answer::BlockAdded { block: two() })
+}
+
+/// The push number `list` of the document's list, with block 2 above block 1.
+fn two_added(list: u64) -> Input {
+    list_changed(list, &[2, 1], vec![two()])
+}
+
+/// The block, the bytes and the text of each edit that the view asks for now. A look at the disk, which it asks
+/// for where a block is lost, is answered.
+fn edits_asked(view: &mut View) -> Vec<(u64, (usize, usize), String)> {
+    let mut asked = view.next_request();
+    while asked == Some(Request::LookAtTheDisk) {
+        view.take(answered(Answer::Looking));
+        asked = view.next_request();
+    }
+    let Some(asked) = asked else {
+        return Vec::new();
+    };
+    let edits = edits_in(asked).expect("something else than an edit is asked");
+    let edits = edits.into_iter();
+    edits
+        .map(|edit| (edit.block, edit.range, edit.text))
+        .collect()
 }
 
 // --- What is refused -------------------------------------------------------------------------------
@@ -485,6 +625,26 @@ fn the_list_closes_with_the_connection() {
             "the core is not answering; trying again"
         );
     }
+}
+
+/// The `j` was typed for the list's line, and goes with it: no key pressed later types it into the text.
+#[test]
+fn a_begun_j_goes_with_the_list_when_the_connection_closes() {
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == insert and prompt == closed\"\nkeys.\"ctrl-a\" = \"add_to_document\"\n[[layer]]\nwhen = \"list == open\"\nkeys.\"j k\" = \"prompt_cancel\"\n";
+    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "one\n")]);
+    press(&mut view, "i ctrl-a");
+    view.next_request().unwrap();
+    view.take(answered(Answer::Files(vec!["src/b.rs".to_string()])));
+    press(&mut view, "j");
+    assert_eq!(view.keys_so_far(), "j");
+
+    view.take(Input::LinkClosed);
+    assert_eq!(view.keys_so_far(), "");
+    view.take(Input::LinkOpened);
+    view.take(document_at(0, vec![block(1, "one\n")]));
+    press(&mut view, "x");
+
+    assert_eq!(edit_asked(&mut view), ((0, 0), "x".to_string()));
 }
 
 // --- With other mappings, and beside a change ------------------------------------------------------

@@ -1437,6 +1437,53 @@ fn a_repeat_does_not_go_on_in_another_block() {
     assert_eq!(view.context("mode"), Some("normal"));
 }
 
+/// An operator that was pressed for the text that is gone takes no motion any more, whichever keys of it are
+/// still to come. The cursor is in another block now.
+#[test]
+fn an_operator_that_waits_gives_up_when_its_line_goes() {
+    for (begun, last) in [
+        ("d", "w"),
+        ("d", "d"),
+        ("c", "w"),
+        ("d 2", "w"),
+        ("2 d", "j"),
+        ("d i", "w"),
+        ("d f", "e"),
+        ("\" + d", "w"),
+    ] {
+        let blocks = vec![
+            part_of("src/a.rs", 1, (1, 1), "one\n"),
+            part_of("src/b.rs", 2, (1, 1), "two three\n"),
+        ];
+        let mut view = view_at(0, blocks);
+        press(&mut view, begun);
+
+        view.take(list_changed(1, &[2], Vec::new()));
+        assert_eq!(view.context("waiting"), Some("nothing"), "{begun}");
+        press(&mut view, last);
+
+        assert_eq!(view.next_request(), None, "{begun} {last}");
+        assert_eq!(view.register(), None, "{begun} {last}");
+        assert_eq!(view.context("mode"), Some("normal"), "{begun} {last}");
+    }
+}
+
+/// The block may also have gone while there was no connection.
+#[test]
+fn an_operator_that_waits_gives_up_when_its_block_is_not_there_after_the_close() {
+    let first = part_of("src/a.rs", 1, (1, 1), "one\n");
+    let second = part_of("src/b.rs", 2, (1, 1), "two three\n");
+    let mut view = view_at(0, vec![first, second.clone()]);
+    press(&mut view, "d");
+
+    view.take(Input::LinkClosed);
+    view.take(Input::LinkOpened);
+    view.take(document_at(0, vec![second]));
+    press(&mut view, "w");
+
+    assert_eq!(view.next_request(), None);
+}
+
 /// The document is read, and brings a line that an agent put above. The edit planned before that is sent
 /// after it, and its reply has the agent's change too.
 #[test]

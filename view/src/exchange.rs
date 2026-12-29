@@ -301,6 +301,12 @@ impl Exchange {
         self.wanted = Some(Wanted::Add { file, node });
     }
 
+    /// Whether a block is to be added, and the core has not said yet which number it has.
+    pub(crate) fn is_adding_a_block(&self) -> bool {
+        matches!(self.wanted, Some(Wanted::Add { .. }))
+            || matches!(self.awaited, Some(Asked::Added))
+    }
+
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
     /// that is refused nothing is sent again.
     pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
@@ -574,6 +580,11 @@ impl Exchange {
     /// The landings that waited for the document, which wait no more. Mostly there are none.
     pub(crate) fn landings_that_waited(&mut self) -> Vec<Landing> {
         std::mem::take(&mut self.landings)
+    }
+
+    /// Where the first cursor goes once the document has been read, or `None` where it stays where it is.
+    pub(crate) fn first_landing(&self) -> Option<Position> {
+        self.landings.first().map(|landing| landing.at)
     }
 
     // --- Having the core look at the disk ---
