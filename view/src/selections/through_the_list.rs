@@ -49,17 +49,28 @@ impl<'a> ThroughTheList<'a> {
 
     /// Whether the text around `at` is shown still: its line is, or its block. Otherwise [`Self::place`] gives
     /// a place in a text that `at` never was in.
-    ///
-    /// An empty block had no text to lose. A person who empties theirs with `d d` has the core take it out a moment
-    /// later, and what they pressed meanwhile was for the next line, which is where the place goes.
     pub(crate) fn still_shows(&self, at: Position) -> bool {
-        let mut before = self.before.iter();
-        let was = before.find(|one| one.number == at.block);
-        was.is_none_or(|was| {
-            was.text.is_empty()
-                || self.on_its_line(was, at).is_some()
-                || self.in_its_block(at).is_some()
-        })
+        let was = self.block_before(at);
+        was.is_none_or(|was| self.on_its_line(was, at).is_some() || self.in_its_block(at).is_some())
+    }
+
+    /// Whether `at` was in a block with no text, and [`Self::place`] has it in one of the same file.
+    ///
+    /// Such a block had no text to lose. A person who empties theirs with `d d` has the core take it out a moment
+    /// later, and what they pressed meanwhile was for the next line, which is where the place goes.
+    pub(crate) fn goes_on_from_an_empty_block(&self, at: Position) -> bool {
+        let is_of_the_file_of = |was: &WireBlock| {
+            let place = self.place(at);
+            let is =
+                place.and_then(|place| self.after.iter().find(|one| one.number == place.block));
+            is.is_some_and(|is| is.file == was.file)
+        };
+        self.block_before(at)
+            .is_some_and(|was| was.text.is_empty() && is_of_the_file_of(was))
+    }
+
+    fn block_before(&self, at: Position) -> Option<&'a WireBlock> {
+        self.before.iter().find(|one| one.number == at.block)
     }
 
     /// Where the stretch from `start` to `end` is now, or `None` where it is no longer known to be the same

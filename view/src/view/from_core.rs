@@ -571,8 +571,13 @@ impl View {
         self.selections = self.selections.carried(&through);
         self.exchange.carry_the_places(&through);
         self.changes = std::mem::take(&mut self.changes).carried(&through);
-        let is_gone = typed_for.is_some_and(|place| !through.still_shows(place));
-        if self.exchange.has_edits_with_no_answer() {
+        // An edit with no answer may be on its way into the empty block: what is behind it was for there too.
+        let has_edits = self.exchange.has_edits_with_no_answer();
+        let goes_on = |place| {
+            through.still_shows(place) || (!has_edits && through.goes_on_from_an_empty_block(place))
+        };
+        let is_gone = typed_for.is_some_and(|place| !goes_on(place));
+        if has_edits {
             let list = ListInFlight::of(before, after.clone());
             self.exchange.remember_the_list(list);
         }

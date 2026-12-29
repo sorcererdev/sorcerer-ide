@@ -1361,6 +1361,47 @@ fn a_key_in_line_that_is_let_go_is_said() {
     assert_eq!(view.blocks()[0].text, "two\n");
 }
 
+/// An empty block has no text to lose, but the letters behind the `a` were on their way into it all the same. They
+/// are not typed in the block that is there now, of another file or of the same.
+#[test]
+fn letters_for_an_empty_block_that_somebody_removed_are_typed_nowhere() {
+    for next_file in ["src/b.rs", "src/a.rs"] {
+        let mut view = view_at(0, an_empty_block_and_one_of(next_file));
+        press(&mut view, "i a");
+        let a = (1, (0, 0), "a".to_string());
+        assert_eq!(edit_in_a_block_asked(&mut view), a, "{next_file}");
+        press(&mut view, "b c");
+
+        view.take(list_changed(1, &[2], Vec::new()));
+        view.take(refused("no_such_block"));
+
+        assert_eq!(view.next_request(), None, "{next_file}");
+        assert_eq!(view.status(), "no.", "{next_file}");
+        assert_eq!(view.blocks()[0].text, "two\n");
+    }
+}
+
+/// An operator that waits in an empty block goes on only where the next line is of the same file.
+#[test]
+fn an_operator_that_waits_in_an_empty_block_does_not_go_on_in_another_file() {
+    for (next_file, waiting) in [("src/b.rs", "nothing"), ("src/a.rs", "delete")] {
+        let mut view = view_at(0, an_empty_block_and_one_of(next_file));
+        press(&mut view, "d");
+
+        view.take(list_changed(1, &[2], Vec::new()));
+
+        assert_eq!(view.context("waiting"), Some(waiting), "{next_file}");
+    }
+}
+
+/// Block 1, which has no text, on line 1 of `src/a.rs`, and block 2, line 3 of `file`.
+fn an_empty_block_and_one_of(file: &str) -> Vec<WireBlock> {
+    vec![
+        part_of("src/a.rs", 1, (1, 1), ""),
+        part_of(file, 2, (3, 3), "two\n"),
+    ]
+}
+
 /// The block goes while `x` is in flight and `keys` are in line, in a mapping with `j k`.
 fn view_whose_block_went_with_in_line(keys: &str) -> View {
     let blocks = vec![
