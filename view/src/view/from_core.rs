@@ -343,12 +343,14 @@ impl View {
         let opens_for_the_first_time = is_of_another_connection && self.files_before.is_none();
         let says_the_summary = self.says_the_summary();
         let before = self.document.copy().clone();
+        let edits_that_went = self.edits_that_went_text(reply);
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
             view.carry_the_places(before);
         });
         if is_of_another_connection {
             self.keep_the_clicks_in_the_blocks_of_before();
+            self.notice = edits_that_went.or(self.notice.take());
         }
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
@@ -413,6 +415,23 @@ impl View {
     fn show_the_notice_from_before_the_close(&mut self) {
         let before = self.notice_before_the_close.take();
         self.notice = self.notice.take().or(before);
+    }
+
+    /// What to say where `reply` is the first document of a core that was started again, and unsaved edits that are
+    /// shown here went with the one before: which file they were in, or in how many. `None` where none went.
+    fn edits_that_went_text(&self, reply: &Reply) -> Option<String> {
+        let Reply::Ok(Answer::Document(document)) = reply else {
+            return None;
+        };
+        let files = self.document.copy().files_whose_edits_went(document);
+        let place = match files.len() {
+            0 => return None,
+            1 => files.into_iter().collect(),
+            count => format!("{count} files"),
+        };
+        Some(format!(
+            "the core was started again: unsaved edits in {place} are lost"
+        ))
     }
 
     /// Puts the cursor at the start of the first block of the file that the window was started with, of those that

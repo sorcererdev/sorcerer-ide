@@ -123,6 +123,34 @@ impl DocumentCopy {
             .filter(|held| held.file == block.file && !self.never_had.contains(&held.number))
     }
 
+    /// The files whose unsaved edits are in this copy and in no core any more: `document`, the first of another
+    /// connection, came from a core that was started since, and shows no block of the file at the version here.
+    /// There are none where only the connection broke, or where the edits had been saved.
+    pub(crate) fn files_whose_edits_went(&self, document: &WireDocument) -> BTreeSet<&str> {
+        let is_there = |held: &WireBlock| {
+            let mut blocks = document.blocks.iter().filter(|block| is_up_to_date(block));
+            blocks.any(|block| block.file == held.file && block.version == held.version)
+        };
+        let went = |held: &&WireBlock| held.unsaved && !is_there(held);
+        self.blocks
+            .iter()
+            .filter(|_| self.is_from_an_earlier_core_than(document))
+            .filter(went)
+            .map(|held| held.file.as_str())
+            .collect()
+    }
+
+    /// Whether the core of `document` has counted less than the one this copy is from. The same core counts up
+    /// only, and one that is started begins anew. A block that is out of date here may have the number of a core
+    /// before that one, and says nothing.
+    fn is_from_an_earlier_core_than(&self, document: &WireDocument) -> bool {
+        let counts_less = |block: &WireBlock| {
+            let held = self.block(block.number).filter(|held| is_up_to_date(held));
+            held.is_some_and(|held| held.file == block.file && block.last_change < held.last_change)
+        };
+        document.list < self.list || document.blocks.iter().any(counts_less)
+    }
+
     /// The copy with `changes` applied, in the order of their numbers, and what was applied. For each
     /// block they are given the oldest first.
     ///
