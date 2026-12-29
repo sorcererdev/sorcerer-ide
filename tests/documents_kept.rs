@@ -5,6 +5,7 @@
 mod support;
 
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -563,10 +564,10 @@ fn the_store_is_one_json_file() {
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
-    let beside: Vec<_> = fs::read_dir(store_of(&dir).parent().unwrap())
-        .unwrap()
-        .collect();
-    assert_eq!(beside.len(), 1, "nothing is left beside it: {beside:?}");
+    let folder = fs::read_dir(store_of(&dir).parent().unwrap()).unwrap();
+    let mut names: Vec<_> = folder.map(|entry| entry.unwrap().file_name()).collect();
+    names.sort();
+    assert_eq!(names, ["documents.json", "documents.lock"]);
 }
 
 #[test]
@@ -576,6 +577,7 @@ fn a_second_core_reads_what_the_first_wrote() {
     first.add(A_PATH, FN_NOW);
     first.add(A_PATH, FN_AT);
     first.remove(1);
+    drop(first);
 
     let second = Core::serving(dir.path());
 
@@ -608,6 +610,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
     assert_eq!(fs::read(set_aside_of(&dir)).unwrap(), bytes);
     assert!(!store_of(&dir).exists());
     core.add(A_PATH, FN_NOW);
+    drop(core);
     assert_eq!(numbers(&Core::serving(dir.path()).blocks()), [1]);
     assert_eq!(fs::read(set_aside_of(&dir)).unwrap(), bytes);
 }
@@ -702,6 +705,7 @@ fn a_write_that_was_cut_off_leaves_the_store_as_it_was() {
     assert_eq!(numbers(&core.blocks()), [1]);
     core.add(A_PATH, FN_AT);
     assert!(!temporary.exists());
+    drop(core);
     assert_eq!(numbers(&Core::serving(dir.path()).blocks()), [1, 2]);
 }
 
@@ -709,13 +713,14 @@ fn a_write_that_was_cut_off_leaves_the_store_as_it_was() {
 fn a_write_that_failed_is_made_after_the_next_command() {
     let dir = repository();
     let core = Core::serving(dir.path());
-    let folder = store_of(&dir).parent().unwrap().to_path_buf();
-    fs::write(&folder, "a file where the folder is to be").unwrap();
+    // No file can be renamed over a folder with something in it.
+    fs::create_dir_all(store_of(&dir).join("full")).unwrap();
     core.add(A_PATH, FN_NOW);
 
-    fs::remove_file(&folder).unwrap();
+    fs::remove_dir_all(store_of(&dir)).unwrap();
     follow_changes(&core.documents, &[]);
 
+    drop(core);
     assert_eq!(numbers(&Core::serving(dir.path()).blocks()), [1]);
 }
 
@@ -751,6 +756,73 @@ fn with_no_git_folder_nothing_is_kept() {
     core.add(A_PATH, FN_NOW);
 
     assert_eq!(numbers(&core.blocks()), [1]);
+    drop(core);
     assert_eq!(Core::serving(dir.path()).blocks(), []);
     assert!(!dir.path().join(".git").exists());
+}
+
+// Two cores on one store
+
+#[test]
+fn a_store_that_another_core_has_is_neither_read_nor_written() {
+    let dir = repository();
+    let first = Core::serving(dir.path());
+    first.add(A_PATH, FN_NOW);
+    let written = fs::read(store_of(&dir)).unwrap();
+
+    let second = Core::serving(dir.path());
+
+    assert_eq!(second.blocks(), []);
+    second.add(A_PATH, FN_AT);
+    assert_eq!(fs::read(store_of(&dir)).unwrap(), written);
+    drop(first);
+    second.add(A_PATH, FN_NOW);
+    assert_eq!(fs::read(store_of(&dir)).unwrap(), written);
+    let third = Core::serving(dir.path());
+    assert_eq!(lines(&third.blocks()), [(35, 37)]);
+}
+
+#[test]
+fn a_store_that_another_core_has_is_not_set_aside() {
+    let dir = repository();
+    let _first = Core::serving(dir.path());
+    put_a_store(&dir, b"half");
+
+    Core::serving(dir.path()).add(A_PATH, FN_NOW);
+
+    assert_eq!(fs::read(store_of(&dir)).unwrap(), b"half");
+    assert!(!set_aside_of(&dir).exists());
+}
+
+#[test]
+fn a_store_whose_lock_cannot_be_tried_is_left_alone() {
+    let dir = repository();
+    let whole = a_store_with("main", &[a_kept_block(1, A_PATH)]);
+    put_a_store(&dir, &whole);
+    // A folder cannot be opened to be written.
+    fs::create_dir(store_of(&dir).with_file_name("documents.lock")).unwrap();
+
+    let core = Core::serving(dir.path());
+
+    assert_eq!(core.blocks(), []);
+    core.add(A_PATH, FN_AT);
+    assert_eq!(fs::read(store_of(&dir)).unwrap(), whole);
+}
+
+/// `src/main.rs` goes on after a panic in the restore, as after one in any other piece of work.
+#[test]
+fn after_a_panic_in_the_restore_nothing_is_written() {
+    let store = store_with_now();
+    let writes = store.writes();
+    let (core, disk) = Core::not_started(&store, &[(A_PATH, VERSION_A), ("b.rs", "fn b() {}\n")]);
+    disk.panic_when_read(A_PATH);
+
+    let restored = catch_unwind(AssertUnwindSafe(|| restore_documents(&core.documents)));
+
+    assert!(restored.is_err());
+    core.add("b.rs", "fn b() {}");
+    follow_changes(&core.documents, &[]);
+    assert_eq!(store.writes(), writes);
+    let (next, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
+    assert_eq!(lines(&next.blocks()), [(35, 37)]);
 }

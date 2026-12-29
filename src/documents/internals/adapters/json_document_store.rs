@@ -2,7 +2,7 @@
 //! as the running core uses it.
 
 use std::collections::BTreeSet;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -29,6 +29,9 @@ const FORMAT: u64 = 1;
 /// It is written as a second file beside it, which is then renamed over it. So a write that is cut off, as
 /// by a crash or a full disk, leaves the documents as they were kept before.
 ///
+/// Only one core at a time reads and writes it (see `OwnFile`). Another that serves the same repository
+/// starts empty and keeps nothing.
+///
 /// What goes wrong is said on standard error.
 #[derive(Debug)]
 pub struct JsonDocumentStore {
@@ -39,12 +42,25 @@ pub struct JsonDocumentStore {
 /// What this store knows of its file. As it is by default, nothing is written.
 #[derive(Debug, Default)]
 struct Now {
-    /// The file to write. `None` before the store is read, when there is no Git folder, and when the file
-    /// could neither be read nor set aside: it is somebody's only copy then.
-    file: Option<PathBuf>,
+    /// The file to write. `None` before the store is read, when there is no Git folder, when the file is
+    /// not this core's own, and when it could neither be read nor set aside: it is somebody's only copy
+    /// then.
+    file: Option<OwnFile>,
     last_written: Vec<KeptDocument>,
     /// Whether the last write failed. The person was told, and is not told again until one succeeds.
     is_failing: bool,
+}
+
+/// The file of the documents while this core alone may read and write it.
+///
+/// Two cores can serve one repository, as when two shells have other folders for their sockets. Each would
+/// write the whole store from its own memory, and the blocks of the other would be gone. So the first one
+/// takes the lock of `documents.lock`, beside the file, for as long as this is there. The system lets the
+/// lock go when the core ends, also when it is killed. The lock's file stays.
+#[derive(Debug)]
+struct OwnFile {
+    path: PathBuf,
+    _lock: File,
 }
 
 impl JsonDocumentStore {
@@ -64,11 +80,10 @@ impl JsonDocumentStore {
 
 impl DocumentStore for JsonDocumentStore {
     fn kept(&self) -> Vec<KeptDocument> {
-        let Some(folder) = git_folder(&self.root) else {
+        let Some(file) = folder_of_the_store(&self.root).and_then(OwnFile::in_folder) else {
             return Vec::new();
         };
-        let file = folder.join("sorcerer-ide").join("documents.json");
-        let (file, documents) = match read(&file) {
+        let (file, documents) = match read(&file.path) {
             Ok(documents) => (Some(file), documents),
             Err(reason) => (set_aside(file, &reason), Vec::new()),
         };
@@ -88,7 +103,7 @@ impl DocumentStore for JsonDocumentStore {
         if !is_worth_a_write(&now.last_written, documents) {
             return;
         }
-        match write(file, documents) {
+        match write(&file.path, documents) {
             Ok(()) => {
                 now.last_written = documents.to_vec();
                 now.is_failing = false;
@@ -103,6 +118,51 @@ impl DocumentStore for JsonDocumentStore {
     }
 }
 
+/// The folder of the store of the repository at `root`. When its `.git` leads nowhere that is said, and
+/// there is none.
+fn folder_of_the_store(root: &Path) -> Option<PathBuf> {
+    match git_folder(root) {
+        Ok(folder) => folder.map(|folder| folder.join("sorcerer-ide")),
+        Err(reason) => {
+            report(&leads_nowhere_text(root, &reason));
+            None
+        }
+    }
+}
+
+impl OwnFile {
+    /// The file in `folder`, which is made if it is not there. When another core has the lock, or it
+    /// cannot be tried, that is said and there is none.
+    fn in_folder(folder: PathBuf) -> Option<OwnFile> {
+        match locked(&folder) {
+            Ok(lock) => Some(OwnFile {
+                path: folder.join("documents.json"),
+                _lock: lock,
+            }),
+            Err(TryLockError::WouldBlock) => {
+                report(&another_core_text());
+                None
+            }
+            Err(TryLockError::Error(error)) => {
+                report(&lock_not_tried_text(&folder, &error));
+                None
+            }
+        }
+    }
+}
+
+/// The lock's file in `folder`, locked for as long as it stays open.
+fn locked(folder: &Path) -> Result<File, TryLockError> {
+    let opened = std::fs::create_dir_all(folder).and_then(|()| {
+        let mut options = File::options();
+        options.write(true).create(true).truncate(false);
+        options.open(folder.join("documents.lock"))
+    });
+    let lock = opened.map_err(TryLockError::Error)?;
+    lock.try_lock()?;
+    Ok(lock)
+}
+
 /// The documents in `file`, none when it is not there, or why it cannot be read.
 fn read(file: &Path) -> Result<Vec<KeptDocument>, String> {
     match std::fs::read(file) {
@@ -114,15 +174,15 @@ fn read(file: &Path) -> Result<Vec<KeptDocument>, String> {
 
 /// Renames `file`, which cannot be read, in place of one that was set aside before. Gives it as the file to
 /// write from now on, or `None` when it could not be renamed and so must stay as it is.
-fn set_aside(file: PathBuf, reason: &str) -> Option<PathBuf> {
-    let aside = file.with_file_name("documents.json.unreadable");
-    match std::fs::rename(&file, &aside) {
+fn set_aside(file: OwnFile, reason: &str) -> Option<OwnFile> {
+    let aside = file.path.with_file_name("documents.json.unreadable");
+    match std::fs::rename(&file.path, &aside) {
         Ok(()) => {
             report(&set_aside_text(&aside, reason));
             Some(file)
         }
         Err(error) => {
-            report(&left_there_text(&file, reason, &error));
+            report(&left_there_text(&file.path, reason, &error));
             None
         }
     }
@@ -176,6 +236,27 @@ fn left_there_text(file: &Path, reason: &str, error: &std::io::Error) -> String 
 
 fn not_kept_text(reason: &str) -> String {
     format!("the documents could not be kept: {reason}.")
+}
+
+fn leads_nowhere_text(root: &Path, reason: &str) -> String {
+    format!(
+        "the documents are not kept: {} leads to no Git folder: {reason}.",
+        root.join(".git").display()
+    )
+}
+
+fn another_core_text() -> String {
+    "the documents are kept by another core that serves this repository, so this one does not keep its \
+     own."
+        .to_string()
+}
+
+fn lock_not_tried_text(folder: &Path, error: &std::io::Error) -> String {
+    format!(
+        "the kept documents in {} could not be locked: {error}. The documents start empty, and nothing is \
+         kept until the core is started again.",
+        folder.display()
+    )
 }
 
 // The shape of the file. A name that is not known is a fault, as it would be gone after the next write.

@@ -105,17 +105,14 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
-/// The documents that the last core kept are put back between the two: this core is then known to be the
-/// only one, and nobody can ask it anything yet.
+/// The documents that the last core kept are put back between the two: a second `serve` in the same place
+/// ends before that when it finds the sockets taken, and nobody can ask this one anything yet.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
-    // Only here, where no other core serves: one that finds the sockets taken has ended above.
-    restore_documents(&ways_in.documents).map_err(|refusal| refusal.text())?;
+    put_the_documents_back(&ways_in.documents);
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
-    // A file may have changed between the restore and the watch: each is looked at once more.
-    ways_in.announced.nudge();
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
         // Both guards stand before the threads start: a thread that cannot be started is a panic, and
@@ -129,6 +126,14 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         scope.spawn(|| pass_events_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
+}
+
+/// Puts back the documents that the last core kept. After a panic in that the core serves all the same, and
+/// writes nothing in their place: one bad file would otherwise keep it from starting each time.
+fn put_the_documents_back(documents: &Documents) {
+    // It is refused only by a closed workspace, and nobody could ask for that yet.
+    let restore = || drop(restore_documents(documents));
+    going_on_after_a_panic(restore, documents_not_put_back_text);
 }
 
 /// Watches the repository's folder for changes made by other programs, until what this gives is dropped.
@@ -279,6 +284,12 @@ fn look_at_one_held_file(ways_in: &WaysIn) {
 fn change_not_passed_on_text() -> String {
     "the core failed while it passed a change on. No edit is lost: open windows connect again, and \
      then show the change."
+        .to_string()
+}
+
+fn documents_not_put_back_text() -> String {
+    "the core failed while it put the kept documents back, so blocks may be missing. The store is as it \
+     was, and nothing is kept until the core is started again."
         .to_string()
 }
 

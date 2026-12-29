@@ -15,7 +15,7 @@ use crate::documents::internals::domain::kept_document::KeptDocument;
 pub trait DocumentStore: Send + Sync {
     /// The documents as they were last kept, or none when none were. What cannot be read is set aside and
     /// none are given. If it cannot be set aside either, this store writes nothing from then on, so that
-    /// it is still there.
+    /// it is still there. While another core has the store, none are given, and this one writes nothing.
     fn kept(&self) -> Vec<KeptDocument>;
 
     /// Keeps `documents` in place of those kept before, whole or not at all. They are written when they say

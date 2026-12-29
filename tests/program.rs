@@ -1277,8 +1277,12 @@ fn a_store_that_cannot_be_read_is_said_once() {
 fn a_store_that_cannot_be_written_is_said_once() {
     let repository = Repository::with_version_a();
     let core = repository.serve();
-    let in_the_way = repository.folder.path().join(".git/sorcerer-ide");
-    std::fs::write(&in_the_way, "a file where the folder is to be").unwrap();
+    let store = repository
+        .folder
+        .path()
+        .join(".git/sorcerer-ide/documents.json");
+    // No file can be renamed over a folder with something in it.
+    std::fs::create_dir_all(store.join("full")).unwrap();
     now_added(&repository);
     let removed = repository.run(&["remove", "1"]);
     assert!(removed.status.success(), "{removed:?}");
@@ -1289,4 +1293,63 @@ fn a_store_that_cannot_be_written_is_said_once() {
     let said = "the documents could not be kept: ";
     assert_eq!(ended.err.lines().count(), 1, "{ended:?}");
     assert!(ended.err.starts_with(said), "{ended:?}");
+}
+
+/// The sockets of a core are in the runtime folder, so a program that has another one does not find it and
+/// can start a second core.
+#[test]
+fn a_core_beside_another_says_that_it_does_not_keep_its_documents() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_added(&repository);
+    let shown = repository.run(&["document"]);
+    let runtime = repository.folder.path().join("y");
+    std::fs::create_dir(&runtime).unwrap();
+    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let elsewhere = |arguments: &[&str]| {
+        let mut command = repository.command(arguments);
+        Running::start(command.env("XDG_RUNTIME_DIR", &runtime))
+    };
+
+    let second = elsewhere(&["serve"]);
+    assert!(second.output.next_line().unwrap().starts_with("serving"));
+    let added = elsewhere(&["add", A_PATH, NOW]).ended();
+    assert!(added.status.success(), "{added:?}");
+    elsewhere(&["stop"]).ended();
+
+    assert_eq!(
+        second.ended().err,
+        "the documents are kept by another core that serves this repository, so this one does not keep \
+         its own.\n"
+    );
+    repository.run(&["stop"]);
+    first.ended_well();
+    let third = repository.serve();
+    assert_eq!(repository.run(&["document"]).out, shown.out);
+    repository.run(&["stop"]);
+    third.ended_well();
+}
+
+#[test]
+fn a_git_file_that_leads_nowhere_is_said_once() {
+    let repository = Repository::with_version_a();
+    let dot_git = std::fs::canonicalize(repository.folder.path())
+        .unwrap()
+        .join(".git");
+    std::fs::remove_dir(&dot_git).unwrap();
+    std::fs::write(&dot_git, "gitdir: gone\n").unwrap();
+
+    let core = repository.serve();
+    now_added(&repository);
+    repository.run(&["stop"]);
+
+    let ended = core.running.ended();
+    assert!(ended.status.success(), "{ended:?}");
+    assert_eq!(
+        ended.err,
+        format!(
+            "the documents are not kept: {} leads to no Git folder: `gone` is not a folder.\n",
+            dot_git.display()
+        )
+    );
 }
