@@ -11,7 +11,7 @@ use crate::kernel::hash::Version;
 use crate::workspace::{FilePath, FileText, NodeFound, NodeSought};
 
 use super::block::{Block, BlockNow, BlockNumber, Known};
-use super::document::{Document, KEPT_GONE};
+use super::document::{Document, Gone, KEPT_GONE};
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::BytesFound;
@@ -157,6 +157,9 @@ impl Document {
     /// Each block of the file then remembers where the bytes it had went, and has the new number. So do
     /// those that went, which the document keeps for the keys that still name them. The block of a whole
     /// file needs neither: its bytes are the file's whatever is found.
+    ///
+    /// Of a block whose edges were a guess it is not known what bytes it had, so nothing is said of where they
+    /// went. A key pressed before is refused then, whether the block was found, went or is lost.
     fn with_the_finding_counted(
         self,
         before: &Document,
@@ -178,15 +181,20 @@ impl Document {
             if block.is_a_whole_file() {
                 return block;
             }
-            let held = had.iter().find(|held| held.block == block.number());
+            let before = before.block(block.number()).ok();
+            let is_sure = before.is_some_and(|before| !before.is_at_a_guess());
+            let mut had = had.iter();
+            let held = had.find(|held| is_sure && held.block == block.number());
             let found = held.map_or_else(
-                || BytesFound::of_no_text(number),
+                || BytesFound::nowhere(number),
                 |held| BytesFound::of(number, held, &has),
             );
-            let before = before.block(block.number()).ok();
             block.after_the_finding(found, before)
         };
-        let went = went.into_iter().map(|block| after_it(block.clone()));
+        let went = went.into_iter().map(|block| Gone {
+            block: after_it(block.clone()),
+            above: before.block_above(block.number()),
+        });
         let mut gone = self.gone.clone();
         gone.extend(went.map(Arc::new));
         gone.drain(..gone.len().saturating_sub(KEPT_GONE));

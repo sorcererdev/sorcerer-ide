@@ -457,6 +457,11 @@ impl Block {
         self
     }
 
+    /// Whether it is only a guess where the block's edges are.
+    pub fn is_at_a_guess(&self) -> bool {
+        matches!(self.whereabouts, Whereabouts::InTheText(Edges::Guessed))
+    }
+
     /// What `change` did to a block of the whole file, which remembers no changes. `None` for a
     /// stretch.
     pub fn whole_file_through(&self, change: &ChangeMade) -> Option<BlockChange> {
@@ -612,6 +617,7 @@ impl Block {
             return None;
         };
         let lines = lines_of(&change.text, &bytes);
+        let edges_by_it_alone = edges_after(&place.bytes, &change.edits, length_before(change));
         Some(Step {
             change: BlockChange {
                 block: self.number,
@@ -632,7 +638,8 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: self.edges_after(&place.bytes, change, typed_in),
+            edges: self.edges_after(edges_by_it_alone, change, typed_in),
+            edges_by_it_alone,
         })
     }
 
@@ -652,7 +659,9 @@ impl Block {
         self
     }
 
-    /// What is known of the edges of this block, over `bytes`, after `change`. An edge that is a guess stays
+    /// What is known of this block's edges after `change`, which alone does `of_the_change` to them.
+    ///
+    /// An edge that is a guess stays
     /// one until the block's node is found, or until a text is typed in the block: that text is the person's
     /// own and must stay in it, so both edges count as kept until the next guess that reaches them.
     ///
@@ -660,11 +669,10 @@ impl Block {
     /// as kept, and the block is that function when its node is looked for.
     fn edges_after(
         &self,
-        bytes: &Range<usize>,
+        of_the_change: Edges,
         change: &ChangeMade,
         typed_in: &[TypedIn],
     ) -> Edges {
-        let of_the_change = edges_after(bytes, &change.edits, length_before(change));
         match self.whereabouts {
             Whereabouts::InTheText(Edges::Guessed)
                 if !has_a_text_typed_in_it(&change.edits, typed_in) =>

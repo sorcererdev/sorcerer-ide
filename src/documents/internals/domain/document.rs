@@ -56,7 +56,15 @@ pub struct Document {
     /// The blocks that a finding took out, each as it was then, the last one at the end, at most
     /// [`KEPT_GONE`]. A key that was pressed before may still name one, and what it went through leads to the
     /// block that has its bytes now. They are in no list and in no reading.
-    pub(super) gone: VecDeque<Arc<Block>>,
+    pub(super) gone: VecDeque<Arc<Gone>>,
+}
+
+/// A block that a finding took out, as it was then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Gone {
+    pub block: Block,
+    /// The block that was just above it down the files. It may have gone too.
+    pub above: Option<BlockNumber>,
 }
 
 impl Default for Document {
@@ -94,9 +102,9 @@ impl Document {
     /// The same, or the one of that number that a finding took out, as it was then. Only the last
     /// [`KEPT_GONE`] of those are known.
     pub fn block_or_one_that_went(&self, number: BlockNumber) -> Result<&Block, DocumentsRefusal> {
-        let gone = || self.gone.iter().find(|block| block.number() == number);
+        let mut gone = self.gone.iter().map(|gone| &gone.block);
         self.block(number)
-            .or_else(|refusal| gone().map(Arc::as_ref).ok_or(refusal))
+            .or_else(|refusal| gone.find(|block| block.number() == number).ok_or(refusal))
     }
 
     /// The groups of what was typed in the document.
@@ -183,6 +191,28 @@ impl Document {
     /// Where the block is among all the blocks down the files, from 0.
     pub(super) fn place_down_the_files(&self, block: BlockNumber) -> Option<usize> {
         place_of(block, &self.down_the_files)
+    }
+
+    /// The block just above `block` down the files, whatever file it is of.
+    pub(super) fn block_above(&self, block: BlockNumber) -> Option<BlockNumber> {
+        let above = self.place_down_the_files(block)?.checked_sub(1)?;
+        self.down_the_files.get(above).copied()
+    }
+
+    /// The place of a block among all of them and those that went, to sort by. One that went comes right after
+    /// the block that it was below, and before the next: with blocks 1 and 3 there, 2 is between them. Of two
+    /// that went from below the same block the one that went first is higher.
+    pub(super) fn place_with_those_gone(&self, block: BlockNumber) -> Vec<usize> {
+        if let Some(place) = self.place_down_the_files(block) {
+            return vec![place + 1];
+        }
+        let mut gone = self.gone.iter().enumerate();
+        // The 0 is above every block there is.
+        let Some((which, gone)) = gone.find(|(_, gone)| gone.block.number() == block) else {
+            return vec![0];
+        };
+        let above = gone.above.map(|above| self.place_with_those_gone(above));
+        [above.unwrap_or_else(|| vec![0]), vec![which]].concat()
     }
 
     /// The document with what `change` makes of each block of `file`.

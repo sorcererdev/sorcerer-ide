@@ -593,6 +593,97 @@ fn typing_after_a_swap_lands_in_each() {
     assert!(now.text.contains("fn now") && now.text.contains("20;"));
 }
 
+/// A key inside `1;` or `2;`, read before the swap, may be of bytes that the diff took out and put elsewhere.
+/// Where it was meant is not known, and it is never put in the other function.
+#[test]
+fn a_key_named_before_a_swap_is_refused() {
+    let by_a_checkout = |core: &Core, text: &str| drop(core.checkout(OTHER_PATH, text));
+    let by_an_agent = |core: &Core, text: &str| {
+        core.agent_replaces(OTHER_PATH, "impl Clock {", text.trim_end());
+        core.follow();
+    };
+    for (before, after) in [(AT_THEN_NOW, NOW_THEN_AT), (NOW_THEN_AT, AT_THEN_NOW)] {
+        for swap in [by_a_checkout as fn(&Core, &str), by_an_agent] {
+            let core = Core::over(OTHER_PATH, before);
+            let at = core.add(OTHER_PATH, "fn at(&self) {");
+            let now = core.add(OTHER_PATH, "fn now(&self) {");
+
+            swap(&core, after);
+
+            for block in [&at, &now] {
+                let inside = block.text.find(';').unwrap();
+                let typed = core.try_to_type(&[(block, inside..inside, "0")]);
+                assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+            }
+            assert_eq!(core.text(OTHER_PATH), after);
+            assert_eq!(core.blocks()[0].text, at.text);
+            assert_eq!(core.blocks()[1].text, now.text);
+        }
+    }
+}
+
+/// What is typed in a block after a guess says that its edges are right, for that text. It says nothing
+/// of a key from before the guess.
+#[test]
+fn a_key_named_before_a_swap_is_refused_also_once_a_text_was_typed_after_it() {
+    for (before, after, typed_in) in [(AT_THEN_NOW, NOW_THEN_AT, 0), (NOW_THEN_AT, AT_THEN_NOW, 1)]
+    {
+        let (core, named) = swapped_and_typed_in(before, after, typed_in);
+        let text = core.text(OTHER_PATH);
+
+        for block in &named {
+            let inside = block.text.find(';').unwrap();
+            let typed = core.try_to_type(&[(block, inside..inside, "0")]);
+            assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+        }
+        assert_eq!(core.text(OTHER_PATH), text);
+    }
+}
+
+/// Typed in the other block, the text keeps the edges that the guess gave, and the finding moves none of them.
+/// It has no number then, and a key from before the guess stays in its own block, as it does until a finding.
+#[test]
+fn a_key_named_before_a_swap_stays_in_its_block_when_the_finding_moved_nothing() {
+    for (before, after, typed_in) in [(AT_THEN_NOW, NOW_THEN_AT, 1), (NOW_THEN_AT, AT_THEN_NOW, 0)]
+    {
+        let (core, named) = swapped_and_typed_in(before, after, typed_in);
+        let found = core.blocks();
+        let (own, lost) = (&named[typed_in], &named[1 - typed_in]);
+        assert_eq!(found[typed_in].finding, own.finding);
+        assert_eq!(found[typed_in].text, "\n    fn fresh(&self) {}\n    }\n");
+
+        let inside = lost.text.find(';').unwrap();
+        let typed = core.try_to_type(&[(lost, inside..inside, "0")]);
+        let not_shown = DocumentsRefusal::BlockNotShown { block: lost.number };
+        assert_eq!(typed, Err(not_shown));
+
+        let inside = own.text.find(';').unwrap();
+        core.try_to_type(&[(own, inside..inside, "0")]).unwrap();
+        assert_eq!(
+            core.blocks()[typed_in].text,
+            "\n    fn fresh(&self) {}\n0    }\n"
+        );
+    }
+}
+
+/// `at` and `now` as they were read in the text `before`, once an agent made it `after`, a function was typed
+/// at the start of the block `typed_in`, and the nodes were looked for.
+fn swapped_and_typed_in(before: &str, after: &str, typed_in: usize) -> (Core, [BlockNow; 2]) {
+    let core = Core::over(OTHER_PATH, before);
+    let at = core.add(OTHER_PATH, "fn at(&self) {");
+    let now = core.add(OTHER_PATH, "fn now(&self) {");
+    core.agent_replaces(OTHER_PATH, "impl Clock {", after.trim_end());
+    let guessed = core.blocks().remove(typed_in);
+    core.type_in(&guessed, 0..0, "\n    fn fresh(&self) {}\n");
+    core.follow();
+    core.settle(OTHER_PATH);
+    (core, [at, now])
+}
+
+fn text_changed(path: &str) -> DocumentsRefusal {
+    DocumentsRefusal::Workspace(Refusal::TextChanged { file: file(path) })
+}
+
 #[test]
 fn one_of_two_alike_left_makes_the_later_block_lost() {
     let core = Core::over(OTHER_PATH, "fn a() {\n    1;\n}\nfn a() {\n    2;\n}\n");
@@ -665,6 +756,46 @@ fn of_two_emptied_blocks_at_one_byte_the_lower_goes() {
     let blocks = core.blocks();
     assert_eq!(numbers(&blocks), [a.number.0]);
     assert_eq!(told, [changed(&[2], &blocks)]);
+}
+
+/// One of the two is emptied and goes. A text typed in each as it was read before that is put at one byte, and
+/// the upper block's is above, whichever is sent first.
+#[test]
+fn texts_typed_at_one_byte_keep_their_order_once_a_block_went() {
+    for (emptied, upper_at, lower_at) in [("a", 0, 0), ("b", 10, 0)] {
+        for settled in [false, true] {
+            for upper_first in [true, false] {
+                let core = Core::over(OTHER_PATH, "\nfn a() {}\nfn b() {}\n");
+                core.add(OTHER_PATH, "fn a() {}");
+                core.add(OTHER_PATH, "fn b() {}");
+                let block = core.blocks().remove(usize::from(emptied == "b"));
+                core.type_in(&block, 0..10, "");
+                core.follow();
+                let [upper, lower] = &core.blocks()[..] else {
+                    panic!("two blocks");
+                };
+                if settled {
+                    core.settle(OTHER_PATH);
+                    assert_eq!(core.blocks().len(), 1);
+                }
+
+                let mut edits = vec![
+                    (upper, upper_at..upper_at, "// 1\n"),
+                    (lower, lower_at..lower_at, "// 2\n"),
+                ];
+                if !upper_first {
+                    edits.reverse();
+                }
+                core.try_to_type(&edits).unwrap();
+
+                let expected = match emptied {
+                    "a" => "\n// 1\n// 2\nfn b() {}\n",
+                    _ => "\nfn a() {}\n// 1\n// 2\n",
+                };
+                assert_eq!(core.text(OTHER_PATH), expected);
+            }
+        }
+    }
 }
 
 // The number of a finding

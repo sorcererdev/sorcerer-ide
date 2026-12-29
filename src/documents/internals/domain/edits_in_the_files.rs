@@ -13,6 +13,7 @@ use super::document::Document;
 use super::finding::InABlock;
 use super::passed::{Brought, StillToPass};
 use super::refusal::DocumentsRefusal;
+use super::stretch::overlap;
 
 impl Document {
     /// `edits` as edits of the blocks' files, those of one file from the top of the file down, block by
@@ -32,12 +33,13 @@ impl Document {
         self.one_time_of_each_file(edits)?;
         let mut as_measured: Vec<&BlockTextEdit> = edits.iter().collect();
         as_measured.sort_by_key(|edit| {
-            // A block that went is not in the order. Its bytes went to the one above it, most often.
-            let place = self.place_down_the_files(edit.block).unwrap_or(usize::MAX);
+            let place = self.place_with_those_gone(edit.block);
             (place, edit.range.start, edit.range.end)
         });
         let in_the_files = as_measured.into_iter().map(|edit| self.in_its_file(edit));
-        let mut now: Vec<EditInFile> = in_the_files.collect::<Result<Vec<_>, _>>()?.concat();
+        let in_the_files = in_the_files.collect::<Result<Vec<_>, _>>()?;
+        none_reaches_into_one_cut(&in_the_files)?;
+        let mut now = in_the_files.concat();
         now.sort_by_key(|edit| {
             let range = &edit.edit.range;
             let place = self.place_down_the_files(edit.block);
@@ -105,6 +107,10 @@ impl Document {
     /// block holds its bytes any more, and when the text that the edit names is not known: it is neither the
     /// one now nor from before one of the last 256 changes and findings. A
     /// range that reaches past the block's text is refused as `OutsideTheBlock`.
+    ///
+    /// An edit from before a guess that held or crossed its block stays in the block until the next finding with
+    /// a number, and is refused as `TextChanged` after it: a checkout that swaps two functions would else have a
+    /// key typed in the one land in the other.
     fn where_it_is_now(&self, edit: &BlockTextEdit) -> Result<Vec<InABlock>, DocumentsRefusal> {
         let block = self.block_or_one_that_went(edit.block)?;
         let file = || block.file().clone();
@@ -155,4 +161,30 @@ impl Document {
             }
         }
     }
+}
+
+/// `Ok` unless an edit reaches into another that is cut in parts, and so overlaps it as they were typed.
+/// Between two parts it shares no byte with either, and the workspace, which judges all other edits, would let
+/// it pass. Each item is one edit, in its parts.
+///
+/// Of the undivided `50..70` and `59..59`, cut at 59, the second is strictly inside the first.
+fn none_reaches_into_one_cut(edits: &[Vec<EditInFile>]) -> Result<(), DocumentsRefusal> {
+    for (which, cut) in edits.iter().enumerate().filter(|(_, edit)| edit.len() > 1) {
+        let others = edits
+            .iter()
+            .enumerate()
+            .filter(|(other, _)| *other != which);
+        let mut others = others.flat_map(|(_, edit)| edit).map(|part| &part.edit);
+        let (file, whole) = (&cut[0].edit.file, whole_of(cut));
+        if others.any(|other| other.file == *file && overlap(&other.range, &whole)) {
+            let file = file.clone();
+            return Err(Refusal::EditsOverlap { file }.into());
+        }
+    }
+    Ok(())
+}
+
+/// The bytes of the file from the first of `parts`, at least one, to the last. They touch each other.
+fn whole_of(parts: &[EditInFile]) -> Range<usize> {
+    parts[0].edit.range.start..parts[parts.len() - 1].edit.range.end
 }

@@ -84,8 +84,9 @@ impl BytesFound {
         }
     }
 
-    /// The finding `number` for a block that had no text before it.
-    pub fn of_no_text(number: FindingNumber) -> BytesFound {
+    /// The finding `number` for a block that had no text before it, or one between edges that were a guess: no
+    /// byte of it is anywhere.
+    pub fn nowhere(number: FindingNumber) -> BytesFound {
         BytesFound {
             number,
             pieces: Vec::new(),
