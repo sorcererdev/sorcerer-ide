@@ -50,6 +50,7 @@ fn follow(documents: &Documents, event: &Event) {
             new,
             author,
             number,
+            before,
             edits,
             text,
         } => {
@@ -57,6 +58,7 @@ fn follow(documents: &Documents, event: &Event) {
                 number: *number,
                 old: *old,
                 new: *new,
+                before: before.clone(),
                 edits: edits.clone(),
                 text: text.clone(),
                 author: *author,

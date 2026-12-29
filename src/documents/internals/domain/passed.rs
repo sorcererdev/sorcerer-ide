@@ -11,7 +11,8 @@ use crate::workspace::{LastChange, WholeLines};
 use super::block_change::BlockChange;
 use super::block_text_edit::BlockTextEdit;
 use super::finding::{BytesFound, FindingNumber, InABlock};
-use super::stretch::{Edges, Guess};
+use super::kept_lines::KeptLines;
+use super::stretch::Edges;
 
 /// How many changes and findings, counted together, an edit in a stretch may have been measured before.
 const KEPT: usize = 256;
@@ -46,29 +47,24 @@ pub struct Step {
     pub measured: WholeLines,
     /// What is known of the block's edges after the change.
     pub edges: Edges,
-    /// What a guess in the change did to the block, whatever was known of the edges before.
-    pub guess: Guess,
+    /// The lines of the block that a guess in the change kept, when one touched it, whatever was known of the
+    /// edges before. There are none of a whole file: the workspace takes its edits through the changes.
+    pub kept_by_a_guess: Option<KeptLines>,
 }
 
 impl Step {
     /// Where `range`, measured in the block before the change, is after it. `None` when the change touched it
-    /// (see `BlockEdit::moves`), or was a guess that took its place.
+    /// (see `BlockEdit::moves`).
     ///
-    /// A point is never touched by an edit seen as it happened, as it stays where the text was. A guess says
-    /// only what bytes went and came. When it takes a function and puts another there, a key from inside the
-    /// first would land in the second. So through a guess that reached over the block's edges a point stays
-    /// beside a byte that was kept, or is touched.
+    /// Through an edit seen as it happened a point is never touched, as it stays where the text was. A guess
+    /// says only what bytes went and came. So through one that touched the block a range stays on lines that
+    /// were kept whole, or it is touched (see `KeptLines`).
     fn moves(&self, range: Range<usize>) -> Option<Range<usize>> {
-        let mut edits = self.change.edits.iter();
-        match &self.guess {
-            Guess::Elsewhere | Guess::Inside => {
+        match &self.kept_by_a_guess {
+            Some(kept) => kept.where_is(&range),
+            None => {
+                let mut edits = self.change.edits.iter();
                 edits.try_fold(range, |range, edit| edit.moves(&range))
-            }
-            Guess::HeldOrCrossed { places_taken } => {
-                let mut taken = places_taken.iter();
-                let is_taken = taken.any(|places| places.contains(&range.start));
-                let start = (!is_taken).then_some(range)?;
-                edits.try_fold(start, |range, edit| edit.moves_beside_what_is_kept(&range))
             }
         }
     }
@@ -217,9 +213,9 @@ impl OnItsWay {
         let range = step.moves(self.at.range)?;
         Some(OnItsWay {
             at: InABlock { range, ..self.at },
-            a_finding_may_put_it: match step.guess {
-                Guess::Elsewhere => self.a_finding_may_put_it,
-                Guess::Inside | Guess::HeldOrCrossed { .. } => InWhichBlock::TheSame,
+            a_finding_may_put_it: match step.kept_by_a_guess {
+                None => self.a_finding_may_put_it,
+                Some(_) => InWhichBlock::TheSame,
             },
         })
     }

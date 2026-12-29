@@ -42,18 +42,6 @@ impl BlockEdit {
         }
         (range.end <= self.range.start).then(|| range.clone())
     }
-
-    /// The same, but where a point is just where the bytes that this edit replaces begin it stays there. The
-    /// byte before it is kept, and the ones after it are not. So with `"("` in place of `51..53` the point 51
-    /// is 51, and 53 is 52.
-    pub fn moves_beside_what_is_kept(&self, range: &Range<usize>) -> Option<Range<usize>> {
-        let replaces_what_is_behind_it =
-            range.is_empty() && !self.range.is_empty() && self.range.start == range.start;
-        if replaces_what_is_behind_it {
-            return Some(range.clone());
-        }
-        self.moves(range)
-    }
 }
 
 /// What one change to its file did to a block. `edits`, applied in order to the block's text

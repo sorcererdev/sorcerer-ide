@@ -814,20 +814,83 @@ fn a_key_named_before_a_harmless_change_is_made_at_the_same_text() {
     }
 }
 
-/// The byte before the key was kept, and those after it were replaced by the end of `a` and a new function.
-/// The key itself takes that in.
+/// A diff keeps single letters, which may be alike by chance: the `n` of `one` is in `and_more` too. So a key has
+/// a place after a guess only on a line that is there whole, as it was.
 #[test]
-fn a_key_where_a_guess_begins_to_replace_stays_beside_the_byte_before_it() {
+fn a_key_on_a_line_that_a_guess_changed_is_refused() {
+    let zed = "fn zed(x: u8) -> u8 {\n    x + 1\n}";
+    let another_body = "fn a() {\n    completely(different, body);\n    and_more();\n}";
+    let cases = [
+        (zed, "    on"),
+        (another_body, "    on"),
+        (another_body, "    "),
+        ("fn a() {\n    one(1);\n}", "    on"),
+        ("fn a() {\n    one();}", "    on"),
+    ];
+    for (put, before_the_key) in cases {
+        for is_found_again in [false, true] {
+            let core = Core::over(OTHER_PATH, "fn a() {\n    one();\n}\n");
+            let a = core.add(OTHER_PATH, "fn a() {");
+            core.agent_replaces(OTHER_PATH, "fn a() {", put);
+            if is_found_again {
+                core.follow();
+                core.settle(OTHER_PATH);
+            }
+
+            let place = a.text.find(before_the_key).unwrap() + before_the_key.len();
+            let typed = core.try_to_type(&[(&a, place..place, "KEY")]);
+
+            assert_eq!(
+                typed,
+                Err(text_changed(OTHER_PATH)),
+                "{put} {before_the_key:?}"
+            );
+            assert_eq!(core.text(OTHER_PATH), format!("{put}\n"));
+        }
+    }
+}
+
+/// The key itself takes in what another program wrote. The bytes before its place are kept, and the line that
+/// they were on is not.
+#[test]
+fn a_key_on_a_line_that_the_disk_changed_unseen_is_refused() {
     let core = Core::over(OTHER_PATH, "fn a() {\n    one();\n}\n");
     let a = core.add(OTHER_PATH, "fn a() {");
-    // The `n` of `one` is kept as that of the new `fn`.
     let changed = "fn a() {\n    1 + 2;\n    3;\n}\n\nfn k() {\n    4;\n}\n";
     core.disk.write(OTHER_PATH, changed);
 
     let place = a.text.find("one").unwrap();
-    core.type_in(&a, place..place, "X");
+    let typed = core.try_to_type(&[(&a, place..place, "X")]);
 
-    assert_eq!(core.text(OTHER_PATH), changed.replace("1 + 2", "X1 + 2"));
+    assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+}
+
+/// An agent rewrites a function and leaves `two();` as it was, with a line put just above it and one just below.
+/// A key at the start of that line, in it or at its end is made there, and one of a whole line replaces it.
+#[test]
+fn a_key_on_a_line_that_an_agent_left_alone_is_made_at_its_text() {
+    let left_alone = "    two();\n";
+    let put = "fn a(x: u8) {\n    one(x);\n    // Above.\n    two();\n    // Below.\n}";
+    for is_found_again in [false, true] {
+        for typed in [0..0, 5..5, left_alone.len() - 1..left_alone.len() - 1, 4..7] {
+            let core = Core::over(OTHER_PATH, "fn a() {\n    one();\n    two();\n}\n");
+            let a = core.add(OTHER_PATH, "fn a() {");
+            core.agent_replaces(OTHER_PATH, "fn a() {", put);
+            if is_found_again {
+                core.follow();
+                core.settle(OTHER_PATH);
+            }
+
+            let line = a.text.find(left_alone).unwrap();
+            let range = line + typed.start..line + typed.end;
+            core.try_to_type(&[(&a, range, "KEY")]).unwrap();
+
+            let mut with_the_key = left_alone.to_string();
+            with_the_key.replace_range(typed, "KEY");
+            let expected = format!("{put}\n").replace(left_alone, &with_the_key);
+            assert_eq!(core.text(OTHER_PATH), expected);
+        }
+    }
 }
 
 fn text_changed(path: &str) -> DocumentsRefusal {

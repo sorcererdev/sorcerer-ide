@@ -196,6 +196,7 @@ fn a_replace_is_announced_with_its_number_and_edits() {
             new,
             author,
             number,
+            before,
             edits,
             text,
         },
@@ -206,6 +207,7 @@ fn a_replace_is_announced_with_its_number_and_edits() {
     let expected = VERSION_A.replace(&VERSION_A[990..1043], NOW_COMMENTED);
     assert_eq!(*changed, file(A_PATH));
     assert_eq!(*old, Text::new(VERSION_A).version());
+    assert_eq!(before.to_string(), VERSION_A);
     assert_eq!(*new, commented.node.unwrap().id.version);
     assert_eq!(*author, Author::Person);
     assert_eq!(*number, ChangeNumber::FIRST);

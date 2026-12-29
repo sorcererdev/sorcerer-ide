@@ -65,6 +65,8 @@ pub enum Event {
         author: Author,
         /// Which change to the file's path this is, counted since the core started.
         number: ChangeNumber,
+        /// The text before the change, of version `old`.
+        before: Text,
         /// The edits that lead from the text of `old` to `text`, in order.
         edits: Vec<Edit>,
         /// The text after the change, of version `new`.

@@ -44,24 +44,28 @@ pub enum Edges {
 }
 
 /// What the guesses of one change did to a stretch.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guess {
     /// None diffed a byte of it.
     Elsewhere,
     /// One diffed some of the stretch and nothing else.
     Inside,
-    /// One reached over an edge, or held the whole stretch. `places_taken` are the places in the stretch before
-    /// the change that lost the bytes on both sides, counted from its first byte.
-    HeldOrCrossed { places_taken: Vec<Range<usize>> },
+    /// One reached over an edge, or held the whole stretch.
+    HeldOrCrossed,
 }
 
 impl Guess {
     /// What is known of the stretch's edges after the change.
-    pub fn edges(&self) -> Edges {
+    pub fn edges(self) -> Edges {
         match self {
             Guess::Elsewhere | Guess::Inside => Edges::Kept,
-            Guess::HeldOrCrossed { .. } => Edges::Guessed,
+            Guess::HeldOrCrossed => Edges::Guessed,
         }
+    }
+
+    /// Whether one touched the stretch: held it, crossed it or lay inside it.
+    pub fn touched_it(self) -> bool {
+        self != Guess::Elsewhere
     }
 }
 
@@ -86,42 +90,12 @@ pub fn guess_on(stretch: &Range<usize>, edits: &[Edit], length_before: usize) ->
     };
     let is_inside = |edit: &Edit| is_guessed_inside(edit, stretch);
     if edits.iter().any(holds_or_crosses) {
-        Guess::HeldOrCrossed {
-            places_taken: places_inside_what_was_replaced(stretch, edits),
-        }
+        Guess::HeldOrCrossed
     } else if edits.iter().any(is_inside) {
         Guess::Inside
     } else {
         Guess::Elsewhere
     }
-}
-
-/// The places in `stretch` that are strictly inside bytes that one of `edits` replaced, counted from its first
-/// byte in the text before all of them.
-///
-/// In `986..1044`, `x` in place of `1040..1046` takes the places 1,041 to 1,044, the stretch's end with them:
-/// `55..59`. A key at 1,040 is still beside the byte 1,039, and its place is not taken.
-fn places_inside_what_was_replaced(stretch: &Range<usize>, edits: &[Edit]) -> Vec<Range<usize>> {
-    let places = replaced_in_the_text_before(edits).into_iter();
-    let in_the_stretch = places.filter_map(|replaced| {
-        let first = max(replaced.start + 1, stretch.start);
-        let end = min(replaced.end, stretch.end + 1);
-        (first < end).then(|| first - stretch.start..end - stretch.start)
-    });
-    in_the_stretch.collect()
-}
-
-/// What each of `edits` replaced, in the text before all of them. They are in order from the top.
-fn replaced_in_the_text_before(edits: &[Edit]) -> Vec<Range<usize>> {
-    let (mut put_in, mut taken_out) = (0, 0);
-    let ranges = edits.iter().map(|edit| {
-        let replaced = edit.replaced();
-        let start = replaced.start + taken_out - put_in;
-        put_in += edit.inserted().len();
-        taken_out += replaced.len();
-        start..start + replaced.len()
-    });
-    ranges.collect()
 }
 
 /// Whether one of `edits` puts a text in the stretch that was typed there. `typed_in` says where each was

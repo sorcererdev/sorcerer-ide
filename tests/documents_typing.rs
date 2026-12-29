@@ -4,7 +4,7 @@
 mod support;
 
 use std::collections::BTreeSet;
-use std::ops::{Range, RangeInclusive};
+use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
 use proptest::prelude::*;
@@ -2792,10 +2792,16 @@ enum Happens {
 fn happens() -> impl Strategy<Value = Happens> {
     let edit = || (any::<Index>(), spot(), select(&TYPED[..]));
     let typed = (any::<Index>(), prop::collection::vec(edit(), 1..4));
+    let with_a_line_above =
+        "fn now(&self) -> SystemTime {\n        // Above.\n        self.time\n    }";
+    let with_another_body =
+        "fn now(&self) {\n        let seen = self.timed(1);\n        seen\n    }";
     let replaced = select(vec![
         ("fn now(", NOW_REWRITTEN),
         ("fn now(", NOW_AS_IT_WAS),
         ("fn now(", "fn now(&self) {}\n\n    fn then(&self) {}"),
+        ("fn now(", with_a_line_above),
+        ("fn now(", with_another_body),
         ("pub fn at(", AT_RENAMED),
     ]);
     let checked_out: Vec<&'static str> = vec![VERSION_A, &VERSION_D, &SWAPPED];
@@ -2879,8 +2885,9 @@ impl Reading {
     /// known where each block shown is, as one has no text or has it twice on a line.
     fn blocks_reaching(
         &self,
-        places: &RangeInclusive<usize>,
+        places: &BTreeSet<usize>,
     ) -> Option<Vec<(BlockNumber, Range<usize>)>> {
+        let (first, last) = (places.first()?, places.last()?);
         let shown = self.blocks.iter();
         let shown = shown.filter(|block| block.state == BlockState::Shown);
         let located = shown.map(|block| match &places_of(&self.text, block)[..] {
@@ -2888,30 +2895,23 @@ impl Reading {
             _ => None,
         });
         let mut located: Vec<(BlockNumber, Range<usize>)> = located.collect::<Option<_>>()?;
-        located.retain(|(_, block)| block.start <= *places.end() && *places.start() <= block.end);
+        located.retain(|(_, block)| block.start <= *last && *first <= block.end);
         Some(located)
     }
 }
 
 /// Where bytes of an earlier text are, as the workspace's own history has it.
+#[derive(Clone)]
 struct Traced {
     /// Those of the bytes that are still there.
     bytes: BTreeSet<usize>,
     /// How many there were.
     length: usize,
     /// Where a text put at the first of them may go: before what others put there, or after it.
-    first: RangeInclusive<usize>,
+    places: BTreeSet<usize>,
     /// Whether an edit took one of the bytes or was made between two of them, also one that put nothing
     /// there and one that was undone since. The edit may be refused then.
     touched: bool,
-}
-
-/// Where a text is put whose place is just where some bytes that an edit replaced began.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AtAHunksStart {
-    /// Before the new text, beside the byte that was kept.
-    Before,
-    EitherSide,
 }
 
 impl Traced {
@@ -2919,39 +2919,41 @@ impl Traced {
         Traced {
             bytes: range.clone().collect(),
             length: range.len(),
-            first: range.start..=range.start,
+            places: BTreeSet::from([range.start]),
             touched: false,
         }
     }
 
-    fn through(self, edit: &Edit, at_a_hunks_start: AtAHunksStart) -> Traced {
+    fn through(self, edit: &Edit) -> Traced {
         let (replaced, put) = (edit.replaced(), edit.inserted().len());
         let moved = |at: usize| at - replaced.len() + put;
         let is_there = |at: &usize| !replaced.contains(at);
         let ends = self.bytes.first().zip(self.bytes.last());
         let is_between =
             ends.is_some_and(|(first, last)| *first < replaced.start && replaced.start <= *last);
-        let stays = |at: usize| {
-            at_a_hunks_start == AtAHunksStart::Before
-                && at == replaced.start
-                && !replaced.is_empty()
-        };
-        let place = |at: usize, where_it_was: usize| match at {
-            at if at < replaced.start || stays(at) => at,
-            at if at <= replaced.end => where_it_was,
-            at => moved(at),
+        let places_after = |at: usize| match at {
+            at if at < replaced.start => at..=at,
+            at if at <= replaced.end => replaced.start..=replaced.start + put,
+            at => moved(at)..=moved(at),
         };
         Traced {
             touched: self.touched || is_between || !self.bytes.iter().all(is_there),
             length: self.length,
-            first: place(*self.first.start(), replaced.start)
-                ..=place(*self.first.end(), replaced.start + put),
+            places: self.places.into_iter().flat_map(places_after).collect(),
             bytes: self
                 .bytes
                 .into_iter()
                 .filter(is_there)
                 .map(|at| if at < replaced.start { at } else { moved(at) })
                 .collect(),
+        }
+    }
+
+    /// The bytes as a range, or each place that they may be at when there are none.
+    fn ranges(&self) -> Vec<Range<usize>> {
+        match self.bytes.first().zip(self.bytes.last()) {
+            Some((first, last)) => std::iter::once(*first..last + 1).collect(),
+            None => self.places.iter().map(|place| *place..*place).collect(),
         }
     }
 
@@ -3011,13 +3013,23 @@ fn type_as_read(
         Err(refusal) => {
             let was_touched = traced().any(|traced| traced.touched);
             assert!(was_guessed || was_touched, "{refusal:?} for {asked:?}");
+            let last = readings.last().unwrap();
+            let an_edge_moved = last.blocks.iter().any(|it| it.finding != asked[0].finding);
+            let may_have_lost_lines = followed.iter().any(|it| it.may_have_lost_them);
+            assert!(
+                refusal != text_changed(A_PATH)
+                    || was_touched
+                    || an_edge_moved
+                    || may_have_lost_lines,
+                "{asked:?} is refused, whose lines were kept"
+            );
             assert_eq!(core.text(A_PATH), before);
             return;
         }
     };
 
     for (edit, followed) in asked.iter().zip(&followed) {
-        assert!(!followed.lost_its_place, "{edit:?} was made after a guess");
+        assert!(!followed.lost_its_lines, "{edit:?} was made after a guess");
     }
     let now = reading.changes_since(core);
     assert_eq!(now.len(), since.len() + 1, "one change");
@@ -3025,11 +3037,11 @@ fn type_as_read(
     let meant: BTreeSet<usize> = traced().flat_map(|it| it.bytes.clone()).collect();
     assert_eq!(taken, meant);
     assert!(traced().all(Traced::is_in_one_piece));
-    let texts: Vec<(&str, &RangeInclusive<usize>)> = asked
+    let texts: Vec<(&str, &BTreeSet<usize>)> = asked
         .iter()
         .zip(traced())
         .filter(|(edit, _)| !edit.text.is_empty())
-        .map(|(edit, traced)| (edit.text.as_str(), &traced.first))
+        .map(|(edit, traced)| (edit.text.as_str(), &traced.places))
         .collect();
     assert!(
         are_each_at_their_place(&texts, &put),
@@ -3089,8 +3101,11 @@ struct Followed {
     /// For each guess that touched the block the bytes were in, the blocks it may have been: two where they
     /// touch each other. The edit may not leave them any more.
     in_blocks_at_guesses: Vec<Vec<BlockNumber>>,
-    /// Whether a guess that held or crossed the block replaced the bytes on both sides of the first.
-    lost_its_place: bool,
+    /// Whether the bytes are not on the same lines after a guess that touched the block. The edit is refused then.
+    lost_its_lines: bool,
+    /// Whether a guess touched their lines, or it is not known whether one touched the block. The edit may be
+    /// refused then.
+    may_have_lost_them: bool,
 }
 
 impl Followed {
@@ -3099,44 +3114,86 @@ impl Followed {
         let start = Followed {
             traced: Traced::starting_at(range),
             in_blocks_at_guesses: Vec::new(),
-            lost_its_place: false,
+            lost_its_lines: false,
+            may_have_lost_them: false,
         };
         since.iter().fold(start, |followed, change| {
+            if followed.lost_its_lines {
+                return followed;
+            }
             let mut earlier = readings.iter().rev();
             let before = earlier.find(|reading| !reading.last_change.holds(change.number));
-            let holders = before.unwrap().blocks_reaching(&followed.traced.first);
+            let holders = before.unwrap().blocks_reaching(&followed.traced.places);
             followed.through(change, &holders.unwrap_or_default())
         })
     }
 
     /// The same after `change`, before which `holders` had the first byte or touched it. When it is not known
-    /// who did there are none, and nothing is said of a guess.
+    /// who did there are none, and nothing is said of a guess but that it may have been in the way.
     fn through(mut self, change: &ChangeMade, holders: &[(BlockNumber, Range<usize>)]) -> Followed {
-        let is_for_all = |does: fn(&Range<usize>, &Range<usize>) -> bool| {
-            let mut blocks = holders.iter().map(|(_, block)| block);
-            let is_done_to = |block| guessed_in(change).any(|diffed| does(diffed, block));
-            !holders.is_empty() && blocks.all(is_done_to)
+        let is_touched = |(_, block): &(BlockNumber, Range<usize>)| {
+            guessed_in(change).any(|diffed| reach_into_each_other(diffed, block))
         };
-        if is_for_all(reach_into_each_other) {
-            let numbers = holders.iter().map(|(number, _)| *number);
-            self.in_blocks_at_guesses.push(numbers.collect());
+        let through_all = |traced: Traced| change.edits.iter().fold(traced, Traced::through);
+        if holders.is_empty() || !holders.iter().all(is_touched) {
+            self.may_have_lost_them |= guessed_in(change).next().is_some();
+            self.traced = through_all(self.traced);
+            return self;
         }
-        let at_a_hunks_start = if is_for_all(holds_or_crosses) {
-            let place = &self.traced.first;
-            let took_the_place = |replaced: &Range<usize>| {
-                replaced.start < *place.start() && *place.end() < replaced.end
-            };
-            self.lost_its_place |= ranges_replaced(&change.edits).iter().any(took_the_place);
-            AtAHunksStart::Before
-        } else {
-            AtAHunksStart::EitherSide
-        };
-        let edits = change.edits.iter();
-        self.traced = edits.fold(self.traced, |traced, edit| {
-            traced.through(edit, at_a_hunks_start)
+        let numbers = holders.iter().map(|(number, _)| *number);
+        self.in_blocks_at_guesses.push(numbers.collect());
+        let ends: Vec<usize> = holders.iter().map(|(_, block)| block.end).collect();
+        let was = self.traced.ranges();
+        let on_lines = was.iter().flat_map(|was| {
+            bytes_of_its_line(was, &ends)
+                .into_iter()
+                .map(move |on| (was, on))
         });
+        let mut places = BTreeSet::new();
+        for (was, on) in on_lines {
+            let kept = places_on_the_same_lines(change, was, &on);
+            self.may_have_lost_them |= kept.is_empty() || touches_lines_of(change, &on);
+            places.extend(kept);
+        }
+        self.lost_its_lines = places.is_empty();
+        self.traced = Traced {
+            places,
+            ..through_all(self.traced)
+        };
         self
     }
+}
+
+/// Bytes on the line of `was`: the byte before it when blocks end there, at `ends`, as that place is on a block's last
+/// line, just below its line end. Else `was`. It may be either where only some of the blocks end there.
+fn bytes_of_its_line(was: &Range<usize>, ends: &[usize]) -> Vec<Range<usize>> {
+    let is_an_end = |end: &usize| was.is_empty() && was.start > 0 && was.start == *end;
+    let above = ends.iter().any(is_an_end).then(|| was.start - 1..was.start);
+    let own = (!ends.iter().all(is_an_end)).then(|| was.clone());
+    above.into_iter().chain(own).collect()
+}
+
+/// The places after `change` that `was` may begin at, with the lines that have `on` around it as they were, byte
+/// for byte. There is none when its bytes or those lines are not there whole. `on` ends where `was` does.
+fn places_on_the_same_lines(
+    change: &ChangeMade,
+    was: &Range<usize>,
+    on: &Range<usize>,
+) -> Vec<usize> {
+    let start = Traced::starting_at(was);
+    let after = change.edits.iter().fold(start, Traced::through);
+    if !after.is_in_one_piece() {
+        return Vec::new();
+    }
+    let above = was.start - on.start;
+    let with_what_is_above =
+        |now: &Range<usize>| now.start.checked_sub(above).map(|at| at..now.end);
+    let now = after.ranges().into_iter();
+    now.filter(|now| {
+        with_what_is_above(now).is_some_and(|now| are_on_the_same_lines(change, on, &now))
+    })
+    .map(|now| now.start)
+    .collect()
 }
 
 fn guessed_in(change: &ChangeMade) -> impl Iterator<Item = &Range<usize>> {
@@ -3146,30 +3203,45 @@ fn guessed_in(change: &ChangeMade) -> impl Iterator<Item = &Range<usize>> {
     })
 }
 
-fn holds_or_crosses(diffed: &Range<usize>, block: &Range<usize>) -> bool {
-    let is_inside = block.start <= diffed.start && diffed.end <= block.end;
-    reach_into_each_other(diffed, block) && (!is_inside || diffed == block)
+/// The bytes of the lines of `text` that have `bytes`, or of the one that their place is on, line ends too.
+fn lines_with(text: &str, bytes: &Range<usize>) -> Range<usize> {
+    let is_a_line_end = |byte: &u8| *byte == b'\n';
+    let above = &text.as_bytes()[..bytes.start];
+    let last = bytes.start.max(bytes.end.saturating_sub(1));
+    let from_the_last = &text.as_bytes()[last..];
+    let start = above.iter().rposition(is_a_line_end);
+    let end = from_the_last.iter().position(is_a_line_end);
+    start.map_or(0, |at| at + 1)..end.map_or(text.len(), |at| last + at + 1)
 }
 
-/// What each of `edits`, from the top down, replaced, by its place in the text before all of them.
-fn ranges_replaced(edits: &[Edit]) -> Vec<Range<usize>> {
-    let (mut put_in, mut taken_out) = (0, 0);
-    let ranges = edits.iter().map(|edit| {
-        let range = edit.replaced();
-        let start = range.start + taken_out - put_in;
-        put_in += edit.inserted().len();
-        taken_out += range.len();
-        start..start + range.len()
-    });
-    ranges.collect()
+/// Whether the lines that have `was` in the text before `change` are the lines that have `now` in the text
+/// after it, byte for byte, and the two are as far along them.
+fn are_on_the_same_lines(change: &ChangeMade, was: &Range<usize>, now: &Range<usize>) -> bool {
+    let (before, after) = (change.before.to_string(), change.text.to_string());
+    let (lines_before, lines_after) = (lines_with(&before, was), lines_with(&after, now));
+    before[lines_before.clone()] == after[lines_after.clone()]
+        && was.start - lines_before.start == now.start - lines_after.start
+}
+
+/// Whether `change` took a byte of the lines that have `was`, or put a text strictly inside them. A text at the
+/// end of the file is on the last line.
+fn touches_lines_of(change: &ChangeMade, was: &Range<usize>) -> bool {
+    let before = change.before.to_string();
+    let lines = lines_with(&before, was);
+    let (taken, put) = taken_and_put(&change.edits);
+    let is_last = lines.end == before.len();
+    let reaches_the_end = put.iter().any(|(at, _)| *at == before.len())
+        || (!before.is_empty() && taken.contains(&(before.len() - 1)));
+    taken.range(lines.clone()).next().is_some()
+        || put
+            .iter()
+            .any(|(at, _)| lines.start < *at && *at < lines.end)
+        || (is_last && reaches_the_end)
 }
 
 /// Whether `put` has each of `texts` once, at one of the places it may be at, and nothing else. Of two texts
 /// that are alike either may be the one that was put there.
-fn are_each_at_their_place(
-    texts: &[(&str, &RangeInclusive<usize>)],
-    put: &[(usize, String)],
-) -> bool {
+fn are_each_at_their_place(texts: &[(&str, &BTreeSet<usize>)], put: &[(usize, String)]) -> bool {
     let Some(((text, places), others)) = texts.split_first() else {
         return put.is_empty();
     };
@@ -3210,8 +3282,9 @@ proptest! {
     /// A person types in the blocks as they were read at any time before, while the file changes and the
     /// nodes of its blocks are found again after each change that parses. Every edit made is at the byte
     /// that the workspace's own history gives for it. It is in the block it was typed in or, as long as no
-    /// guess has touched the block it is in, in the one that a finding gave the byte to. None is made whose
-    /// place a guess took out.
+    /// guess has touched the block it is in, in the one that a finding gave the byte to. After each guess that
+    /// did, it is on the lines it was on, byte for byte. An edit is refused only when a change touched its
+    /// bytes, a guess touched its lines, or an edge of a block moved.
     #[test]
     fn an_edit_of_an_earlier_reading_is_made_at_the_bytes_it_named(
         steps in prop::collection::vec(happens(), 1..16),

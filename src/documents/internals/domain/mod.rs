@@ -15,6 +15,7 @@ pub mod found_again;
 pub mod groups;
 pub mod held_documents;
 pub mod kept_document;
+pub mod kept_lines;
 pub mod own_changes;
 pub mod passed;
 pub mod refusal;

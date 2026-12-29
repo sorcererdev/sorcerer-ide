@@ -19,6 +19,7 @@ use crate::workspace::{
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
 use super::finding::{BytesFound, FindingNumber};
+use super::kept_lines::KeptLines;
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
 use super::stretch::{
@@ -641,7 +642,8 @@ impl Block {
             return None;
         };
         let lines = lines_of(&change.text, &bytes);
-        let guess = guess_on(&place.bytes, &change.edits, length_before(change));
+        let guess = guess_on(&place.bytes, &change.edits, change.before.len());
+        let is_a_touched_stretch = guess.touched_it() && !place.whole_file;
         Some(Step {
             change: BlockChange {
                 block: self.number,
@@ -655,6 +657,9 @@ impl Block {
             },
             last_change_before: place.last_change,
             length_before: place.bytes.len(),
+            edges: self.edges_after(guess.edges(), change, typed_in),
+            kept_by_a_guess: is_a_touched_stretch
+                .then(|| KeptLines::of(change, &place.bytes, &bytes)),
             measured: WholeLines {
                 bytes,
                 lines,
@@ -662,8 +667,6 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: self.edges_after(guess.edges(), change, typed_in),
-            guess,
         })
     }
 
@@ -801,14 +804,6 @@ fn stretch_through(
             inside.extend(part);
             (bytes, inside)
         })
-}
-
-/// How many bytes the file's text had before `change`: 1,046 when `(` typed in version A made it 1,047.
-fn length_before(change: &ChangeMade) -> usize {
-    let edits = change.edits.iter().rev();
-    edits.fold(change.text.len(), |length, edit| {
-        length - edit.inserted().len() + edit.replaced().len()
-    })
 }
 
 /// `edit` as an edit inside a block of the whole file, where a byte of the block is that byte of the

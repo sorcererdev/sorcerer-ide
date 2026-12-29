@@ -309,7 +309,7 @@ impl OpenFile {
             });
         }
         let since = self.changes.since_the_latest(start, time);
-        let text = since.first()?.before.clone();
+        let text = since.first()?.made.before.clone();
         Some(KnownVersion { text, since })
     }
 

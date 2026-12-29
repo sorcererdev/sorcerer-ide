@@ -107,10 +107,10 @@ impl Document {
     /// one now nor from before one of the last 256 changes and findings. A
     /// range that reaches past the block's text is refused as `OutsideTheBlock`.
     ///
-    /// An edit is refused as `TextChanged` too when a guess that held or crossed its block replaced
-    /// the bytes on both sides of its place (see `Step::moves`). And once any guess
-    /// touched the block it was in, no later finding puts the edit in another block (see `OnItsWay`):
-    /// it stays there or is refused.
+    /// An edit is refused as `TextChanged` too when a guess touched the block it was in and the
+    /// line of its place, or a line of its bytes, was not kept whole. A key in `one();` is not put in `and_more();`
+    /// (see `KeptLines`). And once a guess touched it, no later finding puts the edit in another block
+    /// (see `OnItsWay`): it stays there or is refused.
     fn where_it_is_now(&self, edit: &BlockTextEdit) -> Result<Vec<InABlock>, DocumentsRefusal> {
         let block = self.block_or_one_that_went(edit.block)?;
         let file = || block.file().clone();

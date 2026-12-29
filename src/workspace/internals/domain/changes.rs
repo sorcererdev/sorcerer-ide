@@ -119,6 +119,8 @@ pub struct ChangeMade {
     pub old: Version,
     /// The version of `text`.
     pub new: Version,
+    /// The text before the change, of version `old`.
+    pub before: Text,
     /// The edits, in order. Each one's offsets are in the text the edits before it left.
     pub edits: Vec<Edit>,
     /// The text after the change.
@@ -135,6 +137,7 @@ impl ChangeMade {
             new: self.new,
             author: self.author,
             number: self.number,
+            before: self.before.clone(),
             edits: self.edits.clone(),
             text: self.text.clone(),
         }
@@ -145,8 +148,6 @@ impl ChangeMade {
 #[derive(Debug)]
 pub struct KeptChange {
     pub made: ChangeMade,
-    /// The text before the change, of version `made.old`.
-    pub before: Text,
     /// The bytes of the text before that are still in the text after, and where.
     pub kept: Kept,
     /// How it is taken back, when it was typed.
@@ -172,7 +173,7 @@ impl KeptChange {
     pub fn typed(self, takes_back: Option<ChangeNumber>) -> KeptChange {
         let reverse = self
             .kept
-            .change_back(&self.before)
+            .change_back(&self.made.before)
             .expect("the kept bytes are from the text before");
         KeptChange {
             typed: Some(Typed {
@@ -246,13 +247,13 @@ impl Changes {
             number: self.last.next(),
             old: before.version(),
             new: applied.text.version(),
+            before: before.clone(),
             edits: change.edits,
             text: applied.text,
             author,
         };
         KeptChange {
             made,
-            before: before.clone(),
             kept: applied.kept,
             typed: None,
         }
