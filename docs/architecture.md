@@ -873,7 +873,9 @@ names them.
     which also say what an operator takes from them. A position is in the file's text. A line has two
     places where it begins (`text.rs`): its start, which whole lines are taken by, and its left edge behind the
     hidden indentation, which columns count from and which motions and objects do not pass. Movement is by
-    `char`, not by grapheme. A
+    `char`, not by grapheme. `indentation.rs` has the one rule for how deep a new line begins, and how wide a
+    level is in a block: it goes by the drawn lines above and by brackets, not by a syntax tree, as the code
+    does not parse while a line is broken, and no other file knows what a language has to do with it. A
     change that somebody else made leaves each selection on its text (`following.rs`), and so does a change
     of which blocks there are (`through_the_list.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
@@ -909,9 +911,9 @@ names them.
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
   - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the
     **given indents**. `break_line`, `open_line` and a `change` of whole lines give the new line the
-    indent of its neighbor. While nobody has typed after such an indent it is given, and it goes out
-    again when the change closes or no cursor is on its line, so that no line of blanks is left
-    (`view/given_indents.rs`);
+    indentation that `selections/indentation.rs` says. While nobody has typed after such an indent it is
+    given, and it goes out again when the change closes or no cursor is on its line, so that no line of
+    blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs` and
     `pasting.rs` (what the actions have it do), `composing.rs` and `given_indents.rs`;

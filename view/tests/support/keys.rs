@@ -66,6 +66,13 @@ impl Desk {
         Desk::with(mapping_of(toml), text)
     }
 
+    /// The same on `file`, such as `a.yaml`, for what goes by the ending of its name.
+    pub fn on_a_file(toml: &str, file: &str, text: &str) -> Desk {
+        let core = TestCore::with_version_a();
+        core.disk.write(file, text);
+        Desk::showing(file, core, mapping_of(toml), ROWS)
+    }
+
     fn with(mapping: Mapping, text: &str) -> Desk {
         let core = TestCore::with_version_a();
         if text == VERSION_A {

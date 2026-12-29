@@ -104,12 +104,12 @@ static REGISTRY: &[Entry] = &[
     entry(
         "break_line",
         "",
-        "Ends the line at the cursor and begins a new one with the same indent.",
+        "Ends the line at the cursor and begins a new one, indented as its place calls for.",
     ),
     entry(
         "open_line",
         "<side>",
-        "Makes an empty line below or above the cursor's, with the same indent, and goes to it.",
+        "Makes an empty line below or above the cursor's, indented as its place calls for, and goes to it.",
     ),
     entry(
         "undo",

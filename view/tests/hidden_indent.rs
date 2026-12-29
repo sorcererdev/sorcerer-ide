@@ -374,7 +374,7 @@ fn a_new_line_has_the_indentation_of_its_own() {
         5
     );
     // Nothing is seen before the `fn`, so nothing is given below it.
-    let below = "    fn now() {\n    x\n        1\n\n    }\n";
+    let below = "    fn now() {\n        x\n        1\n\n    }\n";
     for keys in ["o x", "A enter x"] {
         assert_eq!(desk_after(METHOD, F, keys).text(), below, "{keys}");
     }
@@ -398,7 +398,7 @@ fn enter_in_a_line_puts_what_is_behind_it_on_a_line_of_its_own() {
         (
             EMPTY,
             "i enter x",
-            "    fn now() {\n        1\n\n    x\n    }\n",
+            "    fn now() {\n        1\n\n        x\n    }\n",
         ),
     ] {
         assert_eq!(desk_after(METHOD, at, keys).text(), left, "{at} {keys}");

@@ -437,7 +437,7 @@ fn a_new_line_from_one_that_holds_only_its_indent() {
 /// A line of blanks is changed with no edit at all, so taking them out is the first of the change.
 #[test]
 fn a_change_of_a_line_of_blanks_gives_it_its_indent() {
-    let mut view = view_of_blocks_with_mapping(NEW_LINES, vec![block(1, "  \nb\n")]);
+    let mut view = view_of_blocks_with_mapping(NEW_LINES, vec![block(1, "  \n  b\nc\n")]);
 
     press(&mut view, "c c");
     assert_eq!(view.next_request(), None);
@@ -450,8 +450,8 @@ fn a_change_of_a_line_of_blanks_gives_it_its_indent() {
     view.take(typed(vec![replacing(1, (0, 2), "")]));
     assert!(view.settled());
 
-    let desk = desk_after("  \nb\n", 0, "c c x escape");
-    assert_eq!(desk.text(), "  x\nb\n");
+    let desk = desk_after("  \n  b\nc\n", 0, "c c x escape");
+    assert_eq!(desk.text(), "  x\n  b\nc\n");
 }
 
 #[test]

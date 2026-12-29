@@ -292,16 +292,30 @@ fn joined(mut actions: Vec<Action>, next: Action) -> Vec<Action> {
         (
             [.., Action::InsertText(Some(typed)), Action::DeleteBack],
             Action::InsertText(Some(more)),
-        ) if is_one_character(typed) => {
+        ) if is_one_character(typed) && !may_be_in_the_indentation(typed) => {
             *typed = more;
             actions.pop();
         }
-        ([.., Action::InsertText(Some(typed))], Action::DeleteBack) if !is_one_character(typed) => {
+        ([.., Action::InsertText(Some(typed))], Action::DeleteBack)
+            if !is_one_character(typed) && !may_be_in_the_indentation(typed) =>
+        {
             typed.truncate(without_its_last_character(typed).len());
         }
         (_, next) => actions.push(next),
     }
     actions
+}
+
+/// Whether `delete_back` may do something else behind `typed` than take its last character away: blanks at a line's
+/// start go by the level, and a closing bracket there may have moved its line. Both depend on the place.
+fn may_be_in_the_indentation(typed: &str) -> bool {
+    let on_its_line = typed.rsplit('\n').next().unwrap_or_default();
+    let mut behind_the_blanks = on_its_line.trim_start_matches([' ', '\t']).chars();
+    match (behind_the_blanks.next(), behind_the_blanks.next()) {
+        (None, _) => !on_its_line.is_empty(),
+        (Some(only), None) => matches!(only, ')' | ']' | '}'),
+        _ => false,
+    }
 }
 
 /// `text` as `delete_back` leaves it: `\r\n` goes as one.

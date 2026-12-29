@@ -448,7 +448,7 @@ fn a_repeat_while_typing() {
     let mut desk = desk_on("  a\nc\n");
 
     desk.press("o b enter ctrl-z");
-    assert_typed(&desk, "  a\n  b\n\nb\n\nc\n", 11, "insert");
+    assert_typed(&desk, "  a\n  b\n\n  b\n\nc\n", 13, "insert");
 
     desk.press("escape u");
     assert_eq!(desk.text(), "  a\n  b\n\nc\n");

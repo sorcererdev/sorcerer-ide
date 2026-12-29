@@ -3631,6 +3631,8 @@ name = "c c on a line of blanks"
 text = "one\n    \ntwo\n"
 start = [2, 2]
 keys = "c c X escape"
+differs = "the view indents a changed line of blanks as its place calls for, and Neovim keeps the blanks"
+gives = '2:0 n "    \n" V "one\nX\ntwo"'
 
 [[case]]
 name = "c c with a count from an indented line"
@@ -4543,6 +4545,8 @@ keys = "o X escape"
 name = "o on a line of blanks"
 text = "   \nb\n"
 keys = "o X escape"
+differs = "the view indents a new line as the nearest line with text, and Neovim as the line of blanks"
+gives = '2:0 n "" v "   \nX\nb"'
 
 [[case]]
 name = "o and escape on a line of blanks"
@@ -4613,6 +4617,8 @@ name = "O on an indented line"
 text = "a\n  b\n"
 start = [2, 2]
 keys = "O X escape"
+differs = "the view indents a new line as the nearest one above it with text, and Neovim as the one below"
+gives = '2:0 n "" v "a\nX\n  b"'
 
 [[case]]
 name = "O and escape on an indented line"
@@ -4625,6 +4631,8 @@ name = "O, enter and a letter on an indented line"
 text = "a\n  b\n"
 start = [2, 2]
 keys = "O enter X escape"
+differs = "the view indents a new line as the nearest one above it with text, and Neovim as the one below"
+gives = '3:0 n "" v "a\n\nX\n  b"'
 
 # --- enter -----------------------------------------------------------------------------------------
 
@@ -4696,12 +4704,16 @@ keys = "A enter X escape"
 name = "enter at the start of an indented line"
 text = "  ab\nend\n"
 keys = "i enter X escape"
+differs = "the view moves the text of the line down with its indentation, and Neovim takes that from the line above"
+gives = '2:2 n "" v "\n  Xab\nend"'
 
 [[case]]
 name = "enter in an indent"
 text = "  ab\nend\n"
 start = [1, 1]
 keys = "i enter X escape"
+differs = "the view moves the text of the line down with its indentation, and Neovim takes that from the line above"
+gives = '2:2 n "" v " \n  Xab\nend"'
 
 [[case]]
 name = "enter after an indent"
@@ -4784,6 +4796,8 @@ name = "c c and a letter on a line of blanks"
 text = "a\n  \nc\n"
 start = [2, 1]
 keys = "c c X escape"
+differs = "the view indents a changed line of blanks as its place calls for, and Neovim keeps the blanks"
+gives = '2:0 n "  \n" V "a\nX\nc"'
 
 [[case]]
 name = "c c and enter on an indented line"
@@ -5704,6 +5718,8 @@ keys = "o n backspace escape ."
 name = "repeat: O n escape j j j j ."
 text = "  one two\nthree\n\n    four\n"
 keys = "O n escape j j j j ."
+differs = "the view indents a new line as the nearest one above it with text, and Neovim as the one below"
+gives = '5:0 n "" v "  n\n  one two\nthree\n\nn\n    four"'
 
 [[case]]
 name = "repeat: y y p ."

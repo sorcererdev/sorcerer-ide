@@ -7,6 +7,7 @@ use crate::actions::edits::{Indent, Landing, MadeOf, PlannedEdits, Replaced};
 use crate::actions::last_line::as_whole_lines;
 use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
+use crate::selections::indentation::{Indentation, NewLine, closing_bracket_before_all};
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::text::{DocumentText, Line};
@@ -58,6 +59,7 @@ impl Typing<'_> {
     /// `text` in place of what is `covered`, and the head behind it.
     fn replaced(&self, covered: &Covered, text: &str) -> (Vec<Replaced>, Landing) {
         let typed = self.with_the_line_ends_at(covered.start, text);
+        let (covered, typed) = self.with_a_closing_bracket_in_its_place(covered, typed);
         let up_to_its_end = typed.len();
         let put_in = if covered.whole_lines && !typed.is_empty() {
             let line_end = self.text.line_end_like_that_at(covered.start);
@@ -69,7 +71,52 @@ impl Typing<'_> {
             back: put_in.len().saturating_sub(up_to_its_end),
             ..Landing::at(covered.start)
         };
-        (Replaced::by_text(put_in, covered, &self.text), landing)
+        (Replaced::by_text(put_in, &covered, &self.text), landing)
+    }
+
+    /// `typed` in place of what is `covered`, but where that is a closing bracket with only blanks before it, in
+    /// place of those blanks too, behind the indentation of the line that opened it.
+    fn with_a_closing_bracket_in_its_place(
+        &self,
+        covered: &Covered,
+        typed: String,
+    ) -> (Covered, String) {
+        let moved = self.indent_of_what_it_closes(covered, &typed);
+        moved.map_or((*covered, typed.clone()), |(edge, indent)| {
+            let from_the_edge = Covered {
+                start: edge,
+                ..*covered
+            };
+            (
+                from_the_edge,
+                indent + typed.trim_start_matches([' ', '\t']),
+            )
+        })
+    }
+
+    /// Where the line of what is `covered` is drawn from, and the indentation it gets with the closing bracket that
+    /// `typed` begins with. `None` where it stays as it is.
+    fn indent_of_what_it_closes(
+        &self,
+        covered: &Covered,
+        typed: &str,
+    ) -> Option<(Position, String)> {
+        let closing = closing_bracket_before_all(typed).filter(|_| !covered.whole_lines)?;
+        let number = self.text.number_of_line_at(covered.start)?;
+        let line = self.text.line(number)?;
+        if covered.start.byte > line.first_non_blank() || self.text.is_begun_above(number) {
+            return None;
+        }
+        let indentation = self.indentation_around(covered.start)?;
+        let above = indentation.place_above(number, number).above?;
+        let indent = indentation.of_the_line_that_opened(closing, above)?;
+        let has_it = line.drawn_blanks_before(covered.start.byte) == indent;
+        let is_in_its_place = has_it && typed.starts_with(closing);
+        (!is_in_its_place).then(|| (line.at(line.edge()), indent))
+    }
+
+    fn indentation_around(&self, at: Position) -> Option<Indentation<'_>> {
+        Indentation::around(at, &self.text, self.blocks)
     }
 
     /// `text` with each line end in it as the line of `start` ends: `a\nb` is `a\r\nb` where that is `\r\n`.
@@ -102,7 +149,8 @@ impl Typing<'_> {
         (Replaced::by_nothing(start, head.byte - start.byte), landing)
     }
 
-    /// Ends the line at each head, and begins one below it with the same indent and line end. The head
+    /// Ends the line at each head, and begins one below it with the same line end, indented as
+    /// [`Indentation::of`] says. The head
     /// is after that indent.
     pub(crate) fn break_line(&self) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
@@ -112,29 +160,66 @@ impl Typing<'_> {
 
     /// What the line `head` is on becomes when it is broken there. Blanks after the head go, as the new
     /// line has its own: `  a b` broken after the `a` is `  a` and `  b`. An indent that nobody typed after
-    /// goes to the new line, so `  a` with `enter` twice at its end has an empty line below it.
+    /// goes to the new line, so `  a` with `enter` twice at its end has an empty line below it. `{}` broken in the
+    /// middle is three lines, and the head is on the second.
     fn broken_at(&self, head: Position) -> Option<(Replaced, Landing)> {
         let line = self.text.line_at(head)?;
         let given = self.indent_given_at(head);
         let taken = given.map_or(head.byte..head.byte, |given| given.bytes.clone());
         let start = line.at(taken.start);
-        let count = line.past_the_blanks_at(taken.end) - start.byte;
+        let rest = line.at(line.past_the_blanks_at(taken.end));
+        let count = rest.byte - start.byte;
         let start = if count == 0 {
             where_its_line_goes_on(start, self.blocks)
         } else {
             start
         };
-        let indent = line.drawn_blanks_before(taken.end);
+        let broken_off = match given {
+            Some(_) => BrokenOff::with(line.drawn_blanks_before(taken.end)),
+            None => self.broken_off(head, rest)?,
+        };
+        let line_end = self.text.line_end_like_that_at(head);
+        let BrokenOff { indent, closing } = broken_off;
+        let closing_line = closing.map_or(String::new(), |closing| format!("{line_end}{closing}"));
         let replaced = Replaced {
-            text: format!("{}{indent}", self.text.line_end_like_that_at(head)),
+            text: format!("{line_end}{indent}{closing_line}"),
             made_of: MadeOf::ANewLine,
             ..Replaced::by_nothing(start, count)
         };
         let landing = Landing {
+            back: closing_line.len(),
             indent: Indent::of(indent.len()),
             ..Landing::at(start)
         };
         Some((replaced, landing))
+    }
+
+    /// The indentation of what is broken off a line at `head`, where the text from `rest` on goes with it. A line
+    /// that is broken before its text only moves down, and keeps its own.
+    fn broken_off(&self, head: Position, rest: Position) -> Option<BrokenOff> {
+        let line = self.text.line_at(head)?;
+        if line.has_text() && head.byte <= line.first_non_blank() {
+            return Some(BrokenOff::with(line.into_drawn_indent()));
+        }
+        let rest = where_its_line_goes_on(rest, self.blocks);
+        let behind = NewLine {
+            above: Some(head),
+            starts_with: self.text.line_at(rest)?.into_drawn_text_from(rest.byte),
+            below: self.text.number_of_line_at(rest)? + 1,
+        };
+        let indentation = self.indentation_around(head)?;
+        Some(if indentation.is_between_brackets(&behind) {
+            let between = NewLine {
+                starts_with: "",
+                ..behind
+            };
+            BrokenOff {
+                indent: indentation.of(&between),
+                closing: Some(indentation.of(&behind)),
+            }
+        } else {
+            BrokenOff::with(&indentation.of(&behind))
+        })
     }
 
     /// The indent `head` is in or at an end of, which nobody has typed after.
@@ -142,7 +227,7 @@ impl Typing<'_> {
         self.given_indents.iter().find(|given| given.holds(head))
     }
 
-    /// Makes a line on the `side` of each head's line, which holds only the indent of that line, with
+    /// Makes a line on the `side` of each head's line, which holds only its indentation, with
     /// the head after it.
     pub(crate) fn open_line(&self, side: Side) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
@@ -153,20 +238,25 @@ impl Typing<'_> {
     }
 
     fn opened_beside(&self, head: Position, side: Side) -> Option<(Replaced, Landing)> {
-        let line = self.text.line_at(head)?;
-        let indent = line.drawn_blanks_before(line.end());
+        let number = self.text.number_of_line_at(head)?;
+        let line = self.text.line(number)?;
+        let indentation = self.indentation_around(head)?;
         let line_end = self.text.line_end_like_that_at(head);
-        let (at, text, back) = match side {
-            Side::Below => (
-                self.end_of_the_whole_line(&line),
-                format!("{line_end}{indent}"),
-                0,
-            ),
-            Side::Above => (
-                line.at(line.start()),
-                format!("{indent}{line_end}"),
-                line_end.len(),
-            ),
+        let (at, text, back, indent) = match side {
+            Side::Below => {
+                let at = self.end_of_the_whole_line(&line);
+                let indent = indentation.of(&NewLine {
+                    above: Some(at),
+                    starts_with: "",
+                    below: self.text.number_of_line_at(at)? + 1,
+                });
+                (at, format!("{line_end}{indent}"), 0, indent)
+            }
+            Side::Above => {
+                let indent = indentation.of(&indentation.place_above(number, number));
+                let text = format!("{indent}{line_end}");
+                (line.at(line.start()), text, line_end.len(), indent)
+            }
         };
         let replaced = Replaced {
             text,
@@ -186,5 +276,23 @@ impl Typing<'_> {
         let end = where_its_line_goes_on(line.at(line.end()), self.blocks);
         let goes_on = self.text.line_at(end);
         goes_on.map_or(end, |line| line.at(line.end()))
+    }
+}
+
+/// What the lines begin with that are broken off another.
+struct BrokenOff {
+    /// The indentation of the line that a person types on next.
+    indent: String,
+    /// That of the closing bracket's line below it, where that gets one of its own.
+    closing: Option<String>,
+}
+
+impl BrokenOff {
+    /// One line with this `indent`.
+    fn with(indent: &str) -> BrokenOff {
+        BrokenOff {
+            indent: indent.to_string(),
+            closing: None,
+        }
     }
 }

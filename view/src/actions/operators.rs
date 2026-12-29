@@ -7,6 +7,7 @@ use crate::actions::action::{Object, OperatorName, Target};
 use crate::actions::edits::{Indent, Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
 use crate::keys::mapping::Covers;
 use crate::register::{Register, RegisterKind};
+use crate::selections::indentation::Indentation;
 use crate::selections::objects::range_of;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -169,7 +170,7 @@ pub fn edits_of(
             (OperatorName::Change, false) => {
                 characters_taken_out(&one.covered, MadeOf::Characters, text)
             }
-            (OperatorName::Change, true) => lines_changed(&one.covered, text),
+            (OperatorName::Change, true) => lines_changed(&one.covered, text, blocks),
         })
         .unzip();
     PlannedEdits::of(replaced.concat(), landings, text, blocks)
@@ -207,25 +208,55 @@ fn lines_taken_out(taken: &Taken, text: &DocumentText) -> (Vec<Replaced>, Landin
 /// Nothing in place of what is in the whole lines of `covered`, but for the first one's indent and the
 /// last one's line end. One line is left, and the head is after its indent. Lines in the blocks below
 /// the first go whole.
-fn lines_changed(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Landing) {
+fn lines_changed(
+    covered: &Covered,
+    text: &DocumentText,
+    blocks: &[WireBlock],
+) -> (Vec<Replaced>, Landing) {
     let Some(first_line) = text.line_at(covered.start) else {
         return (Vec::new(), Landing::at(covered.start));
     };
-    let after_the_indent = first_line.at(first_line.first_non_blank());
+    let own_indent = first_line.into_drawn_indent();
+    let new_indent = indent_of_what_is_changed(covered, text, blocks);
+    // Blanks that are right already are left there, so that no edit is asked for.
+    let (start, put_in) = match new_indent {
+        Some(new_indent) if new_indent != own_indent => (first_line.edge(), new_indent),
+        _ => (first_line.first_non_blank(), String::new()),
+    };
+    let start = first_line.at(start);
     let pieces = text.pieces_between(covered.start, covered.end);
     let replaced = pieces.iter().map(|piece| {
         if piece.at.block == covered.start.block {
             let end = piece.at.byte + without_its_line_end(piece.text).len();
-            Replaced::by_nothing(after_the_indent, end - after_the_indent.byte)
+            Replaced {
+                text: put_in.clone(),
+                ..Replaced::by_nothing(start, end - start.byte)
+            }
         } else {
             Replaced::lines_by_nothing(piece.at, piece.text.len())
         }
     });
     let landing = Landing {
-        indent: Indent::of(after_the_indent.byte - first_line.edge()),
-        ..Landing::at(after_the_indent)
+        indent: Indent::of(start.byte - first_line.edge() + put_in.len()),
+        ..Landing::at(start)
     };
     (replaced.collect(), landing)
+}
+
+/// The indentation of a new line in place of the lines of `covered`. `None` where the first of them has text: the
+/// line that is left keeps its own then.
+fn indent_of_what_is_changed(
+    covered: &Covered,
+    text: &DocumentText,
+    blocks: &[WireBlock],
+) -> Option<String> {
+    let number = text.number_of_line_at(covered.start)?;
+    if text.line(number)?.has_text() {
+        return None;
+    }
+    let last = text.number_of_line_at(text.character_before(covered.end)?)?;
+    let indentation = Indentation::around(covered.start, text, blocks)?;
+    Some(indentation.of(&indentation.place_above(number, last.max(number) + 1)))
 }
 
 /// `text` less the line end it ends with, one byte or two.

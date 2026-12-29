@@ -5,10 +5,12 @@
 use std::ops::{Range, RangeInclusive};
 
 use crate::selections::hidden_indent::HiddenIndent;
+
+use crate::selections::hidden_indent::FirstLine;
 use crate::selections::position::Position;
 
 /// How many columns a tab stop is apart.
-const TAB_WIDTH: usize = 4;
+pub(crate) const TAB_WIDTH: usize = 4;
 
 /// A place in the drawn document: a row, counted from 0 at the first block's header, and a column,
 /// counted from the left edge as the row is drawn (a tab runs to the next stop of 4).
@@ -148,6 +150,11 @@ impl Line<'_> {
             .map_or(self.end(), |at| self.start + at)
     }
 
+    /// Whether something else than blanks is on the line.
+    pub(crate) fn has_text(&self) -> bool {
+        self.first_non_blank() < self.end()
+    }
+
     /// The blanks that the line is drawn with at its start, but no more than those before `byte`. Where four are
     /// hidden, `        1` has none for byte 4 of it, and four for any byte from 8 on.
     pub(crate) fn drawn_blanks_before(&self, byte: usize) -> &str {
@@ -245,6 +252,23 @@ impl Line<'_> {
     fn within(&self, byte: usize) -> usize {
         let drawn = self.drawn_bytes();
         byte.clamp(drawn.start, drawn.end) - drawn.start
+    }
+}
+
+impl<'a> Line<'a> {
+    /// As [`Line::drawn_text`], for as long as the text of the block is there.
+    pub(crate) fn into_drawn_text(self) -> &'a str {
+        &self.text[self.hidden..]
+    }
+
+    /// The same from `byte` on, which is on it.
+    pub(crate) fn into_drawn_text_from(self, byte: usize) -> &'a str {
+        &self.into_drawn_text()[self.within(byte)..]
+    }
+
+    /// All the blanks that the line is drawn with at its start.
+    pub(crate) fn into_drawn_indent(self) -> &'a str {
+        &self.text[self.hidden..self.first_non_blank() - self.start]
     }
 }
 
@@ -353,6 +377,19 @@ impl<'a> DocumentText<'a> {
     /// The line `position` is on.
     pub fn line_at(&self, position: Position) -> Option<Line<'a>> {
         self.line(self.number_of_line_at(position)?)
+    }
+
+    /// The numbers of the lines of the block numbered `block`.
+    pub(crate) fn lines_of_the_block(&self, block: u64) -> Option<Range<usize>> {
+        let block = self.blocks.iter().find(|one| one.number == block)?;
+        Some(block.first_line..block.first_line + block.line_starts.count())
+    }
+
+    /// Whether the line `number` is the first of its block and goes on with the last one of the block above.
+    pub(crate) fn is_begun_above(&self, number: usize) -> bool {
+        self.block_of_line(number).is_some_and(|block| {
+            block.first_line == number && block.hidden.first_line() == FirstLine::BegunAbove
+        })
     }
 
     /// The left edge of the first line; `None` when no block shows its text.

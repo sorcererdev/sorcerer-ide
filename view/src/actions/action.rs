@@ -169,9 +169,10 @@ pub enum Action {
     Cancel,
     /// Takes out the character before the cursor, or the line end before it at a line's start.
     DeleteBack,
-    /// Ends the line at the cursor and goes on typing on a new one, with the same indent.
+    /// Ends the line at the cursor and goes on typing on a new one, indented as its place calls for. Between an
+    /// opening bracket and its closing one that is a line of its own, and the closing one goes below it.
     BreakLine,
-    /// Makes an empty line on this side of the cursor's, with the same indent, and goes to it.
+    /// Makes an empty line on this side of the cursor's, indented as its place calls for, and goes to it.
     OpenLine(Side),
     /// Takes the newest change back, or as many as the count says.
     Undo,

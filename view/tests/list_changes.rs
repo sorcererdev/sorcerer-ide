@@ -963,7 +963,7 @@ fn undo_takes_the_block_away_and_redo_brings_one_back() {
 #[test]
 fn a_key_pressed_at_once_after_an_undo_goes_where_it_goes_later() {
     let each = [
-        ("O x", "    x\n    }\n"),
+        ("O x", "        x\n    }\n"),
         ("o x", "    }\n    x\n"),
         ("A enter x", "    }\n    x\n"),
         ("i x", "    x}\n"),
@@ -1004,7 +1004,7 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
             "A x",
             "    }\n    fn later(&self) {}x\n",
         ),
-        (format!("enter {just}"), "O x", "    x\n    }\n"),
+        (format!("enter {just}"), "O x", "        x\n    }\n"),
     ];
     for (first, keys, lines) in each {
         let mut desk = desk_with_later_typed();

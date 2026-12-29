@@ -158,11 +158,13 @@ fn assert_the_same_in_neighbors(seed: u64) {
     let mut hiding = desk_of_two(&indented(TWO_FUNCTIONS));
     let mut so_far = String::new();
     for _ in 0..8 {
-        let keys = any_keys_by(&mut chance).join(" ");
-        so_far = format!("{so_far} {keys}");
+        let keys = any_keys_by(&mut chance);
+        so_far = format!("{so_far} {}", keys.join(" "));
         for desk in [&mut plain, &mut hiding] {
-            desk.press(&keys);
-            pause(desk);
+            for key in &keys {
+                desk.press(key);
+                pause(desk);
+            }
         }
 
         assert_eq!(

@@ -430,9 +430,9 @@ fn an_empty_line_above_the_last_lines_stays() {
 /// cursor goes behind them.
 #[test]
 fn a_change_of_a_line_of_blanks_keeps_them() {
-    let desk = after("a\n    \nb\n", 3, "c c x");
+    let desk = after("    a\n    \nb\n", 7, "c c x");
 
-    assert_eq!(desk.text(), "a\n    x\nb\n");
+    assert_eq!(desk.text(), "    a\n    x\nb\n");
     assert_eq!(register(&desk.view), Some(("    \n", Lines)));
     assert_eq!(edits_sent(&desk).len(), 1);
 }
