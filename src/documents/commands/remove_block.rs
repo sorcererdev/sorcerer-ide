@@ -21,6 +21,12 @@ use crate::workspace::queries::held_unsaved::held_unsaved;
 /// undo would else change a file that is not shown. A group that typed in `src/a.rs` and in
 /// `notes.txt` goes with the last block of either.
 ///
+/// While another block of the file stays, each undo group with an edit typed in the block is forgotten whole,
+/// to undo and to redo. An undo would change text that nobody sees any more. The groups that typed only in
+/// other blocks stay. What counts is the block that a text was typed in: a function typed below another is
+/// typed in that one's block, also once it is a block of its own. A block that a finding takes out, as one that
+/// was emptied, forgets nothing: nobody asked for it to go, and the undo brings its text back.
+///
 /// With `(` typed into the only block of a file, it is refused until the file is saved. With two blocks
 /// of the file, either goes at once.
 ///
@@ -47,7 +53,9 @@ fn without_the_block(
     block: BlockNumber,
 ) -> Result<Changed<()>, DocumentsRefusal> {
     let file = held.block(block)?.file().clone();
-    let without = held.without_block(block);
+    let without = held
+        .without_block(block)
+        .with_groups(|groups| groups.without_edits_typed_in(block));
     let kept = if without.has_a_block_of(&file) {
         without
     } else {

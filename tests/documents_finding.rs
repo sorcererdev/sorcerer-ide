@@ -971,6 +971,22 @@ fn of_two_emptied_blocks_at_one_byte_the_lower_goes() {
     assert_eq!(told, [changed(&[2], &blocks)]);
 }
 
+/// A person who empties a block has taken nothing out of the document, and may want its text back.
+#[test]
+fn a_block_that_a_finding_took_out_leaves_its_undo() {
+    let core = Core::over(OTHER_PATH, "\nfn a() {}\nfn b() {}\n");
+    let a = core.add(OTHER_PATH, "fn a() {}");
+    core.add(OTHER_PATH, "fn b() {}");
+    core.type_in(&a, 0..10, "");
+    core.follow();
+    core.settle(OTHER_PATH);
+    assert_eq!(core.blocks().len(), 1);
+
+    core.undo();
+
+    assert_eq!(core.text(OTHER_PATH), "\nfn a() {}\nfn b() {}\n");
+}
+
 /// One of the two is emptied and goes. A text typed in each as it was read before that is put at one byte, and
 /// the upper block's is above, whichever is sent first.
 #[test]

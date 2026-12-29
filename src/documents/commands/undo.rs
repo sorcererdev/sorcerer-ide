@@ -175,15 +175,18 @@ impl Turning {
 /// The changes that took `group` back, file by file. Each brings texts back to the blocks that had
 /// them before the change it took back.
 fn own_changes(taken_back: &TakenBack, group: &Group) -> Vec<OwnChanges> {
-    let held_before: BTreeMap<(&FilePath, ChangeNumber), &TypedChange> = group
+    let of_the_group: BTreeMap<(&FilePath, ChangeNumber), &TypedChange> = group
         .changes
         .iter()
         .map(|change| ((&change.file, change.number), &**change))
         .collect();
     let mut by_file: BTreeMap<&FilePath, BTreeMap<ChangeNumber, WhoseText>> = BTreeMap::new();
     for made in &taken_back.made {
-        let of_the_group = held_before[&(&made.taken_back.file, made.taken_back.number)];
-        let whose = WhoseText::BackTo(of_the_group.held_before.clone());
+        let typed = of_the_group[&(&made.taken_back.file, made.taken_back.number)];
+        let whose = WhoseText::BackTo {
+            held_before: typed.held_before.clone(),
+            typed_in: typed.typed_in.clone(),
+        };
         let of_the_file = by_file.entry(&made.by.file).or_default();
         of_the_file.insert(made.by.number, whose);
     }

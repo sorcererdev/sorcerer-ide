@@ -1,10 +1,12 @@
 //! The groups of a document: which typed edits are one undo, and in what order they are undone.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
 use crate::workspace::{ChangeNumber, FilePath, Refusal};
 
+use super::block::BlockNumber;
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
@@ -63,6 +65,8 @@ pub struct TypedChange {
     /// The bytes that each block of the file had just before the change. When the change is taken back,
     /// they say which block a text that comes back belongs to, while that block is there.
     pub held_before: Vec<BlockBytes>,
+    /// The blocks that its edits were typed in. A change that undid or redid another has those of that one.
+    pub typed_in: BTreeSet<BlockNumber>,
 }
 
 /// Typed edits that are undone and redone together.
@@ -183,7 +187,7 @@ impl Groups {
     /// Whether `refusal`, which the newest just met that way, is `ChangedSince` for the second time in
     /// a row. Then the person was told why, and the group before it is to be tried. The first refusal
     /// no longer counts once something was typed, a group was turned either way, or a file was made or
-    /// renamed (`without_edits_in`).
+    /// renamed (`without_edits_in`), or a block was removed (`without_edits_typed_in`).
     pub fn refused_again(&self, way: Way, refusal: &Refusal) -> bool {
         let newest = self.newest(way).map(|group| group.number);
         matches!(refusal, Refusal::ChangedSince { .. })
@@ -209,11 +213,20 @@ impl Groups {
     }
 
     /// The groups without those that have an edit in `file`, made or undone.
-    pub fn without_edits_in(mut self, file: &FilePath) -> Groups {
-        let elsewhere =
-            |group: &Arc<Group>| group.changes.iter().all(|change| change.file != *file);
-        self.made.retain(elsewhere);
-        self.undone.retain(elsewhere);
+    pub fn without_edits_in(self, file: &FilePath) -> Groups {
+        self.without_those_with(|change| change.file == *file)
+    }
+
+    /// The groups without those that have an edit typed in `block`, made or undone. Each goes whole, as half a
+    /// group taken back is not one undo.
+    pub fn without_edits_typed_in(self, block: BlockNumber) -> Groups {
+        self.without_those_with(|change| change.typed_in.contains(&block))
+    }
+
+    fn without_those_with(mut self, is_such: impl Fn(&TypedChange) -> bool) -> Groups {
+        let has_none = |group: &Arc<Group>| !group.changes.iter().any(|change| is_such(change));
+        self.made.retain(has_none);
+        self.undone.retain(has_none);
         self.refused_last = RefusedLast::default();
         self
     }

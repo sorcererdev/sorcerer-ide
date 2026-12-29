@@ -65,6 +65,7 @@ impl Followed {
             file: own.file.clone(),
             number: change.number,
             held_before,
+            typed_in: whose.typed_in(),
         });
         let cut = ChangeMade {
             edits: edits.iter().map(|edit| edit.edit.clone()).collect(),

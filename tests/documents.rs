@@ -10,6 +10,7 @@ use std::thread;
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
+use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::tell::tell;
@@ -22,7 +23,7 @@ use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, DocumentNow, DocumentsRefusal,
     Place,
 };
-use sorcerer_ide::documents::{BlockTextEdit, InGroup};
+use sorcerer_ide::documents::{BlockTextEdit, GroupNumber, InGroup};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
@@ -793,6 +794,54 @@ fn one_of_two_blocks_goes_with_edits_unsaved() {
     assert_eq!(removed, Ok(()));
     assert!(undone.is_ok(), "{undone:?}");
     assert_eq!(blocks_of_main(&core.documents)[0].text, core.now.text);
+}
+
+/// `now` as block 1 and `at` as block 2. One text is typed in each, and then one in both, each in a group.
+fn with_a_text_typed_in_each() -> (WithNow, BlockNow) {
+    let core = WithNow::new();
+    let at = held_at(&core.workspace, A_PATH, AT);
+    let at = add(&core.documents, "main", A_PATH, at, Place::Top).unwrap();
+    type_at(&core.documents, &core.now, 51, "1");
+    type_at(&core.documents, &at, 0, "2");
+    try_to_type(&core.documents, &[(&core.now, 51, "3"), (&at, 0, "4")]).unwrap();
+    (core, at)
+}
+
+/// An undo would change text that nobody sees, also while another block of the file is there.
+#[test]
+fn a_block_removed_takes_the_undo_of_what_was_typed_in_it() {
+    let (core, at) = with_a_text_typed_in_each();
+
+    remove(&core.documents, 1).unwrap();
+    let undone = undo(&core.documents, &name("main"), Author::Person);
+    let again = undo(&core.documents, &name("main"), Author::Person);
+
+    // The group that typed in both blocks is gone whole, and so is the one of `now`.
+    assert_eq!(undone.map(|it| it.group), Ok(GroupNumber(2)));
+    assert_eq!(again, Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(
+        blocks_of_main(&core.documents)[0].text,
+        format!("4{}", at.text)
+    );
+}
+
+#[test]
+fn a_block_removed_takes_the_redo_of_what_was_typed_in_it() {
+    let (core, at) = with_a_text_typed_in_each();
+    for _ in 0..3 {
+        undo(&core.documents, &name("main"), Author::Person).unwrap();
+    }
+
+    remove(&core.documents, 1).unwrap();
+    let redone = redo(&core.documents, &name("main"), Author::Person);
+    let again = redo(&core.documents, &name("main"), Author::Person);
+
+    assert_eq!(redone.map(|it| it.group), Ok(GroupNumber(2)));
+    assert_eq!(again, Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(
+        blocks_of_main(&core.documents)[0].text,
+        format!("2{}", at.text)
+    );
 }
 
 #[test]
