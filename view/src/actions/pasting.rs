@@ -82,7 +82,7 @@ impl Pasting<'_> {
                 .zip(&registers)
                 .filter_map(|(selection, register)| self.pasted_at(selection, register))
                 .unzip();
-            PlannedEdits::of(replaced.concat(), landings, self.blocks)
+            PlannedEdits::of(replaced.concat(), landings, &self.text, self.blocks)
         })
     }
 
@@ -97,14 +97,25 @@ impl Pasting<'_> {
     }
 
     /// Whether the `registers` to put in, one for each selection, each as often as the count says and
-    /// with a line end more for each time, are at most [`LONGEST_PASTE`]. The count can be any number.
+    /// with a line end more for each time, are at most [`LONGEST_PASTE`], with the blanks that are hidden where
+    /// they go. The count can be any number.
     fn are_short_enough(&self, registers: &[Register]) -> bool {
-        let length = registers.iter().try_fold(0_usize, |above, register| {
-            (register.text.len() + "\r\n".len())
+        let mut each = self.selections.iter().zip(registers);
+        let length = each.try_fold(0_usize, |above, (selection, register)| {
+            let hidden = self.hidden_with(register, selection.head());
+            (register.text.len() + "\r\n".len() + hidden)
                 .checked_mul(self.count)?
                 .checked_add(above)
         });
         length.is_some_and(|length| length <= LONGEST_PASTE)
+    }
+
+    /// How many hidden blanks go with the text of `register`, pasted once at `head`, at most: those of the
+    /// block for each line, and for one more that a line end begins.
+    fn hidden_with(&self, register: &Register, head: Position) -> usize {
+        let hidden = self.text.hidden_in(head.block);
+        let line_ends = register.text.matches('\n').count();
+        hidden.map_or(0, |hidden| hidden.as_str().len() * (line_ends + 1))
     }
 
     fn pasted_at(

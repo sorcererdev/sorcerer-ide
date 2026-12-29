@@ -7,6 +7,7 @@ use sorcerer_ide::protocol::messages::{
     WireBlock, WireBlockChange, WireBlockEdit, WireEdit, WireMade,
 };
 
+use crate::actions::in_the_file::InTheFile;
 use crate::actions::last_line::{LastLine, landing_on};
 use crate::actions::lists_in_flight::{ListInFlight, landed};
 use crate::register::Register;
@@ -90,14 +91,43 @@ impl PlannedEdits {
     /// 1..3 and `y` for 3..5 is `xy` for 1..5. The landings at both are then after `xy`. What takes
     /// nothing out and puts nothing in is left out.
     ///
+    /// What is `replaced`, and how far a landing goes back, are meant in the `text` as it is drawn. They are
+    /// turned into edits of the file here and nowhere else, with what the blocks hide: see [`InTheFile`].
+    ///
     /// Every edit the view makes is planned here, so this is where a block keeps a last line to type on:
     /// see [`LastLine`]. A landing there is before the line end that the line gets.
     pub fn of(
         replaced: Vec<Replaced>,
         landings: Vec<Landing>,
+        text: &DocumentText,
         blocks: &[WireBlock],
     ) -> PlannedEdits {
-        let apart = joined(replaced);
+        let in_the_file: Vec<InTheFile> = joined(replaced)
+            .into_iter()
+            .filter_map(|edit| {
+                let block = blocks.iter().find(|block| block.number == edit.block)?;
+                let hidden = text.hidden_in(edit.block)?;
+                Some(InTheFile::of(edit, &block.text, hidden))
+            })
+            .collect();
+        let landings: Vec<Landing> = landings
+            .into_iter()
+            .map(|landing| {
+                let edit = in_the_file.iter().find(|edit| edit.has(&landing));
+                edit.map_or(landing, |edit| edit.landing(landing))
+            })
+            .collect();
+        let apart = joined(in_the_file.into_iter().map(|edit| edit.replaced).collect());
+        PlannedEdits::with_the_last_lines(apart, landings, blocks)
+    }
+
+    /// The edits `apart` of the file, none of which overlaps or touches another, and with them what the last
+    /// line of each of `blocks` needs.
+    fn with_the_last_lines(
+        apart: Vec<Replaced>,
+        landings: Vec<Landing>,
+        blocks: &[WireBlock],
+    ) -> PlannedEdits {
         let last_lines = LastLine::of_each(blocks, &apart);
         let landings = landings
             .into_iter()

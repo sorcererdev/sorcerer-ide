@@ -6,7 +6,9 @@ mod support;
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireEdit};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::register::RegisterKind;
 use sorcerer_ide_view::view::View;
+use support::asked::{edit_asked, edits_sent};
 use support::by_hand::{block_after, list_changed, pushed, replacing, typed};
 use support::keys::assert_typed;
 use support::{Desk, block, head, press, put_the_head_at, view_of_blocks_with_mapping};
@@ -273,6 +275,237 @@ fn a_first_word_that_is_changed_is_typed_in_its_place() {
         let keys = keys.replace("static", "s t a t i c");
         assert_eq!(desk_after(text, F, &keys).text(), left, "{keys}");
     }
+}
+
+// --- What goes to the core ---
+
+/// What was sent on the desk's link: the range and the text of each edit, one edit for each request.
+fn sent(desk: &Desk) -> Vec<((usize, usize), String)> {
+    let edits = edits_sent(desk).into_iter().flatten();
+    edits.map(|edit| (edit.range, edit.text)).collect()
+}
+
+/// `keys` at `at` of [`METHOD`] have the core make `edits`, which leave `left`.
+fn assert_sent(at: usize, keys: &str, edits: &[((usize, usize), &str)], left: &str) {
+    let desk = desk_after(METHOD, at, keys);
+    let edits: Vec<_> = edits
+        .iter()
+        .map(|(range, text)| (*range, text.to_string()))
+        .collect();
+    assert_eq!(sent(&desk), edits, "{keys}");
+    assert_eq!(desk.text(), left, "{keys}");
+}
+
+#[test]
+fn a_letter_on_an_empty_line_brings_what_is_hidden_and_takes_it_out_again() {
+    let with_an_x = "    fn now() {\n        1\n    x\n    }\n";
+    let brings = ((25, 25), "    x");
+    assert_sent(EMPTY, "i x", &[brings], with_an_x);
+    assert_sent(EMPTY, "i x j k", &[brings], with_an_x);
+    assert_sent(EMPTY, "i x backspace", &[brings, ((25, 30), "")], METHOD);
+    // The two keys that leave the typing leave nothing of themselves.
+    assert_sent(EMPTY, "i j k", &[], METHOD);
+    // A blank is something, and the line is as long as it is drawn.
+    let with_a_blank = "    fn now() {\n        1\n     \n    }\n";
+    assert_sent(EMPTY, "i space", &[((25, 25), "     ")], with_a_blank);
+}
+
+/// `  ` has less than the four blanks that are hidden.
+#[test]
+fn a_letter_on_a_line_with_fewer_blanks_brings_those_that_are_missing() {
+    let desk = desk_after("    a\n  \n    b\n", F, "j i x");
+    assert_eq!(sent(&desk), [((8, 8), "  x".to_string())]);
+    assert_eq!(desk.text(), "    a\n    x\n    b\n");
+}
+
+#[test]
+fn backspace_at_the_left_edge_joins_the_lines_as_they_are_drawn() {
+    assert_sent(
+        19,
+        "i backspace",
+        &[((14, 19), "")],
+        "    fn now() {    1\n\n    }\n",
+    );
+    // The line above is empty, and has something on it now.
+    assert_sent(
+        CLOSING,
+        "i backspace",
+        &[((25, 30), "    ")],
+        "    fn now() {\n        1\n    }\n",
+    );
+    // Two empty lines are one.
+    let desk = desk_after("    a\n\n\n    b\n", F, "j j i backspace");
+    assert_eq!(desk.text(), "    a\n\n    b\n");
+}
+
+#[test]
+fn a_line_that_loses_its_text_is_empty() {
+    let left = "    fn now() {\n        1\n\n\n";
+    for keys in ["0 D", "x", "d w", "c c", "C"] {
+        assert_sent(CLOSING, keys, &[((26, 31), "")], left);
+        let mut desk = desk_after(METHOD, CLOSING, &format!("{keys} escape"));
+        desk.press("u");
+        assert_eq!(desk.text(), METHOD, "{keys}");
+    }
+}
+
+/// The indent that is given is the one that is seen, and the file has it whole.
+#[test]
+fn a_new_line_has_the_indentation_of_its_own() {
+    let opened = "    fn now() {\n        1\n        \n\n    }\n";
+    let given = ((24, 24), "\n        ");
+    for keys in ["o", "A enter"] {
+        assert_sent(ONE, keys, &[given], opened);
+        // Nobody typed after it, so all of it goes.
+        let taken_out = ((25, 33), "");
+        let left = "    fn now() {\n        1\n\n\n    }\n";
+        assert_sent(ONE, &format!("{keys} escape"), &[given, taken_out], left);
+        assert_sent(ONE, &format!("{keys} j k"), &[given, taken_out], left);
+    }
+    let above = "    fn now() {\n        x\n        1\n\n    }\n";
+    assert_eq!(desk_after(METHOD, ONE, "O x").text(), above);
+    assert_eq!(
+        desk_after(METHOD, ONE, "O x")
+            .view
+            .frame()
+            .cursor
+            .unwrap()
+            .column,
+        5
+    );
+    // Nothing is seen before the `fn`, so nothing is given below it.
+    let below = "    fn now() {\n    x\n        1\n\n    }\n";
+    for keys in ["o x", "A enter x"] {
+        assert_eq!(desk_after(METHOD, F, keys).text(), below, "{keys}");
+    }
+}
+
+#[test]
+fn enter_in_a_line_puts_what_is_behind_it_on_a_line_of_its_own() {
+    for (at, keys, left) in [
+        (F, "i enter", "\n    fn now() {\n        1\n\n    }\n"),
+        (
+            F + 3,
+            "i enter",
+            "    fn \n    now() {\n        1\n\n    }\n",
+        ),
+        // What is seen before the `1` stays, and the new line has as much.
+        (
+            ONE,
+            "i enter",
+            "    fn now() {\n        \n        1\n\n    }\n",
+        ),
+        (
+            EMPTY,
+            "i enter x",
+            "    fn now() {\n        1\n\n    x\n    }\n",
+        ),
+    ] {
+        assert_eq!(desk_after(METHOD, at, keys).text(), left, "{at} {keys}");
+    }
+}
+
+// --- Copying and pasting ---
+
+fn register(view: &View) -> (&str, RegisterKind) {
+    let register = view.register().unwrap();
+    (register.text.as_str(), register.kind)
+}
+
+#[test]
+fn what_is_copied_is_what_is_seen() {
+    let drawn = "fn now() {\n    1\n\n}\n";
+    for (at, keys, text, kind) in [
+        (ONE, "y y", "    1\n", RegisterKind::Lines),
+        (ONE, "d d", "    1\n", RegisterKind::Lines),
+        (F, "V G y", drawn, RegisterKind::Lines),
+        (
+            F,
+            "v j $ h y",
+            "fn now() {\n    1",
+            RegisterKind::Characters,
+        ),
+        (
+            F + 3,
+            "v j $ y",
+            "now() {\n    1\n",
+            RegisterKind::Characters,
+        ),
+        (F + 3, "y i w", "now", RegisterKind::Characters),
+    ] {
+        let desk = desk_after(METHOD, at, keys);
+        assert_eq!(register(&desk.view), (text, kind), "{keys}");
+    }
+}
+
+#[test]
+fn what_is_pasted_gets_what_its_block_hides() {
+    let twice = "    fn now() {\n        1\n        1\n\n    }\n";
+    assert_sent(ONE, "y y p", &[((25, 25), "        1\n")], twice);
+    assert_sent(ONE, "y y P", &[((15, 15), "        1\n")], twice);
+    // Characters begin where the cursor is, and only what comes after a line end begins a line.
+    let desk = desk_after("    a\n    b\n", F, "v j y $ p");
+    assert_eq!(desk.text(), "    aa\n    b\n    b\n");
+    let desk = desk_after("    a\n\n", F, "y l j p");
+    assert_eq!(desk.text(), "    a\n    a\n");
+    // A line in the place of a word gets a line of its own.
+    let desk = desk_after("    a b\n", F, "y y v p");
+    assert_eq!(desk.text(), "\n    a b\n     b\n");
+}
+
+/// A method goes from a block that hides four blanks to one that hides nothing, and to one that hides eight.
+#[test]
+fn a_copy_fits_the_block_it_is_pasted_into() {
+    for (text, at, pasted) in [
+        (
+            "x\n",
+            2,
+            METHOD.replace("\n    ", "\n").replacen("    ", "", 1),
+        ),
+        (
+            "        x\n",
+            10,
+            METHOD
+                .replace("    fn", "        fn")
+                .replace("    }", "        }")
+                .replace("        1", "            1"),
+        ),
+    ] {
+        let blocks = vec![block(1, METHOD), block(2, text)];
+        let mut view = view_of_blocks_with_mapping(KEYS, blocks);
+        press(&mut view, "V j j j y j j j j p");
+        assert_eq!(view.selections()[0].head().block, 2);
+        assert_eq!(edit_asked(&mut view), ((at, at), pasted));
+    }
+}
+
+#[test]
+fn a_paste_of_several_times_the_line_leaves_the_cursor_on_the_first() {
+    let desk = desk_after(METHOD, ONE, "y y 2 p");
+    assert_eq!(cursor(&desk.view), (3, 4));
+    let desk = desk_after("    a b\n    c\n", F, "y w j p");
+    assert_eq!(
+        (desk.text(), head(&desk.view)),
+        ("    a b\n    ca \n".to_string(), 14)
+    );
+}
+
+#[test]
+fn line_ends_of_two_bytes_stay() {
+    let desk = desk_after("    a\r\n\r\n    b\r\n", F, "y y p");
+    assert_eq!(register(&desk.view), ("a\r\n", RegisterKind::Lines));
+    assert_eq!(desk.text(), "    a\r\n    a\r\n\r\n    b\r\n");
+    let desk = desk_after("    a\r\n\r\n    b\r\n", F, "j i x escape j 0 D");
+    assert_eq!(desk.text(), "    a\r\n    x\r\n\r\n");
+}
+
+/// The blanks that go with it are counted: 300,000 lines of 2 bytes are short enough, and not with 8 more on
+/// each.
+#[test]
+fn a_paste_that_is_too_long_with_what_is_hidden_is_not_made() {
+    let desk = desk_after("        a\n", 8, "y y 3 0 0 0 0 0 p");
+    assert_eq!(desk.text(), "        a\n");
+    assert_eq!(desk.view.status(), "the text to paste is too long");
 }
 
 // --- What a block goes on hiding ---

@@ -87,9 +87,7 @@ fn view_in_the_second_with(text: &str) -> View {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
     press(&mut view, "y w j");
     assert_eq!(view.selections()[0].head().block, 2);
-    // It has one line, whose blanks are hidden.
-    let hidden = text.len() - text.trim_start_matches(' ').len();
-    assert_eq!(head(&view), hidden);
+    assert_eq!(head(&view), 0);
     view
 }
 
@@ -543,10 +541,10 @@ fn an_undo_is_asked_for_as_ever() {
 /// nothing is asked and nothing is said.
 #[test]
 fn a_given_indent_is_not_taken_out_of_a_lost_block() {
-    let mut view = view_in_the_second_with("  two\n");
+    let mut view = view_in_the_second_with("  two\nend\n");
     press_with_an_edit_in_flight(&mut view, "o");
     view.take(made(change(1, 5, "\n  ")));
-    assert_eq!(view.blocks()[1].text, "  two\n  \n");
+    assert_eq!(view.blocks()[1].text, "  two\n  \nend\n");
     view.take(lost(2));
 
     let status = view.status().to_string();
@@ -608,12 +606,12 @@ fn the_cursor_goes_where_an_edit_leaves_it_that_was_made_once_the_file_was_back(
 /// stay when `escape` takes out what `o` gave.
 #[test]
 fn blanks_the_file_had_are_not_taken_for_a_given_indent() {
-    let mut view = view_in_the_second_with("  \n");
+    let mut view = view_in_the_second_with("  \nend\n");
     press_with_an_edit_in_flight(&mut view, "o");
     view.take(made(change(1, 2, "\n  ")));
     view.take(lost(2));
 
-    view.take(document(vec![block(1, FIRST_TEXT), second("  \n")]));
+    view.take(document(vec![block(1, FIRST_TEXT), second("  \nend\n")]));
     press(&mut view, "escape");
 
     assert_eq!(view.next_request(), None);
@@ -623,7 +621,7 @@ fn blanks_the_file_had_are_not_taken_for_a_given_indent() {
 /// as the core would take the same blanks out of a file that came back.
 #[test]
 fn a_given_indent_on_its_way_out_at_the_loss_is_not_taken_out() {
-    let mut view = view_in_the_second_with("  two\n");
+    let mut view = view_in_the_second_with("  two\nend\n");
     press_with_an_edit_in_flight(&mut view, "o");
     view.take(made(change(1, 5, "\n  ")));
     view.take(pushed(change(5, 0, "x")));
@@ -634,7 +632,7 @@ fn a_given_indent_on_its_way_out_at_the_loss_is_not_taken_out() {
     view.take(document(vec![block(1, FIRST_TEXT), second_read_as_lost()]));
 
     assert_eq!(view.next_request(), None);
-    assert_eq!(view.blocks()[1].text, "  two\n  \n");
+    assert_eq!(view.blocks()[1].text, "  two\n  \nend\n");
 }
 
 /// The undo is of a change to the lost file. Refused, it changed no text here, so the cursor stays.

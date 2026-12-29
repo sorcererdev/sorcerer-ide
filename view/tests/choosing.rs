@@ -769,7 +769,7 @@ fn a_space_x_for_a_block_that_is_gone_takes_no_other_out() {
 #[test]
 fn a_block_taken_out_while_typing_leaves_no_blanks_and_ends_the_change() {
     let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == insert and prompt == closed\"\nkeys.\"ctrl-x\" = \"remove_from_document\"\n";
-    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "  one\n"), two()]);
+    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "  one\nend\n"), two()]);
     press(&mut view, "o");
     assert_eq!(edit_asked(&mut view), ((5, 5), "\n  ".to_string()));
     view.take(typed(vec![change(1, 5, "\n  ")]));

@@ -50,7 +50,7 @@ impl Typing<'_> {
             .iter()
             .map(|covered| Landing::at(covered.start))
             .collect();
-        PlannedEdits::of(replaced, landings, self.blocks)
+        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
     }
 
     /// What `selection` covers, which for a cursor and nothing more is no text at its head.
@@ -87,7 +87,7 @@ impl Typing<'_> {
     pub(crate) fn delete_back(&self) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
         let (replaced, landings) = heads.map(|head| self.taken_before(head)).unzip();
-        PlannedEdits::of(replaced, landings, self.blocks)
+        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
     }
 
     /// Nothing in place of what goes before `head`. What that leaves of an indent that nobody typed after
@@ -109,7 +109,7 @@ impl Typing<'_> {
     pub(crate) fn break_line(&self) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
         let (replaced, landings) = heads.filter_map(|head| self.broken_at(head)).unzip();
-        PlannedEdits::of(replaced, landings, self.blocks)
+        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
     }
 
     /// What the line `head` is on becomes when it is broken there. Blanks after the head go, as the new
@@ -126,7 +126,7 @@ impl Typing<'_> {
         } else {
             start
         };
-        let indent = line.blanks_before(taken.end);
+        let indent = line.drawn_blanks_before(taken.end);
         let replaced = Replaced {
             text: format!("{}{indent}", self.text.line_end_like_that_at(head)),
             made_of: MadeOf::ANewLine,
@@ -151,12 +151,12 @@ impl Typing<'_> {
         let (replaced, landings) = heads
             .filter_map(|head| self.opened_beside(head, side))
             .unzip();
-        PlannedEdits::of(replaced, landings, self.blocks)
+        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
     }
 
     fn opened_beside(&self, head: Position, side: Side) -> Option<(Replaced, Landing)> {
         let line = self.text.line_at(head)?;
-        let indent = line.blanks_before(line.end());
+        let indent = line.drawn_blanks_before(line.end());
         let line_end = self.text.line_end_like_that_at(head);
         let (at, text, back) = match side {
             Side::Below => (

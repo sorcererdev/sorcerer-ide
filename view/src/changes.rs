@@ -323,10 +323,10 @@ impl GivenIndent {
     /// one it was given in.
     pub(crate) fn before(head: Position, count: usize, text: &DocumentText) -> Option<GivenIndent> {
         let line = text.line_at(head)?;
-        let is_there = count > 0 && line.blanks_before(head.byte).len() == count;
+        let is_there = count > 0 && line.drawn_blanks_before(head.byte).len() == count;
         is_there.then(|| GivenIndent {
             block: head.block,
-            bytes: line.start()..head.byte,
+            bytes: line.edge()..head.byte,
         })
     }
 
@@ -386,8 +386,8 @@ impl GivenIndent {
     /// Whether its line in `text` holds these blanks and nothing else.
     pub(crate) fn is_all_of_its_line(&self, text: &DocumentText) -> bool {
         text.line_at(self.start()).is_some_and(|line| {
-            line.bytes() == self.bytes
-                && line.blanks_before(self.bytes.end).len() == self.bytes.len()
+            line.drawn_bytes() == self.bytes
+                && line.drawn_blanks_before(self.bytes.end).len() == self.bytes.len()
         })
     }
 }

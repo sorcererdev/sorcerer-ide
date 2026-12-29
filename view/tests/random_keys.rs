@@ -1,5 +1,6 @@
 //! Keys pressed at random moments, while functions are divided off a block and joined to it again, leave the
 //! text that the same keys leave one by one: in a block of the whole file, and with a pause after each key.
+//! And any keys leave the same drawn text whether the block hides an indentation or not.
 //!
 //! The keys and the moments come from fixed seeds. How fast the core is may change which messages have come at a
 //! moment, and never what the text is in the end.
@@ -42,6 +43,20 @@ const LINES: [&str; 4] = [
     "",
 ];
 
+/// Those of the test where the time of a key plays no part: each is done before the next.
+const SEEDS_OF_ANY_KEYS: std::ops::Range<u64> = 0..60;
+
+const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
+
+/// The built-in mapping, with the two keys that leave typing for the person who asked for this.
+const LEAVING_WITH_J_K: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+"#;
+
 #[test]
 fn keys_pressed_at_random_moments_leave_the_text_of_keys_pressed_one_by_one() {
     for seed in SEEDS {
@@ -78,6 +93,75 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each
             side_by_side.spawn(move || is_the_same(seed));
         }
     });
+}
+
+/// What is hidden is no part of what a person works on: the same keys leave the same text with it and without it,
+/// line for line and with the cursor at the same place. In the file each line with something on it has the blanks.
+#[test]
+fn keys_leave_the_same_text_in_an_indented_block_and_in_one_that_is_not() {
+    for seed in SEEDS_OF_ANY_KEYS {
+        let mut chance = Chance(seed);
+        let mut plain = Desk::with_mapping(LEAVING_WITH_J_K, NOTHING_HIDDEN);
+        let mut hiding = Desk::with_mapping(LEAVING_WITH_J_K, &indented(NOTHING_HIDDEN));
+        let mut so_far = String::new();
+        for _ in 0..12 {
+            let keys = any_keys_by(&mut chance).join(" ");
+            so_far = format!("{so_far} {keys}");
+            plain.press(&keys);
+            hiding.press(&keys);
+
+            assert_eq!(
+                hiding.text(),
+                indented(&plain.text()),
+                "seed {seed}, keys{so_far}"
+            );
+            assert_eq!(
+                hiding.view.frame().cursor,
+                plain.view.frame().cursor,
+                "seed {seed}, keys{so_far}"
+            );
+        }
+    }
+}
+
+/// `text` with four blanks before each line that has something on it.
+fn indented(text: &str) -> String {
+    let lines = text.split_inclusive('\n');
+    lines
+        .map(|line| match line {
+            "\n" => line.to_string(),
+            _ => format!("    {line}"),
+        })
+        .collect()
+}
+
+/// A few keys that are begun and ended where a person does not type.
+fn any_keys_by(chance: &mut Chance) -> Vec<String> {
+    let alone = [
+        "x", "d d", "y y", "p", "P", "j", "k", "w", "$", "0", "D", "d w", "V y", "v j d", "v k y",
+        "v $ d", "v w p", "V p", "2 p", "V j d",
+    ];
+    let to_type_after = ["o", "O", "i", "A", "I", "a", "c w", "c c", "C", "v j c"];
+    let which = chance.below(alone.len() + to_type_after.len());
+    if let Some(keys) = alone.get(which) {
+        return vec![keys.to_string()];
+    }
+    let typed = [
+        "a",
+        "j",
+        "k",
+        "space",
+        "enter",
+        "backspace",
+        "backspace",
+        "tab",
+    ];
+    let begun_with = to_type_after[which - alone.len()].to_string();
+    let how_many = chance.below(6);
+    let mut keys = vec![begun_with];
+    keys.extend((0..how_many).map(|_| typed[chance.below(typed.len())].to_string()));
+    keys.push(["escape", "j k"][chance.below(2)].to_string());
+    keys
 }
 
 /// The file after `keys`, from the `}` of `now` on. Requests are sent and messages taken between them, or not. A

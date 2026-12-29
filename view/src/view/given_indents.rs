@@ -86,7 +86,7 @@ impl View {
             .filter(|indent| indent.is_all_of_its_line(&text))
             .map(|indent| Replaced::by_nothing(indent.start(), indent.bytes.len()))
             .collect();
-        PlannedEdits::of(replaced, Vec::new(), self.blocks())
+        PlannedEdits::of(replaced, Vec::new(), &text, self.blocks())
     }
 
     /// Takes the answer to that. Where it is a refusal the blanks stay, and nobody is told: asked for

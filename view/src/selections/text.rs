@@ -110,8 +110,7 @@ impl Line<'_> {
         self.edge()..self.end()
     }
 
-    /// Where the line starts in the file. It is for what takes or puts in whole lines, and for what an indent
-    /// in the file is.
+    /// Where the line starts in the file. It is for what takes or puts in whole lines.
     pub fn start(&self) -> usize {
         self.start
     }
@@ -149,11 +148,11 @@ impl Line<'_> {
             .map_or(self.end(), |at| self.start + at)
     }
 
-    /// The blanks at the line's start in the file, but no more than those before `byte`: four of them for byte
-    /// 1024 on line 36 of version A, and all eight for any byte from 1028 on. The hidden ones are among them.
-    pub(crate) fn blanks_before(&self, byte: usize) -> &str {
-        let up_to = byte.min(self.first_non_blank());
-        &self.text[..up_to.saturating_sub(self.start)]
+    /// The blanks that the line is drawn with at its start, but no more than those before `byte`. Where four are
+    /// hidden, `        1` has none for byte 4 of it, and four for any byte from 8 on.
+    pub(crate) fn drawn_blanks_before(&self, byte: usize) -> &str {
+        let up_to = byte.min(self.first_non_blank()).max(self.edge());
+        &self.text[self.hidden..up_to - self.start]
     }
 
     /// `byte`, or the first character after it that is no blank, or the line's end.
@@ -492,6 +491,25 @@ impl<'a> DocumentText<'a> {
             })
             .filter(|piece| !piece.text.is_empty())
             .collect()
+    }
+
+    /// The text of `piece` as it is drawn. Characters begin at a left edge or behind it, so the first line has
+    /// something hidden only where the piece has it from its start in the file.
+    pub(crate) fn drawn_text_of(&self, piece: &Piece) -> String {
+        let hidden = self.hidden_in(piece.at.block).cloned().unwrap_or_default();
+        let line = self.line_at(piece.at);
+        if line.is_some_and(|line| line.start() == piece.at.byte) {
+            return hidden.taken_from(piece.text);
+        }
+        let line_end = piece.text.find('\n').map_or(piece.text.len(), |at| at + 1);
+        let (first, from_a_start) = piece.text.split_at(line_end);
+        first.to_string() + &hidden.taken_from(from_a_start)
+    }
+
+    /// The indentation that the block numbered `number` hides, or `None` where it is not in the document.
+    pub(crate) fn hidden_in(&self, number: u64) -> Option<&'a HiddenIndent> {
+        let block = self.blocks.iter().find(|block| block.number == number)?;
+        Some(block.hidden)
     }
 
     /// The number in the document of line `wanted`, from 1, of the file that the block of `at`

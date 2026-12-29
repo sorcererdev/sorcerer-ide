@@ -383,11 +383,11 @@ fn a_refusal_on_the_status_row_stays() {
 /// still takes them out.
 #[test]
 fn an_indent_that_was_given_goes_out_after_the_list_changed() {
-    let mut view = view_at(0, vec![block(1, "  one\n")]);
+    let mut view = view_at(0, vec![block(1, "  one\nend\n")]);
     press(&mut view, "o");
     view.next_request().unwrap();
     view.take(typed(vec![change(1, 5, "\n  ")]));
-    assert_eq!(view.blocks()[0].text, "  one\n  \n");
+    assert_eq!(view.blocks()[0].text, "  one\n  \nend\n");
 
     view.take(list_changed(1, &[2, 1], vec![second()]));
     press(&mut view, "escape");
@@ -1000,9 +1000,9 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
     }
 }
 
-/// The line end behind the `}` is deleted with it, and block 2 begins inside line 37. Without the `}` the file does
-/// not parse, so the core keeps the blocks so. The cursor is at the front of text that block 2 has itself, and the
-/// next key is for that.
+/// The line end behind the `}` is deleted with it, and block 2 begins inside line 37, behind a `(` that is typed so
+/// that something is left there. Without the `}` the file does not parse, so the core keeps the blocks so. The
+/// cursor is at the front of text that block 2 has itself, and the next key is for that.
 #[test]
 fn keys_at_the_front_of_a_block_that_begins_inside_a_line_stay_in_it() {
     let each = [
@@ -1012,9 +1012,9 @@ fn keys_at_the_front_of_a_block_that_begins_inside_a_line_stay_in_it() {
     ];
     for (keys, left) in each {
         let mut desk = desk_with_later_typed();
-        desk.press("escape k 0 v $ d j");
+        desk.press("escape k 0 i ( escape l v $ d j");
         let above = desk.view.blocks()[0].text.clone();
-        assert!(above.ends_with("        self.time\n    "), "{above}");
+        assert!(above.ends_with("        self.time\n    ("), "{above}");
 
         desk.press(keys);
 

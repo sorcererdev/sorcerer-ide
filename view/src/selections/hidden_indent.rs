@@ -46,6 +46,24 @@ impl HiddenIndent {
     pub(crate) fn length_in(&self, line: &str) -> usize {
         start_of_both(&self.0, line).len()
     }
+
+    /// The lines of `drawn` as they are in the file: this before each that has something on it. A line with nothing
+    /// on it stays empty. With four blanks hidden, `a\n\nb` is `    a\n\n    b`.
+    pub(crate) fn before_the_lines_of(&self, drawn: &str) -> String {
+        let lines = drawn.split_inclusive('\n');
+        lines
+            .flat_map(|line| {
+                let is_empty = line.trim_end_matches(['\r', '\n']).is_empty();
+                [if is_empty { "" } else { self.as_str() }, line]
+            })
+            .collect()
+    }
+
+    /// `text` as it is drawn, `text` beginning at the start of a line: each line without what is hidden of it.
+    pub(crate) fn taken_from(&self, text: &str) -> String {
+        let lines = text.split_inclusive('\n');
+        lines.map(|line| &line[self.length_in(line)..]).collect()
+    }
 }
 
 /// The blanks that `line` starts with, and all of it. A `\r` at its end is no part of it.

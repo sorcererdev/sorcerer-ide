@@ -16,13 +16,14 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::Selection;
 use sorcerer_ide_view::selections::selection_set::SelectionSet;
+use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_asked, edits_in, edits_sent};
 use support::by_hand::{block_after, change, pushed, refused, text_of_main, typed};
 use support::keys::{agent_renames_at, assert_typed};
 use support::{
     Desk, VERSION_A, anchor_and_head, block, document, head, press, run, typed_at,
-    view_of_blocks_with_mapping,
+    view_of_blocks_with_mapping, whole_file,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -287,6 +288,12 @@ fn edits_that_overlap_or_touch_are_made_one() {
     };
     let blocks = [block(1, "abcdefgh\n"), block(2, "ij\n")];
 
+    let line_starts = blocks.each_ref().map(|block| LineStarts::of(&block.text));
+    let texts = blocks.iter().zip(&line_starts);
+    let text = DocumentText::of(
+        texts.map(|(block, line_starts)| whole_file(block.number, &block.text, line_starts)),
+    );
+
     let planned = PlannedEdits::of(
         vec![
             replaced(2, 0..1, ""),
@@ -297,6 +304,7 @@ fn edits_that_overlap_or_touch_are_made_one() {
             replaced(1, 0..0, ""),
         ],
         vec![],
+        &text,
         &blocks,
     );
 

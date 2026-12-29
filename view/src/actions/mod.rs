@@ -2,6 +2,7 @@
 // spellbook:region view-files-of-a-folder (from view/src/actions/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod action;
 pub mod edits;
+pub mod in_the_file;
 pub mod last_line;
 pub mod lists_in_flight;
 pub mod operators;

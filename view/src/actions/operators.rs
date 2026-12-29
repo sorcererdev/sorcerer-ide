@@ -173,7 +173,7 @@ pub fn edits_of(
             (OperatorName::Change, true) => lines_changed(&one.covered, text),
         })
         .unzip();
-    PlannedEdits::of(replaced.concat(), landings, blocks)
+    PlannedEdits::of(replaced.concat(), landings, text, blocks)
 }
 
 /// Nothing in place of the characters of `covered`, which are `made_of` one kind or the other, and the
@@ -223,7 +223,7 @@ fn lines_changed(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Land
         }
     });
     let landing = Landing {
-        indent: after_the_indent.byte - first_line.start(),
+        indent: after_the_indent.byte - first_line.edge(),
         ..Landing::at(after_the_indent)
     };
     (replaced.collect(), landing)
@@ -238,7 +238,8 @@ fn without_its_line_end(text: &str) -> &str {
 
 /// The register once `covered` is copied or taken out, or `None` when that covers nothing. Each text
 /// begins a line of its own below the one before, and whole lines end in a line end where the document
-/// has none: line 2 of `a\nb` is `b\n`, and line 2 of `a\r\nb` is `b\r\n`, as the line above it.
+/// has none: line 2 of `a\nb` is `b\n`, and line 2 of `a\r\nb` is `b\r\n`, as the line above it. What a block
+/// hides is not copied: the text is as it is drawn.
 pub fn copied(covered: &[Covered], text: &DocumentText) -> Option<Register> {
     let pieces: Vec<Piece> = covered
         .iter()
@@ -257,7 +258,7 @@ pub fn copied(covered: &[Covered], text: &DocumentText) -> Option<Register> {
         }
     } else {
         Register {
-            text: above + last.text,
+            text: above + &text.drawn_text_of(last),
             kind: RegisterKind::Characters,
         }
     })
@@ -269,14 +270,15 @@ pub fn effect_of_copying(name: Option<RegisterName>, copied: &Register) -> Optio
     (name == Some(RegisterName::Clipboard)).then(|| Effect::ToClipboard(copied.text.clone()))
 }
 
-/// The text of `piece`, a stretch of `text`, with a line end where it has none.
+/// The text of `piece`, a stretch of `text`, as it is drawn, with a line end where it has none.
 fn with_a_line_end(piece: &Piece, text: &DocumentText) -> String {
-    if piece.text.ends_with('\n') {
-        return piece.text.to_string();
+    let drawn = text.drawn_text_of(piece);
+    if drawn.ends_with('\n') {
+        return drawn;
     }
     let end = Position {
         byte: piece.at.byte + piece.text.len(),
         ..piece.at
     };
-    format!("{}{}", piece.text, text.line_end_like_that_at(end))
+    format!("{drawn}{}", text.line_end_like_that_at(end))
 }
