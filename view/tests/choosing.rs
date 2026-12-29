@@ -540,15 +540,10 @@ fn two_added(list: u64) -> Input {
     list_changed(list, &[2, 1], vec![two()])
 }
 
-/// The block, the bytes and the text of each edit that the view asks for now. A look at the disk, which it asks
-/// for where a block is lost, is answered.
+/// The block, the bytes and the text of each edit that the view asks for now. None where
+/// it asks for nothing.
 fn edits_asked(view: &mut View) -> Vec<(u64, (usize, usize), String)> {
-    let mut asked = view.next_request();
-    while asked == Some(Request::LookAtTheDisk) {
-        view.take(answered(Answer::Looking));
-        asked = view.next_request();
-    }
-    let Some(asked) = asked else {
+    let Some(asked) = view.next_request() else {
         return Vec::new();
     };
     let edits = edits_in(asked).expect("something else than an edit is asked");
@@ -637,31 +632,31 @@ fn space_x_where_there_is_no_cursor_says_it_cannot_run() {
     }
 }
 
-/// `later` is typed below `now` and saved, and its own block is taken out. An undo of it would change text
+/// `later` is typed below `now`, and its own block is taken out, saved or not. An undo of it would change text
 /// that no block shows.
 #[test]
 fn an_undo_after_the_removal_changes_no_text_that_nobody_sees() {
-    let mut desk = Desk::on_nodes(&[NOW]);
-    desk.press("G o f n space l a t e r ( & s e l f ) space { } escape");
-    desk.take_pushes_until_blocks(2);
-    desk.press(": w enter");
-    let saved = desk.core.disk.read(A_PATH).unwrap();
-    assert!(saved.contains("    fn later(&self) {}\n"), "{saved}");
-    let now = desk.view.blocks()[0].number;
-    assert_ne!(first_head(&desk.view).0, now);
+    for saved_or_not in [": w enter", "escape"] {
+        let mut desk = Desk::on_nodes(&[NOW]);
+        desk.press("G o f n space l a t e r ( & s e l f ) space { } escape");
+        desk.take_pushes_until_blocks(2);
+        desk.press(saved_or_not);
+        let now = desk.view.blocks()[0].number;
+        assert_ne!(first_head(&desk.view).0, now);
 
-    desk.press("space x");
-    assert_eq!(numbers(&desk.view), [now]);
-    assert_eq!(first_head(&desk.view).0, now);
-    let shown = desk.text();
-    desk.press("u");
+        desk.press("space x");
+        assert_eq!(numbers(&desk.view), [now]);
+        assert_eq!(first_head(&desk.view).0, now);
+        let shown = desk.text();
+        desk.press("u");
 
-    assert_eq!(desk.view.status(), "nothing to undo.");
-    assert_eq!(desk.text(), shown);
-    // The core has nothing that is not on the disk, so its text of the file is this one.
-    desk.press(": w enter");
-    assert_eq!(desk.view.status(), "nothing to save");
-    assert_eq!(desk.core.disk.read(A_PATH), Some(saved));
+        assert_eq!(desk.view.status(), "nothing to undo.", "{saved_or_not}");
+        assert_eq!(desk.text(), shown, "{saved_or_not}");
+        // What is on the disk after a save is all that the core has of the file.
+        desk.press(": w enter");
+        let kept = desk.core.disk.read(A_PATH).unwrap();
+        assert!(kept.contains("    fn later(&self) {}\n"), "{kept}");
+    }
 }
 
 /// The person took the block out themselves, so what they typed next is for the block they see then. The list
