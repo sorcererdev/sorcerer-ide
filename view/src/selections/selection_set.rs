@@ -112,7 +112,7 @@ impl SelectionSet {
         })
     }
 
-    /// Each cursor at the start of a block that begins inside a line at the end of the one above, as
+    /// Each cursor on the line that it is in: from a block that has only the end of that line to the one above, as
     /// [`on_the_line_it_is_in`] says. A selection that covers something stays.
     pub(crate) fn on_the_lines_they_are_in(&self, blocks: &[WireBlock]) -> SelectionSet {
         self.each(|selection| {

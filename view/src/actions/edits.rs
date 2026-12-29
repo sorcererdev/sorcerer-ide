@@ -147,6 +147,9 @@ impl PlannedEdits {
     /// The landings where a list is missing, so that `changes` are of blocks that nobody knows the places in: each
     /// is behind a text that a change of `made` put in, where that says it is. An `x` that went to byte 1 of the
     /// new block 2 has its landing at byte 2 there.
+    ///
+    /// The landings and the texts are paired by their order. That holds for the one edit of one selection, which is
+    /// all there is yet; edits that the core joins or divides would need more.
     pub(crate) fn landings_behind_their_texts(
         &self,
         made: &[WireMade],

@@ -1000,6 +1000,29 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
     }
 }
 
+/// The line end behind the `}` is deleted with it, and block 2 begins inside line 37. Without the `}` the file does
+/// not parse, so the core keeps the blocks so. The cursor is at the front of text that block 2 has itself, and the
+/// next key is for that.
+#[test]
+fn keys_at_the_front_of_a_block_that_begins_inside_a_line_stay_in_it() {
+    let each = [
+        ("0 x x x", " fn later(&self) {}\n"),
+        ("0 d w d w", "later(&self) {}\n"),
+        ("0 a backspace z", "z   fn later(&self) {}\n"),
+    ];
+    for (keys, left) in each {
+        let mut desk = desk_with_later_typed();
+        desk.press("escape k 0 w v $ d j");
+        let above = desk.view.blocks()[0].text.clone();
+        assert!(above.ends_with("        self.time\n    "), "{above}");
+
+        desk.press(keys);
+
+        assert_eq!(desk.view.blocks()[0].text, above, "{keys}");
+        assert_eq!(desk.view.blocks()[1].text, left, "{keys}");
+    }
+}
+
 /// The texts of all the blocks, one behind the other.
 fn text_of_the_blocks(view: &View) -> String {
     let texts = view.blocks().iter().map(|block| block.text.as_str());

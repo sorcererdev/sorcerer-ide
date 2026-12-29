@@ -167,9 +167,10 @@ fn bytes_of_the_line_above(blocks: &[WireBlock], block: &WireBlock, index: usize
         .sum()
 }
 
-/// `at`, but the start of a block that begins inside a line is the end of the block above it, which has the line
+/// `at`, but the start of a block that begins with the end of a line is the end of the block above, which has the line
 /// up to there: the same place of the file. With `    }` as the last of block 1 and its line end as all of block 2,
-/// byte 0 of block 2 is the byte behind the `}` in block 1.
+/// byte 0 of block 2 is the byte behind the `}` in block 1. A block that has text of its own on that line keeps
+/// the place: with `    fn later` there, an `x` at its front is for its own first blank.
 ///
 /// So is the start of a block of which an undo has left nothing: the line there is the first of the block below.
 /// What is typed there, and what a line made beside it has as its indent, is then as it is once the core has told
@@ -178,10 +179,10 @@ pub(crate) fn on_the_line_it_is_in(at: Position, blocks: &[WireBlock]) -> Positi
     let Some(index) = blocks.iter().position(|one| one.number == at.block) else {
         return at;
     };
-    if at.byte > 0 {
+    let block = &blocks[index];
+    if at.byte > 0 || !has_nothing_on_its_first_line(block) {
         return at;
     }
-    let block = &blocks[index];
     let mut above = blocks[..index].iter().rev();
     if let Some(one) = above.find(|one| has_the_start_of_the_line(one, block)) {
         return Position {
@@ -194,6 +195,11 @@ pub(crate) fn on_the_line_it_is_in(at: Position, blocks: &[WireBlock]) -> Positi
         Some(one) if block.text.is_empty() => start_of(one),
         _ => at,
     }
+}
+
+/// Whether `block` is empty or begins with a line end.
+fn has_nothing_on_its_first_line(block: &WireBlock) -> bool {
+    block.text.is_empty() || block.text.starts_with(['\n', '\r'])
 }
 
 fn begin_on_one_line(one: &WireBlock, other: &WireBlock) -> bool {
