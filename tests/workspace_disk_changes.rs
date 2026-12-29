@@ -15,6 +15,7 @@ use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created,
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, Edited, edit_text};
+use sorcerer_ide::workspace::commands::hold_file::hold_file;
 use sorcerer_ide::workspace::commands::look_again::look_again;
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
@@ -1026,4 +1027,70 @@ fn look_again_is_refused_once_the_workspace_is_closed() {
 
     assert_eq!(look_again(&workspace), Err(Refusal::Closed));
     assert_eq!(take_in_from_disk(&workspace), Err(Refusal::Closed));
+}
+
+// A file held though it may not be there
+
+#[test]
+fn a_file_held_as_it_is_announces_its_next_change() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    assert_eq!(announced.take(), []);
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, &VERSION_D));
+}
+
+#[test]
+fn a_file_held_while_missing_is_refused_and_not_unsaved_and_is_found_once_it_is_there() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    let refused = file_text(&workspace, &file(A_PATH));
+    assert_eq!(refused, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
+    assert_eq!(unsaved_files(&workspace), Ok(Vec::new()));
+    assert_eq!(announced.take(), []);
+    disk.write(A_PATH, VERSION_A);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, VERSION_A));
+}
+
+#[test]
+fn a_file_held_while_it_is_no_text_is_found_once_it_is() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write_bytes(A_PATH, b"\xff");
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+    assert_eq!(announced.take(), [], "it was held as no text");
+    let refused = file_text(&workspace, &file(A_PATH));
+    assert_eq!(refused, Err(Refusal::NotUtf8 { file: file(A_PATH) }));
+    disk.write(A_PATH, VERSION_A);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, VERSION_A));
+}
+
+#[test]
+fn a_file_that_is_open_is_held_with_its_unsaved_edits() {
+    let (workspace, _disk, announced) = over_files(&[A_PATH]);
+    let version = version_start(&file_text(&workspace, &file(A_PATH)).unwrap().text);
+    type_at_the_start(&workspace, A_PATH, &version, "\n");
+    announced.take();
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+
+    assert_eq!(announced.take(), []);
+    assert_eq!(unsaved_files(&workspace).unwrap().len(), 1);
 }

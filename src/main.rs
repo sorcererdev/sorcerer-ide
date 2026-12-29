@@ -25,6 +25,7 @@ use sorcerer_ide::cli::queries::request_of_arguments::{
 };
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
@@ -104,11 +105,17 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
+/// The documents that the last core kept are put back between the two: this core is then known to be the
+/// only one, and nobody can ask it anything yet.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
+    // Only here, where no other core serves: one that finds the sockets taken has ended above.
+    restore_documents(&ways_in.documents).map_err(|refusal| refusal.text())?;
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
+    // A file may have changed between the restore and the watch: each is looked at once more.
+    ways_in.announced.nudge();
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
         // Both guards stand before the threads start: a thread that cannot be started is a panic, and
@@ -330,7 +337,7 @@ impl WaysIn {
         let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
-        let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+        let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
             protocol: Protocol::real(

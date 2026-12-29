@@ -27,6 +27,18 @@ impl Hash {
         finish(&hasher)
     }
 
+    /// The hash that is printed as these 32 hexadecimal digits, or `None` when they are not 32 of them.
+    pub fn from_digits(digits: &str) -> Option<Hash> {
+        if digits.len() != 32 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        let mut bytes = [0; 16];
+        for (at, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&digits[2 * at..2 * at + 2], 16).ok()?;
+        }
+        Some(Hash(bytes))
+    }
+
     /// The 16 bytes of the hash.
     pub fn as_bytes(&self) -> &[u8; 16] {
         &self.0

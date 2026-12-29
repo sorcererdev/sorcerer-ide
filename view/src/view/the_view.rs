@@ -53,7 +53,7 @@ pub struct View {
     /// The file the window was opened with, which each new connection is to show too.
     pub(super) show: Option<String>,
     /// The file of each block when the last connection closed, by the block's number: a core that was
-    /// started again gives the numbers anew. Empty before that.
+    /// started again may give the numbers anew. Empty before that.
     pub(super) files_before: BTreeMap<u64, String>,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,

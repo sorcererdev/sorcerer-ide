@@ -2,6 +2,7 @@
 //! changes that `follow_changes` was never given, and finds their nodes again.
 
 use crate::documents::commands::find_again::find_again;
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::main::Documents;
 use crate::documents::queries::document_text::{with_a_file_read, with_its_files_read};
 use crate::workspace::{FilePath, Refusal};
@@ -24,9 +25,16 @@ pub fn catch_up(documents: &Documents) {
         caught_up.with_all_told()
     });
     for file in documents.held.files() {
-        find_again(documents, &file);
-        give_up_what_cannot_be_read(documents, &file);
+        find_or_give_up(documents, &file);
     }
+    keep_documents(documents);
+}
+
+/// Finds the nodes of the blocks of `file` again. When there is no text to find them in, its blocks are
+/// lost or unreadable.
+pub(super) fn find_or_give_up(documents: &Documents, file: &FilePath) {
+    find_again(documents, file);
+    give_up_what_cannot_be_read(documents, file);
 }
 
 /// Loses the blocks of `file` when it is not there, and makes them unreadable when its bytes are no text.

@@ -10,6 +10,7 @@ use super::block::Block;
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
+use super::kept_document::KeptDocument;
 use super::refusal::DocumentsRefusal;
 
 /// Every document opened, by name, behind one lock.
@@ -64,6 +65,27 @@ impl HeldDocuments {
     /// there keeps its blocks.
     pub fn open(&self, name: &DocumentName) {
         self.locked().documents.entry(name.clone()).or_default();
+    }
+
+    /// Every document as it is to be kept, in name order.
+    pub fn to_be_kept(&self) -> Vec<KeptDocument> {
+        let held = self.locked();
+        let documents = held.documents.iter();
+        documents
+            .map(|(name, document)| KeptDocument::of(name, document))
+            .collect()
+    }
+
+    /// Puts back the documents that an earlier core `kept`, each in place of the one of its name. Their
+    /// blocks are lost until their nodes are looked for.
+    pub fn put_back(&self, kept: Vec<KeptDocument>) {
+        let restored = kept.into_iter().map(|it| (it.name.clone(), it.restored()));
+        self.locked().documents.extend(restored);
+    }
+
+    /// Tells nobody of what waits to be told.
+    pub fn tell_nobody(&self) {
+        self.locked().to_tell.clear();
     }
 
     /// What `read` gives for the document `name`, the lock held while it runs. Refused as

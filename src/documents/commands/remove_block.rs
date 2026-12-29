@@ -1,5 +1,6 @@
 //! The `remove_block` command of the documents feature: takes a block out of a document.
 
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_event::DocumentEvent;
@@ -32,22 +33,34 @@ pub fn remove_block(
     block: BlockNumber,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        let file = held.block(block)?.file().clone();
-        let without = held.without_block(block);
-        let kept = if without.has_a_block_of(&file) {
-            without
-        } else {
-            without_the_last_of_its_file(documents, without, &file)?
-        };
-        Ok(Changed {
-            tells: DocumentEvent::BlocksChanged {
-                document: document.clone(),
-                order: kept.order(),
-                blocks: Vec::new(),
-            },
-            document: kept,
-            outcome: (),
-        })
+        without_the_block(documents, document, held, block)
+    })?;
+    keep_documents(documents);
+    Ok(())
+}
+
+/// The document `held`, whose name is `name`, without the block, and what is told of that.
+fn without_the_block(
+    documents: &Documents,
+    name: &DocumentName,
+    held: &Document,
+    block: BlockNumber,
+) -> Result<Changed<()>, DocumentsRefusal> {
+    let file = held.block(block)?.file().clone();
+    let without = held.without_block(block);
+    let kept = if without.has_a_block_of(&file) {
+        without
+    } else {
+        without_the_last_of_its_file(documents, without, &file)?
+    };
+    Ok(Changed {
+        tells: DocumentEvent::BlocksChanged {
+            document: name.clone(),
+            order: kept.order(),
+            blocks: Vec::new(),
+        },
+        document: kept,
+        outcome: (),
     })
 }
 

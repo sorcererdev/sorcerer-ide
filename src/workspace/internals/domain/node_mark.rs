@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use crate::kernel::hash::Hash;
 
+use crate::kernel::tree::FILE_KIND;
+
 use super::line_facts::LineFacts;
 use super::node_line::NodeLine;
 use super::open_file::SettledFile;
@@ -48,6 +50,11 @@ impl NodeMark {
     /// The mark of the whole of `file`: that of its own node, which is the only one of its kind.
     pub fn of_the_file(file: &SettledFile) -> NodeMark {
         RanksGiven::default().mark(file.node_line(THE_FILE))
+    }
+
+    /// Whether this is the mark of a file's own node: no grammar has a node of that kind.
+    pub fn is_of_the_file(&self) -> bool {
+        self.kind == FILE_KIND
     }
 
     /// Whether the two nodes are of one kind and have the same hash.

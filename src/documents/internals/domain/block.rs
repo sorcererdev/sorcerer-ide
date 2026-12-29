@@ -12,7 +12,7 @@ use crate::kernel::hash::Version;
 use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
 use crate::workspace::{
-    ChangeMade, EdgesKept, FilePath, FileText, LastChange, NodeSought, Refusal, TextEdit,
+    ChangeMade, EdgesKept, FilePath, FileText, LastChange, NodeMark, NodeSought, Refusal, TextEdit,
     TimeOfTheVersion, WholeLines,
 };
 
@@ -180,6 +180,35 @@ impl Block {
             untold: VecDeque::new(),
             measured,
         }
+    }
+
+    /// Block `number` of `file` as an earlier core kept it: lost, until its node is looked for by `mark`.
+    /// `lines` are those it had then. No change was followed, so it is at the version of an empty text.
+    pub fn not_looked_for_yet(
+        number: BlockNumber,
+        file: FilePath,
+        lines: (usize, usize),
+        mark: NodeMark,
+    ) -> Block {
+        let measured = WholeLines {
+            bytes: 0..0,
+            lines,
+            version: Text::new("").version(),
+            last_change: LastChange::NoneYet,
+            whole_file: mark.is_of_the_file(),
+            mark,
+        };
+        Block::new(number, file, measured).lost()
+    }
+
+    /// The first and the last line, as last known.
+    pub fn lines(&self) -> (usize, usize) {
+        self.measured.lines
+    }
+
+    /// The mark of the block's node as it was last found.
+    pub fn mark(&self) -> &NodeMark {
+        &self.measured.mark
     }
 
     /// The block's number in its document.

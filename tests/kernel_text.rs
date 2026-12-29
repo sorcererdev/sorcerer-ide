@@ -153,6 +153,19 @@ fn a_hash_prints_as_32_hex_digits() {
 }
 
 #[test]
+fn a_hash_is_read_back_from_its_32_digits_alone() {
+    let hash = Hash::of(&[b"abc".as_slice()]);
+    let printed = hash.to_string();
+
+    assert_eq!(Hash::from_digits(&printed), Some(hash));
+    assert_eq!(Hash::from_digits(&printed[1..]), None);
+    assert_eq!(Hash::from_digits(&format!("{printed}0")), None);
+    assert_eq!(Hash::from_digits(&"x".repeat(32)), None);
+    assert_eq!(Hash::from_digits(&"é".repeat(16)), None);
+    assert_eq!(Hash::from_digits(&"+1".repeat(16)), None);
+}
+
+#[test]
 fn the_parts_of_a_hash_are_length_prefixed() {
     let split_after_ab = Hash::of(&[b"ab".as_slice(), b"c"]);
     let split_after_a = Hash::of(&[b"a".as_slice(), b"bc"]);

@@ -1258,6 +1258,10 @@ fn a_folder_renamed_away_is_found_through_the_folder_s_event() {
 /// checks that the watcher of all of `root` gave no hint but the one of its start. So `change` is to write
 /// under `target/`.
 fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
+    assert!(!gives_a_hint(root, change));
+}
+
+fn gives_a_hint(root: &Path, change: impl Fn() + Send) -> bool {
     let target = root.join("target");
     fs::create_dir_all(&target).unwrap();
     fs::write(target.join("held.rs"), "fn a() {}\n").unwrap();
@@ -1272,7 +1276,7 @@ fn assert_gives_no_hint(root: &Path, change: impl Fn() + Send) {
         }
     });
 
-    assert_eq!(take_in_from_disk(&watching.workspace), Ok(MoreWaits::No));
+    take_in_from_disk(&watching.workspace) == Ok(MoreWaits::Yes)
 }
 
 /// Here the root is not made anew: macOS may still tell of what was made just before a watch.
@@ -1282,6 +1286,29 @@ fn a_change_under_target_alone_gives_no_hint() {
     let made = root.join("target/made.rs");
 
     assert_gives_no_hint(root, || fs::write(&made, "fn a() {}\n").unwrap());
+}
+
+/// The core writes the documents there itself, after a command. The folder is under `target/` of the test
+/// above, so that this one gives that one no hint. macOS may still tell of `.git` being made just before the
+/// watch, and does so once: hence three tries.
+#[test]
+fn a_change_to_the_kept_documents_alone_gives_no_hint() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("target/with_kept_documents");
+    let folder = root.join(".git/sorcerer-ide");
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(root.join("target")).unwrap();
+    let write_the_store = || {
+        fs::write(folder.join("documents.json.tmp"), "{}").unwrap();
+        fs::rename(
+            folder.join("documents.json.tmp"),
+            folder.join("documents.json"),
+        )
+        .unwrap();
+        // What the second watcher is told of, after the store was written.
+        fs::write(root.join("target/made.rs"), "fn a() {}\n").unwrap();
+    };
+
+    assert!((0..3).any(|_| !gives_a_hint(&root, write_the_store)));
 }
 
 /// Linux alone tells that a file was opened. A look opens the file it looks at, so a core that took

@@ -1,6 +1,7 @@
 //! The `add_block` command of the documents feature: adds the whole lines of a node to a
 //! document as a block.
 
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::block::BlockNow;
 use crate::documents::internals::domain::document::{Document, Place};
 use crate::documents::internals::domain::document_event::DocumentEvent;
@@ -47,9 +48,11 @@ pub fn add_block(
     documents: &Documents,
     request: &AddBlockRequest,
 ) -> Result<BlockNow, DocumentsRefusal> {
-    documents.held.change(&request.document, |document| {
+    let added = documents.held.change(&request.document, |document| {
         with_the_block(documents, document, request)
-    })
+    })?;
+    keep_documents(documents);
+    Ok(added)
 }
 
 /// The document with the new block, what is told of that, and the block as it is now.

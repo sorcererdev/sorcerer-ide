@@ -134,7 +134,7 @@ fn client_of(folder: &Path) -> Protocol {
     let sockets = UnixCoreSockets::in_folder(&folder.join("x/sorcerer-ide"), &root);
     let (workspace, _) = Workspace::real(root);
     let workspace = Arc::new(workspace);
-    let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+    let documents = Arc::new(Documents::real(Arc::clone(&workspace), folder));
     Protocol::real(
         workspace,
         Arc::new(Agents::real()),

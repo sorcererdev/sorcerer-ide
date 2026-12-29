@@ -2,6 +2,7 @@
 //! through the changes to their files, and puts what is to be told of them in line.
 
 use crate::documents::commands::find_again::find_again;
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::main::Documents;
 use crate::workspace::{ChangeMade, Event};
 
@@ -38,6 +39,7 @@ pub fn follow_changes(documents: &Documents, events: &[Event]) {
     for event in events {
         follow(documents, event);
     }
+    keep_documents(documents);
 }
 
 fn follow(documents: &Documents, event: &Event) {

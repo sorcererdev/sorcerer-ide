@@ -250,7 +250,7 @@ struct DocumentTypedIn {
 impl DocumentTypedIn {
     fn with(sample: &Sample, workspace: Workspace, announced: Announced) -> DocumentTypedIn {
         let workspace = Arc::new(workspace);
-        let documents = Documents::real(Arc::clone(&workspace));
+        let documents = Documents::in_memory(Arc::clone(&workspace));
         let add = AddBlockRequest {
             document: DocumentName::main(),
             file: Sample::path(),

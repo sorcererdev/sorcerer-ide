@@ -1,6 +1,7 @@
 //! The `open_document` command of the documents feature: gives a document, made empty when it
 //! does not exist.
 
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::document::DocumentNow;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
@@ -19,5 +20,6 @@ pub fn open_document(
     name: &DocumentName,
 ) -> Result<DocumentNow, DocumentsRefusal> {
     documents.held.open(name);
+    keep_documents(documents);
     document_text(documents, name)
 }

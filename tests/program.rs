@@ -115,7 +115,7 @@ impl Repository {
         let sockets = UnixCoreSockets::in_folder(&sockets, &root);
         let (workspace, _) = Workspace::real(root);
         let workspace = Arc::new(workspace);
-        let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+        let documents = Arc::new(Documents::real(Arc::clone(&workspace), self.folder.path()));
         let agents = Arc::new(Agents::real());
         let client = Protocol::real(workspace, agents, documents, Arc::new(sockets));
         let watched = watch(&client, "main").unwrap();
@@ -1162,4 +1162,131 @@ fn stop_ends_the_core_with_a_watcher_connected() {
     core.ended_well();
     let soon = Instant::now() + LONGEST_WAIT;
     assert_eq!(next_message(&watched, Some(soon)), Err(LinkError::NoCore));
+}
+
+// The documents are kept
+
+/// Adds `now` of version A to `main` at the command line, as block 1.
+fn now_added(repository: &Repository) {
+    let added = repository.run(&["add", A_PATH, NOW]);
+    assert!(added.status.success(), "{added:?}");
+}
+
+#[test]
+fn the_document_is_there_after_a_restart() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_added(&repository);
+    let shown = repository.run(&["document"]);
+    assert!(shown.out.contains("self.time"), "{shown:?}");
+    repository.run(&["stop"]);
+    first.ended_well();
+
+    let second = repository.serve();
+
+    assert_eq!(repository.run(&["document"]).out, shown.out);
+    repository.run(&["stop"]);
+    second.ended_well();
+}
+
+/// A file taken away while no core runs, and put back while one does.
+#[test]
+fn a_block_whose_file_went_while_no_core_ran_is_still_in_the_document() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_added(&repository);
+    let shown = repository.run(&["document"]);
+    repository.run(&["stop"]);
+    first.ended_well();
+    std::fs::remove_file(repository.file()).unwrap();
+
+    let second = repository.serve();
+    let lost = repository.run(&["document"]);
+    assert!(lost.out.contains(A_PATH), "{lost:?}");
+    assert!(!lost.out.contains("self.time"), "{lost:?}");
+    repository.run(&["stop"]);
+    second.ended_well();
+    std::fs::write(repository.file(), VERSION_A).unwrap();
+
+    let third = repository.serve();
+    assert_eq!(repository.run(&["document"]).out, shown.out);
+    repository.run(&["stop"]);
+    third.ended_well();
+}
+
+#[test]
+fn a_second_serve_and_a_client_leave_the_store_alone() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    now_added(&repository);
+    let store = repository
+        .folder
+        .path()
+        .join(".git/sorcerer-ide/documents.json");
+    // Bytes that no core can read: whoever reads them sets them aside, and whoever writes puts others.
+    std::fs::write(&store, "not a store").unwrap();
+    let state = || {
+        let changed_at = std::fs::metadata(&store).unwrap().modified().unwrap();
+        (std::fs::read(&store).unwrap(), changed_at)
+    };
+    let before = state();
+
+    let second = repository.run(&["serve"]);
+    assert_eq!(second.err, "a core is already serving this repository\n");
+    assert!(repository.run(&["document"]).status.success());
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    drop(bridge);
+
+    assert_eq!(state(), before);
+    repository.run(&["stop"]);
+    core.ended_well();
+    assert_eq!(state(), before, "a core that stops writes nothing more");
+}
+
+#[test]
+fn a_store_that_cannot_be_read_is_said_once() {
+    let repository = Repository::with_version_a();
+    let folder = std::fs::canonicalize(repository.folder.path()).unwrap();
+    let folder = folder.join(".git/sorcerer-ide");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(
+        folder.join("documents.json"),
+        "{\"format\":2,\"documents\":[]}",
+    )
+    .unwrap();
+
+    let core = repository.serve();
+    now_added(&repository);
+    repository.run(&["stop"]);
+
+    let ended = core.running.ended();
+    let set_aside = folder.join("documents.json.unreadable");
+    assert_eq!(
+        ended.err,
+        format!(
+            "the kept documents could not be read and were set aside as {}: it has the format 2, and \
+             this core reads the format 1. The documents start empty.\n",
+            set_aside.display()
+        )
+    );
+    assert!(set_aside.exists());
+}
+
+#[test]
+fn a_store_that_cannot_be_written_is_said_once() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let in_the_way = repository.folder.path().join(".git/sorcerer-ide");
+    std::fs::write(&in_the_way, "a file where the folder is to be").unwrap();
+    now_added(&repository);
+    let removed = repository.run(&["remove", "1"]);
+    assert!(removed.status.success(), "{removed:?}");
+    repository.run(&["stop"]);
+
+    let ended = core.running.ended();
+    assert!(ended.status.success());
+    let said = "the documents could not be kept: ";
+    assert_eq!(ended.err.lines().count(), 1, "{ended:?}");
+    assert!(ended.err.starts_with(said), "{ended:?}");
 }
