@@ -8,6 +8,7 @@ pub mod exchange;
 pub mod frame;
 pub mod input;
 pub mod layout;
+pub mod narrowed;
 pub mod opening;
 pub mod out_of_date;
 pub mod pointed;
