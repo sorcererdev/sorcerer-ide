@@ -765,7 +765,15 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   that has the place of its own in the order. A selection with an end whose text is gone so has its anchor at its
   head. An indent or a text to paste over that is not known to be
   the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
-  open composition are no places.
+  open composition are no places. One case loses keys: where the first cursor's own line and block are gone, the
+  keys that wait in line were meant for that text. They are let go, and the status row says so.
+
+  A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
+  heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the
+  core puts it in line before it makes the change, and where a push was missed the document is read. An edit is sent as it
+  was planned, and the core finds the bytes it named. Where it leaves the cursor is worked out from the reply's
+  changes and the lists taken since it was planned, each list at its place among the changes
+  (`actions/lists_in_flight.rs`).
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,

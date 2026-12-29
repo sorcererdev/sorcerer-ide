@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireBlockChange, WireDocument};
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, WireBlock, WireBlockChange, WireDocument, WireMade,
+};
 
 use crate::out_of_date::{LOST, OutOfDate, SHOWN, is_up_to_date, why_out_of_date};
 
@@ -339,6 +341,51 @@ impl DocumentCopy {
             block.is_some_and(|block| !holds(block, change))
         };
         changes.iter().filter(is_new).cloned().collect()
+    }
+
+    /// Whether one of `changes`, which came with a reply, is counted after a finding that its block here has not
+    /// gone through. The list that tells of the finding is then on its way: the core puts it in line before it
+    /// makes the change.
+    pub fn is_before_the_finding_of(&self, changes: &[WireBlockChange]) -> bool {
+        changes.iter().any(|change| {
+            let block = self.block(change.block);
+            block.is_some_and(|block| is_up_to_date(block) && block.finding < change.finding)
+        })
+    }
+
+    /// The number of the last change that made the view's own edits, for each block of the copy whose file is
+    /// one that `made` has a number for. `made` names the blocks that the request named. One that is not here
+    /// any more may have been of any file, and counts for each.
+    ///
+    /// With block 1 divided in 1 and 2 while a key was in flight, `made` has the 7 of block 1, and both have 7.
+    pub(crate) fn own_changes(&self, made: &[WireMade]) -> BTreeMap<u64, u64> {
+        let number_in = |file: &str| {
+            let of_the_file = made.iter().filter(|made| {
+                let its_file = self.file_of(made.block);
+                its_file.is_none_or(|its_file| its_file == file)
+            });
+            of_the_file.map(|made| made.number).max()
+        };
+        let blocks = self.blocks.iter();
+        blocks
+            .filter_map(|block| Some((block.number, number_in(&block.file)?)))
+            .collect()
+    }
+
+    /// The file of block number `block`.
+    pub(crate) fn file_of(&self, block: u64) -> Option<&str> {
+        self.block(block).map(|block| block.file.as_str())
+    }
+
+    /// The finding that block number `block` went through last.
+    pub(crate) fn finding_of(&self, block: u64) -> Option<u64> {
+        self.block(block).map(|block| block.finding)
+    }
+
+    /// The number of the last change to `file` that a block here has.
+    pub(crate) fn last_change_to(&self, file: &str) -> Option<u64> {
+        let blocks = self.blocks.iter().filter(|block| block.file == file);
+        blocks.map(|block| block.last_change).max()
     }
 
     /// Whether block number `block` is here with a text that is not that of its file now.

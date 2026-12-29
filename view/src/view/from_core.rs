@@ -8,7 +8,8 @@ use sorcerer_ide::protocol::messages::{
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
-use crate::copy::{Applied, Left, Told};
+use crate::actions::lists_in_flight::ListInFlight;
+use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
@@ -28,6 +29,9 @@ const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
+
+/// Shown when the block with the first cursor went while keys were in line behind an edit.
+const KEYS_WERE_LET_GO: &str = "the block is gone, and so are the keys typed after that";
 
 impl View {
     // --- The connection ---
@@ -83,6 +87,9 @@ impl View {
 
     /// Takes the answer to what was asked last, and goes on with the row that waited for it.
     pub(super) fn take_reply(&mut self, reply: &Reply) {
+        if self.is_ahead_of_the_list(reply) {
+            return self.exchange.keep_until_the_list(reply.clone());
+        }
         match (self.exchange.answered(), reply) {
             (
                 Some(Asked::Typed(planned)),
@@ -127,6 +134,19 @@ impl View {
         }
     }
 
+    /// Whether the changes of `reply` were made after a list that has not come yet, so that they are of blocks
+    /// that are not here. The reply is judged once that list is taken. Where a push was missed it does
+    /// not come: the document is to be read then, and the reply is judged at once.
+    fn is_ahead_of_the_list(&self, reply: &Reply) -> bool {
+        let (Reply::Ok(Answer::Typed { changes, .. })
+        | Reply::Ok(Answer::Undone { changes, .. })
+        | Reply::Ok(Answer::Redone { changes, .. })) = reply
+        else {
+            return false;
+        };
+        !self.exchange.is_to_read_again() && self.document.copy().is_before_the_finding_of(changes)
+    }
+
     /// The row that waits has made an edit, which the core put in `group`.
     fn join_the_open_change(&mut self, group: u64) {
         self.changes = std::mem::take(&mut self.changes).edited(group);
@@ -152,7 +172,11 @@ impl View {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) {
-        let landings = planned.landings_after(made, changes);
+        let lists = self.exchange.lists_since_the_edits();
+        let planned_in = lists
+            .first()
+            .map_or(self.document.copy(), ListInFlight::before);
+        let landings = planned.landings_after(&planned_in.own_changes(made), changes, &lists);
         match self.apply(made, changes).left {
             Left::Nothing => self.land_where_the_text_changed(landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
@@ -221,10 +245,10 @@ impl View {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
         let says_the_summary = self.says_the_summary();
-        let before = self.blocks().to_vec();
+        let before = self.document.copy().clone();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
-            view.carry_the_places(&before);
+            view.carry_the_places(before);
         });
         if is_of_another_connection {
             self.keep_the_clicks_in_the_blocks_of_before();
@@ -324,6 +348,9 @@ impl View {
                 ..
             } => self.take_the_list(*list, order, blocks),
         }
+        if let Some(reply) = self.exchange.reply_kept_until_the_list() {
+            self.take_reply(&reply);
+        }
     }
 
     /// Shows block number `block` as lost, with the text it had. All else stays as it is: what is selected,
@@ -351,12 +378,12 @@ impl View {
     }
 
     fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
-        let before = self.blocks().to_vec();
+        let before = self.document.copy().clone();
         self.keeping_the_head_in_the_window(|view| {
             let colours = view.colours.as_ref();
             let told = view.document.take_list(list, order, blocks, colours);
             if told == Told::Taken {
-                view.carry_the_places(&before);
+                view.carry_the_places(before);
             }
             told
         })
@@ -373,12 +400,9 @@ impl View {
     ///
     /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
     /// blocks that were here before the connection closed keep a selection until then.
-    fn carry_the_places(&mut self, before: &[WireBlock]) {
+    fn carry_the_places(&mut self, before: DocumentCopy) {
         if self.has_opened() {
-            let through = ThroughTheList::of(before, self.document.blocks());
-            self.selections = self.selections.carried(&through);
-            self.exchange.carry_the_places(&through);
-            self.changes = std::mem::take(&mut self.changes).carried(&through);
+            self.carry_them_through_the_list(before);
         } else {
             let of_before = self.blocks_of_before();
             self.selections = self
@@ -387,6 +411,28 @@ impl View {
         }
         self.put_the_selections_in_the_text();
         self.move_the_clicks_in_line(Some);
+    }
+
+    fn carry_them_through_the_list(&mut self, before: DocumentCopy) {
+        let after = self.document.copy().clone();
+        let through = ThroughTheList::of(before.blocks(), after.blocks());
+        let first_head = self.first_head();
+        self.selections = self.selections.carried(&through);
+        self.exchange.carry_the_places(&through);
+        self.changes = std::mem::take(&mut self.changes).carried(&through);
+        if first_head.is_some_and(|head| !through.still_shows(head)) {
+            self.let_go_of_the_keys_in_line();
+        }
+        self.exchange
+            .remember_the_list(ListInFlight::of(before, after));
+    }
+
+    /// The text that the first cursor was in is shown no more, and what waits in line was typed for it. It is
+    /// typed nowhere else. A refusal that is on the status row says it already.
+    fn let_go_of_the_keys_in_line(&mut self) {
+        if self.exchange.let_go_of_the_keys_in_line() && self.notice.is_none() {
+            self.give_notice(KEYS_WERE_LET_GO.to_string());
+        }
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
@@ -419,11 +465,15 @@ impl View {
     /// stay on their text. `made` numbers those that are the view's own edits.
     pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
+            let own = view.document.copy().own_changes(made);
             let applied = view.document.take_changes(changes, view.colours.as_ref());
             view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
-            view.move_the_clicks_in_line(|at| Some(place_after(at, made, &applied.changes)));
+            view.move_the_clicks_in_line(|at| {
+                let own = own.get(&at.block).copied();
+                Some(place_after(at, own, &applied.changes))
+            });
             view.changes = std::mem::take(&mut view.changes).followed(&applied.changes);
             applied
         })

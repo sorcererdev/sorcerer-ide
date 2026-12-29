@@ -5,7 +5,9 @@
 mod support;
 
 use sorcerer_ide::protocol::commands::answer::answer;
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock, WireBlockChange};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade,
+};
 use sorcerer_ide_view::colour::colours::NoColours;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -15,8 +17,8 @@ use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_asked, edits_in};
 use support::by_hand::{
-    block_after, change, list_changed, lost, pushed, refused, replacing, text_of_main, typed,
-    version,
+    answered, block_after, change, list_changed, lost, pushed, refused, replacing, text_of_main,
+    typed, version,
 };
 use support::recording_link::WAIT;
 use support::{
@@ -985,4 +987,312 @@ fn an_edit_in_a_block_that_somebody_removed_is_refused_and_said() {
 
     assert_eq!(desk.view.status(), refusal.text);
     assert_eq!(head_of(&desk.view).block, numbers[1]);
+}
+
+// --- A key in flight, by hand -----------------------------------------------------------------------
+
+/// Block 1 is `a\nb\n`, and an `x` typed behind the `b` is in flight. The core has found the nodes again
+/// before it made that: `b` is block 2 now.
+fn view_with_an_x_in_flight() -> View {
+    let mut view = view_with_the_head_at("a\nb\n", 2);
+    press(&mut view, "a x");
+    let x = view.next_request().and_then(edits_in).unwrap();
+    assert_eq!((x[0].block, x[0].range, x[0].finding), (1, (3, 3), 0));
+    view
+}
+
+/// The first list, with the two parts as they are after change `number`, and `lower` in block 2.
+fn divided_after(number: u64, lower: &str) -> Input {
+    let part = |block, lines, text| WireBlock {
+        version: version(number),
+        last_change: number,
+        finding: 1,
+        ..part_of("src/a.rs", block, lines, text)
+    };
+    let parts = vec![part(1, (1, 1), "a\n"), part(2, (2, 2), lower)];
+    list_changed(1, &[1, 2], parts)
+}
+
+/// Change `number`, after the first finding, as each part has it: `text` at the byte `at` of block 2.
+fn in_the_lower_part(number: u64, at: usize, text: &str) -> Vec<WireBlockChange> {
+    let above = WireBlockChange {
+        finding: 1,
+        edits: Vec::new(),
+        ..change(number, 0, "")
+    };
+    let below = WireBlockChange {
+        block: 2,
+        finding: 1,
+        lines: (2, 2),
+        ..change(number, at, text)
+    };
+    vec![above, below]
+}
+
+#[test]
+fn a_key_answered_before_the_division_is_told_lands_in_the_new_block() {
+    let mut view = view_with_an_x_in_flight();
+
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+    assert_eq!(view.next_request(), None);
+    assert!(!view.settled());
+    view.take(divided_after(0, "b\n"));
+    for told in in_the_lower_part(1, 1, "x") {
+        view.take(pushed(told));
+    }
+
+    assert_eq!(view.blocks()[1].text, "bx\n");
+    assert_eq!(head_of(&view), at(2, 2));
+    // Nothing was read for it.
+    assert!(view.settled());
+    press(&mut view, "y");
+    let y = (2, (2, 2), "y".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), y);
+}
+
+#[test]
+fn a_key_answered_after_the_division_is_told_lands_there_too() {
+    let mut view = view_with_an_x_in_flight();
+
+    view.take(divided_after(0, "b\n"));
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+
+    assert_eq!(view.blocks()[1].text, "bx\n");
+    assert_eq!(head_of(&view), at(2, 2));
+    assert!(view.settled());
+}
+
+/// The core made the `x` in block 1, and divided that before anybody was told of the `x`. The list then has
+/// a text that the view never had whole.
+#[test]
+fn a_key_made_before_the_division_lands_in_the_new_block_in_both_orders() {
+    for list_first in [true, false] {
+        let mut view = view_with_an_x_in_flight();
+        let messages = [divided_after(1, "bx\n"), typed(vec![change(1, 3, "x")])];
+
+        let mut messages = Vec::from(messages);
+        if !list_first {
+            messages.reverse();
+        }
+        for message in messages {
+            view.take(message);
+        }
+
+        assert_eq!(view.blocks()[1].text, "bx\n", "{list_first}");
+        assert_eq!(head_of(&view), at(2, 2), "{list_first}");
+        assert!(view.settled(), "{list_first}");
+    }
+}
+
+#[test]
+fn a_key_in_line_behind_it_is_typed_after_it() {
+    for list_first in [true, false] {
+        let mut view = view_with_an_x_in_flight();
+        press(&mut view, "y");
+        let mut messages = vec![divided_after(0, "b\n"), typed(in_the_lower_part(1, 1, "x"))];
+
+        if !list_first {
+            messages.reverse();
+        }
+        for message in messages {
+            view.take(message);
+        }
+
+        let y = (2, (2, 2), "y".to_string());
+        assert_eq!(edit_in_a_block_asked(&mut view), y, "{list_first}");
+    }
+}
+
+/// Another window types `z` behind the `x`, which the reply has too. The cursor stays between the two.
+#[test]
+fn what_others_typed_behind_it_goes_after_the_cursor() {
+    let mut view = view_with_an_x_in_flight();
+    let mut changes = in_the_lower_part(1, 1, "x");
+    changes.extend(in_the_lower_part(2, 2, "z"));
+
+    view.take(answered(Answer::Typed {
+        group: 1,
+        made: vec![WireMade {
+            block: 1,
+            number: 1,
+        }],
+        changes,
+    }));
+    view.take(divided_after(0, "b\n"));
+
+    assert_eq!(view.blocks()[1].text, "bxz\n");
+    assert_eq!(head_of(&view), at(2, 2));
+}
+
+/// The core knows what the edit was measured in, and makes it in the block that has the bytes now.
+#[test]
+fn an_edit_not_yet_sent_keeps_what_it_named() {
+    let mut view = view_with_the_head_at("a\nb\n", 2);
+    press(&mut view, "a x");
+
+    view.take(divided_after(0, "b\n"));
+
+    let x = view.next_request().and_then(edits_in).unwrap();
+    let named = (x[0].block, x[0].range, x[0].last_change, x[0].finding);
+    assert_eq!(named, (1, (3, 3), 0, 0));
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+    assert_eq!(head_of(&view), at(2, 2));
+}
+
+/// A push is missing, so the list that the reply was made after does not come: the document is read.
+#[test]
+fn a_reply_whose_list_is_missing_has_the_document_read() {
+    let mut view = view_with_an_x_in_flight();
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+    assert_eq!(view.next_request(), None);
+
+    view.take(list_changed(3, &[1, 2], Vec::new()));
+
+    assert_eq!(view.next_request(), Some(text_of_main()));
+}
+
+/// The connection closes while the reply waits for the list. With another one the view goes on as ever.
+#[test]
+fn a_reply_that_waits_is_forgotten_with_the_connection() {
+    let mut view = view_with_an_x_in_flight();
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+
+    view.take(Input::LinkClosed);
+    view.take(Input::LinkOpened);
+    view.take(document_at(0, vec![block(1, "a\nbx\n")]));
+
+    assert!(view.settled());
+    assert_eq!(view.blocks()[0].text, "a\nbx\n");
+}
+
+/// The changes of an undo are of the blocks after the division too, so its reply waits for the list as well.
+#[test]
+fn an_undo_answered_before_the_division_is_told_waits_for_it() {
+    let mut view = view_with_the_head_at("a\nb\n", 0);
+    press(&mut view, "u");
+    assert!(view.next_request().is_some());
+
+    view.take(answered(Answer::Undone {
+        group: 1,
+        changes: in_the_lower_part(1, 1, "x"),
+    }));
+    assert_eq!(view.next_request(), None);
+    view.take(divided_after(0, "b\n"));
+
+    assert_eq!(view.blocks()[1].text, "bx\n");
+    assert_eq!(head_of(&view), at(2, 1));
+    assert!(view.settled());
+}
+
+/// Blocks 1 and 2 of two files, with `x` in flight in block 1 and `y` in line behind it.
+fn view_with_a_key_in_line_in_the_first_of_two_files() -> View {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 1), "one\n"),
+        part_of("src/b.rs", 2, (1, 1), "two\n"),
+    ];
+    let mut view = view_at(0, blocks);
+    press(&mut view, "i x");
+    assert!(view.next_request().is_some());
+    press(&mut view, "y");
+    view
+}
+
+/// Somebody has removed the block before the core got the `x`. The `y` was meant for that text too, and is
+/// not typed in the other file, where the cursor goes.
+#[test]
+fn a_key_in_line_is_not_typed_in_another_block_when_its_own_went() {
+    let mut view = view_with_a_key_in_line_in_the_first_of_two_files();
+
+    view.take(list_changed(1, &[2], Vec::new()));
+    view.take(refused("no_such_block"));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.status(), "no.");
+    assert_eq!(head_of(&view), at(2, 0));
+    // What is pressed from now on is meant for what the window shows.
+    press(&mut view, "z");
+    let z = (2, (0, 0), "z".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), z);
+}
+
+/// The core made the `x`, and the block was removed after it. No refusal comes, so the view says it.
+#[test]
+fn a_key_in_line_that_is_let_go_is_said() {
+    let mut view = view_with_a_key_in_line_in_the_first_of_two_files();
+
+    view.take(list_changed(1, &[2], Vec::new()));
+    view.take(typed(vec![change(1, 0, "x")]));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(
+        view.status(),
+        "the block is gone, and so are the keys typed after that"
+    );
+    assert_eq!(view.blocks()[0].text, "two\n");
+}
+
+/// The document is read, and brings a line that an agent put above. The edit planned before that is sent
+/// after it, and its reply has the agent's change too.
+#[test]
+fn an_edit_planned_before_a_reading_lands_beside_its_text() {
+    let mut view = view_with_the_head_at("a\nb\n", 2);
+    view.take(list_changed(2, &[1], Vec::new()));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    press(&mut view, "a x");
+
+    let read = WireBlock {
+        text: "top\na\nb\n".to_string(),
+        version: version(1),
+        last_change: 1,
+        lines: (1, 3),
+        ..block(1, "")
+    };
+    view.take(document_at(2, vec![read]));
+    let x = view.next_request().and_then(edits_in).unwrap();
+    assert_eq!((x[0].range, x[0].last_change), ((3, 3), 0));
+    view.take(typed(vec![change(1, 0, "top\n"), change(2, 7, "x")]));
+
+    assert_eq!(view.blocks()[0].text, "top\na\nbx\n");
+    assert_eq!(head_of(&view), at(1, 8));
+}
+
+// --- A key in flight, on a core --------------------------------------------------------------------
+
+/// All the keys are pressed before the core has answered one. The file parses from the `}` on, but for a
+/// moment at the first `/`, so the block is divided with keys in flight.
+#[test]
+fn fast_typing_through_the_division_keeps_its_order() {
+    let mut desk = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+
+    press(&mut desk.view, "o");
+    press(&mut desk.view, LATER);
+    press(&mut desk.view, "space / / space a b");
+    desk.let_the_reply_come();
+    desk.take_pushes_until_blocks(2);
+
+    let typed = "    fn later(&self) {} // ab".to_string();
+    let new = desk.view.blocks()[1].number;
+    let at_its_end = (new, typed.clone(), typed.len());
+    assert_eq!(line_of_the_head(&desk.view), at_its_end);
+}
+
+/// The core has divided the block, which waits on the link, when the first of the keys is pressed. So that
+/// key names the block as it was before.
+#[test]
+fn keys_pressed_before_the_division_is_told_go_on_in_the_new_block() {
+    let mut desk = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+    let other = desk.core.watching_main();
+    desk.press("o");
+    desk.press(LATER);
+    while !matches!(other.next_soon(), Message::Push(Push::BlocksChanged { .. })) {}
+
+    press(&mut desk.view, "space / / space a b");
+    desk.let_the_reply_come();
+    desk.take_pushes_until_blocks(2);
+
+    let typed = "    fn later(&self) {} // ab".to_string();
+    let new = desk.view.blocks()[1].number;
+    let at_its_end = (new, typed.clone(), typed.len());
+    assert_eq!(line_of_the_head(&desk.view), at_its_end);
+    assert_eq!(readings(&desk), 0);
 }

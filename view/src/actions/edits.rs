@@ -1,10 +1,12 @@
 //! The edits of one action, which go to the core in one request, and where they leave the heads.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
+use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit};
 
 use crate::actions::last_line::{LastLine, landing_on};
+use crate::actions::lists_in_flight::{ListInFlight, landed};
 use crate::register::Register;
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
@@ -118,44 +120,40 @@ impl PlannedEdits {
         PlannedEdits { copied, ..self }
     }
 
-    /// The landings once the core has made the edits, which `made` numbers, `changes` being all that
-    /// happened since the text they were measured in: each `at` is then a place in the text now.
+    /// The landings once the core has made the edits, in the change that `own` numbers for each block (see
+    /// `DocumentCopy::own_changes`), `changes` being all that
+    /// happened since the text they were measured in: each `at` is then a place in the text now. `lists` are
+    /// those that were taken meanwhile (see [`landed`]).
     ///
     /// Text that others put exactly at a landing before the edit goes before it, as the core puts what
     /// is typed there after it. What they put there later goes after it.
     pub(crate) fn landings_after(
         &self,
-        made: &[WireMade],
+        own: &BTreeMap<u64, u64>,
         changes: &[WireBlockChange],
+        lists: &[ListInFlight],
     ) -> Vec<Landing> {
-        self.landings
-            .iter()
-            .map(|landing| Landing {
-                at: place_after(landing.at, made, changes),
-                ..*landing
+        let landings = self.landings.iter();
+        landings
+            .filter_map(|landing| {
+                let own = own.get(&landing.at.block).copied();
+                landed(*landing, own, changes, lists)
             })
             .collect()
     }
 }
 
-/// The place `at` after `changes`, of which the view's own edits are those that `made` numbers. Text
+/// The place `at` after `changes`, of which the one numbered `own` made the view's own edit in its file. Text
 /// that others put exactly at it later goes after it, and any other text there before it.
-pub(crate) fn place_after(
-    at: Position,
-    made: &[WireMade],
-    changes: &[WireBlockChange],
-) -> Position {
+pub(crate) fn place_after(at: Position, own: Option<u64>, changes: &[WireBlockChange]) -> Position {
     changes.iter().fold(at, |at, change| {
-        position_after(at, std::slice::from_ref(change), at_a_landing(change, made))
+        position_after(at, std::slice::from_ref(change), at_a_landing(change, own))
     })
 }
 
 /// On which side of a landing `change` puts its text.
-fn at_a_landing(change: &WireBlockChange, made: &[WireMade]) -> TextAtThePlace {
-    let is_up_to_the_edit = made
-        .iter()
-        .any(|made| made.block == change.block && change.number <= made.number);
-    if is_up_to_the_edit {
+fn at_a_landing(change: &WireBlockChange, own: Option<u64>) -> TextAtThePlace {
+    if own.is_some_and(|own| change.number <= own) {
         TextAtThePlace::GoesBeforeIt
     } else {
         TextAtThePlace::GoesAfterIt
@@ -210,6 +208,20 @@ impl Landing {
         Position {
             byte: at.byte.saturating_sub(self.back),
             ..at
+        }
+    }
+
+    /// As `carried`, for one whose edit is not in the text yet: there is nothing to go back over.
+    pub(crate) fn carried_before_its_edit(self, through: &ThroughTheList) -> Option<Landing> {
+        let at = through.place(self.at)?;
+        Some(Landing { at, ..self })
+    }
+
+    /// The same once `changes` have happened, of which the one numbered `own` made its edit.
+    pub(crate) fn followed(self, own: Option<u64>, changes: &[WireBlockChange]) -> Landing {
+        Landing {
+            at: place_after(self.at, own, changes),
+            ..self
         }
     }
 

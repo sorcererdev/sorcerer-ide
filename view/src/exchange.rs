@@ -3,10 +3,11 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use sorcerer_ide::protocol::messages::{Request, WireBlockChange, WireRefusal};
+use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireRefusal};
 
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
+use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
 use crate::keys::lookup::Pressed;
 use crate::pointed::Pointed;
@@ -96,6 +97,10 @@ pub(crate) struct Exchange {
     to_come: BTreeSet<(u64, u64)>,
     reading: Reading,
     awaited: Option<Asked>,
+    /// The answer to that, where it has come and the list it was made after has not.
+    ahead_of_the_list: Option<Reply>,
+    /// The lists that were taken since the edits were planned that are wanted or awaited, the oldest first.
+    lists: Vec<ListInFlight>,
     clipboard: Clipboard,
     /// What was selected when the clipboard was asked for, on its text as others change that. `None` for
     /// one of which nothing is left.
@@ -240,6 +245,7 @@ impl Exchange {
     pub(crate) fn ask_to_type(&mut self, planned: PlannedEdits, group: Option<u64>) {
         self.wanted = Some(Wanted::Edits { planned, group });
         self.tries = Tries::First;
+        self.lists.clear();
     }
 
     /// Has as many changes as `times` says, at least 1, taken back or made again.
@@ -263,7 +269,8 @@ impl Exchange {
     /// second one, is to end the row.
     pub(crate) fn refused(&mut self, planned: PlannedEdits, refusal: &WireRefusal) -> AfterRefusal {
         if refusal.reason == "group_closed" && self.tries == Tries::First {
-            self.ask_to_type(planned, None);
+            let group = None;
+            self.wanted = Some(Wanted::Edits { planned, group });
             self.tries = Tries::Second;
             AfterRefusal::IsAskedAgain
         } else {
@@ -409,6 +416,43 @@ impl Exchange {
             .collect();
     }
 
+    /// The first cursor's text is shown no more. What was typed in line behind it was meant for that text, so it
+    /// is let go, and typed nowhere else. A click has a place of its own, and stays. Says whether anything was
+    /// let go.
+    pub(crate) fn let_go_of_the_keys_in_line(&mut self) -> bool {
+        let had = self.in_line.len();
+        self.in_line
+            .retain(|next| matches!(next, InLine::Pointed(_)));
+        self.in_line.len() < had
+    }
+
+    // --- Lists that are taken while an answer is awaited ---
+
+    /// A list was taken. Edits that have no answer were planned before it, and land through it.
+    pub(crate) fn remember_the_list(&mut self, list: ListInFlight) {
+        let has_edits = matches!(self.wanted, Some(Wanted::Edits { .. }))
+            || matches!(self.awaited, Some(Asked::Typed(_)));
+        if has_edits {
+            self.lists.push(list);
+        }
+    }
+
+    /// The lists that were taken since the edits were asked for that have their answer now.
+    pub(crate) fn lists_since_the_edits(&mut self) -> Vec<ListInFlight> {
+        std::mem::take(&mut self.lists)
+    }
+
+    /// `reply` has changes that the core made after a list it has not told of yet. It is kept, and its answer
+    /// is awaited still, until that has come.
+    pub(crate) fn keep_until_the_list(&mut self, reply: Reply) {
+        self.ahead_of_the_list = Some(reply);
+    }
+
+    /// The reply that was kept, to be judged once more. It is kept no longer.
+    pub(crate) fn reply_kept_until_the_list(&mut self) -> Option<Reply> {
+        self.ahead_of_the_list.take()
+    }
+
     // --- Reading the document again ---
 
     /// Something has shown that the copy is not in step. A document on its way will do: what was told
@@ -417,6 +461,11 @@ impl Exchange {
         if !self.awaits_the_document() {
             self.reading = Reading::Needed;
         }
+    }
+
+    /// Whether the document is to be read again, and was not asked for yet.
+    pub(crate) fn is_to_read_again(&self) -> bool {
+        self.reading == Reading::Needed
     }
 
     /// Something in the copy is in doubt, and can wait a moment. A reading that comes sooner will do.
