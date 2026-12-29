@@ -33,7 +33,8 @@ const BAR_WIDTH: Pixels = px(2.);
 /// 18, and the status `main  1 block`. With the list of keys open it paints the header, lines 1 to
 /// 6, 12 rows of the list and the status. A window less than one row high paints none.
 ///
-/// The list of keys has rows of its own, so it hides nothing of `selected` or `cursor`.
+/// The list of keys has rows of its own, so it hides nothing of `selected` or `cursor`. The list to add from
+/// has its rows in the same place, with the cursor in the line of its prompt on the status row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Painted {
     pub frame: Frame,
@@ -336,7 +337,7 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
 }
 
 /// Paints the background, then what is selected, then the cursor, then the ground of the list of
-/// keys. All of it goes before the rows, so that every character is read on top.
+/// keys or of the list to add from. All of it goes before the rows, so that every character is read on top.
 fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
     let Prepainted {
         painted,
@@ -353,7 +354,7 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
         let covered = on_row(cursor.row, cursor.x, cursor.width, bounds);
         window.paint_quad(fill(covered, theme.cursor(cursor.shape)));
     }
-    for row in places.keys.clone() {
+    for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, theme.key_list()));
     }
