@@ -67,6 +67,9 @@ impl View {
 
     /// Fills the register, and has the edits made that `operator` makes of `taken`. Nothing waits then.
     fn act(&mut self, operator: OperatorName, taken: &[Taken]) -> Ran {
+        if self.lets_go_of_edits() && operator != OperatorName::Copy {
+            return self.let_go_of_an_edit();
+        }
         let covered: Vec<Covered> = taken.iter().map(|taken| taken.covered).collect();
         self.fill_the_register(&covered, self.waiting().register());
         self.drop_what_waits();

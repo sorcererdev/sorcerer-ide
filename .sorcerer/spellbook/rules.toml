@@ -69,6 +69,9 @@
 #   an edit is not sent again after the connection closed, and that the window's own thread never waits
 #   for the core for longer than 4 ms, and never for the thread that colours long blocks. They are about
 #   which function calls which, and when.
+# - That only `view/src/selections/through_the_list.rs` says where a place that the view holds goes when
+#   the list of blocks changes (scry's `the-view-and-the-window`): any code may build a place from a block's
+#   number and a byte, so a match cannot tell one that does this from another.
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few
 # unit tests that sit beside the kernel are held to the kernel's rules too.

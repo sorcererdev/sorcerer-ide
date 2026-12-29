@@ -17,5 +17,6 @@ pub use internals::domain::document_event::DocumentEvent;
 pub use internals::domain::document_name::DocumentName;
 pub use internals::domain::finding::FindingNumber;
 pub use internals::domain::groups::{GroupNumber, InGroup};
+pub use internals::domain::list_number::ListNumber;
 pub use internals::domain::refusal::DocumentsRefusal;
 pub use queries::nodes_to_add::NodeToAdd;

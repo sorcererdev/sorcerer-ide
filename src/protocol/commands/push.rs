@@ -37,16 +37,23 @@ fn push_of(event: DocumentEvent) -> Push {
             version: version.to_string(),
             author: author.to_string(),
         },
-        DocumentEvent::BlockLost { document, block } => Push::BlockLost {
+        DocumentEvent::BlockLost {
+            document,
+            block,
+            list,
+        } => Push::BlockLost {
             document: document.to_string(),
             block,
+            list: list.0,
         },
         DocumentEvent::BlocksChanged {
             document,
+            list,
             order,
             blocks,
         } => Push::BlocksChanged {
             document: document.to_string(),
+            list: list.0,
             order: order.into_iter().map(|number| number.0).collect(),
             blocks: blocks.into_iter().map(wire_block).collect(),
         },

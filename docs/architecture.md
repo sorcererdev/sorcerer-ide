@@ -736,16 +736,66 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet, and `finding`, which is 0 before the first; left out, it means 0. `pass_told_on` is `tell` with `push`,
   which tells what waited as `block_changed`, `file_saved`,
-  `block_lost` (`{"push":"block_lost","document":"main","block":1}`) and `blocks_changed`
-  (`{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[…]}`). A block that went is one whose
-  number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one that
-  added or removed the block, right after its reply. It has no number, so a window that begins to watch
-  between a change of the list and its push can be told the older list after the newer document. The view
-  does not take the list from it yet: it reads the document again, as after a
-  change that does not go on from its text. The view keeps the last text it showed of a
+  `block_lost` (`{"push":"block_lost","document":"main","block":1,"list":3}`) and `blocks_changed`
+  (`{"push":"blocks_changed","document":"main","list":2,"order":[2,1],"blocks":[…]}`). A block that went is one
+  whose number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one
+  that added or removed the block, right after its reply.
+- **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
+  from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
+  under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
+  put in line, so it may have what a push still says. A copy at number 4 passes over a push with 4 or less, takes
+  the one with 5, and reads the document again at 6, as one is missing.
+- **What the view does with them.** It takes both into its copy, and reads nothing. After a `blocks_changed` it
+  has the blocks of `order`, in that order: each as it was given in full, or else as the copy had it. It reads
+  the document again only where a push is missing, where `order` has a block that nobody gave it, or where the
+  push has no number, as from an older core. It also reads it once after its own `add_block` or `remove_block`,
+  whose reply changes nothing in the copy. A reply can be here before a list from before it, so a block can be
+  given in full with an older text than the copy has: then only its label is taken. After another finding
+  the document is read again, and so it is where the copy's text is out of date, as it may be of a core that ran
+  before. The view keeps the last text it showed of a
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
-  ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
-  why. When the block is found again, the document read again brings its text.
+  ends with the state and the label. It can be read and copied. An edit in it changes no file, and the status
+  row says why. When the block is found again, the `blocks_changed` that says so brings its text. A file that is
+  rewritten, not deleted, can have its block followed to nothing before it is found lost: the last text is then
+  empty.
+
+  Every place that the view holds goes through a list, or a document read again, by one function
+  (`selections/through_the_list.rs`): the ends of each selection, the clicks in line, the landings that wait for
+  a document, the given indents and what the clipboard is to be pasted over. A place is carried as a place in a
+  file, its line and column: it stays on its line of its file, as many bytes into it,
+  in whichever block shows that line now. With `later` typed below `now`, the cursor on line 38 is so in the new
+  block once `now` is divided. Where the line is in no block at that version the place keeps its byte in its
+  own block; where that is gone it goes to the nearest line of its file, and with none left to the block
+  that has the place of its own in the order. A selection with an end whose text is gone so has its anchor at its
+  head. An indent or a text to paste over that is not known to be
+  the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
+  open composition are no places. One case loses edits: where the first cursor's own line and block are gone, the
+  row that waits, the keys in line and a begun sequence were typed for that text (`typed_for.rs`). They still run
+  through the mapping, but the edits they would make are let go, and the status row says so. So an `escape` in line
+  leaves typing, no letter goes into another block, and a `j` that has begun `j k` is ended by a `k` and typed by
+  no other key. An operator that waits gives up then, so that a `w` pressed next deletes nothing. A block that had
+  been emptied, as by `d d`, had no text to lose: what waits goes on to the next line, but only where that is of the
+  same file and no edit of the window waits for its answer, as such an edit may have been on its way into the empty
+  block. While the cursor
+  is to land in another place once the document has been read, as in a block that was just added, that place is
+  asked instead of the cursor's: keys typed ahead go on when only the old block goes, and make no edit when the
+  added one does not come.
+
+  A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
+  heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the
+  core puts it in line before it makes the change, and where a push was missed the document is read. Should it not
+  come all the same, the document is read after a moment (a quarter of a second in the window), and the reply is
+  judged at once, so that no mistake in the core leaves the window waiting. An edit is sent as it
+  was planned, and the core finds the bytes it named. Where it leaves the cursor is worked out from the reply's
+  changes and the lists taken since it was planned, each list at its place among the changes
+  (`actions/lists_in_flight.rs`).
+
+  An undo can take back the text of a block and leave only the line end of the line above, or nothing, until the
+  core has told that the two blocks are one again. A cursor at the start of such a block is put at the end of the
+  block above, or at the start of the one below, whichever has its line. So a key pressed at once goes where it
+  goes a moment later. `backspace` is not so: held down at the start of a block it stops there until the blocks
+  are one, as an edit changes the text of one block.
+
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
@@ -786,14 +836,16 @@ names them.
   visible rows as runs of text in a
   colour, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
-  sequence of keys has typed, the key list and the prompt when open, and the status row. It gives the
-  core's next request (`next_request`), and
+  sequence of keys has typed, the key list and the prompt when open, the list to add from when it is open
+  (at most 10 rows, those around the chosen one; the key list is not shown with it), and the status row. It
+  gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
   window has said what it holds), to close the window, and to work out the colours of a long block while
   the keys go on (`ColourBlock`). Its parts:
-  - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
-    and has the document read again when one is missing). It works out by itself whether a block is
+  - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
+    blocks, each in the order of their numbers, and has the document read again when one is missing). It works
+    out by itself whether a block is
     unsaved, from the version on the disk. That version is not known where the block came unsaved in the
     document and nobody has saved it since. An agent's change then leaves the mark as it is. A person's may
     be an undo back to the saved text, so the document is read again once, 250 ms later
@@ -810,7 +862,8 @@ names them.
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
     which also say what an operator takes from them. Movement is by `char`, not by grapheme. A
-    change that somebody else made leaves each selection on its text (`following.rs`);
+    change that somebody else made leaves each selection on its text (`following.rs`), and so does a change
+    of which blocks there are (`through_the_list.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
     the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. A key is bound to a
     **row** of them, which pauses at one that asks the core for something and goes on with the answer
@@ -831,9 +884,9 @@ names them.
   - what waits and what is held: `waiting.rs` (a count, a register name, and an operator with the rest
     of the row it stands in; counts multiply), `register.rs` (the unnamed register and `+`),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
-    `delete` or `change`, and `count` and `prompt`), `prompt.rs`, `composition.rs` (text of the input
+    `delete` or `change`, and `count`, `prompt` and `list`), `prompt.rs`, `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
-    run) and `effect.rs`;
+    run), `typed_for.rs` (which block the keys in line were typed for) and `effect.rs`;
   - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the
     **given indents**. `break_line`, `open_line` and a `change` of whole lines give the new line the
     indent of its neighbour. While nobody has typed after such an indent it is given, and it goes out
@@ -852,18 +905,36 @@ names them.
     `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
     from text is pure.
 
-  The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
-  the core's document first. A refusal is shown with its text in the status row, and the window
-  still opens.
+  The opening exchange is `watch`, `nodes` of the file asked for, `add_block`, `document_text`; the view waits
+  for the core's document first. The document is read at the end because the reply to `add_block` has the
+  block and not its place among the others. Where the document has a block of the file, nothing is added,
+  and the first time the window opens its cursor goes to the first such block that shows its text. With no
+  file asked for, the document is shown as it is. A refusal is shown with its text in the status row, and the
+  window still opens.
+
+  **A block is added from a list, and the list is the prompt with rows under it.** `add_to_document` opens a
+  prompt whose line narrows the rows (`choosing.rs`, `narrowed.rs`): the files of the repository, then the
+  nodes of the one that was accepted. The editor's own context `list` is then `open`. A typed character, a
+  composition and a begun sequence go into the line as in any prompt, so what a person's mapping binds in
+  the prompt holds in the list too. `prompt_accept` takes the chosen row, and `prompt_cancel` or
+  `prompt_delete_back` on an empty line goes back from the nodes to the files and then closes. A node that a
+  block is in or around is marked and cannot be chosen. A refusal closes the list and is said. A node that
+  is chosen is added at the top, the document is read once, and the cursor is at the first byte of the new
+  block. `remove_from_document` takes out the block that the cursor is in, and the document is read once
+  again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
+  that does not come, or behind a refusal, edit nothing.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
   and neither depends on the other. One is the text, which only a text from the core takes the place of.
-  The other is whether that is the text of its file now, and if not, why: the file is gone, it has changed
-  and is being read again, or it cannot be read (`out_of_date.rs`, the one place that names these states).
+  The other is whether that is the text of its file now, and if not, why: the block is not found in its file,
+  which may be gone or broken, or the file cannot be
+  read (`out_of_date.rs`, the one place that names these states).
   Moving, selecting, copying and painting ask for the text alone. An edit asks for the second fact alone:
   in a text that is out of date it is refused in one place, `refuse_an_edit_of_a_text_out_of_date`, with the
-  reason in the status row, and never sent. A block that the window never had a text of has no lines. Two
+  reason in the status row, and never sent. A block that the window never had a text of has no lines. The
+  header of a block that is out of date also has its label, the kind and the first line, unless it is a whole
+  file. Two
   things are painted that the core does
   not have, both at the cursor and underlined, and neither is part of the rows: a composition that is still
   open (`composition` in the frame), and what a begun sequence of keys has typed where typed text goes in,
@@ -871,23 +942,27 @@ names them.
   the composition; with one open, that alone is shown. While something is awaited the row of actions waits,
   and what is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
   before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
-  once, by their numbers. Where one is missing, the document is read again. A block whose file is gone is
-  judged by the same rule, from the text it keeps, so the change that says the file is back shows it. For
-  every other reason a change has the document read again, and so it does where the window never had a text.
+  once, by their numbers. Where one is missing, the document is read again. A change that is pushed for a
+  block that is lost, or whose file cannot be read, is passed over, as it was made before that: the list that gives
+  the block again has its text. The reply to the window's own edit can come once the file is back, so its
+  changes go on from the text that was kept, and show the block. For any other reason a change has the
+  document read again, and so does a reply where the window never had a text.
 
   **The view has the core look at the disk when the window becomes the active one**
   (`Input::BecameActive`): it asks `look_at_the_disk`, as a person who comes back may have changed files
   in another program. The request goes after edits and before a reading. It is no key: a sequence that has
   begun goes on, and a key pressed meanwhile is taken in its turn. While the document is on its way, or the
-  core is gone, an activation asks nothing. The view also asks when a reading gives a block as `behind`. The
-  core has no such state any more, so that never happens; the code for it goes with the view's half of
-  part 4.
+  core is gone, an activation asks nothing.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in
   flight may have landed or not, so the row also asks to look at the last thing typed, until the document
   has come again and a key is pressed after that. Until there is another connection (`Input::LinkOpened`)
-  only what needs nothing of the core runs. Then the opening exchange is made again. `link/reading.rs`
+  only what needs nothing of the core runs. Then the opening exchange is made again. A core that died took
+  its unsaved edits with it. The one started after it counts lists and changes anew, so the view tells it by a
+  lower number in the first document (`copy.rs`, `files_whose_edits_went`). Where the copy has unsaved edits
+  at a version that this document does not have, the status row names the file, or says how many there are, until
+  the next key. `link/reading.rs`
   reads a link for as long as a window runs, and connects again; a core that takes a connection and gives
   no document within 5 seconds is tried again. `link/asked_on_a_thread.rs` writes what is asked on a
   thread of its own, so that a core that does not read holds up no key; a request it cannot write closes
@@ -902,9 +977,10 @@ names them.
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
   and paints the selected columns, the cursor, the rows of text (`painted_rows.rs`), the open
-  composition or what a begun sequence has typed (both drawn in one way), the key list and the prompt in
-  the status row. `shaped_rows.rs` turns a pixel into a
-  column and back through the shaped row, so a wide character does not throw it off. `listeners.rs`
+  composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
+  from, just above the status row, and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
+  column and back through the shaped row, so a wide character does not throw it off; a row of the list has
+  no text to point at. `listeners.rs`
   turns GPUI's key, mouse and wheel events into the view's inputs: a key press becomes a `KeyPress`
   (name, modifiers and the character typed, never a control character), a left press a click and a move
   with the button held a drag, sent only when the character under the pointer changes.
@@ -973,8 +1049,8 @@ time, each made with the `feature` generator.
   through it, whoever makes it, and it refuses a change to a node that changed since the author
   read it.
 - **documents** (built, as above): the single buffer you edit, an ordered list of blocks, each a live
-  reference to a node in the code. It holds no code of its own; it shows the workspace's. The window does
-  not list, add or remove blocks yet: that is the second half of part 4.
+  reference to a node in the code. It holds no code of its own; it shows the workspace's. The window adds
+  blocks from a list and takes them out.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.

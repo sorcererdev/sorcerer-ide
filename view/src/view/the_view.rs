@@ -16,7 +16,7 @@ use crate::colour::colours::Colours;
 use crate::composition::{Composition, PressWould};
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
-use crate::frame::{Cursor, Frame, KeyLine};
+use crate::frame::{Choices, Cursor, Frame, KeyLine};
 use crate::input::Input;
 use crate::keys::key::KeyPress;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
@@ -34,6 +34,7 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::typed_for::TypedFor;
 use crate::view::given_indents::DoneWith;
 
 /// Shown when nobody can say whether what was typed last has arrived.
@@ -44,8 +45,9 @@ const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
 ///
 /// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
-/// then adds that node at the top: three replies, one request in flight at a time. It is settled
-/// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
+/// then adds that node at the top, and reads the document again: four replies, one request in flight at a
+/// time. It is settled then, its copy holds the block of 38 lines and its status reads
+/// `main  1 block`.
 pub struct View {
     pub(super) document: ShownDocument,
     pub(super) selections: SelectionSet,
@@ -53,8 +55,8 @@ pub struct View {
     /// The file the window was opened with, which each new connection is to show too.
     pub(super) show: Option<String>,
     /// The file of each block when the last connection closed, by the block's number: a core that was
-    /// started again may give the numbers anew. Empty before that.
-    pub(super) files_before: BTreeMap<u64, String>,
+    /// started again may give the numbers anew. `None` until a connection has closed after its document came.
+    pub(super) files_before: Option<BTreeMap<u64, String>>,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,
     /// The change that is open, which the next edit may join.
@@ -70,6 +72,8 @@ pub struct View {
     pub(super) colours: Box<dyn Colours>,
     /// The mapping, the contexts, what waits, the keys so far and the prompt.
     pub(super) keys: KeyState,
+    /// What the keys or the row that are taken now were typed for.
+    pub(super) typed_for: TypedFor,
     /// What was last copied.
     pub(super) register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
@@ -105,15 +109,15 @@ pub(super) enum LastTyped {
 
 impl View {
     /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
-    /// is a file to add at the top when the document has no block of it. `mapping` says what each
-    /// key does.
+    /// is a file to add at the top when the document has no block of it, and to go to when it has.
+    /// `mapping` says what each key does.
     pub fn opening(show: Option<String>, colours: Box<dyn Colours>, mapping: Mapping) -> View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
             show: show.clone(),
             opening: Opening::Awaiting(Awaited::Document { show }),
-            files_before: BTreeMap::new(),
+            files_before: None,
             exchange: Exchange::default(),
             changes: Changes::default(),
             status: String::new(),
@@ -122,6 +126,7 @@ impl View {
             last_typed: LastTyped::HasAnAnswer,
             colours,
             keys: KeyState::at_the_start(mapping),
+            typed_for: TypedFor::WhatIsShown,
             register: None,
             effects: VecDeque::new(),
             key_list: KeyListState::default(),
@@ -190,11 +195,11 @@ impl View {
     fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
-            self.list_the_keys_anew();
-            let Some(next) = self.next_in_line() else {
+            self.list_anew();
+            let Some((next, typed_for)) = self.next_in_line() else {
                 break;
             };
-            self.take_now(next);
+            self.take_from_the_line(next, typed_for);
         }
         self.give_up_a_composition_with_no_place();
     }
@@ -219,11 +224,23 @@ impl View {
         self.take_now(next);
     }
 
-    fn next_in_line(&mut self) -> Option<InLine> {
+    fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
         if self.is_opening() {
             return None;
         }
         self.exchange.next_in_line()
+    }
+
+    /// Takes `next`, which was in line and typed for `typed_for`. An operator, a count or a register that only
+    /// keys for a gone text have begun is given up behind the last of those: a `w` pressed now is for the text
+    /// that is shown, and is no end of their `d`.
+    fn take_from_the_line(&mut self, next: InLine, typed_for: TypedFor) {
+        self.typed_for = typed_for;
+        self.take_now(next);
+        self.typed_for = TypedFor::WhatIsShown;
+        if typed_for == TypedFor::WhatIsGone && !self.exchange.has_more_for_what_is_gone() {
+            self.drop_what_waits();
+        }
     }
 
     fn take_now(&mut self, next: InLine) {
@@ -247,7 +264,7 @@ impl View {
 
     pub(super) fn run_now(&mut self, action: Action) {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
-            return self.type_and_go_on(insert, InLine::Action(action));
+            return self.type_and_go_on(insert, self.typed_for, InLine::Action(action));
         }
         self.drop_the_keys_so_far();
         self.run_a_row_of(vec![action]);
@@ -269,12 +286,13 @@ impl View {
         !self.is_opening() && self.exchange.is_settled()
     }
 
-    /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
-    /// the core may tell of nothing when it has caught up; or a person's change elsewhere has left it
-    /// in doubt whether a block is saved. It is `false` while a request is to be sent or a reply is
-    /// awaited.
+    /// Whether [`Input::AMomentPassed`] is to be given in a moment, as a person's change elsewhere has
+    /// left it in doubt whether a block is saved. It is `false` while a request is to be sent or a reply
+    /// is awaited, but for a reply that has come and waits for a list of the blocks: that list may never
+    /// come.
     pub fn wants_a_moment(&self) -> bool {
-        self.settled() && self.has_something_to_read_in_a_moment()
+        self.exchange.waits_for_a_list()
+            || (self.settled() && self.has_something_to_read_in_a_moment())
     }
 
     /// The copy: the document's blocks, top first.
@@ -297,7 +315,8 @@ impl View {
     }
 
     /// The selections: one, empty, at the first byte of the first block that shows its text, once the
-    /// document has come. None before that, and none where no block shows its text.
+    /// document has come, or of the first such block of the file that the window was started with. None before
+    /// that, and none where no block shows its text.
     pub fn selections(&self) -> &[Selection] {
         self.selections.as_slice()
     }
@@ -352,7 +371,7 @@ impl View {
 
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
-    /// gives none. While the list of keys is open its rows are not the text's: with 12 of the
+    /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
     /// 20 taken the frame has the header and lines 1 to 7.
     pub fn frame(&self) -> Frame {
         Frame {
@@ -361,6 +380,7 @@ impl View {
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
+            choices: self.choices(),
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
         }
@@ -385,25 +405,35 @@ impl View {
     /// them, they are kept and the next key decides. With `j k` bound where a person types, `j` waits,
     /// and an `a` after it types the `j` and is then looked up by itself.
     fn take_pressed(&mut self, pressed: Pressed) {
-        let begun = self.keys.take_the_keys_so_far();
-        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
+        let keys = self.keys_with(pressed);
+        let typed_for = keys.typed_for();
         match self.asked_for_by(&keys) {
-            AskedFor::Actions(actions) => self.run_a_row_of(actions),
+            AskedFor::Actions(actions) => self.run_a_row_typed_for(typed_for, actions),
             AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
             AskedFor::ToTypeAndGoOn(insert, last) => {
-                self.type_and_go_on(insert, InLine::Pressed(last));
+                self.type_and_go_on(insert, typed_for, InLine::Pressed(last));
             }
+        }
+    }
+
+    /// The keys so far, which are forgotten, and `pressed` behind them.
+    fn keys_with(&mut self, pressed: Pressed) -> KeysSoFar {
+        let begun = self.keys.take_the_keys_so_far();
+        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
+        match self.typed_for {
+            TypedFor::WhatIsShown => keys,
+            TypedFor::WhatIsGone => keys.for_what_is_gone(),
         }
     }
 
     /// Runs `insert`, which types what a sequence would lose, and ends that sequence. Then it takes what
     /// ended it, `next`: at once when the text went into the prompt, and after the core's reply when
-    /// it went into the document.
-    fn type_and_go_on(&mut self, insert: Action, next: InLine) {
+    /// it went into the document. The sequence was typed for `typed_for`.
+    fn type_and_go_on(&mut self, insert: Action, typed_for: TypedFor, next: InLine) {
         self.drop_the_keys_so_far();
-        self.run_a_row_of(vec![insert]);
+        self.run_a_row_typed_for(typed_for, vec![insert]);
         if self.has_a_paused_row() {
-            self.exchange.put_first_in_line(next);
+            self.exchange.put_first_in_line(next, self.typed_for);
         } else {
             self.take_now(next);
         }
@@ -454,9 +484,14 @@ impl View {
     }
 
     /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
-    /// no sequence has begun, one of its keys typed no character, or characters go nowhere.
+    /// no sequence has begun, one of its keys typed no character, characters go nowhere, or what they were typed
+    /// for is gone.
     pub(super) fn insert_of_the_keys_so_far(&self) -> Option<Action> {
-        self.insert_of(self.keys.keys_so_far()?.typed()?)
+        let keys = self.keys.keys_so_far()?;
+        match keys.typed_for() {
+            TypedFor::WhatIsShown => self.insert_of(keys.typed()?),
+            TypedFor::WhatIsGone => None,
+        }
     }
 
     fn insert_of(&self, text: String) -> Option<Action> {
@@ -478,7 +513,7 @@ impl View {
     fn run_for_the_pointer(&mut self, pointed: Pointed, actions: Vec<Action>) {
         if pointed.ends_a_sequence() {
             if let Some(insert) = self.insert_of_the_keys_so_far() {
-                return self.type_and_go_on(insert, InLine::Pointed(pointed));
+                return self.type_and_go_on(insert, self.typed_for, InLine::Pointed(pointed));
             }
             self.drop_the_keys_so_far();
         }
@@ -487,16 +522,23 @@ impl View {
 
     /// Runs `actions` as a row of their own.
     pub(super) fn run_a_row_of(&mut self, actions: Vec<Action>) {
+        self.run_a_row_typed_for(self.typed_for, actions);
+    }
+
+    fn run_a_row_typed_for(&mut self, typed_for: TypedFor, actions: Vec<Action>) {
         let beginning = Beginning {
             typed: self.settings_in_force().typed,
             has_a_selection: !self.selections.are_all_empty(),
         };
-        self.run_the_row(Row::of(actions, beginning));
+        self.run_the_row(Row::of(actions, beginning).of_keys_typed_for(typed_for));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.
     pub(super) fn run_the_row(&mut self, mut row: Row) {
-        match run_in_order(&mut row, self) {
+        let before = std::mem::replace(&mut self.typed_for, row.typed_for());
+        let row_is = run_in_order(&mut row, self);
+        self.typed_for = before;
+        match row_is {
             RowIs::Paused => self.exchange.pause(row),
             RowIs::AtItsEnd => {
                 self.rest_the_heads();
@@ -564,28 +606,34 @@ impl View {
         self.key_list = self.key_list.toggled();
     }
 
-    /// The lines of the list of keys while it is open.
+    /// The lines of the list of keys while it is open. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyLine>> {
         match self.key_list {
-            KeyListState::Closed => None,
-            KeyListState::Open => Some(self.key_lines()),
+            KeyListState::Open if !self.is_choosing() => Some(self.key_lines()),
+            KeyListState::Open | KeyListState::Closed => None,
         }
     }
 
-    /// Works out the list of keys as an input or an action has left things, and makes room for
-    /// it. Every frame until the next input shows this list.
-    fn list_the_keys_anew(&mut self) {
+    /// Works out the open list as an input or an action has left things, and makes room for
+    /// it: that of keys, or that to add from. Every frame until the next input shows this list.
+    fn list_anew(&mut self) {
         self.listed_keys = self.lines_of_the_key_list();
-        self.make_room_for_the_key_list();
+        self.make_room_for_the_open_list();
     }
 
-    /// Gives the list of keys the rows it now needs, at most [`KEY_LIST_ROWS`], and the text the
+    /// Gives the open list the rows it now needs, at most [`KEY_LIST_ROWS`] for that of keys, and the text the
     /// rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
-    fn make_room_for_the_key_list(&mut self) {
-        let listed = self.listed_keys.as_ref().map_or(0, Vec::len);
+    fn make_room_for_the_open_list(&mut self) {
+        let keys = self.listed_keys.as_ref().map_or(0, Vec::len);
+        let choices = self.choices().map_or(0, |choices| choices.rows.len());
         self.document
-            .give_up_rows(listed.min(KEY_LIST_ROWS), self.first_head());
+            .give_up_rows(keys.min(KEY_LIST_ROWS).max(choices), self.first_head());
+    }
+
+    /// What is shown of the list to add from, while it is open.
+    fn choices(&self) -> Option<Choices> {
+        self.prompt()?.choices()
     }
 
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.

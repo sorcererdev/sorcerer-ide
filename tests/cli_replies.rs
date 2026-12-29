@@ -560,6 +560,7 @@ fn block(number: u64, state: &str) -> WireBlock {
 fn document_of(blocks: Vec<WireBlock>) -> Reply {
     Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     }))
 }

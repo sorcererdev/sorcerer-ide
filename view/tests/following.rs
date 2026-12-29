@@ -18,7 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::following::{TextAtThePlace, byte_after};
 use sorcerer_ide_view::view::View;
-use support::by_hand::look_in_vain;
+use support::by_hand::list_changed;
 use support::recording_link::{RecordingLink, WAIT};
 use support::{
     A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
@@ -136,14 +136,6 @@ fn saved(version: String) -> Input {
         version,
         author: "person".to_string(),
     }))
-}
-
-fn behind(number: u64) -> WireBlock {
-    WireBlock {
-        state: "behind".to_string(),
-        text: String::new(),
-        ..block(number, "one\n")
-    }
 }
 
 /// The first row of the window: the number of the line it shows, or `None` for a header.
@@ -314,7 +306,7 @@ fn a_gap_is_closed_by_reading_again() {
 }
 
 #[test]
-fn a_changed_list_has_the_document_read_again() {
+fn a_block_that_comes_in_above_leaves_the_head_on_its_text() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "ab\ncd\n")]);
     run(&mut view, "move down");
     let new = WireBlock {
@@ -322,18 +314,9 @@ fn a_changed_list_has_the_document_read_again() {
         ..block(2, "new\n")
     };
 
-    view.take(Input::FromCore(Message::Push(Push::BlocksChanged {
-        document: "main".to_string(),
-        order: vec![2, 1],
-        blocks: vec![new.clone()],
-    })));
+    view.take(list_changed(1, &[2, 1], vec![new.clone()]));
 
-    assert_eq!(view.blocks(), [block(1, "ab\ncd\n")]);
-    assert_eq!(view.next_request(), Some(text_of_main()));
-    assert_eq!(view.next_request(), None, "once at a time");
-    let read = [new, block(1, "ab\ncd\n")];
-    view.take(document(read.to_vec()));
-    assert_eq!(view.blocks(), read);
+    assert_eq!(view.blocks(), [new, block(1, "ab\ncd\n")]);
     assert_eq!(view.selections()[0].head().block, 1);
     assert_eq!(head(&view), 3);
     assert!(view.settled());
@@ -488,6 +471,7 @@ fn a_change_to_a_block_that_is_not_there_changes_nothing() {
 fn copy_of(blocks: Vec<WireBlock>) -> DocumentCopy {
     let document = sorcerer_ide::protocol::messages::WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     };
     DocumentCopy::of(document)
@@ -735,9 +719,9 @@ fn a_push_leaves_the_keys_so_far_and_the_notice() {
 // --- Reading again ---------------------------------------------------------------------------------
 
 #[test]
-fn a_block_that_is_behind_is_read_again_after_a_moment() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1)]);
-    look_in_vain(&mut view);
+fn a_block_whose_mark_is_in_doubt_is_read_again_after_a_moment() {
+    let mut view = unsaved_when_it_was_read();
+    view.take(pushed(change(1, (0, 0), "ab ")));
     assert!(view.settled());
     assert!(view.wants_a_moment());
     assert_eq!(view.next_request(), None);
@@ -747,56 +731,12 @@ fn a_block_that_is_behind_is_read_again_after_a_moment() {
     assert_eq!(view.next_request(), Some(text_of_main()));
     view.take(Input::AMomentPassed);
     assert_eq!(view.next_request(), None, "one is in flight");
-
-    view.take(document(vec![behind(1)]));
-    assert!(view.settled());
-    assert!(view.wants_a_moment(), "it is behind still");
-    view.take(Input::AMomentPassed);
-    assert_eq!(view.next_request(), Some(text_of_main()));
-    view.take(document(vec![block(1, "one\n")]));
+    view.take(document(vec![block(1, "ab one two\n")]));
 
     assert!(!view.wants_a_moment());
     assert!(view.settled());
     view.take(Input::AMomentPassed);
     assert_eq!(view.next_request(), None);
-}
-
-/// The core looks once, however often the block is read as behind after that. One that was shown in between,
-/// and another block, are behind anew.
-#[test]
-fn a_block_still_behind_after_the_look_asks_for_no_other() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1), block(2, "two\n")]);
-    look_in_vain(&mut view);
-    for _ in 0..3 {
-        read_after_a_moment(&mut view, vec![behind(1), block(2, "two\n")]);
-        assert_eq!(view.next_request(), None);
-    }
-
-    read_after_a_moment(&mut view, vec![behind(1), behind(2)]);
-    look_in_vain(&mut view);
-    read_after_a_moment(&mut view, vec![block(1, "one\n"), behind(2)]);
-    assert_eq!(view.next_request(), None);
-    read_after_a_moment(&mut view, vec![behind(1), behind(2)]);
-    look_in_vain(&mut view);
-    assert_eq!(view.next_request(), None);
-}
-
-/// A moment passes, and the document is read again, now with `blocks`.
-fn read_after_a_moment(view: &mut View, blocks: Vec<WireBlock>) {
-    view.take(Input::AMomentPassed);
-    assert_eq!(view.next_request(), Some(text_of_main()));
-    view.take(document(blocks));
-}
-
-#[test]
-fn a_push_for_a_block_that_is_behind_has_it_read_again() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![behind(1)]);
-    look_in_vain(&mut view);
-
-    view.take(pushed(change(1, (0, 0), "x")));
-
-    assert_eq!(view.blocks(), [behind(1)]);
-    assert_eq!(view.next_request(), Some(text_of_main()));
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::document::{Document, Gone, KEPT_GONE};
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::BytesFound;
+use super::list_number::ListNumber;
 use super::stretch::overlap;
 
 impl Document {
@@ -283,6 +284,7 @@ impl Document {
             .map(|block| DocumentEvent::BlockLost {
                 document: name.clone(),
                 block: block.number().0,
+                list: ListNumber::default(),
             })
             .collect()
     }
@@ -290,6 +292,7 @@ impl Document {
     fn list_changed(&self, name: &DocumentName, blocks: Vec<BlockNow>) -> DocumentEvent {
         DocumentEvent::BlocksChanged {
             document: name.clone(),
+            list: ListNumber::default(),
             order: self.order(),
             blocks,
         }

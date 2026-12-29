@@ -113,7 +113,7 @@ pub(crate) struct ShownText {
     origin: Point<Pixels>,
     /// The rows that can be seen, top first.
     lines: Vec<ShapedLine>,
-    /// The rows there are for text, down to the list of keys or the status row. A short document
+    /// The rows there are for text, down to the open list or the status row. A short document
     /// has fewer lines than this.
     room: usize,
 }
@@ -130,15 +130,15 @@ impl ShownText {
         let places = Places::of(frame, rows_that_fit(bounds.size.height));
         ShownText {
             origin: bounds.origin,
-            lines: placed_rows(frame, theme, &places)[places.text]
+            lines: placed_rows(frame, theme, &places)[places.text.clone()]
                 .iter()
                 .map(|placed| shaped(&placed.runs, window))
                 .collect(),
-            room: places.keys.start,
+            room: places.rows_for_the_text(),
         }
     }
 
-    /// What is at `position`, or `None` when that is on the list of keys, on the status row or
+    /// What is at `position`, or `None` when that is on the open list, on the status row or
     /// outside the rows. Below a short document it is the last line.
     pub(crate) fn pointer_at(&self, position: Point<Pixels>) -> Option<Pointer> {
         let is_in_the_room = (0. ..self.room as f32).contains(&self.rows_down_to(position));

@@ -12,7 +12,7 @@ use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireEdit, WirePlace,
+    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WirePlace,
 };
 use sorcerer_ide::workspace::{Author, FilePath};
 use sorcerer_ide_view::colour::colours::NoColours;
@@ -23,7 +23,10 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, path_from_the_root};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
-use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, typed_at};
+use support::asked::edits_in;
+use support::{
+    A_PATH, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, block, document, lost_block, press, typed_at,
+};
 
 /// How long a test waits for any one reply before it fails: far longer than an answer in memory
 /// takes, so it never decides a test that passes.
@@ -89,6 +92,7 @@ fn a_file_to_show_is_added_at_the_top_of_an_empty_document() {
                 Request::Watch { .. },
                 Request::Nodes { kind: Some(kind), .. },
                 Request::AddBlock { place: WirePlace::Top, .. },
+                Request::DocumentText { .. },
             ] if kind == "file"
         ),
         "the core saw {seen:?}"
@@ -111,6 +115,81 @@ fn a_file_the_document_shows_already_is_not_added_again() {
             .any(|request| matches!(request, Request::AddBlock { .. })),
         "the core saw {seen:?}"
     );
+}
+
+/// The document has the system clock's file at the top and, below it, the function `now` of version A.
+#[test]
+fn a_window_started_on_a_file_that_has_a_block_adds_nothing_and_goes_to_it() {
+    let core = TestCore::with_version_a();
+    settled(Some(SYSTEM_CLOCK_PATH), &core.watching_main());
+    core.add_at_the_bottom(A_PATH, "fn now(&self) -> SystemTime {");
+    let link = core.watching_main();
+
+    let mut view = settled(Some(A_PATH), &link);
+    view.take(Input::Resize { rows: 3 });
+
+    assert_eq!(link.requests_seen().len(), 1, "only `Watch`");
+    assert_eq!(view.blocks().len(), 2);
+    let now = view.blocks()[1].number;
+    assert_eq!(heads(&view), [(now, 0)]);
+    assert!(view.selections()[0].is_empty());
+    // The header of the block is the first row of the window, and the cursor is on the next.
+    let frame = view.frame();
+    let top = Row::Header {
+        text: format!("{A_PATH}  lines 35-37"),
+    };
+    assert_eq!(frame.rows[0], top);
+    assert_eq!(frame.cursor.unwrap().row, 1);
+    assert_eq!(view.status(), "main  2 blocks");
+}
+
+/// One that is lost has no text here, and the cursor goes to the first that has. Where none has, it starts at
+/// the top, as with no file to show.
+#[test]
+fn it_goes_to_the_first_block_of_the_file_that_shows_its_text() {
+    let in_b = |block: WireBlock| WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block
+    };
+    let lost = in_b(lost_block(2));
+    let blocks = [block(1, "one\n"), lost, in_b(block(3, "three\n"))];
+    for (blocks, expected) in [(blocks.to_vec(), (3, 0)), (blocks[..2].to_vec(), (1, 0))] {
+        let mut view = opening(Some("src/b.rs"));
+
+        view.take(document(blocks));
+
+        assert_eq!(heads(&view), [expected]);
+        assert_eq!(view.next_request(), None);
+    }
+}
+
+/// The keys were pressed for the file the window was started on, and the first connection closed before the
+/// document had come.
+#[test]
+fn keys_pressed_before_the_document_has_come_go_to_the_block_of_the_file() {
+    for closes_first in [false, true] {
+        let mut view = opening(Some("src/b.rs"));
+        if closes_first {
+            view.take(Input::LinkClosed);
+            view.take(Input::LinkOpened);
+        }
+        press(&mut view, "i x");
+
+        let two = WireBlock {
+            file: "src/b.rs".to_string(),
+            ..block(2, "two\n")
+        };
+        view.take(document(vec![block(1, "one\n"), two]));
+
+        let edits = view.next_request().and_then(edits_in).unwrap();
+        assert_eq!((edits[0].block, edits[0].range), (2, (0, 0)));
+    }
+}
+
+/// The block and the byte of each head.
+fn heads(view: &View) -> Vec<(u64, usize)> {
+    let heads = view.selections().iter().map(|one| one.head());
+    heads.map(|head| (head.block, head.byte)).collect()
 }
 
 #[test]
@@ -192,9 +271,24 @@ fn one_request_is_in_flight_at_a_time() {
     link.ask(&add).unwrap();
     view.take(Input::FromCore(next_message(&link)));
 
+    // The reply does not say where the block stands among the others, so it is not shown yet.
+    assert!(view.blocks().is_empty());
+    let read = view.next_request().unwrap();
+    assert!(matches!(read, Request::DocumentText { .. }), "{read:?}");
+    assert_eq!(view.next_request(), None);
+    assert!(!view.settled());
+    link.ask(&read).unwrap();
+    // The push of the list is before the document, which has the block already.
+    let pushed = next_message(&link);
+    assert_eq!(kinds_of(std::slice::from_ref(&pushed)), ["a push"]);
+    view.take(Input::FromCore(next_message(&link)));
+
     assert_eq!(view.next_request(), None);
     assert!(view.settled());
     assert_eq!(view.blocks().len(), 1);
+    view.take(Input::FromCore(pushed));
+    assert_eq!(view.blocks().len(), 1);
+    assert_eq!(view.next_request(), None);
 }
 
 #[test]
@@ -202,11 +296,6 @@ fn a_push_comes_over_the_in_process_link() {
     let core = TestCore::with_version_a();
     let link = core.watching_main();
     let view = settled(Some(A_PATH), &link);
-    let added = next_message(&link);
-    assert!(
-        matches!(added, Message::Push(Push::BlocksChanged { .. })),
-        "{added:?}"
-    );
 
     let typed = send(&core.protocol, &typed_at(&view.blocks()[0], 1037, "(")).unwrap();
 
@@ -238,7 +327,14 @@ fn settling_takes_a_push_between_two_replies() {
 
     assert_eq!(
         kinds_of(&link.messages_given()),
-        ["the document", "a push", "the nodes", "the block"]
+        [
+            "the document",
+            "a push",
+            "the nodes",
+            "the block",
+            "a push",
+            "the document"
+        ]
     );
     assert!(view.settled());
     assert_eq!(view.blocks().len(), 1);

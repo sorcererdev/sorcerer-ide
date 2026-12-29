@@ -8,7 +8,8 @@ use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::targets::{Ground, gone_to};
 use crate::selections::text::DocumentText;
-use sorcerer_ide::protocol::messages::WireBlockChange;
+use crate::selections::through_the_list::{ThroughTheList, on_the_line_it_is_in};
+use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange};
 
 /// The selections there are, of which the first has the cursor that is drawn. There is none until
 /// the document shows text.
@@ -61,6 +62,13 @@ impl SelectionSet {
         self.each(|selection| selection.followed(changes, text))
     }
 
+    /// Each with its ends where `through` has them, now that the blocks are others. Two that come to one place
+    /// are one from then on.
+    pub(crate) fn carried(&self, through: &ThroughTheList) -> SelectionSet {
+        let carried = self.0.iter().filter_map(|one| one.carried(through));
+        carried.collect::<SelectionSet>().without_repeats()
+    }
+
     /// Those that `text`, which has changed, still has a place for. When none is left there is one,
     /// empty, at the start of the first block that shows its text, or none where no block does.
     pub(crate) fn kept_in(&self, text: &DocumentText) -> SelectionSet {
@@ -98,6 +106,19 @@ impl SelectionSet {
         self.each(|selection| {
             if selection.is_empty() {
                 selection.not_past_its_line_end(text)
+            } else {
+                *selection
+            }
+        })
+    }
+
+    /// Each cursor on the line that it is in: from a block that has only the end of that line to the one above, as
+    /// [`on_the_line_it_is_in`] says. A selection that covers something stays.
+    pub(crate) fn on_the_lines_they_are_in(&self, blocks: &[WireBlock]) -> SelectionSet {
+        self.each(|selection| {
+            let its_place = on_the_line_it_is_in(selection.head(), blocks);
+            if selection.is_empty() && its_place != selection.head() {
+                Selection::empty_at(its_place)
             } else {
                 *selection
             }

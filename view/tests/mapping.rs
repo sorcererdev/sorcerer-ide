@@ -5,7 +5,7 @@ use sorcerer_ide_view::frame::CursorShape;
 use sorcerer_ide_view::keys::built_in::{built_in, default_mapping, editor_contexts};
 use sorcerer_ide_view::keys::condition::Condition;
 use sorcerer_ide_view::keys::key::Key;
-use sorcerer_ide_view::keys::mapping::{Bound, Mapping, Step};
+use sorcerer_ide_view::keys::mapping::{Binding, Bound, Mapping, Step};
 use sorcerer_ide_view::keys::read_mapping::{MappingFault, read_mapping};
 
 fn no_parent(_: &str) -> Option<Mapping> {
@@ -355,7 +355,38 @@ fn the_built_in_mapping_reads_clean() {
 }
 
 #[test]
-fn the_editor_has_three_contexts_of_its_own() {
+fn blocks_are_added_and_taken_out_where_characters_are_not_typed() {
+    let mapping = built_in("vim").expect("the built-in mapping");
+    let key = |spelling: &str| Step::Key(Key::of_spelling(spelling).unwrap());
+    let is_bound = |keys: [&str; 2], action: &str, mode: &str, prompt: &str| {
+        let binding = Binding {
+            sequence: keys.map(key).to_vec(),
+            bound: Bound::Actions(vec![Action::of_text(action).unwrap()]),
+        };
+        let mut active = mapping.layers().iter().filter(|layer| {
+            layer.when.holds(&|name| match name {
+                "mode" => Some(mode),
+                "prompt" => Some(prompt),
+                _ => None,
+            })
+        });
+        active.any(|layer| layer.bindings.contains(&binding))
+    };
+
+    for (keys, action) in [
+        (["space", "a"], "add_to_document"),
+        (["space", "x"], "remove_from_document"),
+    ] {
+        for mode in ["normal", "visual", "visual_line"] {
+            assert!(is_bound(keys, action, mode, "closed"), "{action}, {mode}");
+            assert!(!is_bound(keys, action, mode, "open"), "{action}, {mode}");
+        }
+        assert!(!is_bound(keys, action, "insert", "closed"), "{action}");
+    }
+}
+
+#[test]
+fn the_editor_has_four_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -368,6 +399,7 @@ fn the_editor_has_three_contexts_of_its_own() {
             ("waiting", "nothing copy delete change".to_string()),
             ("count", "none begun".to_string()),
             ("prompt", "closed open".to_string()),
+            ("list", "closed open".to_string()),
         ]
     );
 }

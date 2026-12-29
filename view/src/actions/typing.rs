@@ -8,7 +8,8 @@ use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
-use crate::selections::text::DocumentText;
+use crate::selections::text::{DocumentText, Line};
+use crate::selections::through_the_list::where_its_line_goes_on;
 use crate::view::View;
 
 /// Where something is typed: at each of the `selections`, which cover text as `covers` says, in the
@@ -119,12 +120,17 @@ impl Typing<'_> {
         let given = self.indent_given_at(head);
         let taken = given.map_or(head.byte..head.byte, |given| given.bytes.clone());
         let start = line.at(taken.start);
-        let end = line.past_the_blanks_at(taken.end);
+        let count = line.past_the_blanks_at(taken.end) - start.byte;
+        let start = if count == 0 {
+            where_its_line_goes_on(start, self.blocks)
+        } else {
+            start
+        };
         let indent = line.blanks_before(taken.end);
         let replaced = Replaced {
             text: format!("{}{indent}", self.text.line_end_like_that_at(head)),
             made_of: MadeOf::ANewLine,
-            ..Replaced::by_nothing(start, end - start.byte)
+            ..Replaced::by_nothing(start, count)
         };
         let landing = Landing {
             indent: indent.len(),
@@ -153,19 +159,34 @@ impl Typing<'_> {
         let indent = line.blanks_before(line.end());
         let line_end = self.text.line_end_like_that_at(head);
         let (at, text, back) = match side {
-            Side::Below => (line.end(), format!("{line_end}{indent}"), 0),
-            Side::Above => (line.start(), format!("{indent}{line_end}"), line_end.len()),
+            Side::Below => (
+                self.end_of_the_whole_line(&line),
+                format!("{line_end}{indent}"),
+                0,
+            ),
+            Side::Above => (
+                line.at(line.start()),
+                format!("{indent}{line_end}"),
+                line_end.len(),
+            ),
         };
         let replaced = Replaced {
             text,
             made_of: MadeOf::ANewLine,
-            ..Replaced::by_nothing(line.at(at), 0)
+            ..Replaced::by_nothing(at, 0)
         };
         let landing = Landing {
             back,
             indent: indent.len(),
-            ..Landing::at(line.at(at))
+            ..Landing::at(at)
         };
         Some((replaced, landing))
+    }
+
+    /// Where `line` ends, which is in the block below where that goes on with it.
+    fn end_of_the_whole_line(&self, line: &Line) -> Position {
+        let end = where_its_line_goes_on(line.at(line.end()), self.blocks);
+        let goes_on = self.text.line_at(end);
+        goes_on.map_or(end, |line| line.at(line.end()))
     }
 }

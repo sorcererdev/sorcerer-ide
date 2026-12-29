@@ -1,33 +1,118 @@
-//! The prompt: one line in which a person types the action to run.
+//! The prompt: one line in which a person types the action to run, or what narrows the list to add from.
+
+use sorcerer_ide::protocol::messages::WireNodeToAdd;
 
 use crate::actions::action::Action;
+use crate::choosing::{Accepted, Choosing};
+use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
 
 /// The line typed so far, without the key that opened the prompt. It is empty to begin with.
+///
+/// The line asks for an action, or it narrows a list, which is then part of the prompt: so the list is open
+/// only while its line is, and the row that is chosen is always one that the line leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompt {
     line: String,
+    list: Option<Choosing>,
 }
 
 impl Prompt {
+    /// The prompt whose line narrows `choosing`. Nothing is typed yet.
+    pub(crate) fn choosing(choosing: Choosing) -> Prompt {
+        Prompt {
+            line: String::new(),
+            list: Some(choosing),
+        }
+    }
+
     pub fn line(&self) -> &str {
         &self.line
     }
 
+    /// The list that the line narrows, or `None` where it asks for an action.
+    pub(crate) fn list(&self) -> Option<&Choosing> {
+        self.list.as_ref()
+    }
+
     /// The prompt with `text` added at the end of its line: `mo` with `v` is `mov`.
     pub fn with(self, text: &str) -> Prompt {
-        Prompt {
-            line: self.line + text,
+        let line = format!("{}{text}", self.line);
+        self.with_the_line(line)
+    }
+
+    /// The prompt without its last character: `mo` becomes `m`. With an empty line it is
+    /// [`Prompt::back`], as there is nothing left to delete but the prompt itself.
+    pub fn without_its_last_character(self) -> Option<Prompt> {
+        match self.line.char_indices().next_back() {
+            None => self.back(),
+            Some((last, _)) => {
+                let line = self.line[..last].to_string();
+                Some(self.with_the_line(line))
+            }
         }
     }
 
-    /// The prompt without its last character: `mo` becomes `m`. `None` when the line is empty, as
-    /// there is nothing left to delete but the prompt itself.
-    pub fn without_its_last_character(self) -> Option<Prompt> {
-        let (last, _) = self.line.char_indices().next_back()?;
+    /// The prompt as it was before a file was accepted in its list, with what was typed for the files. `None`
+    /// for any other prompt: going back closes it.
+    pub fn back(self) -> Option<Prompt> {
+        let (files, line) = self.list?.back()?;
         Some(Prompt {
-            line: self.line[..last].to_string(),
+            line,
+            list: Some(files),
         })
+    }
+
+    /// The first row that can be is chosen in the list, as the rows are others now.
+    fn with_the_line(self, line: String) -> Prompt {
+        Prompt {
+            list: self.list.map(|list| list.narrowed_by(&line)),
+            line,
+        }
+    }
+
+    /// With the next row of its list chosen. One that has no list is as it was.
+    pub(crate) fn with_the_next_chosen(self) -> Prompt {
+        Prompt {
+            list: self.list.map(Choosing::next),
+            line: self.line,
+        }
+    }
+
+    /// With the row before chosen.
+    pub(crate) fn with_the_previous_chosen(self) -> Prompt {
+        Prompt {
+            list: self.list.map(Choosing::previous),
+            line: self.line,
+        }
+    }
+
+    /// With the `files` that the core has given in its list.
+    pub(crate) fn with_files(self, files: Vec<String>) -> Prompt {
+        Prompt {
+            list: self.list.map(|list| list.with_files(&self.line, files)),
+            line: self.line,
+        }
+    }
+
+    /// With the `nodes` of `file` for the rows of its list, and an empty line to narrow them.
+    pub(crate) fn with_nodes(self, file: String, nodes: Vec<WireNodeToAdd>) -> Prompt {
+        Prompt {
+            list: self
+                .list
+                .map(|list| list.with_nodes(self.line, file, nodes)),
+            line: String::new(),
+        }
+    }
+
+    /// What the chosen row of its list stands for. `None` where the line asks for an action.
+    pub(crate) fn accepted(&self) -> Option<Accepted> {
+        Some(self.list()?.accepted())
+    }
+
+    /// What the window shows of its list. `None` where the line asks for an action.
+    pub(crate) fn choices(&self) -> Option<Choices> {
+        Some(self.list()?.choices())
     }
 
     /// The action the line asks for. It is the text of an action, such as `move line`, or a short

@@ -440,6 +440,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
 fn wire_document(now: DocumentNow) -> WireDocument {
     WireDocument {
         name: now.name.to_string(),
+        list: now.list.0,
         blocks: now.blocks.into_iter().map(wire_block).collect(),
     }
 }

@@ -4,6 +4,7 @@
 use crate::actions::action::Action;
 use crate::composition::Composition;
 use crate::exchange::InLine;
+use crate::typed_for::TypedFor;
 
 use crate::view::View;
 
@@ -134,9 +135,14 @@ impl View {
 
     /// Types what a begun sequence of keys typed, and ends that sequence.
     pub(super) fn type_what_the_keys_so_far_typed(&mut self) {
+        let keys = self.keys.keys_so_far();
+        let were_for_what_is_gone =
+            keys.is_some_and(|keys| keys.typed_for() == TypedFor::WhatIsGone);
         if let Some(insert) = self.insert_of_the_keys_so_far() {
             self.drop_the_keys_so_far();
             self.run_a_row_of(vec![insert]);
+        } else if were_for_what_is_gone {
+            self.drop_the_keys_so_far();
         }
     }
 

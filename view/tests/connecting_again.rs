@@ -18,12 +18,12 @@ use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever, read
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edits_sent};
 use support::by_hand::{
-    block_after, change, look_in_vain, pushed, refusal, refused, text_of_main, typed,
+    block_after, change, pushed, refusal, refused, text_of_main, typed, version,
 };
 use support::keys::assert_typed;
 use support::{
-    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
-    view_of_blocks_with_mapping,
+    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, anchor_and_head, block,
+    document, head, press, run, view_of_blocks_with_mapping,
 };
 
 const GONE: &str = "the core is not answering; trying again";
@@ -398,26 +398,25 @@ fn what_comes_late_changes_nothing() {
     assert_nothing_waits(&mut view);
 }
 
-/// A block that is behind has the document read again in a moment, but not from a core that is gone.
+/// A mark in doubt has the document read again in a moment, but not from a core that is gone.
 #[test]
-fn a_block_behind_is_not_asked_for_while_the_core_is_gone() {
-    let behind = WireBlock {
-        state: "behind".to_string(),
-        ..block(2, "")
+fn a_mark_in_doubt_is_not_asked_for_while_the_core_is_gone() {
+    let unsaved = WireBlock {
+        unsaved: true,
+        ..block(1, "one\n")
     };
-    let mut view = view_of(vec![block(1, "one\n"), behind.clone()]);
-    look_in_vain(&mut view);
+    let mut view = view_of(vec![unsaved.clone()]);
+    view.take(pushed(change(1, 0, "x")));
     assert!(view.wants_a_moment());
 
     view.take(Input::LinkClosed);
     assert_nothing_waits(&mut view);
-
-    // The look asked for on the last connection may have been lost with it.
-    opened_with(&mut view, vec![block(1, "one\n"), behind]);
-    look_in_vain(&mut view);
-    assert!(view.wants_a_moment());
     view.take(Input::AMomentPassed);
-    assert_eq!(view.next_request(), Some(text_of_main()));
+    assert_eq!(view.next_request(), None);
+
+    // The document of the next connection says whether it is saved.
+    opened_with(&mut view, vec![unsaved]);
+    assert_nothing_waits(&mut view);
 }
 
 /// The blanks that `o` gave stay when the connection closes: they were given in a change that has closed.
@@ -484,7 +483,8 @@ fn a_core_started_again_gets_the_file_again() {
 
     assert_typed(&desk, VERSION_A, 0, "normal");
     assert_eq!(desk.view.blocks()[0].file, A_PATH);
-    assert_eq!(desk.view.status(), "main  1 block");
+    let said = format!("the core was started again: unsaved edits in {A_PATH} are lost");
+    assert_eq!(desk.view.status(), said);
     let asked = desk.link.requests_seen();
     assert!(
         matches!(
@@ -492,7 +492,8 @@ fn a_core_started_again_gets_the_file_again() {
             [
                 Request::Watch { .. },
                 Request::Nodes { .. },
-                Request::AddBlock { .. }
+                Request::AddBlock { .. },
+                Request::DocumentText { .. }
             ]
         ),
         "{asked:?}"
@@ -502,6 +503,92 @@ fn a_core_started_again_gets_the_file_again() {
     assert_eq!(desk.view.status(), "nothing to undo.");
     desk.press("i b escape u");
     assert_eq!(desk.text(), VERSION_A);
+}
+
+/// Block `number`, of a file of its own, as it is after change 3 with that not saved.
+fn unsaved(number: u64) -> WireBlock {
+    WireBlock {
+        number,
+        file: format!("src/{number}.rs"),
+        unsaved: true,
+        ..block_after(3, "typed\n")
+    }
+}
+
+/// The same block as a core that has just started gives it, with what is on the disk.
+fn as_on_the_disk(block: WireBlock) -> WireBlock {
+    WireBlock {
+        text: "saved\n".to_string(),
+        version: version(0),
+        last_change: 0,
+        unsaved: false,
+        ..block
+    }
+}
+
+/// A core that dies takes what was not saved with it. The third file here had nothing unsaved. Of the second the
+/// new core finds no block, as that was never saved.
+#[test]
+fn edits_that_went_with_a_core_are_said_until_the_next_key() {
+    let saved = WireBlock {
+        unsaved: false,
+        ..unsaved(3)
+    };
+    let lost = WireBlock {
+        state: "lost".to_string(),
+        text: String::new(),
+        ..as_on_the_disk(unsaved(2))
+    };
+    for (second, said) in [
+        (unsaved(2), "in 2 files"),
+        (as_on_the_disk(unsaved(2)), "in src/1.rs"),
+    ] {
+        let mut view = view_of(vec![unsaved(1), second, saved.clone()]);
+        view.take(Input::LinkClosed);
+        assert_eq!(view.status(), GONE);
+
+        let read = [as_on_the_disk(unsaved(1)), lost.clone(), saved.clone()];
+        opened_with(&mut view, read.to_vec());
+
+        let said = format!("the core was started again: unsaved edits {said} are lost");
+        assert_eq!(view.status(), said);
+        press(&mut view, "l");
+        assert_eq!(view.status(), "main  3 blocks");
+    }
+}
+
+/// The core that is there still has them, though somebody may have typed on or saved since. One that was started
+/// again has them where they had been saved.
+#[test]
+fn nothing_is_said_to_be_lost_that_is_there() {
+    let typed_on = WireBlock {
+        version: version(4),
+        last_change: 4,
+        ..unsaved(1)
+    };
+    let saved_since = WireBlock {
+        unsaved: false,
+        ..unsaved(1)
+    };
+    let started_again = WireBlock {
+        last_change: 0,
+        ..saved_since.clone()
+    };
+    for read in [unsaved(1), typed_on, saved_since, started_again] {
+        let mut view = view_of(vec![unsaved(1)]);
+        view.take(Input::LinkClosed);
+        opened_with(&mut view, vec![read]);
+        assert_eq!(view.status(), "main  1 block");
+    }
+
+    let mut desk = Desk::on_version_a();
+    desk.press("x : w enter l");
+    desk.lose_the_connection();
+    let saved = desk.core.disk.read(A_PATH).unwrap();
+    desk.start_the_core_again();
+    desk.core.disk.write(A_PATH, &saved);
+    desk.connect_again();
+    assert_eq!(desk.view.status(), "main  1 block");
 }
 
 /// The change that was open closes with the connection, and is the one to repeat.
@@ -641,6 +728,23 @@ fn a_selection_stays_only_in_the_block_it_was_in() {
     let mut view = in_the_second();
     opened_with(&mut view, vec![in_file("src/b.rs", block(5, "two\n"))]);
     assert_eq!(place(&view), (5, 0));
+}
+
+/// The window was started on version A, whose block is at the top. It goes there when it opens, and not again.
+#[test]
+fn the_cursor_stays_on_its_text_though_the_window_was_started_on_another_file() {
+    let mut desk = Desk::on_version_a();
+    let first_line = SYSTEM_CLOCK.lines().next().unwrap();
+    desk.core.add_at_the_bottom(SYSTEM_CLOCK_PATH, first_line);
+    desk.take_pushes_until_blocks(2);
+    desk.press("G l l");
+    let before = desk.view.selections().to_vec();
+    assert_eq!(before[0].head().block, desk.view.blocks()[1].number);
+
+    desk.lose_the_connection();
+    desk.connect_again();
+
+    assert_eq!(desk.view.selections(), before);
 }
 
 /// They are taken once the document has come, in its text.

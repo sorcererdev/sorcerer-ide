@@ -15,7 +15,8 @@ use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, Place,
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
+    ListNumber, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
@@ -37,7 +38,7 @@ use sorcerer_ide::workspace::{
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, after_edits, held,
-    one_above_the_other, told_after,
+    one_above_the_other, told_after, with_no_list_numbers,
 };
 
 /// Nodes of version A, by their position.
@@ -103,7 +104,7 @@ impl Core {
 
     /// Follows all that was announced since the last time.
     fn follow(&self) -> Vec<DocumentEvent> {
-        told_after(&self.documents, &self.announced.take())
+        with_no_list_numbers(told_after(&self.documents, &self.announced.take()))
     }
 
     /// Follows what was announced, and gives the changes told of the blocks of `main`.
@@ -234,6 +235,7 @@ fn lost(document: &str, block: u64) -> DocumentEvent {
     DocumentEvent::BlockLost {
         document: name(document),
         block,
+        list: ListNumber(0),
     }
 }
 
@@ -241,6 +243,7 @@ fn lost(document: &str, block: u64) -> DocumentEvent {
 fn found(document: &str, blocks: &[BlockNow]) -> DocumentEvent {
     DocumentEvent::BlocksChanged {
         document: name(document),
+        list: ListNumber(0),
         order: blocks.iter().map(|block| block.number).collect(),
         blocks: blocks.to_vec(),
     }

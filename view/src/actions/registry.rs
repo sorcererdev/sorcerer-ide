@@ -125,13 +125,33 @@ static REGISTRY: &[Entry] = &[
         "",
         "Writes every file with unsaved edits to the disk, and says what became of each.",
     ),
-    entry("prompt_accept", "", "Runs the line in the prompt."),
-    entry("prompt_cancel", "", "Closes the prompt."),
+    entry(
+        "prompt_accept",
+        "",
+        "Runs the line in the prompt, or takes the chosen row of the list.",
+    ),
+    entry(
+        "prompt_cancel",
+        "",
+        "Closes the prompt, or goes back from the nodes of a file to the files.",
+    ),
     entry(
         "prompt_delete_back",
         "",
-        "Deletes the last character of the prompt.",
+        "Deletes the last character of the prompt, and with none left does as `prompt_cancel`.",
     ),
+    entry(
+        "add_to_document",
+        "",
+        "Opens the list of files to add a block from.",
+    ),
+    entry(
+        "remove_from_document",
+        "",
+        "Takes the block with the cursor out of the document, and leaves its file as it is.",
+    ),
+    entry("choose_next", "", "Chooses the next row of the list."),
+    entry("choose_previous", "", "Chooses the row of the list before."),
     entry("place_cursor", "", "Puts the cursor at the pointer."),
     entry(
         "drag_selection",

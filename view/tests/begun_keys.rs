@@ -209,6 +209,43 @@ fn it_is_shown_in_the_prompt() {
 }
 
 #[test]
+fn in_the_lists_prompt_j_k_ends_it_where_it_is_bound() {
+    let mut desk = Desk::with_mapping(LONGER, "one\n");
+    desk.press("space a c j");
+    assert_eq!(shown(&desk).as_deref(), Some("j"));
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("c"));
+    desk.press("o");
+    assert_eq!(shown(&desk), None);
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("cjo"));
+    assert!(desk.view.frame().choices.is_some());
+
+    desk.press("j k");
+    assert_eq!(shown(&desk), None);
+    assert_eq!(desk.view.frame().choices, None);
+    assert_eq!(desk.view.frame().prompt, None);
+}
+
+#[test]
+fn in_the_lists_prompt_j_k_is_typed_where_it_is_not_bound() {
+    let mut desk = Desk::with_mapping(J_K, "one\n");
+    desk.press("space a j k");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("jk"));
+    assert!(desk.view.frame().choices.is_some());
+}
+
+/// A `j` that waits for the next key is typed before that key chooses a row or goes back.
+#[test]
+fn a_begun_j_goes_into_the_lists_line_before_the_key_after_it() {
+    let mut desk = Desk::with_mapping(LONGER, "one\n");
+    desk.core.disk.write("src/j.txt", "two\n");
+    desk.press("space a t x t j backspace");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("txt"));
+    desk.press("backspace backspace backspace j enter");
+    assert_eq!(desk.view.frame().choices.unwrap().label, "add: j.txt > ");
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some(""));
+}
+
+#[test]
 fn nothing_is_shown_where_typed_text_goes_nowhere() {
     let mut desk = Desk::with_mapping(J_K, "one\n");
     for begins in ["g", "d", "f"] {

@@ -206,6 +206,10 @@ pub struct WireBlock {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireDocument {
     pub name: String,
+    /// The number of the last push of this document's list, `blocks_changed` or `block_lost`, that the
+    /// blocks have already. It is 0 before the first. A push with this number or a lower one may still come.
+    #[serde(default)]
+    pub list: u64,
     pub blocks: Vec<WireBlock>,
 }
 
@@ -420,7 +424,7 @@ impl Reply {
     /// ```
     /// use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireDocument};
     /// let watch = Request::Watch { document: "main".to_string() };
-    /// let main = WireDocument { name: "main".to_string(), blocks: vec![] };
+    /// let main = WireDocument { name: "main".to_string(), list: 0, blocks: vec![] };
     /// assert!(Reply::Ok(Answer::Document(main.clone())).keeps_the_connection_open(&watch));
     /// let text = Request::DocumentText { document: "main".to_string() };
     /// assert!(!Reply::Ok(Answer::Document(main)).keeps_the_connection_open(&text));
@@ -452,17 +456,29 @@ pub enum Push {
     /// One of the document's blocks is lost: its node is not in its file any more, or the file was
     /// deleted, whoever did it. Its text is gone and it shows as `lost`. A file with two blocks that goes
     /// gives two of these. Once the block's node is found again, `blocks_changed` has the block in full.
-    BlockLost { document: String, block: u64 },
+    /// `list` is counted with that of `blocks_changed`.
+    BlockLost {
+        document: String,
+        block: u64,
+        #[serde(default)]
+        list: u64,
+    },
     /// The document's blocks changed otherwise than by an edit in them, whoever caused it, also when this
     /// very connection asked for it and has the reply. `order` has the number of each block there is now,
     /// top first, and `blocks` has in full those that are new, were found again after they were lost, are
     /// on other lines or have another label than before, or cannot be read any more. When one of them has
     /// another `finding` than before, every block of its file is there, with that number. With block 2 added
     /// above block 1 it is
-    /// `{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{"number":2,...}]}`. A block
+    /// `{"push":"blocks_changed","document":"main","list":2,"order":[2,1],"blocks":[{"number":2,...}]}`. A block
     /// whose number is not in `order` is no longer in the document.
+    ///
+    /// `list` counts these and the lost blocks of the document together, from 1. A client that has the
+    /// document at number 4 passes over a push with 4 or less, takes the one with 5, and reads the document
+    /// again at 6, as one is missing.
     BlocksChanged {
         document: String,
+        #[serde(default)]
+        list: u64,
         order: Vec<u64>,
         blocks: Vec<WireBlock>,
     },

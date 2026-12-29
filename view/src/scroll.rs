@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 /// The top row of the window and the number of rows it shows: its height, less the rows at its
-/// bottom that something else has taken, which is the open list of keys. A window of 20 with 12
+/// bottom that something else has taken, which is the open list, of keys or to add from. A window of 20 with 12
 /// taken shows 8.
 ///
 /// The top never goes below row 0, nor past the row that puts the last row at the bottom of the
@@ -41,6 +41,12 @@ impl Scroll {
             ..self
         }
         .within(total)
+    }
+
+    /// The window with `row` at its top, with `total` rows in all, or as near to that as it can be: with 20 of 39
+    /// rows shown, `beginning_at(30, 39)` stands at 19. A window that shows no rows yet begins there once it does.
+    pub fn beginning_at(self, row: usize, total: usize) -> Scroll {
+        Scroll { top: row, ..self }.within(total)
     }
 
     /// The window now `height` rows tall, with `total` rows in all.

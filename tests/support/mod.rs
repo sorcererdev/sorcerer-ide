@@ -28,5 +28,5 @@ pub use four_languages::{files_of_the_four_languages, path_in_the_repository};
 pub use money_test::{MONEY_TEST, NEGATIVE_TEST, NEW_TEST};
 pub use moved_clock::MovedClock;
 pub use serving::while_serving;
-pub use told_after::{told, told_after};
+pub use told_after::{told, told_after, with_no_list_numbers};
 pub use typescript::typescript;

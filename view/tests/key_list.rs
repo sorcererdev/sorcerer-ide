@@ -45,6 +45,24 @@ fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
     }
 }
 
+/// Where characters are not typed, whatever is selected.
+#[test]
+fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
+    for (added, action) in [
+        ("space a", Action::AddToDocument),
+        ("space x", Action::RemoveFromDocument),
+    ] {
+        for keys in ["f1", "f1 v", "f1 V"] {
+            let lines = listed(BUILT_IN, keys);
+            let line = lines.iter().find(|line| line.keys == added).unwrap();
+            assert_eq!(line.actions, action.text(), "{keys}");
+            assert_eq!(line.sentence, sentence_of(&action), "{keys}");
+        }
+        let typing = listed(BUILT_IN, "f1 i");
+        assert!(typing.iter().all(|line| line.keys != added));
+    }
+}
+
 #[test]
 fn the_first_lines_say_how_to_close_the_list_in_every_mode() {
     for keys in ["f1 v", "f1 V", "f1 y"] {

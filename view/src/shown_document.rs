@@ -5,7 +5,7 @@ use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
 
 use crate::actions::action::Target;
 use crate::colour::colours::Colours;
-use crate::copy::{Applied, Blocks, DocumentCopy};
+use crate::copy::{Applied, Blocks, DocumentCopy, Told};
 use crate::effect::ColoursOwed;
 use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Coloured, Pointer};
@@ -58,9 +58,34 @@ impl ShownDocument {
     }
 
     /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.
-    pub(crate) fn take_loss(&mut self, block: u64, colours: &dyn Colours) {
-        self.copy = std::mem::take(&mut self.copy).after_a_loss(block);
-        self.lay_out_again(colours);
+    pub(crate) fn take_loss(&mut self, block: u64, list: u64, colours: &dyn Colours) -> Told {
+        let (copy, told) = std::mem::take(&mut self.copy).after_a_loss(block, list);
+        self.show_what_was_told(copy, told, colours)
+    }
+
+    /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] does.
+    pub(crate) fn take_list(
+        &mut self,
+        list: u64,
+        order: &[u64],
+        blocks: &[WireBlock],
+        colours: &dyn Colours,
+    ) -> Told {
+        let (copy, told) = std::mem::take(&mut self.copy).after_the_list(list, order, blocks);
+        self.show_what_was_told(copy, told, colours)
+    }
+
+    fn show_what_was_told(
+        &mut self,
+        copy: DocumentCopy,
+        told: Told,
+        colours: &dyn Colours,
+    ) -> Told {
+        self.copy = copy;
+        if told == Told::Taken {
+            self.lay_out_again(colours);
+        }
+        told
     }
 
     /// Lays out again what is not as it was, now that the copy has changed, and pulls the window back to
@@ -162,6 +187,16 @@ impl ShownDocument {
     pub(crate) fn show(&mut self, position: Position) {
         if let Some(rows) = self.text().rows_showing(position) {
             self.scroll = self.scroll.showing(rows);
+        }
+    }
+
+    /// Has the window begin at the row of `position`, or at the header above it on a block's first line, or as near to
+    /// that as the rows allow. A program settles its view before its window has any rows: [`ShownDocument::show`]
+    /// moves nothing then, and this holds once the window has them.
+    pub(crate) fn begin_at(&mut self, position: Position) {
+        if let Some(rows) = self.text().rows_showing(position) {
+            let total = self.layout.total_rows();
+            self.scroll = self.scroll.beginning_at(*rows.start(), total);
         }
     }
 

@@ -9,8 +9,11 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request, WireRefusal};
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Reply, Request, WireNode, WirePlace, WireRefusal,
+};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
@@ -111,6 +114,52 @@ impl TestCore {
             .into_iter()
             .find(|node| node.first_line == first_line)
             .unwrap_or_else(|| panic!("no node of {file} starts with `{first_line}`"))
+    }
+
+    /// Has another client add to `main`, at the bottom, the node of `file` that starts with the line
+    /// `first_line`: the outermost, when several do. With the file's own first line that is the whole file.
+    /// Every link that watches `main` is told of it.
+    pub fn add_at_the_bottom(&self, file: &str, first_line: &str) {
+        let add = Request::AddBlock {
+            document: "main".to_string(),
+            file: file.to_string(),
+            node: self.wire_node_starting_with(file, first_line),
+            place: WirePlace::Bottom,
+        };
+        let added = send(&self.protocol, &add).unwrap();
+        assert!(
+            matches!(added, Reply::Ok(Answer::BlockAdded { .. })),
+            "{added:?}"
+        );
+    }
+
+    fn wire_node_starting_with(&self, file: &str, first_line: &str) -> WireNode {
+        let every_node = Request::Nodes {
+            file: file.to_string(),
+            kind: None,
+            lines: None,
+        };
+        let Reply::Ok(Answer::Nodes(lines)) = answer(&self.protocol, every_node) else {
+            panic!("expected the nodes of {file}");
+        };
+        let node = lines.iter().find(|line| line.first_line == first_line);
+        node.unwrap_or_else(|| panic!("no node of {file} starts with `{first_line}`"))
+            .node
+            .clone()
+    }
+
+    /// Has another client take block number `block` out of `main`. Every link that watches `main` is told of
+    /// it.
+    pub fn remove_elsewhere(&self, block: u64) {
+        let remove = Request::RemoveBlock {
+            document: "main".to_string(),
+            block,
+        };
+        let removed = send(&self.protocol, &remove).unwrap();
+        assert!(
+            matches!(removed, Reply::Ok(Answer::BlockRemoved { .. })),
+            "{removed:?}"
+        );
     }
 
     /// The core's own refusal when asked for the file's own node of `file`, as the view asks it.

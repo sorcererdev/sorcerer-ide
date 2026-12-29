@@ -1,12 +1,12 @@
 #![cfg(target_os = "macos")]
 //! What each row of the window says and in which colours: the text, the list of keys on the last
-//! rows above the status row, and the status row.
+//! rows above the status row, the list to add from in the same place, and the status row.
 
 use std::ops::Range;
 
 use gpui::Hsla;
 use sorcerer_ide_view::colour::colours::Colour;
-use sorcerer_ide_view::frame::{Frame, KeyLine, Row};
+use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyLine, Row};
 
 use crate::theme::Theme;
 use sorcerer_ide_view::keys::key_list::KEY_LIST_ROWS;
@@ -21,22 +21,34 @@ pub(crate) struct Places {
     pub(crate) text: Range<usize>,
     /// The rows of the list of keys: none while it is closed.
     pub(crate) keys: Range<usize>,
+    /// The rows of the list to add from, just above the status row: none while it is closed. The two lists are
+    /// never open at once.
+    pub(crate) choices: Range<usize>,
     /// `None` in a window less than one row high.
     pub(crate) status: Option<usize>,
 }
 
 impl Places {
-    /// The places for `frame` where `rows` rows fit. The view has left free the rows of the list.
+    /// The places for `frame` where `rows` rows fit. The view has left free the rows of the open list. In a
+    /// window too small for them a list has all the rows above the status row, and the text none.
     pub(crate) fn of(frame: &Frame, rows: usize) -> Places {
         let status = rows.checked_sub(1);
         let above_the_status = status.unwrap_or(0);
-        let listed = frame.keys.as_ref().map_or(0, Vec::len).min(KEY_LIST_ROWS);
-        let first_of_the_list = above_the_status.saturating_sub(listed);
+        let of_keys = frame.keys.as_ref().map_or(0, Vec::len).min(KEY_LIST_ROWS);
+        let of_choices = frame.choices.as_ref().map_or(0, |list| list.rows.len());
+        let first_of_the_choices = above_the_status.saturating_sub(of_choices);
+        let first_of_the_keys = first_of_the_choices.saturating_sub(of_keys);
         Places {
-            text: 0..frame.rows.len().min(first_of_the_list),
-            keys: first_of_the_list..above_the_status,
+            text: 0..frame.rows.len().min(first_of_the_keys),
+            keys: first_of_the_keys..first_of_the_choices,
+            choices: first_of_the_choices..above_the_status,
             status,
         }
+    }
+
+    /// The number of rows above the open list, or above the status row: those the text can be on.
+    pub(crate) fn rows_for_the_text(&self) -> usize {
+        self.keys.start
     }
 }
 
@@ -54,15 +66,19 @@ pub(crate) struct PlacedRow {
 }
 
 /// The rows to paint in `theme`'s colours, top first: the text from row 0 on, then the list of
-/// keys, then the status row.
+/// keys or the list to add from, then the status row.
 pub(crate) fn placed_rows(frame: &Frame, theme: Theme, places: &Places) -> Vec<PlacedRow> {
     let text = frame.rows.iter().map(|row| text_row(row, theme));
     let listed = frame.keys.as_deref().unwrap_or_default();
     let keys = key_rows(listed, places.keys.len(), theme);
+    let to_add_from = frame.choices.as_ref().map_or(&[][..], |list| &list.rows);
+    let choices = choice_rows(to_add_from, places.choices.len(), theme);
     let text = places.text.clone().zip(text);
     let keys = places.keys.clone().zip(keys);
+    let choices = places.choices.clone().zip(choices);
     let status = places.status.map(|row| (row, status_row(frame, theme)));
     text.chain(keys)
+        .chain(choices)
         .chain(status)
         .map(|(row, runs)| PlacedRow { row, runs })
         .collect()
@@ -110,15 +126,45 @@ fn aligned(keys: &[KeyLine], theme: Theme) -> Vec<Vec<PaintedRun>> {
         .collect()
 }
 
+/// The list to add from in `rows` rows, a row for each of `choices`. When they are too few for them, those
+/// painted end at the chosen one or later, so that it is always seen: of 10 rows with the sixth chosen, 4 rows
+/// hold the third to the sixth. With none chosen they are the first.
+fn choice_rows(choices: &[Choice], rows: usize, theme: Theme) -> Vec<Vec<PaintedRun>> {
+    let chosen = choices
+        .iter()
+        .position(|choice| choice.is == ChoiceIs::Chosen);
+    let first = (chosen.unwrap_or(0) + 1).saturating_sub(rows);
+    let shown = choices.iter().skip(first).take(rows);
+    shown
+        .map(|choice| vec![choice_run(choice, theme)])
+        .collect()
+}
+
+/// `> src/main.rs` for the chosen row, in the colour of a key's name, and two spaces before any other: plain,
+/// or in the status row's colour when it is not to be chosen.
+fn choice_run(choice: &Choice, theme: Theme) -> PaintedRun {
+    let (mark, colour) = match choice.is {
+        ChoiceIs::Chosen => ("> ", theme.key_name()),
+        ChoiceIs::ToChoose => ("  ", theme.colour(Colour::Plain)),
+        ChoiceIs::NotToBeChosen => ("  ", theme.status()),
+    };
+    run(&format!("{mark}{}", choice.text), colour)
+}
+
 /// The number of characters in the longest of `texts`.
 fn widest<'a>(texts: impl Iterator<Item = &'a str>) -> usize {
     texts.map(|text| text.chars().count()).max().unwrap_or(0)
 }
 
-/// The prompt while it is open, such as `:q`, and else the status.
+/// The prompt while it is open, such as `:q`, and else the status. With the list to add from open the line
+/// is after its label, as in `add: fix`.
 fn status_row(frame: &Frame, theme: Theme) -> Vec<PaintedRun> {
     match &frame.prompt {
-        Some(line) => vec![run(&format!(":{line}"), theme.colour(Colour::Plain))],
+        Some(line) => {
+            let choices = frame.choices.as_ref();
+            let before = choices.map_or(":", |choices| choices.label.as_str());
+            vec![run(&format!("{before}{line}"), theme.colour(Colour::Plain))]
+        }
         None => vec![run(&frame.status, theme.status())],
     }
 }

@@ -93,6 +93,7 @@ fn block(file: &str, text: &str) -> WireBlock {
 fn document(blocks: Vec<WireBlock>) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     }))))
 }
@@ -1059,7 +1060,7 @@ fn a_block_can_grow_long_and_get_short_while_colours_are_owed() {
 /// A block that is out of date keeps its text, its version and its colours.
 #[test]
 fn a_block_that_is_out_of_date_still_takes_the_colours_of_its_text() {
-    for state in ["lost", "behind", "unreadable"] {
+    for state in ["lost", "unreadable"] {
         let (mut view, _) = coloured_view_of(&long_text());
         view.take(changed(replacing(1, (0, 1), "x")));
         let owed = colours_owed(&mut view);

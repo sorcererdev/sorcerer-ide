@@ -1,10 +1,12 @@
 //! The opening exchange: the requests the view sends to have its document on screen, and the
-//! replies it awaits. Watching the document, finding the file's own node and adding it as the top
-//! block are three steps, one request in flight at a time.
+//! replies it awaits. Watching the document, finding the file's own node, adding it as the top block and
+//! reading the document with it are four steps, one request in flight at a time.
 
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WireNodeLine, WirePlace};
 
+use crate::choosing::WHOLE_FILE;
 use crate::copy::DocumentCopy;
+use crate::exchange::request_to_read;
 
 /// Where the opening exchange stands.
 pub(crate) enum Opening {
@@ -27,6 +29,9 @@ pub(crate) enum Awaited {
     OwnNode { file: String },
     /// The block made of that node.
     Block,
+    /// The document once more, now with that block: the reply before says nothing of the others, and so not
+    /// where the block is among them.
+    DocumentWithTheBlock,
 }
 
 impl Opening {
@@ -43,9 +48,10 @@ impl Opening {
                 request: own_node_of(&file),
                 then: Awaited::OwnNode { file },
             },
-            (Opening::Awaiting(Awaited::Document { .. }), Reply::Ok(Answer::Document(_))) => {
-                Opening::Done
-            }
+            (
+                Opening::Awaiting(Awaited::Document { .. } | Awaited::DocumentWithTheBlock),
+                Reply::Ok(Answer::Document(_)),
+            ) => Opening::Done,
             (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
                 match the_file_node(lines) {
                     Some(node) => Opening::ToSend {
@@ -56,7 +62,10 @@ impl Opening {
                 }
             }
             (Opening::Awaiting(Awaited::Block), Reply::Ok(Answer::BlockAdded { .. })) => {
-                Opening::Done
+                Opening::ToSend {
+                    request: request_to_read(copy.name()),
+                    then: Awaited::DocumentWithTheBlock,
+                }
             }
             (unchanged, _) => unchanged,
         }
@@ -87,7 +96,7 @@ impl Opening {
 fn own_node_of(file: &str) -> Request {
     Request::Nodes {
         file: file.to_string(),
-        kind: Some("file".to_string()),
+        kind: Some(WHOLE_FILE.to_string()),
         lines: None,
     }
 }
@@ -95,11 +104,11 @@ fn own_node_of(file: &str) -> Request {
 fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
     lines
         .iter()
-        .find(|line| line.kind == "file")
+        .find(|line| line.kind == WHOLE_FILE)
         .map(|line| line.node.clone())
 }
 
-fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
+pub(crate) fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
     Request::AddBlock {
         document: document.to_string(),
         file,

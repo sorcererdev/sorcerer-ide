@@ -1,15 +1,20 @@
 //! The edits of one action, which go to the core in one request, and where they leave the heads.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit, WireMade};
+use sorcerer_ide::protocol::messages::{
+    WireBlock, WireBlockChange, WireBlockEdit, WireEdit, WireMade,
+};
 
 use crate::actions::last_line::{LastLine, landing_on};
+use crate::actions::lists_in_flight::{ListInFlight, landed};
 use crate::register::Register;
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::{Selection, WantedColumn};
 use crate::selections::text::DocumentText;
+use crate::selections::through_the_list::ThroughTheList;
 
 /// The edits of one action, and where each selection is left once they are made.
 ///
@@ -117,44 +122,76 @@ impl PlannedEdits {
         PlannedEdits { copied, ..self }
     }
 
-    /// The landings once the core has made the edits, which `made` numbers, `changes` being all that
-    /// happened since the text they were measured in: each `at` is then a place in the text now.
+    /// The landings once the core has made the edits, in the change that `own` numbers for each block (see
+    /// `DocumentCopy::own_changes`), `changes` being all that
+    /// happened since the text they were measured in: each `at` is then a place in the text now. `lists` are
+    /// those that were taken meanwhile (see [`landed`]).
     ///
     /// Text that others put exactly at a landing before the edit goes before it, as the core puts what
     /// is typed there after it. What they put there later goes after it.
     pub(crate) fn landings_after(
         &self,
+        own: &BTreeMap<u64, u64>,
+        changes: &[WireBlockChange],
+        lists: &[ListInFlight],
+    ) -> Vec<Landing> {
+        let landings = self.landings.iter();
+        landings
+            .filter_map(|landing| {
+                let own = own.get(&landing.at.block).copied();
+                landed(*landing, own, changes, lists)
+            })
+            .collect()
+    }
+
+    /// The landings where a list is missing, so that `changes` are of blocks that nobody knows the places in: each
+    /// is behind a text that a change of `made` put in, where that says it is. An `x` that went to byte 1 of the
+    /// new block 2 has its landing at byte 2 there.
+    ///
+    /// The landings and the texts are paired by their order. That holds for the one edit of one selection, which is
+    /// all there is yet; edits that the core joins or divides would need more.
+    pub(crate) fn landings_behind_their_texts(
+        &self,
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) -> Vec<Landing> {
-        self.landings
-            .iter()
-            .map(|landing| Landing {
-                at: place_after(landing.at, made, changes),
-                ..*landing
-            })
+        let is_own =
+            |change: &WireBlockChange| made.iter().any(|made| made.number == change.number);
+        let ends = (0..changes.len())
+            .filter(|index| is_own(&changes[*index]))
+            .flat_map(|index| ends_of_the_texts(&changes[index], &changes[index + 1..]));
+        let landings = self.landings.iter().zip(ends);
+        landings
+            .map(|(landing, at)| Landing { at, ..*landing })
             .collect()
     }
 }
 
-/// The place `at` after `changes`, of which the view's own edits are those that `made` numbers. Text
+/// Where each text that `change` put in ends, once the changes `later` have been made too.
+fn ends_of_the_texts(change: &WireBlockChange, later: &[WireBlockChange]) -> Vec<Position> {
+    let end_of = |(index, edit): (usize, &WireEdit)| {
+        let end = edit.range.0 + edit.text.len();
+        let later_edits = &change.edits[index + 1..];
+        let at = Position {
+            block: change.block,
+            byte: byte_after(end, later_edits, TextAtThePlace::GoesAfterIt),
+        };
+        position_after(at, later, TextAtThePlace::GoesAfterIt)
+    };
+    change.edits.iter().enumerate().map(end_of).collect()
+}
+
+/// The place `at` after `changes`, of which the one numbered `own` made the view's own edit in its file. Text
 /// that others put exactly at it later goes after it, and any other text there before it.
-pub(crate) fn place_after(
-    at: Position,
-    made: &[WireMade],
-    changes: &[WireBlockChange],
-) -> Position {
+pub(crate) fn place_after(at: Position, own: Option<u64>, changes: &[WireBlockChange]) -> Position {
     changes.iter().fold(at, |at, change| {
-        position_after(at, std::slice::from_ref(change), at_a_landing(change, made))
+        position_after(at, std::slice::from_ref(change), at_a_landing(change, own))
     })
 }
 
 /// On which side of a landing `change` puts its text.
-fn at_a_landing(change: &WireBlockChange, made: &[WireMade]) -> TextAtThePlace {
-    let is_up_to_the_edit = made
-        .iter()
-        .any(|made| made.block == change.block && change.number <= made.number);
-    if is_up_to_the_edit {
+fn at_a_landing(change: &WireBlockChange, own: Option<u64>) -> TextAtThePlace {
+    if own.is_some_and(|own| change.number <= own) {
         TextAtThePlace::GoesBeforeIt
     } else {
         TextAtThePlace::GoesAfterIt
@@ -189,6 +226,40 @@ impl Landing {
             back: 0,
             then: OnItsLine::Stays,
             indent: 0,
+        }
+    }
+
+    /// The same with its place where `through` has it, now that the blocks are others. `None` where no block
+    /// shows a text. It is one that has gone past the text of its edit, so it goes `back` first: a paste of
+    /// three lines may be cut by a division, and the first of them is then in another block than the end.
+    pub(crate) fn carried(self, through: &ThroughTheList) -> Option<Landing> {
+        let at = through.place(self.back_from(self.at))?;
+        Some(Landing {
+            at,
+            back: 0,
+            ..self
+        })
+    }
+
+    /// `at`, and from there as many bytes to the left as `back` says.
+    fn back_from(&self, at: Position) -> Position {
+        Position {
+            byte: at.byte.saturating_sub(self.back),
+            ..at
+        }
+    }
+
+    /// As `carried`, for one whose edit is not in the text yet: there is nothing to go back over.
+    pub(crate) fn carried_before_its_edit(self, through: &ThroughTheList) -> Option<Landing> {
+        let at = through.place(self.at)?;
+        Some(Landing { at, ..self })
+    }
+
+    /// The same once `changes` have happened, of which the one numbered `own` made its edit.
+    pub(crate) fn followed(self, own: Option<u64>, changes: &[WireBlockChange]) -> Landing {
+        Landing {
+            at: place_after(self.at, own, changes),
+            ..self
         }
     }
 

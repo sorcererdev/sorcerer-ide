@@ -64,16 +64,29 @@ pub fn pushed(change: WireBlockChange) -> Input {
     }))
 }
 
+/// The push number `list` of the document's list: the blocks are those of `order` now, top first, and
+/// `blocks` are given in full.
+pub fn list_changed(list: u64, order: &[u64], blocks: Vec<WireBlock>) -> Input {
+    Input::FromCore(Message::Push(Push::BlocksChanged {
+        document: "main".to_string(),
+        list,
+        order: order.to_vec(),
+        blocks,
+    }))
+}
+
+/// The push number `list` of the document's list: block number `block` is lost.
+pub fn lost(block: u64, list: u64) -> Input {
+    Input::FromCore(Message::Push(Push::BlockLost {
+        document: "main".to_string(),
+        block,
+        list,
+    }))
+}
+
 /// The refusal for `reason`, whose text is `no.`.
 pub fn refused(reason: &str) -> Input {
     Input::FromCore(Message::Reply(Reply::Refused(refusal(reason, "no."))))
-}
-
-/// The view asks the core to look at the disk now, as it does when it first reads a block as behind, and
-/// is answered. The look finds nothing.
-pub fn look_in_vain(view: &mut View) {
-    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
-    view.take(answered(Answer::Looking));
 }
 
 pub fn refusal(reason: &str, text: &str) -> WireRefusal {

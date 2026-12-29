@@ -1,17 +1,21 @@
 //! The exchange with the core once the document is open: what is to be sent, what is awaited, the row of
 //! actions that waits for it, and what was pressed meanwhile.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Request, WireBlockChange, WireRefusal};
+use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireNode, WireRefusal};
 
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
+use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
 use crate::keys::lookup::Pressed;
+use crate::opening::block_at_the_top;
 use crate::pointed::Pointed;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
+use crate::selections::through_the_list::ThroughTheList;
+use crate::typed_for::TypedFor;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -27,6 +31,14 @@ pub(crate) enum Asked {
     DocumentAgain,
     /// The core, to look at the disk.
     ToLook,
+    /// The files of the repository, for the list to add from.
+    Files,
+    /// The nodes of `file` that may be added, for the same list.
+    Nodes { file: String },
+    /// A block, to be added.
+    Added,
+    /// A block, to be taken out.
+    Removed,
 }
 
 /// What the action that paused a row wants of the core.
@@ -44,6 +56,19 @@ enum Wanted {
     },
     Turns(Turns),
     Save,
+    /// The files of the repository.
+    Files,
+    /// The nodes of `file` that may be added.
+    Nodes {
+        file: String,
+    },
+    /// `node` of `file` as a block at the top.
+    Add {
+        file: String,
+        node: WireNode,
+    },
+    /// The block of this number out of the document.
+    Remove(u64),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -90,20 +115,24 @@ pub(crate) struct Exchange {
     wanted: Option<Wanted>,
     tries: Tries,
     look: Look,
-    /// The blocks that the core had a text to give of in a moment, as it said in the last reading on this
-    /// connection: the number of each, and of the last change it had followed.
-    to_come: BTreeSet<(u64, u64)>,
     reading: Reading,
     awaited: Option<Asked>,
+    /// The answer to that, where it has come and the list it was made after has not.
+    ahead_of_the_list: Option<Reply>,
+    /// The lists that were taken since the edits were planned that are wanted or awaited, the oldest first.
+    lists: Vec<ListInFlight>,
     clipboard: Clipboard,
     /// What was selected when the clipboard was asked for, on its text as others change that. `None` for
     /// one of which nothing is left.
     to_paste_over: Vec<Option<Covered>>,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
+    /// The block that the person here had taken out last, or is having taken out. The core gives its number to no
+    /// other block.
+    taken_out: Option<u64>,
     paused: Option<Row>,
     /// The oldest first.
-    in_line: VecDeque<InLine>,
+    in_line: VecDeque<(InLine, TypedFor)>,
 }
 
 /// How often the edits asked for last are asked for.
@@ -199,6 +228,17 @@ impl Exchange {
                 Some((request_to_turn(document, turns.way), Asked::Turned))
             }
             Some(Wanted::Save) => Some((request_to_save(document), Asked::Saved)),
+            Some(Wanted::Files) => Some((Request::Files, Asked::Files)),
+            Some(Wanted::Nodes { file }) => Some((
+                request_for_the_nodes(document, &file),
+                Asked::Nodes { file },
+            )),
+            Some(Wanted::Add { file, node }) => {
+                Some((block_at_the_top(document, file, node), Asked::Added))
+            }
+            Some(Wanted::Remove(block)) => {
+                Some((request_to_remove(document, block), Asked::Removed))
+            }
             None => None,
         }
     }
@@ -224,7 +264,8 @@ impl Exchange {
             || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
         let mut in_line = self.in_line.iter();
         has_an_edit
-            || in_line.any(|next| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
+            || in_line
+                .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
     }
 
     /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
@@ -239,6 +280,7 @@ impl Exchange {
     pub(crate) fn ask_to_type(&mut self, planned: PlannedEdits, group: Option<u64>) {
         self.wanted = Some(Wanted::Edits { planned, group });
         self.tries = Tries::First;
+        self.lists.clear();
     }
 
     /// Has as many changes as `times` says, at least 1, taken back or made again.
@@ -249,6 +291,43 @@ impl Exchange {
     /// Has the files of the document saved.
     pub(crate) fn ask_to_save(&mut self) {
         self.wanted = Some(Wanted::Save);
+    }
+
+    /// Has the files of the repository given, for the list to add from.
+    pub(crate) fn ask_for_the_files(&mut self) {
+        self.wanted = Some(Wanted::Files);
+    }
+
+    /// Has the nodes of `file` given that may be added.
+    pub(crate) fn ask_for_the_nodes(&mut self, file: String) {
+        self.wanted = Some(Wanted::Nodes { file });
+    }
+
+    /// Has `node` of `file` added as the top block.
+    pub(crate) fn ask_to_add(&mut self, file: String, node: WireNode) {
+        self.wanted = Some(Wanted::Add { file, node });
+    }
+
+    /// Whether a block is to be added, and the core has not said yet which number it has.
+    pub(crate) fn is_adding_a_block(&self) -> bool {
+        matches!(self.wanted, Some(Wanted::Add { .. }))
+            || matches!(self.awaited, Some(Asked::Added))
+    }
+
+    /// Has block number `block` taken out of the document.
+    pub(crate) fn ask_to_remove(&mut self, block: u64) {
+        self.wanted = Some(Wanted::Remove(block));
+        self.taken_out = Some(block);
+    }
+
+    /// The core has refused to take it out.
+    pub(crate) fn nothing_is_taken_out(&mut self) {
+        self.taken_out = None;
+    }
+
+    /// Whether block number `block` goes, or went, because the person here asked for it.
+    pub(crate) fn has_taken_out(&self, block: u64) -> bool {
+        self.taken_out == Some(block)
     }
 
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
@@ -262,7 +341,8 @@ impl Exchange {
     /// second one, is to end the row.
     pub(crate) fn refused(&mut self, planned: PlannedEdits, refusal: &WireRefusal) -> AfterRefusal {
         if refusal.reason == "group_closed" && self.tries == Tries::First {
-            self.ask_to_type(planned, None);
+            let group = None;
+            self.wanted = Some(Wanted::Edits { planned, group });
             self.tries = Tries::Second;
             AfterRefusal::IsAskedAgain
         } else {
@@ -276,7 +356,15 @@ impl Exchange {
             Some(Wanted::Edits { planned, .. } | Wanted::IndentsOut { planned, .. }) => {
                 planned.edits.iter().any(|edit| edit.block == block)
             }
-            Some(Wanted::Turns(_) | Wanted::Save) | None => false,
+            Some(
+                Wanted::Turns(_)
+                | Wanted::Save
+                | Wanted::Files
+                | Wanted::Nodes { .. }
+                | Wanted::Add { .. }
+                | Wanted::Remove(_),
+            )
+            | None => false,
         }
     }
 
@@ -298,6 +386,14 @@ impl Exchange {
         }
     }
 
+    /// The row that waits takes the cursor to a block that it has added. Where a person types, what they type
+    /// there is another change than what they typed before.
+    pub(crate) fn the_paused_row_has_moved_a_head(&mut self) {
+        if let Some(row) = &mut self.paused {
+            row.has_moved_a_head();
+        }
+    }
+
     /// The row that waited, once there is nothing more for it to wait for.
     pub(crate) fn row_to_go_on_with(&mut self) -> Option<Row> {
         if self.is_settled() && self.clipboard != Clipboard::Awaited {
@@ -311,27 +407,34 @@ impl Exchange {
     /// of the core is not asked for.
     pub(crate) fn end_the_row(&mut self) -> Option<Row> {
         self.wanted = None;
+        self.lists.clear();
         self.paused.take()
     }
 
     /// Puts `next` behind all that is in line.
     pub(crate) fn put_in_line(&mut self, next: InLine) {
-        self.in_line.push_back(next);
+        self.in_line.push_back((next, TypedFor::WhatIsShown));
     }
 
     /// Puts `next` before all that is in line, as it was pressed before them.
-    pub(crate) fn put_first_in_line(&mut self, next: InLine) {
-        self.in_line.push_front(next);
+    pub(crate) fn put_first_in_line(&mut self, next: InLine, typed_for: TypedFor) {
+        self.in_line.push_front((next, typed_for));
     }
 
     /// The first in line, once no row is paused and the exchange is settled. With a reading due the
     /// text is out of step, and an edit planned in it could be refused.
-    pub(crate) fn next_in_line(&mut self) -> Option<InLine> {
+    pub(crate) fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
         if self.has_a_paused_row() || !self.is_settled() {
             None
         } else {
             self.in_line.pop_front()
         }
+    }
+
+    /// Whether the first in line was typed for a text that is gone.
+    pub(crate) fn has_more_for_what_is_gone(&self) -> bool {
+        let first = self.in_line.front();
+        first.is_some_and(|(_, typed_for)| *typed_for == TypedFor::WhatIsGone)
     }
 
     /// Whether what comes now goes in line: a row waits, or something is in line before it.
@@ -388,11 +491,78 @@ impl Exchange {
 
     /// Has the place of each click and drag in line go where `moved` says: the text has changed.
     pub(crate) fn move_the_places_in_line(&mut self, moved: impl Fn(Position) -> Option<Position>) {
-        for next in &mut self.in_line {
+        for (next, _) in &mut self.in_line {
             if let InLine::Pointed(pointed) = next {
                 *pointed = pointed.with_its_place(&moved);
             }
         }
+    }
+
+    /// Has every place kept here go where `through` has it, now that the blocks are others: the clicks and
+    /// drags in line, what the clipboard is to be pasted over, and the landings that wait for a document.
+    pub(crate) fn carry_the_places(&mut self, through: &ThroughTheList) {
+        self.move_the_places_in_line(|at| through.place(at));
+        for covered in &mut self.to_paste_over {
+            *covered = covered.and_then(|covered| covered.carried(through));
+        }
+        let landings = std::mem::take(&mut self.landings).into_iter();
+        self.landings = landings
+            .filter_map(|landing| landing.carried(through))
+            .collect();
+    }
+
+    /// The list to add from has nothing to give, or the block that was to be added is not there to type in, and
+    /// what was typed in line behind it was for its line or for that block. All of it is let go, as a letter of
+    /// one is a command where the prompt has closed. A click has a place of its own, and stays.
+    pub(crate) fn let_go_of_the_keys_in_line(&mut self) {
+        self.in_line
+            .retain(|(next, _)| matches!(next, InLine::Pointed(_)));
+    }
+
+    /// The text of the first cursor is shown no more. The row that waits was typed for it, and so was all that is
+    /// in line. A click has a place of its own.
+    pub(crate) fn what_waits_was_typed_for_what_is_gone(&mut self) {
+        let row = self.paused.take();
+        self.paused = row.map(|row| row.of_keys_typed_for(TypedFor::WhatIsGone));
+        for (next, typed_for) in &mut self.in_line {
+            if !matches!(next, InLine::Pointed(_)) {
+                *typed_for = TypedFor::WhatIsGone;
+            }
+        }
+    }
+
+    // --- Lists that are taken while an answer is awaited ---
+
+    /// A list was taken while edits had no answer. They were planned before it, and land through it.
+    pub(crate) fn remember_the_list(&mut self, list: ListInFlight) {
+        self.lists.push(list);
+    }
+
+    /// Whether edits are wanted or awaited, which a list that is taken now is to be remembered for.
+    pub(crate) fn has_edits_with_no_answer(&self) -> bool {
+        matches!(self.wanted, Some(Wanted::Edits { .. }))
+            || matches!(self.awaited, Some(Asked::Typed(_)))
+    }
+
+    /// The lists that were taken since the edits were asked for that have their answer now.
+    pub(crate) fn lists_since_the_edits(&mut self) -> Vec<ListInFlight> {
+        std::mem::take(&mut self.lists)
+    }
+
+    /// `reply` has changes that the core made after a list it has not told of yet. It is kept, and its answer
+    /// is awaited still, until that has come.
+    pub(crate) fn keep_until_the_list(&mut self, reply: Reply) {
+        self.ahead_of_the_list = Some(reply);
+    }
+
+    /// Whether a reply is kept so.
+    pub(crate) fn waits_for_a_list(&self) -> bool {
+        self.ahead_of_the_list.is_some()
+    }
+
+    /// The reply that was kept, to be judged once more. It is kept no longer.
+    pub(crate) fn reply_kept_until_the_list(&mut self) -> Option<Reply> {
+        self.ahead_of_the_list.take()
     }
 
     // --- Reading the document again ---
@@ -403,6 +573,11 @@ impl Exchange {
         if !self.awaits_the_document() {
             self.reading = Reading::Needed;
         }
+    }
+
+    /// Whether the document is to be read again, and was not asked for yet.
+    pub(crate) fn is_to_read_again(&self) -> bool {
+        self.reading == Reading::Needed
     }
 
     /// Something in the copy is in doubt, and can wait a moment. A reading that comes sooner will do.
@@ -431,23 +606,16 @@ impl Exchange {
         std::mem::take(&mut self.landings)
     }
 
+    /// Where the first cursor goes once the document has been read, or `None` where it stays where it is.
+    pub(crate) fn first_landing(&self) -> Option<Position> {
+        self.landings.first().map(|landing| landing.at)
+    }
+
     // --- Having the core look at the disk ---
 
     /// Has the core look at the disk. Asked for twice before it is sent, it is sent once.
     pub(crate) fn have_the_core_look(&mut self) {
         self.look = Look::Wanted;
-    }
-
-    /// The document was read, and `to_come` are the blocks in it that the core has a text to give of in a
-    /// moment. Where one of them was not in the last reading, the core is to look at the disk.
-    ///
-    /// Block 2 read as `(2, 0)` has the core look, and read so again it does not. Read as `(2, 1)` it does:
-    /// the core took change 1 in, and the disk has changed again since.
-    pub(crate) fn has_read(&mut self, to_come: BTreeSet<(u64, u64)>) {
-        if !to_come.is_subset(&self.to_come) {
-            self.have_the_core_look();
-        }
-        self.to_come = to_come;
     }
 }
 
@@ -484,7 +652,21 @@ fn request_to_save(document: &str) -> Request {
     }
 }
 
-fn request_to_read(document: &str) -> Request {
+fn request_for_the_nodes(document: &str, file: &str) -> Request {
+    Request::NodesToAdd {
+        document: document.to_string(),
+        file: file.to_string(),
+    }
+}
+
+fn request_to_remove(document: &str, block: u64) -> Request {
+    Request::RemoveBlock {
+        document: document.to_string(),
+        block,
+    }
+}
+
+pub(crate) fn request_to_read(document: &str) -> Request {
     Request::DocumentText {
         document: document.to_string(),
     }

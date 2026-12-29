@@ -24,8 +24,8 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::queries::nodes_to_add::nodes_to_add;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent, DocumentName,
-    DocumentsRefusal, FindingNumber, InGroup, Place,
+    BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent, DocumentName, DocumentNow,
+    DocumentsRefusal, FindingNumber, InGroup, ListNumber, Place,
 };
 use sorcerer_ide::kernel::edit::Edit;
 use sorcerer_ide::kernel::hex_start::HexStart;
@@ -48,6 +48,7 @@ use sorcerer_ide::workspace::{
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
     A_PATH, VERSION_A, after_edits, held, one_above_the_other, places_of, told, told_after,
+    with_no_list_numbers,
 };
 
 const FN_NOW: &str = "fn now(&self) -> SystemTime {";
@@ -159,9 +160,12 @@ impl Core {
 
     /// The blocks of `main` as they are now.
     fn blocks(&self) -> Vec<BlockNow> {
-        document_text(&self.documents, &DocumentName::main())
-            .unwrap()
-            .blocks
+        self.document().blocks
+    }
+
+    /// `main` as it is now.
+    fn document(&self) -> DocumentNow {
+        document_text(&self.documents, &DocumentName::main()).unwrap()
     }
 
     /// The one block of `main` as it is now.
@@ -250,7 +254,7 @@ impl Core {
 
     /// Follows all that was announced since the last time.
     fn follow(&self) -> Vec<DocumentEvent> {
-        told_after(&self.documents, &self.announced.take())
+        with_no_list_numbers(told_after(&self.documents, &self.announced.take()))
     }
 
     /// Settles the file, and follows that.
@@ -319,6 +323,7 @@ fn lost(block: u64) -> DocumentEvent {
     DocumentEvent::BlockLost {
         document: DocumentName::main(),
         block,
+        list: ListNumber(0),
     }
 }
 
@@ -326,6 +331,7 @@ fn lost(block: u64) -> DocumentEvent {
 fn changed(order: &[u64], blocks: &[BlockNow]) -> DocumentEvent {
     DocumentEvent::BlocksChanged {
         document: DocumentName::main(),
+        list: ListNumber(0),
         order: order.iter().copied().map(BlockNumber).collect(),
         blocks: blocks.to_vec(),
     }
@@ -1570,6 +1576,26 @@ fn a_block_is_added_beside_one_with_a_change_to_follow() {
     );
 }
 
+/// Two changes of the list wait to be told as somebody reads the document. The first names block 1, which the
+/// reading has no more.
+#[test]
+fn a_reading_that_overtakes_what_waits_passes_over_it() {
+    let core = Core::with_now_and_later();
+    told(&core.documents);
+    core.add(A_PATH, FN_AT);
+    remove_block(&core.documents, &DocumentName::main(), BlockNumber(1)).unwrap();
+
+    let mut reading = Reading::of(core.document());
+    let waited = told(&core.documents);
+    let told_of = waited.len();
+    waited.into_iter().for_each(|event| reading.take(event));
+
+    let read = core.document();
+    assert_eq!(told_of, 2);
+    assert_eq!(numbers(&read.blocks), [2, 3]);
+    assert_eq!((reading.list, reading.copy.0), (read.list, read.blocks));
+}
+
 /// What was announced is never followed, as after a panic.
 #[test]
 fn catching_up_finds_the_blocks_again() {
@@ -1727,6 +1753,12 @@ enum Step {
     Settle,
     /// Somebody begins to watch, and reads the document.
     Watch,
+    /// From now on what is to be told waits in line, as when another thread is slow to hand it over.
+    HoldBack,
+    /// All that waits in line is handed over, and what comes next is told at once.
+    HandOver,
+    /// Somebody who watches reads the document again. What waits in line then is told to them after.
+    Read,
 }
 
 fn spot() -> impl Strategy<Value = Spot> {
@@ -1759,6 +1791,9 @@ fn step() -> impl Strategy<Value = Step> {
         3 => Just(Step::Follow),
         8 => Just(Step::Settle),
         1 => Just(Step::Watch),
+        2 => Just(Step::HoldBack),
+        3 => Just(Step::HandOver),
+        3 => Just(Step::Read),
     ]
 }
 
@@ -1767,6 +1802,10 @@ struct Run {
     scene: Scene,
     core: Core,
     watching: Watching,
+    /// Who also watches, and reads the document at any time.
+    reading: Reading,
+    /// Whether what is to be told waits in line. The copies are the document again once it is handed over.
+    is_held_back: bool,
     /// What was announced and is not followed yet.
     waiting: Vec<Event>,
     /// The texts typed that are to be in a block, each with the change that typed it.
@@ -1788,6 +1827,8 @@ impl Run {
         told(&core.documents);
         Run {
             watching: Watching(core.blocks()),
+            reading: Reading::of(core.document()),
+            is_held_back: false,
             scene,
             core,
             waiting: Vec::new(),
@@ -1821,23 +1862,29 @@ impl Run {
             Step::Look => self.core.look(),
             Step::Goes => {
                 self.core.disk.delete(A_PATH);
-                self.look_and_follow();
+                self.core.look();
             }
             Step::IsNoText => {
                 self.core.disk.write_bytes(A_PATH, &[0x66, 0xff]);
-                self.look_and_follow();
+                self.core.look();
             }
             Step::Follow => self.follow(),
             Step::Settle => self.settle(),
-            // All that was put in line was told by now, so the reading and what is told later are in one
-            // order. The list of a document has no number that would say so.
-            Step::Watch => self.watching = Watching(self.core.blocks()),
+            // All that was put in line is told first, so the reading and what is told later are in one
+            // order without a number.
+            Step::Watch => {
+                self.hand_over();
+                self.watching = Watching(self.core.blocks());
+            }
+            Step::HoldBack => self.is_held_back = true,
+            Step::HandOver => self.hand_over(),
+            Step::Read => self.reading = Reading::of(self.core.document()),
         }
         self.hear();
         self.tell();
         self.forget_marks_that_left_the_file();
         self.assert_no_two_blocks_share_a_byte();
-        self.assert_the_copy_is_the_document();
+        self.assert_the_copies_are_the_document();
         if self.waiting.is_empty() && !self.is_typed {
             self.assert_each_block_holds_one_node();
         }
@@ -1922,11 +1969,6 @@ impl Run {
         let _ = edit_text(&self.core.workspace, &request);
     }
 
-    fn look_and_follow(&mut self) {
-        self.core.look();
-        self.follow();
-    }
-
     /// Follows all that was announced. Whoever watches then has the document. While no guess came since the
     /// last finding, no byte that was in a block is in none.
     fn follow(&mut self) {
@@ -1942,7 +1984,7 @@ impl Run {
         follow_changes(&self.core.documents, &events);
         self.tell();
 
-        self.assert_the_copy_is_the_document();
+        self.assert_the_copies_are_the_document();
         if !self.is_guessed {
             self.assert_none_left(&before, &self.core.blocks());
         }
@@ -1967,9 +2009,18 @@ impl Run {
         }
     }
 
+    fn hand_over(&mut self) {
+        self.is_held_back = false;
+        self.tell();
+    }
+
     fn tell(&mut self) {
+        if self.is_held_back {
+            return;
+        }
         for event in told(&self.core.documents) {
-            self.watching.take(event);
+            self.watching.take(event.clone());
+            self.reading.take(event);
         }
     }
 
@@ -2010,10 +2061,18 @@ impl Run {
 
     /// Checks what a window has that was told all so far. Its blocks are the document's, in the same order, and
     /// each that holds the same changes is the same. Once nothing waits to be followed, all are.
-    fn assert_the_copy_is_the_document(&self) {
-        let (copy, read) = (&self.watching.0, self.core.blocks());
-        let numbers = |blocks: &[BlockNow]| blocks.iter().map(|it| it.number).collect::<Vec<_>>();
-        assert_eq!(numbers(copy), numbers(&read));
+    fn assert_the_copies_are_the_document(&self) {
+        if self.is_held_back {
+            return;
+        }
+        let read = self.core.document();
+        self.assert_is_as_read(&self.watching, &read.blocks);
+        self.assert_is_as_read(&self.reading.copy, &read.blocks);
+        assert_eq!(self.reading.list, read.list);
+    }
+
+    fn assert_is_as_read(&self, copy: &Watching, read: &[BlockNow]) {
+        assert_eq!(numbers(&copy.0), numbers(read));
         // A key takes its block through what waits, and a text that cannot be read is seen by whoever reads.
         // Both are told once they are followed.
         let has_no_text = |event: &Event| {
@@ -2023,7 +2082,7 @@ impl Run {
             )
         };
         let a_loss_waits = self.waiting.iter().any(has_no_text);
-        for (copied, read) in copy.iter().zip(&read) {
+        for (copied, read) in copy.0.iter().zip(read) {
             let holds_the_same = copied.last_change == read.last_change && !a_loss_waits;
             if self.waiting.is_empty() || holds_the_same {
                 assert_eq!(as_told(copied), as_told(read), "{:?}", self.waiting);
@@ -2226,7 +2285,9 @@ fn has_whole_lines(text: &str, block: &BlockNow) -> bool {
     begins && (below.is_empty() || block.text.ends_with('\n'))
 }
 
-/// The blocks as a window has them that read the document once and was told all since.
+/// The blocks as a window has them that read the document once and was told all since. A change to a block
+/// read as lost or unreadable is passed over: it was made before the file went. Once the file is back the
+/// list has the block in full.
 struct Watching(Vec<BlockNow>);
 
 impl Watching {
@@ -2235,8 +2296,7 @@ impl Watching {
             DocumentEvent::BlockChanged { change, .. } => {
                 let mut blocks = self.0.iter_mut();
                 let block = blocks.find(|block| block.number == change.block).unwrap();
-                if !block.last_change.holds(change.number) {
-                    assert_eq!(block.state, BlockState::Shown);
+                if block.state == BlockState::Shown && !block.last_change.holds(change.number) {
                     assert_eq!(block.version, change.old);
                     assert_eq!(block.finding, change.finding);
                     block.text = after_edits(&block.text, &change.edits);
@@ -2263,6 +2323,43 @@ impl Watching {
             }
             _ => {}
         }
+    }
+}
+
+/// The blocks as a window has them that reads the document at any time, also while something waits to be told
+/// that the reading has already. It goes by the number of the list.
+struct Reading {
+    list: ListNumber,
+    copy: Watching,
+}
+
+impl Reading {
+    fn of(document: DocumentNow) -> Reading {
+        Reading {
+            list: document.list,
+            copy: Watching(document.blocks),
+        }
+    }
+
+    /// Passes over a list that it has, and takes the next one. None is ever missing. A change in a block that
+    /// went is passed over too: the reading had the list without that block before it was told of.
+    fn take(&mut self, event: DocumentEvent) {
+        match &event {
+            DocumentEvent::BlockLost { list, .. } | DocumentEvent::BlocksChanged { list, .. } => {
+                if *list <= self.list {
+                    return;
+                }
+                assert_eq!(*list, ListNumber(self.list.0 + 1), "a list is missing");
+                self.list = *list;
+            }
+            DocumentEvent::BlockChanged { change, .. } => {
+                if !self.copy.0.iter().any(|held| held.number == change.block) {
+                    return;
+                }
+            }
+            DocumentEvent::FileSaved { .. } => {}
+        }
+        self.copy.take(event);
     }
 }
 
@@ -2296,7 +2393,8 @@ proptest! {
     /// - No two blocks share a byte, after every step.
     /// - Whoever read the document once, and is told of all since, has it as it is. After every step they have
     ///   its blocks in its order, and each block with the changes they were told of. Once all is followed they
-    ///   have all of it.
+    ///   have all of it. While what is to be told waits in line they are behind, and have it once it is told.
+    /// - Whoever reads the document again at any step, and goes by the number of its list, has the same.
     /// - After each step at which the file parses, all is followed and nothing typed waits to be settled, a
     ///   block holds one node, whose label it has, beside comments, attributes and blanks. For the blocks
     ///   that are passed over, see `assert_each_block_holds_one_node`.
@@ -2309,7 +2407,7 @@ proptest! {
     ) {
         let scene = if in_impls { two_functions_in_impls() } else { three_functions() };
         let mut run = Run::of(scene);
-        for step in steps.iter().chain([&Step::Settle]) {
+        for step in steps.iter().chain([&Step::HandOver, &Step::Settle]) {
             run.play(step);
         }
     }

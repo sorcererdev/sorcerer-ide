@@ -281,6 +281,9 @@ Events, each pushed to the windows that watch the document
   has new lines or a new label from a finding. A block that went is one whose number is no
   longer in the list. The author's call: a list of numbers and the changed blocks, not every
   text each time.
+- Decided with the view's half, 2026-12-29: `blocks_changed` and `block_lost` have a number, `list`, counted
+  for each document from 1 at each start of the core, so that a window knows which it has already. It is not
+  kept in the store.
 
 Port **`DocumentStore`**: `kept()` and `keep(documents)`. The real adapter is one JSON file,
 `sorcerer-ide/documents.json` under the Git folder of the working tree; the sockets' folder is
@@ -342,6 +345,10 @@ An agent's ten tools do not change.
 - **A window started with a file** adds the whole file at the top only when the document has no
   block of that file, as now. Else it adds nothing and puts the cursor in the first block of
   that file.
+- Decided while building, 2026-12-29: the list is the prompt with rows under it, so there is no action `accept`
+  and `cancel` does not go back. `prompt_accept` takes the chosen row, and `prompt_cancel` goes back and then
+  closes. After a block is added or removed by the window the document is read once. A place is carried by its
+  file, line and column. The other calls are in [the report](../../reports/2026-12-29-window-4-view.md).
 
 ### 5.7 What is meant to be replaced
 

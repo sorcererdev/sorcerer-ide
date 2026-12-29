@@ -33,14 +33,17 @@ each ending with something you can run:
    Code's own Edit and Write are switched off, so every change to a file goes through the core
    ([part 4](docs/reports/2026-12-25-missing-edits-4.md)). The hand runs are put off until the IDE
    is in daily use.
-5. Documents and the window, with basic keys. Parts 1 to 3 of 4 are built: on macOS,
-   `sorcerer-ide-window <file>` shows a file of the repository in colour, moves, selects, copies and
-   edits, undoes and saves, and shows what an agent changes as it is made (see the reports of
-   [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md) and
+5. Documents and the window, with basic keys. All four parts are built: on macOS,
+   `sorcerer-ide-window` shows a document of pieces of the repository's files in colour, moves, selects, copies and
+   edits, undoes and saves, and shows what an agent changes as it is made. `space a` adds a piece from a list of
+   files and their nodes, and `space x` takes one out; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
+   `enter` accepts and `escape` goes back. A file may be named when the window starts, or none. The core and the
+   window can be installed from `main`. See the reports of
+   [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md),
    part 3: [the core's half](docs/reports/2026-12-26-window-3-core.md) and
-   [the window's](docs/reports/2026-12-27-window-3-view.md)). Part 4 makes a document of pieces of
-   several files. [The core's half](docs/reports/2026-12-29-window-4-core.md) of it is built, the window's
-   is not.
+   [the window's](docs/reports/2026-12-27-window-3-view.md), and part 4:
+   [the core's half](docs/reports/2026-12-29-window-4-core.md) and
+   [the window's](docs/reports/2026-12-29-window-4-view.md).
 6. History, then tasks dispatched to agents from the IDE.
 
 ## Layout

@@ -11,6 +11,7 @@ use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::kept_document::KeptDocument;
+use super::list_number::ListNumber;
 use super::refusal::DocumentsRefusal;
 
 /// Every document opened, by name, behind one lock.
@@ -83,9 +84,14 @@ impl HeldDocuments {
         self.locked().documents.extend(restored);
     }
 
-    /// Tells nobody of what waits to be told.
+    /// Tells nobody of what waits to be told, and counts each document's list from 0 again. It is for the
+    /// start of the core, before anybody could read a document: nobody has a number yet.
     pub fn tell_nobody(&self) {
-        self.locked().to_tell.clear();
+        let mut held = self.locked();
+        held.to_tell.clear();
+        for document in held.documents.values_mut() {
+            document.list = ListNumber::default();
+        }
     }
 
     /// What `read` gives for the document `name`, the lock held while it runs. Refused as
@@ -115,7 +121,7 @@ impl HeldDocuments {
             .ok_or_else(|| no_such_document(name))?;
         let changed = change(document)?;
         *document = changed.document;
-        to_tell.push(changed.tells);
+        put_in_line(document, vec![changed.tells], to_tell);
         Ok(changed.outcome)
     }
 
@@ -242,7 +248,7 @@ impl HeldDocuments {
         for (name, document) in with_a_block {
             if let Some((changed, told)) = change(name, document) {
                 *document = changed;
-                to_tell.extend(told);
+                put_in_line(document, told, to_tell);
             }
         }
     }
@@ -280,4 +286,19 @@ impl HeldDocuments {
 
 fn no_such_document(name: &DocumentName) -> DocumentsRefusal {
     DocumentsRefusal::NoSuchDocument { name: name.clone() }
+}
+
+/// Puts what is `told` of `document` in line, and gives each event that tells of its list the next number.
+/// This is the only place where a list is counted. The documents' lock is held, so a reading has the number
+/// of the last one in line.
+fn put_in_line(
+    document: &mut Document,
+    told: Vec<DocumentEvent>,
+    to_tell: &mut Vec<DocumentEvent>,
+) {
+    for event in told {
+        let (event, list) = event.numbered_after(document.list);
+        document.list = list;
+        to_tell.push(event);
+    }
 }

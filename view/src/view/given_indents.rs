@@ -19,9 +19,6 @@ pub(super) enum DoneWith {
     ThoseNoHeadIsOn,
 }
 
-/// A given indent, and the text of its block from the start to where the indent ends.
-pub(super) type IndentAndTextUpToIt = (GivenIndent, String);
-
 impl View {
     /// The indents the open change gave that nobody has typed after.
     pub(crate) fn given_indents(&self) -> &[GivenIndent] {
@@ -120,39 +117,6 @@ impl View {
         });
         let all = stay.chain(given_now).collect();
         self.set_the_given_indents(all);
-    }
-
-    /// The given indents as they are now, for [`View::keep_the_indents_still_there`] to find again in a
-    /// document that is read.
-    pub(super) fn indents_and_the_text_up_to_them(&self) -> Vec<IndentAndTextUpToIt> {
-        let with_its_text = |indent: &GivenIndent| {
-            let up_to_it = self.text_of(indent.block)?.get(..indent.bytes.end)?;
-            Some((indent.clone(), up_to_it.to_string()))
-        };
-        let given = self.given_indents().iter();
-        given.filter_map(with_its_text).collect()
-    }
-
-    /// The document has been read. Of `before`, those stay given whose block has the same text up to
-    /// where they end. For the others nothing says where their blanks are now, so these stay.
-    pub(super) fn keep_the_indents_still_there(&mut self, before: Vec<IndentAndTextUpToIt>) {
-        let still_there = before
-            .into_iter()
-            .filter(|(indent, up_to_it)| {
-                let text = self.text_of(indent.block);
-                text.is_some_and(|text| text.starts_with(up_to_it))
-            })
-            .map(|(indent, _)| indent)
-            .collect();
-        self.set_the_given_indents(still_there);
-    }
-
-    fn text_of(&self, block: u64) -> Option<&str> {
-        let blocks = self.blocks().iter();
-        blocks
-            .filter(|one| one.number == block)
-            .map(|one| one.text.as_str())
-            .next()
     }
 
     fn heads(&self) -> Vec<Position> {

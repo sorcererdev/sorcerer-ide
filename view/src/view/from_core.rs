@@ -3,18 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireRefusal,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireMade, WireNodeToAdd, WireRefusal,
     WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
-use crate::copy::{Applied, Left};
+use crate::actions::lists_in_flight::ListInFlight;
+use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
+use crate::keys::lookup::KeysSoFar;
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
+use crate::selections::through_the_list::ThroughTheList;
 use crate::view::View;
 use crate::view::the_view::LastTyped;
 
@@ -24,6 +27,16 @@ const NO_ANSWER_ABOUT_THE_TEXT: &str = "the core did not say whether the text wa
 
 /// Shown when the core answers a save with something else than what was saved, which it never does.
 const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
+
+/// Shown when the core answers with something else than the files, the nodes or the block it was asked for,
+/// which it never does.
+const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
+
+/// Shown when the core answers with something else than that the block is taken out, which it never does.
+const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
+
+/// Shown where the block with the cursor went, and an operator waited there for its motion.
+const OPERATOR_WAS_LET_GO: &str = "the block is gone, and so is what waited for a motion";
 
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
@@ -36,15 +49,16 @@ impl View {
     ///
     /// With the edit of an `a` in flight, or an `a` in line, the status row also asks to look at what was
     /// typed, until the first key after the document has come again. A notice that nobody has pressed a
-    /// key since is put away until then.
+    /// key since is put away until then. The list to add from closes, as its line is on that row.
     pub(super) fn take_the_close_of_the_link(&mut self) {
         if self.exchange.has_typing_in_doubt() {
             self.last_typed = LastTyped::IsInDoubt;
         }
+        self.close_the_list();
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
-            self.files_before = self.files_of_the_blocks();
+            self.files_before = Some(self.files_of_the_blocks());
         }
         self.opening = Opening::Closed;
         self.status = CORE_IS_GONE.to_string();
@@ -82,6 +96,9 @@ impl View {
 
     /// Takes the answer to what was asked last, and goes on with the row that waited for it.
     pub(super) fn take_reply(&mut self, reply: &Reply) {
+        if self.is_ahead_of_the_list(reply) {
+            return self.exchange.keep_until_the_list(reply.clone());
+        }
         match (self.exchange.answered(), reply) {
             (
                 Some(Asked::Typed(planned)),
@@ -117,6 +134,22 @@ impl View {
             (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
             // What the look finds comes as pushes. A core that refuses is ending, and the link closes.
             (Some(Asked::ToLook), _) => {}
+            (Some(Asked::Files), Reply::Ok(Answer::Files(files))) => self.list_the_files(files),
+            (Some(Asked::Nodes { file }), Reply::Ok(Answer::NodesToAdd(nodes))) => {
+                self.list_the_nodes(file, nodes);
+            }
+            (Some(Asked::Added), Reply::Ok(Answer::BlockAdded { block })) => {
+                self.go_to_the_added_block(block.number);
+            }
+            (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
+                self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
+            }
+            (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
+                self.read_again_without_the_block();
+            }
+            (Some(Asked::Removed), reply) => {
+                self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
+            }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -124,6 +157,19 @@ impl View {
             None if self.has_a_paused_row() => {}
             None => self.rest_the_heads(),
         }
+    }
+
+    /// Whether the changes of `reply` were made after a list that has not come yet, so that they are of blocks
+    /// that are not here. The reply is judged once that list is taken. Where a push was missed it does
+    /// not come: the document is to be read then, and the reply is judged at once.
+    fn is_ahead_of_the_list(&self, reply: &Reply) -> bool {
+        let (Reply::Ok(Answer::Typed { changes, .. })
+        | Reply::Ok(Answer::Undone { changes, .. })
+        | Reply::Ok(Answer::Redone { changes, .. })) = reply
+        else {
+            return false;
+        };
+        !self.exchange.is_to_read_again() && self.document.copy().is_before_the_finding_of(changes)
     }
 
     /// The row that waits has made an edit, which the core put in `group`.
@@ -151,11 +197,28 @@ impl View {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) {
-        let landings = planned.landings_after(made, changes);
+        let landings = self.landings_of(planned, made, changes);
         match self.apply(made, changes).left {
             Left::Nothing => self.land_where_the_text_changed(landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
         }
+    }
+
+    /// Where the edits of `planned` leave the heads. The changes of a reply whose list is missing are of blocks
+    /// that are not here, so only they themselves say it.
+    fn landings_of(
+        &mut self,
+        planned: &PlannedEdits,
+        made: &[WireMade],
+        changes: &[WireBlockChange],
+    ) -> Vec<Landing> {
+        let lists = self.exchange.lists_since_the_edits();
+        let copy = self.document.copy();
+        if copy.is_before_the_finding_of(changes) {
+            return planned.landings_behind_their_texts(made, changes);
+        }
+        let planned_in = lists.first().map_or(copy, ListInFlight::before);
+        planned.landings_after(&planned_in.own_changes(made), changes, &lists)
     }
 
     fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
@@ -169,7 +232,7 @@ impl View {
     /// does. It is so whether the text was so before the edit was planned or only after it.
     ///
     /// The core is not asked: the text shown is not the one the edit would be made in. Once the file is back
-    /// the core tells of it by a change, or the document is read, and then the text can be edited again.
+    /// the core gives the block again, or the document is read, and then the text can be edited again.
     pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
         let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
         let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));
@@ -214,62 +277,137 @@ impl View {
         }
     }
 
+    // --- The list to add from ---
+
+    fn list_the_files(&mut self, files: &[String]) {
+        let prompt = self.take_prompt();
+        self.set_prompt(prompt.map(|prompt| prompt.with_files(files.to_vec())));
+    }
+
+    fn list_the_nodes(&mut self, file: String, nodes: &[WireNodeToAdd]) {
+        let prompt = self.take_prompt();
+        self.set_prompt(prompt.map(|prompt| prompt.with_nodes(file, nodes.to_vec())));
+    }
+
+    /// The core has added block number `block`. The document is read again, as the reply does not say where
+    /// the block is among the others, and the cursor then goes to its first byte. The mode stays.
+    fn go_to_the_added_block(&mut self, block: u64) {
+        let start = Position { block, byte: 0 };
+        self.exchange.the_paused_row_has_moved_a_head();
+        self.exchange.read_again_and_land(vec![Landing::at(start)]);
+    }
+
+    /// Nothing is added: closes the list, whose line is where `why` is said, and ends the row that waits.
+    ///
+    /// What was typed behind it was for the list, or for the block that was to be added, and is let go: the
+    /// `x` of `fix` run as a command would take a character out of the text.
+    fn end_the_adding_saying(&mut self, why: String) {
+        self.exchange.let_go_of_the_keys_in_line();
+        self.close_the_list();
+        self.end_the_row_saying(why);
+    }
+
+    /// Closes the list to add from, if it is open, with a `j` that has begun `j k` in its line. A prompt that asks
+    /// for an action stays.
+    fn close_the_list(&mut self) {
+        if self.is_choosing() {
+            self.drop_the_keys_so_far();
+            self.set_prompt(None);
+        }
+    }
+
+    // --- Taking a block out ---
+
+    /// The core has taken the block out. The document is read again, and the cursor goes to what took its place as
+    /// where anybody takes a block out (see `carry_the_places`): when the list is told of, or with the document.
+    fn read_again_without_the_block(&mut self) {
+        self.exchange.the_paused_row_has_moved_a_head();
+        self.exchange.read_again();
+    }
+
+    /// The block is not taken out: says `why`. The keys in line behind that were typed for the block that was to
+    /// take its place. They do all that they do, but for their edits: those would be in the one that stays.
+    fn stay_with_the_block_saying(&mut self, why: String) {
+        self.exchange.nothing_is_taken_out();
+        self.end_the_row_saying(why);
+        self.let_go_of_what_was_typed_for_it();
+    }
+
+    // --- The document ---
+
     /// Takes a reply of the opening exchange, or the document that was read again. Heads that waited
     /// for the document land in it.
     fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
-        let says_the_summary = self.status == self.document.copy().summary_text();
-        let indents = self.indents_and_the_text_up_to_them();
+        let opens_for_the_first_time = is_of_another_connection && self.files_before.is_none();
+        let says_the_summary = self.says_the_summary();
+        let before = self.document.copy().clone();
+        let edits_that_went = self.edits_that_went_text(reply);
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
-            let of_before = view.blocks_of_before();
-            // Until the exchange is done a block may still go in above, and the cursor starts there.
-            if !had_opened {
-                view.selections = view
-                    .selections
-                    .in_blocks(|block| of_before.contains(&block));
-            }
-            view.put_the_selections_in_the_text();
-            view.move_the_clicks_in_line(|at| {
-                let is_there = !is_of_another_connection || of_before.contains(&at.block);
-                is_there.then_some(at)
-            });
+            view.carry_the_places(before);
         });
-        self.keep_the_indents_still_there(indents);
+        if is_of_another_connection {
+            self.keep_the_clicks_in_the_blocks_of_before();
+            self.notice = edits_that_went.or(self.notice.take());
+        }
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
         if self.has_opened() {
             self.show_the_notice_from_before_the_close();
         }
-        self.have_the_core_look_for_a_text_to_come(reply);
+        if opens_for_the_first_time {
+            self.go_to_the_file_to_show();
+        }
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
         match reply {
             Reply::Refused(refusal) => {
-                self.status = refusal.text.clone();
-                // A row that waited for nothing else ends.
-                if let Some(row) = self.exchange.row_to_go_on_with() {
-                    self.take_the_end_of(row);
-                }
+                self.take_a_refusal_to_read(&refusal.text, &landings);
             }
             // Reading again is nobody's action: what the status says of one stays.
-            Reply::Ok(_) if had_opened && !says_the_summary => {}
-            Reply::Ok(_) => self.status = self.document.copy().summary_text(),
+            Reply::Ok(_) if had_opened && !says_the_summary => {
+                self.land_where_the_text_changed(landings);
+            }
+            Reply::Ok(_) => {
+                self.status = self.document.copy().summary_text();
+                self.land_where_the_text_changed(landings);
+            }
         }
-        if !matches!(reply, Reply::Refused(_)) {
-            self.land_where_the_text_changed(landings);
+    }
+
+    /// Says `why` the document is not read, and lands at none of `landings`. Where one waited, `why` is said
+    /// before anything that is let go for want of it.
+    fn take_a_refusal_to_read(&mut self, why: &str, landings: &[Landing]) {
+        self.status = why.to_string();
+        if !landings.is_empty() {
+            self.give_notice(why.to_string());
         }
+        // A row that waited for nothing else ends.
+        if let Some(row) = self.exchange.row_to_go_on_with() {
+            self.take_the_end_of(row);
+        }
+        self.stay_with_no_landing(landings);
     }
 
     /// The blocks that the document had, of the same file, when the last connection closed, too. In a
     /// view that opens for the first time there are none.
     fn blocks_of_before(&self) -> BTreeSet<u64> {
-        let same_file =
-            |block: &&WireBlock| self.files_before.get(&block.number) == Some(&block.file);
+        let Some(files_before) = &self.files_before else {
+            return BTreeSet::new();
+        };
+        let same_file = |block: &&WireBlock| files_before.get(&block.number) == Some(&block.file);
         let blocks = self.blocks().iter().filter(same_file);
         blocks.map(|block| block.number).collect()
+    }
+
+    /// The document came from another connection, which may give the numbers anew: a click or a drag in line
+    /// that is in any other block has no place any more.
+    fn keep_the_clicks_in_the_blocks_of_before(&mut self) {
+        let of_before = self.blocks_of_before();
+        self.move_the_clicks_in_line(|at| of_before.contains(&at.block).then_some(at));
     }
 
     /// The opening exchange is over. A notice that the close of a connection put away is shown again, as
@@ -279,13 +417,63 @@ impl View {
         self.notice = self.notice.take().or(before);
     }
 
+    /// What to say where `reply` is the first document of a core that was started again, and unsaved edits that are
+    /// shown here went with the one before: which file they were in, or in how many. `None` where none went.
+    fn edits_that_went_text(&self, reply: &Reply) -> Option<String> {
+        let Reply::Ok(Answer::Document(document)) = reply else {
+            return None;
+        };
+        let files = self.document.copy().files_whose_edits_went(document);
+        let place = match files.len() {
+            0 => return None,
+            1 => files.into_iter().collect(),
+            count => format!("{count} files"),
+        };
+        Some(format!(
+            "the core was started again: unsaved edits in {place} are lost"
+        ))
+    }
+
+    /// Puts the cursor at the start of the first block of the file that the window was started with, of those that
+    /// show their text. With no file, or none of its blocks shown, it stays at the top. A block that is still to be
+    /// added goes in at the top, where the cursor is. The window begins at the block.
+    fn go_to_the_file_to_show(&mut self) {
+        let copy = self.document.copy();
+        let is_of_the_file = |block: &&WireBlock| {
+            self.show.as_ref() == Some(&block.file) && copy.is_up_to_date(block.number)
+        };
+        if let Some(block) = copy.blocks().iter().find(is_of_the_file) {
+            let start = Position {
+                block: block.number,
+                byte: 0,
+            };
+            self.land(&[Landing::at(start)]);
+            self.document.begin_at(start);
+        }
+    }
+
     /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
     /// date does not have them, so nothing lands in it, and with no landing left the selections stay.
-    fn land_where_the_text_changed(&mut self, mut landings: Vec<Landing>) {
+    fn land_where_the_text_changed(&mut self, landings: Vec<Landing>) {
         let copy = self.document.copy();
-        landings.retain(|landing| !copy.is_out_of_date(landing.at.block));
-        if !landings.is_empty() {
-            self.land(&landings);
+        let (here, not_here): (Vec<Landing>, Vec<Landing>) = landings
+            .into_iter()
+            .partition(|landing| copy.is_up_to_date(landing.at.block));
+        if here.is_empty() {
+            self.stay_with_no_landing(&not_here);
+        } else {
+            self.land(&here);
+        }
+    }
+
+    /// Nothing lands at `landings`, and the selections stay. What waits in line was typed for the first of them. So
+    /// it is let go, unless the cursor is in that block already: an edit there is refused with the reason.
+    fn stay_with_no_landing(&mut self, landings: &[Landing]) {
+        let head = self.first_head();
+        let is_elsewhere =
+            |landing: &Landing| head.is_none_or(|head| head.block != landing.at.block);
+        if landings.first().is_some_and(is_elsewhere) {
+            self.let_go_of_what_was_typed_for_it();
         }
     }
 
@@ -298,29 +486,166 @@ impl View {
             .iter()
             .map(|landing| landing.selection_in(&text))
             .collect();
-        self.selections = landed.kept_in(&text).without_repeats();
+        self.selections = landed
+            .kept_in(&text)
+            .on_the_lines_they_are_in(self.blocks())
+            .without_repeats();
         self.take_the_indents_given_at(landings);
         self.show_the_head();
     }
 
     /// Takes what the core tells of itself. It leaves alone what waits, the keys so far, the notice
-    /// and the status.
+    /// and the status, but for how many blocks there are.
+    ///
+    /// A change to a block that the copy does not have says nothing, and neither does one to a block that
+    /// is lost or whose file cannot be read: it was made before that was known, and the list that gives the block
+    /// again has its text.
     pub(super) fn take_push(&mut self, push: &Push) {
         match push {
             Push::BlockChanged { change, .. } => {
-                self.take_changes(std::slice::from_ref(change));
+                if !self.document.copy().waits_for_the_list(change.block) {
+                    self.take_changes(std::slice::from_ref(change));
+                }
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
-            Push::BlockLost { block, .. } => self.take_a_loss(*block),
-            // The list is not taken from the push yet: the document that is read has it.
-            Push::BlocksChanged { .. } => self.exchange.read_again(),
+            Push::BlockLost { block, list, .. } => self.take_a_loss(*block, *list),
+            Push::BlocksChanged {
+                list,
+                order,
+                blocks,
+                ..
+            } => self.take_the_list(*list, order, blocks),
+        }
+        self.judge_the_reply_that_was_kept();
+    }
+
+    /// Takes a reply that was kept until its list, if there is one. It is kept again where the list has not come.
+    fn judge_the_reply_that_was_kept(&mut self) {
+        if let Some(reply) = self.exchange.reply_kept_until_the_list() {
+            self.take_reply(&reply);
         }
     }
 
     /// Shows block number `block` as lost, with the text it had. All else stays as it is: what is selected,
     /// the mode, and what waits.
-    fn take_a_loss(&mut self, block: u64) {
-        self.document.take_loss(block, self.colours.as_ref());
+    fn take_a_loss(&mut self, block: u64, list: u64) {
+        let told = self.document.take_loss(block, list, self.colours.as_ref());
+        if told == Told::ToReadAgain {
+            self.exchange.read_again();
+        }
+    }
+
+    /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] has them. Every place that the view
+    /// holds stays on its line, as after a reading. A status that said how many
+    /// blocks there are says it anew.
+    fn take_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) {
+        let says_the_summary = self.says_the_summary();
+        match self.show_the_list(list, order, blocks) {
+            Told::HadIt => {}
+            Told::ToReadAgain => self.exchange.read_again(),
+            Told::Taken if says_the_summary => {
+                self.status = self.document.copy().summary_text();
+            }
+            Told::Taken => {}
+        }
+    }
+
+    fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
+        let before = self.document.copy().clone();
+        self.keeping_the_head_in_the_window(|view| {
+            let colours = view.colours.as_ref();
+            let told = view.document.take_list(list, order, blocks, colours);
+            if told == Told::Taken {
+                view.carry_the_places(before);
+            }
+            told
+        })
+    }
+
+    /// Whether the status row says how many blocks there are, and nothing of what somebody did.
+    fn says_the_summary(&self) -> bool {
+        self.status == self.document.copy().summary_text()
+    }
+
+    /// Brings every place that the view holds to the blocks there are now, `before` being those there were: each
+    /// where `ThroughTheList` has it. The keys so far, what waits, the mode and an open composition are no
+    /// places, and stay as they are, but for what was typed for a text that is gone.
+    ///
+    /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
+    /// blocks that were here before the connection closed keep a selection until then.
+    fn carry_the_places(&mut self, before: DocumentCopy) {
+        if self.has_opened() {
+            self.carry_them_through_the_list(before);
+        } else {
+            self.keep_them_in_the_blocks_of_before();
+        }
+        self.put_the_selections_in_the_text();
+        self.move_the_clicks_in_line(Some);
+    }
+
+    fn carry_them_through_the_list(&mut self, before: DocumentCopy) {
+        let typed_for = self.place_typed_for();
+        let after = self.document.copy();
+        let through = ThroughTheList::of(before.blocks(), after.blocks());
+        self.selections = self.selections.carried(&through);
+        self.exchange.carry_the_places(&through);
+        self.changes = std::mem::take(&mut self.changes).carried(&through);
+        // An edit with no answer may be on its way into the empty block: what is behind it was for there too.
+        let has_edits = self.exchange.has_edits_with_no_answer();
+        let goes_on = |place| {
+            through.still_shows(place) || (!has_edits && through.goes_on_from_an_empty_block(place))
+        };
+        let is_gone = typed_for.is_some_and(|place| !goes_on(place));
+        if has_edits {
+            let list = ListInFlight::of(before, after.clone());
+            self.exchange.remember_the_list(list);
+        }
+        if is_gone {
+            self.let_go_of_what_was_typed_for_it();
+        }
+    }
+
+    /// The selections and what waits after the connection had closed: those in blocks that were here before.
+    fn keep_them_in_the_blocks_of_before(&mut self) {
+        let of_before = self.blocks_of_before();
+        let typed_for = self.place_typed_for();
+        self.selections = self
+            .selections
+            .in_blocks(|block| of_before.contains(&block));
+        if typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
+            self.let_go_of_what_was_typed_for_it();
+        }
+    }
+
+    /// The place that what waits is typed for: where the first cursor goes once the document has been read, or
+    /// else where it is. While a block is being added it is in that one, and in no block that is here. Nor is it
+    /// here where the person has the cursor's own block taken out: it is then in the one that takes its place.
+    fn place_typed_for(&self) -> Option<Position> {
+        if self.exchange.is_adding_a_block() {
+            return None;
+        }
+        let place = self.exchange.first_landing().or_else(|| self.first_head());
+        place.filter(|place| !self.exchange.has_taken_out(place.block))
+    }
+
+    /// The text that [`View::place_typed_for`] is in is not shown, and what waits in line was typed for it. It is
+    /// done all the same, but for its edits: they would be in another text. So an `escape` in line leaves typing, and
+    /// a `j` that has begun `j k` is ended by the `k` and typed by no other key. An operator that waits gives up: the
+    /// motion that comes next is for the text that is shown. That is said, as nothing else shows it.
+    ///
+    /// Only the first cursor is asked, as no action makes a second one yet.
+    fn let_go_of_what_was_typed_for_it(&mut self) {
+        if self.waiting().operator().is_some() {
+            self.drop_what_waits();
+            self.give_notice(OPERATOR_WAS_LET_GO.to_string());
+        }
+        // While the prompt is open, what waits in line was typed for its line.
+        if self.prompt().is_none() {
+            self.exchange.what_waits_was_typed_for_what_is_gone();
+            let begun = self.keys.take_the_keys_so_far();
+            self.keys
+                .keep_the_keys(begun.map(KeysSoFar::for_what_is_gone));
+        }
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
@@ -353,11 +678,15 @@ impl View {
     /// stay on their text. `made` numbers those that are the view's own edits.
     pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
+            let own = view.document.copy().own_changes(made);
             let applied = view.document.take_changes(changes, view.colours.as_ref());
             view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();
-            view.move_the_clicks_in_line(|at| Some(place_after(at, made, &applied.changes)));
+            view.move_the_clicks_in_line(|at| {
+                let own = own.get(&at.block).copied();
+                Some(place_after(at, own, &applied.changes))
+            });
             view.changes = std::mem::take(&mut view.changes).followed(&applied.changes);
             applied
         })
@@ -403,25 +732,26 @@ impl View {
         self.selections = self
             .selections
             .kept_in(&text)
-            .not_past_their_line_ends(&text);
+            .not_past_their_line_ends(&text)
+            .on_the_lines_they_are_in(self.blocks());
         if !self.has_a_paused_row() {
             self.rest_the_heads();
         }
     }
 
-    /// A moment has passed: the core may have a text to give by now that it had not, and whoever was
-    /// changing a block whose mark is in doubt may have done.
+    /// A moment has passed: whoever was changing a block whose mark is in doubt may have done by now. A list
+    /// that a reply waits for should have come: the document that is read has what it would have told, and the
+    /// reply waits no more.
     pub(super) fn read_what_waited_a_moment(&mut self) {
-        if self.has_something_to_read_in_a_moment() {
+        if self.exchange.waits_for_a_list() || self.has_something_to_read_in_a_moment() {
             self.exchange.read_again();
         }
+        self.judge_the_reply_that_was_kept();
     }
 
-    /// Whether a text is to come, or a mark is in doubt.
+    /// Whether a mark is in doubt, and there is a core to ask.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
-        let is_in_doubt =
-            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_text_to_come();
-        self.has_opened() && is_in_doubt()
+        self.has_opened() && self.exchange.is_to_read_in_a_moment()
     }
 
     // --- The disk ---
@@ -433,16 +763,14 @@ impl View {
             self.exchange.have_the_core_look();
         }
     }
+}
 
-    /// Has the core look at the disk when `reply` is the document, and a block in it has a text to come that
-    /// had none in the last reading, or had followed another change then: the disk has changed, and the
-    /// core has not taken that in.
-    ///
-    /// A block that is read the same again asks for no other look, so this ends.
-    fn have_the_core_look_for_a_text_to_come(&mut self, reply: &Reply) {
-        if let Reply::Ok(Answer::Document(read)) = reply {
-            self.exchange.has_read(blocks_with_a_text_to_come(read));
-        }
+/// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked, and
+/// `no_answer` says so.
+fn why_not_done(reply: &Reply, no_answer: &str) -> String {
+    match reply {
+        Reply::Refused(refusal) => refusal.text.clone(),
+        Reply::Ok(_) => no_answer.to_string(),
     }
 }
 
@@ -463,17 +791,4 @@ fn saved_file_text(saved: &WireSavedFile) -> String {
         Some(refusal) if refusal.text.contains(&saved.file) => refusal.text.clone(),
         Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
-}
-
-/// The blocks that the core has a text to give of in a moment, as `read` came from it: the number of each,
-/// and of the last change it had followed. Block 2 that is behind after change 5 is `(2, 5)`.
-///
-/// They are not asked of the copy: that keeps the text it had of such a block, with the number of that text.
-fn blocks_with_a_text_to_come(read: &WireDocument) -> BTreeSet<(u64, u64)> {
-    let waits =
-        |block: &&WireBlock| why_out_of_date(block).is_some_and(|why| why.passes_in_a_moment());
-    let waiting = read.blocks.iter().filter(waits);
-    waiting
-        .map(|block| (block.number, block.last_change))
-        .collect()
 }

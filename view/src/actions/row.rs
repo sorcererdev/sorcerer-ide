@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use crate::actions::action::{Action, OperatorName};
 use crate::changes::{Recording, RowDone};
 use crate::keys::mapping::Typed;
+use crate::typed_for::TypedFor;
 
 /// What a row does after an action.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,7 @@ pub(crate) struct Beginning {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
     left: VecDeque<Action>,
+    typed_for: TypedFor,
     beginning: Beginning,
     /// What ran, for the record of the change that the row may be part of.
     ran: Recording,
@@ -71,6 +73,7 @@ impl Row {
     pub(crate) fn of(actions: Vec<Action>, beginning: Beginning) -> Row {
         Row {
             left: actions.into(),
+            typed_for: TypedFor::WhatIsShown,
             beginning,
             ran: Recording::default(),
             asked: Recording::default(),
@@ -84,6 +87,16 @@ impl Row {
     /// Takes the next action off the row, or gives `None` when all have run.
     pub(crate) fn take_next(&mut self) -> Option<Action> {
         self.left.pop_front()
+    }
+
+    /// The same row, whose keys were typed for `typed_for`.
+    pub(crate) fn of_keys_typed_for(self, typed_for: TypedFor) -> Row {
+        Row { typed_for, ..self }
+    }
+
+    /// What its keys were typed for. Where that is gone, the edits that are left of it are let go.
+    pub(crate) fn typed_for(&self) -> TypedFor {
+        self.typed_for
     }
 
     /// Puts `action` before all that is left.

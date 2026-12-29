@@ -11,6 +11,7 @@ use crate::register::RegisterName;
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::DocumentText;
+use crate::selections::through_the_list::ThroughTheList;
 
 /// The change that is open, if one is.
 ///
@@ -196,6 +197,14 @@ impl Changes {
             .collect();
         self.with_given_indents(followed)
     }
+
+    /// The same once the blocks are others: the given indents are where `through` has them, and the rest is as
+    /// it was.
+    pub(crate) fn carried(self, through: &ThroughTheList) -> Changes {
+        let given = self.given_indents.iter();
+        let carried = given.filter_map(|indent| indent.carried(through)).collect();
+        self.with_given_indents(carried)
+    }
 }
 
 impl OpenChange {
@@ -343,6 +352,16 @@ impl GivenIndent {
         let is_whole = start.byte + self.bytes.len() == end.byte;
         is_whole.then_some(GivenIndent {
             block: self.block,
+            bytes: start.byte..end.byte,
+        })
+    }
+
+    /// The same once the blocks are others. `None` when its blanks are not known to be there still, on one line
+    /// of one block.
+    fn carried(&self, through: &ThroughTheList) -> Option<GivenIndent> {
+        let (start, end) = through.stretch(self.start(), self.end())?;
+        (start.block == end.block).then_some(GivenIndent {
+            block: start.block,
             bytes: start.byte..end.byte,
         })
     }

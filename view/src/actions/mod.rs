@@ -3,6 +3,7 @@
 pub mod action;
 pub mod edits;
 pub mod last_line;
+pub mod lists_in_flight;
 pub mod operators;
 pub mod pasting;
 pub mod registry;

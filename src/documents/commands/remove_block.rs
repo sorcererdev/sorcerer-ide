@@ -6,6 +6,7 @@ use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_event::DocumentEvent;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
+use crate::documents::internals::domain::list_number::ListNumber;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::workspace::FilePath;
@@ -60,6 +61,7 @@ fn without_the_block(
     Ok(Changed {
         tells: DocumentEvent::BlocksChanged {
             document: name.clone(),
+            list: ListNumber::default(),
             order: without.order(),
             blocks: Vec::new(),
         },

@@ -387,11 +387,15 @@ fn block_lost_is_one_line_of_json() {
     let lost = Push::BlockLost {
         document: "main".to_string(),
         block: 1,
+        list: 1,
     };
 
     let line = serde_json::to_string(&lost).unwrap();
 
-    assert_eq!(line, r#"{"push":"block_lost","document":"main","block":1}"#);
+    assert_eq!(
+        line,
+        r#"{"push":"block_lost","document":"main","block":1,"list":1}"#
+    );
     assert_eq!(lost.document(), "main");
     assert_eq!(
         serde_json::from_str::<Message>(&line).unwrap(),
@@ -405,6 +409,7 @@ fn blocks_changed_is_one_line_of_json() {
     let block = core.while_serving(|| core.add_version_a("main"));
     let changed = Push::BlocksChanged {
         document: "main".to_string(),
+        list: 1,
         order: vec![2, 1],
         blocks: vec![block.clone()],
     };
@@ -413,7 +418,7 @@ fn blocks_changed_is_one_line_of_json() {
 
     let block = serde_json::to_string(&block).unwrap();
     let expected = format!(
-        r#"{{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{block}]}}"#
+        r#"{{"push":"blocks_changed","document":"main","list":1,"order":[2,1],"blocks":[{block}]}}"#
     );
     assert_eq!(line, expected);
     assert_eq!(changed.document(), "main");
@@ -421,6 +426,41 @@ fn blocks_changed_is_one_line_of_json() {
         serde_json::from_str::<Message>(&line).unwrap(),
         Message::Push(changed)
     );
+}
+
+#[test]
+fn a_document_has_the_number_of_its_list_in_json() {
+    let core = WatchedCore::in_memory();
+
+    let read = core.while_serving(|| {
+        core.add_version_a("main");
+        send(&core.protocol, &document_text("main")).unwrap()
+    });
+
+    let line = serde_json::to_string(&read).unwrap();
+    assert!(
+        line.starts_with(r#"{"ok":{"document":{"name":"main","list":1,"blocks":[{"#),
+        "{line}"
+    );
+    assert_eq!(serde_json::from_str::<Reply>(&line).unwrap(), read);
+}
+
+/// As an older core writes them.
+#[test]
+fn a_line_with_no_number_of_the_list_reads_as_0() {
+    let lines = [
+        r#"{"push":"block_lost","document":"main","block":1}"#,
+        r#"{"push":"blocks_changed","document":"main","order":[],"blocks":[]}"#,
+        r#"{"ok":{"document":{"name":"main","blocks":[]}}}"#,
+    ];
+
+    let lists = lines.map(|line| match serde_json::from_str(line).unwrap() {
+        Message::Push(Push::BlockLost { list, .. } | Push::BlocksChanged { list, .. }) => list,
+        Message::Reply(Reply::Ok(Answer::Document(document))) => document.list,
+        other => panic!("expected a list, got {other:?}"),
+    });
+
+    assert_eq!(lists, [0, 0, 0]);
 }
 
 #[test]
@@ -521,7 +561,8 @@ fn a_deleted_file_reaches_a_watcher_as_a_lost_block() {
         told,
         Message::Push(Push::BlockLost {
             document: "main".to_string(),
-            block: 1
+            block: 1,
+            list: 2,
         })
     );
 }

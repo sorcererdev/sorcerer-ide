@@ -52,6 +52,7 @@ fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
     let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     let document = WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     };
     let reply = Reply::Ok(Answer::Document(document));
@@ -295,8 +296,6 @@ fn a_window_can_start_in_the_second_block() {
 
 #[test]
 fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
-    let mut behind = block("src/a.rs", "one\n");
-    behind.state = "behind".to_string();
     let mut lost = block("src/b.rs", "two\n");
     lost.state = "lost".to_string();
     let mut unreadable = block("src/c.rs", "three\n");
@@ -305,16 +304,51 @@ fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
     let mut unsaved = block("src/d.rs", "four\n");
     unsaved.unsaved = true;
 
-    let view = view_of(vec![behind, lost, unreadable, unsaved], 20);
+    let view = view_of(vec![lost, unreadable, unsaved], 20);
 
     assert_eq!(
         texts(&view.frame()),
         [
-            "# src/a.rs  lines 1-1  behind",
             "# src/b.rs  lines 1-1  lost",
             "# src/c.rs  lines 1-1  unreadable: it is not UTF-8",
             "# src/d.rs  lines 1-1  unsaved",
             "four",
+        ]
+    );
+}
+
+/// Such a block may have no text to tell it by. A whole file is told by its path, and a block that shows its
+/// text by that.
+#[test]
+fn the_header_of_a_lost_block_has_its_label() {
+    let now = WireBlock {
+        kind: "function_item".to_string(),
+        first_line: "fn now(&self) -> SystemTime {".to_string(),
+        lines: (35, 37),
+        ..block("src/a.rs", "")
+    };
+    let in_state = |state: &str, reason: Option<&str>, block: &WireBlock| WireBlock {
+        state: state.to_string(),
+        reason: reason.map(str::to_string),
+        ..block.clone()
+    };
+    let not_utf8 = Some("src/a.rs is not UTF-8 text.");
+    let blocks = vec![
+        in_state("lost", None, &now),
+        in_state("unreadable", not_utf8, &now),
+        in_state("lost", None, &block("src/b.rs", "one\n")),
+        now,
+    ];
+
+    let frame = view_of(blocks, 20).frame();
+
+    assert_eq!(
+        texts(&frame)[..4],
+        [
+            "# src/a.rs  lines 35-37  lost  function_item fn now(&self) -> SystemTime {",
+            "# src/a.rs  lines 35-37  unreadable: src/a.rs is not UTF-8 text.  function_item fn now(&self) -> SystemTime {",
+            "# src/b.rs  lines 1-1  lost",
+            "# src/a.rs  lines 35-37",
         ]
     );
 }
@@ -339,6 +373,7 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
 
     let short = WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks: vec![block("src/a.rs", "x\ny\n")],
     };
     let reply = Reply::Ok(Answer::Document(short));

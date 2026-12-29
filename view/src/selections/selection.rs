@@ -6,6 +6,7 @@ use crate::keys::settings_in_force::InForce;
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
 use crate::selections::text::{DocumentText, Line};
+use crate::selections::through_the_list::ThroughTheList;
 use crate::selections::whole_lines::whole_lines_between;
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
@@ -68,6 +69,16 @@ impl Covered {
         };
         let is_over_blocks = left.start.block != left.end.block;
         (is_over_blocks || left.start.byte < left.end.byte).then_some(left)
+    }
+
+    /// It once the blocks are others, or `None` where its text is not known to be there still.
+    pub(crate) fn carried(&self, through: &ThroughTheList) -> Option<Covered> {
+        let (start, end) = through.stretch(self.start, self.end)?;
+        Some(Covered {
+            start,
+            end,
+            ..*self
+        })
     }
 }
 
@@ -217,6 +228,23 @@ impl Selection {
         } else {
             followed
         }
+    }
+
+    /// The selection once the blocks are others: each end where [`ThroughTheList::place`] has it. The head goes
+    /// on wanting its column. Where the text around one end is shown no more the anchor is at the head, as nobody
+    /// chose what is between the two then. `None` where no block shows a text.
+    pub(crate) fn carried(&self, through: &ThroughTheList) -> Option<Selection> {
+        let still_shows_both = through.still_shows(self.anchor) && through.still_shows(self.head);
+        let carried = Selection {
+            anchor: through.place(self.anchor)?,
+            head: through.place(self.head)?,
+            ..*self
+        };
+        Some(if still_shows_both {
+            carried
+        } else {
+            carried.with_its_anchor_at_the_head()
+        })
     }
 
     /// The empty selection where it is, or at its line's end when it is behind that: the byte after

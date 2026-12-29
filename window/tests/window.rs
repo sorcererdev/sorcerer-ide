@@ -17,6 +17,7 @@ use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_window::colouring::colour_on_a_thread;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::Painted;
+use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
 use sorcerer_ide_window::theme::Theme;
@@ -550,6 +551,123 @@ fn the_prompt_is_painted_in_the_status_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+    let before = last_painted(&window, cx);
+
+    cx.simulate_keystrokes("space a f i x");
+
+    let painted = last_painted(&window, cx);
+    assert_eq!(painted.rows.len(), 20);
+    assert_eq!(painted.frame.rows.len(), before.frame.rows.len() - 1);
+    assert_eq!(painted.rows[..18], before.rows[..18]);
+    assert_eq!(text_of(&painted.rows[18]), format!("> {A_PATH}"));
+    assert_eq!(painted.rows[18][0].colour, theme_of(&painted).key_name());
+    assert_eq!(text_of_the_last_row(&painted), "add: fix");
+    let cursor = painted.cursor.expect("a cursor to see");
+    assert_eq!((cursor.row, cursor.shape), (19, CursorShape::Bar));
+    assert!(is_near(cursor.x, width * 8.));
+}
+
+/// Nothing is shown yet, so no block is in the way of any row.
+#[gpui::test]
+fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_colour_of_a_key(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let nothing_shown = core.settled(view_with_the_mapping(None, None));
+    let (window, cx) = window_of_20_rows(nothing_shown, cx);
+
+    cx.simulate_keystrokes("space a enter");
+
+    let painted = last_painted(&window, cx);
+    let theme = theme_of(&painted);
+    let listed = list_painted(&painted);
+    assert!(listed.len() > 1);
+    assert!(text_of(&listed[0]).starts_with("> "));
+    assert_eq!(listed[0][0].colour, theme.key_name());
+    for row in &listed[1..] {
+        assert!(text_of(row).starts_with("  "));
+        assert_eq!(row[0].colour, theme.colour(Colour::Plain));
+    }
+}
+
+/// The whole file is shown, so every node of it is in the document.
+#[gpui::test]
+fn a_row_that_cannot_be_chosen_has_the_status_colour(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space a enter");
+
+    let painted = last_painted(&window, cx);
+    assert_eq!(text_of_the_last_row(&painted), "add: fixed_clock.rs > ");
+    let listed = list_painted(&painted);
+    assert!(!listed.is_empty());
+    for row in listed {
+        let text = text_of(&row);
+        assert!(text.starts_with("  "), "{text}");
+        assert!(text.ends_with("(in the document)"), "{text}");
+        assert_eq!(row[0].colour, theme_of(&painted).status());
+    }
+}
+
+/// The list has one row, row 18, above its prompt. A drag that begins on it selects nothing. The person's
+/// mapping closes the list at a click, so that a click the view is given shows: one on the text does.
+#[gpui::test]
+fn a_click_on_the_list_does_nothing(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let own = "name = \"mine\"\nparent = \"vim\"\n\n[[layer]]\nwhen = \"list == open\"\nclick = \"prompt_cancel\"\n";
+    let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(own.to_string())));
+    let (window, cx) = window_of_20_rows(core.settled(view), cx);
+    cx.simulate_keystrokes("space a");
+    let before = last_painted(&window, cx);
+
+    for row in [18, 19] {
+        click(cx, on_row(row, px(1.)));
+        assert_eq!(last_painted(&window, cx), before, "row {row}");
+    }
+    press_the_button(cx, on_row(18, px(1.)));
+    move_with_the_button_held(cx, on_row(3, px(1.)));
+    assert_eq!(last_painted(&window, cx), before);
+
+    click(cx, on_row(3, px(1.)));
+    assert_eq!(last_painted(&window, cx).frame.choices, None);
+}
+
+/// The view gives up to 10 rows of the list however small the window is. Those painted are the ones that fit,
+/// the chosen one among them.
+#[gpui::test]
+fn the_list_goes_into_a_small_window(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let nothing_shown = core.settled(view_with_the_mapping(None, None));
+    let (window, cx) = window_of_20_rows(nothing_shown, cx);
+    cx.simulate_keystrokes("space a enter ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n");
+    let chosen = text_of(&list_painted(&last_painted(&window, cx))[5]);
+    assert!(chosen.starts_with("> "), "{chosen}");
+
+    for height in [5, 3, 2] {
+        cx.simulate_resize(size(px(800.), LINE_HEIGHT * height as f32));
+        cx.run_until_parked();
+
+        let painted = last_painted(&window, cx);
+        assert_eq!(painted.rows.len(), height);
+        assert_eq!(text_of_the_last_row(&painted), "add: fixed_clock.rs > ");
+        let above: Vec<String> = painted.rows[..height - 1]
+            .iter()
+            .map(|row| text_of(row))
+            .collect();
+        assert_eq!(above.last(), Some(&chosen), "{height} rows");
+    }
+    for height in [1, 0] {
+        cx.simulate_resize(size(px(800.), LINE_HEIGHT * height as f32));
+        cx.run_until_parked();
+
+        assert_eq!(last_painted(&window, cx).rows.len(), height);
+    }
+}
+
+#[gpui::test]
 fn a_copy_to_plus_reaches_the_clipboard(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (_window, cx) = window_over(core.settled_view(A_PATH), cx);
@@ -702,6 +820,23 @@ fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
         })
         .expect("the frame holds a keyword");
     painted.rows[row][run].colour
+}
+
+/// The theme `painted` was painted in.
+fn theme_of(painted: &Painted) -> Theme {
+    if painted.background == Theme::Dark.background() {
+        Theme::Dark
+    } else {
+        Theme::Light
+    }
+}
+
+/// The painted rows of the list to add from, which are those just above the status row.
+fn list_painted(painted: &Painted) -> Vec<Vec<PaintedRun>> {
+    let choices = painted.frame.choices.as_ref().expect("the list is open");
+    let above_the_status = painted.rows.len().saturating_sub(1);
+    let listed = choices.rows.len().min(above_the_status);
+    painted.rows[above_the_status - listed..above_the_status].to_vec()
 }
 
 /// The text of each run of the last painted frame that has a colour.
