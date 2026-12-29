@@ -341,7 +341,7 @@ fn an_action_asked_for_by_name_while_the_core_is_gone() {
 #[test]
 fn the_list_of_keys_while_the_core_is_gone() {
     let mut view = view_of(vec![block(1, "one\n")]);
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     let lists = |view: &View, keys: &str| {
         let lines = view.frame().keys.unwrap();
         lines.iter().any(|line| line.keys == keys)
@@ -370,7 +370,7 @@ fn a_key_keeps_its_meaning_while_the_core_is_gone() {
         assert_eq!(anchor_and_head(&view), selected, "{key}");
         assert_eq!(view.status(), GONE, "{key}");
     }
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     let lines = view.frame().keys.unwrap();
     assert!(!lines.iter().any(|line| line.keys == "c"));
 

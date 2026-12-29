@@ -151,7 +151,7 @@ install both again, and stop the core and serve again.
 Every key is the mapping's. The built-in mapping is `view/src/keys/vim.toml`. A mapping of your
 own is `keys.toml` in the folder `sorcerer-ide` of `$XDG_CONFIG_HOME` (else `~/.config`; on
 Windows, of `%APPDATA%`). It is read once, when the window starts; a file with a fault is set aside
-whole, and the status row says the first fault with its line. `f1` lists the keys that can be
+whole, and the status row says the first fault with its line. `space ?` lists the keys that can be
 reached, `:` opens the prompt for an action by name, and `:q` closes the window.
 
 Begin your file with `parent = "vim"` to keep the built-in layers and add your own after them:

@@ -328,7 +328,7 @@ fn a_key_that_is_not_bound_leaves_the_list_open() {
 #[test]
 fn the_list_of_keys_is_not_shown_with_the_list() {
     let mut desk = Desk::on_version_a();
-    desk.press("f1");
+    desk.press("space ?");
     assert!(desk.view.frame().keys.is_some());
 
     desk.press("space a");

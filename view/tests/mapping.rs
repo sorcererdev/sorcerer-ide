@@ -355,7 +355,7 @@ fn the_built_in_mapping_reads_clean() {
 }
 
 #[test]
-fn blocks_are_added_and_taken_out_where_characters_are_not_typed() {
+fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
     let mapping = built_in("vim").expect("the built-in mapping");
     let key = |spelling: &str| Step::Key(Key::of_spelling(spelling).unwrap());
     let is_bound = |keys: [&str; 2], action: &str, mode: &str, prompt: &str| {
@@ -376,6 +376,8 @@ fn blocks_are_added_and_taken_out_where_characters_are_not_typed() {
     for (keys, action) in [
         (["space", "a"], "add_to_document"),
         (["space", "x"], "remove_from_document"),
+        (["space", "w"], "save"),
+        (["space", "?"], "show_keys"),
     ] {
         for mode in ["normal", "visual", "visual_line"] {
             assert!(is_bound(keys, action, mode, "closed"), "{action}, {mode}");

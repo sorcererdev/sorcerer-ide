@@ -16,11 +16,11 @@ use support::{VERSION_A, head, lost_block, press, view_of_blocks_with_mapping, v
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
 #[test]
-fn f1_opens_and_closes_the_list() {
+fn space_questionmark_opens_and_closes_the_list() {
     let mut view = view_of(BUILT_IN);
     assert_eq!(view.frame().keys, None);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(
         line_for(&view, "w"),
         Some(KeyHint {
@@ -30,17 +30,17 @@ fn f1_opens_and_closes_the_list() {
         })
     );
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(view.frame().keys, None);
 }
 
 /// The window shows 12 rows of the list, the last of them for what is left out.
 #[test]
 fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
-    let lines = listed(BUILT_IN, "f1");
+    let lines = listed(BUILT_IN, "space ?");
 
     let first: Vec<&str> = lines[..11].iter().map(|line| line.keys.as_str()).collect();
-    for keys in ["f1", ":", "w"] {
+    for keys in ["space ?", ":", "w"] {
         assert!(first.contains(&keys), "{keys} is not in {first:?}");
     }
 }
@@ -52,29 +52,29 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
         ("space a", Action::AddToDocument),
         ("space x", Action::RemoveFromDocument),
     ] {
-        for keys in ["f1", "f1 v", "f1 V"] {
+        for keys in ["space ?", "space ? v", "space ? V"] {
             let lines = listed(BUILT_IN, keys);
             let line = lines.iter().find(|line| line.keys == added).unwrap();
             assert_eq!(line.actions, action.text(), "{keys}");
             assert_eq!(line.sentence, sentence_of(&action), "{keys}");
         }
-        let typing = listed(BUILT_IN, "f1 i");
+        let typing = listed(BUILT_IN, "space ? i");
         assert!(typing.iter().all(|line| line.keys != added));
     }
 }
 
 #[test]
 fn the_first_lines_say_how_to_close_the_list_in_every_mode() {
-    for keys in ["f1 v", "f1 V", "f1 y"] {
+    for keys in ["space ? v", "space ? V", "space ? y"] {
         let lines = listed(BUILT_IN, keys);
-        assert!(keys_of(&lines[..11]).contains(&"f1"), "{keys}");
+        assert!(keys_of(&lines[..11]).contains(&"space ?"), "{keys}");
     }
 }
 
 #[test]
 fn a_binding_that_cannot_run_gives_way_to_the_one_below() {
     let mut view = view_of(BUILT_IN);
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(actions_for(&view, "0"), Some("move line_start".to_string()));
     assert!(
         all_actions(&view)
@@ -90,7 +90,7 @@ fn a_binding_that_cannot_run_gives_way_to_the_one_below() {
 fn after_an_operator_the_list_has_the_keys_that_finish_it() {
     let mut view = view_of(BUILT_IN);
 
-    press(&mut view, "f1 y");
+    press(&mut view, "space ? y");
 
     for (keys, actions) in [
         ("i w", "select inside_word_or_whole_lines"),
@@ -111,7 +111,7 @@ fn after_an_operator_the_list_has_the_keys_that_finish_it() {
 fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
     let given_up_by = ["v", ":", "ctrl-d", "ctrl-u"];
     let mut view = view_of(BUILT_IN);
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     for keys in given_up_by {
         assert_eq!(count_of(&view, keys), 1, "{keys} before the operator");
     }
@@ -121,7 +121,7 @@ fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
     for keys in given_up_by {
         assert_eq!(count_of(&view, keys), 0, "{keys}");
     }
-    for keys in ["i w", "w", "3", "\" <character>", "escape", "f1"] {
+    for keys in ["i w", "w", "3", "\" <character>", "escape", "space ?"] {
         assert_eq!(count_of(&view, keys), 1, "{keys}");
     }
 }
@@ -132,7 +132,7 @@ fn what_is_left_out_after_an_operator_still_hides_the_binding_below() {
     let mapping = format!("{BUILT_IN}[[layer]]\nkeys.\"w\" = \"set mode visual\"\n");
     let mut view = view_of(&mapping);
 
-    press(&mut view, "f1 y");
+    press(&mut view, "space ? y");
 
     assert_eq!(count_of(&view, "w"), 0);
 }
@@ -140,7 +140,7 @@ fn what_is_left_out_after_an_operator_still_hides_the_binding_below() {
 #[test]
 fn a_begun_sequence_leaves_what_can_follow() {
     let mut view = view_of(BUILT_IN);
-    press(&mut view, "f1 g");
+    press(&mut view, "space ? g");
     assert_eq!(
         keys_and_actions(&view.frame().keys.unwrap()),
         [("g g", "move first_line")]
@@ -157,7 +157,7 @@ fn a_begun_sequence_leaves_what_can_follow() {
 fn a_key_bound_to_false_is_left_out() {
     let lines = listed(
         "name = \"test\"\nparent = \"vim\"\n[[layer]]\nkeys.\"w\" = false\n",
-        "f1",
+        "space ?",
     );
 
     assert!(lines.iter().all(|line| line.keys != "w"));
@@ -167,7 +167,7 @@ fn a_key_bound_to_false_is_left_out() {
 #[test]
 fn a_list_of_actions_has_all_their_texts_and_sentences() {
     let mut view = view_of(BUILT_IN);
-    press(&mut view, "v l f1");
+    press(&mut view, "v l space ?");
 
     let line = line_for(&view, "y").unwrap();
 
@@ -213,20 +213,20 @@ fn with_no_text_the_list_still_opens() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![lost_block(1)]);
     assert!(view.selections().is_empty());
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
 
     assert_eq!(actions_for(&view, ":"), Some("ask_action".to_string()));
-    assert_eq!(actions_for(&view, "f1"), Some("show_keys".to_string()));
+    assert_eq!(actions_for(&view, "space ?"), Some("show_keys".to_string()));
     assert_eq!(actions_for(&view, "w"), None);
     assert_eq!(actions_for(&view, "click"), None);
 }
 
-/// A document with no text can still be left: `f1` says how, and `:q` closes the window.
+/// A document with no text can still be left: `space ?` says how, and `:q` closes the window.
 #[test]
 fn with_no_text_the_prompt_opens_and_closes_the_window() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![lost_block(1)]);
 
-    press(&mut view, "f1 :");
+    press(&mut view, "space ? :");
     assert_eq!(view.frame().prompt.as_deref(), Some(""));
     assert_eq!(
         actions_for(&view, "enter"),
@@ -325,7 +325,7 @@ fn the_open_list_takes_its_rows_from_the_text() {
     let mut view = opened(BUILT_IN);
     assert_eq!(view.frame().rows.len(), 20 - KEY_LIST_ROWS);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(view.frame().rows.len(), 20);
 }
 
@@ -370,11 +370,11 @@ fn opening_the_list_scrolls_just_enough_to_keep_the_head_in_view() {
     press(&mut view, "1 9 G");
     assert_eq!(row_of_the_cursor(&view), Some(19));
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(row_of_the_cursor(&view), Some(7));
     assert_eq!(first_line(&view), 12);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(row_of_the_cursor(&view), Some(7));
     assert_eq!(first_line(&view), 12);
 }
@@ -399,7 +399,7 @@ fn closing_the_list_at_the_end_fills_the_window() {
     press(&mut view, "G");
     assert_eq!(first_line(&view), 31);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
 
     assert_eq!(first_line(&view), 19);
     assert_eq!(last_line(&view), 38);
@@ -410,7 +410,7 @@ fn opening_the_list_leaves_a_head_that_was_out_of_view_there() {
     let mut view = view_of(BUILT_IN);
     view.take(Input::Wheel { rows: 10 });
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
 
     assert_eq!(first_line(&view), 10);
     assert_eq!(row_of_the_cursor(&view), None);
@@ -432,14 +432,14 @@ fn a_list_that_grows_keeps_the_head_in_view() {
 fn in_a_small_window_the_list_may_take_every_row() {
     let mut view = view_with_mapping(BUILT_IN, 5);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(view.frame().rows, vec![]);
     press(&mut view, "j ctrl-d ctrl-u G g g");
     view.take(Input::Wheel { rows: 100 });
     view.take(Input::Click(Pointer { row: 0, column: 0 }));
     assert_eq!(row_of_the_cursor(&view), None);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert_eq!(view.frame().rows.len(), 5);
 }
 
@@ -449,9 +449,9 @@ fn a_half_window_set_by_a_count_outlives_the_list() {
 
     press(&mut view, "3 ctrl-d");
     assert_eq!(line_of_the_head(&view), 4);
-    press(&mut view, "f1 ctrl-d");
+    press(&mut view, "space ? ctrl-d");
     assert_eq!(line_of_the_head(&view), 7);
-    press(&mut view, "f1 ctrl-d");
+    press(&mut view, "space ? ctrl-d");
     assert_eq!(line_of_the_head(&view), 10);
 }
 
@@ -494,7 +494,7 @@ fn view_of(mapping: &str) -> View {
 
 fn opened(mapping: &str) -> View {
     let mut view = view_of(mapping);
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     view
 }
 

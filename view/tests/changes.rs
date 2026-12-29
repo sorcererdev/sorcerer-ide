@@ -164,7 +164,9 @@ fn a_move_while_typing_begins_another_change() {
 fn what_moves_no_head_leaves_the_change_open() {
     let mut desk = Desk::on_text("one\n");
 
-    desk.press("i a f1 f1");
+    desk.press("i a");
+    run(&mut desk.view, "show_keys");
+    run(&mut desk.view, "show_keys");
     desk.view.take(Input::Wheel { rows: 1 });
     desk.press("b escape u");
 

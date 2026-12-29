@@ -200,7 +200,7 @@ fn text_that_was_taken_back_whole() {
 fn what_waited_and_what_is_never_recorded() {
     let mut desk = desk_on("a b c d e f g h\n");
 
-    desk.press("2 \" + f1 d 3 w f1");
+    desk.press("2 \" + space ? d 3 w space ?");
 
     let record = desk.view.recorded_change().unwrap().clone();
     assert_eq!(record.count, Some(6));

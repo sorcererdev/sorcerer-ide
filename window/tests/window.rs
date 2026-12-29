@@ -489,7 +489,7 @@ fn the_key_list_is_painted_above_the_status_row(cx: &mut TestAppContext) {
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
     let before = last_painted(&window, cx);
 
-    cx.simulate_keystrokes("f1");
+    cx.simulate_keystrokes("space ?");
 
     let painted = last_painted(&window, cx);
     assert_eq!(painted.rows.len(), 20);
@@ -507,7 +507,7 @@ fn the_key_list_goes_into_a_small_window(cx: &mut TestAppContext) {
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
     cx.simulate_resize(size(px(800.), LINE_HEIGHT * 5.));
 
-    cx.simulate_keystrokes("f1");
+    cx.simulate_keystrokes("space ?");
 
     let painted = last_painted(&window, cx);
     assert_eq!(painted.rows.len(), 5);
@@ -521,7 +521,7 @@ fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("f1");
+    cx.simulate_keystrokes("space ?");
     assert_eq!(cursor_painted(&window, cx).row, 1);
     press_as_reported(cx, "shift-g->G");
     assert_eq!(cursor_painted(&window, cx).row, 6);
@@ -534,7 +534,7 @@ fn opening_the_key_list_keeps_a_cursor_on_the_last_row(cx: &mut TestAppContext) 
     click(cx, on_row(18, px(1.)));
     let text_under_the_cursor = last_painted(&window, cx).rows[18].clone();
 
-    cx.simulate_keystrokes("f1");
+    cx.simulate_keystrokes("space ?");
 
     assert_eq!(cursor_painted(&window, cx).row, 6);
     assert_eq!(last_painted(&window, cx).rows[6], text_under_the_cursor);
@@ -544,7 +544,7 @@ fn opening_the_key_list_keeps_a_cursor_on_the_last_row(cx: &mut TestAppContext) 
 fn a_click_on_the_key_list_or_the_status_row_does_nothing(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
-    cx.simulate_keystrokes("f1");
+    cx.simulate_keystrokes("space ?");
     let before = last_painted(&window, cx);
 
     for row in [7, 18, 19] {

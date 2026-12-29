@@ -240,7 +240,7 @@ fn only_what_moves_a_head_or_uses_a_selection_brings_it_into_view() {
         ("3", false),
         ("\" +", false),
         ("v", false),
-        ("f1", false),
+        ("space ?", false),
         (":", false),
         (": x backspace escape", false),
         ("z", false),

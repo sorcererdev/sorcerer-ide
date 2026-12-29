@@ -410,7 +410,9 @@ fn a_new_line_whose_reply_has_a_gap() {
 
 #[test]
 fn what_leaves_the_line_and_the_change_alone_leaves_the_indent() {
-    let mut desk = desk_after("  a\nb\n", 0, "o f1 f1");
+    let mut desk = desk_after("  a\nb\n", 0, "o");
+    run(&mut desk.view, "show_keys");
+    run(&mut desk.view, "show_keys");
     desk.view.take(Input::Wheel { rows: 1 });
     run(&mut desk.view, "ask_action");
     desk.press("escape x escape");

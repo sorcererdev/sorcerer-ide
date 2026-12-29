@@ -753,7 +753,7 @@ fn the_block_can_go_while_the_clipboard_is_awaited() {
     assert_eq!(view.status(), "paste after cannot run now");
     assert_eq!(view.next_request(), None);
 
-    press(&mut view, "f1");
+    press(&mut view, "space ?");
     assert!(view.frame().keys.is_some());
 }
 
