@@ -23,7 +23,8 @@ impl ListInFlight {
         &self.before
     }
 
-    /// Those of `changes` that the text of the list has, and those that came after it.
+    /// Those of `changes` that the text of the list has, and those that came after it. The changes of a file are
+    /// numbered in one row for all its blocks, so the last that any block of it has tells the two apart.
     fn had_and_later(
         &self,
         changes: &[WireBlockChange],
@@ -38,6 +39,8 @@ impl ListInFlight {
 
     /// `landing`, which went through the changes `had` of the list's text, in the blocks that the list has. A
     /// block whose edges stayed keeps it at its byte. `own` is the number of the edit that it is of.
+    ///
+    /// Only a finding of the core moves the edges of a block, so one with the same finding on both sides kept them.
     fn carry(
         &self,
         landing: Landing,

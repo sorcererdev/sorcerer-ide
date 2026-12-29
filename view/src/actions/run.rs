@@ -520,6 +520,9 @@ impl ToAnOperator<'_> {
 /// Runs one action that can run, with no operator waiting for it. One that asks something of the
 /// core has it sent, and the row pauses.
 fn run(action: &Action, view: &mut View) -> Ran {
+    if view.lets_go_of_edits() && is_an_edit(action, view) {
+        return view.let_go_of_an_edit();
+    }
     match action {
         Action::Move(target) => view.move_selections(target),
         Action::Extend(target) => view.extend_selections(target),
@@ -575,6 +578,21 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
     Ran::GoesOn
+}
+
+/// Whether `action` is there to change the text, with no operator waiting for it. An operator is not, until
+/// it has its text: it may still wait for a motion. Nor is a paste, which may have lost what it is to go over
+/// and then says so. Both let go of their edits themselves.
+fn is_an_edit(action: &Action, view: &View) -> bool {
+    let is_none_yet = matches!(
+        action,
+        Action::Operator(_)
+            | Action::Paste(_)
+            | Action::Save
+            | Action::AddToDocument
+            | Action::PromptAccept
+    );
+    asks_the_core(action, view) && !is_none_yet
 }
 
 /// Puts what `changed` gives in the place of the prompt. When that is `None` the prompt closes with

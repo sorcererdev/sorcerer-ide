@@ -35,6 +35,7 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::typed_for::TypedFor;
 use crate::view::given_indents::DoneWith;
 
 /// Shown when nobody can say whether what was typed last has arrived.
@@ -72,6 +73,8 @@ pub struct View {
     pub(super) colours: Box<dyn Colours>,
     /// The mapping, the contexts, what waits, the keys so far and the prompt.
     pub(super) keys: KeyState,
+    /// What the keys or the row that are taken now were typed for.
+    pub(super) typed_for: TypedFor,
     /// What was last copied.
     pub(super) register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
@@ -127,6 +130,7 @@ impl View {
             last_typed: LastTyped::HasAnAnswer,
             colours,
             keys: KeyState::at_the_start(mapping),
+            typed_for: TypedFor::WhatIsShown,
             register: None,
             effects: VecDeque::new(),
             key_list: KeyListState::default(),
@@ -197,10 +201,10 @@ impl View {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
             self.list_anew();
-            let Some(next) = self.next_in_line() else {
+            let Some((next, typed_for)) = self.next_in_line() else {
                 break;
             };
-            self.take_now(next);
+            self.take_from_the_line(next, typed_for);
         }
         self.give_up_a_composition_with_no_place();
     }
@@ -225,11 +229,23 @@ impl View {
         self.take_now(next);
     }
 
-    fn next_in_line(&mut self) -> Option<InLine> {
+    fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
         if self.is_opening() {
             return None;
         }
         self.exchange.next_in_line()
+    }
+
+    /// Takes `next`, which was in line and typed for `typed_for`. An operator, a count or a register that only
+    /// keys for a gone text have begun is given up behind the last of those: a `w` pressed now is for the text
+    /// that is shown, and is no end of their `d`.
+    fn take_from_the_line(&mut self, next: InLine, typed_for: TypedFor) {
+        self.typed_for = typed_for;
+        self.take_now(next);
+        self.typed_for = TypedFor::WhatIsShown;
+        if typed_for == TypedFor::WhatIsGone && !self.exchange.has_more_for_what_is_gone() {
+            self.drop_what_waits();
+        }
     }
 
     fn take_now(&mut self, next: InLine) {
@@ -253,7 +269,7 @@ impl View {
 
     pub(super) fn run_now(&mut self, action: Action) {
         if let Some(insert) = self.insert_of_the_keys_so_far() {
-            return self.type_and_go_on(insert, InLine::Action(action));
+            return self.type_and_go_on(insert, self.typed_for, InLine::Action(action));
         }
         self.drop_the_keys_so_far();
         self.run_a_row_of(vec![action]);
@@ -393,25 +409,35 @@ impl View {
     /// them, they are kept and the next key decides. With `j k` bound where a person types, `j` waits,
     /// and an `a` after it types the `j` and is then looked up by itself.
     fn take_pressed(&mut self, pressed: Pressed) {
-        let begun = self.keys.take_the_keys_so_far();
-        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
+        let keys = self.keys_with(pressed);
+        let typed_for = keys.typed_for();
         match self.asked_for_by(&keys) {
-            AskedFor::Actions(actions) => self.run_a_row_of(actions),
+            AskedFor::Actions(actions) => self.run_a_row_typed_for(typed_for, actions),
             AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
             AskedFor::ToTypeAndGoOn(insert, last) => {
-                self.type_and_go_on(insert, InLine::Pressed(last));
+                self.type_and_go_on(insert, typed_for, InLine::Pressed(last));
             }
+        }
+    }
+
+    /// The keys so far, which are forgotten, and `pressed` behind them.
+    fn keys_with(&mut self, pressed: Pressed) -> KeysSoFar {
+        let begun = self.keys.take_the_keys_so_far();
+        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
+        match self.typed_for {
+            TypedFor::WhatIsShown => keys,
+            TypedFor::WhatIsGone => keys.for_what_is_gone(),
         }
     }
 
     /// Runs `insert`, which types what a sequence would lose, and ends that sequence. Then it takes what
     /// ended it, `next`: at once when the text went into the prompt, and after the core's reply when
-    /// it went into the document.
-    fn type_and_go_on(&mut self, insert: Action, next: InLine) {
+    /// it went into the document. The sequence was typed for `typed_for`.
+    fn type_and_go_on(&mut self, insert: Action, typed_for: TypedFor, next: InLine) {
         self.drop_the_keys_so_far();
-        self.run_a_row_of(vec![insert]);
+        self.run_a_row_typed_for(typed_for, vec![insert]);
         if self.has_a_paused_row() {
-            self.exchange.put_first_in_line(next);
+            self.exchange.put_first_in_line(next, self.typed_for);
         } else {
             self.take_now(next);
         }
@@ -462,9 +488,14 @@ impl View {
     }
 
     /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
-    /// no sequence has begun, one of its keys typed no character, or characters go nowhere.
+    /// no sequence has begun, one of its keys typed no character, characters go nowhere, or what they were typed
+    /// for is gone.
     pub(super) fn insert_of_the_keys_so_far(&self) -> Option<Action> {
-        self.insert_of(self.keys.keys_so_far()?.typed()?)
+        let keys = self.keys.keys_so_far()?;
+        match keys.typed_for() {
+            TypedFor::WhatIsShown => self.insert_of(keys.typed()?),
+            TypedFor::WhatIsGone => None,
+        }
     }
 
     fn insert_of(&self, text: String) -> Option<Action> {
@@ -486,7 +517,7 @@ impl View {
     fn run_for_the_pointer(&mut self, pointed: Pointed, actions: Vec<Action>) {
         if pointed.ends_a_sequence() {
             if let Some(insert) = self.insert_of_the_keys_so_far() {
-                return self.type_and_go_on(insert, InLine::Pointed(pointed));
+                return self.type_and_go_on(insert, self.typed_for, InLine::Pointed(pointed));
             }
             self.drop_the_keys_so_far();
         }
@@ -495,16 +526,23 @@ impl View {
 
     /// Runs `actions` as a row of their own.
     pub(super) fn run_a_row_of(&mut self, actions: Vec<Action>) {
+        self.run_a_row_typed_for(self.typed_for, actions);
+    }
+
+    fn run_a_row_typed_for(&mut self, typed_for: TypedFor, actions: Vec<Action>) {
         let beginning = Beginning {
             typed: self.settings_in_force().typed,
             has_a_selection: !self.selections.are_all_empty(),
         };
-        self.run_the_row(Row::of(actions, beginning));
+        self.run_the_row(Row::of(actions, beginning).of_keys_typed_for(typed_for));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.
     pub(super) fn run_the_row(&mut self, mut row: Row) {
-        match run_in_order(&mut row, self) {
+        let before = std::mem::replace(&mut self.typed_for, row.typed_for());
+        let row_is = run_in_order(&mut row, self);
+        self.typed_for = before;
+        match row_is {
             RowIs::Paused => self.exchange.pause(row),
             RowIs::AtItsEnd => {
                 self.rest_the_heads();

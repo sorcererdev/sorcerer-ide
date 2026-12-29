@@ -17,6 +17,7 @@ pub mod prompt;
 pub mod register;
 pub mod scroll;
 pub mod shown_document;
+pub mod typed_for;
 pub mod waiting;
 // spellbook:end view-top-level-files
 // spellbook:region view-top-level-folders (from view/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

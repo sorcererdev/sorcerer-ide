@@ -11,6 +11,7 @@ use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_afte
 use crate::actions::lists_in_flight::ListInFlight;
 use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
+use crate::keys::lookup::KeysSoFar;
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
@@ -33,9 +34,6 @@ const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
-
-/// Shown when the block with the first cursor went while keys were in line behind an edit.
-const KEYS_WERE_LET_GO: &str = "the block is gone, and so are the keys typed after that";
 
 impl View {
     // --- The connection ---
@@ -487,27 +485,34 @@ impl View {
     }
 
     fn carry_them_through_the_list(&mut self, before: DocumentCopy) {
-        let after = self.document.copy().clone();
-        let through = ThroughTheList::of(before.blocks(), after.blocks());
         let first_head = self.first_head();
+        let after = self.document.copy();
+        let through = ThroughTheList::of(before.blocks(), after.blocks());
         self.selections = self.selections.carried(&through);
         self.exchange.carry_the_places(&through);
         self.changes = std::mem::take(&mut self.changes).carried(&through);
+        let is_gone = first_head.is_some_and(|head| !through.still_shows(head));
+        if self.exchange.has_edits_with_no_answer() {
+            let list = ListInFlight::of(before, after.clone());
+            self.exchange.remember_the_list(list);
+        }
         // While the prompt is open, what waits in line was typed for its line.
         let was_typed_at_the_head = self.prompt().is_none();
-        if was_typed_at_the_head && first_head.is_some_and(|head| !through.still_shows(head)) {
-            self.let_go_of_the_keys_in_line();
+        if was_typed_at_the_head && is_gone {
+            self.let_go_of_the_edits_typed_for_it();
         }
-        self.exchange
-            .remember_the_list(ListInFlight::of(before, after));
     }
 
     /// The text that the first cursor was in is shown no more, and what waits in line was typed for it. It is
-    /// typed nowhere else. A refusal that is on the status row says it already.
-    fn let_go_of_the_keys_in_line(&mut self) {
-        if self.exchange.let_go_of_the_keys_in_line() && self.notice.is_none() {
-            self.give_notice(KEYS_WERE_LET_GO.to_string());
-        }
+    /// done all the same, but for its edits: they would be in another text. So an `escape` in line leaves typing, and
+    /// a `j` that has begun `j k` is ended by the `k` and typed by no other key.
+    ///
+    /// Only the first cursor is asked, as no action makes a second one yet.
+    fn let_go_of_the_edits_typed_for_it(&mut self) {
+        self.exchange.what_waits_was_typed_for_what_is_gone();
+        let begun = self.keys.take_the_keys_so_far();
+        self.keys
+            .keep_the_keys(begun.map(KeysSoFar::for_what_is_gone));
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

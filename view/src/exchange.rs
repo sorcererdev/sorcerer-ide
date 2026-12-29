@@ -15,6 +15,7 @@ use crate::pointed::Pointed;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::typed_for::TypedFor;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -127,7 +128,7 @@ pub(crate) struct Exchange {
     landings: Vec<Landing>,
     paused: Option<Row>,
     /// The oldest first.
-    in_line: VecDeque<InLine>,
+    in_line: VecDeque<(InLine, TypedFor)>,
 }
 
 /// How often the edits asked for last are asked for.
@@ -256,7 +257,8 @@ impl Exchange {
             || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
         let mut in_line = self.in_line.iter();
         has_an_edit
-            || in_line.any(|next| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
+            || in_line
+                .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
     }
 
     /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
@@ -375,27 +377,34 @@ impl Exchange {
     /// of the core is not asked for.
     pub(crate) fn end_the_row(&mut self) -> Option<Row> {
         self.wanted = None;
+        self.lists.clear();
         self.paused.take()
     }
 
     /// Puts `next` behind all that is in line.
     pub(crate) fn put_in_line(&mut self, next: InLine) {
-        self.in_line.push_back(next);
+        self.in_line.push_back((next, TypedFor::WhatIsShown));
     }
 
     /// Puts `next` before all that is in line, as it was pressed before them.
-    pub(crate) fn put_first_in_line(&mut self, next: InLine) {
-        self.in_line.push_front(next);
+    pub(crate) fn put_first_in_line(&mut self, next: InLine, typed_for: TypedFor) {
+        self.in_line.push_front((next, typed_for));
     }
 
     /// The first in line, once no row is paused and the exchange is settled. With a reading due the
     /// text is out of step, and an edit planned in it could be refused.
-    pub(crate) fn next_in_line(&mut self) -> Option<InLine> {
+    pub(crate) fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
         if self.has_a_paused_row() || !self.is_settled() {
             None
         } else {
             self.in_line.pop_front()
         }
+    }
+
+    /// Whether the first in line was typed for a text that is gone.
+    pub(crate) fn has_more_for_what_is_gone(&self) -> bool {
+        let first = self.in_line.front();
+        first.is_some_and(|(_, typed_for)| *typed_for == TypedFor::WhatIsGone)
     }
 
     /// Whether what comes now goes in line: a row waits, or something is in line before it.
@@ -452,7 +461,7 @@ impl Exchange {
 
     /// Has the place of each click and drag in line go where `moved` says: the text has changed.
     pub(crate) fn move_the_places_in_line(&mut self, moved: impl Fn(Position) -> Option<Position>) {
-        for next in &mut self.in_line {
+        for (next, _) in &mut self.in_line {
             if let InLine::Pointed(pointed) = next {
                 *pointed = pointed.with_its_place(&moved);
             }
@@ -472,25 +481,37 @@ impl Exchange {
             .collect();
     }
 
-    /// The first cursor's text is shown no more. What was typed in line behind it was meant for that text, so it
-    /// is let go, and typed nowhere else. A click has a place of its own, and stays. Says whether anything was
-    /// let go.
-    pub(crate) fn let_go_of_the_keys_in_line(&mut self) -> bool {
-        let had = self.in_line.len();
+    /// The list to add from has nothing to give, or the block that was to be added is not there to type in, and
+    /// what was typed in line behind it was for its line or for that block. All of it is let go, as a letter of
+    /// one is a command where the prompt has closed. A click has a place of its own, and stays.
+    pub(crate) fn let_go_of_the_keys_in_line(&mut self) {
         self.in_line
-            .retain(|next| matches!(next, InLine::Pointed(_)));
-        self.in_line.len() < had
+            .retain(|(next, _)| matches!(next, InLine::Pointed(_)));
+    }
+
+    /// The text of the first cursor is shown no more. The row that waits was typed for it, and so was all that is
+    /// in line. A click has a place of its own.
+    pub(crate) fn what_waits_was_typed_for_what_is_gone(&mut self) {
+        let row = self.paused.take();
+        self.paused = row.map(|row| row.of_keys_typed_for(TypedFor::WhatIsGone));
+        for (next, typed_for) in &mut self.in_line {
+            if !matches!(next, InLine::Pointed(_)) {
+                *typed_for = TypedFor::WhatIsGone;
+            }
+        }
     }
 
     // --- Lists that are taken while an answer is awaited ---
 
-    /// A list was taken. Edits that have no answer were planned before it, and land through it.
+    /// A list was taken while edits had no answer. They were planned before it, and land through it.
     pub(crate) fn remember_the_list(&mut self, list: ListInFlight) {
-        let has_edits = matches!(self.wanted, Some(Wanted::Edits { .. }))
-            || matches!(self.awaited, Some(Asked::Typed(_)));
-        if has_edits {
-            self.lists.push(list);
-        }
+        self.lists.push(list);
+    }
+
+    /// Whether edits are wanted or awaited, which a list that is taken now is to be remembered for.
+    pub(crate) fn has_edits_with_no_answer(&self) -> bool {
+        matches!(self.wanted, Some(Wanted::Edits { .. }))
+            || matches!(self.awaited, Some(Asked::Typed(_)))
     }
 
     /// The lists that were taken since the edits were asked for that have their answer now.

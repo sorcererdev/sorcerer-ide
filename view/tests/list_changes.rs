@@ -1338,6 +1338,105 @@ fn a_key_in_line_that_is_let_go_is_said() {
     assert_eq!(view.blocks()[0].text, "two\n");
 }
 
+/// The block goes while `x` is in flight and `keys` are in line, in a mapping with `j k`.
+fn view_whose_block_went_with_in_line(keys: &str) -> View {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 1), "one\n"),
+        part_of("src/b.rs", 2, (1, 1), "two three\n"),
+    ];
+    let mut view = view_of_blocks_with_mapping(J_K, blocks);
+    press(&mut view, "i x");
+    assert!(view.next_request().is_some());
+    press(&mut view, keys);
+    view.take(list_changed(1, &[2], Vec::new()));
+    view.take(refused("no_such_block"));
+    view
+}
+
+/// All that the keys in line do is done, but for their edits. So an `escape` among them leaves typing, and what
+/// is pressed next is no text.
+#[test]
+fn the_keys_in_line_change_the_mode_and_no_text() {
+    for keys in ["y escape", "y j k", "enter backspace escape"] {
+        let mut view = view_whose_block_went_with_in_line(keys);
+
+        assert_eq!(view.next_request(), None, "{keys}");
+        assert_eq!(view.context("mode"), Some("normal"), "{keys}");
+        press(&mut view, "j");
+        assert_eq!(view.next_request(), None, "{keys}");
+    }
+}
+
+/// The same for the commands that edit, and for one that has only begun in line.
+#[test]
+fn a_command_in_line_changes_no_other_block() {
+    for keys in ["x", "d w", "d d", "c w y", "v e d", "u", ".", "o y", "p"] {
+        let mut view = view_whose_block_went_with_in_line(&format!("escape {keys}"));
+        assert_eq!(view.next_request(), None, "{keys}");
+        assert_eq!(view.register(), None, "{keys}");
+    }
+    let mut view = view_whose_block_went_with_in_line("escape d");
+    press(&mut view, "w");
+    assert_eq!(view.next_request(), None);
+}
+
+/// A `j` that has begun `j k` was typed for the text that is gone as well. A `k` still ends it, and any other
+/// key is typed without it.
+#[test]
+fn a_begun_j_is_not_typed_in_another_block() {
+    let with_a_j = || {
+        let blocks = vec![
+            part_of("src/a.rs", 1, (1, 1), "one\n"),
+            part_of("src/b.rs", 2, (1, 1), "two\n"),
+        ];
+        let mut view = view_of_blocks_with_mapping(J_K, blocks);
+        press(&mut view, "i j");
+        view.take(list_changed(1, &[2], Vec::new()));
+        view
+    };
+
+    let mut view = with_a_j();
+    assert_eq!(view.frame().typed_so_far, None);
+    press(&mut view, "a");
+    let a = (2, (0, 0), "a".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), a);
+
+    let mut view = with_a_j();
+    press(&mut view, "k");
+    assert_eq!(view.context("mode"), Some("normal"));
+    assert_eq!(view.next_request(), None);
+
+    for keys in ["y j", "j"] {
+        let mut view = view_whose_block_went_with_in_line(keys);
+        press(&mut view, "a");
+        assert_eq!(edit_in_a_block_asked(&mut view), a, "{keys}");
+    }
+}
+
+/// A row with more to do than the edit in flight does no more of it in another block: here a `.` that types
+/// what was typed before in two edits.
+#[test]
+fn a_repeat_does_not_go_on_in_another_block() {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 1), "one\n"),
+        part_of("src/b.rs", 2, (1, 1), "two\n"),
+    ];
+    let mut view = view_at(0, blocks);
+    for (key, answer) in [("o", change(1, 3, "\n")), ("x", change(2, 4, "x"))] {
+        press(&mut view, key);
+        assert!(view.next_request().is_some());
+        view.take(typed(vec![answer]));
+    }
+    press(&mut view, "escape .");
+    assert!(view.next_request().is_some());
+
+    view.take(list_changed(1, &[2], Vec::new()));
+    view.take(typed(vec![change(3, 5, "\n")]));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.context("mode"), Some("normal"));
+}
+
 /// The document is read, and brings a line that an agent put above. The edit planned before that is sent
 /// after it, and its reply has the agent's change too.
 #[test]

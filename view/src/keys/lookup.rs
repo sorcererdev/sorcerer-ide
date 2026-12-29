@@ -6,6 +6,7 @@ use crate::actions::action::Action;
 use crate::context::Context;
 use crate::keys::key::{Key, KeyPress};
 use crate::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
+use crate::typed_for::TypedFor;
 
 /// One thing pressed: a key, with the character it typed, if any, or the pointer.
 ///
@@ -85,6 +86,7 @@ impl fmt::Display for Pressed {
 pub struct KeysSoFar {
     sequence: Vec<Pressed>,
     began_in: Context,
+    typed_for: TypedFor,
 }
 
 impl KeysSoFar {
@@ -92,13 +94,14 @@ impl KeysSoFar {
     /// `next` in the context `now`.
     pub fn after(begun: Option<KeysSoFar>, next: Pressed, now: &Context) -> KeysSoFar {
         match begun {
-            Some(KeysSoFar { sequence, began_in }) => KeysSoFar {
-                sequence: [sequence, vec![next]].concat(),
-                began_in,
+            Some(begun) => KeysSoFar {
+                sequence: [begun.sequence, vec![next]].concat(),
+                ..begun
             },
             None => KeysSoFar {
                 sequence: vec![next],
                 began_in: now.clone(),
+                typed_for: TypedFor::WhatIsShown,
             },
         }
     }
@@ -129,6 +132,19 @@ impl KeysSoFar {
     /// The characters its keys typed, as one text. `None` when one of them typed none.
     pub fn typed(&self) -> Option<String> {
         text_typed_by(&self.sequence)
+    }
+
+    /// What the sequence was typed for: a text that is gone, when one of its keys was.
+    pub(crate) fn typed_for(&self) -> TypedFor {
+        self.typed_for
+    }
+
+    /// The same keys, now that the text they were typed for is gone.
+    pub(crate) fn for_what_is_gone(self) -> KeysSoFar {
+        KeysSoFar {
+            typed_for: TypedFor::WhatIsGone,
+            ..self
+        }
     }
 }
 

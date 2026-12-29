@@ -15,9 +15,13 @@ use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
+use crate::typed_for::TypedFor;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
+
+/// Shown where somebody removed the block with the cursor while keys that edit it waited for the core.
+const KEYS_WERE_LET_GO: &str = "the block is gone, and so are the keys typed after that";
 
 impl View {
     /// The prompt, while it is open.
@@ -204,6 +208,22 @@ impl View {
         }
         self.exchange.ask_to_type(planned, self.changes.group());
         Ran::Pauses
+    }
+
+    /// Whether what runs was typed for a text that is gone, so that no edit of it is made.
+    pub(crate) fn lets_go_of_edits(&self) -> bool {
+        self.typed_for == TypedFor::WhatIsGone
+    }
+
+    /// Makes no edit where one would have been made, and says so. A refusal that is on the status row says it
+    /// already. What an edit leaves behind is left all the same: nothing waits, and nothing is selected.
+    pub(crate) fn let_go_of_an_edit(&mut self) -> Ran {
+        self.drop_what_waits();
+        self.collapse_selections(End::Head);
+        if self.notice.is_none() {
+            self.give_notice(KEYS_WERE_LET_GO.to_string());
+        }
+        Ran::GoesOn
     }
 
     // --- Undo, redo and save ---

@@ -765,8 +765,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   that has the place of its own in the order. A selection with an end whose text is gone so has its anchor at its
   head. An indent or a text to paste over that is not known to be
   the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
-  open composition are no places. One case loses keys: where the first cursor's own line and block are gone, the
-  keys that wait in line were meant for that text. They are let go, and the status row says so.
+  open composition are no places. One case loses edits: where the first cursor's own line and block are gone, the
+  row that waits, the keys in line and a begun sequence were typed for that text (`typed_for.rs`). They still run
+  through the mapping, but the edits they would make are let go, and the status row says so. So an `escape` in line
+  leaves typing, no letter goes into another block, and a `j` that has begun `j k` is ended by a `k` and typed by
+  no other key.
 
   A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
   heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the

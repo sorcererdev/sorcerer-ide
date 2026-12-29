@@ -50,6 +50,9 @@ impl View {
         if self.exchange.has_lost_what_to_paste_over() {
             return self.give_the_paste_up(NOTHING_TO_PASTE_OVER);
         }
+        if self.lets_go_of_edits() {
+            return self.let_go_of_an_edit();
+        }
         match self.what_to_paste_from() {
             PasteFrom::Register(register) => self.paste_from(&register, place),
             PasteFrom::TheWindow => {
