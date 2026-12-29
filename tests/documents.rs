@@ -25,6 +25,7 @@ use sorcerer_ide::documents::{
 use sorcerer_ide::documents::{BlockTextEdit, InGroup};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
@@ -924,6 +925,28 @@ fn a_file_with_no_block_has_no_node_marked() {
     let nodes = nodes_to_add(&core.documents, &name("main"), &file(SYSTEM_CLOCK_PATH)).unwrap();
 
     assert!(nodes.iter().all(|node| node.in_block.is_none()));
+}
+
+/// The block is lost and its file was renamed away. The old path stays held, so catching the blocks up,
+/// under the documents' lock, reads nothing: only the listing of the nodes reads the file now there.
+#[test]
+fn a_lost_block_of_a_file_renamed_away_has_nodes_to_add_read_the_disk_once() {
+    let core = WithNow::new();
+    let request = RenameFileRequest {
+        file: file(A_PATH),
+        to: file("src/moved.rs"),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+    rename_file(&core.workspace, &request).unwrap();
+    core.follow();
+    assert_eq!(blocks_of_main(&core.documents)[0].state, BlockState::Lost);
+    core.disk.write(A_PATH, VERSION_A);
+    let reads_before = core.disk.reads_of(A_PATH);
+
+    // Refused until a look takes the new file in, as its change has no number yet. The reads count.
+    let _ = nodes_to_add(&core.documents, &name("main"), &file(A_PATH));
+
+    assert_eq!(core.disk.reads_of(A_PATH), reads_before + 1);
 }
 
 #[test]
