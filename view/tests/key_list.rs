@@ -25,6 +25,7 @@ fn space_questionmark_opens_and_closes_the_list() {
         line_for(&view, "w"),
         Some(KeyHint {
             keys: "w".to_string(),
+            name: None,
             actions: "move next_word_start".to_string(),
             sentence: sentence_of(&Action::of_text("move next_word_start").unwrap()).to_string(),
         })

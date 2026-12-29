@@ -41,6 +41,9 @@ pub enum Bound {
 pub struct Binding {
     pub sequence: Vec<Step>,
     pub bound: Bound,
+    /// What the list of keys says it does, such as `add a block`. Without one the list has the text of the
+    /// actions.
+    pub name: Option<String>,
 }
 
 /// Where the head may rest. The first value is the default.

@@ -32,14 +32,14 @@ keys."." = "repeat"
 [[layer]]
 when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
-keys."space a" = "add_to_document"
+keys."space a" = { do = "add_to_document", name = "add a block" }
 keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
 keys."l" = "move right"
 keys."w" = "move next_word_start"
-keys."space x" = "remove_from_document"
-keys."space w" = "save"
+keys."space x" = { do = "remove_from_document", name = "remove this block" }
+keys."space w" = { do = "save", name = "save" }
 keys."b" = "move previous_word_start"
 keys."e" = "move next_word_end"
 keys."v" = "set mode visual"
@@ -216,7 +216,7 @@ drag = ["drag_selection", "set mode visual"]
 # first line says how to close the list.
 [[layer]]
 when = "mode != insert and prompt == closed"
-keys."space ?" = "show_keys"
+keys."space ?" = { do = "show_keys", name = "show all keys" }
 
 # The prompt. A character that is typed goes into its line, without a binding.
 [[layer]]

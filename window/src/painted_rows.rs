@@ -120,13 +120,13 @@ fn key_rows(keys: &[KeyHint], rows: usize, palette: &Palette) -> Vec<Vec<Painted
 /// `w    move next_word_start  Moves each cursor to the target.`
 fn aligned(keys: &[KeyHint], palette: &Palette) -> Vec<Vec<PaintedRun>> {
     let keys_width = widest(keys.iter().map(|line| line.keys.as_str()));
-    let actions_width = widest(keys.iter().map(|line| line.actions.as_str()));
+    let labels_width = widest(keys.iter().map(KeyHint::label));
     keys.iter()
         .map(|line| {
             vec![
                 run(&format!("{:<keys_width$}  ", line.keys), palette.key_name),
                 run(
-                    &format!("{:<actions_width$}  ", line.actions),
+                    &format!("{:<labels_width$}  ", line.label()),
                     palette.code.plain.letters,
                 ),
                 run(&line.sentence, palette.status),

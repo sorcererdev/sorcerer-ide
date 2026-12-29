@@ -77,6 +77,7 @@ fn line_of(
     };
     (is_waited_for && is_run).then(|| KeyHint {
         keys: spelling_of(&sequence),
+        name: binding.name.clone(),
         actions: actions_text(actions),
         sentence: sentences_of(actions),
     })

@@ -175,6 +175,12 @@ it away and leaves typing. Any other key makes it text, so `j a` gives `ja`. The
 you stop at stays underlined until the next key. With an input method on that composes letters itself, such
 as a Japanese one, the letters never come as keys and `j k` does not work.
 
+A key can have a short name, which the lists of keys show in place of the text of its actions:
+
+```toml
+keys."space w" = { do = "save", name = "save" }
+```
+
 Give each layer of keys the mode it is for and `prompt == closed`, as here. A layer with
 `prompt == closed` alone holds while you type into the text too, and your layers come after the built-in
 ones, so it would take its keys from typing: with `H` bound in one, no `H` could be typed. A layer with

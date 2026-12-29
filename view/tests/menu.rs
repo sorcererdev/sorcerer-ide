@@ -146,6 +146,22 @@ fn the_menu_gives_way_to_the_full_list() {
     assert_eq!(listed(&view), None);
 }
 
+/// A binding with a name in the mapping has that, and any other the text of its actions.
+#[test]
+fn the_menu_has_the_names() {
+    let labels_after = |keys: &str| -> Vec<String> {
+        let mut view = view_of(BUILT_IN);
+        press(&mut view, keys);
+        pause(&mut view);
+        let lines = view.frame().keys.unwrap();
+        lines.iter().map(|line| line.label().to_string()).collect()
+    };
+
+    let after_space = ["show all keys", "add a block", "remove this block", "save"];
+    assert_eq!(labels_after("space"), after_space);
+    assert_eq!(labels_after("g"), ["move first_line"]);
+}
+
 /// Tells the view that the keys have waited, if it wants to know, as the window does after a short time.
 fn pause(view: &mut View) {
     if let Some(wait) = view.wait_wanted() {

@@ -90,10 +90,20 @@ pub enum ChoiceIs {
 pub struct KeyHint {
     /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
     pub keys: String,
+    /// The name the mapping gives the binding, if it does: `add a block` for `space a`.
+    pub name: Option<String>,
     /// The text of the action, or of each with `, ` between two.
     pub actions: String,
     /// What the registry says of the action, or of each in turn.
     pub sentence: String,
+}
+
+impl KeyHint {
+    /// What the keys do, in the fewest words there are: the name, or the text of the actions where there is
+    /// none. `space a` has `add a block`, and `g g` has `move first_line`.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.actions)
+    }
 }
 
 /// The cursor in a frame: its row, counted from 0 at the top of the frame, its column as the row is

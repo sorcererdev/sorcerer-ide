@@ -587,6 +587,20 @@ fn each_key_begins_the_wait_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_menu_is_painted_with_the_names_of_the_keys(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space");
+    pass(cx, 250);
+
+    let painted = last_painted(&window, cx);
+    let rows: Vec<String> = painted.rows.iter().map(|row| text_of(row)).collect();
+    assert!(rows.iter().any(|row| row.contains("add a block")));
+    assert!(!rows.iter().any(|row| row.contains("add_to_document")));
+}
+
+#[gpui::test]
 fn the_prompt_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
