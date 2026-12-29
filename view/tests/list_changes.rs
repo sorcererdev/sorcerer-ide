@@ -938,6 +938,74 @@ fn undo_takes_the_block_away_and_redo_brings_one_back() {
     assert_eq!(readings(&desk), 0);
 }
 
+/// Until the core has told that the two blocks are one again, all of the second is the line end of line 37. A key
+/// pressed before that goes where it goes after it.
+#[test]
+fn a_key_pressed_at_once_after_an_undo_goes_where_it_goes_later() {
+    let each = [
+        ("O x", "    x\n    }\n"),
+        ("o x", "    }\n    x\n"),
+        ("A enter x", "    }\n    x\n"),
+        ("i x", "    x}\n"),
+        ("a x", "    }x\n"),
+        ("A x", "    }x\n"),
+    ];
+    for (keys, lines) in each {
+        let as_it_ends = format!("        self.time\n{lines}");
+
+        let mut told_first = desk_with_later_typed();
+        told_first.press("escape u");
+        told_first.take_pushes_until_blocks(1);
+        told_first.press(keys);
+        let text = text_of_the_blocks(&told_first.view);
+        assert!(text.ends_with(&as_it_ends), "{keys}, told first: {text}");
+
+        let mut keys_first = desk_with_later_typed();
+        press(&mut keys_first.view, &format!("escape u {keys}"));
+        keys_first.let_the_reply_come();
+        let text = text_of_the_blocks(&keys_first.view);
+        assert!(text.ends_with(&as_it_ends), "{keys}, keys first: {text}");
+    }
+}
+
+/// The same where the undo leaves nothing at all in the block of the cursor. Its line is then in the block below,
+/// or begins in the one above.
+#[test]
+fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
+    let just = "f n space j u s t ( & s e l f ) space { }";
+    let each = [
+        (
+            format!("escape O {just}"),
+            "o x",
+            "    }\n    fn later(&self) {}\n    x\n",
+        ),
+        (
+            format!("escape O {just}"),
+            "A x",
+            "    }\n    fn later(&self) {}x\n",
+        ),
+        (format!("enter {just}"), "O x", "    x\n    }\n"),
+    ];
+    for (first, keys, lines) in each {
+        let mut desk = desk_with_later_typed();
+        desk.press(&first);
+        desk.take_pushes_until_blocks(3);
+
+        press(&mut desk.view, &format!("escape u {keys}"));
+        desk.let_the_reply_come();
+
+        let text = text_of_the_blocks(&desk.view);
+        let as_it_ends = format!("        self.time\n{lines}");
+        assert!(text.ends_with(&as_it_ends), "{first}, {keys}: {text}");
+    }
+}
+
+/// The texts of all the blocks, one behind the other.
+fn text_of_the_blocks(view: &View) -> String {
+    let texts = view.blocks().iter().map(|block| block.text.as_str());
+    texts.collect()
+}
+
 #[test]
 fn a_block_removed_by_somebody_else_leaves_the_cursor_where_it_was() {
     let mut desk = Desk::on_nodes(&[FN_NOW, FN_AT]);

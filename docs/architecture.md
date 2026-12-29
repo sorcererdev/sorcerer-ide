@@ -776,6 +776,13 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   was planned, and the core finds the bytes it named. Where it leaves the cursor is worked out from the reply's
   changes and the lists taken since it was planned, each list at its place among the changes
   (`actions/lists_in_flight.rs`).
+
+  An undo can take back the text of a block and leave only the line end of the line above, or nothing, until the
+  core has told that the two blocks are one again. A cursor at the start of such a block is put at the end of the
+  block above, or at the start of the one below, whichever has its line. So a key pressed at once goes where it
+  goes a moment later. `backspace` is not so: held down at the start of a block it stops there until the blocks
+  are one, as an edit changes the text of one block.
+
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,

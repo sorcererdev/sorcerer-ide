@@ -386,7 +386,10 @@ impl View {
             .iter()
             .map(|landing| landing.selection_in(&text))
             .collect();
-        self.selections = landed.kept_in(&text).without_repeats();
+        self.selections = landed
+            .kept_in(&text)
+            .on_the_lines_they_are_in(self.blocks())
+            .without_repeats();
         self.take_the_indents_given_at(landings);
         self.show_the_head();
     }
@@ -591,7 +594,8 @@ impl View {
         self.selections = self
             .selections
             .kept_in(&text)
-            .not_past_their_line_ends(&text);
+            .not_past_their_line_ends(&text)
+            .on_the_lines_they_are_in(self.blocks());
         if !self.has_a_paused_row() {
             self.rest_the_heads();
         }

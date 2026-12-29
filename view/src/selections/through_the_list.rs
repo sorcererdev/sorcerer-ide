@@ -161,10 +161,78 @@ fn bytes_of_the_line_above(blocks: &[WireBlock], block: &WireBlock, index: usize
     }
     let above = blocks.iter().take_while(|one| one.number != block.number);
     above
-        .filter(|one| are_of_one_text(one, block) && one.lines.1 == block.lines.0)
+        .filter(|one| has_the_line_of(one, block))
         .filter_map(|one| one.text.rsplit('\n').next())
         .map(str::len)
         .sum()
+}
+
+/// `at`, but the start of a block that begins inside a line is the end of the block above it, which has the line
+/// up to there: the same place of the file. With `    }` as the last of block 1 and its line end as all of block 2,
+/// byte 0 of block 2 is the byte behind the `}` in block 1.
+///
+/// So is the start of a block of which an undo has left nothing: the line there is the first of the block below.
+/// What is typed there, and what a line made beside it has as its indent, is then as it is once the core has told
+/// that they are one block again.
+pub(crate) fn on_the_line_it_is_in(at: Position, blocks: &[WireBlock]) -> Position {
+    let Some(index) = blocks.iter().position(|one| one.number == at.block) else {
+        return at;
+    };
+    if at.byte > 0 {
+        return at;
+    }
+    let block = &blocks[index];
+    let mut above = blocks[..index].iter().rev();
+    if let Some(one) = above.find(|one| has_the_start_of_the_line(one, block)) {
+        return Position {
+            block: one.number,
+            byte: one.text.len(),
+        };
+    }
+    let mut below = blocks[index + 1..].iter();
+    match below.find(|one| !one.text.is_empty() && begin_on_one_line(one, block)) {
+        Some(one) if block.text.is_empty() => start_of(one),
+        _ => at,
+    }
+}
+
+fn begin_on_one_line(one: &WireBlock, other: &WireBlock) -> bool {
+    are_of_one_text(one, other) && one.lines.0 == other.lines.0
+}
+
+/// The other way: `at`, but the end of a block that ends inside a line is the start of the block below it, which
+/// goes on with that line. Behind the `}` of that example it is byte 0 of block 2.
+///
+/// A line made there has the line end of block 2 for its own, and needs no other.
+pub(crate) fn where_its_line_goes_on(at: Position, blocks: &[WireBlock]) -> Position {
+    let Some(index) = blocks.iter().position(|one| one.number == at.block) else {
+        return at;
+    };
+    let block = &blocks[index];
+    let mut below = blocks[index + 1..].iter();
+    let goes_on = below.find(|one| !one.text.is_empty() && has_the_start_of_the_line(block, one));
+    match goes_on {
+        Some(one) if at.byte == block.text.len() => start_of(one),
+        _ => at,
+    }
+}
+
+fn start_of(block: &WireBlock) -> Position {
+    Position {
+        block: block.number,
+        byte: 0,
+    }
+}
+
+/// Whether `block` begins inside a line, and `above` has what is before that.
+fn has_the_start_of_the_line(above: &WireBlock, block: &WireBlock) -> bool {
+    let ends_inside_a_line = !above.text.is_empty() && !above.text.ends_with('\n');
+    ends_inside_a_line && has_the_line_of(above, block)
+}
+
+/// Whether `above` ends on the line that `block` begins on.
+fn has_the_line_of(above: &WireBlock, block: &WireBlock) -> bool {
+    are_of_one_text(above, block) && above.lines.1 == block.lines.0
 }
 
 /// Whether both are parts of the same file at the same version.
