@@ -290,10 +290,16 @@ impl Nodes {
     }
 
     /// Whether all bytes of the node at `position`, its lead left out, are inside `bytes`. Its last line
-    /// may go on past them, when the line end after it was deleted.
+    /// may go on past them, when the line end after it was deleted. A line end that the node itself ends with, as a
+    /// doc comment does in Rust, may be outside them too.
     fn is_inside(&self, position: u32, bytes: &Range<usize>) -> bool {
         let node = &self.file.tree().nodes()[position as usize].range;
-        bytes.contains(&node.start) && node.end <= bytes.end
+        bytes.contains(&node.start)
+            && (node.end <= bytes.end || self.is_a_line_end(bytes.end..node.end))
+    }
+
+    fn is_a_line_end(&self, bytes: Range<usize>) -> bool {
+        bytes.len() <= 2 && matches!(&*self.file.slice(bytes), "\n" | "\r\n")
     }
 
     /// `bytes` in one part for each of `nodes`. A part starts at its node's lead and ends where the next

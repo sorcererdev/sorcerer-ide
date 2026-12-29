@@ -972,6 +972,24 @@ fn of_two_emptied_blocks_at_one_byte_the_lower_goes() {
     assert_eq!(told, [changed(&[2], &blocks)]);
 }
 
+/// The line end of `/// two` is typed away, and one is typed in the block below, which goes as it is blank. For
+/// the grammar a doc comment holds its line end, and it is in the comment's block all the same.
+#[test]
+fn a_doc_comment_that_gets_its_line_end_from_a_blank_block_has_its_label() {
+    let text = "/// one\n/// two\n#[derive(Debug)]\nstruct A;\n";
+    let core = Core::over(OTHER_PATH, text);
+    let two = core.add(OTHER_PATH, "/// two");
+    let derive = core.add(OTHER_PATH, "#[derive(Debug)]");
+
+    core.type_in(&two, 4..8, "2");
+    core.type_in(&derive, 0..derive.text.len(), "\n");
+    core.follow();
+    core.settle(OTHER_PATH);
+
+    let block = core.block();
+    assert_eq!((&*block.text, &*block.first_line), ("/// 2\n", "/// 2"));
+}
+
 /// A person who empties a block has taken nothing out of the document, and may want its text back.
 #[test]
 fn a_block_that_a_finding_took_out_leaves_its_undo() {

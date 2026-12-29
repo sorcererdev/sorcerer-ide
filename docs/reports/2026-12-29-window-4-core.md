@@ -26,7 +26,7 @@ carry the cursor of a person into a block that was divided off. All was run on m
 
 ## The numbers
 
-**Tests:** 2,200 pass and none fail: 1,341 in the core, 778 in the view, 81 in the window.
+**Tests:** 2,201 pass and none fail: 1,342 in the core, 778 in the view, 81 in the window.
 
 **Random runs.** One test makes up to 31 steps for each of 256 cases: a person types, undoes and redoes, an
 agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. It checks:
@@ -42,10 +42,12 @@ The last check passes over three kinds of block, which cannot be divided or name
 a line, one with a line that two nodes share, and one that holds a part of a node that reaches out of it. Of the
 third kind it still checks that it holds one whole node at most.
 
-It was also run once with 100,000 cases, and found no fault. Six rules of the code were broken on purpose, one at a
-time, for an earlier form of the test, and two for this one: a block that is not divided, and one that keeps its old
-label. The test failed for each. The plan names `tests/documents_typing.rs` for this. It is in
-`tests/documents_finding.rs`, whose test had most of these steps already.
+The stricter checks found one fault, once in 150,000 cases: a doc comment that got its line end from a block that
+went kept its old label. That is mended and has a test, and a run of 200,000 cases then found nothing. Six rules of
+the code were broken on purpose, one at a time, for an earlier form of the test, and two for this one: a block that
+is not divided, and one that keeps its old label. The test failed for each. The plan names
+`tests/documents_typing.rs` for this. It is in `tests/documents_finding.rs`, whose test had most of these steps
+already.
 
 **Time.** Ten blocks of functions in one file, on an Apple M5 Pro in release, 2026-12-28. Three to four runs, each
 of 2,000 keys and 200 findings. Where two numbers have a dash between them, they are the lowest and the highest
