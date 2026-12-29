@@ -49,10 +49,17 @@ impl<'a> ThroughTheList<'a> {
 
     /// Whether the text around `at` is shown still: its line is, or its block. Otherwise [`Self::place`] gives
     /// a place in a text that `at` never was in.
+    ///
+    /// An empty block had no text to lose. A person who empties theirs with `d d` has the core take it out a moment
+    /// later, and what they pressed meanwhile was for the next line, which is where the place goes.
     pub(crate) fn still_shows(&self, at: Position) -> bool {
         let mut before = self.before.iter();
         let was = before.find(|one| one.number == at.block);
-        was.is_none_or(|was| self.on_its_line(was, at).is_some() || self.in_its_block(at).is_some())
+        was.is_none_or(|was| {
+            was.text.is_empty()
+                || self.on_its_line(was, at).is_some()
+                || self.in_its_block(at).is_some()
+        })
     }
 
     /// Where the stretch from `start` to `end` is now, or `None` where it is no longer known to be the same

@@ -35,6 +35,9 @@ const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 /// Shown when the core answers with something else than that the block is taken out, which it never does.
 const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
 
+/// Shown where the block with the cursor went, and an operator waited there for its motion.
+const OPERATOR_WAS_LET_GO: &str = "the block is gone, and so is what waited for a motion";
+
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
@@ -605,12 +608,13 @@ impl View {
     /// The text that [`View::place_typed_for`] is in is not shown, and what waits in line was typed for it. It is
     /// done all the same, but for its edits: they would be in another text. So an `escape` in line leaves typing, and
     /// a `j` that has begun `j k` is ended by the `k` and typed by no other key. An operator that waits gives up: the
-    /// motion that comes next is for the text that is shown.
+    /// motion that comes next is for the text that is shown. That is said, as nothing else shows it.
     ///
     /// Only the first cursor is asked, as no action makes a second one yet.
     fn let_go_of_what_was_typed_for_it(&mut self) {
         if self.waiting().operator().is_some() {
             self.drop_what_waits();
+            self.give_notice(OPERATOR_WAS_LET_GO.to_string());
         }
         // While the prompt is open, what waits in line was typed for its line.
         if self.prompt().is_none() {

@@ -1491,6 +1491,45 @@ fn an_operator_that_waits_gives_up_when_its_line_goes() {
     }
 }
 
+/// Nothing else says it: the cursor has moved, and the delete is no more.
+#[test]
+fn an_operator_that_gives_up_is_said() {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 1), "one\n"),
+        part_of("src/b.rs", 2, (1, 1), "two three\n"),
+    ];
+    let mut view = view_at(0, blocks);
+    press(&mut view, "d");
+
+    view.take(list_changed(1, &[2], Vec::new()));
+
+    let said = "the block is gone, and so is what waited for a motion";
+    assert_eq!(view.status(), said);
+}
+
+/// The first `d d` empties the block of the cursor, and the core takes that out a moment later. No text went from
+/// under the cursor then, so the second `d` still waits: whenever the list comes, `d d` is for the next line.
+#[test]
+fn an_operator_goes_on_waiting_when_the_block_that_goes_was_emptied() {
+    let texts = [("d d", "d d k"), ("d d d", "d k")].map(|(before_the_list, after_it)| {
+        let mut desk = desk_with_later_typed();
+        desk.press("escape o f n space j ( ) space { }");
+        desk.take_pushes_until_blocks(3);
+        desk.press("escape");
+
+        // The list comes behind the reply to the first `d d`, and waits on the link until it is taken.
+        desk.press(before_the_list);
+        assert_eq!(desk.view.blocks().len(), 3);
+        desk.take_pushes_until_blocks(2);
+        desk.press(after_it);
+        text_of_the_blocks(&desk.view)
+    });
+
+    let only_now = "        self.time\n    }\n";
+    assert!(texts[0].ends_with(only_now), "{}", texts[0]);
+    assert_eq!(texts[0], texts[1]);
+}
+
 /// The block may also have gone while there was no connection.
 #[test]
 fn an_operator_that_waits_gives_up_when_its_block_is_not_there_after_the_close() {
