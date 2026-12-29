@@ -1,4 +1,5 @@
-//! A block whose file is gone from the disk: the window keeps the text it showed last, with the cursor in
+//! A block that is lost: the core does not find it in its file. In most of these tests the file is gone, but
+//! it may be there and be broken. The window keeps the text it showed last, with the cursor in
 //! it. It can be read and copied, and nothing typed in it changes any file. Two files are shown, so that
 //! there is another one to be hurt. The same holds for every other reason why the core gives no text of a
 //! block. The core's messages are made by hand, but for most tests of a file that comes back.
@@ -34,7 +35,8 @@ const FIRST_TEXT: &str = "one\n";
 const SECOND_TEXT: &str = "two words\n  more\n";
 
 /// What the status row says of it.
-const GONE: &str = "src/b.rs is gone, so nothing in it can be changed";
+const GONE: &str =
+    "no text for this block is found in src/b.rs now: mend the file, or take the block out";
 
 /// Block 2, which shows `text` of `src/b.rs`.
 fn second(text: &str) -> WireBlock {
@@ -892,7 +894,7 @@ fn nothing_is_typed_in_a_file_that_came_back_while_its_block_is_shown_as_lost() 
     run(&mut desk.view, "insert_text x");
 
     assert_eq!(desk.view.next_request(), None);
-    assert!(desk.view.status().starts_with(A_PATH));
+    assert!(desk.view.status().contains(A_PATH));
     let taken = answer(&desk.core.protocol, typed_at(&shown, 0, "x"));
     assert!(
         matches!(taken, Reply::Ok(Answer::Typed { .. })),

@@ -478,8 +478,8 @@ impl View {
     /// Takes what the core tells of itself. It leaves alone what waits, the keys so far, the notice
     /// and the status, but for how many blocks there are.
     ///
-    /// A change to a block that the copy does not have says nothing, and neither does one to a block whose
-    /// file is gone or cannot be read: it was made before that was known, and the list that gives the block
+    /// A change to a block that the copy does not have says nothing, and neither does one to a block that
+    /// is lost or whose file cannot be read: it was made before that was known, and the list that gives the block
     /// again has its text.
     pub(super) fn take_push(&mut self, push: &Push) {
         match push {

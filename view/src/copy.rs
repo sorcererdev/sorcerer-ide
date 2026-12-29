@@ -130,7 +130,7 @@ impl DocumentCopy {
     /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v` and it was counted after
     /// the finding that the block names, for its ranges are of that text. It moves the version,
     /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
-    /// be read again. A block whose file is gone is judged the same, by the text it keeps, and a change that
+    /// be read again. A block that is lost is judged the same, by the text it keeps, and a change that
     /// is applied shows it again. Only a reply brings one: what is pushed for such a block is passed over. So does
     /// the change that gave that text, when it comes after the loss (see `there_again`). A change to a text that
     /// is out of date for any other reason, or that never was here, has it read again. One to a block that
@@ -399,7 +399,7 @@ impl DocumentCopy {
     }
 
     /// Whether block number `block` is here with no text of its file, and the list of the blocks is what
-    /// gives it the next one: its file is gone, or cannot be read. A change that is told of meanwhile was
+    /// gives it the next one: it is lost, or its file cannot be read. A change that is told of meanwhile was
     /// made before that, and there is nothing here for it to go on from.
     pub fn waits_for_the_list(&self, block: u64) -> bool {
         let why = self.block(block).and_then(why_out_of_date);
@@ -472,7 +472,7 @@ fn is_saved(block: &WireBlock) -> bool {
     is_up_to_date(block) && !block.unsaved
 }
 
-/// The text that `held` has, with what `given` says of it: `given` came with no text, as the file is gone or
+/// The text that `held` has, with what `given` says of it: `given` came with no text, as it is lost or its file
 /// cannot be read. The version and the last change are kept with the text, as they say which text it is.
 fn text_kept(held: &WireBlock, given: &WireBlock) -> WireBlock {
     WireBlock {
@@ -503,7 +503,7 @@ fn holds(block: &WireBlock, change: &WireBlockChange) -> bool {
 }
 
 /// `block`, which holds `change`, shown again, or `None` when it is shown, or the change is older than its
-/// text. Only a block whose file is gone is asked about here.
+/// text. Only a block that is lost is asked about here.
 ///
 /// The core tells of what happened in order, but a reading, or the reply to an edit, can come before what
 /// was told late. So a window can have the text of a file that is back, and then hear of the loss. The
