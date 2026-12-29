@@ -1,0 +1,176 @@
+//! The menu: the list of keys, shown because a sequence that has begun has waited for its next key. No test
+//! waits: [`pause`] stands in for the window, which times the wait.
+
+mod support;
+
+use sorcerer_ide_view::frame::KeyHint;
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::view::View;
+use support::{Desk, press, view_with_mapping};
+
+const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
+
+/// `j k` is bound where a person types, and in the prompt.
+const J_K: &str = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+[[layer]]
+when = "prompt == open"
+keys."j k" = "prompt_cancel"
+"#;
+
+/// Typing is always on, and there is no mode.
+const NO_MODES: &str = r#"
+name = "no modes"
+[[layer]]
+typed = "into_the_text"
+keys."ctrl-k ctrl-s" = "save"
+"#;
+
+const THREE_KEYS: &str = r#"
+name = "three keys"
+[[layer]]
+keys."ctrl-k a b" = "move left"
+keys."ctrl-k c" = "move right"
+"#;
+
+#[test]
+fn after_a_pause_the_menu_has_the_keys_that_go_on() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "space");
+    assert_eq!(listed(&view), None);
+
+    pause(&mut view);
+
+    let after_space = ["space ?", "space a", "space x", "space w"];
+    assert_eq!(listed(&view), spelled(&after_space));
+    assert_eq!(menu_after(BUILT_IN, "g"), spelled(&["g g"]));
+}
+
+#[test]
+fn a_key_that_ends_the_sequence_closes_the_menu() {
+    let mut desk = Desk::on_version_a();
+    desk.press("space");
+    pause(&mut desk.view);
+    assert!(listed(&desk.view).is_some());
+    desk.press("escape");
+    assert_eq!(listed(&desk.view), None);
+
+    desk.press("space");
+    pause(&mut desk.view);
+    desk.press("a");
+    assert_eq!(listed(&desk.view), None);
+    assert!(desk.view.frame().choices.is_some());
+}
+
+#[test]
+fn with_no_pause_there_is_no_menu() {
+    let mut desk = Desk::on_version_a();
+
+    desk.press("space w");
+
+    assert_eq!(listed(&desk.view), None);
+    assert_eq!(desk.view.wait_wanted(), None);
+}
+
+/// `d` is a whole binding, whose operator waits for a motion. `d i` is the start of a sequence.
+#[test]
+fn an_operator_alone_has_no_menu() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "d");
+    assert_eq!(view.wait_wanted(), None);
+
+    press(&mut view, "i");
+    pause(&mut view);
+
+    let objects = listed(&view).unwrap();
+    assert!(objects.contains(&"i w".to_string()), "{objects:?}");
+    assert!(!objects.contains(&"w".to_string()), "{objects:?}");
+}
+
+#[test]
+fn an_open_menu_narrows_at_once() {
+    let mut view = view_of(THREE_KEYS);
+    press(&mut view, "ctrl-k");
+    pause(&mut view);
+    assert_eq!(listed(&view), spelled(&["ctrl-k a b", "ctrl-k c"]));
+
+    press(&mut view, "a");
+
+    assert_eq!(listed(&view), spelled(&["ctrl-k a b"]));
+    assert_eq!(view.wait_wanted(), None);
+}
+
+#[test]
+fn pending_keys_that_are_text_do_not_wait() {
+    for keys in ["i j", ": j"] {
+        let mut view = view_of(J_K);
+        press(&mut view, keys);
+        assert_eq!(view.pending_keys(), "j", "{keys}");
+        assert_eq!(view.wait_wanted(), None, "{keys}");
+    }
+}
+
+#[test]
+fn a_key_that_types_nothing_waits_while_typing() {
+    assert_eq!(menu_after(NO_MODES, "ctrl-k"), spelled(&["ctrl-k ctrl-s"]));
+}
+
+#[test]
+fn a_wait_for_earlier_keys_is_dropped() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "g");
+    let earlier = view.wait_wanted().unwrap();
+    press(&mut view, "escape g");
+
+    view.take(Input::KeysHaveWaited(earlier));
+    assert_eq!(listed(&view), None);
+
+    pause(&mut view);
+    assert_eq!(listed(&view), spelled(&["g g"]));
+}
+
+#[test]
+fn the_menu_gives_way_to_the_full_list() {
+    let mut view = view_of(BUILT_IN);
+    press(&mut view, "space");
+    pause(&mut view);
+
+    press(&mut view, "?");
+    assert!(listed(&view).unwrap().contains(&"w".to_string()));
+
+    press(&mut view, "space ?");
+    assert_eq!(listed(&view), None);
+}
+
+/// Tells the view that the keys have waited, if it wants to know, as the window does after a short time.
+fn pause(view: &mut View) {
+    if let Some(wait) = view.wait_wanted() {
+        view.take(Input::KeysHaveWaited(wait));
+    }
+}
+
+/// The keys listed once `keys` were pressed and a pause followed, or `None` where no list is shown.
+fn menu_after(mapping: &str, keys: &str) -> Option<Vec<String>> {
+    let mut view = view_of(mapping);
+    press(&mut view, keys);
+    pause(&mut view);
+    listed(&view)
+}
+
+fn listed(view: &View) -> Option<Vec<String>> {
+    let spelling = |line: KeyHint| line.keys;
+    let lines = view.frame().keys?;
+    Some(lines.into_iter().map(spelling).collect())
+}
+
+fn spelled(keys: &[&str]) -> Option<Vec<String>> {
+    Some(keys.iter().map(|each| each.to_string()).collect())
+}
+
+fn view_of(mapping: &str) -> View {
+    view_with_mapping(mapping, 20)
+}

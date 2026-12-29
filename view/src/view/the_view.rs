@@ -23,7 +23,7 @@ use crate::keys::key::KeyPress;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, bindings_after};
 use crate::keys::key_state::KeyState;
 use crate::keys::lookup::{
-    Found, PendingKeys, Press, active_layers, default_action, look_up, with_character,
+    Found, KeysWait, PendingKeys, Press, active_layers, default_action, look_up, with_character,
 };
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
@@ -178,6 +178,7 @@ impl View {
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
+            Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_core_look_if_it_is_there(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
@@ -360,6 +361,13 @@ impl View {
             .map_or(String::new(), PendingKeys::text)
     }
 
+    /// The wait that [`Input::KeysHaveWaited`] is to end, or `None` when no menu is to come. It is another one
+    /// after each key that leaves a sequence waiting for the next: after `g` there is one, and after `g g`
+    /// there is none.
+    pub fn wait_wanted(&self) -> Option<KeysWait> {
+        self.keys.wait_wanted()
+    }
+
     /// What `press` would do if it were taken now. Nothing changes: a sequence that has begun goes on. With
     /// `j k` bound where a person types and `j` pressed, `k` does more, and a `´` would only type.
     pub fn press_would(&self, press: &KeyPress) -> PressWould {
@@ -409,7 +417,7 @@ impl View {
         let key_target = keys.key_target();
         match self.outcome_of(&keys) {
             KeyOutcome::Run(actions) => self.run_a_row_for(key_target, actions),
-            KeyOutcome::WaitForNextKey => self.keys.keep_the_keys(Some(keys)),
+            KeyOutcome::WaitForNextKey => self.keys.wait_for_the_next_key(keys),
             KeyOutcome::TypeThenHandle(insert, last) => {
                 self.type_and_go_on(insert, key_target, InLine::Pressed(last));
             }
@@ -608,10 +616,14 @@ impl View {
 
     /// The lines of the list of keys while it is open. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
-        match self.key_list {
-            KeyListState::Open if !self.is_choosing() => Some(self.key_hints()),
-            KeyListState::Open | KeyListState::Closed => None,
-        }
+        let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
+        (is_shown && !self.is_choosing()).then(|| self.key_hints())
+    }
+
+    /// Whether the keys that have begun have waited, so that what goes on with them is shown.
+    fn the_menu_is_open(&self) -> bool {
+        let keys = self.keys.pending_keys();
+        keys.is_some_and(PendingKeys::have_waited)
     }
 
     /// Works out the open list as an input or an action has left things, and makes room for
