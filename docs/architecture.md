@@ -773,7 +773,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   row that waits, the keys in line and a begun sequence were typed for that text (`typed_for.rs`). They still run
   through the mapping, but the edits they would make are let go, and the status row says so. So an `escape` in line
   leaves typing, no letter goes into another block, and a `j` that has begun `j k` is ended by a `k` and typed by
-  no other key. An operator that waits gives up then, so that a `w` pressed next deletes nothing. While the cursor
+  no other key. An operator that waits gives up then, so that a `w` pressed next deletes nothing. A block that had
+  been emptied, as by `d d`, had no text to lose: what waits goes on to the next line, but only where that is of the
+  same file and no edit of the window waits for its answer, as such an edit may have been on its way into the empty
+  block. While the cursor
   is to land in another place once the document has been read, as in a block that was just added, that place is
   asked instead of the cursor's: keys typed ahead go on when only the old block goes, and make no edit when the
   added one does not come.
@@ -924,7 +927,8 @@ names them.
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
   and neither depends on the other. One is the text, which only a text from the core takes the place of.
-  The other is whether that is the text of its file now, and if not, why: the file is gone or it cannot be
+  The other is whether that is the text of its file now, and if not, why: the block is not found in its file,
+  which may be gone or broken, or the file cannot be
   read (`out_of_date.rs`, the one place that names these states).
   Moving, selecting, copying and painting ask for the text alone. An edit asks for the second fact alone:
   in a text that is out of date it is refused in one place, `refuse_an_edit_of_a_text_out_of_date`, with the
@@ -939,7 +943,7 @@ names them.
   and what is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
   before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
   once, by their numbers. Where one is missing, the document is read again. A change that is pushed for a
-  block whose file is gone or cannot be read is passed over, as it was made before that: the list that gives
+  block that is lost, or whose file cannot be read, is passed over, as it was made before that: the list that gives
   the block again has its text. The reply to the window's own edit can come once the file is back, so its
   changes go on from the text that was kept, and show the block. For any other reason a change has the
   document read again, and so does a reply where the window never had a text.
@@ -954,7 +958,11 @@ names them.
   sends nothing again, and says in the status row that the core is not answering. An edit that was in
   flight may have landed or not, so the row also asks to look at the last thing typed, until the document
   has come again and a key is pressed after that. Until there is another connection (`Input::LinkOpened`)
-  only what needs nothing of the core runs. Then the opening exchange is made again. `link/reading.rs`
+  only what needs nothing of the core runs. Then the opening exchange is made again. A core that died took
+  its unsaved edits with it. The one started after it counts lists and changes anew, so the view tells it by a
+  lower number in the first document (`copy.rs`, `files_whose_edits_went`). Where the copy has unsaved edits
+  at a version that this document does not have, the status row names the file, or says how many there are, until
+  the next key. `link/reading.rs`
   reads a link for as long as a window runs, and connects again; a core that takes a connection and gives
   no document within 5 seconds is tried again. `link/asked_on_a_thread.rs` writes what is asked on a
   thread of its own, so that a core that does not read holds up no key; a request it cannot write closes

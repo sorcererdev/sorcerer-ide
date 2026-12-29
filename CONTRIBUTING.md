@@ -113,7 +113,8 @@ as `git checkout` or `cargo fmt`: the core watches the folder, and any change in
 `target/`, has the core look at its open files. A file with
 unsaved edits keeps them, and is not saved over what is on the disk. When the core ends, the window stays
 open, says that it is not answering, and connects again once a core serves; look then at the last thing you
-typed, as it may not have arrived. Nothing is on the disk until you save (`:w`).
+typed, as it may not have arrived. Nothing is on the disk until you save (`:w`), so a core that dies loses the
+edits that were not saved. The window then says in which file they were.
 
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
@@ -124,8 +125,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 - `space x` takes out the block that the cursor is in. It does not take the last block of a file that has unsaved
   edits.
 
-Both keys work outside typing. A block whose node is gone says `lost` in its header and keeps the last text shown,
-until the node is found again. A block that was lost before the window first saw it has no line to put the cursor
+Both keys work outside typing. A block that is not found in its file says `lost` in its header and keeps the last
+text shown, until it is found again: the file may be gone, or be broken, as after a merge that left its marks. Mend
+the file, or take the block out. A block that was lost before the window first saw it has no line to put the cursor
 on: take it out from the command line, as below.
 
 The command line adds and removes blocks too:

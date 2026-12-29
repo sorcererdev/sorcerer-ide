@@ -28,7 +28,7 @@ in this window have not been seen. All was run on macOS only.
 
 ## The numbers
 
-**Tests:** 2,351 pass and none fail: 1,354 in the core, 911 in the view, 86 in the window.
+**Tests:** 2,356 pass and none fail: 1,354 in the core, 916 in the view, 86 in the window.
 
 **Random runs.** `view/tests/random_keys.rs` types through divisions with 20 fixed seeds and compares the saved
 file with the same keys typed one by one. It compares no cursor and has no `v`.
@@ -78,7 +78,8 @@ What the building did otherwise:
 - A paste from the clipboard over a selection whose text may have changed meanwhile is given up. Paste again.
 - **Where the cursor's own line and block go,** the keys that wait still run, so that `escape` leaves typing, but
   their edits are let go and the status row says so. A begun `j` is let go too. Text in the wrong place is worse than a
-  lost key. An operator that waits gives up then, but not where the block had only been emptied by the person.
+  lost key. An operator that waits gives up then. An emptied block is the exception: what waits goes on to the next
+  line where that is of the same file and no edit of the window waits for its answer.
 - Keys typed for a block that is being added go into it or nowhere. Keys behind a refusal edit nothing.
 - The list closes when the connection closes. Going back chooses the first file.
 - The rows of the list are narrowed once for each change of the line or the rows, and kept.
@@ -91,10 +92,20 @@ What the building did otherwise:
 **A file that is broken as the disk gives it**
 
 - A file that does not parse when the core reads it, as after a merge that left conflict markers, or saved broken
-  before a restart, has its blocks `lost`. The window says of an edit that the file is gone, though it is there. The
-  whole file cannot be added beside a lost block. The way out: `space x` on each lost block of the file, then
-  `space a` and the whole file. Mend it and save, take that block out and add the nodes again. Or mend the file in
-  another program, and the blocks are found.
+  before a restart, has its blocks `lost`. The window says of an edit in one
+  `no text for this block is found in src/a.rs now: mend the file, or take the block out`. The whole file cannot be
+  added beside a lost block. The way out: `space x` on each lost block of the file, then `space a` and the whole
+  file. Mend it and save, take that block out and add the nodes again. Or mend the file in another program, and the
+  blocks are found.
+
+**A core that dies with unsaved edits**
+
+- The edits are lost, as the core alone holds them until they are saved. The window shows what is on the disk once
+  another core serves, and says `the core was started again: unsaved edits in src/a.rs are lost`, or `in 2 files`,
+  until the next key. A block that was never on the disk is `lost` and keeps its last text, to copy from.
+  `sorcerer-ide stop` refuses while anything is unsaved, so only a crash, a kill or a reboot leads here.
+- The window tells a new core by its counts, which begin anew. Where somebody has changed the same file as often
+  before the window connects again, it can say nothing.
 
 **The cursor and typing, in a moment of some milliseconds**
 
@@ -114,13 +125,16 @@ What the building did otherwise:
 - `backspace` held down stops at the start of a block that was divided off, until the core has joined it to the one
   above.
 - `d i`, the block goes, then `w`: nothing is deleted, but the word is selected in the other block.
-- Where somebody else empties a block and then removes it, a waiting operator goes on to the next line.
+- Where somebody else empties a block and then removes it, a waiting operator goes on to the next line of the same
+  file.
 - Keys behind a click are let go too when the block they were typed for goes.
 - **A lost block can show an empty line.** The view keeps the last text it showed. Where a file is rewritten, as by
   `git stash`, the core first follows the block to nothing and then tells that it is lost. The block comes back with
   its text.
 - A block that was lost before the window first saw it has no line, so `space x` cannot take it out.
   `sorcerer-ide document` gives its number and `sorcerer-ide remove <number>` takes it out.
+- Where somebody else also takes out the block that took the place of one's own, before the window has read the
+  document after `space x`, keys pressed behind that `space x` are typed in the third block.
 - Removing a block forgets the undo of what was typed in its file, and `u` then says that there is nothing to undo.
   This is decided in the core's half for now, and the maintainer may overrule it.
 
@@ -154,7 +168,7 @@ what `escape` does. Row 11 says what it does in the list.
 | 6 | `u`, then `ctrl-r`, then `j` | After `u`, `main  3 blocks` and the cursor on the `}` of line 37. After `ctrl-r`, `main  4 blocks` and the cursor still on line 37. `j` puts it on the new line |
 | 7 | `:w`, `enter` | `src/platform/adapters/fixed_clock.rs saved`, and no header says `unsaved` |
 | 8 | In another terminal `sorcerer-ide stop`, then in the first `sorcerer-ide serve` | `the core is not answering; trying again`. Then the same four blocks, and the `saved` line again |
-| 9 | In the other terminal `git stash`, wait for the window, then `git stash pop` | The header of line 38 ends with `lost  function_item fn later(&self) {}`, over an empty line. After the pop it is a shown block again, with its text |
+| 9 | In the other terminal `git stash`, wait for the window, then `git stash pop` | The header of line 38 ends with `lost  function_item fn later(&self) {}`, over an empty line. An edit tried there is refused with `no text for this block is found in src/platform/adapters/fixed_clock.rs now: mend the file, or take the block out`. After the pop it is a shown block again, with its text |
 | 10 | `g g`, `x`, `space x`. Then `u`, `space x` | `x` takes a letter out of the test, and its header says `unsaved`. Then `tests/clock.rs has unsaved edits, and this is its last block: save it first.` After `u` and `space x`, `main  3 blocks`, the cursor on the first line of the block of `at` |
 | 11 | `space a`, `j`, `k`, then `escape` | The line reads `jk` and no row fits. With a `j k` layer for `prompt == open` in your mapping file, the list closes at the `k` instead. A layer for typing alone changes nothing here. The `j` is never lost |
 | 12 | `G`, which goes to the line of `later`. `d d`, `:w`, `enter` | `main  2 blocks`, then `src/platform/adapters/fixed_clock.rs saved`. `git status` names no file |
