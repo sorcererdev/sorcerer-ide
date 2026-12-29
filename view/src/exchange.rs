@@ -1,7 +1,7 @@
 //! The exchange with the core once the document is open: what is to be sent, what is awaited, the row of
 //! actions that waits for it, and what was pressed meanwhile.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
 use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireNode, WireRefusal};
 
@@ -115,9 +115,6 @@ pub(crate) struct Exchange {
     wanted: Option<Wanted>,
     tries: Tries,
     look: Look,
-    /// The blocks that the core had a text to give of in a moment, as it said in the last reading on this
-    /// connection: the number of each, and of the last change it had followed.
-    to_come: BTreeSet<(u64, u64)>,
     reading: Reading,
     awaited: Option<Asked>,
     /// The answer to that, where it has come and the list it was made after has not.
@@ -619,18 +616,6 @@ impl Exchange {
     /// Has the core look at the disk. Asked for twice before it is sent, it is sent once.
     pub(crate) fn have_the_core_look(&mut self) {
         self.look = Look::Wanted;
-    }
-
-    /// The document was read, and `to_come` are the blocks in it that the core has a text to give of in a
-    /// moment. Where one of them was not in the last reading, the core is to look at the disk.
-    ///
-    /// Block 2 read as `(2, 0)` has the core look, and read so again it does not. Read as `(2, 1)` it does:
-    /// the core took change 1 in, and the disk has changed again since.
-    pub(crate) fn has_read(&mut self, to_come: BTreeSet<(u64, u64)>) {
-        if !to_come.is_subset(&self.to_come) {
-            self.have_the_core_look();
-        }
-        self.to_come = to_come;
     }
 }
 

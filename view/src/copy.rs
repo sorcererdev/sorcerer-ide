@@ -406,12 +406,6 @@ impl DocumentCopy {
         why.is_some_and(|why| why.ends_with_the_list())
     }
 
-    /// Whether the core has a text to give in a moment, of a block that is out of date.
-    pub fn has_a_text_to_come(&self) -> bool {
-        let mut why = self.blocks.iter().filter_map(why_out_of_date);
-        why.any(|why| why.passes_in_a_moment())
-    }
-
     /// The document's name, such as `main`.
     pub fn name(&self) -> &str {
         &self.name

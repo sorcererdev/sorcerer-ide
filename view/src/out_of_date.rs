@@ -17,8 +17,6 @@ pub(crate) const LOST: &str = "lost";
 pub(crate) enum OutOfDate<'a> {
     /// `lost`: the file is gone from the disk.
     FileIsGone,
-    /// `behind`: the file has changed, and the core gives its text in a moment.
-    FileHasChanged,
     /// `unreadable`: the core's reason, such as `src/a.rs is not UTF-8 text.`
     FileCannotBeRead(Option<&'a str>),
     /// A state that this window does not know, by its name.
@@ -30,7 +28,6 @@ pub(crate) fn why_out_of_date(block: &WireBlock) -> Option<OutOfDate<'_>> {
     match block.state.as_str() {
         SHOWN => None,
         LOST => Some(OutOfDate::FileIsGone),
-        "behind" => Some(OutOfDate::FileHasChanged),
         "unreadable" => Some(OutOfDate::FileCannotBeRead(block.reason.as_deref())),
         other => Some(OutOfDate::Other(other)),
     }
@@ -42,11 +39,6 @@ pub(crate) fn is_up_to_date(block: &WireBlock) -> bool {
 }
 
 impl OutOfDate<'_> {
-    /// Whether the core has a text to give in a moment, and may not tell when it does.
-    pub(crate) fn passes_in_a_moment(&self) -> bool {
-        matches!(self, OutOfDate::FileHasChanged)
-    }
-
     /// Whether the next change that a reply gives ends it. The core tells of a file that goes and of its
     /// return in order, and the return is a change from the text that went, which is the one kept. Any
     /// other reason is read and not told of, so a change says nothing of the text kept, and the document is
@@ -61,11 +53,10 @@ impl OutOfDate<'_> {
         matches!(self, OutOfDate::FileIsGone | OutOfDate::FileCannotBeRead(_))
     }
 
-    /// What the block's header ends with: `behind`, `lost`, or `unreadable: ` and the reason.
+    /// What the block's header says of it: `lost`, or `unreadable: ` and the reason.
     pub(crate) fn header_text(&self) -> String {
         match self {
             OutOfDate::FileIsGone => LOST.to_string(),
-            OutOfDate::FileHasChanged => "behind".to_string(),
             OutOfDate::FileCannotBeRead(reason) => {
                 format!("unreadable: {}", reason.unwrap_or("it cannot be read"))
             }
@@ -79,9 +70,6 @@ impl OutOfDate<'_> {
         let so = "so nothing in it can be changed";
         match self {
             OutOfDate::FileIsGone => format!("{file} is gone, {so}"),
-            OutOfDate::FileHasChanged => {
-                format!("{file} has changed and is being read again, {so} yet")
-            }
             OutOfDate::FileCannotBeRead(None) => format!("{file} cannot be read, {so}"),
             OutOfDate::FileCannotBeRead(Some(reason)) => {
                 format!("{file} cannot be read, {so}: {reason}")

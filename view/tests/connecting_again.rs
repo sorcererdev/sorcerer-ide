@@ -17,9 +17,7 @@ use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever, read_with_pauses};
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edits_sent};
-use support::by_hand::{
-    block_after, change, look_in_vain, pushed, refusal, refused, text_of_main, typed,
-};
+use support::by_hand::{block_after, change, pushed, refusal, refused, text_of_main, typed};
 use support::keys::assert_typed;
 use support::{
     A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, anchor_and_head, block,
@@ -398,26 +396,25 @@ fn what_comes_late_changes_nothing() {
     assert_nothing_waits(&mut view);
 }
 
-/// A block that is behind has the document read again in a moment, but not from a core that is gone.
+/// A mark in doubt has the document read again in a moment, but not from a core that is gone.
 #[test]
-fn a_block_behind_is_not_asked_for_while_the_core_is_gone() {
-    let behind = WireBlock {
-        state: "behind".to_string(),
-        ..block(2, "")
+fn a_mark_in_doubt_is_not_asked_for_while_the_core_is_gone() {
+    let unsaved = WireBlock {
+        unsaved: true,
+        ..block(1, "one\n")
     };
-    let mut view = view_of(vec![block(1, "one\n"), behind.clone()]);
-    look_in_vain(&mut view);
+    let mut view = view_of(vec![unsaved.clone()]);
+    view.take(pushed(change(1, 0, "x")));
     assert!(view.wants_a_moment());
 
     view.take(Input::LinkClosed);
     assert_nothing_waits(&mut view);
-
-    // The look asked for on the last connection may have been lost with it.
-    opened_with(&mut view, vec![block(1, "one\n"), behind]);
-    look_in_vain(&mut view);
-    assert!(view.wants_a_moment());
     view.take(Input::AMomentPassed);
-    assert_eq!(view.next_request(), Some(text_of_main()));
+    assert_eq!(view.next_request(), None);
+
+    // The document of the next connection says whether it is saved.
+    opened_with(&mut view, vec![unsaved]);
+    assert_nothing_waits(&mut view);
 }
 
 /// The blanks that `o` gave stay when the connection closes: they were given in a change that has closed.

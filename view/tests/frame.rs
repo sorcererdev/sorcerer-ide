@@ -296,8 +296,6 @@ fn a_window_can_start_in_the_second_block() {
 
 #[test]
 fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
-    let mut behind = block("src/a.rs", "one\n");
-    behind.state = "behind".to_string();
     let mut lost = block("src/b.rs", "two\n");
     lost.state = "lost".to_string();
     let mut unreadable = block("src/c.rs", "three\n");
@@ -306,12 +304,11 @@ fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
     let mut unsaved = block("src/d.rs", "four\n");
     unsaved.unsaved = true;
 
-    let view = view_of(vec![behind, lost, unreadable, unsaved], 20);
+    let view = view_of(vec![lost, unreadable, unsaved], 20);
 
     assert_eq!(
         texts(&view.frame()),
         [
-            "# src/a.rs  lines 1-1  behind",
             "# src/b.rs  lines 1-1  lost",
             "# src/c.rs  lines 1-1  unreadable: it is not UTF-8",
             "# src/d.rs  lines 1-1  unsaved",

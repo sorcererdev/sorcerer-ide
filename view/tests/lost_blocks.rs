@@ -18,8 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
 use support::by_hand::{
-    answered, change, list_changed, look_in_vain, pushed, refused, replacing, text_of_main, typed,
-    version,
+    answered, change, list_changed, pushed, refused, replacing, text_of_main, typed, version,
 };
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
@@ -56,18 +55,13 @@ fn second_read_as_lost() -> WireBlock {
 
 /// Block 2 as the core gives it for each other reason, with its header and what the status row says of an
 /// edit. The last reason is one that no core gives now: the view needs no code of its own for it.
-fn out_of_date_blocks() -> [(WireBlock, &'static str, &'static str); 3] {
+fn out_of_date_blocks() -> [(WireBlock, &'static str, &'static str); 2] {
     let read_as = |state: &str, reason: Option<&str>| WireBlock {
         state: state.to_string(),
         reason: reason.map(str::to_string),
         ..second_read_as_lost()
     };
     [
-        (
-            read_as("behind", None),
-            "src/b.rs  lines 1-2  behind",
-            "src/b.rs has changed and is being read again, so nothing in it can be changed yet",
-        ),
         (
             read_as("unreadable", Some("src/b.rs is not UTF-8 text.")),
             "src/b.rs  lines 1-2  unreadable: src/b.rs is not UTF-8 text.",
@@ -95,14 +89,10 @@ fn view_in_the_second_with(text: &str) -> View {
     view
 }
 
-/// The document is read, now with `second` as the second block. One that is behind has the core look at the
-/// disk, which here finds nothing.
+/// The document is read, now with `second` as the second block, which mostly
+/// has no text of its file.
 fn read_with_the_second(view: &mut View, second: WireBlock) {
-    let is_behind = second.state == "behind";
     view.take(document(vec![block(1, FIRST_TEXT), second]));
-    if is_behind {
-        look_in_vain(view);
-    }
 }
 
 /// Block number `block` is lost, which is the first that is told of the list after the document was read.
@@ -849,27 +839,17 @@ fn a_block_first_seen_without_its_text_has_no_lines() {
     }
 }
 
-/// Only a block that has changed is asked for again with nothing told of it: its text may be there in a
-/// moment. A file that is gone or cannot be read stays so until the core tells of it.
+/// The core tells of the end of it, so nothing is asked with nothing told of. A file that is gone
+/// or cannot be read stays so until then.
 #[test]
-fn only_a_block_that_has_changed_is_read_again_in_a_moment() {
-    let is_read_again = out_of_date_blocks().map(|(read, header, _)| {
+fn a_block_that_is_out_of_date_is_not_read_again_in_a_moment() {
+    for (read, header, _) in out_of_date_blocks() {
         let mut view = view_in_the_second();
         read_with_the_second(&mut view, read);
-        (header, view.wants_a_moment())
-    });
 
-    assert_eq!(
-        is_read_again,
-        [
-            ("src/b.rs  lines 1-2  behind", true),
-            (
-                "src/b.rs  lines 1-2  unreadable: src/b.rs is not UTF-8 text.",
-                false
-            ),
-            ("src/b.rs  lines 1-2  moved", false),
-        ]
-    );
+        assert!(!view.wants_a_moment(), "{header}");
+        assert_eq!(view.next_request(), None, "{header}");
+    }
 }
 
 /// The text shown is that of change 0, and the block was read at change 4. Neither the change that goes on

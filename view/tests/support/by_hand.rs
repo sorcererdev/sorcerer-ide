@@ -89,13 +89,6 @@ pub fn refused(reason: &str) -> Input {
     Input::FromCore(Message::Reply(Reply::Refused(refusal(reason, "no."))))
 }
 
-/// The view asks the core to look at the disk now, as it does when it first reads a block as behind, and
-/// is answered. The look finds nothing.
-pub fn look_in_vain(view: &mut View) {
-    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
-    view.take(answered(Answer::Looking));
-}
-
 pub fn refusal(reason: &str, text: &str) -> WireRefusal {
     WireRefusal {
         reason: reason.to_string(),

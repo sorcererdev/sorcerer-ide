@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireNodeToAdd,
-    WireRefusal, WireSavedFile,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireMade, WireNodeToAdd, WireRefusal,
+    WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
@@ -358,7 +358,6 @@ impl View {
         if opens_for_the_first_time {
             self.go_to_the_file_to_show();
         }
-        self.have_the_core_look_for_a_text_to_come(reply);
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
@@ -716,9 +715,9 @@ impl View {
         }
     }
 
-    /// A moment has passed: the core may have a text to give by now that it had not, and whoever was
-    /// changing a block whose mark is in doubt may have done. A list that a reply waits for should have come:
-    /// the document that is read has what it would have told, and the reply waits no more.
+    /// A moment has passed: whoever was changing a block whose mark is in doubt may have done by now. A list
+    /// that a reply waits for should have come: the document that is read has what it would have told, and the
+    /// reply waits no more.
     pub(super) fn read_what_waited_a_moment(&mut self) {
         if self.exchange.waits_for_a_list() || self.has_something_to_read_in_a_moment() {
             self.exchange.read_again();
@@ -726,11 +725,9 @@ impl View {
         self.judge_the_reply_that_was_kept();
     }
 
-    /// Whether a text is to come, or a mark is in doubt.
+    /// Whether a mark is in doubt, and there is a core to ask.
     pub(super) fn has_something_to_read_in_a_moment(&self) -> bool {
-        let is_in_doubt =
-            || self.exchange.is_to_read_in_a_moment() || self.document.copy().has_a_text_to_come();
-        self.has_opened() && is_in_doubt()
+        self.has_opened() && self.exchange.is_to_read_in_a_moment()
     }
 
     // --- The disk ---
@@ -740,17 +737,6 @@ impl View {
     pub(super) fn have_the_core_look_if_it_is_there(&mut self) {
         if self.has_opened() {
             self.exchange.have_the_core_look();
-        }
-    }
-
-    /// Has the core look at the disk when `reply` is the document, and a block in it has a text to come that
-    /// had none in the last reading, or had followed another change then: the disk has changed, and the
-    /// core has not taken that in.
-    ///
-    /// A block that is read the same again asks for no other look, so this ends.
-    fn have_the_core_look_for_a_text_to_come(&mut self, reply: &Reply) {
-        if let Reply::Ok(Answer::Document(read)) = reply {
-            self.exchange.has_read(blocks_with_a_text_to_come(read));
         }
     }
 }
@@ -781,17 +767,4 @@ fn saved_file_text(saved: &WireSavedFile) -> String {
         Some(refusal) if refusal.text.contains(&saved.file) => refusal.text.clone(),
         Some(refusal) => format!("{}: {}", saved.file, refusal.text),
     }
-}
-
-/// The blocks that the core has a text to give of in a moment, as `read` came from it: the number of each,
-/// and of the last change it had followed. Block 2 that is behind after change 5 is `(2, 5)`.
-///
-/// They are not asked of the copy: that keeps the text it had of such a block, with the number of that text.
-fn blocks_with_a_text_to_come(read: &WireDocument) -> BTreeSet<(u64, u64)> {
-    let waits =
-        |block: &&WireBlock| why_out_of_date(block).is_some_and(|why| why.passes_in_a_moment());
-    let waiting = read.blocks.iter().filter(waits);
-    waiting
-        .map(|block| (block.number, block.last_change))
-        .collect()
 }

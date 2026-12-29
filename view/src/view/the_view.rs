@@ -286,10 +286,10 @@ impl View {
         !self.is_opening() && self.exchange.is_settled()
     }
 
-    /// Whether [`Input::AMomentPassed`] is to be given in a moment: a block is behind its file, and
-    /// the core may tell of nothing when it has caught up; or a person's change elsewhere has left it
-    /// in doubt whether a block is saved. It is `false` while a request is to be sent or a reply is
-    /// awaited, but for a reply that has come and waits for a list: that list may never come.
+    /// Whether [`Input::AMomentPassed`] is to be given in a moment, as a person's change elsewhere has
+    /// left it in doubt whether a block is saved. It is `false` while a request is to be sent or a reply
+    /// is awaited, but for a reply that has come and waits for a list of the blocks: that list may never
+    /// come.
     pub fn wants_a_moment(&self) -> bool {
         self.exchange.waits_for_a_list()
             || (self.settled() && self.has_something_to_read_in_a_moment())
