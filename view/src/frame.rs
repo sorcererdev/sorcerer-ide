@@ -15,10 +15,16 @@ pub struct Run {
 /// One row of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
+    /// The blank row above every header but the first.
+    Gap,
     /// The row above a block: `src/platform/adapters/fixed_clock.rs  lines 1-38`, with `  unsaved`
     /// and then `  lost` or `  unreadable: <reason>` added when they hold. After either of those comes what
     /// the block is, such as `  function_item fn now(&self) -> SystemTime {`, unless it is a whole file.
-    Header { text: String },
+    Header {
+        text: String,
+        /// Whether the head of the first selection is in this block.
+        has_the_cursor: bool,
+    },
     /// One line of a block.
     Line {
         /// Its number in the file, from 1.

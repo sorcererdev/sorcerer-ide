@@ -467,7 +467,7 @@ fn counting_view_of(block: WireBlock) -> (View, Arc<AtomicUsize>) {
 /// The text of the row above the first block.
 fn header_of(view: &View) -> String {
     match &view.frame().rows[0] {
-        Row::Header { text } => text.clone(),
+        Row::Header { text, .. } => text.clone(),
         other => panic!("not a header: {other:?}"),
     }
 }

@@ -331,7 +331,7 @@ fn bytes_of_the_runs(runs: &[PaintedRun]) -> impl Iterator<Item = Range<usize>> 
 
 fn selected_columns(row: &Row) -> &[Range<usize>] {
     match row {
-        Row::Header { .. } => &[],
+        Row::Gap | Row::Header { .. } => &[],
         Row::Line { selected, .. } => selected,
     }
 }

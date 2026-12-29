@@ -138,10 +138,10 @@ fn saved(version: String) -> Input {
     }))
 }
 
-/// The first row of the window: the number of the line it shows, or `None` for a header.
+/// The first line the window shows, below the header that is its first row.
 fn top_line(view: &View) -> Option<usize> {
-    match view.frame().rows[0] {
-        Row::Header { .. } => None,
+    match view.frame().rows[1] {
+        Row::Gap | Row::Header { .. } => None,
         Row::Line { line, .. } => Some(line),
     }
 }
@@ -644,17 +644,17 @@ fn a_save_told_of_after_a_newer_text_was_read_is_passed_over() {
 fn a_push_moves_no_window() {
     let mut desk = Desk::on_version_a().at(1033);
     desk.view.take(Input::Wheel { rows: -100 });
-    assert_eq!(top_line(&desk.view), None);
+    assert_eq!(top_line(&desk.view), Some(1));
 
     typed_elsewhere(&desk.core, 0, "// a\n");
     desk.take_pushes_up_to(1);
-    assert_eq!(top_line(&desk.view), None);
+    assert_eq!(top_line(&desk.view), Some(1));
     assert_eq!(desk.view.frame().cursor, None);
 
     desk.view.take(Input::Wheel { rows: 5 });
     typed_elsewhere(&desk.core, 0, "// b\n");
     desk.take_pushes_up_to(2);
-    assert_eq!(top_line(&desk.view), Some(5));
+    assert_eq!(top_line(&desk.view), Some(6));
     assert_eq!(desk.view.frame().cursor, None);
     assert!(desk.text().starts_with("// b\n// a\n"));
 }
@@ -663,25 +663,25 @@ fn a_push_moves_no_window() {
 fn a_head_in_the_window_stays_in_it() {
     // Line 36 is the last of the 20 rows.
     let mut desk = Desk::on_version_a().at(1033);
-    assert_eq!(top_line(&desk.view), Some(17));
+    assert_eq!(top_line(&desk.view), Some(18));
 
     typed_elsewhere(&desk.core, 0, "// a\n// b\n");
     desk.take_pushes_up_to(1);
 
-    assert_eq!(top_line(&desk.view), Some(19));
+    assert_eq!(top_line(&desk.view), Some(20));
     assert_eq!(desk.view.frame().cursor.map(|cursor| cursor.row), Some(19));
 }
 
 #[test]
-fn a_head_on_the_first_line_does_not_call_the_header_back() {
+fn a_head_under_the_header_does_not_call_the_window_back() {
     let mut desk = Desk::on_version_a();
     desk.view.take(Input::Wheel { rows: 1 });
-    assert_eq!(top_line(&desk.view), Some(1));
+    assert_eq!(top_line(&desk.view), Some(2));
 
     typed_elsewhere(&desk.core, 1037, "(");
     desk.take_pushes_up_to(1);
 
-    assert_eq!(top_line(&desk.view), Some(1));
+    assert_eq!(top_line(&desk.view), Some(2));
 
     assert!(desk.text().contains("time(\n"));
 }

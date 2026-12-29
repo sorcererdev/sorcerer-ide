@@ -54,7 +54,7 @@ fn drawn(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Line { runs, .. } => Some(runs.into_iter().map(|run| run.text).collect()),
-        Row::Header { .. } => None,
+        Row::Gap | Row::Header { .. } => None,
     })
     .collect()
 }
@@ -66,7 +66,7 @@ fn selected(view: &View) -> Vec<Vec<(usize, usize)>> {
         Row::Line { selected, .. } => {
             Some(selected.iter().map(|one| (one.start, one.end)).collect())
         }
-        Row::Header { .. } => None,
+        Row::Gap | Row::Header { .. } => None,
     })
     .collect()
 }

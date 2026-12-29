@@ -715,7 +715,7 @@ impl View {
         let was_in_it = is_in_it(self);
         let done = change_the_text(self);
         if let Some(head) = self.first_head().filter(|_| was_in_it) {
-            self.document.keep_in_the_window(head);
+            self.document.show(head);
         }
         done
     }

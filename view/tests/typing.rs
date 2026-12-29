@@ -685,8 +685,8 @@ fn the_wheel_does_not_wait() {
     desk.view.take(Input::Wheel { rows: 3 });
 
     assert!(matches!(
-        desk.view.frame().rows[0],
-        Row::Line { line: 3, .. }
+        desk.view.frame().rows[1],
+        Row::Line { line: 4, .. }
     ));
     assert_eq!(desk.text(), VERSION_A);
 }

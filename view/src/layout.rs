@@ -16,7 +16,7 @@ use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::hidden_indent::HiddenIndent;
 use crate::selections::selection::Covered;
-use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after};
+use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
@@ -116,7 +116,9 @@ impl DocumentLayout {
     /// The number of rows of every block together: one header, and a row for each line of the
     /// text that this window has of it.
     pub fn total_rows(&self) -> usize {
-        self.blocks.iter().map(BlockLayout::row_count).sum()
+        let each_with_its_gap: usize = self.blocks.iter().map(BlockLayout::row_count).sum();
+        // No block follows the last, so it has no gap.
+        each_with_its_gap.saturating_sub(1)
     }
 
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
@@ -128,24 +130,31 @@ impl DocumentLayout {
         top: usize,
         count: usize,
         covered: &[Covered],
+        with_the_cursor: Option<u64>,
     ) -> Vec<Row> {
         let text = self.text(blocks);
+        let below_the_top = top.saturating_add(1)..top.saturating_add(count).min(self.total_rows());
         let mut rows = Vec::new();
         let mut first_row_of_block = 0;
         for (index, (block, layout)) in blocks.iter().zip(&self.blocks).enumerate() {
             let end = first_row_of_block + layout.row_count();
-            let wanted = top.max(first_row_of_block)..top.saturating_add(count).min(end);
+            let has_the_cursor = with_the_cursor == Some(block.number);
+            if (first_row_of_block..end).contains(&top) {
+                rows.push(layout.header_row(has_the_cursor));
+            }
+            let wanted = below_the_top.start.max(first_row_of_block)..below_the_top.end.min(end);
             if !wanted.is_empty() {
                 let selected: Vec<Range<usize>> = covered
                     .iter()
                     .map(|covered| text.bytes_between(covered.start, covered.end, index))
                     .collect();
-                rows.extend(
-                    wanted.map(|row| layout.row(block, row - first_row_of_block, &selected)),
-                );
+                rows.extend(wanted.map(|row| {
+                    layout.row(block, row - first_row_of_block, &selected, has_the_cursor)
+                }));
             }
             first_row_of_block = end;
         }
+        rows.truncate(count);
         rows
     }
 
@@ -281,28 +290,41 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        1 + self.line_starts.count()
+        rows_of_a_block(self.line_starts.count())
     }
 
     /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `selected` is the
     /// stretches of the block's bytes that are selected.
-    fn row(&self, block: &WireBlock, row: usize, selected: &[Range<usize>]) -> Row {
-        let line = row.checked_sub(1).and_then(|index| {
-            self.line_starts
-                .line(block.number, &block.text, index, &self.hidden)
-        });
+    fn row(
+        &self,
+        block: &WireBlock,
+        row: usize,
+        selected: &[Range<usize>],
+        has_the_cursor: bool,
+    ) -> Row {
+        let Some(index) = row.checked_sub(1) else {
+            return self.header_row(has_the_cursor);
+        };
+        let line = self
+            .line_starts
+            .line(block.number, &block.text, index, &self.hidden);
         match line {
-            None => Row::Header {
-                text: self.header.clone(),
-            },
+            None => Row::Gap,
             Some(line) => Row::Line {
-                line: block.lines.0 + row - 1,
+                line: block.lines.0 + index,
                 runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
                 selected: selected
                     .iter()
                     .filter_map(|bytes| line.columns_in(bytes))
                     .collect(),
             },
+        }
+    }
+
+    fn header_row(&self, has_the_cursor: bool) -> Row {
+        Row::Header {
+            text: self.header.clone(),
+            has_the_cursor,
         }
     }
 }

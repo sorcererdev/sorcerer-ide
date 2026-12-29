@@ -218,11 +218,11 @@ fn half_a_window_moves_the_cursor_and_the_rows() {
         (line_of_the_head(&view), first_and_last_line(&view.frame()))
     };
 
-    // Row 0 is the header, so ten rows further down the first row shown is line 10.
-    assert_eq!(lines_after("move half_window_down"), (11, (10, 29)));
-    assert_eq!(lines_after("move half_window_down"), (21, (19, 38)));
-    assert_eq!(lines_after("move half_window_down"), (31, (19, 38)));
-    assert_eq!(lines_after("move half_window_up"), (21, (9, 28)));
+    // The header stays on the first row, so ten rows further down the first line shown is line 11.
+    assert_eq!(lines_after("move half_window_down"), (11, (11, 29)));
+    assert_eq!(lines_after("move half_window_down"), (21, (20, 38)));
+    assert_eq!(lines_after("move half_window_down"), (31, (20, 38)));
+    assert_eq!(lines_after("move half_window_up"), (21, (10, 28)));
     assert_eq!(lines_after("move half_window_up"), (11, (1, 19)));
     assert_eq!(lines_after("move half_window_up"), (1, (1, 19)));
 }
@@ -233,7 +233,8 @@ fn half_a_window_counts_the_header_rows_it_crosses() {
     let mut view = view_of_blocks(ON_A_CHARACTER, blocks);
     view.take(Input::Resize { rows: 4 });
 
-    // Two rows down from `a`, on row 1, is the header on row 3: the line below it is `c`.
+    // Two rows down from `a`, on row 1, is the gap on row 3: the line below it is `c`.
+
     run(&mut view, "move half_window_down");
     assert_eq!(head_position(&view), Position { block: 2, byte: 0 });
     run(&mut view, "move half_window_up");
@@ -245,7 +246,7 @@ fn a_move_scrolls_just_enough_to_show_the_head() {
     let mut view = view_of_a(ON_A_CHARACTER, 20);
 
     run(&mut view, "move line");
-    assert_eq!(first_and_last_line(&view.frame()), (19, 38));
+    assert_eq!(first_and_last_line(&view.frame()), (20, 38));
     assert_eq!(view.frame().cursor.unwrap().row, 19);
     run(&mut view, "move first_line");
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
@@ -254,7 +255,7 @@ fn a_move_scrolls_just_enough_to_show_the_head() {
     view.take(Input::Wheel { rows: 10 });
     assert_eq!(view.frame().cursor, None);
     run(&mut view, "move down");
-    assert_eq!(view.frame().cursor.unwrap().row, 0);
+    assert_eq!(view.frame().cursor.unwrap().row, 1);
 }
 
 #[test]
@@ -263,11 +264,11 @@ fn a_smaller_window_scrolls_just_enough_to_keep_the_head_in_view() {
     run(&mut view, "move line");
 
     view.take(Input::Resize { rows: 5 });
-    assert_eq!(first_and_last_line(&view.frame()), (34, 38));
+    assert_eq!(first_and_last_line(&view.frame()), (35, 38));
     assert_eq!(view.frame().cursor.unwrap().row, 4);
 
     view.take(Input::Resize { rows: 20 });
-    assert_eq!(first_and_last_line(&view.frame()), (19, 38));
+    assert_eq!(first_and_last_line(&view.frame()), (20, 38));
     assert_eq!(view.frame().cursor.unwrap().row, 19);
 }
 
@@ -279,17 +280,19 @@ fn a_smaller_window_leaves_a_head_that_the_wheel_scrolled_off() {
 
     view.take(Input::Resize { rows: 5 });
 
-    assert_eq!(first_and_last_line(&view.frame()), (10, 14));
+    assert_eq!(first_and_last_line(&view.frame()), (11, 14));
     assert_eq!(view.frame().cursor, None);
 }
 
 #[test]
-fn a_window_of_one_row_shows_the_head_and_not_the_header() {
+fn a_window_of_one_row_shows_only_the_header() {
     let mut view = view_of_a(ON_A_CHARACTER, 1);
 
     run(&mut view, "move first_line");
 
-    assert_eq!(first_and_last_line(&view.frame()), (1, 1));
+    let frame = view.frame();
+    assert!(matches!(frame.rows[..], [Row::Header { .. }]));
+    assert_eq!(frame.cursor, None);
 }
 
 #[test]
@@ -441,7 +444,7 @@ fn motions_cross_blocks_and_skip_a_block_with_no_text() {
 
     run(&mut view, "move down");
     assert_eq!(head_position(&view), Position { block: 3, byte: 0 });
-    assert_eq!(view.frame().cursor.unwrap().row, 5);
+    assert_eq!(view.frame().cursor.unwrap().row, 7);
 
     run(&mut view, "move up");
     assert_eq!(head_position(&view), Position { block: 1, byte: 2 });
@@ -522,10 +525,10 @@ fn a_window_of_no_rows_does_not_scroll_without_limit() {
 
     view.take(Input::Wheel { rows: 1_000_000 });
     view.take(Input::Wheel { rows: -5 });
-    view.take(Input::Resize { rows: 1 });
+    view.take(Input::Resize { rows: 2 });
 
-    // 39 rows: the last is row 38, and 5 above it is row 33, which shows line 33.
-    assert_eq!(first_and_last_line(&view.frame()), (33, 33));
+    // 39 rows: the last is row 38, and 5 above it is row 33. The header stands there, with line 34 below.
+    assert_eq!(first_and_last_line(&view.frame()), (34, 34));
 }
 
 #[test]
@@ -725,7 +728,7 @@ fn selected_columns(view: &View) -> Vec<(usize, Vec<(usize, usize)>)> {
         .into_iter()
         .filter_map(|row| match row {
             Row::Line { line, selected, .. } => Some((line, pairs(selected))),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
         .collect()
 }
@@ -747,7 +750,7 @@ fn first_and_last_line(frame: &Frame) -> (usize, usize) {
         .iter()
         .filter_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
         .collect();
     (numbers[0], numbers[numbers.len() - 1])

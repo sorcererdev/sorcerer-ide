@@ -619,7 +619,7 @@ fn save_says_what_happened() {
 /// The row above the first block.
 fn header(view: &View) -> String {
     match &view.frame().rows[0] {
-        Row::Header { text } => text.clone(),
+        Row::Header { text, .. } => text.clone(),
         other => panic!("not a header: {other:?}"),
     }
 }

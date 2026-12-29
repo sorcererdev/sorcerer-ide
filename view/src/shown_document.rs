@@ -140,19 +140,24 @@ impl ShownDocument {
 
     /// The rows in the window, `covered` being what the selections cover. A window of 20 rows over
     /// 39 gives the header and lines 1 to 19; a window of no rows gives none.
-    pub(crate) fn rows_in_the_window(&self, covered: &[Covered]) -> Vec<Row> {
+    pub(crate) fn rows_in_the_window(
+        &self,
+        covered: &[Covered],
+        with_the_cursor: Option<u64>,
+    ) -> Vec<Row> {
         self.layout.rows(
             self.copy.blocks(),
             self.scroll.top(),
             self.scroll.rows_shown(),
             covered,
+            with_the_cursor,
         )
     }
 
     /// The cursor at `position`, or `None` when its row is not in the window.
     pub(crate) fn cursor_at(&self, position: Position, shape: CursorShape) -> Option<Cursor> {
         let place = self.text().place_of(position)?;
-        self.scroll.shows(place.row).then(|| Cursor {
+        self.shows_the_line_on(place.row).then(|| Cursor {
             row: place.row - self.scroll.top(),
             column: place.column,
             shape,
@@ -161,8 +166,9 @@ impl ShownDocument {
 
     /// The place in the text nearest to `pointer`, or `None` where no text is shown.
     pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
+        // The first row is a header, whatever stands on the top row, so it goes to what is below it.
         self.text().nearest_to_place(Place {
-            row: self.scroll.top().saturating_add(pointer.row),
+            row: self.scroll.top().saturating_add(pointer.row.max(1)),
             column: pointer.column,
         })
     }
@@ -190,11 +196,10 @@ impl ShownDocument {
     /// Makes `scroll` where the window stands. When `kept` is among the rows shown before, the
     /// window moves by as little as will have it among those shown now.
     fn scroll_keeping(&mut self, kept: Option<Position>, scroll: Scroll) {
-        let row_kept = kept
-            .and_then(|position| self.text().place_of(position))
-            .map(|place| place.row)
-            .filter(|row| self.scroll.shows(*row));
-        self.scroll = row_kept.map_or(scroll, |row| scroll.showing(row..=row));
+        let rows_kept = kept
+            .and_then(|position| self.text().rows_showing(position))
+            .filter(|rows| self.shows_the_line_on(*rows.end()));
+        self.scroll = rows_kept.map_or(scroll, |rows| scroll.showing(rows));
     }
 
     /// Moves the window by `rows`, down when positive, as far as there are rows.
@@ -202,15 +207,15 @@ impl ShownDocument {
         self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
     }
 
-    /// Moves the window by as little as will show `position`. On a block's first line the header
-    /// above it is shown too, when there is room.
+    /// Moves the window by as little as will have the line of `position` seen, below the header that is its first
+    /// row. In a window of one row there is no room for it.
     pub(crate) fn show(&mut self, position: Position) {
         if let Some(rows) = self.text().rows_showing(position) {
             self.scroll = self.scroll.showing(rows);
         }
     }
 
-    /// Has the window begin at the row of `position`, or at the header above it on a block's first line, or as near to
+    /// Has the window begin at the row above the line of `position`, which the line is then seen below, or as near to
     /// that as the rows allow. A program settles its view before its window has any rows: [`ShownDocument::show`]
     /// moves nothing then, and this holds once the window has them.
     pub(crate) fn begin_at(&mut self, position: Position) {
@@ -223,15 +228,13 @@ impl ShownDocument {
     /// Whether the row of `position` is in the window.
     pub(crate) fn has_in_the_window(&self, position: Position) -> bool {
         let place = self.text().place_of(position);
-        place.is_some_and(|place| self.scroll.shows(place.row))
+        place.is_some_and(|place| self.shows_the_line_on(place.row))
     }
 
-    /// Moves the window by as little as will have the row of `position` in it, and not at all when it
-    /// is there. A header above is not shown for it, as [`ShownDocument::show`] does.
-    pub(crate) fn keep_in_the_window(&mut self, position: Position) {
-        if let Some(place) = self.text().place_of(position) {
-            self.scroll = self.scroll.showing(place.row..=place.row);
-        }
+    /// Whether the line on `row` is seen. The first row of the window shows a header in place of the top row, so
+    /// only a row below the top one is.
+    fn shows_the_line_on(&self, row: usize) -> bool {
+        row > self.scroll.top() && self.scroll.shows(row)
     }
 
     /// What a motion to `target` goes over, with `count` typed before it.

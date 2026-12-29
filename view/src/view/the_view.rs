@@ -382,8 +382,11 @@ impl View {
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
     /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have.
     pub fn frame(&self) -> Frame {
+        let with_the_cursor = self.first_head().map(|head| head.block);
         Frame {
-            rows: self.document.rows_in_the_window(&self.covered()),
+            rows: self
+                .document
+                .rows_in_the_window(&self.covered(), with_the_cursor),
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),

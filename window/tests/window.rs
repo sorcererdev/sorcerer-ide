@@ -50,14 +50,14 @@ fn a_drawn_window_shows_the_header_then_line_1_in_the_rows_that_fit(cx: &mut Tes
 }
 
 #[gpui::test]
-fn a_scroll_of_three_lines_down_shows_line_3_first(cx: &mut TestAppContext) {
+fn a_scroll_of_three_lines_down_shows_line_4_first(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_over(core.settled_view(A_PATH), cx);
     cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
 
     scroll(cx, ScrollDelta::Lines(point(0., -3.)));
 
-    assert_eq!(first_line_shown(&window, cx), Some(3));
+    assert_eq!(first_line_shown(&window, cx), Some(4));
 }
 
 #[gpui::test]
@@ -67,10 +67,10 @@ fn a_scroll_in_pixels_keeps_the_part_of_a_row_left_over(cx: &mut TestAppContext)
     cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
 
     scroll(cx, pixels_down(LINE_HEIGHT * 2.5));
-    assert_eq!(first_line_shown(&window, cx), Some(2));
+    assert_eq!(first_line_shown(&window, cx), Some(3));
 
     scroll(cx, pixels_down(LINE_HEIGHT * 0.5));
-    assert_eq!(first_line_shown(&window, cx), Some(3));
+    assert_eq!(first_line_shown(&window, cx), Some(4));
 }
 
 #[gpui::test]
@@ -859,7 +859,7 @@ fn first_line_shown(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext)
         .iter()
         .find_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
 }
 
@@ -894,7 +894,7 @@ fn color_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
                 .iter()
                 .position(|run| run.color == Color::Keyword)
                 .map(|run| (row, run)),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
         .expect("the frame holds a keyword");
     painted.rows[row][run].color
@@ -923,7 +923,7 @@ fn colored_runs(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> 
     let rows = last_painted(window, cx).frame.rows;
     let runs = rows.into_iter().flat_map(|row| match row {
         Row::Line { runs, .. } => runs,
-        Row::Header { .. } => Vec::new(),
+        Row::Gap | Row::Header { .. } => Vec::new(),
     });
     runs.filter(|run| run.color != Color::Plain)
         .map(|run| run.text)

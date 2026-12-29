@@ -306,7 +306,7 @@ impl<'a> DocumentText<'a> {
             .scan((0, 0), |above, block| {
                 let (first_row, first_line) = *above;
                 *above = (
-                    first_row + 1 + block.line_starts.count(),
+                    first_row + rows_of_a_block(block.line_starts.count()),
                     first_line + block.line_starts.count(),
                 );
                 Some(BlockInDocument {
@@ -532,7 +532,7 @@ impl<'a> DocumentText<'a> {
         })
     }
 
-    /// The position drawn at `place`, or the nearest to it: on a header row that of the first line
+    /// The position drawn at `place`, or the nearest to it: on a header row or a gap that of the first line
     /// below, past the last row that of the last line, and past a line's end that end. In version A
     /// row 0, column 3 is byte 3. `None` when there is no line at all.
     pub fn nearest_to_place(&self, place: Place) -> Option<Position> {
@@ -547,7 +547,7 @@ impl<'a> DocumentText<'a> {
         (index < block.line_starts.count()).then(|| block.first_row + 1 + index)
     }
 
-    /// The line on `row`; for a header row the first line below it, and past the last line, the
+    /// The line on `row`; for a header row or a gap the first line below it, and past the last line, the
     /// last line. `None` when there is no line at all.
     pub fn line_on_or_below(&self, row: usize) -> Option<usize> {
         let last = self.line_count().checked_sub(1)?;
@@ -556,21 +556,22 @@ impl<'a> DocumentText<'a> {
         Some((block.first_line + lines_above).min(last))
     }
 
-    /// The line on `row`; for a header row the last line above it, and above the first line, the
+    /// The line on `row`; for a header row or a gap the last line above it, and above the first line, the
     /// first line. `None` when there is no line at all.
     pub fn line_on_or_above(&self, row: usize) -> Option<usize> {
         let last = self.line_count().checked_sub(1)?;
         let block = self.block_on_or_above_row(row)?;
-        let lines_begun = block.first_line + row - block.first_row;
+        // The gap below a block has no line of its own, so no more than its lines have begun.
+        let lines_begun = block.first_line + (row - block.first_row).min(block.line_starts.count());
         Some(lines_begun.saturating_sub(1).min(last))
     }
 
-    /// The rows that show `position`: its own, and above it the header of its block when it is on
-    /// the block's first line. In version A, byte 0 is on row 1 and gives `0..=1`.
+    /// The rows that show `position`: its own, and the one above it. The first row of a window is always a
+    /// header, so a line is seen only below it. In version A, byte 0 is on row 1 and gives `0..=1`.
     pub fn rows_showing(&self, position: Position) -> Option<RangeInclusive<usize>> {
         let row = self.place_of(position)?.row;
-        let header = self.block_of(position)?.first_row;
-        Some(if row == header + 1 { header } else { row }..=row)
+        // A header is above every line, so no line is on row 0.
+        Some(row - 1..=row)
     }
 
     fn block_of(&self, position: Position) -> Option<&BlockInDocument<'a>> {
@@ -601,4 +602,10 @@ impl<'a> DocumentText<'a> {
             .position(|block| block.number == position.block);
         (block, position.byte)
     }
+}
+
+/// The rows that a block of `lines` lines takes: its header, its lines, and the gap before the block below.
+/// The last block of a document has none below it, and so no gap. A block of 3 lines takes 5 rows.
+pub(crate) fn rows_of_a_block(lines: usize) -> usize {
+    1 + lines + 1
 }

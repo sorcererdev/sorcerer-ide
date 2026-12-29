@@ -411,11 +411,11 @@ fn opening_the_list_scrolls_just_enough_to_keep_the_head_in_view() {
 
     press(&mut view, "space ?");
     assert_eq!(row_of_the_cursor(&view), Some(2));
-    assert_eq!(first_line(&view), 17);
+    assert_eq!(first_line(&view), 18);
 
     press(&mut view, "space ?");
     assert_eq!(row_of_the_cursor(&view), Some(2));
-    assert_eq!(first_line(&view), 17);
+    assert_eq!(first_line(&view), 18);
 }
 
 /// After `g` the list has one row, so of 20 rows the text has 19 above it, and of 15 it has 14.
@@ -436,11 +436,11 @@ fn a_smaller_window_keeps_the_head_above_the_open_list() {
 fn closing_the_list_at_the_end_fills_the_window() {
     let mut view = opened(BUILT_IN);
     press(&mut view, "G");
-    assert_eq!(first_line(&view), 36);
+    assert_eq!(first_line(&view), 37);
 
     press(&mut view, "space ?");
 
-    assert_eq!(first_line(&view), 19);
+    assert_eq!(first_line(&view), 20);
     assert_eq!(last_line(&view), 38);
 }
 
@@ -451,7 +451,7 @@ fn opening_the_list_leaves_a_head_that_was_out_of_view_there() {
 
     press(&mut view, "space ?");
 
-    assert_eq!(first_line(&view), 10);
+    assert_eq!(first_line(&view), 11);
     assert_eq!(row_of_the_cursor(&view), None);
 }
 
@@ -515,7 +515,7 @@ fn last_line(view: &View) -> usize {
 fn lines_shown(view: &View) -> Vec<usize> {
     let line_of = |row: &Row| match row {
         Row::Line { line, .. } => Some(*line),
-        Row::Header { .. } => None,
+        Row::Gap | Row::Header { .. } => None,
     };
     view.frame().rows.iter().filter_map(line_of).collect()
 }

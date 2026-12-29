@@ -137,6 +137,7 @@ fn a_window_started_on_a_file_that_has_a_block_adds_nothing_and_goes_to_it() {
     let frame = view.frame();
     let top = Row::Header {
         text: format!("{A_PATH}  lines 35-37"),
+        has_the_cursor: true,
     };
     assert_eq!(frame.rows[0], top);
     assert_eq!(frame.cursor.unwrap().row, 1);
@@ -372,7 +373,7 @@ fn a_view_that_reads_no_pushes_goes_on_when_the_core_closes_its_connection() {
     assert_eq!(view.next_request(), None);
     assert_eq!(view.blocks()[0].text, VERSION_A);
     let frame = view.frame();
-    assert!(matches!(frame.rows[0], Row::Line { line: 3, .. }));
+    assert!(matches!(frame.rows[1], Row::Line { line: 4, .. }));
     assert_eq!(frame.status, "main  1 block");
     assert_eq!(another.blocks(), view.blocks());
 }

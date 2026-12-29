@@ -639,8 +639,9 @@ fn an_open_composition_stays_at_the_cursor() {
     let frame = view.frame();
     let cursor = frame.cursor.unwrap();
     assert_eq!(frame.composition.unwrap().text, "´");
-    // Two headers and two lines are above it.
-    assert_eq!((cursor.row, cursor.column), (4, 1));
+    // Two headers, two lines and the gap between the blocks are above it.
+
+    assert_eq!((cursor.row, cursor.column), (5, 1));
     view.take(Input::Composed("é".to_string()));
 
     let typed = (2, (1, 1), "é".to_string());
@@ -880,8 +881,8 @@ fn line_of_the_head(view: &View) -> (u64, String, usize) {
 fn headers(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
-        Row::Header { text } => Some(text),
-        Row::Line { .. } => None,
+        Row::Header { text, .. } => Some(text),
+        Row::Gap | Row::Line { .. } => None,
     })
     .collect()
 }

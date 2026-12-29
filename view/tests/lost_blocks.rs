@@ -163,15 +163,16 @@ fn assert_refused_as_gone(view: &mut View, after: &str) {
 fn headers(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
-        Row::Header { text } => Some(text),
-        Row::Line { .. } => None,
+        Row::Header { text, .. } => Some(text),
+        Row::Gap | Row::Line { .. } => None,
     })
     .collect()
 }
 
 /// How many lines of text the window shows.
 fn lines_shown(view: &View) -> usize {
-    view.frame().rows.len() - headers(view).len()
+    let rows = view.frame().rows.into_iter();
+    rows.filter(|row| matches!(row, Row::Line { .. })).count()
 }
 
 // --- What stays ------------------------------------------------------------------------------------
@@ -191,6 +192,7 @@ fn only_the_header_changes_when_a_block_is_lost() {
     let mut expected = view.frame();
     let header = |state: &str| Row::Header {
         text: format!("src/b.rs  lines 1-2{state}"),
+        has_the_cursor: true,
     };
     assert_eq!(expected.rows[1], header("  unsaved"));
     expected.rows[1] = header("  lost");

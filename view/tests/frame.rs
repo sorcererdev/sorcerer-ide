@@ -8,14 +8,14 @@ use std::time::Duration;
 use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
 use sorcerer_ide_view::color::colors::{Color, NoColors};
 use sorcerer_ide_view::frame::{Frame, Row};
-use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::layout::{Arrival, DocumentLayout};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::text::Place;
 use sorcerer_ide_view::view::View;
-use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore};
+use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, run};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -67,7 +67,7 @@ fn line_numbers(frame: &Frame) -> Vec<usize> {
         .iter()
         .filter_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
         .collect()
 }
@@ -77,7 +77,8 @@ fn texts(frame: &Frame) -> Vec<String> {
         .rows
         .iter()
         .map(|row| match row {
-            Row::Header { text } => format!("# {text}"),
+            Row::Gap => String::new(),
+            Row::Header { text, .. } => format!("# {text}"),
             Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
         })
         .collect()
@@ -100,7 +101,8 @@ fn a_window_of_20_rows_shows_the_header_and_19_lines() {
     assert_eq!(
         frame.rows[0],
         Row::Header {
-            text: "src/platform/adapters/fixed_clock.rs  lines 1-38".into()
+            text: "src/platform/adapters/fixed_clock.rs  lines 1-38".into(),
+            has_the_cursor: true,
         }
     );
     assert_eq!(line_numbers(&frame), (1..=19).collect::<Vec<_>>());
@@ -113,9 +115,9 @@ fn the_wheel_moves_the_top_and_stops_at_both_ends() {
     view.take(Input::Resize { rows: 20 });
 
     view.take(Input::Wheel { rows: 5 });
-    assert_eq!(line_numbers(&view.frame()), (5..=24).collect::<Vec<_>>());
+    assert_eq!(line_numbers(&view.frame()), (6..=24).collect::<Vec<_>>());
     view.take(Input::Wheel { rows: 100 });
-    assert_eq!(line_numbers(&view.frame()), (19..=38).collect::<Vec<_>>());
+    assert_eq!(line_numbers(&view.frame()), (20..=38).collect::<Vec<_>>());
     view.take(Input::Wheel { rows: -1000 });
     assert!(matches!(view.frame().rows[0], Row::Header { .. }));
 }
@@ -178,7 +180,7 @@ fn growing_the_window_at_the_end_keeps_the_last_row_at_the_bottom() {
     view.take(Input::Resize { rows: 30 });
 
     let numbers = line_numbers(&view.frame());
-    assert_eq!(numbers, (9..=38).collect::<Vec<_>>());
+    assert_eq!(numbers, (10..=38).collect::<Vec<_>>());
 }
 
 #[test]
@@ -268,7 +270,7 @@ fn a_carriage_return_before_a_line_end_is_not_drawn() {
 }
 
 #[test]
-fn two_blocks_give_header_lines_header_lines_with_no_row_between() {
+fn two_blocks_give_header_lines_header_lines_with_a_gap_between_them() {
     let view = view_of(
         vec![block(SYSTEM_CLOCK_PATH, "a\nb\n"), block(A_PATH, "c\nd\n")],
         20,
@@ -280,6 +282,7 @@ fn two_blocks_give_header_lines_header_lines_with_no_row_between() {
             "# src/platform/adapters/system_clock.rs  lines 1-2",
             "a",
             "b",
+            "",
             "# src/platform/adapters/fixed_clock.rs  lines 1-2",
             "c",
             "d",
@@ -295,9 +298,9 @@ fn a_window_can_start_in_the_second_block() {
         3,
     );
 
-    view.take(Input::Wheel { rows: 2 });
+    view.take(Input::Wheel { rows: 4 });
 
-    assert_eq!(texts(&view.frame()), ["b", "# src/b.rs  lines 1-2", "c"]);
+    assert_eq!(texts(&view.frame()), ["# src/b.rs  lines 1-2", "c", "d"]);
 }
 
 #[test]
@@ -316,7 +319,9 @@ fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
         texts(&view.frame()),
         [
             "# src/b.rs  lines 1-1  lost",
+            "",
             "# src/c.rs  lines 1-1  unreadable: it is not UTF-8",
+            "",
             "# src/d.rs  lines 1-1  unsaved",
             "four",
         ]
@@ -349,11 +354,14 @@ fn the_header_of_a_lost_block_has_its_label() {
     let frame = view_of(blocks, 20).frame();
 
     assert_eq!(
-        texts(&frame)[..4],
+        texts(&frame)[..7],
         [
             "# src/a.rs  lines 35-37  lost  function_item fn now(&self) -> SystemTime {",
+            "",
             "# src/a.rs  lines 35-37  unreadable: src/a.rs is not UTF-8 text.  function_item fn now(&self) -> SystemTime {",
+            "",
             "# src/b.rs  lines 1-1  lost",
+            "",
             "# src/a.rs  lines 35-37",
         ]
     );
@@ -369,7 +377,7 @@ fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
     let frame = view.frame();
 
     assert_eq!(frame.rows.len(), 20);
-    assert_eq!(line_numbers(&frame), (99_981..=100_000).collect::<Vec<_>>());
+    assert_eq!(line_numbers(&frame), (99_982..=100_000).collect::<Vec<_>>());
 }
 
 #[test]
@@ -393,7 +401,7 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
     let layout = layout_of(&blocks);
 
-    let rows = layout.rows(&blocks, 1, usize::MAX, &[]);
+    let rows = layout.rows(&blocks, 1, usize::MAX, &[], None);
 
     assert_eq!(rows.len(), 2);
 }
@@ -452,4 +460,139 @@ fn the_end_of_the_text_is_drawn_at_the_end_of_its_last_line() {
         let place = Place { row: 38, column: 1 };
         assert_eq!(text.place_of(Position { block: 1, byte }), Some(place));
     }
+}
+
+#[test]
+fn the_header_of_the_block_with_the_cursor_says_so() {
+    let mut view = view_of(vec![numbered(1, "a\nb\n"), numbered(2, "c\n")], 20);
+
+    assert_eq!(
+        texts(&view.frame()),
+        [
+            "# src/a.rs  lines 1-2",
+            "a",
+            "b",
+            "",
+            "# src/a.rs  lines 1-1",
+            "c"
+        ]
+    );
+    assert_eq!(view.frame().rows[3], Row::Gap);
+    assert_eq!(cursor_marks(&view.frame()), [true, false]);
+
+    run(&mut view, "move down");
+    run(&mut view, "move down");
+
+    assert_eq!(view.frame().cursor.unwrap().row, 5);
+    assert_eq!(cursor_marks(&view.frame()), [false, true]);
+}
+
+#[test]
+fn a_long_block_scrolled_to_its_middle_keeps_its_header_on_the_first_row() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 10 });
+
+    view.take(Input::Wheel { rows: 15 });
+    let frame = view.frame();
+
+    assert!(matches!(frame.rows[0], Row::Header { .. }));
+    assert_eq!(line_numbers(&frame), (16..=24).collect::<Vec<_>>());
+}
+
+#[test]
+fn going_up_never_puts_the_cursor_on_the_first_row() {
+    let mut view = view_of_version_a();
+    view.take(Input::Resize { rows: 10 });
+    run(&mut view, "move line");
+
+    for line in (1..38).rev() {
+        run(&mut view, "move up");
+        let frame = view.frame();
+        let cursor = frame.cursor.expect("the cursor is shown").row;
+        assert!(cursor >= 1, "line {line}");
+        assert!(matches!(frame.rows[cursor], Row::Line { line: at, .. } if at == line));
+    }
+}
+
+#[test]
+fn a_click_on_the_first_row_or_on_a_gap_goes_to_the_first_line_below_it() {
+    let text = "a\nb\nc\nd\n";
+    let mut view = view_of(vec![numbered(1, text), numbered(2, "e\n")], 5);
+
+    view.take(Input::Wheel { rows: 2 });
+    for (row, block, byte) in [(0, 1, 4), (1, 1, 4), (2, 1, 6), (3, 2, 0)] {
+        view.take(Input::Click(Pointer { row, column: 0 }));
+        let head = view.selections()[0].head();
+        assert_eq!(head, Position { block, byte }, "row {row}");
+    }
+}
+
+#[test]
+fn with_the_top_on_a_gap_the_first_row_is_the_header_of_the_block_above_it() {
+    let mut view = view_of(vec![numbered(1, "a\nb\n"), numbered(2, "c\nd\n")], 3);
+
+    view.take(Input::Wheel { rows: 3 });
+
+    assert_eq!(
+        texts(&view.frame()),
+        ["# src/a.rs  lines 1-2", "# src/a.rs  lines 1-2", "c"]
+    );
+}
+
+#[test]
+fn a_half_window_ends_where_the_cursor_is_shown() {
+    let blocks = (1..=6).map(|number| numbered(number, "a\nb\n")).collect();
+    let mut view = view_of(blocks, 6);
+
+    for target in ["half_window_down", "half_window_up"] {
+        for press in 1..=8 {
+            run(&mut view, &format!("move {target}"));
+            assert!(view.frame().cursor.is_some(), "{target} {press}");
+        }
+    }
+}
+
+#[test]
+fn a_window_of_two_rows_shows_the_line_of_the_cursor_under_its_header() {
+    for rows in 0..=2 {
+        let mut view = view_of(vec![numbered(1, "a\nb\n"), numbered(2, "c\nd\n")], rows);
+        for action in [
+            "move down",
+            "move down",
+            "move up",
+            "move line",
+            "move first_line",
+        ] {
+            run(&mut view, action);
+            let frame = view.frame();
+            assert_eq!(frame.rows.len(), rows, "{action}");
+            let cursor = frame.cursor.map(|cursor| cursor.row);
+            assert_eq!(cursor, (rows == 2).then_some(1), "{rows} rows, {action}");
+        }
+        view.take(Input::Click(Pointer { row: 0, column: 0 }));
+        view.take(Input::Wheel { rows: 100 });
+        view.take(Input::Wheel { rows: -100 });
+        view.take(Input::Resize { rows: 20 });
+        assert_eq!(view.frame().rows.len(), 7);
+    }
+}
+
+/// Block number `number` of `src/a.rs`, for a document of more than one block.
+fn numbered(number: u64, text: &str) -> WireBlock {
+    WireBlock {
+        number,
+        ..block("src/a.rs", text)
+    }
+}
+
+/// Of each header shown, top first, whether it says its block has the cursor.
+fn cursor_marks(frame: &Frame) -> Vec<bool> {
+    frame
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Header { has_the_cursor, .. } => Some(*has_the_cursor),
+            Row::Gap | Row::Line { .. } => None,
+        })
+        .collect()
 }

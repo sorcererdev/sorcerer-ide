@@ -39,7 +39,7 @@ fn a_click_counts_its_row_from_the_top_of_the_window() {
     click(&mut view, 17, 10);
 
     assert_eq!(head(&view), 1030);
-    assert_eq!(first_line(&view.frame()), 19);
+    assert_eq!(first_line(&view.frame()), 20);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn the_wheel_moves_the_window_and_not_the_head() {
 
     view.take(Input::Wheel { rows: 3 });
 
-    assert_eq!(first_line(&view.frame()), 3);
+    assert_eq!(first_line(&view.frame()), 4);
     assert_eq!(head(&view), 0);
     assert_eq!(view.frame().cursor, None);
     view.take(Input::Wheel { rows: -100 });
@@ -207,7 +207,7 @@ fn with_the_prompt_open_only_the_wheel_is_heard() {
     assert_eq!(view.frame(), before);
 
     view.take(Input::Wheel { rows: 3 });
-    assert_eq!(first_line(&view.frame()), 3);
+    assert_eq!(first_line(&view.frame()), 4);
     assert_eq!(view.frame().prompt.as_deref(), Some("m"));
 }
 
@@ -293,7 +293,7 @@ fn first_line(frame: &Frame) -> usize {
         .iter()
         .find_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Header { .. } => None,
+            Row::Gap | Row::Header { .. } => None,
         })
         .unwrap()
 }

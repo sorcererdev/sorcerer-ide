@@ -86,7 +86,8 @@ pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> 
 
 fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
     match row {
-        Row::Header { text } => vec![run(text, palette.header)],
+        Row::Gap => Vec::new(),
+        Row::Header { text, .. } => vec![run(text, palette.header)],
         Row::Line { runs, .. } => runs
             .iter()
             .map(|shown| code_run(&shown.text, palette.style(shown.color)))
