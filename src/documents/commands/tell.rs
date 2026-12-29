@@ -16,9 +16,10 @@ use crate::documents::main::Documents;
 /// is then given what came since. So what `give` passes on goes out in that order too. Whoever calls a
 /// command that may tell something calls `tell` after it, and then nothing is left waiting.
 ///
-/// `give` runs with the documents' lock free, so it holds up nobody who types. It may not call a
-/// command of this feature: `tell` would wait for itself for ever. For the same reason no command calls
-/// `tell`. What `give` was given and did not pass on, as it ended in a panic, is told to nobody.
+/// `give` runs with the documents' lock free, so it holds up nobody who types. It may not call
+/// `tell`, which would wait for itself for ever. It may call any other command, and what that one has to
+/// tell waits for the next `tell`. So no command calls `tell`: `give` could then not call it. What `give` was
+/// given and did not pass on, as it ended in a panic, is told to nobody.
 pub fn tell(documents: &Documents, give: impl FnOnce(Vec<DocumentEvent>)) {
     documents.held.tell(give);
 }

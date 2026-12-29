@@ -109,7 +109,9 @@ pub enum Event {
     },
     /// The nodes of a file are those of its text at `version` again, after typed edits, which are not
     /// parsed: `settle` recorded them, or a command that settled on its way and then did not change the
-    /// file. No text changed, so there is no number and no author.
+    /// file. No text changed, so there is no number and no author. It does not say that the text parses: a file
+    /// that was broken before the typing and still is has its one node, and a command that was then refused
+    /// tells of that too.
     FileSettled { file: FilePath, version: Version },
 }
 

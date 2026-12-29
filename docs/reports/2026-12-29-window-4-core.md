@@ -26,7 +26,7 @@ carry the cursor of a person into a block that was divided off. All was run on m
 
 ## The numbers
 
-**Tests:** 2,189 pass and none fail: 1,330 in the core, 778 in the view, 81 in the window.
+**Tests:** 2,200 pass and none fail: 1,341 in the core, 778 in the view, 81 in the window.
 
 **Random runs.** One test makes up to 31 steps for each of 256 cases: a person types, undoes and redoes, an
 agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. It checks:
@@ -65,7 +65,9 @@ of the runs.
   to be recorded, which is there on `main` too.
 - **Why a key in `kept.rs` is faster than on `main` is not known.** A guess: the findings keep the processor awake.
 - **Writing the store takes about 4 ms,** nearly all of it waiting for the disk, on the thread that made the
-  change. That is never a key. A push waits for it only when the next change comes within those 4 ms.
+  change. That is never a key, and what is typed in a body is written at its save alone. The push of a typed letter
+  waits for a write only when the next change comes within those 4 ms. The pushes of a finding that divides or
+  labels a block wait for it every time, and so do the replies to `add_block` and `remove_block`.
 - **Starting** with 100 blocks in 100 files of 4,000 lines takes 0.96 s.
 
 To run it again: `SORCERER_BENCH_MORE=1 cargo bench -p sorcerer-ide --bench type_in_blocks`, about two minutes.
@@ -93,9 +95,10 @@ overrule. The design is marked where one changes a rule.
 2. **A block with nothing but blanks that borders another goes, and its bytes go to that one,** the one above
    first. After `later` was typed and undone, its block still held a line end that was `now`'s.
 3. **What a person types in a block makes its edges count as kept,** also after a guess. Else what they typed
-   could drop out of the document.
+   could drop out of the document. Its cost is among the known limits.
 4. **A key that went through a guess stays in the block it named, or is refused** as `text_changed`. Nobody knows
-   whether the bytes a guess put there are the ones meant. A key at a place whose bytes were replaced is refused.
+   whether the bytes a guess put there are the ones meant. It is made only when its whole line was kept, and for a
+   range the lines of all its bytes.
 5. **Two nodes that share a line keep a block whole,** since a block is whole lines.
 6. **A finding is in two parts:** the nodes are marked before the documents' lock is taken, and looked up under
    it. In one part a key waited 4 to 14 ms.
@@ -104,12 +107,18 @@ overrule. The design is marked where one changes a rule.
 8. **"The last block of a file" is judged in each document,** not over all of them.
 9. **`files` does not list** an ignored file that was added to Git by force, nor one gone from the disk with
    unsaved edits.
+10. **Removing a block forgets the undo of what was typed in it,** also while another block of the file stays. Else
+    `u` would change text that nobody sees. A group that typed in more blocks goes whole. This is decided for now,
+    and the maintainer may overrule it.
+11. **A store of a later format is left alone.** A newer core wrote it. The older one keeps nothing in that run, and
+    says so. An unreadable store is set aside under a free name, so none is replaced.
+12. **Letters typed in a body are written to the store once they are saved,** since the next core has the saved text
+    only. A changed list or label is written at once.
+13. **A block that holds only a comment takes that comment's mark,** and is found by it.
+14. **An inner attribute divides nothing,** as `#![allow(dead_code)]`. It stays in the block above, as a comment does.
 
 ## For the maintainer to decide or know
 
-- **An undo can change text that nobody sees.** Type in block 1, remove it while another block of the same file
-  stays, and press `u`: the edit is taken back in the file, out of sight. Removing the file's last block forgets
-  such edits, removing any other does not. *Decide* whether it should stay so.
 - **Should a second core on one repository be refused outright?** Now it serves without the store.
 - **The departures and the decisions above** can each be overruled.
 - **`Rank` is not among the names that the domain of `documents` uses,** though the plan lists it. Only the
@@ -153,6 +162,12 @@ overrule. The design is marked where one changes a rule.
 - When an agent replaces a function between an undo and its parse, an edge at column 0 can fall on the wrong side.
 - A loss that is followed late can take text just typed out of the document. The file has it. It was so before.
 - Between a guess and the next finding, a byte that the comparison kept by chance can be another function's.
+- A key can bring functions into the document that nobody added. Say `fn a` is a block, and a checkout moves its two
+  statements into a new `fn c`. A key on one of them, sent before the core has looked, takes the checkout in and
+  makes the block's edges count as kept. It lands on that statement, in `fn c`, and the finding makes a block of every
+  function between the first and the last line that the comparison kept. They go into the store too. Without the
+  key the block is `fn a` alone. No text is lost, and `remove` takes the blocks out. The window asks for a look when
+  it gets the focus, which most often comes before the key.
 
 **Keys, undo and the list**
 
@@ -160,7 +175,9 @@ overrule. The design is marked where one changes a rule.
 - A key measured before a text was put where two blocks meet, and whose range covers that place, is refused as
   `text_changed`.
 - Adding a block right after a change on the disk can be refused as an overlap. Try again.
-- The undo groups forgotten with a file's last block do not come back with the file.
+- The undo groups forgotten with a removed block do not come back when it is added again.
+- A key on a line that an agent or the disk changed anywhere is refused as `text_changed`, also when it would have
+  been right.
 - The window reads the document again at each `blocks_changed`, and the cursor keeps its byte, until its half is
   built.
 
@@ -170,4 +187,5 @@ overrule. The design is marked where one changes a rule.
 - A core started in the instant another ends can find the store locked. It then keeps nothing, and says so. It did
   not happen in 80 restarts.
 - With a Git folder that cannot be written nothing is kept, and the core says so.
+- After a newer core wrote the store in a later format, an older one keeps nothing. It leaves the store as it is.
 - The store was not tried on Windows or Linux.

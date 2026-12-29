@@ -45,10 +45,11 @@ short form.
   have changed. After a panic in the first two it calls `catch_up` and then `close_watching`, in that
   order. A change on the disk comes in through that command too: the watcher of the folder only gives a
   hint, which names no file, and only the core that serves starts it.
-- **A block is a node.** After each event that brings a file new nodes (`FileChanged`, `FileSettled`),
-  `find_again` finds those of its blocks: it marks the nodes before it takes the documents' lock, as a key
-  waits for that lock. Only the core that serves reads and writes the store of the documents
-  (`restore_documents`, once, before it serves).
+- **A block is a node.** After each event that brings a file new nodes (`FileChanged`, `FileSettled`, and
+  `FileRenamed` for the new path), `find_again` finds those of its blocks: it marks the nodes before it takes the
+  documents' lock, as a key waits for that lock. An edit from before a guess that touched its block is made only on
+  a line kept whole, and never in another block. Only the core that serves reads and writes the store of the
+  documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.

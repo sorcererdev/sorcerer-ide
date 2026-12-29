@@ -25,8 +25,8 @@ use crate::workspace::{ChangeMade, Event};
 ///   lost, in the document's order. The groups stay, as the edits are kept until then.
 /// - A `FileUnreadable` tells one `BlocksChanged` for each document with a block of the file, with those
 ///   blocks as `unreadable`.
-/// - A `FileCreated` does nothing. Where a file went before, it is made with a change of all its text,
-///   which comes next as a `FileChanged` and has the blocks looked for. The groups stay: the workspace
+/// - A `FileCreated` does nothing. Where a file went before, the change from its old text to the new one
+///   comes next as a `FileChanged` and has the blocks looked for. The groups stay: the workspace
 ///   keeps the edits of the path from before the file went, and says itself which it can take back.
 /// - A `FileRenamed` tells one `BlockLost` for each block of the old path that was not lost, and has the
 ///   blocks of the new path looked for in the file that is there now. The groups with an edit in either

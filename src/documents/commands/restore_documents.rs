@@ -15,7 +15,8 @@ use crate::workspace::commands::hold_file::hold_file;
 /// blocks again. The core that serves calls it once, before anybody can reach it, and no other program
 /// calls it. From then on every change is kept; until then nothing is written.
 ///
-/// 1. Read the store. What cannot be read is set aside, and the documents start empty.
+/// 1. Read the store. What cannot be read is set aside, and the documents start empty. The store of a newer
+///    core is left where it is, and then nothing is kept in this run.
 /// 2. Have the workspace hold each block's file, also one that is not there or is no text now, so that its
 ///    changes are announced.
 /// 3. Put the documents back and find the node of each block, anywhere in its file, by its hash or else by

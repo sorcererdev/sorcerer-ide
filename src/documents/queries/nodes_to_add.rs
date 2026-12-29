@@ -23,7 +23,8 @@ pub struct NodeToAdd {
 
 /// The `nodes_to_add` query: the file itself, and then every node of `file` that fills whole lines, to
 /// any depth, in the order of the file, each marked with the block of `document` that shares a byte with
-/// its lines. A lost block shares none. The file's own row is marked with any block of the file, as the
+/// its lines. A lost block shares none, but for one of the whole file: that one is in the way of every node,
+/// lost or not. The file's own row is marked with any block of the file, as the
 /// whole file overlaps each. A file that does not parse gives its own row alone.
 ///
 /// With `now` of version A as block 1, the file, the `impl` around `now` and `now` are marked with 1,

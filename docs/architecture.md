@@ -586,15 +586,16 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   change of the disk to it can be told of too.
 - **`remove_block`** takes a block out. The last block that the document has of a file is refused as
   `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody would see
-  them. Once that block goes, every undo group with an edit in the file is forgotten whole. The file stays
-  held.
+  them. Every undo group with an edit typed in the block is forgotten whole, to undo and to redo, also while
+  another block of the file stays: an undo would change text that nobody sees. With the last block of a file go
+  all groups with an edit in the file. The file stays held.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
   things happened. `tell` hands the whole line to a function it is given, one caller at a time, that
   function included, so what goes out has the order of the line too. Whoever calls a command that may
   tell something calls `tell` after it, and may pass on what another thread put there. The function runs
-  with the documents' lock free, and may call no command of `documents`.
+  with the documents' lock free, and may not call `tell`, which would wait for itself.
 - **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
@@ -619,7 +620,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     kind and first line, and among several alike by rank. The block becomes that node's lines and no more. One
     that is not found is lost, and so is one found over another block: the later of the two in the document.
   - **What a person types in a block makes its edges count as kept** from then on, also after a guess, so that
-    typed text does not drop out of the document.
+    typed text does not drop out of the document. When the guess had moved the block's lines into another
+    function, every function between the first and the last line that it kept is then in the document.
   - **A block with nothing but blanks that borders another block of its file goes**, and its bytes go to that
     one, the one above first. So `u` after `later` was typed takes its block away, and `Ctrl-r` brings one back
     with a new number. An emptied block that borders none stays.
@@ -642,12 +644,19 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   each has the text typed in it.
 - **A key from before a finding.** A finding moves edges and changes no text, so it has no change number.
   Findings have a number of their own, from 1 in each document. A block carries the last one that moved an
-  edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. The
-  document remembers its last 256 steps and its last 64 blocks that went, so an edit measured before a finding
-  is made at the same bytes of the file, in whichever block has them now, also when it falls in two. A guess
-  is another matter, as nobody knows that the bytes it put there are the ones meant. An edit that went through
-  a guess which touched its block is made in the block it named, or is refused as `text_changed`. It is never
-  made in another block.
+  edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. Each block
+  remembers the last 256 changes and findings that it went through, and the document its last 64 blocks that went.
+  So an edit measured before a finding is made at the same bytes of the file, in whichever block has them now, also
+  when it falls in two.
+- **A key from before a guess.** A guess is another matter, as nobody knows that the bytes it put there are the
+  ones meant. After one that touched its block (held it, crossed its edge or lay inside it), an edit is made only
+  when its whole line was kept, and is refused as `text_changed` otherwise (`kept_lines.rs`). The line is the one
+  in the text before the guess, with its line end. For a range it is the lines of all its bytes. A line is not
+  kept when a byte of it was replaced, when a text was put strictly inside it, or when it begins no line any
+  more. So a key in `one();` is refused once an agent made that `and_more();`, and a key in the line below it is
+  made there. Lines put in above or below a line leave it kept, and the place stays beside its own text. Such an
+  edit is never made in another block than the one it named. For a block of a whole file the workspace's own rule
+  holds.
 - **What the reply to typing has.** For every block of each file typed in, every change after the
   last one that was named, also those followed or told before, so the reply alone brings a window
   to now. `follow_changes` still tells each change once when it is announced, and a window skips a
@@ -663,8 +672,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   An undo that another author's change is in the way of is refused (`changed_since`), and the group stays. If
   nothing was typed since, a second undo tries it once more, and if it is still refused forgets it and undoes
   the group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
-  longer, when a file it is in is renamed, or another to its path, and when the last block of a file it is in
-  is removed. It outlives a file that goes and comes back, or is made again; an
+  longer, when a file it is in is renamed, or another to its path, and when a person removes a block that one of
+  its edits was typed in, or the last block of a file it is in. A block that a finding takes out forgets
+  nothing. A group outlives a file that goes and comes back, or is made again; an
   undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
   One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
@@ -694,8 +704,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   text of a file beyond that first line, and no undo groups.
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
-    when only lines moved. A write takes about 4 ms, on the thread that made the change. That is never a key:
-    what is typed is kept once its file is settled.
+    when only lines moved. A hash or a rank that alone is another is written once the block's file has nothing
+    unsaved, as the next core finds only the saved text: ten letters typed in a body write nothing, and the save
+    after them writes once. A write takes about 4 ms, on the thread that made the change. That is never a key.
   - **Who.** Only the core that serves. It calls `restore_documents` once, after it has bound its two sockets
     and before it says that it serves. That has `workspace` hold each block's file, also one that is gone
     (`hold_file`), and finds each block by its mark. Until then nothing is written, so a client and an agent's
@@ -703,10 +714,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - **One core at a time.** The core holds the lock of `documents.lock`, beside the store, for as long as it
     runs. A second core on the same repository (two shells can have two folders for their sockets) serves, but
     neither reads nor writes the store, and says so once.
-  - **Faults are said on standard error**, once. A store that cannot be read, or is of another format, is moved
-    aside as `documents.json.unreadable` and the documents start empty. If it cannot be moved, nothing is
-    written in that run. A write that fails is tried again at the next change. After a panic while the
-    documents are put back the core serves, and writes nothing. With no Git folder nothing is kept.
+  - **Faults are said on standard error**, once. A store that cannot be read is moved aside as
+    `documents.json.unreadable`, or under the first free name after that (`documents.json.unreadable-2`), and the
+    documents start empty. If it cannot be moved, nothing is written in that run. A store of a later format is a
+    newer core's: it stays where it is, untouched, and nothing is kept in that run. A write that fails is tried
+    again at the next change. After a panic while the documents are put back the core serves, and writes nothing.
+    With no Git folder nothing is kept.
   - **Its lock.** Whoever reads or writes the store takes the store's lock before the documents', never after.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text`, `add_block`, `remove_block` and

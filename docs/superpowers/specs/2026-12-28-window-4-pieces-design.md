@@ -210,11 +210,14 @@ are open to overrule.
   `later` still held the line end that `now` had.
 - **What a person types in a block makes its edges count as kept from then on**, also when a guess came
   before it. Else text typed between a guess and the next finding would drop out of the document. The cost: when
-  the guess was wrong, a stray line or a neighbour stays shown until the next guess.
+  the guess had moved the block's lines elsewhere, every function between the first and the last line that it kept
+  becomes a block, and goes into the store.
 - **A key that went through a guess which touched its block is made in the block it named, or is refused** as
   `text_changed`. It is never handed to another block by a later finding. Nobody knows whether the bytes that a
-  guess put there are the ones meant, so "the same bytes of the file" says nothing sure there. A place inside
-  bytes that the guess replaced is refused too, and one where replaced bytes begin stays before the new text.
+  guess put there are the ones meant, so "the same bytes of the file" says nothing sure there. It is made only when
+  its whole line was kept: the line in the text before the guess, with its line end, and for a range the lines of
+  all its bytes. A diff keeps single letters by chance, and hardly a whole line. The cost: a key on a line that an
+  agent changed anywhere is refused, also when it would have been right.
 
 ### 5.3 `workspace`
 
@@ -250,7 +253,9 @@ Commands
   forgotten whole, as the code does today for a file made or renamed. An undo would else change
   a file nobody sees, and half a group taken back is not one undo. The cost: a group that also
   typed in another file is lost for that file too. Such a group comes only from one edit over
-  several blocks.
+  several blocks. Decided while building, 2026-12-28: for the same reason every group with an edit typed in the
+  block is forgotten whole, for undo and redo, also while another block of the file stays. The groups that typed
+  only in other blocks stay. A block that a finding takes out forgets nothing.
 - `follow_changes`: follows as now, then finds again (5.2). It asks `workspace` under the
   `documents` lock, which is the order the locks allow.
 - At the start, in the core that serves and in no other program (a command-line client and an
@@ -292,6 +297,11 @@ folder".
 - Decided while building, 2026-12-28: the core that serves holds the lock of `documents.lock`, beside the
   store, for as long as it runs. Two cores on one repository would else each write the whole store from
   its own memory. The second serves, neither reads nor writes the store, and says so once.
+- Decided while building, 2026-12-28: a hash or a rank that alone is another is written once the block's file has
+  nothing unsaved. After a restart only the saved text is there. Until then ten letters would be ten writes.
+- Decided while building, 2026-12-28: a store of a later format, as a newer core writes one, is left where it is.
+  Nothing is kept in that run, and the core says so once. An unreadable store is set aside under a name that is
+  free, so none that was set aside before is replaced.
 
 ### 5.5 The wire and the command line
 
@@ -413,6 +423,11 @@ The first four came from the reviewer's reading and change what a person sees.
     narrows call 7 (5.2).
 22. One core alone keeps the store of a repository: it holds a lock for as long as it runs. A second core
     serves, and keeps nothing (5.4).
+23. After a guess that touched its block, an edit is made only when its whole line was kept (5.2).
+24. Removing a block forgets every undo group with an edit typed in it, whole, also while another block of the
+    file stays. This widens call 4 (5.4).
+25. The store of a newer core is left where it is, and nothing is kept in that run. Letters typed in a body are
+    written once they are saved (5.4).
 
 ## 9. Left to the builder
 

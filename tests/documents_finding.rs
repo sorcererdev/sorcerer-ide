@@ -1028,6 +1028,31 @@ fn texts_typed_at_one_byte_keep_their_order_once_a_block_went() {
     }
 }
 
+/// A finding took block 1 out and gave its bytes to block 2, which a person then removed. A key that was
+/// measured in block 1 before is put in neither, nor in block 3.
+#[test]
+fn a_key_for_a_block_that_went_into_a_removed_one_is_refused() {
+    let core = Core::over(OTHER_PATH, "\nfn a() {}\nfn b() {}\nfn c() {}\n");
+    core.add(OTHER_PATH, "fn a() {}");
+    core.add(OTHER_PATH, "fn b() {}");
+    core.add(OTHER_PATH, "fn c() {}");
+    core.type_in(&core.blocks()[0], 0..9, "");
+    core.follow();
+    let blank = core.blocks().remove(0);
+    assert_eq!(blank.text, "\n");
+    core.settle(OTHER_PATH);
+    assert_eq!(core.blocks()[0].text, "\nfn b() {}\n");
+
+    remove_block(&core.documents, &DocumentName::main(), BlockNumber(2)).unwrap();
+    let before = core.text(OTHER_PATH);
+
+    for range in [0..0, 0..1, 1..1] {
+        let typed = core.try_to_type(&[(&blank, range, "x")]);
+        assert_eq!(typed, Err(text_changed(OTHER_PATH)));
+    }
+    assert_eq!(core.text(OTHER_PATH), before);
+}
+
 /// The block of another file that is above in the order says nothing of the place, as a finding in its own
 /// file moves it.
 #[test]
