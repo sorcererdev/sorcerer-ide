@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_channel::Receiver;
-use sorcerer_ide_view::colour::GrammarColours;
+use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
@@ -92,12 +92,12 @@ impl TestCore {
         }
     }
 
-    /// A view of `main` that has settled, with `show` to add at the top, coloured as the window
-    /// colours it.
+    /// A view of `main` that has settled, with `show` to add at the top, colored as the window
+    /// colors it.
     pub fn settled_view(&self, show: &str) -> Settled {
         self.settled(View::opening(
             Some(show.to_string()),
-            Box::new(GrammarColours::new()),
+            Box::new(GrammarColors::new()),
             default_mapping(),
         ))
     }

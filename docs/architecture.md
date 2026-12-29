@@ -5,7 +5,7 @@ says what is agreed, what is built, and what is still open. The workspace has th
 core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
 `documents` (blocks that are nodes of files, typing in them, undo, redo and saving, kept between two runs),
 `protocol` and `tool_server`, the `cli` queries and the program that joins them; the view and the window
-show files in colour, change their text, and show the changes of others as they are made. The rest is
+show files in color, change their text, and show the changes of others as they are made. The rest is
 planned, and the sections on boundaries say so where it matters.
 
 ## The idea in one paragraph
@@ -216,7 +216,7 @@ no window. The window's are in `window/tests/`, on GPUI's own test support, and 
   in the view outside `view/src/link/`, no toolkit name outside `window/`, and declarations only
   in their `mod.rs` and `lib.rs`. The file's opening comment lists what a syntax match cannot
   check.
-- Scry reviews changed code against the rules that need judgement (`.sorcerer/scry.toml`).
+- Scry reviews changed code against the rules that need judgment (`.sorcerer/scry.toml`).
 - The generators (`.sorcerer/spellbook/generators/`) make new features, commands, queries and
   ports in the right shape, and `spellbook sync` keeps the module lists.
 
@@ -626,7 +626,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     with a new number. An emptied block that borders none stays.
   - **What is told of a finding.** A `BlockLost` for each block that was lost by it, and one `BlocksChanged`
     with the numbers of the document's blocks in their order, and in full each block that is new, found again,
-    elsewhere or labelled otherwise. When an edge moved, or a block is new or went, it has every block of the
+    elsewhere or labeled otherwise. When an edge moved, or a block is new or went, it has every block of the
     file. When nothing changed, nothing is told.
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
   the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
@@ -832,17 +832,17 @@ names them.
   (`toolkit-only-in-the-window-core` and `-view`).
 - **`sorcerer-ide-view`.** `View` takes `Input` (a line from the core, a link that closed or
   opened, a key, a click, a drag, the wheel, the text of an input method, what the clipboard holds, a new
-  size, that the window became the active one, the colours of a long block) and gives a `Frame`: the
+  size, that the window became the active one, the colors of a long block) and gives a `Frame`: the
   visible rows as runs of text in a
-  colour, the columns
+  color, the columns
   selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, the list to add from when it is open
   (at most 10 rows, those around the chosen one; the key list is not shown with it), and the status row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
-  window has said what it holds), to close the window, and to work out the colours of a long block while
-  the keys go on (`ColourBlock`). Its parts:
+  window has said what it holds), to close the window, and to work out the colors of a long block while
+  the keys go on (`ColorBlock`). Its parts:
   - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
     blocks, each in the order of their numbers, and has the document read again when one is missing). It works
     out by itself whether a block is
@@ -852,12 +852,12 @@ names them.
     (`Input::AMomentPassed`). The **layout** (`layout.rs`: rows from
     blocks, a header row for each block, only the visible rows made, lines not wrapped, a tab drawn
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
-    **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **colour** (`colour/`: the
+    **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **color** (`color/`: the
     grammars' own highlight queries, with more rules for Rust in `rust_highlights.scm`, as its grammar's own
     tell too few kinds of code apart; behind a trait; worked out once for each version of a block's
-    text; a file over 512 KiB is shown uncoloured). A block under 16 KiB is coloured at once. A longer one is
-    shown at once in the colours it had, moved over the edit (`carried.rs`), and the view asks for its own
-    with the effect `ColourBlock`. It takes the answer (`Input::Coloured`) if the block is still of that file,
+    text; a file over 512 KiB is shown uncolored). A block under 16 KiB is colored at once. A longer one is
+    shown at once in the colors it had, moved over the edit (`carried.rs`), and the view asks for its own
+    with the effect `ColorBlock`. It takes the answer (`Input::Colored`) if the block is still of that file,
     at that version and on those lines, and the spans fit its text. Answers may come in any order;
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
@@ -890,7 +890,7 @@ names them.
     run), `typed_for.rs` (which block the keys in line were typed for) and `effect.rs`;
   - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the
     **given indents**. `break_line`, `open_line` and a `change` of whole lines give the new line the
-    indent of its neighbour. While nobody has typed after such an indent it is given, and it goes out
+    indent of its neighbor. While nobody has typed after such an indent it is given, and it goes out
     again when the change closes or no cursor is on its line, so that no line of blanks is left
     (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
@@ -977,7 +977,7 @@ names them.
   `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
-  and paints the colours behind code, the selected columns, the cursor, the rows of text
+  and paints the colors behind code, the selected columns, the cursor, the rows of text
   (`painted_rows.rs`), the open
   composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
   from, just above the status row, and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
@@ -989,23 +989,23 @@ names them.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
   clipboard through GPUI, closing the window) and follows the system's light or dark setting. It decides
   nothing about what a key means. A **theme** (`theme.rs`) is data: a name and two palettes, one for a
-  light system and one for a dark one. A palette has every colour of the window, and for each kind of code
-  the colour of its letters and, if the theme wants one, a colour behind them. What paints is given the
+  light system and one for a dark one. A palette has every color of the window, and for each kind of code
+  the color of its letters and, if the theme wants one, a color behind them. What paints is given the
   palette alone. The themes that come with the window have a file each in `built_in_themes/`; the window
   uses flatwhite, and there is no way to choose another yet.
   - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
-    is asked (`AskedOnAThread`). One works out the colours of long blocks (below). The window's own thread
+    is asked (`AskedOnAThread`). One works out the colors of long blocks (below). The window's own thread
     takes what was read (`Arrivals`), gives it to the view, and never waits for the core longer than the echo
     below. It takes messages for 4 ms at a time, then pauses for 1 ms, so that a flood of changes does not
     hold up a key or a frame. A window that is covered gets no frames, and takes in changes all the same. The
     threads end when the window closes its link and drops its ends of their channels.
-  - **The colours of a long block** (`colouring.rs`, `colour_on_a_thread`). The window sends each
-    `ColourBlock` to the thread, which has a `GrammarColours` of its own, and never waits for it. Before each
+  - **The colors of a long block** (`coloring.rs`, `color_on_a_thread`). The window sends each
+    `ColorBlock` to the thread, which has a `GrammarColors` of its own, and never waits for it. Before each
     text the thread takes in all that was asked meanwhile and keeps the newest of each block. It answers in
     the order it was asked. A task on the window's own thread gives each answer to the view as
-    `Input::Coloured`, and the window then paints again. A text on which the colouring panics gets no answer
-    and is not tried again: the block keeps the colours it has until its text changes, and the thread goes on
+    `Input::Colored`, and the window then paints again. A text on which the coloring panics gets no answer
+    and is not tried again: the block keeps the colors it has until its text changes, and the thread goes on
     with the next.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
@@ -1036,7 +1036,7 @@ names them.
   records `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
-  colour trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
+  color trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
   or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`;
   `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`. The
   grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see

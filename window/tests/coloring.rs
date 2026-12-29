@@ -1,4 +1,4 @@
-//! The thread that colours long blocks: what it colours, in which order it answers, and when it ends. But for
+//! The thread that colors long blocks: what it colors, in which order it answers, and when it ends. But for
 //! the last test there is no window: the test asks, and waits for the answers on the channel.
 #![cfg(target_os = "macos")]
 
@@ -8,19 +8,19 @@ use std::sync::mpsc;
 
 use async_channel::Sender;
 use gpui::TestAppContext;
-use sorcerer_ide_view::colour::colours::{Colour, Colours, Span};
-use sorcerer_ide_view::effect::ColoursOwed;
-use sorcerer_ide_view::input::Coloured;
-use sorcerer_ide_window::colouring::{Colouring, colour_on_a_thread};
-use support::{A_PATH, TestCore, WAIT, next_answer, window_coloured_by};
+use sorcerer_ide_view::color::colors::{Color, Colors, Span};
+use sorcerer_ide_view::effect::ColorsOwed;
+use sorcerer_ide_view::input::Colored;
+use sorcerer_ide_window::coloring::{Coloring, color_on_a_thread};
+use support::{A_PATH, TestCore, WAIT, next_answer, window_colored_by};
 
-/// The text that [`ColoursInTurn`] panics on.
+/// The text that [`ColorsInTurn`] panics on.
 const FAULTY: &str = "faulty";
 
-/// Three blocks are asked for while the first text is being coloured, one of them twice, and one of them
-/// again while another is being coloured.
+/// Three blocks are asked for while the first text is being colored, one of them twice, and one of them
+/// again while another is being colored.
 #[test]
-fn only_the_newest_owed_of_each_block_is_coloured_in_the_order_asked() {
+fn only_the_newest_owed_of_each_block_is_colored_in_the_order_asked() {
     let (thread, (asks, answers)) = thread_in_turn();
 
     ask(&asks, 1, "a1");
@@ -39,7 +39,7 @@ fn only_the_newest_owed_of_each_block_is_coloured_in_the_order_asked() {
 
     let answered: Vec<(u64, String)> = (0..5)
         .map(|_| next_answer(&answers))
-        .map(|coloured| (coloured.block, coloured.version))
+        .map(|colored| (colored.block, colored.version))
         .collect();
     let expected = [(1, "a1"), (2, "b1"), (3, "c1"), (1, "a3"), (2, "b2")];
     assert_eq!(
@@ -51,13 +51,13 @@ fn only_the_newest_owed_of_each_block_is_coloured_in_the_order_asked() {
 
 /// A rename changes the file's name and no version.
 #[test]
-fn of_a_renamed_file_only_the_new_name_is_coloured() {
+fn of_a_renamed_file_only_the_new_name_is_colored() {
     let (thread, (asks, answers)) = thread_in_turn();
     ask(&asks, 2, "first");
     assert_eq!(thread.begins(), "first");
 
     for file in ["src/a.rs", "src/a.toml"] {
-        let renamed = ColoursOwed {
+        let renamed = ColorsOwed {
             file: file.to_string(),
             ..owed(1, "a1")
         };
@@ -69,7 +69,7 @@ fn of_a_renamed_file_only_the_new_name_is_coloured() {
     next_answer(&answers);
     assert_eq!(
         next_answer(&answers),
-        Coloured {
+        Colored {
             block: 1,
             version: "a1".to_string(),
             file: "src/a.toml".to_string(),
@@ -79,9 +79,9 @@ fn of_a_renamed_file_only_the_new_name_is_coloured() {
     );
 }
 
-/// The block keeps the colours it has. The text is not tried again, and the next one is.
+/// The block keeps the colors it has. The text is not tried again, and the next one is.
 #[test]
-fn a_text_that_cannot_be_coloured_is_left_out_and_the_thread_goes_on() {
+fn a_text_that_cannot_be_colored_is_left_out_and_the_thread_goes_on() {
     let (thread, (asks, answers)) = thread_in_turn();
     let thread = thread.never_held();
 
@@ -99,9 +99,9 @@ fn a_text_that_cannot_be_coloured_is_left_out_and_the_thread_goes_on() {
 fn the_thread_ends_with_the_window(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let core = TestCore::holding("one\n");
-    let (thread, colouring) = thread_in_turn();
+    let (thread, coloring) = thread_in_turn();
     let thread = thread.never_held();
-    let (window, cx) = window_coloured_by(colouring, core.settled_view(A_PATH), cx);
+    let (window, cx) = window_colored_by(coloring, core.settled_view(A_PATH), cx);
 
     drop(window);
     cx.simulate_keystrokes(": q enter");
@@ -112,13 +112,13 @@ fn the_thread_ends_with_the_window(cx: &mut TestAppContext) {
 
 // --- What a test asks, and the thread it follows -----------------------------------------------------
 
-fn ask(asks: &Sender<ColoursOwed>, block: u64, text: &str) {
+fn ask(asks: &Sender<ColorsOwed>, block: u64, text: &str) {
     asks.try_send(owed(block, text)).unwrap();
 }
 
-/// The colours of `text`, whose version is named as the text is.
-fn owed(block: u64, text: &str) -> ColoursOwed {
-    ColoursOwed {
+/// The colors of `text`, whose version is named as the text is.
+fn owed(block: u64, text: &str) -> ColorsOwed {
+    ColorsOwed {
         block,
         version: text.to_string(),
         file: "src/a.rs".to_string(),
@@ -130,35 +130,35 @@ fn owed(block: u64, text: &str) -> ColoursOwed {
 fn keyword() -> Span {
     Span {
         bytes: 0..1,
-        colour: Colour::Keyword,
+        color: Color::Keyword,
     }
 }
 
-/// A thread that colours with [`ColoursInTurn`], and what the test follows it with.
-fn thread_in_turn() -> (Thread, Colouring) {
+/// A thread that colors with [`ColorsInTurn`], and what the test follows it with.
+fn thread_in_turn() -> (Thread, Coloring) {
     let (tells, begun) = mpsc::channel();
     let (lets_go_on, waits) = mpsc::channel();
-    let colouring = colour_on_a_thread(Box::new(ColoursInTurn { tells, waits }));
-    (Thread { begun, lets_go_on }, colouring)
+    let coloring = color_on_a_thread(Box::new(ColorsInTurn { tells, waits }));
+    (Thread { begun, lets_go_on }, coloring)
 }
 
-/// Tells of each text as it begins with it, and gives the colours once the test lets it go on.
-struct ColoursInTurn {
+/// Tells of each text as it begins with it, and gives the colors once the test lets it go on.
+struct ColorsInTurn {
     tells: mpsc::Sender<String>,
     waits: mpsc::Receiver<()>,
 }
 
-impl Colours for ColoursInTurn {
-    fn colour(&self, _file: &str, text: &str) -> Vec<Span> {
+impl Colors for ColorsInTurn {
+    fn color(&self, _file: &str, text: &str) -> Vec<Span> {
         self.tells.send(text.to_string()).unwrap();
         // A test that holds nothing up has let go of the other end.
         let _ = self.waits.recv();
-        assert_ne!(text, FAULTY, "a text that cannot be coloured");
+        assert_ne!(text, FAULTY, "a text that cannot be colored");
         vec![keyword()]
     }
 }
 
-/// The test's side of a thread that colours in turn.
+/// The test's side of a thread that colors in turn.
 struct Thread {
     begun: mpsc::Receiver<String>,
     lets_go_on: mpsc::Sender<()>,
@@ -170,7 +170,7 @@ impl Thread {
         self.begun.recv_timeout(WAIT).expect("a text is begun")
     }
 
-    /// Lets the thread give the colours of one text.
+    /// Lets the thread give the colors of one text.
     fn goes_on(&self) {
         self.lets_go_on.send(()).unwrap();
     }
@@ -186,7 +186,7 @@ struct ThreadNeverHeld {
 }
 
 impl ThreadNeverHeld {
-    /// Every text that the thread began with, once it has ended: its colours go with it.
+    /// Every text that the thread began with, once it has ended: its colors go with it.
     fn texts_until_it_ends(&self) -> Vec<String> {
         let mut texts = Vec::new();
         loop {

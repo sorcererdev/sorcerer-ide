@@ -5,7 +5,7 @@ mod support;
 
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request};
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -17,7 +17,7 @@ fn about_to_ask() -> Desk {
     let core = TestCore::with_version_a();
     let link = core.watching_main();
     let show = Some(A_PATH.to_string());
-    let mut view = View::opening(show, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(show, Box::new(NoColors), default_mapping());
     view.take(Input::FromCore(link.next_soon()));
     Desk { view, link, core }
 }

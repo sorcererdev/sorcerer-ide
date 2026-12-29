@@ -188,7 +188,7 @@ impl OpenFilesCell {
     /// other: the second finds the node already changed.
     ///
     /// The command gives back the files to keep and its reply, which may be a refusal. That is
-    /// how a command keeps what it learnt from the disk even when it then refuses: a replace
+    /// how a command keeps what it learned from the disk even when it then refuses: a replace
     /// refused because the disk changed keeps the disk's change, so the next command does not
     /// take it in again. A command refused with `Err` before it has files to keep changes
     /// nothing. After `close` the command is not run: it is refused as `Closed`.

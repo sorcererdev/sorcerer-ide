@@ -348,7 +348,7 @@ spans. The rule above is the domain's.
 `insert_node` and `delete_node` work on units that **stand on their own lines**: nothing but
 white space is on the unit's first line before it, and nothing but white space, at most one
 separator and at most one trailing comment (section 5.2) is on its last line after it. The
-neighbour below a unit is a sibling of its bottom, so a node's own comment is not its neighbour.
+neighbor below a unit is a sibling of its bottom, so a node's own comment is not its neighbor.
 Every item, statement, TOML table and Markdown section is like that. A node that shares a line
 with other code (one argument of a call, the `u64` of line 13) is refused, with the id of the
 node around it: replacing that node is the way to make such a change.
@@ -399,9 +399,9 @@ or directly above the unit of the node named by `before`.
 - White space at either end of the text is dropped. The first line is given the indent of the
   unit it lands beside. Every other line stands as it was given, as with `replace_node`.
 - Blank lines: the text joins the unit it was put beside, spaced as that unit is from its
-  neighbour on the other side. After X, it goes directly below X with as many blank lines
+  neighbor on the other side. After X, it goes directly below X with as many blank lines
   between them as X has above it; whatever stood below X now stands below the text, untouched.
-  Before X is the mirror. When X has no neighbour on that other side, the count on the side it
+  Before X is the mirror. When X has no neighbor on that other side, the count on the side it
   does have is used; beside an only child, none.
 
 In step 1 the second test has one blank line above it, so the new test goes in with one blank
@@ -725,7 +725,7 @@ leads an item of a list, so after that item.
   `- name: c` and `        run: z`. In YAML a text that lands outside its place is refused (above);
   a wrong indent inside the text is not always refused. A key put in the item before it is not
   seen, and `docs:` with `  runs-on: x` below it, put beside the pair `conventions:`, lands as
-  two neighbours at one column, with a clean parse. The reply lists three new nodes where one was
+  two neighbors at one column, with a clean parse. The reply lists three new nodes where one was
   meant: compare the list and the text as it landed with what you meant (the tools say so).
 - A YAML node with a comment after it on its line cannot be replaced by a text that ends in a
   comment or a block scalar: the comment stays on that line, and would be more of either. Replace
@@ -842,7 +842,7 @@ them too).
 
 ## 6. Dependencies
 
-Four grammar crates, each under the MIT licence: `tree-sitter-toml-ng` 0.7.0, `tree-sitter-md`
+Four grammar crates, each under the MIT license: `tree-sitter-toml-ng` 0.7.0, `tree-sitter-md`
 0.5.4, `tree-sitter-json` 0.24.8, `tree-sitter-yaml` 0.7.2 (the latest versions on 2026-12-24).
 All four work with the `tree-sitter` 0.27 in use (the experiment in section 5.11). Nothing else
 was added.
@@ -865,7 +865,7 @@ commands and queries.
 - Separators: a variant added to an enum and a field deleted from a struct, each with its
   comma; the last member of a JSON object refused for the parse.
 - A property test: for a random unit that stands on its own lines in a real file, deleting it
-  and inserting its text back beside the neighbour it had gives the same lines of code in the
+  and inserting its text back beside the neighbor it had gives the same lines of code in the
   same order, with no blank line doubled and none at the start or end of a block. (Blank lines
   need not come back exactly: a first sibling put back joins the one below it.)
 - The disk, on a real folder: a new file's folders are made; a save never writes over a file

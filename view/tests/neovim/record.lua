@@ -60,11 +60,11 @@ end
 
 -- `3 ctrl-d` as Neovim spells it: `3<C-d>`.
 local function in_neovims_spelling(keys)
-  local spelt = vim.tbl_map(function(key)
+  local spelled = vim.tbl_map(function(key)
     assert(NAMED_KEYS[key] or vim.fn.strchars(key) == 1, 'no such key: ' .. key)
     return NAMED_KEYS[key] or key
   end, vim.split(keys, ' ', { plain = true }))
-  return table.concat(spelt)
+  return table.concat(spelled)
 end
 
 -- The lines of a text. A last line end has no empty line after it.

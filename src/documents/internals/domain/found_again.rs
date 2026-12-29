@@ -331,7 +331,7 @@ fn is_blank(text: &str, bytes: &Range<usize>) -> bool {
     text[bytes.clone()].trim().is_empty()
 }
 
-/// A block of a file on the way down that file, as the blank ones are joined to their neighbours.
+/// A block of a file on the way down that file, as the blank ones are joined to their neighbors.
 struct Placed {
     number: BlockNumber,
     bytes: Range<usize>,

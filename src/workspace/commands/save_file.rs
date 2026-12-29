@@ -41,7 +41,7 @@ pub struct SaveFileRequest {
 ///
 /// With `now` of version A commented, saving that file writes its 1,072 bytes and gives
 /// `FileSaved` at the commented version. Had the disk been rewritten as version D first, the save
-/// is refused and the disk still holds D. What the looks learnt is kept even when the save is
+/// is refused and the disk still holds D. What the looks learned is kept even when the save is
 /// refused. The files written before a save stopped are saved, so their events are announced though
 /// the reply is a refusal.
 pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec<Event>, Refusal> {

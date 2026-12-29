@@ -8,7 +8,7 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade,
 };
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -280,11 +280,11 @@ fn a_new_block_with_no_text_has_one_once_the_list_gives_it() {
 fn older_with_a_label(finding: u64) -> WireBlock {
     WireBlock {
         finding,
-        ..labelled(block_after(1, "on\n"))
+        ..labeled(block_after(1, "on\n"))
     }
 }
 
-fn labelled(block: WireBlock) -> WireBlock {
+fn labeled(block: WireBlock) -> WireBlock {
     WireBlock {
         kind: "function_item".to_string(),
         first_line: "fn one() {".to_string(),
@@ -298,7 +298,7 @@ fn an_older_text_in_full_gives_its_label_only() {
 
     view.take(list_changed(1, &[1], vec![older_with_a_label(0)]));
 
-    assert_eq!(view.blocks(), [labelled(block_after(2, "one\n"))]);
+    assert_eq!(view.blocks(), [labeled(block_after(2, "one\n"))]);
     assert_eq!(view.next_request(), None);
 }
 
@@ -315,7 +315,7 @@ fn an_older_text_in_full_of_a_lost_block_has_the_document_read() {
 
     assert_eq!(view.blocks()[0].state, "lost");
     assert_eq!(view.next_request(), Some(text_of_main()));
-    let read = labelled(block_after(2, "one\n"));
+    let read = labeled(block_after(2, "one\n"));
     view.take(document_at(2, vec![read.clone()]));
     assert_eq!(view.blocks(), [read]);
     assert_eq!(view.next_request(), None);
@@ -438,7 +438,7 @@ fn a_window_that_opens_with_a_file_above_another_shows_the_top() {
     let core = Desk::on_version_a().core;
     let link = core.watching_main();
     let show = Some(SYSTEM_CLOCK_PATH.to_string());
-    let mut view = View::opening(show, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(show, Box::new(NoColors), default_mapping());
     view.take(Input::Resize { rows: 20 });
 
     settle(&mut view, &link, WAIT).unwrap();

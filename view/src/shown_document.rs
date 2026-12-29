@@ -4,11 +4,11 @@
 use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange};
 
 use crate::actions::action::Target;
-use crate::colour::colours::Colours;
+use crate::color::colors::Colors;
 use crate::copy::{Applied, Blocks, DocumentCopy, Told};
-use crate::effect::ColoursOwed;
+use crate::effect::ColorsOwed;
 use crate::frame::{Cursor, CursorShape, Row};
-use crate::input::{Coloured, Pointer};
+use crate::input::{Colored, Pointer};
 use crate::layout::DocumentLayout;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
@@ -31,9 +31,9 @@ pub(crate) struct ShownDocument {
 impl ShownDocument {
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
-    pub(crate) fn take_reply(&mut self, reply: &Reply, colours: &dyn Colours) {
+    pub(crate) fn take_reply(&mut self, reply: &Reply, colors: &dyn Colors) {
         self.copy = std::mem::take(&mut self.copy).after(reply);
-        self.lay_out_again(colours);
+        self.lay_out_again(colors);
     }
 
     /// Applies `changes` to the text, as [`DocumentCopy::after_changes`] does, and says what was
@@ -41,26 +41,26 @@ impl ShownDocument {
     pub(crate) fn take_changes(
         &mut self,
         changes: &[WireBlockChange],
-        colours: &dyn Colours,
+        colors: &dyn Colors,
     ) -> Applied {
         let (copy, applied) = std::mem::take(&mut self.copy).after_changes(changes);
         self.copy = copy;
         if applied.blocks == Blocks::Changed {
-            self.lay_out_again(colours);
+            self.lay_out_again(colors);
         }
         applied
     }
 
     /// Marks the blocks of `file` as saved or not, now that it was written at `version`.
-    pub(crate) fn take_save(&mut self, file: &str, version: &str, colours: &dyn Colours) {
+    pub(crate) fn take_save(&mut self, file: &str, version: &str, colors: &dyn Colors) {
         self.copy = std::mem::take(&mut self.copy).after_a_save(file, version);
-        self.lay_out_again(colours);
+        self.lay_out_again(colors);
     }
 
     /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.
-    pub(crate) fn take_loss(&mut self, block: u64, list: u64, colours: &dyn Colours) -> Told {
+    pub(crate) fn take_loss(&mut self, block: u64, list: u64, colors: &dyn Colors) -> Told {
         let (copy, told) = std::mem::take(&mut self.copy).after_a_loss(block, list);
-        self.show_what_was_told(copy, told, colours)
+        self.show_what_was_told(copy, told, colors)
     }
 
     /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] does.
@@ -69,44 +69,36 @@ impl ShownDocument {
         list: u64,
         order: &[u64],
         blocks: &[WireBlock],
-        colours: &dyn Colours,
+        colors: &dyn Colors,
     ) -> Told {
         let (copy, told) = std::mem::take(&mut self.copy).after_the_list(list, order, blocks);
-        self.show_what_was_told(copy, told, colours)
+        self.show_what_was_told(copy, told, colors)
     }
 
-    fn show_what_was_told(
-        &mut self,
-        copy: DocumentCopy,
-        told: Told,
-        colours: &dyn Colours,
-    ) -> Told {
+    fn show_what_was_told(&mut self, copy: DocumentCopy, told: Told, colors: &dyn Colors) -> Told {
         self.copy = copy;
         if told == Told::Taken {
-            self.lay_out_again(colours);
+            self.lay_out_again(colors);
         }
         told
     }
 
     /// Lays out again what is not as it was, now that the copy has changed, and pulls the window back to
     /// where the rows now allow.
-    fn lay_out_again(&mut self, colours: &dyn Colours) {
-        self.layout = DocumentLayout::after(
-            std::mem::take(&mut self.layout),
-            self.copy.blocks(),
-            colours,
-        );
+    fn lay_out_again(&mut self, colors: &dyn Colors) {
+        self.layout =
+            DocumentLayout::after(std::mem::take(&mut self.layout), self.copy.blocks(), colors);
         self.scroll = self.scroll.within(self.layout.total_rows());
     }
 
-    /// The colours to be worked out next for a block, as [`DocumentLayout::next_colours_owed`] gives them.
-    pub(crate) fn next_colours_owed(&mut self) -> Option<ColoursOwed> {
-        self.layout.next_colours_owed()
+    /// The colors to be worked out next for a block, as [`DocumentLayout::next_colors_owed`] gives them.
+    pub(crate) fn next_colors_owed(&mut self) -> Option<ColorsOwed> {
+        self.layout.next_colors_owed()
     }
 
-    /// Shows a block in its colours, as [`DocumentLayout::take_colours`] does.
-    pub(crate) fn take_colours(&mut self, coloured: Coloured) {
-        self.layout.take_colours(coloured);
+    /// Shows a block in its colors, as [`DocumentLayout::take_colors`] does.
+    pub(crate) fn take_colors(&mut self, colored: Colored) {
+        self.layout.take_colors(colored);
     }
 
     pub(crate) fn copy(&self) -> &DocumentCopy {

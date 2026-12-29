@@ -2,7 +2,7 @@
 
 use sorcerer_ide::protocol::messages::Message;
 
-use crate::colour::colours::Span;
+use crate::color::colors::Span;
 use crate::keys::key::KeyPress;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
@@ -40,12 +40,12 @@ pub enum Input {
     Composing(String),
     /// The composition has ended with this text, which is typed as if keys had typed it. Empty: nothing is.
     Composed(String),
-    /// The colours of a long block, once the view has asked for them ([`Effect::ColourBlock`]). They are
+    /// The colors of a long block, once the view has asked for them ([`Effect::ColorBlock`]). They are
     /// taken only when the block, its file's name, its version and its lines are all those of the block now,
     /// and when they fit its text. Otherwise they are dropped. So they may come in any order.
     ///
-    /// [`Effect::ColourBlock`]: crate::effect::Effect::ColourBlock
-    Coloured(Coloured),
+    /// [`Effect::ColorBlock`]: crate::effect::Effect::ColorBlock
+    Colored(Colored),
 }
 
 /// Where the pointer is: a row of the frame, from 0 at its top, and a column as the row is drawn.
@@ -57,19 +57,19 @@ pub struct Pointer {
     pub column: usize,
 }
 
-/// The colours of the whole text of block number `block` of `file` at `version`, in order and apart, as
-/// [`Colours::colour`] gives them.
+/// The colors of the whole text of block number `block` of `file` at `version`, in order and apart, as
+/// [`Colors::color`] gives them.
 ///
-/// [`Colours::colour`]: crate::colour::colours::Colours::colour
+/// [`Colors::color`]: crate::color::colors::Colors::color
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Coloured {
+pub struct Colored {
     pub block: u64,
     pub version: String,
-    /// The file's name when the colours were asked for: a rename changes its language, and no version.
+    /// The file's name when the colors were asked for: a rename changes its language, and no version.
     pub file: String,
-    /// The block's first and last line when the colours were asked for, as [`ColoursOwed::lines`] had them.
+    /// The block's first and last line when the colors were asked for, as [`ColorsOwed::lines`] had them.
     ///
-    /// [`ColoursOwed::lines`]: crate::effect::ColoursOwed::lines
+    /// [`ColorsOwed::lines`]: crate::effect::ColorsOwed::lines
     pub lines: (usize, usize),
     pub spans: Vec<Span>,
 }

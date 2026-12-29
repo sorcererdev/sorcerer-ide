@@ -30,7 +30,7 @@ Goals:
 
 Left out:
 
-- An incremental parse, and colour for the lines on screen only (section 4.4 says how this design
+- An incremental parse, and color for the lines on screen only (section 4.4 says how this design
   leaves room for it).
 - Blocks of several files, a list of files, a store: part 4.
 - Guarding a person's lines from an agent beyond what is there today.
@@ -67,7 +67,7 @@ look finds the disk as last seen and does nothing.
 
 ### 3.3 Calls made here
 
-- The watcher is the `notify` crate if its licences pass the dependency check; otherwise the
+- The watcher is the `notify` crate if its licenses pass the dependency check; otherwise the
   system's own interface behind the same port.
 - The whole repository is watched, and any sign of a change is a hint that names no file (3.5). A build writes
   thousands of files under `target/`: a sign of those alone is no hint.
@@ -118,31 +118,31 @@ A round takes milliseconds.
 
 ### 4.1 First, a profile
 
-The reading of the code says the cost is the full parse and colour of the typed block at each
+The reading of the code says the cost is the full parse and color of the typed block at each
 key, then the copies of the document. Nothing was profiled. The plan's first task measures where
 the 9 ms goes in `cases.toml`. If the parse is not most of it, the plan stops and this section is
 looked at again.
 
-### 4.2 Colours off the path of a key
+### 4.2 Colors off the path of a key
 
 - When a block's text changes, its layout is made at once **without a parse**: the line starts
-  are found, and the colours it had are carried over the edit. A span before the edit stays, and a
-  span after it moves by the edit's length. A span keeps its colour, and grows or shrinks by the
+  are found, and the colors it had are carried over the edit. A span before the edit stays, and a
+  span after it moves by the edit's length. A span keeps its color, and grows or shrinks by the
   edit, when the edit starts after the span's start and ends at or before its end. So a letter
-  typed in a comment or at its end, or its last letter deleted, leaves the comment in one colour.
-  The rule is the same for every colour, so a letter typed right after `fn` is in the keyword's
-  colour until the answer comes. A colour can also be wrong like that when a quote typed in a
+  typed in a comment or at its end, or its last letter deleted, leaves the comment in one color.
+  The rule is the same for every color, so a letter typed right after `fn` is in the keyword's
+  color until the answer comes. A color can also be wrong like that when a quote typed in a
   string ends it. Where two spans meet at an insertion, the one before takes what is typed and the
   other only moves. Any other span that the edit touches is cut to plain. The letter is shown in
   that frame.
-- The layout then says the block's **colours are owed**: its number, file, version, lines and
+- The layout then says the block's **colors are owed**: its number, file, version, lines and
   text. The view gives this as a plain value and takes the answer as a plain value. It starts no
   thread.
-- **The window colours on a thread of its own,** the newest owed version of a block only, and
+- **The window colors on a thread of its own,** the newest owed version of a block only, and
   gives the spans back to the view. The view takes them if the block is still of that file, at that
   version and on those lines, and drops them otherwise. Then it asks for a paint.
-- A block that arrives new, with no colours to carry, is shown plain and coloured the same way.
-  A block under 16 KiB is coloured at once on the path, as today, so a short file never flashes
+- A block that arrives new, with no colors to carry, is shown plain and colored the same way.
+  A block under 16 KiB is colored at once on the path, as today, so a short file never flashes
   plain.
 
 ### 4.3 The smaller cuts
@@ -157,11 +157,11 @@ looked at again.
 
 ### 4.4 Room for the larger fix
 
-The larger fix keeps a parse tree for each block, gives it each edit, and asks for colours of the
+The larger fix keeps a parse tree for each block, gives it each edit, and asks for colors of the
 lines on screen only. To leave room, the owed work names the block, its file, its version and its
-lines, and gives the text. It does not carry the edit: a colourer that keeps a tree knows the last
+lines, and gives the text. It does not carry the edit: a colorer that keeps a tree knows the last
 text it was given and finds the edit itself, off the path of a key. Then the larger fix replaces
-what the colouring thread does; the owed colours, the carried spans and the answer taken by
+what the coloring thread does; the owed colors, the carried spans and the answer taken by
 version all stay. Its own hard part is not touched here: it drops `tree-sitter-highlight`, so a
 language inside another (code in Markdown) has to be handled by hand.
 
@@ -195,12 +195,12 @@ thread that calls the command: simpler to wake, but it bends the rule. (c) Looki
 file on a timer: no new dependency, but late by the timer and work when nothing changed.
 
 **A key.** (1) The cheap cuts only: the parse stays and the cost still grows with the file.
-(2) Colours off the path of a key: **chosen by the maintainer on 2026-12-27.** (3) An incremental
-parse and colour for the lines on screen: the proper fix and the largest; left until a profile
+(2) Colors off the path of a key: **chosen by the maintainer on 2026-12-27.** (3) An incremental
+parse and color for the lines on screen: the proper fix and the largest; left until a profile
 asks for it, and part 4's smaller blocks shrink the parse meanwhile.
 
 **Broken files.** (a) A broken file is one node: chosen, because one state of a broken file
-already works this way and nothing new is learnt by an agent. (b) Tell the agent to `discard`:
+already works this way and nothing new is learned by an agent. (b) Tell the agent to `discard`:
 that command is the person's. (c) Let `save_file` clear the state: the file would still not parse.
 
 ## 7. Tests
@@ -209,14 +209,14 @@ At the service level, with `in_memory()` and a fixed clock.
 
 - Disk: a path told to the double is taken in and announced once; a file not open is dropped; ten
   paths are ten commands; a file gone makes its block `lost` in a push; unsaved edits are kept.
-- Keys, in `view/tests/`: after a typed letter the frame has the letter and the carried colours
+- Keys, in `view/tests/`: after a typed letter the frame has the letter and the carried colors
   before any answer; an answer for an old version is dropped; `j k` in the typing layer loses no
-  `j` while colours are owed. The measurement is run again and written down beside the old one.
+  `j` while colors are owed. The measurement is run again and written down beside the old one.
 - Broken: a file typed broken and saved is read, replaced whole and parses again; a replacement
   after one more typed letter is refused as changed; the refusal's text names the way.
 
 ## 8. Left to the builder
 
 How the joining thread waits on both sources; the names inside the new port and command; where
-the colouring thread lives in `window/`; the exact size under which a block is coloured at once
+the coloring thread lives in `window/`; the exact size under which a block is colored at once
 (16 KiB is a first guess, to be set from the profile).

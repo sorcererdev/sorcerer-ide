@@ -13,22 +13,22 @@ pub enum Effect {
     /// [`Input::Clipboard`]: crate::input::Input::Clipboard
     ReadClipboard,
     CloseWindow,
-    /// Work out the colours of a long block, away from the keys, and give them to the view as one
-    /// [`Input::Coloured`]. Nothing waits for it: the block is shown meanwhile, in the colours it had. A
+    /// Work out the colors of a long block, away from the keys, and give them to the view as one
+    /// [`Input::Colored`]. Nothing waits for it: the block is shown meanwhile, in the colors it had. A
     /// later one for the same block takes the place of this one, which then needs no answer.
     ///
     /// The newest of each block must be answered. Answers may come in any order, as each says which text
-    /// it is of. One that cannot be worked out is left without an answer. The block keeps the colours it
+    /// it is of. One that cannot be worked out is left without an answer. The block keeps the colors it
     /// has, and the view asks again only when its text changes.
     ///
-    /// [`Input::Coloured`]: crate::input::Input::Coloured
-    ColourBlock(ColoursOwed),
+    /// [`Input::Colored`]: crate::input::Input::Colored
+    ColorBlock(ColorsOwed),
 }
 
-/// The colours that a block is still to get: those of `text`, which is block number `block` of `file` at
+/// The colors that a block is still to get: those of `text`, which is block number `block` of `file` at
 /// `version`, on the lines `lines`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColoursOwed {
+pub struct ColorsOwed {
     pub block: u64,
     pub version: String,
     pub file: String,

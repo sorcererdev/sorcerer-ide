@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 
 use std::path::PathBuf;
 
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::mapping::Mapping;
@@ -208,7 +208,7 @@ fn assert_set_aside(text: &str, line: usize, named: &str) {
 
 /// Where the head is after `keys`, from the start of a text of two lines.
 fn head_after(mapping: Mapping, keys: &str) -> usize {
-    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    let mut view = View::opening(None, Box::new(NoColors), mapping);
     view.take(document(vec![block(1, "a b\nc\n")]));
     view.take(Input::Resize { rows: 20 });
     press(&mut view, keys);

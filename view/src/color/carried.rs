@@ -1,8 +1,8 @@
-//! Colours carried over an edit, so that a changed text can be shown before it is coloured again.
+//! Colors carried over an edit, so that a changed text can be shown before it is colored again.
 
 use std::ops::Range;
 
-use crate::colour::colours::Span;
+use crate::color::colors::Span;
 
 /// The one stretch of `old` that `new` replaces, found from the bytes they share at each end, and how long
 /// its replacement is. For `fn at()` and `fn xat()` it is `(3..3, 1)`.
@@ -28,16 +28,16 @@ fn count_of_the_same(one: impl Iterator<Item = u8>, other: impl Iterator<Item = 
 }
 
 /// The `spans` of a text after its bytes `replaced` made place for `new_length` others. A span keeps its
-/// colour, and changes its length with the edit, when the edit starts after the span's start and ends at or
-/// before its end: the new bytes are then in its colour. So a letter typed at the end of a comment, or its
-/// last letter deleted, leaves the comment in one colour. A span before the edit stays, and one after it
+/// color, and changes its length with the edit, when the edit starts after the span's start and ends at or
+/// before its end: the new bytes are then in its color. So a letter typed at the end of a comment, or its
+/// last letter deleted, leaves the comment in one color. A span before the edit stays, and one after it
 /// moves. Any other that the edit touches is dropped, so its text is plain. Where two spans meet and
 /// something is typed between them, the one before takes it and the other only moves.
 ///
 /// In `fn at()` the `fn` is `0..2` and the `(` is `5..6`. With an `x` typed at the byte 3 they are `0..2` and
 /// `6..7`. The comment `// some`, `0..7`, is `0..8` with an `x` typed at the byte 5, and with one typed at
-/// the byte 7, its end. The rule is the same for every colour, so an `x` typed right after `fn` is in the
-/// keyword's colour. A colour can be wrong like that until the text is coloured again, as it can when a
+/// the byte 7, its end. The rule is the same for every color, so an `x` typed right after `fn` is in the
+/// keyword's color. A color can be wrong like that until the text is colored again, as it can when a
 /// quote typed in a string ends it.
 pub fn carried(spans: &[Span], replaced: Range<usize>, new_length: usize) -> Vec<Span> {
     let moved = |byte: usize| byte - replaced.end + replaced.start + new_length;
@@ -54,7 +54,7 @@ pub fn carried(spans: &[Span], replaced: Range<usize>, new_length: usize) -> Vec
         };
         Some(Span {
             bytes,
-            colour: span.colour,
+            color: span.color,
         })
     };
     spans.iter().filter_map(what_is_left_of).collect()

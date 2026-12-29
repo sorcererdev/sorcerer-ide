@@ -348,7 +348,7 @@ fn text_put_where_bytes_were_taken_out_refuses() {
     assert!(text_now(&workspace, A_PATH).contains("self.x\n"));
 }
 
-/// At either end of a file the edge stands for the neighbour that is not there, so text put where
+/// At either end of a file the edge stands for the neighbor that is not there, so text put where
 /// the first or the last bytes were is in the way too.
 #[test]
 fn text_put_where_the_first_or_last_bytes_were_refuses() {

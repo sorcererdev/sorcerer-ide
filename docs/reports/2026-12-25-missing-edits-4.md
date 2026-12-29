@@ -75,7 +75,7 @@ clone each, the core serving, `cargo` allowed in the shell and the ten tools all
 I checked each result in the clone. The example: the new test sits after the second test, the
 third test is in `tests/system_clock.rs` with the `use` lines and constant it needs, the unused
 `use` line is gone, `cargo test` and `cargo fmt --check` pass. The probe: the step stands at the
-indent of its neighbours and `NOTICE` has one added line.
+indent of its neighbors and `NOTICE` has one added line.
 
 **The real task** was one the repository wanted: `CONTRIBUTING.md` says the crate "needs Rust 1.85
 or newer", but `cargo metadata` shows `tree-sitter` 0.27 asks for Rust 1.90, and `Cargo.toml` said
@@ -147,7 +147,7 @@ For the maintainer to confirm or overrule. Each is in the spec, section 9.
    right; only the place is wrong.
 4. **A wrong indent inside a YAML text is not always refused**, when the text lands in the right
    place. A key put at the indent of the item before it joins that item, and `docs:` with
-   `  runs-on: x` below it, put beside the pair `conventions:`, lands as two neighbours. The reply
+   `  runs-on: x` below it, put beside the pair `conventions:`, lands as two neighbors. The reply
    lists three new nodes and shows the text as it landed; the words of the tools and of
    `CLAUDE.md` say to compare them with what was meant.
 5. **YAML is judged by a rule, not by a parser.** About 0.2% of edits in real files are refused where YAML would
@@ -157,7 +157,7 @@ For the maintainer to confirm or overrule. Each is in the spec, section 9.
    item, are refused; replace the item or the pair instead.
 6. **A container loses its id when a comment changes sides.** Deleting `- 1` in `a:\n- 1\n\n# x\n\n- 2`
    leaves the sequence starting below the comment. The reply says the node is gone; list again.
-7. **Deleting a Markdown block can join its neighbours,** and a markup line is a node: a closing
+7. **Deleting a Markdown block can join its neighbors,** and a markup line is a node: a closing
    fence deleted alone turns the rest of the file into code.
 8. **A node with a comment after it on its line** cannot be inserted beside (Rust), and in YAML
    cannot be replaced by a text that ends in a comment or a block scalar. Replace the node around

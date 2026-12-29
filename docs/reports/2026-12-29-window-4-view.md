@@ -143,7 +143,7 @@ What the building did otherwise:
 
 - The list has the files as they were when it was opened.
 - A marked row says that it is in the document, not in which block, and choosing it does not go there.
-- A long row is cut at the window's edge, and can lose `(in the document)`. Its colour still says it.
+- A long row is cut at the window's edge, and can lose `(in the document)`. Its color still says it.
 - One reading of the document for each block that this window adds or removes.
 
 Everything else in the core's report stands, but for what it says of the window not yet built.

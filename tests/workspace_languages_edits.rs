@@ -1043,7 +1043,7 @@ impl Example {
 
     /// Each pair or item of a YAML file with the next one of its block: the one of its kind that
     /// starts at its column, with nothing between the two but comments and blank lines.
-    fn neighbours_in_yaml(&self) -> Vec<(&NodeLine, &NodeLine)> {
+    fn neighbors_in_yaml(&self) -> Vec<(&NodeLine, &NodeLine)> {
         let lines = lines_of(&self.text);
         let indent = |node: &NodeLine| {
             let line = &lines[node.lines.0 - 1];
@@ -1696,15 +1696,15 @@ fn a_yaml_item_whose_whole_content_is_replaced_keeps_the_new_text() {
 }
 
 /// Each pair and item of the YAML files here and of the small texts, taken out with its lead and put
-/// back below its neighbour, or beside itself, with every line at the indent it had.
+/// back below its neighbor, or beside itself, with every line at the indent it had.
 #[test]
-fn a_yaml_unit_moved_past_its_neighbour_never_lands_elsewhere() {
+fn a_yaml_unit_moved_past_its_neighbor_never_lands_elsewhere() {
     let mut moved = 0;
     for example in EXAMPLES.iter().filter(|example| example.is_yaml()) {
-        for (node, neighbour) in example.neighbours_in_yaml() {
+        for (node, neighbor) in example.neighbors_in_yaml() {
             let workspace = open_workspace_with(&example.path, &example.text);
             let unit = delete(&workspace, &example.path, held(node.id)).unwrap();
-            let beside = Beside::After(held(neighbour.id));
+            let beside = Beside::After(held(neighbor.id));
             let outcome = insert(&workspace, &example.path, beside, &unit.text);
             assert!(outcome.is_ok(), "{node:?} of {}: {outcome:?}", example.path);
 

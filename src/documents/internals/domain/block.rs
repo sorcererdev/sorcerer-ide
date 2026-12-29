@@ -65,7 +65,7 @@ pub enum BlockState {
 /// A block as it is now, as `document_text` gives it.
 ///
 /// The block of `now` in version A of `fixed_clock.rs` is lines 35 to 37, the 58 bytes from 986
-/// to 1,044, labelled `function_item` and `fn now(&self) -> SystemTime {`, shown, at version
+/// to 1,044, labeled `function_item` and `fn now(&self) -> SystemTime {`, shown, at version
 /// `5613ed51`. Once `at` is renamed above it, it is shown with the same text at the file's new
 /// version, and holds change 1.
 #[derive(Clone, Debug, PartialEq, Eq)]

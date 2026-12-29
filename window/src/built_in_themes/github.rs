@@ -1,7 +1,7 @@
 #![cfg(target_os = "macos")]
-//! The colours GitHub shows code in, with nothing behind any of it.
+//! The colors GitHub shows code in, with nothing behind any of it.
 
-use crate::theme::{CodeStyle, CodeStyles, Palette, Theme, colour_of};
+use crate::theme::{CodeStyle, CodeStyles, Palette, Theme, color_of};
 
 pub fn theme() -> Theme {
     Theme {
@@ -13,14 +13,14 @@ pub fn theme() -> Theme {
 
 fn light() -> Palette {
     Palette {
-        background: colour_of(0xffffff),
-        header: colour_of(0x57606a),
-        status: colour_of(0x57606a),
-        selection: colour_of(0xe1e4e8),
-        cursor_block: colour_of(0xb6d4fe),
-        cursor_bar: colour_of(0x0550ae),
-        key_list: colour_of(0xf3f4f6),
-        key_name: colour_of(0x0550ae),
+        background: color_of(0xffffff),
+        header: color_of(0x57606a),
+        status: color_of(0x57606a),
+        selection: color_of(0xe1e4e8),
+        cursor_block: color_of(0xb6d4fe),
+        cursor_bar: color_of(0x0550ae),
+        key_list: color_of(0xf3f4f6),
+        key_name: color_of(0x0550ae),
         code: code_in(&Hues {
             plain: 0x24292f,
             quiet: 0x57606a,
@@ -37,14 +37,14 @@ fn light() -> Palette {
 
 fn dark() -> Palette {
     Palette {
-        background: colour_of(0x0d1117),
-        header: colour_of(0x8b949e),
-        status: colour_of(0x8b949e),
-        selection: colour_of(0x30363d),
-        cursor_block: colour_of(0x2b5a94),
-        cursor_bar: colour_of(0x79c0ff),
-        key_list: colour_of(0x161b22),
-        key_name: colour_of(0x79c0ff),
+        background: color_of(0x0d1117),
+        header: color_of(0x8b949e),
+        status: color_of(0x8b949e),
+        selection: color_of(0x30363d),
+        cursor_block: color_of(0x2b5a94),
+        cursor_bar: color_of(0x79c0ff),
+        key_list: color_of(0x161b22),
+        key_name: color_of(0x79c0ff),
         code: code_in(&Hues {
             plain: 0xe6edf3,
             quiet: 0x8b949e,
@@ -59,7 +59,7 @@ fn dark() -> Palette {
     }
 }
 
-/// The colours of the letters of code in one palette, written `0xRRGGBB`.
+/// The colors of the letters of code in one palette, written `0xRRGGBB`.
 struct Hues {
     plain: u32,
     quiet: u32,
@@ -72,7 +72,7 @@ struct Hues {
     green: u32,
 }
 
-/// Which code has which colour, the same in light and in dark.
+/// Which code has which color, the same in light and in dark.
 fn code_in(hues: &Hues) -> CodeStyles {
     CodeStyles {
         plain: CodeStyle::letters(hues.plain),

@@ -44,7 +44,7 @@ three before a task.
 - Every task ends with: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
   warnings`, `cargo test --workspace --no-fail-fast`, `spellbook check`, `spellbook sync --check`, then
   one signed-off commit (`git commit -s`), in a command of its own. Below, "the closing commands".
-- Plain words, short sentences and British spelling in every comment and document.
+- Plain words, short sentences and American spelling in every comment and document.
 
 ## Calls this plan makes, open to overrule
 
@@ -54,7 +54,7 @@ three before a task.
    `changed_since` stays the newest and blocks every older one. Planned: the first `u` says why; if
    nothing was typed since, a second `u` tries once more, and if it is still refused forgets that
    group and undoes the one before. The price is that the forgotten group can no longer be undone.
-   To keep today's behaviour, strike Task 4: no other task leans on it.
+   To keep today's behavior, strike Task 4: no other task leans on it.
 2. **A gap in the numbers is closed by reading the document again**, not by waiting for the push that
    fills it, as the core's report proposes. Both end in the same text, and this cannot wait for ever.
    The pushes that come later are skipped by their numbers.
@@ -147,7 +147,7 @@ Each line names where its test lives.
   }
   ```
 
-No behaviour changes.
+No behavior changes.
 
 - [ ] **Step 1: Write the failing test** `what_waits_and_the_prompt_are_always_in_the_contexts` in
   `view/tests/keys.rs`: on a `KeyState` of the built-in mapping, `wait_for` a waiting copy gives
@@ -999,7 +999,7 @@ How it works:
 - Plain keys go on through the listener, which stops them. A key pressed while a composition is open goes
   to the input handler first, by GPUI's own order.
 
-- [ ] **Step 1: Check the licence** of `async-channel` 2.5 and of what it brings with it, as
+- [ ] **Step 1: Check the license** of `async-channel` 2.5 and of what it brings with it, as
   `CONTRIBUTING.md` asks (its own is Apache-2.0 or MIT), and add it for macOS.
 
 - [ ] **Step 2: Write the failing tests** in `window/tests/window.rs`, with an in-process core:

@@ -281,7 +281,7 @@ impl DocumentCopy {
             return Some(given.clone());
         }
         let is_an_older_text_of_it = is_up_to_date(held) && given.finding == held.finding;
-        is_an_older_text_of_it.then(|| labelled_as(held, given))
+        is_an_older_text_of_it.then(|| labeled_as(held, given))
     }
 
     fn step_of(&self, change: &WireBlockChange) -> Step {
@@ -512,7 +512,7 @@ fn text_kept(held: &WireBlock, given: &WireBlock) -> WireBlock {
 }
 
 /// `held` with the label of `given`, an older text of the same block.
-fn labelled_as(held: &WireBlock, given: &WireBlock) -> WireBlock {
+fn labeled_as(held: &WireBlock, given: &WireBlock) -> WireBlock {
     WireBlock {
         kind: given.kind.clone(),
         first_line: given.first_line.clone(),

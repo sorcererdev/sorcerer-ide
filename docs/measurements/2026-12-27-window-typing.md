@@ -73,7 +73,7 @@ be in the first frame. That is to be seen.
 - **In a file of ordinary length a key is about 1 ms of work,** and an agent changes little.
 - **The window's work grows with the file, and is most of a key.** The core answers a key in 0.06 ms in
   `fixed_clock.rs` and 0.16 ms in `kept.rs` ([measured the day before](2026-12-26-typed-edit.md)), against
-  0.7 to 0.9 and 4.0 to 4.2 ms here. The colours of a block are worked out for the whole block at each
+  0.7 to 0.9 and 4.0 to 4.2 ms here. The colors of a block are worked out for the whole block at each
   version, which is the likely reason. It was not looked into.
 - **In 5,839 lines a key is 9 ms of work.** With an agent in the same file one key in ten was not in the first
   paint, and the slowest took 28 ms. The limit of 4 ms is on the wait for the reply: a message that has come is

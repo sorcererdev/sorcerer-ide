@@ -9,7 +9,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireEdit, WireNode,
     WirePlace, WireRefusal,
 };
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::copy::{DocumentCopy, Left};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
@@ -327,7 +327,7 @@ fn a_change_elsewhere_moves_the_version_on() {
     let core = TestCore::with_version_a();
     add_the_block_of_now(&core);
     let link = core.watching_main();
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     settle(&mut view, &link, WAIT).unwrap();
     let before = view.blocks()[0].clone();
 
@@ -534,7 +534,7 @@ fn an_undo_is_read_again_where_the_saved_text_is_not_known() {
 }
 
 fn view_settled_on(link: &RecordingLink) -> View {
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     settle(&mut view, link, WAIT).unwrap();
     view
 }
@@ -742,7 +742,7 @@ fn a_block_whose_mark_is_in_doubt_is_read_again_after_a_moment() {
 #[test]
 fn nothing_is_read_again_while_the_view_opens() {
     let show = Some("src/b.rs".to_string());
-    let mut view = View::opening(show, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(show, Box::new(NoColors), default_mapping());
     view.take(document(vec![block(1, "a\n")]));
     let asked = view.next_request();
     assert!(matches!(asked, Some(Request::Nodes { .. })), "{asked:?}");

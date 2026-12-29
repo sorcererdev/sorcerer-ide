@@ -4,7 +4,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireBlock, WireBlockEdit, WireDocument,
 };
 use sorcerer_ide_view::actions::action::Action;
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
@@ -16,7 +16,7 @@ use sorcerer_ide_view::view::View;
 /// built-in one as its parent.
 pub fn view_of_blocks_with_mapping(toml: &str, blocks: Vec<WireBlock>) -> View {
     let mapping = read_mapping(toml, &|name| built_in(name)).unwrap();
-    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    let mut view = View::opening(None, Box::new(NoColors), mapping);
     view.take(document(blocks));
     view.take(Input::Resize { rows: 20 });
     view

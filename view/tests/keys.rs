@@ -1,4 +1,4 @@
-//! Keys: how a press is matched and spelt, and how one moves the cursor. The view shows version A
+//! Keys: how a press is matched and spelled, and how one moves the cursor. The view shows version A
 //! of `fixed_clock.rs`, whose line 1 starts at byte 0, line 2 (empty) at 56 and line 3 at 57.
 
 mod support;
@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use sorcerer_ide_view::actions::action::OperatorName;
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::{Cursor, CursorShape};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -240,7 +240,7 @@ fn view_of_version_a(rows: usize) -> View {
 fn settled_view(core: &TestCore, show: Option<&str>, rows: usize) -> View {
     let mut view = View::opening(
         show.map(str::to_string),
-        Box::new(NoColours),
+        Box::new(NoColors),
         default_mapping(),
     );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();

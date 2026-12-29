@@ -424,9 +424,9 @@ fn typing_can_be_left_with_two_keys_while_a_reply_is_held() {
     }
 }
 
-/// Nobody answers for the colours of the 20,000 bytes here, so they are owed the whole time.
+/// Nobody answers for the colors of the 20,000 bytes here, so they are owed the whole time.
 #[test]
-fn j_then_k_loses_no_j_while_colours_are_owed() {
+fn j_then_k_loses_no_j_while_colors_are_owed() {
     let long = "one\n".repeat(5_000);
     for (keys, typed, at, mode) in [("i j x", "jx", 2, "insert"), ("i j j k", "j", 0, "normal")] {
         let mut desk = Desk::with_mapping(SEQUENCES, &long);
@@ -435,7 +435,7 @@ fn j_then_k_loses_no_j_while_colours_are_owed() {
 
         assert_typed(&desk, &format!("{typed}{long}"), at, mode);
         let owed = desk.view.next_effect();
-        assert!(matches!(owed, Some(Effect::ColourBlock(_))), "{owed:?}");
+        assert!(matches!(owed, Some(Effect::ColorBlock(_))), "{owed:?}");
     }
 }
 

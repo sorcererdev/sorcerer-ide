@@ -11,7 +11,7 @@ real program. All was run on macOS only.
 ## To decide first
 
 1. **`notify` is taken:** settled by the maintainer on 2026-12-27. It is the crate that watches the folder. Its
-   licence is CC0-1.0, which gives up the rights of its authors as far as the law allows, and says in so many
+   license is CC0-1.0, which gives up the rights of its authors as far as the law allows, and says in so many
    words that it grants no patents. CONTRIBUTING.md now names it. What it brings comes under MIT, Apache-2.0,
    ISC, Zlib and Unicode-3.0.
 2. **Version 8 of it, not 9.** Version 9 asks for Rust 1.91, and the core promises 1.90. *Cost to change:*

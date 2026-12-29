@@ -406,7 +406,7 @@ non-zero status. When no core is running the client says so and how to start one
 
 Added: `tree-sitter` and `tree-sitter-rust` (today used only by the tests, now by the program;
 both MIT),
-`serde` and `serde_json` (MIT or Apache-2.0), `clap` (MIT or Apache-2.0). The licences are
+`serde` and `serde_json` (MIT or Apache-2.0), `clap` (MIT or Apache-2.0). The licenses are
 checked again when they are added. No async runtime, and no crate for signals.
 
 The kernel may gain small pure functions this step needs, such as reading a version or a hash

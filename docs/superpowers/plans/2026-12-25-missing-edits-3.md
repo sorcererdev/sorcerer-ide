@@ -18,7 +18,7 @@
 - A file that does not parse cleanly has one node, and an edit may not turn a clean parse into a broken one.
 - Kinds that lead and trail: `comment` in TOML, YAML and JSON; none in Markdown. Separator: `,` in JSON and TOML; none in YAML and Markdown.
 - Only the four crates above are added. No test calls a model or the network.
-- The rules of `CLAUDE.md`: features and layers, "How the code reads", `mod.rs` with declarations only, module lines by `spellbook sync`, nothing private in the repository, British spelling, signed-off commits.
+- The rules of `CLAUDE.md`: features and layers, "How the code reads", `mod.rs` with declarations only, module lines by `spellbook sync`, nothing private in the repository, American spelling, signed-off commits.
 - Checks that must pass at each commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `spellbook check`, `spellbook sync --check`.
 
 ## The experiment (done 2026-12-25, with a throwaway program)
@@ -85,7 +85,7 @@ Sections 5.2 and 5.3 do not fit these trees as the grammars give them. Decisions
    "# deep" stays beside "e: 2"; "# about f" is beside the pairs b and f; pair b is lines 1-5
 "f:\n  - x\n  # ly\n  - y: 1\n    z: 2\n\n  # after\n  - w\n"      both comments are beside the items
 "# top\na: 1\n"      "# top" and "a: 1" have one parent
-"# licence\n\na: 1\n"      "# licence" stays outside the document
+"# license\n\na: 1\n"      "# license" stays outside the document
 
 # Markdown
 "# T\n\npara\n\n## S\n\n- one\n  - in\n  - in2\n- two\n\n> q1\n>\n> q2\n\n| a |\n|---|\n| 1 |\n\n## Last\n\nend\n"

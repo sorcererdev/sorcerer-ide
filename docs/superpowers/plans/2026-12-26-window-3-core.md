@@ -43,7 +43,7 @@ changes: the reply to `undo` and `redo` carries the edits, and the core gives ou
 - Every task ends with: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D
   warnings`, `cargo test --workspace --no-fail-fast`, `spellbook check`, `spellbook sync --check`,
   then one signed-off commit (`git commit -s`), in a command of its own.
-- Plain words, short sentences and British spelling in every comment and document.
+- Plain words, short sentences and American spelling in every comment and document.
 
 ## Calls this plan makes, open to overrule
 

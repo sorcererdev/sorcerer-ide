@@ -371,7 +371,7 @@ only a cursor (5.7). Where Neovim leaves the cursor differently, the Neovim file
 
 ### 5.9 Before the features
 
-Two things part 2's report asked for come first in the view's plan, with no change in behaviour:
+Two things part 2's report asked for come first in the view's plan, with no change in behavior:
 
 - **The state of the keys leaves `view.rs`**: the mapping, the contexts, what waits, the keys so
   far and the prompt become one value, which keeps `waiting` and `prompt` in step with the

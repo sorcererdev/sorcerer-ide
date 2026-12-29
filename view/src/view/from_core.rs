@@ -345,7 +345,7 @@ impl View {
         let before = self.document.copy().clone();
         let edits_that_went = self.edits_that_went_text(reply);
         self.keeping_the_head_in_the_window(|view| {
-            view.document.take_reply(reply, view.colours.as_ref());
+            view.document.take_reply(reply, view.colors.as_ref());
             view.carry_the_places(before);
         });
         if is_of_another_connection {
@@ -529,7 +529,7 @@ impl View {
     /// Shows block number `block` as lost, with the text it had. All else stays as it is: what is selected,
     /// the mode, and what waits.
     fn take_a_loss(&mut self, block: u64, list: u64) {
-        let told = self.document.take_loss(block, list, self.colours.as_ref());
+        let told = self.document.take_loss(block, list, self.colors.as_ref());
         if told == Told::ToReadAgain {
             self.exchange.read_again();
         }
@@ -553,8 +553,8 @@ impl View {
     fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
         let before = self.document.copy().clone();
         self.keeping_the_head_in_the_window(|view| {
-            let colours = view.colours.as_ref();
-            let told = view.document.take_list(list, order, blocks, colours);
+            let colors = view.colors.as_ref();
+            let told = view.document.take_list(list, order, blocks, colors);
             if told == Told::Taken {
                 view.carry_the_places(before);
             }
@@ -649,8 +649,7 @@ impl View {
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
-        self.document
-            .take_save(file, version, self.colours.as_ref());
+        self.document.take_save(file, version, self.colors.as_ref());
     }
 
     /// Takes the `changes` of others, or of an undo, as [`View::apply`] does, and gives whether the
@@ -679,7 +678,7 @@ impl View {
     pub(super) fn apply(&mut self, made: &[WireMade], changes: &[WireBlockChange]) -> Applied {
         self.keeping_the_head_in_the_window(|view| {
             let own = view.document.copy().own_changes(made);
-            let applied = view.document.take_changes(changes, view.colours.as_ref());
+            let applied = view.document.take_changes(changes, view.colors.as_ref());
             view.exchange.follow_what_to_paste_over(&applied.changes);
             view.selections = view.selections.followed(&applied.changes, &view.text());
             view.put_the_selections_in_the_text();

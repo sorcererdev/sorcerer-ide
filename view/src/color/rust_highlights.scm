@@ -17,7 +17,7 @@
 (for_expression ["for" "in"] @keyword.control)
 
 ; A function where it is defined. One still being typed does not parse yet, and its parts are in an
-; `ERROR`: the third rule keeps its name coloured meanwhile.
+; `ERROR`: the third rule keeps its name colored meanwhile.
 (function_item name: (identifier) @function.definition)
 (function_signature_item name: (identifier) @function.definition)
 (ERROR "fn" . (identifier) @function.definition)

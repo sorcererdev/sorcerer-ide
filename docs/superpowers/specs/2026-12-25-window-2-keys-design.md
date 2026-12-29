@@ -482,11 +482,11 @@ All of this is in `window/`, on macOS, and small:
 
 ## 8. Dependencies
 
-| Dependency | Licence | Used by | Behind |
+| Dependency | License | Used by | Behind |
 |---|---|---|---|
 | `toml` | MIT or Apache-2.0 | `view` | The mapping reader |
 
-The licence is read again from the crate when it is added. Nothing else is new.
+The license is read again from the crate when it is added. Nothing else is new.
 
 ## 9. Calls made by the author, open to overrule
 
@@ -518,7 +518,7 @@ The licence is read again from the crate when it is added. Nothing else is new.
     unbound key is `cancel` (5.5).
 
 Settled after this part: the two MPL-2.0 packages that GPUI brings are allowed (CONTRIBUTING.md,
-"Dependencies and their licences").
+"Dependencies and their licenses").
 
 ## 10. Left to the builder
 

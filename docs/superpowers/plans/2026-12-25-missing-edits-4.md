@@ -16,7 +16,7 @@
 - The rules of `CLAUDE.md` hold: `domain/` uses the kernel and std only; a fact about a language comes from the parser port (`LineFacts`) and no kind of node is named in the domain; no I/O outside adapters; features reached through commands and queries; "How the code reads"; `mod.rs` with declarations only; module lines by `spellbook sync`.
 - Every id keeps the form and the digits it has today. No test of a Rust file changes its expected values.
 - No new crate. No test calls a model or the network.
-- Nothing private in the repository, British spelling, plain words, signed-off commits.
+- Nothing private in the repository, American spelling, plain words, signed-off commits.
 - Checks that must pass at each commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `spellbook check`, `spellbook sync --check`. Tests must pass on Windows too: a path in a test is written with `/`.
 
 ## Decisions
@@ -97,7 +97,7 @@ jobs:
   - `replace_node` of the item `name: b` with `"- name: b\n  run: z"` is refused; with `"- name: b\n        run: z\n      - name: c"` accepted.
   - Two pairs at the right indent after the last pair of a mapping; an item in a list not indented under its key; text ending in a comment; a whole-file replace: accepted.
   - The same edits in TOML, Markdown and JSON never give this refusal.
-  - The property test of part 3 over the repository's own files: moving a unit's own text beside its neighbour is never refused for this.
+  - The property test of part 3 over the repository's own files: moving a unit's own text beside its neighbor is never refused for this.
 - [ ] **Step 2: Run them.** Expected: the refusals FAIL.
 - [ ] **Step 3: Implement.** Then take out of `CLAUDE.md`, the tools' words and the spec's known limits what is no longer true; the advice to indent later lines stays.
 - [ ] **Step 4: Run the checks; commit**: `Workspace: YAML that would land elsewhere is refused`.

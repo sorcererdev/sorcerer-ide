@@ -66,7 +66,7 @@ the new file no doc line, copied `START_OF_2026` into it, and also rewrote the d
 top of `tests/fixed_clock.rs` (not asked, and sensible). That is fine: the example's numbers are
 fixed by the program test, not by a model. One run was made, and it worked, so no second was
 needed. This says little about other models or other wording. Nothing in the tools' words stopped
-it, and nothing in the program's behaviour was wrong, so no document or code was changed because of
+it, and nothing in the program's behavior was wrong, so no document or code was changed because of
 it. The core was stopped, the folder removed, and no core was left running.
 
 ## The measurement
@@ -145,7 +145,7 @@ stand as written except where marked.
    removed than the node read plus its lead. It climbs repeatedly, never to `source_file` or node
    0. Cost: it changes part 1's insert for such nodes (an insert beside the name now goes beside
    the variant), and it is one function and its tests to take out. *Overrule if* the old insert
-   behaviour mattered.
+   behavior mattered.
 4. **`NothingBesideTheRoot` has the plan's whole text (R1)**, "…or deleted in its place … to delete
    the file, use `delete_file`", not spec 5.12's shorter one. The plan is later and names it. The
    spec now says it as built.
@@ -155,7 +155,7 @@ stand as written except where marked.
    spec now says Decision 5. Part 3 must see the next item.
 6. **Work in the main checkout on its own branch, no worktree (R3).** The plan names the branch and
    part 1 did so. Cost: none.
-7. **Neighbours are siblings of the node itself (R5), superseded by item 3 where it differs.** A
+7. **Neighbors are siblings of the node itself (R5), superseded by item 3 where it differs.** A
    delete's blank-line tidying looks at the siblings of the unit's bottom, as spec 5.3 says.
 
 **For part 3 (spec 5.11).** `read_node` and `insert_node` do not check the hash, only the version

@@ -12,7 +12,7 @@ use crate::actions::run::{
     RowIs, can_run, could_run, could_run_with_a_core, is_of_use, run_in_order,
 };
 use crate::changes::{Changes, Record};
-use crate::colour::colours::Colours;
+use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
@@ -69,7 +69,7 @@ pub struct View {
     pub(super) notice_before_the_close: Option<String>,
     /// Said behind the notice or the status.
     pub(super) last_typed: LastTyped,
-    pub(super) colours: Box<dyn Colours>,
+    pub(super) colors: Box<dyn Colors>,
     /// The mapping, the contexts, what waits, the keys so far and the prompt.
     pub(super) keys: KeyState,
     /// What the keys or the row that are taken now were typed for.
@@ -111,7 +111,7 @@ impl View {
     /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
     /// is a file to add at the top when the document has no block of it, and to go to when it has.
     /// `mapping` says what each key does.
-    pub fn opening(show: Option<String>, colours: Box<dyn Colours>, mapping: Mapping) -> View {
+    pub fn opening(show: Option<String>, colors: Box<dyn Colors>, mapping: Mapping) -> View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
@@ -124,7 +124,7 @@ impl View {
             notice: None,
             notice_before_the_close: None,
             last_typed: LastTyped::HasAnAnswer,
-            colours,
+            colors,
             keys: KeyState::at_the_start(mapping),
             typed_for: TypedFor::WhatIsShown,
             register: None,
@@ -184,7 +184,7 @@ impl View {
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),
             Input::Composed(text) => self.take_the_composed(text),
-            Input::Coloured(coloured) => self.document.take_colours(coloured),
+            Input::Colored(colored) => self.document.take_colors(colored),
         }
         self.go_on_after_an_input();
     }
@@ -345,11 +345,11 @@ impl View {
         self.changes.recorded()
     }
 
-    /// The next thing for the window to do, the oldest first. Taking it means it is done. The colours that
+    /// The next thing for the window to do, the oldest first. Taking it means it is done. The colors that
     /// long blocks are owed come last, each block's once for each text that is there when this is asked.
     pub fn next_effect(&mut self) -> Option<Effect> {
         let done_by_an_action = self.effects.pop_front();
-        done_by_an_action.or_else(|| self.document.next_colours_owed().map(Effect::ColourBlock))
+        done_by_an_action.or_else(|| self.document.next_colors_owed().map(Effect::ColorBlock))
     }
 
     /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`

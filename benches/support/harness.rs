@@ -91,11 +91,11 @@ fn line_text(result: &Result) -> String {
         duration_text(result.median),
         duration_text(result.p99),
         duration_text(result.worst),
-        judgement_text(result),
+        judgment_text(result),
     )
 }
 
-fn judgement_text(result: &Result) -> String {
+fn judgment_text(result: &Result) -> String {
     let Some(budget) = result.budget else {
         return "not judged".to_string();
     };

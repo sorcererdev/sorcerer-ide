@@ -2,14 +2,14 @@
 
 use std::ops::Range;
 
-use crate::colour::colours::Colour;
+use crate::color::colors::Color;
 use crate::composition::Composition;
 
-/// A stretch of one line with one colour. Its text has tabs already turned into spaces.
+/// A stretch of one line with one color. Its text has tabs already turned into spaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
     pub text: String,
-    pub colour: Colour,
+    pub color: Color,
 }
 
 /// One row of the window.

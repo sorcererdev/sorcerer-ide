@@ -4,7 +4,7 @@
 # laid out by feature. `src/kernel/` holds pure types and functions with no I/O; `src/platform/`
 # the project-wide ports (the clock) and their adapters; each feature is `src/<feature>/` with
 # `main.rs`, `commands/`, `queries/` and a private `internals/` of `domain/`, `ports/` and
-# `adapters/`. The rules are in spellbook/rules.toml (mechanical) and scry.toml (judgement).
+# `adapters/`. The rules are in spellbook/rules.toml (mechanical) and scry.toml (judgment).
 
 [spellbook]
 # The module lists in mod.rs and lib.rs are kept by spellbook (spellbook/regions.toml), so the

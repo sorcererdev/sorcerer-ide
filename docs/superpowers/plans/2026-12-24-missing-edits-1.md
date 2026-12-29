@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; British spelling, plain words. `mod.rs` files hold declarations only.
+- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; American spelling, plain words. `mod.rs` files hold declarations only.
 - New commands and queries are made with `spellbook new …`, then filled in. Module lines in regions are written by `spellbook sync`, never typed.
 - Every commit passes `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `spellbook check` and `spellbook sync --check` ("the full check list" below), and is signed off (`git commit -s`). Stage files by name.
 - No I/O outside adapters and `src/main.rs`. No rule about code in `tool_server`, `protocol` or `cli`.
@@ -161,7 +161,7 @@ pub fn appears_at_next_write_new(&self, path: &str, text: &str)
 
   `tests/cli_replies.rs`: `Discarded` with a `file_deleted` event reads `discarded src/new.rs, which was never saved`.
 - [ ] **Step 2:** Run `cargo test --test workspace_create`. Expected: it does not compile, `create_file` being unknown.
-- [ ] **Step 3: Implement.** First `LastSeen` in place of `Option<Version>`, with no change of behaviour and the old tests green. Then `NodeLine`'s move. Then `spellbook new command --set feature=workspace --set command=create_file --set "purpose=makes a new file, open and not yet on the disk."` and the rest.
+- [ ] **Step 3: Implement.** First `LastSeen` in place of `Option<Version>`, with no change of behavior and the old tests green. Then `NodeLine`'s move. Then `spellbook new command --set feature=workspace --set command=create_file --set "purpose=makes a new file, open and not yet on the disk."` and the rest.
 - [ ] **Step 4:** Run the full check list. Expected: PASS.
 - [ ] **Step 5:** Commit `Workspace: create_file, unsaved until it is saved`.
 

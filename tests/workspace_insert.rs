@@ -561,9 +561,9 @@ fn a_doc_comment_after_a_node_shares_its_line() {
 }
 
 /// The node `a\n.b()` stands inside the statement that starts at the same byte, so its
-/// neighbours are the nodes beside the statement's own parent: the chain gets no blank line.
+/// neighbors are the nodes beside the statement's own parent: the chain gets no blank line.
 #[test]
-fn a_node_inside_a_chain_has_no_neighbour_there() {
+fn a_node_inside_a_chain_has_no_neighbor_there() {
     let before = "fn f() {\n    let a = 1;\n\n    a\n        .b()\n        .c();\n}\n";
     let (workspace, _disk) = workspace_with(SMALL, before);
     let inner = all_nodes(&workspace, SMALL)

@@ -125,8 +125,8 @@ fn with_comments_beside_the_table_below(text: &str, mut spans: Vec<Span>) -> Vec
     let tables: Vec<usize> = (0..spans.len())
         .filter(|at| is_a_toml_table(&spans[*at].0))
         .collect();
-    for neighbours in tables.windows(2) {
-        let (above, below) = (neighbours[0], neighbours[1]);
+    for neighbors in tables.windows(2) {
+        let (above, below) = (neighbors[0], neighbors[1]);
         let run = run_directly_above(text, &spans, below);
         if !run.is_empty() {
             spans[above].1.end = spans[run.start].1.start;
