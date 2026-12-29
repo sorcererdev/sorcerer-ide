@@ -770,7 +770,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   head. An indent or a text to paste over that is not known to be
   the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
   open composition are no places. One case loses edits: where the first cursor's own line and block are gone, the
-  row that waits, the keys in line and a begun sequence were typed for that text (`typed_for.rs`). They still run
+  row that waits, the keys in line and a begun sequence were typed for that text (`key_target.rs`). They still run
   through the mapping, but the edits they would make are let go, and the status row says so. So an `escape` in line
   leaves typing, no letter goes into another block, and a `j` that has begun `j k` is ended by a `k` and typed by
   no other key. An operator that waits gives up then, so that a `w` pressed next deletes nothing. A block that had
@@ -887,7 +887,7 @@ names them.
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
     `delete` or `change`, and `count`, `prompt` and `list`), `prompt.rs`, `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
-    run), `typed_for.rs` (which block the keys in line were typed for) and `effect.rs`;
+    run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
   - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the
     **given indents**. `break_line`, `open_line` and a `change` of whole lines give the new line the
     indent of its neighbor. While nobody has typed after such an indent it is given, and it goes out

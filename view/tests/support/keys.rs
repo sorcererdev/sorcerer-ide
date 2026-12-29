@@ -244,7 +244,7 @@ pub fn assert_typed(desk: &Desk, text: &str, at: usize, mode: &str) {
     assert_eq!(desk.text(), text);
     assert_eq!(head(&desk.view), at, "{text}");
     assert_eq!(desk.view.context("mode"), Some(mode), "{text}");
-    assert_eq!(desk.view.keys_so_far(), "", "{text}");
+    assert_eq!(desk.view.pending_keys(), "", "{text}");
     assert!(desk.view.settled(), "{text}");
 }
 

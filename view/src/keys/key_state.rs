@@ -2,7 +2,7 @@
 
 use crate::actions::action::Action;
 use crate::context::Context;
-use crate::keys::lookup::{KeysSoFar, Pressed, active_layers, default_action};
+use crate::keys::lookup::{PendingKeys, Press, active_layers, default_action};
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::prompt::Prompt;
@@ -18,7 +18,7 @@ pub struct KeyState {
     context: Context,
     waiting: Waiting,
     /// The sequence that has begun and waits for more keys, if any.
-    keys_so_far: Option<KeysSoFar>,
+    pending_keys: Option<PendingKeys>,
     /// The line being typed, while the prompt is open.
     prompt: Option<Prompt>,
 }
@@ -30,7 +30,7 @@ impl KeyState {
             context: Context::at_the_start(&mapping),
             mapping,
             waiting: Waiting::default(),
-            keys_so_far: None,
+            pending_keys: None,
             prompt: None,
         }
     }
@@ -56,8 +56,8 @@ impl KeyState {
     }
 
     /// The sequence that has begun and waits for more keys, if any.
-    pub fn keys_so_far(&self) -> Option<&KeysSoFar> {
-        self.keys_so_far.as_ref()
+    pub fn pending_keys(&self) -> Option<&PendingKeys> {
+        self.pending_keys.as_ref()
     }
 
     /// The settings that the active layers give, in the context as it is now.
@@ -68,8 +68,8 @@ impl KeyState {
     /// The action for a `sequence` that no layer binds, as [`default_action`] says. A typed character is
     /// `insert_text` only where it has somewhere to go: into the line of the prompt while it is open,
     /// or into the text where the setting `typed` says so. Elsewhere it is `cancel`, as `escape` is.
-    pub fn action_for_unbound(&self, sequence: &[Pressed]) -> Action {
-        if self.takes_characters() {
+    pub fn action_for_unbound(&self, sequence: &[Press]) -> Action {
+        if self.accepts_text() {
             default_action(sequence)
         } else {
             Action::Cancel
@@ -77,7 +77,7 @@ impl KeyState {
     }
 
     /// Whether a character that is typed goes somewhere: into the prompt's line, or into the text.
-    pub fn takes_characters(&self) -> bool {
+    pub fn accepts_text(&self) -> bool {
         self.prompt.is_some() || self.settings_in_force().typed == Typed::IntoTheText
     }
 
@@ -111,12 +111,12 @@ impl KeyState {
     }
 
     /// Keeps `keys` as the sequence that has begun, or forgets it with `None`.
-    pub fn keep_the_keys(&mut self, keys: Option<KeysSoFar>) {
-        self.keys_so_far = keys;
+    pub fn keep_the_keys(&mut self, keys: Option<PendingKeys>) {
+        self.pending_keys = keys;
     }
 
     /// The sequence that has begun, which is forgotten: the next key starts a new one.
-    pub fn take_the_keys_so_far(&mut self) -> Option<KeysSoFar> {
-        self.keys_so_far.take()
+    pub fn take_the_pending_keys(&mut self) -> Option<PendingKeys> {
+        self.pending_keys.take()
     }
 }

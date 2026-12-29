@@ -701,7 +701,7 @@ fn a_push_leaves_what_waits() {
 }
 
 #[test]
-fn a_push_leaves_the_keys_so_far_and_the_notice() {
+fn a_push_leaves_the_pending_keys_and_the_notice() {
     let blocks = vec![block(1, "a\nb\n")];
     let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks).with_notice("look".to_string());
     view.take(pushed(change(1, (0, 0), "x")));
@@ -710,7 +710,7 @@ fn a_push_leaves_the_keys_so_far_and_the_notice() {
     press(&mut view, "j g");
     view.take(pushed(change(2, (0, 0), "y")));
 
-    assert_eq!(view.keys_so_far(), "g");
+    assert_eq!(view.pending_keys(), "g");
     press(&mut view, "g");
     assert_eq!(head(&view), 0);
     assert_eq!(view.blocks()[0].text, "yxa\nb\n");

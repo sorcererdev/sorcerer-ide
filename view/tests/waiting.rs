@@ -656,10 +656,10 @@ fn an_action_by_name_that_cannot_run_gives_up_what_waits() {
 
 /// The keys pressed before an action that is run by name are no start for the next key.
 #[test]
-fn an_action_by_name_drops_the_keys_so_far() {
+fn an_action_by_name_drops_the_pending_keys() {
     let mut view = view_at(1028);
     press(&mut view, "y i");
-    assert_eq!(view.keys_so_far(), "i");
+    assert_eq!(view.pending_keys(), "i");
 
     run(&mut view, "move right");
     assert_eq!(copied(&view), characters("s"));
@@ -747,7 +747,7 @@ fn start_of_line(number: usize) -> usize {
 fn assert_nothing_waits(view: &View, keys: &str) {
     assert_eq!(view.context("waiting"), Some("nothing"), "{keys}");
     assert_eq!(view.context("count"), Some("none"), "{keys}");
-    assert_eq!(view.keys_so_far(), "", "{keys}");
+    assert_eq!(view.pending_keys(), "", "{keys}");
 }
 
 /// Nothing waits, and from the first line `j` goes one line down and a copy stays off the

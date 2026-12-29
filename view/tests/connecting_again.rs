@@ -441,7 +441,7 @@ fn a_sequence_that_has_begun_goes_on() {
     desk.press("g");
 
     desk.lose_the_connection();
-    assert_eq!(desk.view.keys_so_far(), "g");
+    assert_eq!(desk.view.pending_keys(), "g");
     desk.connect_again();
     desk.press("g");
 

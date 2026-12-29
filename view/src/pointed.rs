@@ -1,6 +1,6 @@
 //! What the pointer or the wheel did, for the action bound to it to read.
 
-use crate::keys::lookup::Pressed;
+use crate::keys::lookup::Press;
 use crate::selections::position::Position;
 
 /// One thing done with the pointer. A click and a drag have the place in the text nearest to the
@@ -18,11 +18,11 @@ pub(crate) enum Pointed {
 
 impl Pointed {
     /// What a mapping binds it as.
-    pub(crate) fn pressed(self) -> Pressed {
+    pub(crate) fn pressed(self) -> Press {
         match self {
-            Pointed::Click(_) => Pressed::Click,
-            Pointed::Drag(_) => Pressed::Drag,
-            Pointed::Wheel { .. } => Pressed::Wheel,
+            Pointed::Click(_) => Press::Click,
+            Pointed::Drag(_) => Press::Drag,
+            Pointed::Wheel { .. } => Press::Wheel,
         }
     }
 

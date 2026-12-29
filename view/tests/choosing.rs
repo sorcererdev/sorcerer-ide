@@ -907,10 +907,10 @@ fn a_begun_j_goes_with_the_list_when_the_connection_closes() {
     view.next_request().unwrap();
     view.take(answered(Answer::Files(vec!["src/b.rs".to_string()])));
     press(&mut view, "j");
-    assert_eq!(view.keys_so_far(), "j");
+    assert_eq!(view.pending_keys(), "j");
 
     view.take(Input::LinkClosed);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
     view.take(Input::LinkOpened);
     view.take(document_at(0, vec![block(1, "one\n")]));
     press(&mut view, "x");

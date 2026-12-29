@@ -5,7 +5,7 @@ mod support;
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::actions::registry::sentence_of;
 use sorcerer_ide_view::effect::Effect;
-use sorcerer_ide_view::frame::{KeyLine, Row};
+use sorcerer_ide_view::frame::{KeyHint, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key_list::{KEY_LIST_ROWS, key_list};
 use sorcerer_ide_view::keys::mapping::Layer;
@@ -23,7 +23,7 @@ fn f1_opens_and_closes_the_list() {
     press(&mut view, "f1");
     assert_eq!(
         line_for(&view, "w"),
-        Some(KeyLine {
+        Some(KeyHint {
             keys: "w".to_string(),
             actions: "move next_word_start".to_string(),
             sentence: sentence_of(&Action::of_text("move next_word_start").unwrap()).to_string(),
@@ -482,7 +482,7 @@ fn lines_shown(view: &View) -> Vec<usize> {
 }
 
 /// The lines for every layer of a mapping with the layers `text` gives, when every action can run.
-fn lines_of(text: &str) -> Vec<KeyLine> {
+fn lines_of(text: &str) -> Vec<KeyHint> {
     let mapping = read_mapping(&format!("name = \"test\"\n{text}"), &|_| None).unwrap();
     let layers: Vec<&Layer> = mapping.layers().iter().rev().collect();
     key_list(&layers, &|_| true)
@@ -498,13 +498,13 @@ fn opened(mapping: &str) -> View {
     view
 }
 
-fn listed(mapping: &str, keys: &str) -> Vec<KeyLine> {
+fn listed(mapping: &str, keys: &str) -> Vec<KeyHint> {
     let mut view = view_of(mapping);
     press(&mut view, keys);
     view.frame().keys.unwrap()
 }
 
-fn line_for(view: &View, keys: &str) -> Option<KeyLine> {
+fn line_for(view: &View, keys: &str) -> Option<KeyHint> {
     let lines = view.frame().keys.unwrap();
     lines.into_iter().find(|line| line.keys == keys)
 }
@@ -523,13 +523,13 @@ fn all_actions(view: &View) -> Vec<String> {
     lines.into_iter().map(|line| line.actions).collect()
 }
 
-fn keys_and_actions(lines: &[KeyLine]) -> Vec<(&str, &str)> {
+fn keys_and_actions(lines: &[KeyHint]) -> Vec<(&str, &str)> {
     lines
         .iter()
         .map(|line| (line.keys.as_str(), line.actions.as_str()))
         .collect()
 }
 
-fn keys_of(lines: &[KeyLine]) -> Vec<&str> {
+fn keys_of(lines: &[KeyHint]) -> Vec<&str> {
     lines.iter().map(|line| line.keys.as_str()).collect()
 }

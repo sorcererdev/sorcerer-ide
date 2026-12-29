@@ -8,6 +8,7 @@ pub mod effect;
 pub mod exchange;
 pub mod frame;
 pub mod input;
+pub mod key_target;
 pub mod layout;
 pub mod narrowed;
 pub mod opening;
@@ -17,7 +18,6 @@ pub mod prompt;
 pub mod register;
 pub mod scroll;
 pub mod shown_document;
-pub mod typed_for;
 pub mod waiting;
 // spellbook:end view-top-level-files
 // spellbook:region view-top-level-folders (from view/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

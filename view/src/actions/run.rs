@@ -547,7 +547,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {
-            view.drop_the_keys_so_far();
+            view.drop_the_pending_keys();
             view.drop_what_waits();
         }
         Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),

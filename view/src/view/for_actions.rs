@@ -10,12 +10,12 @@ use crate::choosing::Choosing;
 use crate::context::Context;
 use crate::effect::Effect;
 use crate::exchange::Way;
+use crate::key_target::KeyTarget;
 use crate::keys::mapping::{Moves, Typed};
 use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
-use crate::typed_for::TypedFor;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
@@ -99,7 +99,7 @@ impl View {
     }
 
     /// Forgets a sequence that has begun, so the next key starts a new one.
-    pub(crate) fn drop_the_keys_so_far(&mut self) {
+    pub(crate) fn drop_the_pending_keys(&mut self) {
         self.keys.keep_the_keys(None);
     }
 
@@ -212,7 +212,7 @@ impl View {
 
     /// Whether what runs was typed for a text that is gone, so that no edit of it is made.
     pub(crate) fn lets_go_of_edits(&self) -> bool {
-        self.typed_for == TypedFor::WhatIsGone
+        self.key_target == KeyTarget::Gone
     }
 
     /// Makes no edit where one would have been made, and says so. A refusal that is on the status row says it

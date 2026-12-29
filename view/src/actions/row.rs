@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 
 use crate::actions::action::{Action, OperatorName};
 use crate::changes::{Recording, RowDone};
+use crate::key_target::KeyTarget;
 use crate::keys::mapping::Typed;
-use crate::typed_for::TypedFor;
 
 /// What a row does after an action.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub(crate) struct Beginning {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
     left: VecDeque<Action>,
-    typed_for: TypedFor,
+    key_target: KeyTarget,
     beginning: Beginning,
     /// What ran, for the record of the change that the row may be part of.
     ran: Recording,
@@ -73,7 +73,7 @@ impl Row {
     pub(crate) fn of(actions: Vec<Action>, beginning: Beginning) -> Row {
         Row {
             left: actions.into(),
-            typed_for: TypedFor::WhatIsShown,
+            key_target: KeyTarget::Current,
             beginning,
             ran: Recording::default(),
             asked: Recording::default(),
@@ -89,14 +89,14 @@ impl Row {
         self.left.pop_front()
     }
 
-    /// The same row, whose keys were typed for `typed_for`.
-    pub(crate) fn of_keys_typed_for(self, typed_for: TypedFor) -> Row {
-        Row { typed_for, ..self }
+    /// The same row, whose keys were typed for `key_target`.
+    pub(crate) fn with_key_target(self, key_target: KeyTarget) -> Row {
+        Row { key_target, ..self }
     }
 
     /// What its keys were typed for. Where that is gone, the edits that are left of it are let go.
-    pub(crate) fn typed_for(&self) -> TypedFor {
-        self.typed_for
+    pub(crate) fn key_target(&self) -> KeyTarget {
+        self.key_target
     }
 
     /// Puts `action` before all that is left.

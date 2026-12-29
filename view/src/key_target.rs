@@ -5,10 +5,10 @@
 /// for. So those keys still do all that they are bound to, but no edit: an `escape` leaves typing, and an `x`
 /// is let go.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TypedFor {
+pub enum KeyTarget {
     /// The text that is shown.
     #[default]
-    WhatIsShown,
+    Current,
     /// A text that is shown no more.
-    WhatIsGone,
+    Gone,
 }

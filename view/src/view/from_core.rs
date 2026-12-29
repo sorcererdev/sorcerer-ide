@@ -11,7 +11,7 @@ use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_afte
 use crate::actions::lists_in_flight::ListInFlight;
 use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
-use crate::keys::lookup::KeysSoFar;
+use crate::keys::lookup::PendingKeys;
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
@@ -311,7 +311,7 @@ impl View {
     /// for an action stays.
     fn close_the_list(&mut self) {
         if self.is_choosing() {
-            self.drop_the_keys_so_far();
+            self.drop_the_pending_keys();
             self.set_prompt(None);
         }
     }
@@ -642,9 +642,9 @@ impl View {
         // While the prompt is open, what waits in line was typed for its line.
         if self.prompt().is_none() {
             self.exchange.what_waits_was_typed_for_what_is_gone();
-            let begun = self.keys.take_the_keys_so_far();
+            let begun = self.keys.take_the_pending_keys();
             self.keys
-                .keep_the_keys(begun.map(KeysSoFar::for_what_is_gone));
+                .keep_the_keys(begun.map(PendingKeys::for_a_gone_target));
         }
     }
 

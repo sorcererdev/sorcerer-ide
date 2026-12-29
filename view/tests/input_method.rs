@@ -90,7 +90,7 @@ fn a_press_that_ends_a_sequence_is_judged_by_itself() {
         PressWould::OnlyType
     );
     assert_eq!(desk.view.press_would(&plain('k')), PressWould::DoMore);
-    assert_eq!(desk.view.keys_so_far(), "j", "nothing was pressed");
+    assert_eq!(desk.view.pending_keys(), "j", "nothing was pressed");
 }
 
 #[test]

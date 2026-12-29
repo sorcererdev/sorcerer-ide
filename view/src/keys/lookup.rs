@@ -4,15 +4,15 @@ use std::fmt;
 
 use crate::actions::action::Action;
 use crate::context::Context;
+use crate::key_target::KeyTarget;
 use crate::keys::key::{Key, KeyPress};
 use crate::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
-use crate::typed_for::TypedFor;
 
 /// One thing pressed: a key, with the character it typed, if any, or the pointer.
 ///
 /// The `space` key is matched by its name and types a space, so both are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Pressed {
+pub enum Press {
     Key {
         key: Key,
         typed: Option<char>,
@@ -25,57 +25,57 @@ pub enum Pressed {
     Wheel,
 }
 
-impl Pressed {
-    pub fn of(press: &KeyPress) -> Pressed {
-        Pressed::Key {
+impl Press {
+    pub fn of(press: &KeyPress) -> Press {
+        Press::Key {
             key: press.key(),
             typed: press.typed,
         }
     }
 
     /// The press that `step` of a binding asks for, for the list of keys to look it up.
-    pub(crate) fn of_step(step: &Step) -> Pressed {
+    pub(crate) fn of_step(step: &Step) -> Press {
         match step {
-            Step::Key(key) => Pressed::Key {
+            Step::Key(key) => Press::Key {
                 key: key.clone(),
                 typed: key.types(),
             },
-            Step::AnyCharacter => Pressed::AnyCharacter,
-            Step::Click => Pressed::Click,
-            Step::Drag => Pressed::Drag,
-            Step::Wheel => Pressed::Wheel,
+            Step::AnyCharacter => Press::AnyCharacter,
+            Step::Click => Press::Click,
+            Step::Drag => Press::Drag,
+            Step::Wheel => Press::Wheel,
         }
     }
 
     /// The character it typed: a space for `space`, and `None` for `escape` or a click.
     fn typed(&self) -> Option<char> {
         match self {
-            Pressed::Key { typed, .. } => *typed,
-            Pressed::AnyCharacter | Pressed::Click | Pressed::Drag | Pressed::Wheel => None,
+            Press::Key { typed, .. } => *typed,
+            Press::AnyCharacter | Press::Click | Press::Drag | Press::Wheel => None,
         }
     }
 
     fn matches(&self, step: &Step) -> bool {
         match (step, self) {
-            (Step::Key(bound), Pressed::Key { key, .. }) => bound == key,
-            (Step::AnyCharacter, _) => self.typed().is_some() || *self == Pressed::AnyCharacter,
-            (Step::Click, Pressed::Click)
-            | (Step::Drag, Pressed::Drag)
-            | (Step::Wheel, Pressed::Wheel) => true,
+            (Step::Key(bound), Press::Key { key, .. }) => bound == key,
+            (Step::AnyCharacter, _) => self.typed().is_some() || *self == Press::AnyCharacter,
+            (Step::Click, Press::Click)
+            | (Step::Drag, Press::Drag)
+            | (Step::Wheel, Press::Wheel) => true,
             _ => false,
         }
     }
 }
 
 /// The spelling a mapping uses: `G`, `ctrl-d`, `click`.
-impl fmt::Display for Pressed {
+impl fmt::Display for Press {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Pressed::Key { key, .. } => write!(formatter, "{key}"),
-            Pressed::AnyCharacter => formatter.write_str("<character>"),
-            Pressed::Click => formatter.write_str("click"),
-            Pressed::Drag => formatter.write_str("drag"),
-            Pressed::Wheel => formatter.write_str("wheel"),
+            Press::Key { key, .. } => write!(formatter, "{key}"),
+            Press::AnyCharacter => formatter.write_str("<character>"),
+            Press::Click => formatter.write_str("click"),
+            Press::Drag => formatter.write_str("drag"),
+            Press::Wheel => formatter.write_str("wheel"),
         }
     }
 }
@@ -83,31 +83,31 @@ impl fmt::Display for Pressed {
 /// A sequence that has begun, and the context as it was at its first key. That context decides
 /// which layers serve the whole sequence, whatever changes before its last key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeysSoFar {
-    sequence: Vec<Pressed>,
+pub struct PendingKeys {
+    sequence: Vec<Press>,
     began_in: Context,
-    typed_for: TypedFor,
+    key_target: KeyTarget,
 }
 
-impl KeysSoFar {
+impl PendingKeys {
     /// The sequence `begun` with `next` added, or, when none has begun, the one that starts with
     /// `next` in the context `now`.
-    pub fn after(begun: Option<KeysSoFar>, next: Pressed, now: &Context) -> KeysSoFar {
+    pub fn after(begun: Option<PendingKeys>, next: Press, now: &Context) -> PendingKeys {
         match begun {
-            Some(begun) => KeysSoFar {
+            Some(begun) => PendingKeys {
                 sequence: [begun.sequence, vec![next]].concat(),
                 ..begun
             },
-            None => KeysSoFar {
+            None => PendingKeys {
                 sequence: vec![next],
                 began_in: now.clone(),
-                typed_for: TypedFor::WhatIsShown,
+                key_target: KeyTarget::Current,
             },
         }
     }
 
     /// What was pressed, the first first. There is always one.
-    pub fn sequence(&self) -> &[Pressed] {
+    pub fn sequence(&self) -> &[Press] {
         &self.sequence
     }
 
@@ -124,7 +124,7 @@ impl KeysSoFar {
     /// The characters typed before the last key, as one text, and that key: `j` and `escape` for
     /// `j escape`. `None` for a key alone, and when one before the last typed no character, as in
     /// `ctrl-w j`.
-    pub fn typed_before_the_last(&self) -> Option<(String, &Pressed)> {
+    pub fn typed_before_the_last(&self) -> Option<(String, &Press)> {
         let (last, before) = self.sequence.split_last()?;
         Some((text_typed_by(before)?, last))
     }
@@ -135,22 +135,22 @@ impl KeysSoFar {
     }
 
     /// What the sequence was typed for: a text that is gone, when one of its keys was.
-    pub(crate) fn typed_for(&self) -> TypedFor {
-        self.typed_for
+    pub(crate) fn key_target(&self) -> KeyTarget {
+        self.key_target
     }
 
     /// The same keys, now that the text they were typed for is gone.
-    pub(crate) fn for_what_is_gone(self) -> KeysSoFar {
-        KeysSoFar {
-            typed_for: TypedFor::WhatIsGone,
+    pub(crate) fn for_a_gone_target(self) -> PendingKeys {
+        PendingKeys {
+            key_target: KeyTarget::Gone,
             ..self
         }
     }
 }
 
 /// The text of `keys` that each typed a character, or `None` when one did not, or there is none.
-fn text_typed_by(keys: &[Pressed]) -> Option<String> {
-    let text: String = keys.iter().map(Pressed::typed).collect::<Option<_>>()?;
+fn text_typed_by(keys: &[Press]) -> Option<String> {
+    let text: String = keys.iter().map(Press::typed).collect::<Option<_>>()?;
     (!text.is_empty()).then_some(text)
 }
 
@@ -166,8 +166,8 @@ pub fn active_layers<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Lay
 }
 
 /// `sequence` as a mapping spells it, with a space between two keys: `g g`, `f <character>`.
-pub fn spelling_of(sequence: &[Pressed]) -> String {
-    let spellings: Vec<String> = sequence.iter().map(Pressed::to_string).collect();
+pub fn spelling_of(sequence: &[Press]) -> String {
+    let spellings: Vec<String> = sequence.iter().map(Press::to_string).collect();
     spellings.join(" ")
 }
 
@@ -178,7 +178,7 @@ pub enum Found<'a> {
     /// the actions that want one.
     Run(&'a [Action], Option<char>),
     /// A longer sequence starts like this one: the next key decides.
-    WaitForMore,
+    Prefix,
     /// The sequence is not bound.
     Nothing,
 }
@@ -196,7 +196,7 @@ pub enum Found<'a> {
 /// `prompt_accept` in the later layer while the prompt is closed, `j` is what the lower one says.
 pub fn look_up<'a>(
     layers: &[&'a Layer],
-    sequence: &[Pressed],
+    sequence: &[Press],
     can_run: &dyn Fn(&Action) -> bool,
 ) -> Found<'a> {
     layers
@@ -209,7 +209,7 @@ pub fn look_up<'a>(
 /// prompt, or the text where a layer says so. A first key that typed a character is
 /// `insert_text` with it, and anything else is `cancel`. So `x` is `insert_text x`, while `escape`,
 /// and the `x` of a `g x` that leads nowhere, are `cancel`.
-pub fn default_action(sequence: &[Pressed]) -> Action {
+pub fn default_action(sequence: &[Press]) -> Action {
     match sequence {
         [only] => only.typed().map_or(Action::Cancel, |typed| {
             Action::InsertText(Some(typed.to_string()))
@@ -234,7 +234,7 @@ pub fn with_character(actions: &[Action], character: Option<char>) -> Vec<Action
 /// What one layer says of `sequence`, or `None` when it is passed over.
 fn answer_of<'a>(
     layer: &'a Layer,
-    sequence: &[Pressed],
+    sequence: &[Press],
     can_run: &dyn Fn(&Action) -> bool,
 ) -> Option<Found<'a>> {
     let whole = bindings_of_the_whole(layer, sequence);
@@ -246,7 +246,7 @@ fn answer_of<'a>(
         return Some(Found::Run(actions, character));
     }
     if starts_a_longer_one(layer, sequence) {
-        return Some(Found::WaitForMore);
+        return Some(Found::Prefix);
     }
     whole
         .iter()
@@ -256,7 +256,7 @@ fn answer_of<'a>(
 
 /// The layer's bindings of the whole `sequence`. One that names every key comes before one that
 /// ends in `<character>`: `f a` before `f <character>`.
-fn bindings_of_the_whole<'a>(layer: &'a Layer, sequence: &[Pressed]) -> Vec<&'a Binding> {
+fn bindings_of_the_whole<'a>(layer: &'a Layer, sequence: &[Press]) -> Vec<&'a Binding> {
     let (any_character, every_key_named): (Vec<_>, Vec<_>) = layer
         .bindings
         .iter()
@@ -267,7 +267,7 @@ fn bindings_of_the_whole<'a>(layer: &'a Layer, sequence: &[Pressed]) -> Vec<&'a 
     [every_key_named, any_character].concat()
 }
 
-fn starts_a_longer_one(layer: &Layer, sequence: &[Pressed]) -> bool {
+fn starts_a_longer_one(layer: &Layer, sequence: &[Press]) -> bool {
     layer
         .bindings
         .iter()
@@ -276,7 +276,7 @@ fn starts_a_longer_one(layer: &Layer, sequence: &[Pressed]) -> bool {
 
 /// Whether each thing pressed matches the binding's step in its place. The binding is no shorter
 /// than `sequence`.
-pub(crate) fn begins_with(binding: &Binding, sequence: &[Pressed]) -> bool {
+pub(crate) fn begins_with(binding: &Binding, sequence: &[Press]) -> bool {
     binding
         .sequence
         .iter()
@@ -305,13 +305,13 @@ impl GivenActions<'_> {
 }
 
 /// The actions `binding` gives for `sequence`, or `None` when it is bound to `false`.
-fn actions_of<'a>(binding: &'a Binding, sequence: &[Pressed]) -> Option<GivenActions<'a>> {
+fn actions_of<'a>(binding: &'a Binding, sequence: &[Press]) -> Option<GivenActions<'a>> {
     let Bound::Actions(actions) = &binding.bound else {
         return None;
     };
     let character = sequence
         .last()
         .filter(|_| ends_in_any_character(binding))
-        .and_then(Pressed::typed);
+        .and_then(Press::typed);
     Some(GivenActions { actions, character })
 }

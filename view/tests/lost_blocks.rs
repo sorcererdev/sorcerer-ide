@@ -335,7 +335,7 @@ fn a_begun_sequence_of_keys_goes_on() {
     press(&mut view, "g");
 
     view.take(lost(2));
-    assert_eq!(view.keys_so_far(), "g");
+    assert_eq!(view.pending_keys(), "g");
     press(&mut view, "g");
 
     assert_eq!(view.selections()[0].head().block, 1);
@@ -1038,7 +1038,7 @@ fn a_begun_j_is_not_lost_when_the_file_comes_back_before_the_next_key() {
             desk.press("j");
         }
         comes_back(&mut desk, VERSION_A);
-        assert_eq!(desk.view.keys_so_far(), "j");
+        assert_eq!(desk.view.pending_keys(), "j");
 
         desk.press("a");
 

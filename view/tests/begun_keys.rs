@@ -260,7 +260,7 @@ fn nothing_is_shown_where_typed_text_goes_nowhere() {
 fn a_key_that_types_nothing_shows_nothing() {
     let mut desk = Desk::with_mapping(LONGER, "one\n");
     desk.press("i ctrl-w");
-    assert_eq!(desk.view.keys_so_far(), "ctrl-w");
+    assert_eq!(desk.view.pending_keys(), "ctrl-w");
     assert_eq!(shown(&desk), None);
 }
 

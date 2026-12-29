@@ -234,12 +234,12 @@ fn a_composition_is_repeated() {
 fn a_begun_sequence_is_taken_in_first() {
     let mut desk = Desk::with_mapping(SEQUENCES, "bcd\n");
     desk.press("i j");
-    assert_eq!(desk.view.keys_so_far(), "j");
+    assert_eq!(desk.view.pending_keys(), "j");
     composing(&mut desk, "´");
     desk.let_the_reply_come();
 
     assert_eq!(desk.text(), "jbcd\n");
-    assert_eq!(desk.view.keys_so_far(), "");
+    assert_eq!(desk.view.pending_keys(), "");
     assert_eq!(shown_composition(&desk).as_deref(), Some("´"));
 
     composed(&mut desk, "é");

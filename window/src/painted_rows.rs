@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use gpui::Hsla;
-use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyLine, Row};
+use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, Row};
 
 use crate::theme::{CodeStyle, Palette};
 use sorcerer_ide_view::keys::key_list::KEY_LIST_ROWS;
@@ -105,7 +105,7 @@ fn code_run(text: &str, style: CodeStyle) -> PaintedRun {
 
 /// The list of keys in `rows` rows. When they are too few for it, the last says how many keys are
 /// left out: 50 keys in 12 rows are the first 11 and `… and 39 more`.
-fn key_rows(keys: &[KeyLine], rows: usize, palette: &Palette) -> Vec<Vec<PaintedRun>> {
+fn key_rows(keys: &[KeyHint], rows: usize, palette: &Palette) -> Vec<Vec<PaintedRun>> {
     if keys.len() <= rows {
         return aligned(keys, palette);
     }
@@ -118,7 +118,7 @@ fn key_rows(keys: &[KeyLine], rows: usize, palette: &Palette) -> Vec<Vec<Painted
 
 /// A row for each of `keys`, with the actions below one another and the sentences too:
 /// `w    move next_word_start  Moves each cursor to the target.`
-fn aligned(keys: &[KeyLine], palette: &Palette) -> Vec<Vec<PaintedRun>> {
+fn aligned(keys: &[KeyHint], palette: &Palette) -> Vec<Vec<PaintedRun>> {
     let keys_width = widest(keys.iter().map(|line| line.keys.as_str()));
     let actions_width = widest(keys.iter().map(|line| line.actions.as_str()));
     keys.iter()

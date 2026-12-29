@@ -7,7 +7,7 @@ mod support;
 use sorcerer_ide_view::actions::action::{Action, Target};
 use sorcerer_ide_view::context::Context;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
-use sorcerer_ide_view::keys::lookup::{Found, KeysSoFar, Pressed, default_action, look_up};
+use sorcerer_ide_view::keys::lookup::{Found, PendingKeys, Press, default_action, look_up};
 use sorcerer_ide_view::keys::mapping::{Layer, Mapping};
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::view::View;
@@ -71,11 +71,11 @@ fn a_key_that_starts_a_longer_sequence_waits() {
 
     press(&mut view, "g");
     assert_eq!(head(&view), 56);
-    assert_eq!(view.keys_so_far(), "g");
+    assert_eq!(view.pending_keys(), "g");
 
     press(&mut view, "g");
     assert_eq!(head(&view), 57);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn a_later_layer_that_binds_the_whole_sequence_does_not_wait_for_a_lower_one() {
     press(&mut view, "g");
 
     assert_eq!(head(&view), 56);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn in_one_layer_the_whole_sequence_wins_when_it_can_run_and_waits_when_it_cannot
         "#,
     );
     press(&mut runs, "g");
-    assert_eq!((head(&runs), runs.keys_so_far().as_str()), (56, ""));
+    assert_eq!((head(&runs), runs.pending_keys().as_str()), (56, ""));
 
     let mut waits = view_of(
         r#"
@@ -115,7 +115,7 @@ fn in_one_layer_the_whole_sequence_wins_when_it_can_run_and_waits_when_it_cannot
         "#,
     );
     press(&mut waits, "g");
-    assert_eq!((head(&waits), waits.keys_so_far().as_str()), (0, "g"));
+    assert_eq!((head(&waits), waits.pending_keys().as_str()), (0, "g"));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_sequence_that_leads_nowhere_is_dropped() {
 
     press(&mut view, "g x");
     assert_eq!(head(&view), 0);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
 
     press(&mut view, "j");
     assert_eq!(head(&view), 56);
@@ -150,14 +150,14 @@ fn the_layers_found_at_the_first_key_serve_the_whole_sequence() {
     let normal = Context::at_the_start(&mapping);
     let visual = normal.with("mode", "visual").unwrap();
 
-    let first = KeysSoFar::after(None, typed('g'), &normal);
-    let both = KeysSoFar::after(Some(first), typed('g'), &visual);
+    let first = PendingKeys::after(None, typed('g'), &normal);
+    let both = PendingKeys::after(Some(first), typed('g'), &visual);
     assert_eq!(
         look_up(&both.layers(&mapping), both.sequence(), &|_| true),
         Found::Run(&[Action::Move(Target::Down)], None)
     );
 
-    let begun_later = KeysSoFar::after(None, typed('g'), &visual);
+    let begun_later = PendingKeys::after(None, typed('g'), &visual);
     assert!(begun_later.layers(&mapping).is_empty());
 }
 
@@ -175,7 +175,7 @@ fn false_takes_a_key_away() {
     press(&mut view, "j");
 
     assert_eq!(head(&view), 0);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn a_set_the_mapping_did_not_declare_cannot_run() {
 }
 
 #[test]
-fn cancel_drops_the_keys_so_far() {
+fn cancel_drops_the_pending_keys() {
     let text = r#"
         [[layer]]
         keys."g g" = "move down"
@@ -255,12 +255,12 @@ fn cancel_drops_the_keys_so_far() {
         "#;
     let mut by_key = view_of(text);
     press(&mut by_key, "g escape");
-    assert_eq!(by_key.keys_so_far(), "");
+    assert_eq!(by_key.pending_keys(), "");
 
     let mut by_name = view_of(text);
     press(&mut by_name, "g");
     by_name.run(Action::Cancel);
-    assert_eq!(by_name.keys_so_far(), "");
+    assert_eq!(by_name.pending_keys(), "");
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn an_unbound_key_that_types_nothing_is_cancel() {
     press(&mut view, "f5");
     press(&mut view, "g f5");
 
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
     assert_eq!(head(&view), 0);
     assert_eq!(default_action(&[named("f5", None)]), Action::Cancel);
 }
@@ -283,7 +283,7 @@ fn an_unbound_typed_character_changes_nothing_while_the_prompt_is_closed() {
     press(&mut view, "x space");
 
     assert_eq!(view.frame(), before);
-    assert_eq!(view.keys_so_far(), "");
+    assert_eq!(view.pending_keys(), "");
     assert_eq!(view.context("prompt"), Some("closed"));
 }
 
@@ -307,7 +307,7 @@ fn any_character_ends_a_sequence_and_is_given_to_the_action() {
     );
     let to_character = [Action::of_text("move to_character").unwrap()];
 
-    assert_eq!(found(&mapping, &[typed('f')]), Found::WaitForMore);
+    assert_eq!(found(&mapping, &[typed('f')]), Found::Prefix);
     assert_eq!(
         found(&mapping, &[typed('f'), typed('t')]),
         Found::Run(&to_character, Some('t'))
@@ -375,7 +375,7 @@ fn false_beside_a_longer_binding_of_its_layer_waits_for_it() {
         "#,
     );
 
-    assert_eq!(found(&mapping, &[typed('g')]), Found::WaitForMore);
+    assert_eq!(found(&mapping, &[typed('g')]), Found::Prefix);
     assert_eq!(
         found(&mapping, &[typed('g'), typed('g')]),
         Found::Run(&[Action::Cancel], None)
@@ -395,7 +395,7 @@ fn a_longer_sequence_bound_to_false_is_waited_for() {
         "#,
     );
 
-    assert_eq!(found(&mapping, &[typed('g')]), Found::WaitForMore);
+    assert_eq!(found(&mapping, &[typed('g')]), Found::Prefix);
     assert_eq!(found(&mapping, &[typed('g'), typed('g')]), Found::Nothing);
 }
 
@@ -404,10 +404,10 @@ fn the_pointer_is_looked_up_as_a_key_is() {
     let mapping = mapping_of("[[layer]]\nclick = \"place_cursor\"\n");
 
     assert_eq!(
-        found(&mapping, &[Pressed::Click]),
+        found(&mapping, &[Press::Click]),
         Found::Run(&[Action::PlaceCursor], None)
     );
-    assert_eq!(found(&mapping, &[Pressed::Wheel]), Found::Nothing);
+    assert_eq!(found(&mapping, &[Press::Wheel]), Found::Nothing);
 }
 
 /// A view of version A with 20 rows, whose mapping has the contexts and layers `text` gives.
@@ -424,14 +424,14 @@ fn named_mapping_text(text: &str) -> String {
 }
 
 /// What `sequence` finds in every layer of `mapping`, when every action can run.
-fn found<'m>(mapping: &'m Mapping, sequence: &[Pressed]) -> Found<'m> {
+fn found<'m>(mapping: &'m Mapping, sequence: &[Press]) -> Found<'m> {
     found_when(mapping, sequence, &|_| true)
 }
 
 /// What `sequence` finds in every layer of `mapping`, when `can_run` says which actions can run.
 fn found_when<'m>(
     mapping: &'m Mapping,
-    sequence: &[Pressed],
+    sequence: &[Press],
     can_run: &dyn Fn(&Action) -> bool,
 ) -> Found<'m> {
     let layers: Vec<&Layer> = mapping.layers().iter().rev().collect();
@@ -442,15 +442,15 @@ fn head(view: &View) -> usize {
     view.selections()[0].head().byte
 }
 
-fn typed(character: char) -> Pressed {
-    Pressed::Key {
+fn typed(character: char) -> Press {
+    Press::Key {
         key: Key::Typed(character),
         typed: Some(character),
     }
 }
 
-fn named(name: &str, typed: Option<char>) -> Pressed {
-    Pressed::of(&KeyPress {
+fn named(name: &str, typed: Option<char>) -> Press {
+    Press::of(&KeyPress {
         name: name.to_string(),
         modifiers: Modifiers::default(),
         typed,

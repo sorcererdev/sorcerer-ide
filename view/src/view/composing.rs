@@ -4,7 +4,7 @@
 use crate::actions::action::Action;
 use crate::composition::Composition;
 use crate::exchange::InLine;
-use crate::typed_for::TypedFor;
+use crate::key_target::KeyTarget;
 
 use crate::view::View;
 
@@ -13,7 +13,7 @@ impl View {
     /// is what the mapping says in the context now: `true` while typing and in the prompt, `false` in the
     /// normal mode. A row that waits may change it when its reply comes.
     pub fn takes_typed_text(&self) -> bool {
-        self.keys.takes_characters()
+        self.keys.accepts_text()
     }
 
     /// Whether the window may let the system's input method compose text now: where typed text is taken, and
@@ -37,7 +37,7 @@ impl View {
         if self.composition.is_some() {
             return None;
         }
-        match self.insert_of_the_keys_so_far()? {
+        match self.insert_of_the_pending_keys()? {
             Action::InsertText(text) => text,
             _ => None,
         }
@@ -70,7 +70,7 @@ impl View {
             return self.give_up_the_composition();
         }
         if self.composition.is_none() {
-            self.take_in_what_the_keys_so_far_typed();
+            self.take_in_what_the_pending_keys_typed();
         }
         self.composition = Some(Composition { text });
     }
@@ -126,23 +126,22 @@ impl View {
         }
     }
 
-    fn take_in_what_the_keys_so_far_typed(&mut self) {
+    fn take_in_what_the_pending_keys_typed(&mut self) {
         if self.exchange.has_a_line() {
             return self.exchange.put_in_line(InLine::CompositionBegun);
         }
-        self.type_what_the_keys_so_far_typed();
+        self.type_what_the_pending_keys_typed();
     }
 
     /// Types what a begun sequence of keys typed, and ends that sequence.
-    pub(super) fn type_what_the_keys_so_far_typed(&mut self) {
-        let keys = self.keys.keys_so_far();
-        let were_for_what_is_gone =
-            keys.is_some_and(|keys| keys.typed_for() == TypedFor::WhatIsGone);
-        if let Some(insert) = self.insert_of_the_keys_so_far() {
-            self.drop_the_keys_so_far();
+    pub(super) fn type_what_the_pending_keys_typed(&mut self) {
+        let keys = self.keys.pending_keys();
+        let were_for_what_is_gone = keys.is_some_and(|keys| keys.key_target() == KeyTarget::Gone);
+        if let Some(insert) = self.insert_of_the_pending_keys() {
+            self.drop_the_pending_keys();
             self.run_a_row_of(vec![insert]);
         } else if were_for_what_is_gone {
-            self.drop_the_keys_so_far();
+            self.drop_the_pending_keys();
         }
     }
 

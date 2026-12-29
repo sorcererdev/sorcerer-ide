@@ -659,7 +659,7 @@ fn a_begun_sequence_is_dropped_or_kept_as_before_elsewhere() {
     desk.press("i j");
     desk.view.take(Input::Wheel { rows: 1 });
     desk.view.take(Input::Resize { rows: 9 });
-    assert_eq!(desk.view.keys_so_far(), "j");
+    assert_eq!(desk.view.pending_keys(), "j");
     desk.press("k");
     assert_typed(&desk, "bcd\n", 1, "normal");
 }

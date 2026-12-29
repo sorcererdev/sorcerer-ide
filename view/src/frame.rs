@@ -44,7 +44,7 @@ pub struct Frame {
     /// The whole list of keys while it is open, for the window to show as much of as it has room
     /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it. `None` while there are `choices`,
     /// which stand in the same place.
-    pub keys: Option<Vec<KeyLine>>,
+    pub keys: Option<Vec<KeyHint>>,
     /// The line typed so far while the prompt is open, without the `:` before it, or the label of
     /// `choices`.
     pub prompt: Option<String>,
@@ -87,7 +87,7 @@ pub enum ChoiceIs {
 
 /// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeyLine {
+pub struct KeyHint {
     /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
     pub keys: String,
     /// The text of the action, or of each with `, ` between two.

@@ -16,13 +16,14 @@ use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
-use crate::frame::{Choices, Cursor, Frame, KeyLine};
+use crate::frame::{Choices, Cursor, Frame, KeyHint};
 use crate::input::Input;
+use crate::key_target::KeyTarget;
 use crate::keys::key::KeyPress;
-use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
+use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, bindings_after};
 use crate::keys::key_state::KeyState;
 use crate::keys::lookup::{
-    Found, KeysSoFar, Pressed, active_layers, default_action, look_up, with_character,
+    Found, PendingKeys, Press, active_layers, default_action, look_up, with_character,
 };
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
@@ -34,7 +35,6 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
-use crate::typed_for::TypedFor;
 use crate::view::given_indents::DoneWith;
 
 /// Shown when nobody can say whether what was typed last has arrived.
@@ -73,7 +73,7 @@ pub struct View {
     /// The mapping, the contexts, what waits, the keys so far and the prompt.
     pub(super) keys: KeyState,
     /// What the keys or the row that are taken now were typed for.
-    pub(super) typed_for: TypedFor,
+    pub(super) key_target: KeyTarget,
     /// What was last copied.
     pub(super) register: Option<Register>,
     /// What the window has not yet been told to do, the oldest first.
@@ -81,7 +81,7 @@ pub struct View {
     key_list: KeyListState,
     /// The lines of the list while it is open, as the last input left them. They are worked out once
     /// for each input and not for each frame: on a very long document that takes long.
-    listed_keys: Option<Vec<KeyLine>>,
+    listed_keys: Option<Vec<KeyHint>>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -89,13 +89,13 @@ pub struct View {
 }
 
 /// What the keys so far ask for.
-enum AskedFor {
-    Actions(Vec<Action>),
+enum KeyOutcome {
+    Run(Vec<Action>),
     /// The next key decides: a longer sequence starts like these.
-    TheNextKey,
+    WaitForNextKey,
     /// The sequence came to nothing where characters are typed: the `insert_text` of what it typed
     /// before its last key, and then that key by itself.
-    ToTypeAndGoOn(Action, Pressed),
+    TypeThenHandle(Action, Press),
 }
 
 /// Whether a person is to look at what they typed last.
@@ -126,7 +126,7 @@ impl View {
             last_typed: LastTyped::HasAnAnswer,
             colors,
             keys: KeyState::at_the_start(mapping),
-            typed_for: TypedFor::WhatIsShown,
+            key_target: KeyTarget::Current,
             register: None,
             effects: VecDeque::new(),
             key_list: KeyListState::default(),
@@ -164,7 +164,7 @@ impl View {
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
-            Input::Key(press) => self.take_in_turn(InLine::Pressed(Pressed::of(&press))),
+            Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),
             Input::Click(pointer) => {
                 self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
@@ -195,11 +195,11 @@ impl View {
     fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
-            self.list_anew();
-            let Some((next, typed_for)) = self.next_in_line() else {
+            self.refresh_key_list();
+            let Some((next, key_target)) = self.next_in_line() else {
                 break;
             };
-            self.take_from_the_line(next, typed_for);
+            self.take_from_the_line(next, key_target);
         }
         self.give_up_a_composition_with_no_place();
     }
@@ -224,32 +224,32 @@ impl View {
         self.take_now(next);
     }
 
-    fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
+    fn next_in_line(&mut self) -> Option<(InLine, KeyTarget)> {
         if self.is_opening() {
             return None;
         }
         self.exchange.next_in_line()
     }
 
-    /// Takes `next`, which was in line and typed for `typed_for`. An operator, a count or a register that only
+    /// Takes `next`, which was in line and typed for `key_target`. An operator, a count or a register that only
     /// keys for a gone text have begun is given up behind the last of those: a `w` pressed now is for the text
     /// that is shown, and is no end of their `d`.
-    fn take_from_the_line(&mut self, next: InLine, typed_for: TypedFor) {
-        self.typed_for = typed_for;
+    fn take_from_the_line(&mut self, next: InLine, key_target: KeyTarget) {
+        self.key_target = key_target;
         self.take_now(next);
-        self.typed_for = TypedFor::WhatIsShown;
-        if typed_for == TypedFor::WhatIsGone && !self.exchange.has_more_for_what_is_gone() {
+        self.key_target = KeyTarget::Current;
+        if key_target == KeyTarget::Gone && !self.exchange.has_more_for_what_is_gone() {
             self.drop_what_waits();
         }
     }
 
     fn take_now(&mut self, next: InLine) {
         match next {
-            InLine::Pressed(pressed) => self.take_pressed(pressed),
+            InLine::Pressed(pressed) => self.handle_press(pressed),
             InLine::Pointed(pointed) => self.take_pointed(pointed),
             InLine::Action(action) => self.run_now(action),
             InLine::Composed(text) => self.type_what_was_composed(text),
-            InLine::CompositionBegun => self.type_what_the_keys_so_far_typed(),
+            InLine::CompositionBegun => self.type_what_the_pending_keys_typed(),
         }
     }
 
@@ -263,10 +263,10 @@ impl View {
     }
 
     pub(super) fn run_now(&mut self, action: Action) {
-        if let Some(insert) = self.insert_of_the_keys_so_far() {
-            return self.type_and_go_on(insert, self.typed_for, InLine::Action(action));
+        if let Some(insert) = self.insert_of_the_pending_keys() {
+            return self.type_and_go_on(insert, self.key_target, InLine::Action(action));
         }
-        self.drop_the_keys_so_far();
+        self.drop_the_pending_keys();
         self.run_a_row_of(vec![action]);
     }
 
@@ -354,10 +354,10 @@ impl View {
 
     /// The keys of a sequence that has begun and waits for more, as a mapping spells them: `g`
     /// once `g` is pressed and `g g` is bound. Empty when none has begun.
-    pub fn keys_so_far(&self) -> String {
+    pub fn pending_keys(&self) -> String {
         self.keys
-            .keys_so_far()
-            .map_or(String::new(), KeysSoFar::text)
+            .pending_keys()
+            .map_or(String::new(), PendingKeys::text)
     }
 
     /// What `press` would do if it were taken now. Nothing changes: a sequence that has begun goes on. With
@@ -366,7 +366,7 @@ impl View {
         if self.is_waiting() {
             return PressWould::WaitItsTurn;
         }
-        self.would_after(self.keys.keys_so_far().cloned(), Pressed::of(press))
+        self.would_after(self.keys.pending_keys().cloned(), Press::of(press))
     }
 
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
@@ -404,99 +404,99 @@ impl View {
     /// Adds `pressed` to the keys so far, and does what they ask for. When a longer sequence starts like
     /// them, they are kept and the next key decides. With `j k` bound where a person types, `j` waits,
     /// and an `a` after it types the `j` and is then looked up by itself.
-    fn take_pressed(&mut self, pressed: Pressed) {
+    fn handle_press(&mut self, pressed: Press) {
         let keys = self.keys_with(pressed);
-        let typed_for = keys.typed_for();
-        match self.asked_for_by(&keys) {
-            AskedFor::Actions(actions) => self.run_a_row_typed_for(typed_for, actions),
-            AskedFor::TheNextKey => self.keys.keep_the_keys(Some(keys)),
-            AskedFor::ToTypeAndGoOn(insert, last) => {
-                self.type_and_go_on(insert, typed_for, InLine::Pressed(last));
+        let key_target = keys.key_target();
+        match self.outcome_of(&keys) {
+            KeyOutcome::Run(actions) => self.run_a_row_for(key_target, actions),
+            KeyOutcome::WaitForNextKey => self.keys.keep_the_keys(Some(keys)),
+            KeyOutcome::TypeThenHandle(insert, last) => {
+                self.type_and_go_on(insert, key_target, InLine::Pressed(last));
             }
         }
     }
 
     /// The keys so far, which are forgotten, and `pressed` behind them.
-    fn keys_with(&mut self, pressed: Pressed) -> KeysSoFar {
-        let begun = self.keys.take_the_keys_so_far();
-        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
-        match self.typed_for {
-            TypedFor::WhatIsShown => keys,
-            TypedFor::WhatIsGone => keys.for_what_is_gone(),
+    fn keys_with(&mut self, pressed: Press) -> PendingKeys {
+        let begun = self.keys.take_the_pending_keys();
+        let keys = PendingKeys::after(begun, pressed, self.keys.context());
+        match self.key_target {
+            KeyTarget::Current => keys,
+            KeyTarget::Gone => keys.for_a_gone_target(),
         }
     }
 
     /// Runs `insert`, which types what a sequence would lose, and ends that sequence. Then it takes what
     /// ended it, `next`: at once when the text went into the prompt, and after the core's reply when
-    /// it went into the document. The sequence was typed for `typed_for`.
-    fn type_and_go_on(&mut self, insert: Action, typed_for: TypedFor, next: InLine) {
-        self.drop_the_keys_so_far();
-        self.run_a_row_typed_for(typed_for, vec![insert]);
+    /// it went into the document. The sequence was typed for `key_target`.
+    fn type_and_go_on(&mut self, insert: Action, key_target: KeyTarget, next: InLine) {
+        self.drop_the_pending_keys();
+        self.run_a_row_for(key_target, vec![insert]);
         if self.has_a_paused_row() {
-            self.exchange.put_first_in_line(next, self.typed_for);
+            self.exchange.put_first_in_line(next, self.key_target);
         } else {
             self.take_now(next);
         }
     }
 
     /// What `keys` ask for, each action with the character it wants.
-    fn asked_for_by(&self, keys: &KeysSoFar) -> AskedFor {
+    fn outcome_of(&self, keys: &PendingKeys) -> KeyOutcome {
         let layers = keys.layers(self.keys.mapping());
         match look_up(&layers, keys.sequence(), &|action| {
             could_run_with_a_core(action, self)
         }) {
-            Found::Run(actions, character) => AskedFor::Actions(with_character(actions, character)),
-            Found::WaitForMore => AskedFor::TheNextKey,
-            Found::Nothing => self.asked_for_by_unbound(keys),
+            Found::Run(actions, character) => KeyOutcome::Run(with_character(actions, character)),
+            Found::Prefix => KeyOutcome::WaitForNextKey,
+            Found::Nothing => self.outcome_of_unbound(keys),
         }
     }
 
     /// What keys ask for that are not bound: the default action if it can run, or `cancel`. Where
     /// characters are typed into something, a sequence loses none of those before its last key.
-    fn asked_for_by_unbound(&self, keys: &KeysSoFar) -> AskedFor {
+    fn outcome_of_unbound(&self, keys: &PendingKeys) -> KeyOutcome {
         if let Some((text, last)) = keys.typed_before_the_last()
             && let Some(insert) = self.insert_of(text)
         {
-            return AskedFor::ToTypeAndGoOn(insert, last.clone());
+            return KeyOutcome::TypeThenHandle(insert, last.clone());
         }
         let default = self.keys.action_for_unbound(keys.sequence());
         if can_run(&default, self) {
-            AskedFor::Actions(vec![default])
+            KeyOutcome::Run(vec![default])
         } else {
-            AskedFor::Actions(vec![Action::Cancel])
+            KeyOutcome::Run(vec![Action::Cancel])
         }
     }
 
     /// What `pressed` would do after the sequence `begun`. One that ends the sequence with nothing found is
-    /// looked up by itself, as [`View::take_pressed`] does.
-    fn would_after(&self, begun: Option<KeysSoFar>, pressed: Pressed) -> PressWould {
+    /// looked up by itself, as [`View::handle_press`] does.
+    fn would_after(&self, begun: Option<PendingKeys>, pressed: Press) -> PressWould {
         let by_default = default_action(std::slice::from_ref(&pressed));
-        let keys = KeysSoFar::after(begun, pressed, self.keys.context());
-        match self.asked_for_by(&keys) {
-            AskedFor::ToTypeAndGoOn(_, last) => self.would_after(None, last),
-            AskedFor::Actions(actions)
+        let keys = PendingKeys::after(begun, pressed, self.keys.context());
+        match self.outcome_of(&keys) {
+            KeyOutcome::TypeThenHandle(_, last) => self.would_after(None, last),
+            KeyOutcome::Run(actions)
                 if matches!(by_default, Action::InsertText(_)) && actions == [by_default] =>
             {
                 PressWould::OnlyType
             }
-            AskedFor::Actions(_) | AskedFor::TheNextKey => PressWould::DoMore,
+            KeyOutcome::Run(_) | KeyOutcome::WaitForNextKey => PressWould::DoMore,
         }
     }
 
     /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
     /// no sequence has begun, one of its keys typed no character, characters go nowhere, or what they were typed
     /// for is gone.
-    pub(super) fn insert_of_the_keys_so_far(&self) -> Option<Action> {
-        let keys = self.keys.keys_so_far()?;
-        match keys.typed_for() {
-            TypedFor::WhatIsShown => self.insert_of(keys.typed()?),
-            TypedFor::WhatIsGone => None,
+    pub(super) fn insert_of_the_pending_keys(&self) -> Option<Action> {
+        let keys = self.keys.pending_keys()?;
+        match keys.key_target() {
+            KeyTarget::Current => self.insert_of(keys.typed()?),
+            KeyTarget::Gone => None,
         }
     }
 
     fn insert_of(&self, text: String) -> Option<Action> {
         let insert = Action::InsertText(Some(text));
-        (self.keys.takes_characters() && can_run(&insert, self)).then_some(insert)
+        (self.keys.accepts_text() && can_run(&insert, self)).then_some(insert)
     }
 
     /// Runs what a click, a drag or the wheel is bound to, which is a sequence of its own. A click
@@ -512,32 +512,32 @@ impl View {
 
     fn run_for_the_pointer(&mut self, pointed: Pointed, actions: Vec<Action>) {
         if pointed.ends_a_sequence() {
-            if let Some(insert) = self.insert_of_the_keys_so_far() {
-                return self.type_and_go_on(insert, self.typed_for, InLine::Pointed(pointed));
+            if let Some(insert) = self.insert_of_the_pending_keys() {
+                return self.type_and_go_on(insert, self.key_target, InLine::Pointed(pointed));
             }
-            self.drop_the_keys_so_far();
+            self.drop_the_pending_keys();
         }
         self.run_a_row_of(actions);
     }
 
     /// Runs `actions` as a row of their own.
     pub(super) fn run_a_row_of(&mut self, actions: Vec<Action>) {
-        self.run_a_row_typed_for(self.typed_for, actions);
+        self.run_a_row_for(self.key_target, actions);
     }
 
-    fn run_a_row_typed_for(&mut self, typed_for: TypedFor, actions: Vec<Action>) {
+    fn run_a_row_for(&mut self, key_target: KeyTarget, actions: Vec<Action>) {
         let beginning = Beginning {
             typed: self.settings_in_force().typed,
             has_a_selection: !self.selections.are_all_empty(),
         };
-        self.run_the_row(Row::of(actions, beginning).of_keys_typed_for(typed_for));
+        self.run_the_row(Row::of(actions, beginning).with_key_target(key_target));
     }
 
     /// Runs `row`, and keeps what is left of it when it pauses.
     pub(super) fn run_the_row(&mut self, mut row: Row) {
-        let before = std::mem::replace(&mut self.typed_for, row.typed_for());
+        let before = std::mem::replace(&mut self.key_target, row.key_target());
         let row_is = run_in_order(&mut row, self);
-        self.typed_for = before;
+        self.key_target = before;
         match row_is {
             RowIs::Paused => self.exchange.pause(row),
             RowIs::AtItsEnd => {
@@ -580,21 +580,21 @@ impl View {
             could_run_with_a_core(action, self)
         }) {
             Found::Run(actions, _) => Some(actions.to_vec()),
-            Found::WaitForMore | Found::Nothing => None,
+            Found::Prefix | Found::Nothing => None,
         }
     }
 
     /// The list of keys as things are: every key that could be pressed, or after a sequence has
     /// begun those that go on with it.
-    fn key_lines(&self) -> Vec<KeyLine> {
-        let (begun, layers) = match self.keys.keys_so_far() {
+    fn key_hints(&self) -> Vec<KeyHint> {
+        let (begun, layers) = match self.keys.pending_keys() {
             None => (
                 &[][..],
                 active_layers(self.keys.mapping(), self.keys.context()),
             ),
             Some(keys) => (keys.sequence(), keys.layers(self.keys.mapping())),
         };
-        keys_after(
+        bindings_after(
             begun,
             &layers,
             &|action| could_run(action, self),
@@ -607,16 +607,16 @@ impl View {
     }
 
     /// The lines of the list of keys while it is open. The list to add from takes its place.
-    fn lines_of_the_key_list(&self) -> Option<Vec<KeyLine>> {
+    fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
         match self.key_list {
-            KeyListState::Open if !self.is_choosing() => Some(self.key_lines()),
+            KeyListState::Open if !self.is_choosing() => Some(self.key_hints()),
             KeyListState::Open | KeyListState::Closed => None,
         }
     }
 
     /// Works out the open list as an input or an action has left things, and makes room for
     /// it: that of keys, or that to add from. Every frame until the next input shows this list.
-    fn list_anew(&mut self) {
+    fn refresh_key_list(&mut self) {
         self.listed_keys = self.lines_of_the_key_list();
         self.make_room_for_the_open_list();
     }

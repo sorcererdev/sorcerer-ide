@@ -139,7 +139,7 @@ fn what_no_layer_binds_does_nothing() {
     view.take(Input::Wheel { rows: 3 });
 
     assert_eq!(view.frame(), before);
-    assert_eq!(view.keys_so_far(), "g");
+    assert_eq!(view.pending_keys(), "g");
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn the_wheel_leaves_what_has_begun_and_what_waits() {
     put_the_head_at(&mut view, 1033);
     press(&mut view, "\" + y i");
     view.take(Input::Wheel { rows: -3 });
-    assert_eq!(view.keys_so_far(), "i");
+    assert_eq!(view.pending_keys(), "i");
     assert_eq!(view.context("waiting"), Some("copy"));
     press(&mut view, "w");
     assert_eq!(view.register().unwrap().text, "time");
@@ -162,14 +162,14 @@ fn the_wheel_leaves_what_has_begun_and_what_waits() {
 }
 
 #[test]
-fn a_click_and_a_drag_drop_the_keys_so_far_and_the_operator() {
+fn a_click_and_a_drag_drop_the_pending_keys_and_the_operator() {
     for pointed in [Input::Click(at(3, 4)), Input::Drag(at(3, 4))] {
         let mut view = view_of_version_a(40);
         press(&mut view, "y i");
 
         view.take(pointed.clone());
 
-        assert_eq!(view.keys_so_far(), "", "{pointed:?}");
+        assert_eq!(view.pending_keys(), "", "{pointed:?}");
         assert_eq!(view.context("waiting"), Some("nothing"), "{pointed:?}");
         assert_eq!(head(&view), 61, "{pointed:?}");
         assert!(view.register().is_none(), "{pointed:?}");

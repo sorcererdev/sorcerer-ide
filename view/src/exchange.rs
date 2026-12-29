@@ -9,13 +9,13 @@ use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
-use crate::keys::lookup::Pressed;
+use crate::key_target::KeyTarget;
+use crate::keys::lookup::Press;
 use crate::opening::block_at_the_top;
 use crate::pointed::Pointed;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
-use crate::typed_for::TypedFor;
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -90,7 +90,7 @@ struct Turns {
 /// depends on what they leave.
 pub(crate) enum InLine {
     /// A key.
-    Pressed(Pressed),
+    Pressed(Press),
     /// A click or a drag. The wheel does not wait.
     Pointed(Pointed),
     /// An action asked for by name.
@@ -132,7 +132,7 @@ pub(crate) struct Exchange {
     taken_out: Option<u64>,
     paused: Option<Row>,
     /// The oldest first.
-    in_line: VecDeque<(InLine, TypedFor)>,
+    in_line: VecDeque<(InLine, KeyTarget)>,
 }
 
 /// How often the edits asked for last are asked for.
@@ -413,17 +413,17 @@ impl Exchange {
 
     /// Puts `next` behind all that is in line.
     pub(crate) fn put_in_line(&mut self, next: InLine) {
-        self.in_line.push_back((next, TypedFor::WhatIsShown));
+        self.in_line.push_back((next, KeyTarget::Current));
     }
 
     /// Puts `next` before all that is in line, as it was pressed before them.
-    pub(crate) fn put_first_in_line(&mut self, next: InLine, typed_for: TypedFor) {
-        self.in_line.push_front((next, typed_for));
+    pub(crate) fn put_first_in_line(&mut self, next: InLine, key_target: KeyTarget) {
+        self.in_line.push_front((next, key_target));
     }
 
     /// The first in line, once no row is paused and the exchange is settled. With a reading due the
     /// text is out of step, and an edit planned in it could be refused.
-    pub(crate) fn next_in_line(&mut self) -> Option<(InLine, TypedFor)> {
+    pub(crate) fn next_in_line(&mut self) -> Option<(InLine, KeyTarget)> {
         if self.has_a_paused_row() || !self.is_settled() {
             None
         } else {
@@ -434,7 +434,7 @@ impl Exchange {
     /// Whether the first in line was typed for a text that is gone.
     pub(crate) fn has_more_for_what_is_gone(&self) -> bool {
         let first = self.in_line.front();
-        first.is_some_and(|(_, typed_for)| *typed_for == TypedFor::WhatIsGone)
+        first.is_some_and(|(_, key_target)| *key_target == KeyTarget::Gone)
     }
 
     /// Whether what comes now goes in line: a row waits, or something is in line before it.
@@ -523,10 +523,10 @@ impl Exchange {
     /// in line. A click has a place of its own.
     pub(crate) fn what_waits_was_typed_for_what_is_gone(&mut self) {
         let row = self.paused.take();
-        self.paused = row.map(|row| row.of_keys_typed_for(TypedFor::WhatIsGone));
-        for (next, typed_for) in &mut self.in_line {
+        self.paused = row.map(|row| row.with_key_target(KeyTarget::Gone));
+        for (next, key_target) in &mut self.in_line {
             if !matches!(next, InLine::Pointed(_)) {
-                *typed_for = TypedFor::WhatIsGone;
+                *key_target = KeyTarget::Gone;
             }
         }
     }
