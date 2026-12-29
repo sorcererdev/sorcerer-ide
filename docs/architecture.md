@@ -3,8 +3,8 @@
 This is how the Sorcerer IDE is put together, for someone opening the code for the first time. It
 says what is agreed, what is built, and what is still open. The workspace has three crates: the
 core, the view and the window. Built so far in the core are the kernel, `workspace`, `agents`,
-`documents` (blocks that follow their text, typing in them, undo, redo and saving), `protocol`
-and `tool_server`, the `cli` queries and the program that joins them; the view and the window
+`documents` (blocks that are nodes of files, typing in them, undo, redo and saving, kept between two runs),
+`protocol` and `tool_server`, the `cli` queries and the program that joins them; the view and the window
 show files in colour, change their text, and show the changes of others as they are made. The rest is
 planned, and the sections on boundaries say so where it matters.
 
@@ -88,9 +88,10 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
 - **`domain/`** uses the kernel and the standard library, and the vocabulary a lower feature
   re-exports, and nothing else. (`agents`' domain names `workspace`'s `SessionNumber`, the number
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
-  `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `FileText`, `LastChange`,
-  `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a block is a stretch of one of
-  its files and follows its changes. `spellbook check` does not see this exception.) Its functions
+  `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
+  `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
+  block is a node of one of its files, follows its changes and is found again in it. `spellbook check` does
+  not see this exception.) Its functions
   take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
@@ -177,8 +178,8 @@ new one. It has no commands or queries, only types and functions. Its design is 
 ```
 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
-the open questions below. As built, `agents` and `documents` have no port of their own; `agents`
-uses the clock. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
+the open questions below. As built, `agents` has no port of its own and uses the clock, and `documents` has
+one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
 the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_server` on
 `agents` and `workspace`.
 
@@ -257,8 +258,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   is the next change too, by whoever made it: a `FileCreated`, and then a `FileChanged` from the text that
   went. A file renamed to that path is another file: the text that went from there is dropped, only the
   numbers go on, and the renamed file is open there, also when nobody had it open. Else a file is
-  kept until the core ends, as every file the core has open is.
-
+  kept until the core ends, as every file the core has open is. The command `hold_file` holds a file in the
+  same shape that nobody has opened: one that is not there is held as gone, with an empty text, and so is told
+  of once it comes. `documents` asks for that at the start of the core.
 - **What other programs change on the disk is taken in without anybody naming it.** Any sign that
   something may have changed is a **hint**, and names no file. The port `DiskChanges` holds one: `hint` says
   it, and `take_hint` asks whether one came and takes it. After a hint comes a **round**: the command
@@ -269,16 +271,16 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   30 µs with 50 files held and 65 µs with 500, so a round takes 1.6 ms and 32 ms, and a key can go between two
   looks (one Mac, in release).
   **A file seen half written is taken in as it is,** and again after the next hint, as two changes by `disk`.
-  The first takes out of each block what is not written yet, and the second puts it back outside a block that
-  ended at the cut. So a block of a part of the file can stay `shown` and empty, at the cut, though its lines
-  are in the file, and a key typed in it goes into the file there. A block of the whole file has its text
-  again, with the cursor at the top. An undo of what was typed in the file before is refused once and then
-  forgotten. A program that cuts a file to nothing and waits 20 ms before it writes brings this about
-  ([the report](reports/2026-12-27-disk-changes.md) has the numbers). How to mend it is not decided.
+  A block of a part of the file is lost for that moment, since its node is not there, and no key goes in at
+  the cut. Once the file is whole its node is found again (see `documents`, below). A block of the whole file
+  has its text again, with the cursor at the top. An undo of what was typed in the file before is refused once
+  and then forgotten. A program that cuts a file to nothing and waits 20 ms before it writes brings this about
+  ([the report](reports/2026-12-27-disk-changes.md) has the numbers).
 - **Who gives a hint.** The adapter `WatchedFolder` has the system's own watcher (the crate `notify`, named in
   that file alone), and gives a hint once its watch has begun and for each thing it is told: also for an error,
-  a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Two
-  things are none: a change under `target/` alone, and that a file was only opened, read or closed, as the
+  a lost count, a folder alone and what happens under `.git/`, which is where every git operation ends. Three
+  things are none: a change under `target/` alone, one under `.git/sorcerer-ide/` alone, where the core keeps
+  its documents, and that a file was only opened, read or closed, as the
   core's own looks would then never end. The close of a file that was open for writing is one: on Linux it is
   all that tells of a write through a memory map. It reads no file and decides nothing. The command
   `look_again` gives the same hint, and a client asks for it with `look_at_the_disk`, as a window does when it
@@ -307,7 +309,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   Recording the nodes is announced as a `FileSettled`, with the file and the version: by `settle`,
   and by `open_lines` or a refused command that settled on its way. It changes no text, so it has no
   number, and there is nothing to settle after it.
-
 - **A file typed broken is one node**, as a file opened broken is. `nodes` gives the file's own
   node, `read_node` reads it, `replace_node` on it puts another text in its place, broken or not,
   and `delete_file` takes the file away. An id of that node from before the last key is refused as
@@ -351,8 +352,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   is which edit sent. The command `take_back` takes such edits back, each once, where their bytes
   are now, and tells a caller that follows the files (`take_back_telling_since`) what it had not
   seen. The query `changes_after` gives the changes to an open file after one of them, oldest
-  first, and `text_and_changes` gives them together with the text of the same moment. A file keeps its
-  last 10,000 changes for as long as it is open.
+  first, and `text_and_changes` gives them together with the text of the same moment. The two read the open
+  files once no command is running, so whoever was told of a change never gets the text before it. A file
+  keeps its last 10,000 changes for as long as it is open. The query `files` lists the files of the
+  repository, without what Git ignores and without `.git`, hidden files and new unsaved ones included.
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -367,7 +370,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   share a line. The answer is `NotNow` when the blocks are at another text than the file was marked at.
   The query `nodes_of_whole_lines` lists the nodes of a file that fill whole lines, the file's own first,
   for a person who adds one.
-
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),
@@ -406,9 +408,7 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   (`tool_server`) reaches the same commands, so the same lock puts them in order, whoever sends
   them. `documents` has a lock of its own, and there the order of the two is fixed: first
   `documents`', then `workspace`'s. The lock of `tell`, which hands over what waits to be told of the
-  documents, comes before both.
-
-
+  documents, and the lock of their store come before both.
 - **What the workspace last saw on the disk** is one of four states (`LastSeen`), where it was
   once a version or "nothing". A **version**: the disk held that version, and a save writes over
   it only while the disk still does. **Not there yet**: the file was made here with
@@ -419,7 +419,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   file is set aside too. A new file whose path has come to mean another file (a
   different spelling, a folder, a part of the path turned into a file) counts as "changed on
   disk", so `status` and `stop` still answer; its discard never looks at the disk.
-
 - **The languages.** The tree-sitter adapter reads `.rs` as Rust, and reads `.toml`, `.md` (blocks
   only), `.json` and `.yml` or `.yaml` with the grammar of each; any other name, and any text that
   does not parse cleanly, gives one node.
@@ -484,7 +483,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   language, as the parser port says; otherwise (`notes.txt` to `notes.rs`, or `a.md` to `a.yaml`)
   the nodes and the steps are worked out again from the text, as if the file had just been opened.
   A file that is not open is opened only at a path where another was set aside.
-
 - **How an id is told from one read under another name.** The version in an id is of the text alone,
   and two languages can give one text two trees. So `Steps` keeps the hash of every node of each
   version it knows, and an id counts only when its hash is the one at its position there.
@@ -563,23 +561,33 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 ## What `documents` is, as built
 
 [The window design](superpowers/specs/2026-12-25-window-design.md) (section 5.4) says what the
-feature is for, and [the design of part 3](superpowers/specs/2026-12-26-window-3-edits-design.md)
-says how it edits. This is what parts 1 and 3 of the window built of it.
+feature is for, [the design of part 3](superpowers/specs/2026-12-26-window-3-edits-design.md)
+says how it edits, and [the design of part 4](superpowers/specs/2026-12-28-window-4-pieces-design.md) says
+what a block is. This is what parts 1, 3 and the core's half of part 4 built of it.
 
 - **`documents`** holds named documents behind a lock of its own. A document is an ordered list
-  of **blocks**; a block is the whole lines of one node of one file (with its lead), the version
-  they were measured in, and the node's label (its kind and first line). It keeps no text: each
-  `document_text` reads every block's text from `workspace`. A block's number counts from 1 in its
-  document and is never used twice. The lock is always taken before `workspace`'s, never after.
-  It has no port yet: the store that keeps blocks between runs of the core is part 4's.
+  of **blocks**. It keeps no text: each `document_text` reads every block's text from `workspace`. A
+  block's number counts from 1 in its document and is never used twice, also not after a restart. Its one
+  port is `DocumentStore`, which keeps the documents between two runs of the core.
+- **A block is a node.** It shows the whole lines of one node of one file, with its lead. It keeps its
+  number, its file, those lines in the version it has followed the file to, and the node's **mark**: its
+  kind and first line (the block's **label**), its hash and its ranks. The mark is that of the node now,
+  not of the one it was added from. Between two findings (below) the block is followed by its bytes, so it
+  may hold more than its node: what was typed in it and is no node yet, or a blank line. A block of a file's
+  own node is the whole file, with all that anyone adds at the file's first or last byte. For any other
+  block, what somebody else puts exactly at its edge is outside it.
 - **Commands and queries.** `open_document` (an empty document when there is none of that name;
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
-  as `replace_node` checks one, at the `top` or `bottom`) and the query `document_text`. A block
-  that would overlap another is refused and names it. Any other name is `no_such_document` until
-  `watch` opens it. `add_block` opens the block's file and it stays open, so that a change of the
-  disk to it can be told of too. A new block is told of as `BlocksChanged`: the numbers of the
-  document's blocks in their order, and the new block in full.
+  as `replace_node` checks one, at the `top` or `bottom`), `remove_block`, and the queries `document_text`
+  and `nodes_to_add`. The last lists the nodes of a file that a person may add, to any depth, each with the
+  block that is in its way. A block that would overlap another is refused and names it. Any other name is
+  `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that a
+  change of the disk to it can be told of too.
+- **`remove_block`** takes a block out. The last block that the document has of a file is refused as
+  `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody would see
+  them. Once that block goes, every undo group with an edit in the file is forgotten whole. The file stays
+  held.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -587,18 +595,38 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   function included, so what goes out has the order of the line too. Whoever calls a command that may
   tell something calls `tell` after it, and may pass on what another thread put there. The function runs
   with the documents' lock free, and may call no command of `documents`.
-
 - **A block follows its text.** `follow_changes` takes the events that `workspace` announced and
   moves each block of a changed file through the change, edit by edit: an edit above moves the
   block, one inside it is one of the block's own edits, and one that someone else makes exactly at
   its edge is outside. It tells a `BlockChanged` for every such block, also when nothing inside it
   changed, and a `FileSaved` for each document with a block of a saved file. A `FileDeleted`,
-  whoever its author, tells a `BlockLost` for each block of the file, in the document's order, also
-  for one that was left behind. The return of the file is a change like any other, and a lost block is
-  shown again by following it. A block keeps the
-  number of the last change it followed and the last it told of, so no change moves it twice or is
-  told twice, and its bytes in the last 256 versions.
-
+  whoever its author, tells a `BlockLost` for each block of the file that was not lost, in the document's
+  order. A `FileUnreadable` tells a `BlocksChanged`. A block keeps the number of the last change it followed
+  and the last it told of, so no change moves it twice or is told twice.
+- **Its node is found again whenever the file has new nodes**: after each change that leaves the file
+  parsed, and after the `FileSettled` that tells of typed text. It is one step for all the blocks of the file
+  (`find_again`). It marks the nodes with no lock held (`marked_file`: some 4 ms in a file of 1,200 lines),
+  then takes the documents' lock and asks where the blocks are (under 0.2 ms there). Had the file changed in
+  between, nothing is found, and the event of that change brings the next finding.
+  - **The edges are trusted** while every change since the last finding left both of them in bytes that were
+    kept exactly. It is the kind of an edit that says so, exact or guessed, never its author. Such a block
+    is only ever divided, and no line leaves the document. It keeps its number for its own node, and each
+    other node becomes a new block, just above or below it as it lies in the file. With `later` typed below
+    `now`, block 1 is `now` and the blank line below it, and `later` is block 2. Blank lines stay with the
+    block above, and so does a comment that leads nothing.
+  - **They are not trusted** after a guess that reached over an edge, or when nothing is known, as for a lost
+    block and at the start of the core. The node is then looked for in the whole file: by its hash, else by its
+    kind and first line, and among several alike by rank. The block becomes that node's lines and no more. One
+    that is not found is lost, and so is one found over another block: the later of the two in the document.
+  - **What a person types in a block makes its edges count as kept** from then on, also after a guess, so that
+    typed text does not drop out of the document.
+  - **A block with nothing but blanks that borders another block of its file goes**, and its bytes go to that
+    one, the one above first. So `u` after `later` was typed takes its block away, and `Ctrl-r` brings one back
+    with a new number. An emptied block that borders none stays.
+  - **What is told of a finding.** A `BlockLost` for each block that was lost by it, and one `BlocksChanged`
+    with the numbers of the document's blocks in their order, and in full each block that is new, found again,
+    elsewhere or labelled otherwise. When an edge moved, or a block is new or went, it has every block of the
+    file. When nothing changed, nothing is told.
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
   the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
   blocks of one file are of one moment, and each block's text, lines, version and last change go
@@ -612,6 +640,14 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
   line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
   each has the text typed in it.
+- **A key from before a finding.** A finding moves edges and changes no text, so it has no change number.
+  Findings have a number of their own, from 1 in each document. A block carries the last one that moved an
+  edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. The
+  document remembers its last 256 steps and its last 64 blocks that went, so an edit measured before a finding
+  is made at the same bytes of the file, in whichever block has them now, also when it falls in two. A guess
+  is another matter, as nobody knows that the bytes it put there are the ones meant. An edit that went through
+  a guess which touched its block is made in the block it named, or is refused as `text_changed`. It is never
+  made in another block.
 - **What the reply to typing has.** For every block of each file typed in, every change after the
   last one that was named, also those followed or told before, so the reply alone brings a window
   to now. `follow_changes` still tells each change once when it is announced, and a window skips a
@@ -623,11 +659,12 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
 - **Undo.** A document keeps the edits typed in it in **groups**, the newest 1,024, whichever
   window typed them. A key names the newest group or starts a new one, and a new edit forgets what
   was undone. `undo` takes the newest group back in every file it is in, with one `take_back`, and
-  `redo` takes back what undid it; each text returns to the block it was in. An undo that another
-  author's change is in the way of is refused (`changed_since`), and the group stays. If nothing was
-  typed since, a second undo tries it once more, and if it is still refused forgets it and undoes the
-  group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
-  longer, and when a file it is in is made or renamed. It outlives a file that goes and comes back; an
+  `redo` takes back what undid it; each text returns to its bytes of the file, whichever block has them now.
+  An undo that another author's change is in the way of is refused (`changed_since`), and the group stays. If
+  nothing was typed since, a second undo tries it once more, and if it is still refused forgets it and undoes
+  the group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
+  longer, when a file it is in is renamed, or another to its path, and when the last block of a file it is in
+  is removed. It outlives a file that goes and comes back, or is made again; an
   undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
   One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
@@ -636,49 +673,70 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   that another author renames in between loses no key and no undo.
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
   for each the version saved or why it was refused.
-- **A block has one of four states.** `shown`: its text is there. `behind`: its file is there but
-  at another version than the one the lines were measured in, and the block cannot go through the
-  change: it is on the disk and no command has taken it in yet, or there is none, as when another file with
-  another text was made through the core, or renamed to the path, where the file went. `unreadable`: its
-  file is there but cannot be read, and the workspace's refusal is kept as the reason (bytes that
-  are not UTF-8, say). `lost`: its file is gone, or a folder stands at its path. Only a `shown`
-  block has text; the others keep their place, label and lines. `add_block` is refused as
-  `block_behind` in a document that has an `unreadable` block of the same file, or one that is `behind`
-  or has a change to follow, since an overlap cannot then be ruled out.
-- **Departure from the design (decision 1 of part 1's plan; the maintainer may overrule).** A block
-  opened from a file's own node is the whole file for good: it is measured again at each read, so
-  text that anyone adds at the file's first or last byte is in it. The design (section 5.4) says
-  an edit exactly at a block's edge by someone else is outside the block. That rule holds for
-  every other block.
+- **A block has one of three states.** `shown`: its text is there. `lost`: its node is not in its file, or
+  the file is not there. `unreadable`: the file's bytes are not UTF-8, and the workspace's refusal is kept as
+  the reason. Only a `shown` block has text; the others keep their place, label and lines. Both are looked for
+  again at each finding of their file.
+
+  | The file | A block of the whole file | Any other block |
+  |---|---|---|
+  | Parses | shown | shown when its node is found, else lost |
+  | Broken by typing since it last parsed | shown | shown, followed by its bytes |
+  | Broken as the disk gave it | shown | lost until it parses |
+  | Gone, or a folder at its path, with unsaved edits | shown: the core has the only text | as the rows above say |
+  | Gone, or a folder at its path, nothing unsaved | lost | lost |
+  | Not UTF-8, nothing unsaved | unreadable | unreadable |
+
+- **The documents are kept between two runs of the core**, in `sorcerer-ide/documents.json` in the Git folder
+  of the working tree, which Git does not track. (A worktree's `.git` is a file that names its folder. It is
+  read, and no process is started.) For each document it holds the next block number and the blocks in order:
+  number, file, lines, and what the node is found by, which is kind, first line, hash and ranks. It holds no
+  text of a file beyond that first line, and no undo groups.
+  - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
+    documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
+    when only lines moved. A write takes about 4 ms, on the thread that made the change. That is never a key:
+    what is typed is kept once its file is settled.
+  - **Who.** Only the core that serves. It calls `restore_documents` once, after it has bound its two sockets
+    and before it says that it serves. That has `workspace` hold each block's file, also one that is gone
+    (`hold_file`), and finds each block by its mark. Until then nothing is written, so a client and an agent's
+    bridge, which build the feature too, never touch the store.
+  - **One core at a time.** The core holds the lock of `documents.lock`, beside the store, for as long as it
+    runs. A second core on the same repository (two shells can have two folders for their sockets) serves, but
+    neither reads nor writes the store, and says so once.
+  - **Faults are said on standard error**, once. A store that cannot be read, or is of another format, is moved
+    aside as `documents.json.unreadable` and the documents start empty. If it cannot be moved, nothing is
+    written in that run. A write that fails is tried again at the next change. After a panic while the
+    documents are put back the core serves, and writes nothing. With no Git folder nothing is kept.
+  - **Its lock.** Whoever reads or writes the store takes the store's lock before the documents', never after.
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
-  the document; the connection then stays open (see above). `document_text` and `add_block` have
-  requests of their own. `look_at_the_disk` is `look_again` of `workspace`: it is answered at once, with
+  the document; the connection then stays open (see above). `document_text`, `add_block`, `remove_block` and
+  `nodes_to_add` have requests of their own, and `files` lists the files of the repository to pick from.
+  `look_at_the_disk` is `look_again` of `workspace`: it is answered at once, with
   `looking`, and what the looks find comes to every connection that watches as pushes. A block's state is
-  the word `shown`, `behind`, `unreadable` (with a
-  `reason`) or `lost`. The command line has `sorcerer-ide document [name]`, which prints each
-  block under a header row, and `sorcerer-ide add <file> <node> [--bottom] [--document name]`,
-  which changes the core's state and so is the person's.
+  the word `shown`, `unreadable` (with a `reason`) or `lost`. The command line has
+  `sorcerer-ide document [name]`, which prints each block under a header row,
+  `sorcerer-ide add <file> <node> [--bottom] [--document name]` and
+  `sorcerer-ide remove <block> [--document name]`. The last two change the core's state and so are the
+  person's.
 - **Typing and pushes on the wire.** `type_in_blocks`, `undo`, `redo` and `save_document` are
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
-  yet. `pass_told_on` is `tell` with `push`, which tells what waited as `block_changed`, `file_saved`,
+  yet, and `finding`, which is 0 before the first; left out, it means 0. `pass_told_on` is `tell` with `push`,
+  which tells what waited as `block_changed`, `file_saved`,
   `block_lost` (`{"push":"block_lost","document":"main","block":1}`) and `blocks_changed`
-  (`{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[…]}`, with the new blocks in
-  full). `blocks_changed` goes to every connection that watches, the one that added the block too, right
-  after its reply. The view does not take the list from it yet: it reads the document again, as after a
+  (`{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[…]}`). A block that went is one whose
+  number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one that
+  added or removed the block, right after its reply. It has no number, so a window that begins to watch
+  between a change of the list and its push can be told the older list after the newer document. The view
+  does not take the list from it yet: it reads the document again, as after a
   change that does not go on from its text. The view keeps the last text it showed of a
-  block that is `lost`, or is read as `behind` or `unreadable`, with the cursor in it, under a header that
+  block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
-  why. When the file of a `lost` block is back, a `block_changed` goes on from the text kept, with no edits
-  when it is the same, and the view applies it as any other: the block is shown, with the cursor on its
-  text. A reading, or the reply to a key, can give the view that text before the push of the loss comes. The
-  change that gave the text is then told after the loss, and shows the block again as it is.
-  A document read again leaves the text kept as it is until the block is shown, and then brings the
-  core's.
-
+  why. When the block is found again, the document read again brings its text.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
-  `follow_changes` and then `pass_told_on`, one event after another. (A connection's thread calls
-  `pass_told_on` too, after `add_block`.) Then it calls
+  `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
+  one event after another. (A connection's thread calls
+  `pass_told_on` too, after `add_block` and `remove_block`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
@@ -687,13 +745,12 @@ says how it edits. This is what parts 1 and 3 of the window built of it.
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
   means for an open window, and goes on with the next. A guard ends the announcements once the core serves
   no more requests, which ends the thread, also while files still wait for their look.
-
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
-  the thread calls `catch_up`, which takes every block through what it missed and tells nothing of it,
-  and then `close_watching`, which closes the connections that watch a document. A client that watches
-  again gets the document as it is. In that order a connection made between the two misses nothing.
-  A panic in the pushing itself loses what `tell` had handed over, whichever thread pushed, so
+  the thread calls `catch_up`, which takes every block through what it missed, tells nothing of that, and
+  finds the nodes again, and then `close_watching`, which closes the connections that watch a document. A
+  client that watches again gets the document as it is. In that order a connection made between the two misses
+  nothing. A panic in the pushing itself loses what `tell` had handed over, whichever thread pushed, so
   `pass_told_on` calls `close_watching` before it lets the panic go on.
 
 
@@ -803,16 +860,13 @@ names them.
   judged by the same rule, from the text it keeps, so the change that says the file is back shows it. For
   every other reason a change has the document read again, and so it does where the window never had a text.
 
-  **The view has the core look at the disk for two reasons.** When the window becomes the active one
-  (`Input::BecameActive`) it asks `look_at_the_disk`, as a person who comes back may have changed files
-  in another program. It asks the same when a reading gives a block as `behind` that the last reading on
-  this connection did not give so: the disk has then changed, and the core has not taken it in. The view
-  notes of each reading which blocks the core gave as `behind`, each with the number of the last change it
-  had followed. So a block read the same again asks for no other look, and nothing goes round for ever. One
-  read with another number asks again: the core took a change in, and the disk has changed once more. The
-  request goes after edits and before a reading. It is no key: a sequence that has begun goes on, and a key
-  pressed meanwhile is taken in its turn. While the document is on its way, or the core is gone, an
-  activation asks nothing.
+  **The view has the core look at the disk when the window becomes the active one**
+  (`Input::BecameActive`): it asks `look_at_the_disk`, as a person who comes back may have changed files
+  in another program. The request goes after edits and before a reading. It is no key: a sequence that has
+  begun goes on, and a key pressed meanwhile is taken in its turn. While the document is on its way, or the
+  core is gone, an activation asks nothing. The view also asks when a reading gives a block as `behind`. The
+  core has no such state any more, so that never happens; the code for it goes with the view's half of
+  part 4.
 
   When the core closes the connection (`Input::LinkClosed`) the view gives up all it waited for,
   sends nothing again, and says in the status row that the core is not answering. An edit that was in
@@ -894,21 +948,18 @@ names them.
 
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel`, `workspace`, `agents`, `protocol` and `tool_server`
-(built, as above), `documents` (partly built, as above) and `platform` (the clock and the core's
-sockets). They arrive one at a time, each made with the `feature` generator.
+None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `protocol` and
+`tool_server` (built, as above) and `platform` (the clock and the core's sockets). They arrive one at a
+time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.
 - **workspace** (built): the code as it is right now, saved or not. Every change to code goes
   through it, whoever makes it, and it refuses a change to a node that changed since the author
   read it.
-- **documents** (partly built, as above): the single buffer you edit, an ordered list of blocks,
-  most of them live references to nodes in the code. It holds no code of its own; it shows the
-  workspace's. Built so far: `open_document`, `add_block`, `follow_changes`, `tell`, `catch_up`,
-  `type_in_blocks`, `undo`, `redo`, `save_document` and `document_text`. Still to come: the store that
-  keeps blocks between runs.
-
+- **documents** (built, as above): the single buffer you edit, an ordered list of blocks, each a live
+  reference to a node in the code. It holds no code of its own; it shows the workspace's. The window does
+  not list, add or remove blocks yet: that is the second half of part 4.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.

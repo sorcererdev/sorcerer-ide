@@ -200,6 +200,22 @@ them.
 The order of a file's blocks down the file is worked out again at each finding, since a checkout
 can reorder nodes.
 
+**Decided while building, 2026-12-28.** The first by the maintainer. The others changed a rule above and
+are open to overrule.
+
+- **A comment that leads nothing stays in the block above it**, as a blank line does, also one with a
+  blank line below it. It makes no block of its own.
+- **A block with nothing but blanks that borders another block of its file goes, and gives its bytes to that
+  one**, the one above first. Rule 4 spoke of an empty block only. After `o`, `later` and `u` the block of
+  `later` still held the line end that `now` had.
+- **What a person types in a block makes its edges count as kept from then on**, also when a guess came
+  before it. Else text typed between a guess and the next finding would drop out of the document. The cost: when
+  the guess was wrong, a stray line or a neighbour stays shown until the next guess.
+- **A key that went through a guess which touched its block is made in the block it named, or is refused** as
+  `text_changed`. It is never handed to another block by a later finding. Nobody knows whether the bytes that a
+  guess put there are the ones meant, so "the same bytes of the file" says nothing sure there. A place inside
+  bytes that the guess replaced is refused too, and one where replaced bytes begin stays before the new text.
+
 ### 5.3 `workspace`
 
 - **Query `nodes_found`**: for a file, a version and what each block keeps (lines, label, hash,
@@ -273,6 +289,9 @@ folder".
   once on its error output, and the documents start empty.
 - With no Git folder there is no store; the in-memory double is used and nothing is kept.
 - Undo groups are not stored.
+- Decided while building, 2026-12-28: the core that serves holds the lock of `documents.lock`, beside the
+  store, for as long as it runs. Two cores on one repository would else each write the whole store from
+  its own memory. The second serves, neither reads nor writes the store, and says so once.
 
 ### 5.5 The wire and the command line
 
@@ -383,6 +402,17 @@ The first four came from the reviewer's reading and change what a person sees.
 15. The built-in keys (5.6).
 16. The cursor goes into a block that was added (5.6).
 17. A window started with a file whose blocks exist adds nothing (5.6).
+18. Decided while building, 2026-12-28, by the maintainer: a comment that leads nothing, typed below a
+    function or with a blank line below it, stays in the block above and is no block of its own (5.2).
+19. Decided while building, 2026-12-28, and open to overrule, as are all below: a block with nothing but
+    blanks that borders another block of its file goes, and gives its bytes to that one, the one above
+    first. This widens call 2 (5.2).
+20. What a person types in a block makes its edges count as kept from then on, also after a guess. This
+    narrows call 6 (5.2).
+21. A key that went through a guess is made in the block it named or is refused, never in another block. This
+    narrows call 7 (5.2).
+22. One core alone keeps the store of a repository: it holds a lock for as long as it runs. A second core
+    serves, and keeps nothing (5.4).
 
 ## 9. Left to the builder
 

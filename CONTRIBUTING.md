@@ -115,6 +115,20 @@ unsaved edits keeps them, and is not saved over what is on the disk. When the co
 open, says that it is not answering, and connects again once a core serves; look then at the last thing you
 typed, as it may not have arrived. Nothing is on the disk until you save (`:w`).
 
+A document is a list of blocks, and each is one node of a file, or a whole file. Until the window can do it,
+the command line adds and removes them:
+
+```sh
+sorcerer-ide nodes src/platform/adapters/fixed_clock.rs --kind function_item   # the ids to add by
+sorcerer-ide add src/platform/adapters/fixed_clock.rs <node>                    # at the top of `main`
+sorcerer-ide document                                                          # each block, with its number
+sorcerer-ide remove 1                                                          # takes block 1 out
+```
+
+The last block of a file with unsaved edits is not removed: save the file first. The core keeps the documents
+in `sorcerer-ide/documents.json` in the Git folder, so they are there when it serves again. Git does not track
+that file. One that the core cannot read is moved aside as `documents.json.unreadable`, and the core says so.
+
 The core and the window have to be of the same version. After you pull, install both again, and stop the
 core and serve again.
 

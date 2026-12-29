@@ -7,13 +7,17 @@
 //! 1 when a row is over its budget, unless `SORCERER_BENCH_REPORT_ONLY` is set (CI sets it).
 //!
 //! With `SORCERER_BENCH_MORE` set it then measures what is behind a key (the first one in a file, one
-//! with 10,000 changes kept, settling, undo, memory), which takes less than a minute and has no budgets.
+//! with 10,000 changes kept, settling, undo, memory) and what a key costs beside a finding of the nodes of
+//! ten blocks, which takes about two minutes and has no budgets.
 //!
 //! The core is built for macOS and Linux only, and so is this; elsewhere it says so.
 
 #[cfg(unix)]
 #[path = "type_in_blocks/behind_a_key.rs"]
 mod behind_a_key;
+#[cfg(unix)]
+#[path = "type_in_blocks/findings.rs"]
+mod findings;
 #[cfg(unix)]
 #[path = "support/harness.rs"]
 mod harness;

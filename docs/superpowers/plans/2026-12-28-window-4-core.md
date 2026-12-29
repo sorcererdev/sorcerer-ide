@@ -44,6 +44,8 @@ the merged core.
 
 ## Where the design is silent or cannot be built as written
 
+What was decided after this plan, while building, is in [the report](../../reports/2026-12-29-window-4-core.md).
+
 Decided here; the maintainer may overrule. Each is marked in its task.
 
 1. **The store also keeps each node's rank, and the document's next block number.** The design finds

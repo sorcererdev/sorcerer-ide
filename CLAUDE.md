@@ -14,9 +14,9 @@ short form.
   changes nothing and never calls a command; a command may call a query of its own feature.
 - **`domain/` uses the kernel and std only, and the vocabulary a lower feature re-exports.** No
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
-  `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`,
-  `FileText`, `LastChange`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`;
-  `spellbook check` does not see this exception.)
+  `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
+  `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
+  `TimeOfTheVersion` and `WholeLines`; `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the
@@ -38,13 +38,17 @@ short form.
   nothing to the disk but read. `delete_file` calls `settle_before_the_lock` and then `change` instead.
   `documents`' lock is taken before `workspace`'s, never after. A command of `documents` puts what is to
   be told in one line under that lock; whoever called it then calls `pass_told_on`, which is `tell` with
-  `push`. `tell`'s own lock is taken before both, so no command of `documents` calls `tell`. One thread in
-  `src/main.rs` joins the features: it follows each event, pushes it to those who watch, then settles the
+  `push`. `tell`'s own lock and the store's are taken before both, so no command of `documents` calls `tell`.
+  One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
+  again and keep themselves (`follow_changes`), pushes what is told to those who watch, then settles the
   files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
   have changed. After a panic in the first two it calls `catch_up` and then `close_watching`, in that
   order. A change on the disk comes in through that command too: the watcher of the folder only gives a
   hint, which names no file, and only the core that serves starts it.
-
+- **A block is a node.** After each event that brings a file new nodes (`FileChanged`, `FileSettled`),
+  `find_again` finds those of its blocks: it marks the nodes before it takes the documents' lock, as a key
+  waits for that lock. Only the core that serves reads and writes the store of the documents
+  (`restore_documents`, once, before it serves).
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
