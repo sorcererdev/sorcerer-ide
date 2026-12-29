@@ -3,8 +3,8 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Place;
-use crate::actions::edits::{LONGEST_TEXT, Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
-use crate::actions::last_line::line_end_of;
+use crate::actions::edits::{LONGEST_TEXT, Landing, OnItsLine, PlannedEdits, Replaced};
+use crate::actions::last_line::{line_end_of, without_the_last_line_end};
 use crate::actions::operators::Taken;
 use crate::keys::mapping::Covers;
 use crate::register::{Register, RegisterKind};
@@ -152,37 +152,21 @@ impl Pasting<'_> {
                 (line.end(), below_it.without_the_last_line_end())
             }
         };
-        let (replaced, landing) = pasted.in_place_of(line.at(byte), 0);
-        Some((vec![replaced], landing))
+        Some(pasted.in_place_of(&Covered::nothing_at(line.at(byte)), &self.text))
     }
 
     /// The text in place of what is `covered`, and nothing in place of what that has in the blocks below
     /// the first. Lines in place of characters get a line of their own, and so do characters in place of
     /// whole lines. A last line that had no line end has none after it.
     fn over(&self, covered: &Covered, register: &Register) -> (Vec<Replaced>, Landing) {
-        let pieces = self.text.pieces_between(covered.start, covered.end);
-        let (there, below): (Vec<_>, Vec<_>) = pieces
-            .into_iter()
-            .partition(|piece| piece.at.block == covered.start.block);
-        let taken = there.first().map_or("", |piece| piece.text);
         let pasted = self.pasted_over(covered, register);
+        let taken = covered.in_its_first_block(&self.text);
         let pasted = if covered.whole_lines && line_end_of(taken).is_none() {
             pasted.without_the_last_line_end()
         } else {
             pasted
         };
-        let (replaced, landing) = pasted.in_place_of(covered.start, taken.len());
-        let taken_out = below.iter().map(|piece| {
-            if covered.whole_lines {
-                Replaced::lines_by_nothing(piece.at, piece.text.len())
-            } else {
-                Replaced::by_nothing(piece.at, piece.text.len())
-            }
-        });
-        (
-            std::iter::once(replaced).chain(taken_out).collect(),
-            landing,
-        )
+        pasted.in_place_of(covered, &self.text)
     }
 
     fn pasted_over(&self, covered: &Covered, register: &Register) -> Pasted {
@@ -240,29 +224,19 @@ impl Pasted {
     /// The same less its last line end, for the end of a text that has none: `\na\n` is `\na`. That of an
     /// empty line stays, as it is all there is of that line.
     fn without_the_last_line_end(self) -> Pasted {
-        let line_end = line_end_of(&self.text).unwrap_or_default();
-        let up_to_it = &self.text[..self.text.len() - line_end.len()];
-        if up_to_it.is_empty() || up_to_it.ends_with('\n') {
-            return self;
-        }
         Pasted {
-            text: up_to_it.to_string(),
+            text: without_the_last_line_end(self.text),
             ..self
         }
     }
 
-    /// The edit that puts the text in place of `count` bytes from `start` on, and the head on it.
-    fn in_place_of(self, start: Position, count: usize) -> (Replaced, Landing) {
+    /// The edits that put the text in place of what is `covered` in `text`, and the head on it.
+    fn in_place_of(self, covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Landing) {
         let landing = Landing {
             back: self.text.len() - self.head,
             then: self.then,
-            ..Landing::at(start)
+            ..Landing::at(covered.start)
         };
-        let replaced = Replaced {
-            text: self.text,
-            made_of: MadeOf::PastedOver,
-            ..Replaced::by_nothing(start, count)
-        };
-        (replaced, landing)
+        (Replaced::by_text(self.text, covered, text), landing)
     }
 }

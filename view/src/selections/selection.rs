@@ -54,9 +54,28 @@ pub struct Covered {
 }
 
 impl Covered {
+    /// No text, at `position`: what a cursor and nothing more covers.
+    pub(crate) fn nothing_at(position: Position) -> Covered {
+        Covered {
+            start: position,
+            end: position,
+            whole_lines: false,
+        }
+    }
+
     /// Whether it covers no text, as the inside of `()` does.
     pub fn is_empty(&self) -> bool {
         self.start == self.end
+    }
+
+    /// What it covers in the block it starts in, as that is in the file: `b\n` where it goes from the last line of
+    /// `a\nb\n` into the block below.
+    pub(crate) fn in_its_first_block<'a>(&self, text: &DocumentText<'a>) -> &'a str {
+        let pieces = text.pieces_between(self.start, self.end);
+        let there = pieces
+            .iter()
+            .find(|piece| piece.at.block == self.start.block);
+        there.map_or("", |piece| piece.text)
     }
 
     /// What is left of it once others have made `changes`, or `None` when they took all of it out or

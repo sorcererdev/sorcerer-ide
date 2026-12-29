@@ -80,6 +80,70 @@ fn a_paste_over_whole_lines_takes_their_place() {
     assert_typed(&desk, "one\nX\nY\nthree\n", 8, "normal");
 }
 
+/// They stay whole lines: the text ends as they did, with the line end it brings or with one that is added.
+#[test]
+fn a_text_over_whole_lines_ends_as_they_did() {
+    for (text, byte, held, keys, pasted) in [
+        ("abc\ndef\n", 0, "x", "V cmd-v", "x\ndef\n"),
+        ("abc\r\ndef\r\n", 0, "x", "V cmd-v", "x\r\ndef\r\n"),
+        ("abc\ndef\n", 0, "x\ny", "V j cmd-v", "x\ny\n"),
+        ("one\ntwo\n", 4, "X\n", "V cmd-v", "one\nX\n"),
+        ("one\ntwo\n", 4, "X", "V cmd-v", "one\nX\n"),
+        ("one\ntwo", 4, "X\n", "V cmd-v", "one\nX"),
+        ("one\ntwo", 4, "X", "V cmd-v", "one\nX"),
+    ] {
+        let mut desk = after_holding(text, byte, held, keys);
+        assert_eq!(desk.text(), pasted, "{text:?} {held:?}");
+
+        desk.press("u");
+        assert_eq!(desk.text(), text, "{text:?} {held:?}");
+    }
+}
+
+#[test]
+fn the_cursor_is_before_a_line_end_that_is_added() {
+    let mapping = r#"
+name = "test"
+parent = "vim"
+[[layer]]
+when = "mode == visual_line"
+keys."Z" = ["insert_clipboard", "set mode insert"]
+"#;
+    for (held, text, at) in [("xy", "xy\ndef\n", 2), ("xy\n", "xy\ndef\n", 3)] {
+        let mut desk = Desk::with_mapping(mapping, "abc\ndef\n");
+        desk.clipboard = Clipboard::holding(held);
+
+        desk.press("V Z");
+
+        assert_typed(&desk, text, at, "insert");
+    }
+}
+
+/// `enter` at the end of a text gives a line to type on, and a line that is pasted there is all there is.
+#[test]
+fn a_line_pasted_at_the_end_has_no_empty_one_below_it() {
+    for (text, byte, keys, pasted) in [
+        ("", 0, "cmd-v", "a\n"),
+        ("", 0, "i cmd-v", "a\n"),
+        ("one\ntwo", 4, "A cmd-v", "one\ntwoa\n"),
+        ("one\ntwo", 4, "A enter", "one\ntwo\n\n"),
+        ("one\ntwo\n", 4, "A enter", "one\ntwo\n\n"),
+    ] {
+        let desk = after_holding(text, byte, "a\n", keys);
+        assert_eq!(desk.text(), pasted, "{text:?} {keys}");
+    }
+}
+
+#[test]
+fn a_function_pasted_over_a_block_is_all_there_is_in_it() {
+    let mut desk = Desk::on_nodes(&["fn now(&self) -> SystemTime {"]);
+    desk.clipboard = Clipboard::holding("fn then() {\n    1\n}\n");
+
+    desk.press("V G cmd-v");
+
+    assert_eq!(desk.text(), "    fn then() {\n        1\n    }\n");
+}
+
 /// What `y y` copied is a line to `p`, and to `cmd-v` it is text like any other.
 #[test]
 fn a_copied_line_goes_in_where_the_cursor_is() {
@@ -298,6 +362,42 @@ fn a_copy_while_typing_does_not_end_the_change() {
 
     desk.press("u");
     assert_eq!(desk.text(), "one\n");
+}
+
+/// What another program has copied since would be lost otherwise.
+#[test]
+fn a_copy_while_typing_is_not_repeated() {
+    let mut desk = after("one\ntwo\n", 0, "i a cmd-c b escape j 0");
+    desk.clipboard = Clipboard::holding("later");
+
+    desk.press(".");
+
+    assert_eq!(desk.text(), "abone\nabtwo\n");
+    assert_eq!(on_the_clipboard(&desk), Some("later"));
+}
+
+#[test]
+fn a_cut_while_typing_is_repeated() {
+    let mut desk = after("one\ntwo\nthree\nfour\n", 0, "i cmd-x a escape");
+    assert_eq!(desk.text(), "atwo\nthree\nfour\n");
+
+    desk.press("j 0 .");
+
+    assert_eq!(desk.text(), "atwo\nafour\n");
+    assert_eq!(on_the_clipboard(&desk), Some("three\n"));
+}
+
+/// The cursor is on the last line, which is empty and has no line end: `v d` and `v y` find nothing there.
+#[test]
+fn a_selection_of_nothing_is_left_with_nothing_copied() {
+    for keys in ["v cmd-c", "v cmd-x", "v y", "v d"] {
+        for (text, byte) in [("one\n\n", 4), ("", 0)] {
+            let desk = after_holding(text, byte, "held", keys);
+
+            assert_typed(&desk, text, byte, "normal");
+            assert_eq!(on_the_clipboard(&desk), Some("held"), "{text:?} {keys}");
+        }
+    }
 }
 
 /// The blanks that `enter` gave a line go when a person leaves it with nothing typed. A copy does not leave it.

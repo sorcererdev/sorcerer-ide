@@ -248,6 +248,9 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             Some(Ran::WaitsForAMotion(operator)) => have_it_wait(operator, row, view),
             // An edit that goes on without waiting made none: `delete_back` at a text's start.
             Some(Ran::GoesOn) if step.has_an_edit() => {}
+            // Nor is a copy that left the cursor where it was part of a change: a repeat would put its text in
+            // place of what a person has copied since.
+            Some(Ran::GoesOn) if heads_of_the_operator == Some(view.heads()) => {}
             Some(Ran::GoesOn) => row.has_run(step),
         }
         view.rest_the_heads();
@@ -378,7 +381,8 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
 /// What an action is to the record of a change, which `repeat` runs.
 enum ToARecord {
     /// It asks nothing of the text, or asks for what a repeat cannot give: it needs the pointer, or it
-    /// acts on a whole change. Nor is `insert_clipboard`: the `insert_text` it puts next is.
+    /// acts on a whole change. Nor is `insert_clipboard`: the `insert_text` it puts next is. A copy of what is
+    /// selected changes nothing, and a repeat leaves the clipboard to what was copied since.
     NeverInOne,
     /// It is in the record of the change it runs in.
     IsInIt,
@@ -394,8 +398,6 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Extend(_)
         | Action::Select(_)
         | Action::Collapse(_)
-        | Action::Operator(OperatorName::Copy)
-        | Action::Copy
         | Action::Set { .. }
         | Action::Cancel => ToARecord::IsInIt,
         Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
@@ -405,7 +407,9 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Change
         | Action::Paste(_)
         | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
-        Action::Register(_)
+        Action::Operator(OperatorName::Copy)
+        | Action::Copy
+        | Action::Register(_)
         | Action::CountDigit(_)
         | Action::InsertClipboard
         | Action::Undo

@@ -14,7 +14,7 @@ use crate::actions::over_blocks::OverBlocks;
 use crate::register::Register;
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
-use crate::selections::selection::{Selection, WantedColumn};
+use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
 use crate::selections::through_the_list::ThroughTheList;
 
@@ -91,7 +91,7 @@ pub struct Replaced {
 /// it may have nothing on it. Where whole lines go, no line is left of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MadeOf {
-    /// Characters that others take the place of, now or typed next.
+    /// Characters that go, and the line stays for others that a person types next.
     Characters,
     /// Characters that go for good. Where they have the last line end of a block, their line goes too:
     /// the text goes on in the block below.
@@ -99,9 +99,9 @@ pub enum MadeOf {
     WholeLines,
     /// Any text, that a new line takes the place of: a line end and the indent after it.
     ANewLine,
-    /// Any text, that pasted text takes the place of. That is all there is to put in: it has what the
+    /// Any text, that typed or pasted text takes the place of. That is all there is to put in: it has what the
     /// block's last line needs already.
-    PastedOver,
+    TextPutIn,
     /// Any text up to the end of a block, where the line that is left goes on in the block below.
     GoesOnBelow,
 }
@@ -356,6 +356,30 @@ impl Replaced {
             text: String::new(),
             made_of: MadeOf::Characters,
         }
+    }
+
+    /// `put_in` in place of what is `covered` in `text`: all of it goes in the first block, and nothing in place of
+    /// what is covered in those below. With nothing to put in, a line stays to type on.
+    pub(crate) fn by_text(put_in: String, covered: &Covered, text: &DocumentText) -> Vec<Replaced> {
+        let first = Replaced {
+            made_of: if put_in.is_empty() {
+                MadeOf::Characters
+            } else {
+                MadeOf::TextPutIn
+            },
+            text: put_in,
+            ..Replaced::by_nothing(covered.start, covered.in_its_first_block(text).len())
+        };
+        let pieces = text.pieces_between(covered.start, covered.end).into_iter();
+        let below = pieces.filter(|piece| piece.at.block != covered.start.block);
+        let taken_out = below.map(|piece| {
+            if covered.whole_lines {
+                Replaced::lines_by_nothing(piece.at, piece.text.len())
+            } else {
+                Replaced::by_nothing(piece.at, piece.text.len())
+            }
+        });
+        std::iter::once(first).chain(taken_out).collect()
     }
 
     /// As `by_nothing`, for `count` bytes that are whole lines: no line is to be left where they were.

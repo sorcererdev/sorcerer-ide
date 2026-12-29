@@ -4,6 +4,7 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Side;
 use crate::actions::edits::{Indent, Landing, MadeOf, PlannedEdits, Replaced};
+use crate::actions::last_line::as_whole_lines;
 use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
 use crate::selections::position::Position;
@@ -39,41 +40,36 @@ impl Typing<'_> {
     ///
     /// With `time` of version A of `fixed_clock.rs` selected, `now` is one edit, `now` for 1033..1037,
     /// and the head goes to 1036. Of a selection across two blocks the text goes in the first. A line end in
-    /// the text becomes that of the line it goes into.
+    /// the text becomes that of the line it goes into. In place of whole lines the text ends as they did, and the
+    /// head is before a line end that is added for that.
     pub(crate) fn insert(&self, text: &str) -> PlannedEdits {
-        let covered: Vec<Covered> = self.selections.iter().map(|one| self.taken(one)).collect();
-        let replaced = covered
-            .iter()
-            .flat_map(|covered| self.replaced(covered, text))
-            .collect();
-        let landings = covered
-            .iter()
-            .map(|covered| Landing::at(covered.start))
-            .collect();
-        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
+        let covered = self.selections.iter().map(|one| self.taken(one));
+        let (replaced, landings): (Vec<_>, _) =
+            covered.map(|covered| self.replaced(&covered, text)).unzip();
+        PlannedEdits::of(replaced.concat(), landings, &self.text, self.blocks)
     }
 
     /// What `selection` covers, which for a cursor and nothing more is no text at its head.
     fn taken(&self, selection: &Selection) -> Covered {
         let covered = selection.covered(self.covers, &self.text);
-        covered.unwrap_or(Covered {
-            start: selection.head(),
-            end: selection.head(),
-            whole_lines: false,
-        })
+        covered.unwrap_or(Covered::nothing_at(selection.head()))
     }
 
-    /// `text` at the start of `covered`, and nothing in place of each piece of what is there.
-    fn replaced(&self, covered: &Covered, text: &str) -> Vec<Replaced> {
-        let put_in = Replaced {
-            text: self.with_the_line_ends_at(covered.start, text),
-            ..Replaced::by_nothing(covered.start, 0)
+    /// `text` in place of what is `covered`, and the head behind it.
+    fn replaced(&self, covered: &Covered, text: &str) -> (Vec<Replaced>, Landing) {
+        let typed = self.with_the_line_ends_at(covered.start, text);
+        let up_to_its_end = typed.len();
+        let put_in = if covered.whole_lines && !typed.is_empty() {
+            let line_end = self.text.line_end_like_that_at(covered.start);
+            as_whole_lines(typed, covered.in_its_first_block(&self.text), line_end)
+        } else {
+            typed
         };
-        let pieces = self.text.pieces_between(covered.start, covered.end);
-        let taken_out = pieces
-            .into_iter()
-            .map(|piece| Replaced::by_nothing(piece.at, piece.text.len()));
-        std::iter::once(put_in).chain(taken_out).collect()
+        let landing = Landing {
+            back: put_in.len().saturating_sub(up_to_its_end),
+            ..Landing::at(covered.start)
+        };
+        (Replaced::by_text(put_in, covered, &self.text), landing)
     }
 
     /// `text` with each line end in it as the line of `start` ends: `a\nb` is `a\r\nb` where that is `\r\n`.

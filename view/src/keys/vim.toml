@@ -160,9 +160,9 @@ selection = "whole_lines"
 
 # The keys of both visual modes. Leaving one also drops a count that waits. The mode
 # is set before the selection collapses, which it cannot do where no text is shown. An object
-# makes a selection of characters, also from whole lines. The four operators here are for one with
-# nothing to take, on an empty last line: the layers below bind them for every other. `P` leaves the
-# clipboard as it is, and `p` copies the text it takes the place of.
+# makes a selection of characters, also from whole lines. The four operators, `cmd-c` and `cmd-x`
+# here are for one with nothing to take, on an empty last line: the layers below bind them for every
+# other. `P` leaves the clipboard as it is, and `p` copies the text it takes the place of.
 [[layer]]
 when = "mode != normal and mode != insert and prompt == closed"
 keys."escape" = ["cancel", "set mode normal", "collapse head"]
@@ -172,8 +172,8 @@ keys."x" = ["cancel", "set mode normal", "collapse head"]
 keys."c" = ["cancel", "set mode insert", "collapse head"]
 keys."p" = ["paste after", "set mode normal"]
 keys."P" = ["paste before", "set mode normal"]
-keys."cmd-c" = "copy"
-keys."cmd-x" = ["delete", "set mode normal"]
+keys."cmd-c" = ["cancel", "set mode normal", "collapse head"]
+keys."cmd-x" = ["cancel", "set mode normal", "collapse head"]
 keys."cmd-v" = ["insert_clipboard", "set mode normal"]
 keys."i w" = ["select inside_word", "set mode visual"]
 keys."a w" = ["select around_word", "set mode visual"]
@@ -193,6 +193,8 @@ keys."y" = ["copy", "collapse start", "set mode normal"]
 keys."d" = ["delete", "set mode normal"]
 keys."x" = ["delete", "set mode normal"]
 keys."c" = ["change", "set mode insert"]
+keys."cmd-c" = "copy"
+keys."cmd-x" = ["delete", "set mode normal"]
 keys."v" = ["cancel", "set mode normal", "collapse head"]
 keys."V" = ["cancel", "set mode visual_line"]
 
@@ -202,6 +204,8 @@ keys."y" = ["copy", "collapse first_line", "set mode normal"]
 keys."d" = ["delete", "set mode normal"]
 keys."x" = ["delete", "set mode normal"]
 keys."c" = ["change", "set mode insert"]
+keys."cmd-c" = "copy"
+keys."cmd-x" = ["delete", "set mode normal"]
 keys."v" = ["cancel", "set mode visual"]
 keys."V" = ["cancel", "set mode normal", "collapse head"]
 
