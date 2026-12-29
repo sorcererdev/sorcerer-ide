@@ -764,8 +764,8 @@ fn a_text_that_is_pasted_over_goes_with_its_line() {
     view.take(list);
     view.take(Input::Clipboard(Some("new\n".to_string())));
 
-    let (block, range, _) = edit_in_a_block_asked(&mut view);
-    assert_eq!((block, range.0), (2, 0));
+    let over_the_line = (2, (0, "three\n".len()), "new\n".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), over_the_line);
 }
 
 /// The block between two others goes. What is between the places its ends come to was never chosen.
@@ -810,6 +810,51 @@ fn a_head_that_waits_for_the_document_goes_with_its_line() {
     view.take(document_at(1, vec![upper, lower]));
 
     assert_eq!(head_of(&view), at(2, 3));
+}
+
+/// Two lines are pasted, and the reply has a gap. The document that is read has the block divided between
+/// them. The cursor is on the first of the two, which the end of the paste is no longer in a block with.
+#[test]
+fn a_head_on_a_paste_that_was_divided_is_on_its_first_line() {
+    let mut view = view_with_the_head_at(FOUR_LINES, 0);
+    press(&mut view, "V j y j p");
+    let (_, range, text) = edit_in_a_block_asked(&mut view);
+    assert_eq!((range, text.as_str()), ((THREE, THREE), "one\ntwo\n"));
+
+    view.take(typed(vec![change(5, THREE, "one\ntwo\n")]));
+    let read = |number, lines, text| WireBlock {
+        version: version(5),
+        last_change: 5,
+        finding: 1,
+        ..part_of("src/a.rs", number, lines, text)
+    };
+    let upper = read(1, (1, 3), "one\ntwo\none\n");
+    let lower = read(2, (4, 6), "two\nthree\nfour\n");
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(1, vec![upper, lower]));
+
+    assert_eq!(head_of(&view), at(1, THREE));
+}
+
+/// The text that was selected has gone with its block. What is between the places its ends come to was never
+/// chosen, so nothing is selected.
+#[test]
+fn a_selection_whose_block_went_is_not_spread_over_others() {
+    let blocks = vec![
+        part_of("src/a.rs", 1, (1, 2), "one\ntwo\n"),
+        part_of("src/a.rs", 2, (3, 6), "3\n4\n5\n6\n"),
+        part_of("src/a.rs", 3, (7, 8), "seven\neight\n"),
+    ];
+    let mut view = view_at(0, blocks);
+    run(&mut view, "move down");
+    run(&mut view, "move down");
+    press(&mut view, "V 3 j");
+    assert_eq!(anchor_and_head(&view), (0, 6));
+
+    view.take(list_changed(1, &[1, 3], Vec::new()));
+
+    assert_eq!(head_of(&view), at(3, 0));
+    assert_eq!(view.selections()[0].anchor(), at(3, 0));
 }
 
 // --- Every place goes with its line, on a core -----------------------------------------------------
@@ -870,11 +915,12 @@ fn typing_a_function_below_puts_the_cursor_in_its_block() {
 fn undo_takes_the_block_away_and_redo_brings_one_back() {
     let mut desk = desk_with_later_typed();
     let (now, first) = (desk.view.blocks()[0].number, desk.view.blocks()[1].number);
+    let on_the_brace = (now, "    }".to_string(), 4);
 
+    // The line end of line 37 is all that is left of the new block, until that goes.
     desk.press("escape u");
     desk.take_pushes_until_blocks(1);
-    let (block, line, _) = line_of_the_head(&desk.view);
-    assert_eq!((block, line.as_str()), (now, "    }"));
+    assert_eq!(line_of_the_head(&desk.view), on_the_brace);
 
     desk.press("ctrl-r");
     desk.take_pushes_until_blocks(2);
@@ -882,8 +928,7 @@ fn undo_takes_the_block_away_and_redo_brings_one_back() {
     assert_eq!(desk.view.blocks()[1].text, "    fn later(&self) {}\n");
     // The change begins with the line end that `o` put behind line 37, and a redo leaves the cursor where
     // the change begins.
-    let (block, line, _) = line_of_the_head(&desk.view);
-    assert_eq!((block, line.as_str()), (now, "    }"));
+    assert_eq!(line_of_the_head(&desk.view), on_the_brace);
     desk.press("j");
     let (block, line, _) = line_of_the_head(&desk.view);
     let second = desk.view.blocks()[1].number;

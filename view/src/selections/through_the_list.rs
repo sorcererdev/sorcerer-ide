@@ -47,6 +47,14 @@ impl<'a> ThroughTheList<'a> {
             .or_else(|| self.where_its_block_was(index))
     }
 
+    /// Whether the text around `at` is shown still: its line is, or its block. Otherwise [`Self::place`] gives
+    /// a place in a text that `at` never was in.
+    pub(crate) fn still_shows(&self, at: Position) -> bool {
+        let mut before = self.before.iter();
+        let was = before.find(|one| one.number == at.block);
+        was.is_none_or(|was| self.on_its_line(was, at).is_some() || self.in_its_block(at).is_some())
+    }
+
     /// Where the stretch from `start` to `end` is now, or `None` where it is no longer known to be the same
     /// text. It is for what is changed later and not looked at again before that.
     ///
@@ -71,14 +79,12 @@ impl<'a> ThroughTheList<'a> {
     /// The same line in a block that shows it at the same version of the file: in its own block, where that
     /// still has it, and otherwise in the first that does.
     fn on_its_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
-        let place = PlaceInFile::of(was, at.byte)?;
-        let is_of_the_same_text =
-            |one: &&WireBlock| one.file == was.file && one.version == was.version;
+        let place = PlaceInFile::of(was, at.byte, self.before)?;
         let its_own = self.after.iter().filter(|one| one.number == was.number);
         its_own
             .chain(self.after)
-            .filter(is_of_the_same_text)
-            .find_map(|one| place.in_block(one))
+            .filter(|one| are_of_one_text(one, was))
+            .find_map(|one| place.in_block(one, self.after))
     }
 
     /// The same byte of the block with the same number, or the end of its text where that is nearer. A block
@@ -93,7 +99,7 @@ impl<'a> ThroughTheList<'a> {
 
     /// The start of the line nearest to its own among those of its file.
     fn on_the_nearest_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
-        let line = PlaceInFile::of(was, at.byte)?.line;
+        let line = PlaceInFile::of(was, at.byte, self.before)?.line;
         let nearest_of = |one: &'a WireBlock| {
             let last = one.lines.0 + LineStarts::of(&one.text).count() - 1;
             (one, line.clamp(one.lines.0, last))
@@ -102,7 +108,7 @@ impl<'a> ThroughTheList<'a> {
         let (block, line) = of_its_file
             .map(nearest_of)
             .min_by_key(|(_, nearest)| (nearest.abs_diff(line), *nearest))?;
-        PlaceInFile { line, bytes_in: 0 }.in_block(block)
+        PlaceInFile { line, bytes_in: 0 }.in_block(block, self.after)
     }
 
     /// The first byte of the block that is number `index` in the order now, counted from 0, or of the next
@@ -122,24 +128,48 @@ impl<'a> ThroughTheList<'a> {
 }
 
 impl PlaceInFile {
-    /// Where byte `byte` of `block` is in its file. The end of a text is on its last line, behind the line end.
-    fn of(block: &WireBlock, byte: usize) -> Option<PlaceInFile> {
+    /// Where byte `byte` of `block`, one of `blocks`, is in its file. The end of a text is on its last line,
+    /// behind the line end.
+    fn of(block: &WireBlock, byte: usize, blocks: &[WireBlock]) -> Option<PlaceInFile> {
         let starts = LineStarts::of(&block.text);
         let index = starts.index_of(byte)?;
         let start = starts.line(block.number, &block.text, index)?.start();
         Some(PlaceInFile {
             line: block.lines.0 + index,
-            bytes_in: byte - start,
+            bytes_in: byte - start + bytes_of_the_line_above(blocks, block, index),
         })
     }
 
-    /// The same place in `block`, or `None` where that does not show the line.
-    fn in_block(&self, block: &WireBlock) -> Option<Position> {
+    /// The same place in `block`, one of `blocks`, or `None` where that does not show the line. Bytes of the line
+    /// that are in a block above are at its start.
+    fn in_block(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<Position> {
         let index = self.line.checked_sub(block.lines.0)?;
         let starts = LineStarts::of(&block.text);
         let line = starts.line(block.number, &block.text, index)?;
-        shows_a_text(block).then(|| line.at(line.start() + self.bytes_in))
+        let above = bytes_of_the_line_above(blocks, block, index);
+        shows_a_text(block).then(|| line.at(line.start() + self.bytes_in.saturating_sub(above)))
     }
+}
+
+/// How many bytes of the line `index` of `block`, counted from 0, are in the blocks above it. It is 0 but for
+/// the first line of a block that begins inside a line, and the core says of none that it does. An undo can
+/// leave `    }` as the last of block 1 and its line end as all of block 2, until the two are made one: 5
+/// bytes of the line of block 2 are then above it.
+fn bytes_of_the_line_above(blocks: &[WireBlock], block: &WireBlock, index: usize) -> usize {
+    if index > 0 {
+        return 0;
+    }
+    let above = blocks.iter().take_while(|one| one.number != block.number);
+    above
+        .filter(|one| are_of_one_text(one, block) && one.lines.1 == block.lines.0)
+        .filter_map(|one| one.text.rsplit('\n').next())
+        .map(str::len)
+        .sum()
+}
+
+/// Whether both are parts of the same file at the same version.
+fn are_of_one_text(one: &WireBlock, other: &WireBlock) -> bool {
+    one.file == other.file && one.version == other.version
 }
 
 /// Whether the window has a text of `block`: one that is out of date keeps the last, if there was one.

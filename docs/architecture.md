@@ -762,7 +762,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   in whichever block shows that line now. With `later` typed below `now`, the cursor on line 38 is so in the new
   block once `now` is divided. Where the line is in no block at that version the place keeps its byte in its
   own block; where that is gone it goes to the nearest line of its file, and with none left to the block
-  that has the place of its own in the order. An indent or a text to paste over that is not known to be
+  that has the place of its own in the order. A selection with an end whose text is gone so has its anchor at its
+  head. An indent or a text to paste over that is not known to be
   the same text any more is let go. No key is lost by it: a begun sequence, a count, an operator that waits and an
   open composition are no places.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another

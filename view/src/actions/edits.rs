@@ -194,10 +194,23 @@ impl Landing {
     }
 
     /// The same with its place where `through` has it, now that the blocks are others. `None` where no block
-    /// shows a text.
+    /// shows a text. It is one that has gone past the text of its edit, so it goes `back` first: a paste of
+    /// three lines may be cut by a division, and the first of them is then in another block than the end.
     pub(crate) fn carried(self, through: &ThroughTheList) -> Option<Landing> {
-        let at = through.place(self.at)?;
-        Some(Landing { at, ..self })
+        let at = through.place(self.back_from(self.at))?;
+        Some(Landing {
+            at,
+            back: 0,
+            ..self
+        })
+    }
+
+    /// `at`, and from there as many bytes to the left as `back` says.
+    fn back_from(&self, at: Position) -> Position {
+        Position {
+            byte: at.byte.saturating_sub(self.back),
+            ..at
+        }
     }
 
     /// The empty selection it leaves in `text`, the text after the edit, `at` being a place in it.

@@ -231,12 +231,19 @@ impl Selection {
     }
 
     /// The selection once the blocks are others: each end where [`ThroughTheList::place`] has it. The head goes
-    /// on wanting its column. `None` where no block shows a text.
+    /// on wanting its column. Where the text around one end is shown no more the anchor is at the head, as nobody
+    /// chose what is between the two then. `None` where no block shows a text.
     pub(crate) fn carried(&self, through: &ThroughTheList) -> Option<Selection> {
-        Some(Selection {
+        let still_shows_both = through.still_shows(self.anchor) && through.still_shows(self.head);
+        let carried = Selection {
             anchor: through.place(self.anchor)?,
             head: through.place(self.head)?,
             ..*self
+        };
+        Some(if still_shows_both {
+            carried
+        } else {
+            carried.with_its_anchor_at_the_head()
         })
     }
 
