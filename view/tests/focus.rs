@@ -57,15 +57,6 @@ fn looks_asked_for(desk: &Desk) -> usize {
     looks.count()
 }
 
-/// What the core was asked, without the readings of the document. An edit can give its block a new label, which
-/// the core tells of in a moment of its own, and the view then reads the document again. So a reading can
-/// stand anywhere after the edit, or be missing.
-fn asked_beside_readings(desk: &Desk) -> Vec<Request> {
-    let mut asked = desk.link.requests_seen();
-    asked.retain(|request| !matches!(request, Request::DocumentText { .. }));
-    asked
-}
-
 /// Shows the function `at` of version A in `main`, and nothing else of the file.
 fn show_the_function_at(core: &TestCore) {
     let functions = Request::Nodes {
@@ -192,7 +183,7 @@ fn a_key_pressed_while_the_look_is_asked_for_is_typed_in_its_turn() {
     desk.let_the_reply_come();
 
     assert_typed(&desk, "ne\n", 0, "normal");
-    let asked = asked_beside_readings(&desk);
+    let asked = desk.link.requests_seen();
     assert!(
         matches!(
             asked.as_slice(),
@@ -213,7 +204,7 @@ fn an_edit_that_is_to_be_sent_goes_before_the_look() {
     desk.link.ask(&edit).unwrap();
     desk.let_the_reply_come();
 
-    let asked = asked_beside_readings(&desk);
+    let asked = desk.link.requests_seen();
     assert!(
         matches!(
             asked.as_slice(),

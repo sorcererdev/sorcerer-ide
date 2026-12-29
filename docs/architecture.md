@@ -749,8 +749,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   has the blocks of `order`, in that order: each as it was given in full, or else as the copy had it. It reads
   the document again only where a push is missing, where `order` has a block that nobody gave it, or where the
   push has no number, as from an older core. A reply can be here before a list from before it, so a block can be
-  given in full with an older text than the copy has: then only its label is taken, and after another finding
-  the document is read again. The view keeps the last text it showed of a
+  given in full with an older text than the copy has: then only its label is taken. After another finding
+  the document is read again, and so it is where the copy's text is out of date, as it may be of a core that ran
+  before. The view keeps the last text it showed of a
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
   why. When the block is found again, the `blocks_changed` that says so brings its text.

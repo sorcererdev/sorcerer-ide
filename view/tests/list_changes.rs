@@ -299,18 +299,42 @@ fn an_older_text_in_full_gives_its_label_only() {
 }
 
 /// The reply to a key had the text of the file that was back, before the loss was told of. Then the list
-/// says that the block is there, as it was at change 1. The changes since are in the text already, so
-/// nothing that comes later would show the block again.
+/// has the block as it was at change 1. The numbers do not say whether the text that was lost is the newer
+/// one: it may be of a core before this one. So nothing is taken from them,
+/// and the document is read.
 #[test]
-fn an_older_text_in_full_shows_a_lost_block_again() {
+fn an_older_text_in_full_of_a_lost_block_has_the_document_read() {
     let mut view = view_at(0, vec![block_after(2, "one\n")]);
     view.take(lost(1, 1));
 
     view.take(list_changed(2, &[1], vec![older_with_a_label(0)]));
 
-    let shown = &view.blocks()[0];
-    assert_eq!((shown.state.as_str(), shown.last_change), ("shown", 2));
-    assert_eq!(shown.text, "one\n");
+    assert_eq!(view.blocks()[0].state, "lost");
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    let read = labelled(block_after(2, "one\n"));
+    view.take(document_at(2, vec![read.clone()]));
+    assert_eq!(view.blocks(), [read]);
+    assert_eq!(view.next_request(), None);
+}
+
+/// The core was started again while the file was gone, and counts its changes from 0. The text that the
+/// window kept is of the core before, at change 7, and is not the newer one.
+#[test]
+fn a_file_that_comes_back_on_another_core_shows_its_text_of_now() {
+    let mut view = view_at(0, vec![block_after(7, "old\n")]);
+    view.take(Input::LinkClosed);
+    view.take(Input::LinkOpened);
+    view.take(document(vec![with_no_text("lost", first())]));
+    assert_eq!(view.blocks()[0].text, "old\n");
+
+    view.take(list_changed(1, &[1], vec![block_after(1, "new\n")]));
+    assert_eq!(view.blocks()[0].state, "lost");
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(1, vec![block_after(1, "new\n")]));
+    assert_eq!(view.blocks(), [block_after(1, "new\n")]);
+    view.take(pushed(change(2, 0, "x")));
+
+    assert_eq!(view.blocks()[0].text, "xnew\n");
     assert_eq!(view.next_request(), None);
 }
 

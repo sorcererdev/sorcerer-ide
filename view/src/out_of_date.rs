@@ -47,9 +47,10 @@ impl OutOfDate<'_> {
         matches!(self, OutOfDate::FileHasChanged)
     }
 
-    /// Whether the next change that a reply gives ends it. The core tells of a file that goes and of its return in
-    /// order, and the return is a change from the text that went, which is the one kept. Any other reason is
-    /// read and not told of, so a change says nothing of the text kept, and the document is read again.
+    /// Whether the next change that a reply gives ends it. The core tells of a file that goes and of its
+    /// return in order, and the return is a change from the text that went, which is the one kept. Any
+    /// other reason is read and not told of, so a change says nothing of the text kept, and the document is
+    /// read again.
     pub(crate) fn ends_with_a_change(&self) -> bool {
         matches!(self, OutOfDate::FileIsGone)
     }

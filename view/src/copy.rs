@@ -99,9 +99,9 @@ impl DocumentCopy {
     }
 
     /// The copy of `document`. Where the core gave no text of a block, as it is out of date, the block keeps
-    /// what this copy had of it (see `had_of` and `text_kept`). With
-    /// nothing to keep, the block is one of `never_had`, and the next change that a reply
-    /// gives to it has the document read again.
+    /// what this copy had of it (see `had_of` and `text_kept`). With nothing to keep, the block is one of
+    /// `never_had`, and the next change that a reply gives to it has the document
+    /// read again.
     fn read_again_as(&self, document: WireDocument) -> DocumentCopy {
         let mut read = DocumentCopy::of(document);
         for block in read.blocks.iter_mut().filter(|block| !is_up_to_date(block)) {
@@ -129,9 +129,10 @@ impl DocumentCopy {
     /// the finding that the block names, for its ranges are of that text. It moves the version,
     /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
     /// be read again. A block whose file is gone is judged the same, by the text it keeps, and a change that
-    /// is applied shows it again. So does the change that gave that text, told of after the loss (see
-    /// `there_again`). A change to a text that is out of date for any other reason, or that never
-    /// was here, has it read again. One to a block that the copy does not have does nothing.
+    /// is applied shows it again. Only a reply brings one: what is pushed for such a block is passed over. So does
+    /// the change that gave that text, when it comes after the loss (see `there_again`). A change to a text that
+    /// is out of date for any other reason, or that never was here, has it read again. One to a block that
+    /// the copy does not have does nothing.
     pub fn after_changes(self, changes: &[WireBlockChange]) -> (DocumentCopy, Applied) {
         let nothing_yet = Applied {
             changes: Vec::new(),
@@ -237,7 +238,8 @@ impl DocumentCopy {
     /// One that came with no text keeps the text it had. The reply to a key can be here before a list from
     /// before that key: the block at change 5 is then given at change 4. The text here is the newer one, and
     /// only the label is taken. After another finding the ranges are of another part of the file, so
-    /// nothing says how the two texts go together.
+    /// nothing says how the two texts go together. Nor does it where the text here is out of date: it may have
+    /// been kept from a core that ran before this one, and the two counted their changes apart.
     fn given_in_full(&self, given: &WireBlock) -> Option<WireBlock> {
         let Some(held) = self.had_of(given) else {
             return Some(given.clone());
@@ -248,26 +250,8 @@ impl DocumentCopy {
         if given.last_change >= held.last_change {
             return Some(given.clone());
         }
-        (given.finding == held.finding).then(|| self.labelled_as(held, given))
-    }
-
-    /// `held` with the label of `given`, an older text of the same block. Its file is there, so a block that
-    /// was out of date is shown again: no later push would say so.
-    fn labelled_as(&self, held: &WireBlock, given: &WireBlock) -> WireBlock {
-        let labelled = WireBlock {
-            kind: given.kind.clone(),
-            first_line: given.first_line.clone(),
-            ..held.clone()
-        };
-        if is_up_to_date(held) {
-            return labelled;
-        }
-        WireBlock {
-            state: SHOWN.to_string(),
-            reason: None,
-            unsaved: self.on_the_disk.get(&held.file) != Some(&held.version),
-            ..labelled
-        }
+        let is_an_older_text_of_it = is_up_to_date(held) && given.finding == held.finding;
+        is_an_older_text_of_it.then(|| labelled_as(held, given))
     }
 
     fn step_of(&self, change: &WireBlockChange) -> Step {
@@ -449,6 +433,15 @@ fn text_kept(held: &WireBlock, given: &WireBlock) -> WireBlock {
         state: given.state.clone(),
         reason: given.reason.clone(),
         unsaved: given.unsaved,
+        ..held.clone()
+    }
+}
+
+/// `held` with the label of `given`, an older text of the same block.
+fn labelled_as(held: &WireBlock, given: &WireBlock) -> WireBlock {
+    WireBlock {
+        kind: given.kind.clone(),
+        first_line: given.first_line.clone(),
         ..held.clone()
     }
 }
