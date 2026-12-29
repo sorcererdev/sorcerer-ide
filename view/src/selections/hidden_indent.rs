@@ -103,7 +103,7 @@ pub enum FirstLine {
 
 impl FirstLine {
     /// The lines of `text` that have their start in it.
-    fn whole_lines_of(self, text: &str) -> impl Iterator<Item = &str> {
+    pub(crate) fn whole_lines_of(self, text: &str) -> impl Iterator<Item = &str> {
         text.lines().skip(match self {
             FirstLine::Whole => 0,
             FirstLine::BegunAbove => 1,

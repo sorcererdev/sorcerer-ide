@@ -4,6 +4,8 @@
 //! It goes by the line above and by brackets, and not by a syntax tree: at the moment a line is broken the code
 //! does not parse. This is the one place that knows what a language has to do with it.
 
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
 use std::iter::{repeat_n, successors};
 use std::ops::{ControlFlow, Range};
 
@@ -17,33 +19,39 @@ use crate::selections::text::{DocumentText, TAB_WIDTH, column_after};
 /// The brackets that a line is indented by, each opening one with its closing one.
 const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
 
-/// One level of indentation.
+/// One level of indentation. A block has one, found in its text when that arrives. What a person types or shifts in
+/// the block does not change it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Level {
+pub enum Level {
     Tab,
     /// So many blanks, at least 1.
     Blanks(usize),
 }
 
 impl Level {
-    /// That of lines which begin with `indents`, lines of only blanks left out: a tab where the first that is
-    /// indented starts with one, and otherwise the smallest step from a line to a deeper one next below it.
-    /// Lines with 0, 4, 8 and 4 blanks have a level of 4. Where no line is deeper than the one above it, it is a
-    /// tab where a tab is `hidden`, and otherwise 4 blanks for Rust and 2 for the rest.
-    fn of(indents: &[&str], hidden: &HiddenIndent, language: Option<Language>) -> Level {
-        let first_indented = indents.iter().find(|indent| !indent.is_empty());
+    /// That of a block of `file` which has just come with this `text`, of which the blanks that all its lines share as
+    /// indentation are `hidden`. Lines of only blanks do not count. It is a tab where the first that is indented
+    /// starts with one, and otherwise the commonest step from a line to a deeper one next below it. A step of 1 does
+    /// not count, and of two that are as common it is the usual one, or the smaller. Lines with 0, 4, 8, 0, 4 and
+    /// 6 have a level of 4. Where no line is deeper than the one above it, it is a tab where a tab is `hidden`, and
+    /// otherwise the usual level: 4 blanks for Rust and 2 for the rest.
+    pub fn of(text: &str, hidden: &HiddenIndent, file: &str) -> Level {
+        let language = language_of_file(file);
+        let whole_lines = hidden.first_line().whole_lines_of(text);
+        let lines: Vec<&str> = whole_lines
+            .filter(|line| !line.trim_matches([' ', '\t', '\r']).is_empty())
+            .map(|line| line.strip_prefix(hidden.as_str()).unwrap_or(line))
+            .collect();
+        let first_indented = lines.iter().find(|line| line.starts_with([' ', '\t']));
         let shows_it = first_indented.copied().unwrap_or(hidden.as_str());
         if shows_it.starts_with('\t') {
             return Level::Tab;
         }
-        let steps = indents
-            .windows(2)
-            .filter_map(|pair| width_of(pair[1]).checked_sub(width_of(pair[0])));
-        let smallest = steps.filter(|step| *step > 0).min();
-        Level::Blanks(smallest.unwrap_or(match language {
+        let usual = match language {
             Some(Language::Rust) => 4,
             _ => 2,
-        }))
+        };
+        Level::Blanks(commonest_step_in(&lines, usual, language).unwrap_or(usual))
     }
 
     /// `indent` with so many `levels` more.
@@ -86,6 +94,26 @@ impl Level {
     }
 }
 
+/// The commonest step of at least 2 columns from one of `lines` to a deeper one next below it. Of two that are as
+/// common it is the `usual` one, or else the smaller. `None` where no line is so much deeper.
+fn commonest_step_in(lines: &[&str], usual: usize, language: Option<Language>) -> Option<usize> {
+    let steps = lines.windows(2).filter_map(|pair| {
+        let above = indent_counted_in(pair[0], pair[0].len(), language);
+        let below = &pair[1][..pair[1].len() - pair[1].trim_start_matches([' ', '\t']).len()];
+        width_of(below).checked_sub(width_of(&above))
+    });
+    // Nobody indents by 1: that is the ` *` of a comment.
+    let counted = steps
+        .filter(|step| *step > 1)
+        .fold(BTreeMap::new(), |mut counted, step| {
+            *counted.entry(step).or_insert(0_usize) += 1;
+            counted
+        });
+    let rank = |(step, count): &(usize, usize)| (*count, *step == usual, Reverse(*step));
+    let commonest = counted.into_iter().max_by_key(rank);
+    commonest.map(|(step, _)| step)
+}
+
 /// `indent` less the tab at its end, or less at most `count` blanks there.
 fn less_at_the_end(indent: &str, count: usize) -> &str {
     indent.strip_suffix('\t').unwrap_or_else(|| {
@@ -104,7 +132,7 @@ pub(crate) struct Indentation<'a> {
     text: &'a DocumentText<'a>,
     /// The numbers in the document of the block's lines.
     lines: Range<usize>,
-    hidden: &'a HiddenIndent,
+    level: Level,
     language: Option<Language>,
 }
 
@@ -129,16 +157,9 @@ impl<'a> Indentation<'a> {
         Some(Indentation {
             text,
             lines: text.lines_of_the_block(at.block)?,
-            hidden: text.hidden_in(at.block)?,
+            level: text.level_in(at.block)?,
             language: language_of_file(&block.file),
         })
-    }
-
-    /// One level, as the lines of the block show it.
-    pub(crate) fn level(&self) -> Level {
-        let lines = self.lines.clone();
-        let indents: Vec<&str> = lines.filter_map(|number| self.indent_of(number)).collect();
-        Level::of(&indents, self.hidden, self.language)
     }
 
     /// The place right above the line `number`, for an empty line, with `below` as the first line below it.
@@ -183,7 +204,7 @@ impl<'a> Indentation<'a> {
                 _ if mark == closing => ControlFlow::Continue(closed + 1),
                 _ => ControlFlow::Continue(closed),
             });
-            still_closed.map_break(|()| line.indent().to_string())
+            still_closed.map_break(|()| line.indent(self.language))
         });
         opened.break_value()
     }
@@ -200,12 +221,13 @@ impl<'a> Indentation<'a> {
 
     fn after_the_line_above(&self, above: Position, closing: Option<char>) -> Option<String> {
         let above = self.lines_up_from(above).find(WholeLine::has_text)?;
+        let indent = above.indent(self.language);
         Some(if above.opens_a_level(self.language) {
-            self.level().deeper(above.indent(), 1)
+            self.level.deeper(&indent, 1)
         } else if closing.is_some() {
-            self.level().less(above.indent()).to_string()
+            self.level.less(&indent).to_string()
         } else {
-            above.indent().to_string()
+            indent
         })
     }
 
@@ -267,9 +289,8 @@ impl WholeLine {
         !self.text[..self.end].trim_matches([' ', '\t']).is_empty()
     }
 
-    fn indent(&self) -> &str {
-        let text = self.text[..self.end].trim_start_matches([' ', '\t']);
-        &self.text[..self.end - text.len()]
+    fn indent(&self, language: Option<Language>) -> String {
+        indent_counted_in(&self.text, self.end, language)
     }
 
     /// The last character of its code that is no blank: the `{` of `if a { // why`.
@@ -284,6 +305,29 @@ impl WholeLine {
             is_a_key || BRACKETS.iter().any(|(opening, _)| *opening == last)
         })
     }
+}
+
+/// The indentation that `line`, up to its byte `end`, counts with for the lines below it: the blanks at its start,
+/// and in YAML, where a key behind a dash begins a mapping, blanks up to that key. `  - with:` counts with four and
+/// `  - a` with two.
+fn indent_counted_in(line: &str, end: usize, language: Option<Language>) -> String {
+    let text = line[..end].trim_start_matches([' ', '\t']);
+    let blanks = end - text.len();
+    let up_to_the_key = match language {
+        Some(Language::Yaml) => length_before_a_key(&code_in(line, language)[blanks..end]),
+        _ => None,
+    };
+    line[..blanks].to_string() + &" ".repeat(up_to_the_key.unwrap_or(0))
+}
+
+/// How many bytes `code` has before its first key, where that is behind a dash: 2 for `- a: b`, and 4 for `- - a:`.
+fn length_before_a_key(code: &str) -> Option<usize> {
+    let behind = code.strip_prefix("- ")?.trim_start_matches(' ');
+    let length = code.len() - behind.len();
+    let begins_with_a_key = !behind.starts_with(['{', '['])
+        && (behind.contains(": ") || behind.trim_end().ends_with(':'));
+    let further = length_before_a_key(behind).or(begins_with_a_key.then_some(0))?;
+    Some(length + further)
 }
 
 fn opening_of(closing: char) -> Option<char> {

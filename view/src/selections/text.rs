@@ -4,9 +4,8 @@
 
 use std::ops::{Range, RangeInclusive};
 
-use crate::selections::hidden_indent::HiddenIndent;
-
-use crate::selections::hidden_indent::FirstLine;
+use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
+use crate::selections::indentation::Level;
 use crate::selections::position::Position;
 
 /// How many columns a tab stop is apart.
@@ -301,6 +300,8 @@ pub struct BlockText<'a> {
     pub line_starts: &'a LineStarts,
     /// The indentation of `text` that is not drawn.
     pub hidden: &'a HiddenIndent,
+    /// How far apart its indentations are.
+    pub level: Level,
     pub first_line_in_file: usize,
 }
 
@@ -316,6 +317,7 @@ struct BlockInDocument<'a> {
     text: &'a str,
     line_starts: &'a LineStarts,
     hidden: &'a HiddenIndent,
+    level: Level,
     first_line_in_file: usize,
     /// The row of its header.
     first_row: usize,
@@ -338,6 +340,7 @@ impl<'a> DocumentText<'a> {
                     text: block.text,
                     line_starts: block.line_starts,
                     hidden: block.hidden,
+                    level: block.level,
                     first_line_in_file: block.first_line_in_file,
                     first_row,
                     first_line,
@@ -547,6 +550,12 @@ impl<'a> DocumentText<'a> {
     pub(crate) fn hidden_in(&self, number: u64) -> Option<&'a HiddenIndent> {
         let block = self.blocks.iter().find(|block| block.number == number)?;
         Some(block.hidden)
+    }
+
+    /// One level of indentation in the block numbered `number`, or `None` where it is not in the document.
+    pub(crate) fn level_in(&self, number: u64) -> Option<Level> {
+        let block = self.blocks.iter().find(|block| block.number == number)?;
+        Some(block.level)
     }
 
     /// The number in the document of line `wanted`, from 1, of the file that the block of `at`

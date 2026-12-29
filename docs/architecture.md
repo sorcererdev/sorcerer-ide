@@ -875,7 +875,8 @@ names them.
     hidden indentation, which columns count from and which motions and objects do not pass. Movement is by
     `char`, not by grapheme. `indentation.rs` has the one rule for how deep a new line begins, and how wide a
     level is in a block: it goes by the drawn lines above and by brackets, not by a syntax tree, as the code
-    does not parse while a line is broken, and no other file knows what a language has to do with it. A
+    does not parse while a line is broken, and no other file knows what a language has to do with it. The layout
+    keeps the level beside the hidden indentation, and as long. A
     change that somebody else made leaves each selection on its text (`following.rs`), and so does a change
     of which blocks there are (`through_the_list.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),

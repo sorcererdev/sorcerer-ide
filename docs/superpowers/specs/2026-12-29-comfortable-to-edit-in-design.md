@@ -114,10 +114,14 @@ decides, and with neither it is the left edge.
 - It holds for `enter`, `o` and `O`, on a blank line too.
 - `enter` between `{` and `}` puts the bracket on a line of its own and the cursor on an indented line
   between. A closing bracket typed as the first character of a line moves the line to the indentation of the
-  line that opened it.
+  line that opened it. So does a pasted text of one line, and one of several goes in as it is.
 - An indentation that nobody typed after is taken out again, as now.
-- One level is what the block uses: a tab where its lines start with tabs, and otherwise the smallest step from
-  a line to a deeper one below it. A block that shows none has 4 blanks for Rust and 2 for the rest.
+- One level is the block's, found when its text comes; what is typed there does not change it. It is a tab where
+  its lines start with tabs, and otherwise the commonest step from a line to a deeper one below it, steps of 1
+  not counted. Of two as common it is the usual one or the smaller. A block that shows none has the usual: 4
+  blanks for Rust and 2 for the rest.
+- In YAML a key behind a dash begins a mapping, so the line counts as indented up to that key: below
+  `  - with:` it is 6 blanks.
 - `tab` puts in blanks up to the next stop, or a tab where the block uses tabs. Backspace among the blanks at
   the start of a line goes back one stop.
 - `>` and `<` are operators: `>>`, `3>>`, `>j`, and `>` on a selection, which stays selected. `space > >` and

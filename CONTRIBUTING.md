@@ -127,6 +127,12 @@ one text can be pasted over several. `cmd-c` copies the selection, or the whole 
 `cmd-x` takes it out too. `cmd-v` puts the text in at the cursor, or in place of the selection, as if you had
 typed it. All three work while you type, and `cmd-v` in the prompt puts in the first line of the text.
 
+A new line begins as deep as the line above it, and one level deeper after an opening bracket (in YAML also after a
+`:`). A closing bracket typed first on a line gives the line the depth of the one that opened it. While you type,
+`tab` goes to the next level, and `backspace` among the blanks at a line's start goes back one. `>` and `<` move whole
+lines by a level: `>>`, `3>>`, `>j`, or a selection, which stays selected. `space > >` and `space < <` do it to the
+line. How wide a level is, the window reads off each block.
+
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
 - `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down

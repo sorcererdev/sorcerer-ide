@@ -5,7 +5,7 @@
 
 mod support;
 
-use support::{A_PATH, Desk, head, run};
+use support::{A_PATH, Clipboard, Desk, head, run};
 
 /// The built-in mapping, with the two keys that leave typing for the person who asked for this.
 const KEYS: &str = r#"
@@ -253,7 +253,13 @@ fn a_colon_opens_a_level_in_yaml_alone() {
             ("a: b#c:|\n", "enter", "a: b#c:\n  |\n"),
             ("a: b|\n", "enter", "a: b\n|\n"),
             ("a:\n  - b|\n", "enter", "a:\n  - b\n  |\n"),
-            ("a:\n    - b:|\n", "enter", "a:\n    - b:\n        |\n"),
+            // A key behind a dash begins a mapping, which goes on below that key.
+            ("a:\n  - with:|\n", "enter", "a:\n  - with:\n      |\n"),
+            ("a:\n  - name: a|\n", "enter", "a:\n  - name: a\n    |\n"),
+            ("a:\n  - - b: c|\n", "enter", "a:\n  - - b: c\n      |\n"),
+            ("a:\n  - \"b: c\"|\n", "enter", "a:\n  - \"b: c\"\n  |\n"),
+            ("a:\n  - b://c|\n", "enter", "a:\n  - b://c\n  |\n"),
+            ("a:\n    - b:|\n", "enter", "a:\n    - b:\n          |\n"),
         ],
     );
     assert_leaves(RUST, &[("a:|\n", "enter", "a:\n|\n")]);
@@ -279,16 +285,52 @@ fn a_level_is_what_the_block_shows() {
         (RUST, "a {|\n", "    "),
         (MARKDOWN, "a {|\n", "  "),
         (RUST, "a\n  b\nc {|\n", "  "),
-        // The smallest step counts, and a line of blanks is none.
+        // The commonest step counts.
+        (RUST, "a\n  b\nc\n  d\ne\n      f\ng {|\n", "  "),
+        // Of two as common it is the usual one, or else the smaller. A line of blanks is none.
+        (RUST, "a\n  b\nc\n    d\ne {|\n", "    "),
+        (YAML, "a:\n    b:\n      c: d\ne:|\n", "  "),
         (RUST, "a\n        b\n           \n          c\nd {|\n", "  "),
+        // Nobody indents by 1.
+        (RUST, "/*\n * n\n */\na {|\n", "    "),
+        (RUST, "/*\n * n\n */\na\n  b\nc {|\n", "  "),
         (RUST, "a\n\tb\nc {|\n", "\t"),
         // The first line that is indented says whether it is tabs.
         (RUST, "a\n\tb\n  c\nd {|\n", "\t"),
         (RUST, "a\n  b\n\tc\nd {|\n", "  "),
+        // In YAML a step is counted from the key behind the dash.
+        (YAML, "- a:\n    b: c\n- d:\n    e: f\ng:|\n", "  "),
     ] {
         let left = text.replacen('|', &format!("\n{level}|"), 1);
         assert_leaves(file, &[(text, "enter", &left)]);
     }
+}
+
+#[test]
+fn what_a_person_types_does_not_change_the_level() {
+    assert_leaves_from_normal(
+        RUST,
+        &[
+            ("a\n|b\nc\n", "> > > > > >", "a\n            |b\nc\n"),
+            ("a\n|b\nc\n", "V > > < escape", "a\n    |b\nc\n"),
+            (
+                "|a\nb\n",
+                "o tab tab x enter tab y escape",
+                "a\n        x\n            |y\nb\n",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_text_from_elsewhere_has_its_own_level() {
+    let mut desk = Desk::on_a_file(KEYS, RUST, "fn a() {}\n");
+    desk.core
+        .agent_replaces(RUST, "fn a() {}", "fn a() {\n  b;\n}\n");
+    desk.take_pushes_up_to(1);
+
+    desk.press("> >");
+    assert_eq!(desk.text(), "  fn a() {\n  b;\n}\n");
 }
 
 // --- A closing bracket that is typed ---
@@ -332,6 +374,23 @@ fn a_bracket_that_moved_its_line_is_part_of_one_undo() {
     assert_eq!(desk.text(), "a {\n");
     desk.press("ctrl-r");
     assert_eq!(desk.text(), "a {\n    b\n}\n");
+}
+
+/// The lines of a pasted text keep their indentations to each other.
+#[test]
+fn a_bracket_moves_its_line_only_where_one_line_is_put_in() {
+    for (held, left) in [
+        ("        }", "a {\n    b\n}\n"),
+        (
+            "        }\n        z\n",
+            "a {\n    b\n        }\n        z\n\n",
+        ),
+    ] {
+        let mut desk = desk_at(RUST, "a {\n    b\n|\n");
+        desk.clipboard = Clipboard::holding(held);
+        desk.press("i cmd-v");
+        assert_eq!(desk.text(), left, "{held:?}");
+    }
 }
 
 // --- Leaving, and doing it again ---

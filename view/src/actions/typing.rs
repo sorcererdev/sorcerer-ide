@@ -63,12 +63,10 @@ impl Typing<'_> {
     /// What goes in at `at` to come to the next stop.
     fn up_to_the_next_stop(&self, at: Position) -> String {
         let column = self.text.line_at(at).map(|line| line.column_of(at.byte));
-        let indentation = self.indentation_around(at);
-        column
-            .zip(indentation)
-            .map_or(String::new(), |(column, indentation)| {
-                indentation.level().up_to_the_next_stop(column)
-            })
+        let level = self.text.level_in(at.block);
+        column.zip(level).map_or(String::new(), |(column, level)| {
+            level.up_to_the_next_stop(column)
+        })
     }
 
     /// What `selection` covers, which for a cursor and nothing more is no text at its head.
@@ -116,13 +114,16 @@ impl Typing<'_> {
     }
 
     /// Where the line of what is `covered` is drawn from, and the indentation it gets with the closing bracket that
-    /// `typed` begins with. `None` where it stays as it is.
+    /// `typed` begins with. `None` where it stays as it is, as it does for a text of several lines: those keep their
+    /// indentations to each other.
     fn indent_of_what_it_closes(
         &self,
         covered: &Covered,
         typed: &str,
     ) -> Option<(Position, String)> {
-        let closing = closing_bracket_before_all(typed).filter(|_| !covered.whole_lines)?;
+        let is_one_line = typed.lines().count() == 1;
+        let closing =
+            closing_bracket_before_all(typed).filter(|_| is_one_line && !covered.whole_lines)?;
         let number = self.text.number_of_line_at(covered.start)?;
         let line = self.text.line(number)?;
         if covered.start.byte > line.first_non_blank() || self.text.is_begun_above(number) {
@@ -181,7 +182,7 @@ impl Typing<'_> {
         if !is_in_its_indent || self.text.is_begun_above(number) {
             return None;
         }
-        let level = self.indentation_around(head)?.level();
+        let level = self.text.level_in(head.block)?;
         let left = level.up_to_the_stop_before(line.drawn_blanks_before(head.byte));
         Some(line.at(line.edge() + left.len()))
     }

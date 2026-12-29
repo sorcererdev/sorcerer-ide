@@ -15,6 +15,7 @@ use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
+use crate::selections::indentation::Level;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 use crate::selections::through_the_list::first_line_of;
@@ -24,7 +25,7 @@ use crate::selections::through_the_list::first_line_of;
 const COLORED_AT_ONCE_BELOW: usize = 16 * 1024;
 
 /// How the texts that a layout is made anew for have come. It says whether a block goes on with the
-/// indentation it hides: what a person types here never changes that, and any other text has its own.
+/// indentation it hides and its level: what a person types here never changes them, and any other text has its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arrival {
     /// They were typed here.
@@ -53,38 +54,36 @@ impl DocumentLayout {
         arrival: Arrival,
         colors: &dyn Colors,
     ) -> DocumentLayout {
-        let hidden_still: Vec<Option<HiddenIndent>> = blocks
+        let still_in_force: Vec<StillInForce> = blocks
             .iter()
-            .map(|block| previous.hidden_still(block, blocks, arrival))
+            .map(|block| previous.still_in_force(block, blocks, arrival))
             .collect();
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
-        let laid_out = blocks
-            .iter()
-            .zip(hidden_still)
-            .map(|(block, hidden_still)| {
-                let first_line = first_line_of(block, blocks);
-                match take_the_layout_of(&mut previous, block) {
-                    Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
-                    old => BlockLayout::of(block, first_line, old, hidden_still, colors),
-                }
-            });
+        let laid_out = blocks.iter().zip(still_in_force).map(|(block, still)| {
+            let first_line = first_line_of(block, blocks);
+            match take_the_layout_of(&mut previous, block) {
+                Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
+                old => BlockLayout::of(block, first_line, old, still, colors),
+            }
+        });
         DocumentLayout {
             blocks: laid_out.collect(),
         }
     }
 
-    /// The indentation that `block`, one of the `blocks` there are now, goes on hiding, or `None` where that is
-    /// to be found in its text: in a text from elsewhere, and where a line with text does not have it any more.
+    /// What of the indentation of `block`, one of the `blocks` there are now, goes on as
+    /// it was: nothing of it in a text from elsewhere, and no hidden one where a line with text does not have it
+    /// any more.
     ///
     /// With `    fn a() {}` and `    fn b() {}` in one block that hides four blanks, the block that the second
-    /// is divided off as hides four too.
-    fn hidden_still(
+    /// is divided off as hides four too, and has the level of the two.
+    fn still_in_force(
         &self,
         block: &WireBlock,
         blocks: &[WireBlock],
         arrival: Arrival,
-    ) -> Option<HiddenIndent> {
+    ) -> StillInForce {
         let old = self.blocks.iter().find(|old| old.is_of(block));
         let goes_on_from = match arrival {
             Arrival::TypedHere => old,
@@ -94,9 +93,12 @@ impl DocumentLayout {
             },
             Arrival::FromElsewhere => None,
         };
-        goes_on_from.filter(|old| old.has_a_text()).and_then(|old| {
-            old.hidden
-                .still_in(&block.text, first_line_of(block, blocks))
+        let goes_on_from = goes_on_from.filter(|old| old.has_a_text());
+        goes_on_from.map_or_else(StillInForce::default, |old| StillInForce {
+            hidden: old
+                .hidden
+                .still_in(&block.text, first_line_of(block, blocks)),
+            level: Some(old.level),
         })
     }
 
@@ -171,6 +173,7 @@ impl DocumentLayout {
                     text: &block.text,
                     line_starts: &layout.line_starts,
                     hidden: &layout.hidden,
+                    level: layout.level,
                     first_line_in_file: block.lines.0,
                 }),
         )
@@ -208,6 +211,13 @@ fn take_the_layout_of(
         .and_then(Option::take)
 }
 
+/// What of a block's indentation goes on as it was, though its text is another. `None` is to be found in that text.
+#[derive(Default)]
+struct StillInForce {
+    hidden: Option<HiddenIndent>,
+    level: Option<Level>,
+}
+
 /// The header text, where each line starts, and the color of one block.
 struct BlockLayout {
     from: LaidOutFrom,
@@ -216,22 +226,25 @@ struct BlockLayout {
     line_starts: LineStarts,
     /// What is not drawn of each line.
     hidden: HiddenIndent,
+    /// One level of its indentation.
+    level: Level,
     colors: ShownColors,
 }
 
 impl BlockLayout {
     /// The layout of a block whose text is not the one laid out before. `before` is the layout it had, which
     /// has the colors that it was shown in, and the indentation it hides where the new text has no line to tell
-    /// one by. It is `None` for a block that is new. `hidden_still` is the indentation that the block goes on
-    /// hiding, if it does. A text comes only with a block that is up to date.
+    /// one by. It is `None` for a block that is new. `still` is what of the indentation the block goes on
+    /// with. A text comes only with a block that is up to date.
     fn of(
         block: &WireBlock,
         first_line: FirstLine,
         before: Option<BlockLayout>,
-        hidden_still: Option<HiddenIndent>,
+        still: StillInForce,
         colors: &dyn Colors,
     ) -> BlockLayout {
         let had_a_text = before.as_ref().is_some_and(BlockLayout::has_a_text);
+        let level_before = before.as_ref().map(|before| before.level);
         let (hidden, shown) = before
             .map(|before| (before.hidden, before.colors))
             .unwrap_or_default();
@@ -240,17 +253,23 @@ impl BlockLayout {
                 from: LaidOutFrom::of(block),
                 header: header_text(block),
                 line_starts: LineStarts::default(),
+                level: level_before.unwrap_or_else(|| Level::of("", &hidden, &block.file)),
                 hidden,
                 colors: shown,
             };
         }
         let hidden_before = had_a_text.then_some(&hidden);
+        let hidden = still
+            .hidden
+            .unwrap_or_else(|| HiddenIndent::of(&block.text, first_line, hidden_before));
         BlockLayout {
             from: LaidOutFrom::of(block),
             header: header_text(block),
             line_starts: LineStarts::of(&block.text),
-            hidden: hidden_still
-                .unwrap_or_else(|| HiddenIndent::of(&block.text, first_line, hidden_before)),
+            level: still
+                .level
+                .unwrap_or_else(|| Level::of(&block.text, &hidden, &block.file)),
+            hidden,
             colors: shown.of_the_next_text(block, colors),
         }
     }

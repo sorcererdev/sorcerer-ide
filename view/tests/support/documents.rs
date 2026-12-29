@@ -9,6 +9,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::selections::hidden_indent::HiddenIndent;
+use sorcerer_ide_view::selections::indentation::Level;
 use sorcerer_ide_view::selections::text::{BlockText, LineStarts};
 use std::sync::LazyLock;
 
@@ -89,6 +90,7 @@ pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -
         text,
         line_starts,
         hidden: &NOTHING,
+        level: Level::Blanks(4),
         first_line_in_file: 1,
     }
 }

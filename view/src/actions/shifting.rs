@@ -7,8 +7,7 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Sideways;
 use crate::actions::edits::{LONGEST_TEXT, Landing, MadeOf, OnItsLine, Replaced};
-use crate::selections::indentation::{Indentation, Level};
-use crate::selections::position::Position;
+use crate::selections::indentation::Level;
 use crate::selections::selection::Covered;
 use crate::selections::text::{DocumentText, Line};
 
@@ -37,7 +36,7 @@ impl Shift {
         let shift = self.no_longer_than_can_be_told(lines.len());
         blocks
             .iter()
-            .flat_map(|block| shift.of_those_in(block, &lines, text, blocks))
+            .flat_map(|block| shift.of_those_in(block.number, &lines, text))
             .collect()
     }
 
@@ -53,25 +52,16 @@ impl Shift {
     /// The edits of those of `lines` that are in `block`.
     fn of_those_in(
         self,
-        block: &WireBlock,
+        block: u64,
         lines: &BTreeSet<usize>,
         text: &DocumentText,
-        blocks: &[WireBlock],
     ) -> Vec<Replaced> {
-        let its_lines = text.lines_of_the_block(block.number).unwrap_or_default();
-        let mut in_it = lines.range(its_lines).peekable();
-        let start = Position {
-            block: block.number,
-            byte: 0,
-        };
-        // The level is read off all the lines of the block, so not for one that has none to shift.
-        let indentation = in_it
-            .peek()
-            .and_then(|_| Indentation::around(start, text, blocks));
-        let Some(level) = indentation.map(|indentation| indentation.level()) else {
+        let its_lines = text.lines_of_the_block(block);
+        let Some((its_lines, level)) = its_lines.zip(text.level_in(block)) else {
             return Vec::new();
         };
-        in_it
+        lines
+            .range(its_lines)
             .filter_map(|number| text.line(*number))
             .map(|line| self.of_line(line, level))
             .collect()
