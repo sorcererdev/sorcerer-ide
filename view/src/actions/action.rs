@@ -123,6 +123,16 @@ pub enum OperatorName {
     Delete,
     /// As `Delete`, but whole lines leave one line to type on, which has the indent of the first.
     Change,
+    /// Moves whole lines by one level of indentation, or a selection by as many as the count says. It copies
+    /// nothing.
+    Shift(Sideways),
+}
+
+/// The way that lines are shifted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sideways {
+    Right,
+    Left,
 }
 
 /// A side of a line. `open_line above` makes a line above the cursor's.
@@ -155,6 +165,9 @@ pub enum Action {
     /// Takes out what the selections cover, but of whole lines leaves one to type on. It never waits for
     /// a motion.
     Change,
+    /// Shifts the lines of what is selected, or the cursor's, by as many levels as the count says. What is
+    /// selected stays so.
+    Shift(Sideways),
     /// Puts the text of the clipboard beside each cursor, or in place of what is selected.
     Paste(Place),
     /// Names the clipboard, `+` or `"`, for the next copy, delete, change or paste, which uses it anyway: there is
@@ -230,6 +243,8 @@ static PLAIN: &[(&str, Action)] = &[
     ("copy", Action::Copy),
     ("delete", Action::Delete),
     ("change", Action::Change),
+    ("shift_right", Action::Shift(Sideways::Right)),
+    ("shift_left", Action::Shift(Sideways::Left)),
     ("cancel", Action::Cancel),
     ("delete_back", Action::DeleteBack),
     ("indent", Action::Indent),
@@ -374,6 +389,8 @@ const OPERATORS: &[(&str, OperatorName)] = &[
     ("copy", OperatorName::Copy),
     ("delete", OperatorName::Delete),
     ("change", OperatorName::Change),
+    ("shift_right", OperatorName::Shift(Sideways::Right)),
+    ("shift_left", OperatorName::Shift(Sideways::Left)),
 ];
 
 impl OperatorName {
@@ -486,6 +503,7 @@ impl Action {
             | Action::Copy
             | Action::Delete
             | Action::Change
+            | Action::Shift(_)
             | Action::Paste(_)
             | Action::CountDigit(_)
             | Action::Set { .. }

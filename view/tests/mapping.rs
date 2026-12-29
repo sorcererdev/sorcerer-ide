@@ -445,7 +445,10 @@ fn the_editor_has_four_contexts_of_its_own() {
     assert_eq!(
         words,
         [
-            ("waiting", "nothing copy delete change".to_string()),
+            (
+                "waiting",
+                "nothing copy delete change shift_right shift_left".to_string()
+            ),
             ("count", "none begun".to_string()),
             ("prompt", "closed open".to_string()),
             ("list", "closed open".to_string()),

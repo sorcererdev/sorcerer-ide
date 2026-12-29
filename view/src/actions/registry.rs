@@ -59,6 +59,16 @@ static REGISTRY: &[Entry] = &[
         "Puts the selected text on the clipboard and takes it out, but of whole lines leaves one to type on.",
     ),
     entry(
+        "shift_right",
+        "",
+        "Indents the selected lines, or the cursor's, by a level, or by as many as the count says.",
+    ),
+    entry(
+        "shift_left",
+        "",
+        "Takes a level of indentation from the selected lines, or as many as the count says.",
+    ),
+    entry(
         "paste",
         "<place>",
         "Puts the clipboard's text after or before the cursor, as often as the count says, or in place of what is selected, which `after` copies.",

@@ -45,7 +45,14 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
 
     pause(&mut view);
 
-    let after_space = ["space ?", "space a", "space x", "space w"];
+    let after_space = [
+        "space ?",
+        "space a",
+        "space x",
+        "space w",
+        "space > >",
+        "space < <",
+    ];
     assert_eq!(listed(&view), spelled(&after_space));
     assert_eq!(menu_after(BUILT_IN, "g"), spelled(&["g g"]));
 }
@@ -157,7 +164,14 @@ fn the_menu_has_the_names() {
         lines.iter().map(|line| line.label().to_string()).collect()
     };
 
-    let after_space = ["show all keys", "add a block", "remove this block", "save"];
+    let after_space = [
+        "show all keys",
+        "add a block",
+        "remove this block",
+        "save",
+        "shift right",
+        "shift left",
+    ];
     assert_eq!(labels_after("space"), after_space);
     assert_eq!(labels_after("g"), ["move first_line"]);
 }

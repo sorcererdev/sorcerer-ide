@@ -881,8 +881,9 @@ names them.
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
     the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. A key is bound to a
     **row** of them, which pauses at one that asks the core for something and goes on with the answer
-    (`row.rs`). `typing.rs`, `operators.rs` and `pasting.rs` work out the edits of the actions that change
-    text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's end. They
+    (`row.rs`). `typing.rs`, `operators.rs`, `shifting.rs` and `pasting.rs` work out the edits of the actions
+    that change text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's
+    end. A shift of whole lines leaves what is selected on its text, so that it can be shifted again. They
     say the edit of the text as it is drawn, and `in_the_file.rs` turns it into the edit of the file, in one
     place for all of them: a line with text gets the hidden indentation, and a line with nothing drawn on it
     stays empty. An edit from one block into the next is one edit where the two are neighbors in the file, and
@@ -906,7 +907,8 @@ names them.
     rules of `p`, and `insert_clipboard` has the row go on with an `insert_text` of it, so that `cmd-v` is
     typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
-    `delete` or `change`, and `count`, `prompt` and `list`), `prompt.rs`, `composition.rs` (text of the input
+    `delete`, `change`, `shift_right` or `shift_left`, and `count`, `prompt` and `list`), `prompt.rs`,
+    `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
   - the **changes** (`changes.rs`): which edits are one undo, what `repeat` does again, and the

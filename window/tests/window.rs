@@ -640,7 +640,17 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
 
     pass(cx, 1);
     let menu = keys_listed(&window, cx).expect("the menu is shown");
-    assert_eq!(menu, ["space ?", "space a", "space x", "space w"]);
+    assert_eq!(
+        menu,
+        [
+            "space ?",
+            "space a",
+            "space x",
+            "space w",
+            "space > >",
+            "space < <"
+        ]
+    );
 }
 
 #[gpui::test]

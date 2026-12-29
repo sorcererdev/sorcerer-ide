@@ -46,11 +46,11 @@ impl Level {
         }))
     }
 
-    /// `indent` with one level more.
-    pub(crate) fn deeper(self, indent: &str) -> String {
+    /// `indent` with so many `levels` more.
+    pub(crate) fn deeper(self, indent: &str, levels: usize) -> String {
         match self {
-            Level::Tab => format!("\t{indent}"),
-            Level::Blanks(count) => indent.to_string() + &" ".repeat(count),
+            Level::Tab => "\t".repeat(levels) + indent,
+            Level::Blanks(count) => indent.to_string() + &" ".repeat(count).repeat(levels),
         }
     }
 
@@ -201,7 +201,7 @@ impl<'a> Indentation<'a> {
     fn after_the_line_above(&self, above: Position, closing: Option<char>) -> Option<String> {
         let above = self.lines_up_from(above).find(WholeLine::has_text)?;
         Some(if above.opens_a_level(self.language) {
-            self.level().deeper(above.indent())
+            self.level().deeper(above.indent(), 1)
         } else if closing.is_some() {
             self.level().less(above.indent()).to_string()
         } else {

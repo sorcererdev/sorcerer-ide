@@ -11,6 +11,7 @@ pub mod pasting;
 pub mod registry;
 pub mod row;
 pub mod run;
+pub mod shifting;
 pub mod typing;
 // spellbook:end view-files-of-a-folder
 // spellbook:region view-folders-of-a-folder (from view/src/actions/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

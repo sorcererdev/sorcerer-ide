@@ -226,6 +226,15 @@ fn any_keys_by(chance: &mut Chance) -> Vec<String> {
         "v w cmd-v",
         "V cmd-x",
         "v j cmd-c",
+        "> >",
+        "> >",
+        "< <",
+        "> j",
+        "< k",
+        "V j > escape",
+        "v j 2 > < escape",
+        "v w > d",
+        ".",
     ];
     let to_type_after = ["o", "O", "i", "A", "I", "a", "c w", "c c", "C", "v j c"];
     let which = chance.below(alone.len() + to_type_after.len());
@@ -244,6 +253,8 @@ fn any_keys_by(chance: &mut Chance) -> Vec<String> {
         "cmd-c",
         "cmd-x",
         "cmd-v",
+        "{",
+        "}",
     ];
     let begun_with = to_type_after[which - alone.len()].to_string();
     let how_many = chance.below(6);

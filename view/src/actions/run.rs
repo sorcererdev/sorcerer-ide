@@ -55,6 +55,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Copy
         | Action::Delete
         | Action::Change
+        | Action::Shift(_)
         | Action::Paste(_)
         | Action::Register(_)
         | Action::CountDigit(_)
@@ -117,7 +118,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Copy | Action::Delete | Action::Change => {
             view.covered().iter().any(|covered| !covered.is_empty())
         }
-        Action::Paste(_) => has_a_cursor,
+        Action::Paste(_) | Action::Shift(_) => has_a_cursor,
         Action::Register(name) => name.is_none_or(is_a_register),
         Action::CountDigit(digit) => *digit > 0 || view.waiting().is_typing_a_number(),
         Action::Set { context, value } => view.whole_context().can_be_set(context, value),
@@ -141,11 +142,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
 }
 
 /// Whether `action` would have something to ask of the core, as the view is now. A motion does while a
-/// `delete` or a `change` waits for it.
+/// `delete`, a `change` or a shift waits for it.
 fn asks_the_core(action: &Action, view: &View) -> bool {
     match action {
         Action::Delete
         | Action::Change
+        | Action::Shift(_)
         | Action::Paste(_)
         | Action::DeleteBack
         | Action::Indent
@@ -352,6 +354,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         Action::Operator(_) | Action::Copy => ToTheHeads::UsesThem,
         Action::Delete
         | Action::Change
+        | Action::Shift(_)
         | Action::Paste(_)
         | Action::Register(_)
         | Action::CountDigit(_)
@@ -406,9 +409,10 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Cancel => ToARecord::IsInIt,
         Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
         Action::InsertText(_) if view.prompt().is_some() => ToARecord::NeverInOne,
-        Action::Operator(OperatorName::Delete | OperatorName::Change)
+        Action::Operator(OperatorName::Delete | OperatorName::Change | OperatorName::Shift(_))
         | Action::Delete
         | Action::Change
+        | Action::Shift(_)
         | Action::Indent
         | Action::Paste(_)
         | Action::InsertText(_) => ToARecord::EditsWhatIsSelected,
@@ -447,7 +451,7 @@ fn step_of(action: &Action, row: &Row, view: &View) -> Recording {
         let step = Recording::of(vec![Action::Operator(operator.name), action.clone()]);
         return match operator.name {
             OperatorName::Copy => step,
-            OperatorName::Delete | OperatorName::Change => {
+            OperatorName::Delete | OperatorName::Change | OperatorName::Shift(_) => {
                 step.with_the_edit(edit_on(EditOn::TheCursor, view))
             }
         };
@@ -470,6 +474,7 @@ fn as_recorded(action: &Action, view: &View) -> Action {
                 OperatorName::Copy => Action::Copy,
                 OperatorName::Delete => Action::Delete,
                 OperatorName::Change => Action::Change,
+                OperatorName::Shift(way) => Action::Shift(*way),
             }
         }
         _ => action.clone(),
@@ -526,6 +531,7 @@ impl ToAnOperator<'_> {
             | Action::Copy
             | Action::Delete
             | Action::Change
+            | Action::Shift(_)
             | Action::Paste(_)
             | Action::Set { .. }
             | Action::DeleteBack
@@ -566,6 +572,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Copy => return view.act_on_the_selections(OperatorName::Copy),
         Action::Delete => return view.act_on_the_selections(OperatorName::Delete),
         Action::Change => return view.act_on_the_selections(OperatorName::Change),
+        Action::Shift(way) => return view.act_on_the_selections(OperatorName::Shift(*way)),
         Action::Paste(place) => return view.paste(*place),
         Action::Register(_) => view.wait_for(view.waiting().clone().with_the_number_finished()),
         Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),

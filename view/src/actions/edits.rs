@@ -37,8 +37,8 @@ pub struct PlannedEdits {
     pub copied: Option<Register>,
 }
 
-/// Where a selection is empty after an edit: `at`, a place in the text before it, followed through
-/// the reply with text at it going before it, then `back` bytes to the left, then `then`.
+/// Where a selection is after an edit, empty but for one that keeps an `anchor`: `at`, a place in the text before
+/// it, followed through the reply with text at it going before it, then `back` bytes to the left, then `then`.
 ///
 /// For text that takes the place of a stretch, `at` is where the stretch starts: the head is then
 /// after the text. With 1 `back` it is on the last character of a text that ends in ASCII.
@@ -49,6 +49,9 @@ pub struct Landing {
     pub then: OnItsLine,
     /// Given by `enter` at the end of `  a`, and by `backspace` after it, which leaves one blank of the two.
     pub indent: Indent,
+    /// The other end of a selection that stays on its text, as after a shift of its lines. It is a place in the
+    /// text before the edit, as `at` is. `None` leaves the selection empty.
+    pub anchor: Option<Position>,
 }
 
 /// What a head does last, on the line it has come to.
@@ -193,8 +196,9 @@ impl PlannedEdits {
         let landings = self.landings.iter();
         landings
             .filter_map(|landing| {
-                let own = own.get(&landing.at.block).copied();
-                landed(*landing, own, changes, lists)
+                landing.with_each_end(|end| {
+                    landed(end, own.get(&end.at.block).copied(), changes, lists)
+                })
             })
             .collect()
     }
@@ -217,7 +221,11 @@ impl PlannedEdits {
             .flat_map(|index| ends_of_the_texts(&changes[index], &changes[index + 1..]));
         let landings = self.landings.iter().zip(ends);
         landings
-            .map(|(landing, at)| Landing { at, ..*landing })
+            .map(|(landing, at)| Landing {
+                at,
+                anchor: None,
+                ..*landing
+            })
             .collect()
     }
 }
@@ -254,7 +262,7 @@ fn at_a_landing(change: &WireBlockChange, own: Option<u64>) -> TextAtThePlace {
 }
 
 /// Where the cursor goes after an undo or a redo that brought `changes`, those the view did not have, in
-/// the text they leave: the start of the first edit that a person made. Text that comes there after it
+/// the text they leave: the start of the topmost edit of the first that a person made. Text that comes there after it
 /// goes after the cursor. `None` when no person changed any text of a block.
 ///
 /// An undo takes `now` typed at 1033 out letter by letter, the `w` at 1035 first. The two letters before
@@ -264,10 +272,13 @@ pub(crate) fn landing_of_a_turn(changes: &[WireBlockChange]) -> Option<Landing> 
         |change: &WireBlockChange| change.author == "person" && !change.edits.is_empty();
     let first = changes.iter().position(is_by_a_person)?;
     let (change, later) = changes[first..].split_first()?;
-    let (edit, later_edits) = change.edits.split_first()?;
+    let starts = change.edits.iter().enumerate().map(|(index, edit)| {
+        let later_edits = &change.edits[index + 1..];
+        byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt)
+    });
     let start = Position {
         block: change.block,
-        byte: byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt),
+        byte: starts.min()?,
     };
     let after_all = position_after(start, later, TextAtThePlace::GoesAfterIt);
     Some(Landing::at(after_all))
@@ -281,6 +292,15 @@ impl Landing {
             back: 0,
             then: OnItsLine::Stays,
             indent: Indent::NotGiven,
+            anchor: None,
+        }
+    }
+
+    /// One that leaves `selection` as it is, on the text it was on.
+    pub(crate) fn on_the_text_of(selection: &Selection) -> Landing {
+        Landing {
+            anchor: Some(selection.anchor()),
+            ..Landing::at(selection.head())
         }
     }
 
@@ -293,6 +313,16 @@ impl Landing {
             at,
             back: 0,
             ..self
+        })
+    }
+
+    /// The same once the core has made its edit, with each end followed by itself, as `landed` has it: the two
+    /// may be in blocks of different files. An anchor that is nowhere any more leaves the selection empty.
+    fn with_each_end(self, landed: impl Fn(Landing) -> Option<Landing>) -> Option<Landing> {
+        let anchor = self.anchor.and_then(|anchor| landed(Landing::at(anchor)));
+        Some(Landing {
+            anchor: anchor.map(|anchor| anchor.at),
+            ..landed(self)?
         })
     }
 
@@ -318,7 +348,7 @@ impl Landing {
         }
     }
 
-    /// The empty selection it leaves in `text`, the text after the edit, `at` being a place in it.
+    /// The selection it leaves in `text`, the text after the edit, `at` and `anchor` being places in it.
     pub(crate) fn selection_in(&self, text: &DocumentText) -> Selection {
         let there = Position {
             byte: self.at.byte.saturating_sub(self.back),
@@ -329,7 +359,10 @@ impl Landing {
             OnItsLine::GoesToTheFirstNonBlank => line.at(line.first_non_blank()),
             OnItsLine::GoesToTheColumn(wanted) => wanted.on(&line),
         });
-        Selection::empty_at(head).not_past_its_line_end(text)
+        let cursor = Selection::empty_at(head).not_past_its_line_end(text);
+        self.anchor.map_or(cursor, |anchor| {
+            Selection::empty_at(anchor).with_head(cursor.head(), None)
+        })
     }
 }
 

@@ -2,10 +2,15 @@
 //! takes once it has waited for one.
 
 use crate::actions::action::{Object, OperatorName, Target};
+use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::operators::{Taken, TakenFromAll, copied, edits_of};
 use crate::actions::row::Ran;
+use crate::actions::shifting::{Shift, landing_on_the_first_line};
 use crate::selections::selection::Covered;
 use crate::view::View;
+
+/// Said by a shift of more levels than one request can have.
+const LINES_TOO_LONG: &str = "the lines would be too long";
 
 impl View {
     /// Has `operator` act on the selections, or wait for a motion when all are empty.
@@ -17,7 +22,8 @@ impl View {
         }
     }
 
-    /// Has `operator` act on what the selections cover. A copy leaves them as they are.
+    /// Has `operator` act on what the selections cover. A copy leaves them as they are, and a shift on the text
+    /// they were on.
     pub(crate) fn act_on_the_selections(&mut self, operator: OperatorName) -> Ran {
         let (covers, text) = (self.settings_in_force().selection, self.text());
         let taken: Vec<Taken> = self
@@ -25,6 +31,12 @@ impl View {
             .iter()
             .map(|selection| Taken::selected(selection, covers, &text))
             .collect();
+        if let OperatorName::Shift(way) = operator {
+            let levels = self.keys.waiting().count().unwrap_or(1);
+            let landings = self.selections().iter().map(Landing::on_the_text_of);
+            let landings = landings.collect();
+            return self.shift(Shift { way, levels }, &taken, landings);
+        }
         self.act(operator, &taken)
     }
 
@@ -57,6 +69,13 @@ impl View {
     /// Has `operator` act on what is `taken`. A copy leaves each selection empty where the cursor then
     /// is. For the others the core's answer says where that is.
     fn act_on_what_is_taken(&mut self, operator: OperatorName, taken: TakenFromAll) -> Ran {
+        if let OperatorName::Shift(way) = operator {
+            let text = self.text();
+            let on_the_first_line =
+                |taken: &Taken| landing_on_the_first_line(&taken.covered, &text);
+            let landings = taken.taken.iter().map(on_the_first_line).collect();
+            return self.shift(Shift { way, levels: 1 }, &taken.taken, landings);
+        }
         let ran = self.act(operator, &taken.taken);
         if operator == OperatorName::Copy {
             self.selections = taken.selections;
@@ -76,6 +95,29 @@ impl View {
             return Ran::GoesOn;
         }
         let planned = edits_of(operator, taken, &self.text(), self.blocks());
+        self.have_made_or_land(planned)
+    }
+
+    /// Has the lines of what is `taken` moved as `shift` says, which leaves the heads at `landings`. Nothing is
+    /// copied, and nothing waits then.
+    fn shift(&mut self, shift: Shift, taken: &[Taken], landings: Vec<Landing>) -> Ran {
+        if self.lets_go_of_edits() {
+            return self.let_go_of_an_edit();
+        }
+        self.drop_what_waits();
+        let covered: Vec<Covered> = taken.iter().map(|taken| taken.covered).collect();
+        let (text, blocks) = (self.text(), self.blocks());
+        let shifted = shift.of_the_lines_of(&covered, &text, blocks);
+        let planned = PlannedEdits::of(shifted, landings, &text, blocks);
+        if planned.are_too_long() {
+            self.give_notice(LINES_TOO_LONG.to_string());
+            return Ran::GivesUp;
+        }
+        self.have_made_or_land(planned)
+    }
+
+    /// Has the edits `planned` made. Where there are none the heads go where those would have left them.
+    fn have_made_or_land(&mut self, planned: PlannedEdits) -> Ran {
         if planned.edits.is_empty() {
             self.land(&planned.landings);
             return Ran::GoesOnFromALanding;

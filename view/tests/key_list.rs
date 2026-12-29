@@ -91,6 +91,17 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
 }
 
 #[test]
+fn the_keys_that_shift_a_line_have_their_names() {
+    for (shifting, name) in [("space > >", "shift right"), ("space < <", "shift left")] {
+        for keys in ["space ?", "space ? v", "space ? V"] {
+            let lines = listed(BUILT_IN, keys);
+            let line = lines.iter().find(|line| line.keys == shifting).unwrap();
+            assert_eq!(line.label(), name, "{keys}");
+        }
+    }
+}
+
+#[test]
 fn the_first_lines_say_how_to_close_the_list_in_every_mode() {
     for keys in ["space ? v", "space ? V", "space ? y"] {
         let lines = listed(BUILT_IN, keys);

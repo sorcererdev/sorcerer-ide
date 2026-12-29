@@ -5,7 +5,7 @@
 
 mod support;
 
-use support::{Desk, head, run};
+use support::{A_PATH, Desk, head, run};
 
 /// The built-in mapping, with the two keys that leave typing for the person who asked for this.
 const KEYS: &str = r#"
@@ -489,6 +489,142 @@ fn a_repeat_of_tab_and_backspace_goes_by_the_level_there() {
 
 // --- `>` and `<` ---
 
+#[test]
+fn an_operator_shifts_whole_lines_by_one_level() {
+    assert_leaves_from_normal(
+        RUST,
+        &[
+            ("a|b\nc\n", "> >", "    |ab\nc\n"),
+            ("|a\nb\nc\nd\n", "3 > >", "    |a\n    b\n    c\nd\n"),
+            ("|a\nb\nc\n", "> j", "    |a\n    b\nc\n"),
+            ("a\nb\n|c\n", "> k", "a\n    |b\n    c\n"),
+            ("|a b\nc\n", "> w", "    |a b\nc\n"),
+            (
+                "a {\n    b\n    |c\n}\n",
+                "> i {",
+                "a {\n        |b\n        c\n}\n",
+            ),
+            (
+                "    a\n        b\n      |c\n",
+                "< <",
+                "    a\n        b\n    |c\n",
+            ),
+            ("a\n    b\n    |c d\n", "< k", "a\n|b\nc d\n"),
+            // No more goes than there is.
+            ("a\n    b\nc\n  |d\n", "< <", "a\n    b\nc\n|d\n"),
+            ("|a\n", "< <", "|a\n"),
+            // Lines with nothing but blanks stay.
+            ("|a\n\n  \nb\n", "4 > >", "    |a\n\n  \n    b\n"),
+            ("a\n|\nb\n", "> >", "a\n|\nb\n"),
+            // Lines of tabs, and lines of blanks.
+            ("a\n\t|b\n", "> >", "a\n\t\t|b\n"),
+            ("a\n\t\t|b\n", "< <", "a\n\t|b\n"),
+            ("a\n  |b\n", "> >", "a\n    |b\n"),
+            ("a\n\tb\n  |c\n", "< <", "a\n\tb\n|c\n"),
+            // The last line, with no line end.
+            ("a\n|b", "> >", "a\n    |b"),
+            ("a\r\n|b\r\n", "> >", "a\r\n    |b\r\n"),
+        ],
+    );
+}
+
+#[test]
+fn the_menu_has_a_way_to_shift_the_line() {
+    assert_leaves_from_normal(
+        RUST,
+        &[
+            ("|a\nb\n", "space > >", "    |a\nb\n"),
+            ("a\n    |b\n", "space < <", "a\n|b\n"),
+            ("|a\nb\nc\n", "V j space > > escape", "    a\n    |b\nc\n"),
+        ],
+    );
+}
+
+/// Four blanks are hidden: they are not there to be taken, and the level is that of what is drawn.
+#[test]
+fn a_shift_stops_at_the_left_edge_of_the_block() {
+    assert_leaves_from_normal(
+        RUST,
+        &[
+            ("    |a\n      b\n", "< <", "    |a\n      b\n"),
+            ("    a\n      |b\n", "< <", "    a\n    |b\n"),
+            ("    a\n      |b\n", "< < <", "    a\n    |b\n"),
+            ("    a\n      |b\n", "> >", "    a\n        |b\n"),
+            ("    |a\n      b\n", "> j", "      |a\n        b\n"),
+        ],
+    );
+}
+
+#[test]
+fn a_selection_stays_on_its_text_and_is_shifted_again() {
+    for (text, keys, left) in [
+        ("|a\nb\nc\n", "V j >", "    a\n    b\nc\n"),
+        ("|a\nb\nc\n", "V j > >", "        a\n        b\nc\n"),
+        ("|a\nb\nc\n", "V j 3 >", "            a\n            b\nc\n"),
+        ("|a\nb\nc\n", "V j > > <", "    a\n    b\nc\n"),
+        ("|a\nb\nc\n", "V j 2 > d", "c\n"),
+        ("a\nb\n|c\n", "V k > d", "a\n"),
+        // One of characters shifts its lines, and has the same characters after it.
+        ("a |bcd\ne\n", "v l >", "    a bcd\ne\n"),
+        ("a |bcd\ne\n", "v l > > d", "        a d\ne\n"),
+        ("ab|c\ndef\n", "v j > d", "    ab\n"),
+        ("ab\nde|f\n", "v k > d", "    ab\n"),
+        // There is nothing to shift.
+        ("|a\nb\nc\n", "V j < d", "c\n"),
+        ("|\n\nc\n", "V j > d", "c\n"),
+    ] {
+        let mut desk = desk_at(RUST, text);
+        desk.press(keys);
+        assert_eq!(desk.text(), left, "{keys} in {text:?}");
+    }
+}
+
+#[test]
+fn a_shift_is_one_undo_and_copies_nothing() {
+    let text = "|a\nb\nc\nd\n";
+    for keys in ["3 > >", "V j 2 > escape", "> j"] {
+        let mut desk = desk_at(RUST, text);
+        desk.press("y y");
+        desk.press(keys);
+        assert_ne!(desk.text(), "a\nb\nc\nd\n", "{keys}");
+
+        desk.press("u");
+        assert_eq!(desk.text(), "a\nb\nc\nd\n", "{keys}");
+        desk.press("P");
+        assert_eq!(desk.text(), "a\na\nb\nc\nd\n", "{keys}");
+    }
+}
+
+/// The level is that of the block the line is in then.
+#[test]
+fn a_repeat_shifts_as_the_keys_would_there() {
+    for (text, keys, left) in [
+        ("|a\nb\nc\n", "> > j .", "    a\n    b\nc\n"),
+        (
+            "|a\nb\nc\nd\n",
+            "2 > > j j .",
+            "    a\n    b\n    c\n    d\n",
+        ),
+        ("|a\nb\nc\nd\n", "> j j j .", "    a\n    b\n    c\n    d\n"),
+        ("|a\nb\nc\n", "> > .", "        a\nb\nc\n"),
+        ("a\n    b\n    |c\n", "< < k .", "a\nb\nc\n"),
+        ("|a\nb\n", "space > > j .", "    a\n    b\n"),
+    ] {
+        let mut desk = desk_at(RUST, text);
+        desk.press(keys);
+        assert_eq!(desk.text(), left, "{keys}");
+    }
+}
+
+/// Nothing is made of it but the notice, and at once.
+#[test]
+fn a_shift_by_more_than_a_request_can_have_is_given_up() {
+    let mut desk = desk_at(RUST, "|a\nb\n");
+    desk.press("V j 9 9 9 9 9 9 9 9 9 9 9 >");
+    assert_eq!(desk.text(), "a\nb\n");
+    assert_eq!(desk.view.status(), "the lines would be too long");
+}
+
 // --- Two blocks of one file ---
 
 /// The line end between `a {` and `}` is taken out, and the file does not parse: the line is in two blocks then.
@@ -507,4 +643,53 @@ fn a_line_that_goes_on_in_the_block_below() {
         let shown: String = blocks.map(|block| block.text.as_str()).collect();
         assert_eq!(shown, left, "{keys}");
     }
+}
+
+#[test]
+fn a_shift_over_two_blocks_is_one_undo() {
+    let text = "impl X {\n    fn a() {}\n    fn b() {}\n}\n";
+    for (keys, a, b) in [
+        ("> j", "        ", "        "),
+        ("V j >", "        ", "        "),
+        ("V j > >", "            ", "            "),
+        ("V j > > <", "        ", "        "),
+        // The hidden blanks stay.
+        ("V j <", "    ", "    "),
+    ] {
+        let mut desk = Desk::on_nodes_of(text, &["fn a() {}", "fn b() {}"]);
+        desk.press(keys);
+        assert_eq!(
+            saved(&mut desk),
+            format!("impl X {{\n{a}fn a() {{}}\n{b}fn b() {{}}\n}}\n"),
+            "{keys}"
+        );
+    }
+    let mut desk = Desk::on_nodes_of(text, &["fn a() {}", "fn b() {}"]);
+    let first = desk.view.selections()[0].head().block;
+    desk.press("V j 2 > escape u");
+    assert_eq!(desk.view.selections()[0].head().block, first);
+    assert_eq!(saved(&mut desk), text);
+}
+
+/// The end of the line is in the block below, which does not say where the line begins.
+#[test]
+fn a_line_in_two_blocks_is_shifted_where_it_begins() {
+    let text = "impl X {\n    fn a() {}\n    fn b() {}\n}\n";
+    for (keys, left) in [
+        ("0 > >", "impl X {\n        fn ) {}\n}\n"),
+        ("j > >", "impl X {\n    fn ) {}\n}\n"),
+        ("0 > j", "impl X {\n        fn ) {}\n}\n"),
+    ] {
+        let mut desk = Desk::on_nodes_of(text, &["fn a() {}", "fn b() {}"]);
+        desk.press("w v j w d");
+        desk.press(keys);
+        assert_eq!(saved(&mut desk), left, "{keys}");
+    }
+}
+
+/// The file once what is in the editor is saved.
+fn saved(desk: &mut Desk) -> String {
+    run(&mut desk.view, "save");
+    desk.let_the_reply_come();
+    desk.core.disk.read(A_PATH).unwrap()
 }

@@ -1,7 +1,7 @@
 //! Actions: the text form reads back, mistakes are named, and the registry has every action.
 
 use sorcerer_ide_view::actions::action::{
-    Action, End, Object, OperatorName, Pair, Place, Side, Target,
+    Action, End, Object, OperatorName, Pair, Place, Side, Sideways, Target,
 };
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
@@ -80,6 +80,10 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Delete,
         Action::InsertClipboard,
         Action::Change,
+        Action::Operator(OperatorName::Shift(Sideways::Right)),
+        Action::Operator(OperatorName::Shift(Sideways::Left)),
+        Action::Shift(Sideways::Right),
+        Action::Shift(Sideways::Left),
         Action::Register(None),
         Action::Register(Some('+')),
         Action::CountDigit(0),

@@ -149,7 +149,7 @@ fn after_a_copy(selection: &Selection, taken: Option<Taken>) -> Selection {
 }
 
 /// What `operator` does to each of `taken` in the `text` of `blocks`: the edits, and where they leave
-/// the heads. A copy makes no edit.
+/// the heads. A copy makes no edit. What a shift does is in `shifting.rs`, and it makes none here.
 ///
 /// For `delete` of line 2 of `a\nb\nc` it is nothing for the bytes 2..4, and for line 3, which has no
 /// line end of its own, nothing for 3..5. For `change` of line 2 it is nothing for 2..3.
@@ -162,7 +162,9 @@ pub fn edits_of(
     let (replaced, landings): (Vec<Vec<Replaced>>, Vec<Landing>) = taken
         .iter()
         .map(|one| match (operator, one.covered.whole_lines) {
-            (OperatorName::Copy, _) => (Vec::new(), Landing::at(one.cursor)),
+            (OperatorName::Copy | OperatorName::Shift(_), _) => {
+                (Vec::new(), Landing::at(one.cursor))
+            }
             (OperatorName::Delete, false) => {
                 characters_taken_out(&one.covered, MadeOf::DeletedCharacters, text)
             }
