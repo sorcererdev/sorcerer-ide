@@ -48,6 +48,11 @@ const SEEDS_OF_ANY_KEYS: std::ops::Range<u64> = 0..60;
 
 const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 
+/// In 359 and 373 the hidden blanks of a joined line must go in the block that has the rest of the line.
+const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
+
+const TWO_FUNCTIONS: &str = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}\n";
+
 /// The built-in mapping, with the two keys that leave typing for the person who asked for this.
 const LEAVING_WITH_J_K: &str = r#"
 name = "test"
@@ -135,11 +140,84 @@ fn indented(text: &str) -> String {
         .collect()
 }
 
+/// The same with two functions that are neighbors in the file, a block each. All that the core tells of one change
+/// is taken before the next, as it may make one block of the two.
+#[test]
+fn keys_leave_the_same_text_in_neighbors_that_are_indented_and_in_others_that_are_not() {
+    thread::scope(|threads| {
+        for seed in SEEDS_OF_NEIGHBORS {
+            threads.spawn(move || assert_the_same_in_neighbors(seed));
+        }
+    });
+}
+
+/// Where the two lines are joined and the file does not parse, the line is in two blocks from then on.
+fn assert_the_same_in_neighbors(seed: u64) {
+    let mut chance = Chance(seed);
+    let mut plain = desk_of_two(TWO_FUNCTIONS);
+    let mut hiding = desk_of_two(&indented(TWO_FUNCTIONS));
+    let mut so_far = String::new();
+    for _ in 0..8 {
+        let keys = any_keys_by(&mut chance).join(" ");
+        so_far = format!("{so_far} {keys}");
+        for desk in [&mut plain, &mut hiding] {
+            desk.press(&keys);
+            pause(desk);
+        }
+
+        assert_eq!(
+            texts_of(&hiding),
+            indented(&texts_of(&plain)),
+            "seed {seed}, keys{so_far}"
+        );
+        assert_eq!(
+            hiding.view.frame().cursor,
+            plain.view.frame().cursor,
+            "seed {seed}, keys{so_far}"
+        );
+    }
+}
+
+/// A desk with `functions`, `a` and `b`, in an `impl`, and a block for each.
+fn desk_of_two(functions: &str) -> Desk {
+    let text = format!("impl X {{\n{functions}}}\n");
+    Desk::on_nodes_of(&text, &["fn a() {", "fn b() {"])
+}
+
+/// What all the blocks have, one behind the other.
+fn texts_of(desk: &Desk) -> String {
+    let blocks = desk.view.blocks().iter();
+    blocks.map(|block| block.text.as_str()).collect()
+}
+
 /// A few keys that are begun and ended where a person does not type.
 fn any_keys_by(chance: &mut Chance) -> Vec<String> {
     let alone = [
-        "x", "d d", "y y", "p", "P", "j", "k", "w", "$", "0", "D", "d w", "V y", "v j d", "v k y",
-        "v $ d", "v w p", "V p", "2 p", "V j d",
+        "x",
+        "d d",
+        "y y",
+        "p",
+        "P",
+        "j",
+        "k",
+        "w",
+        "$",
+        "0",
+        "D",
+        "d w",
+        "V y",
+        "v j d",
+        "v k y",
+        "v $ d",
+        "v w p",
+        "V p",
+        "2 p",
+        "V j d",
+        "v j j w d",
+        "v j j p",
+        "u",
+        "u",
+        "ctrl-r",
     ];
     let to_type_after = ["o", "O", "i", "A", "I", "a", "c w", "c c", "C", "v j c"];
     let which = chance.below(alone.len() + to_type_after.len());

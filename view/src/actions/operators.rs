@@ -4,7 +4,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::{Object, OperatorName, Target};
-use crate::actions::edits::{Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
+use crate::actions::edits::{Indent, Landing, MadeOf, OnItsLine, PlannedEdits, Replaced};
 use crate::effect::Effect;
 use crate::keys::mapping::Covers;
 use crate::register::{Register, RegisterKind, RegisterName};
@@ -223,7 +223,7 @@ fn lines_changed(covered: &Covered, text: &DocumentText) -> (Vec<Replaced>, Land
         }
     });
     let landing = Landing {
-        indent: after_the_indent.byte - first_line.edge(),
+        indent: Indent::of(after_the_indent.byte - first_line.edge()),
         ..Landing::at(after_the_indent)
     };
     (replaced.collect(), landing)

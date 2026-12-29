@@ -2,7 +2,7 @@
 
 use sorcerer_ide::protocol::messages::{Answer, Reply};
 
-use crate::actions::edits::{Landing, PlannedEdits, Replaced};
+use crate::actions::edits::{Indent, Landing, PlannedEdits, Replaced};
 use crate::changes::GivenIndent;
 use crate::copy::Left;
 use crate::selections::position::Position;
@@ -116,10 +116,13 @@ impl View {
             .iter()
             .filter(|indent| !indent.is_on_the_line_of_any(&heads, &text))
             .cloned();
-        let given_now = landings.iter().filter_map(|landing| {
-            let head = landing.selection_in(&text).head();
-            GivenIndent::before(head, landing.indent, &text)
-        });
+        let given_now = landings
+            .iter()
+            .filter(|landing| landing.indent == Indent::Given)
+            .filter_map(|landing| {
+                let head = landing.selection_in(&text).head();
+                GivenIndent::before(head, &text)
+            });
         let all = stay.chain(given_now).collect();
         self.set_the_given_indents(all);
     }

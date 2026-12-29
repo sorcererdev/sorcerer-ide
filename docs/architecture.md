@@ -882,8 +882,9 @@ names them.
     text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's end. They
     say the edit of the text as it is drawn, and `in_the_file.rs` turns it into the edit of the file, in one
     place for all of them: a line with text gets the hidden indentation, and a line with nothing drawn on it
-    stays empty. Copied text goes without it. Only
-    actions that work are in the registry;
+    stays empty. An edit from one block into the next is one edit where the two are neighbors in the file, and
+    leaves one line of the two; with more of the file between them it is two (`over_blocks.rs`). Copied text goes
+    without the hidden indentation. Only actions that work are in the registry;
   - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
     and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
     is its typed character, or its name with modifiers (`key.rs`). `lookup.rs` finds the action of

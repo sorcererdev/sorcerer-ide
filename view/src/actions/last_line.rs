@@ -21,7 +21,8 @@ use crate::selections::position::Position;
 /// the block: `b\n` deleted from `a\nb\n` leaves `a\n`. After `change` it is `a\n\n`, to type on.
 ///
 /// What is pasted needs nothing here. A register that ends in a line end puts just that there, and no
-/// empty line after it: `x\n` as characters, pasted after the `b` of `a\nb`, leaves `a\nbx\n`.
+/// empty line after it: `x\n` as characters, pasted after the `b` of `a\nb`, leaves `a\nbx\n`. Nor does a line
+/// that goes on in the block below.
 pub(crate) struct LastLine {
     /// The start of the last edit in the block.
     start: Position,
@@ -56,7 +57,7 @@ impl LastLine {
         let has_a_last_line_end = block.text.ends_with('\n');
         let replaced = match last.made_of {
             MadeOf::DeletedCharacters | MadeOf::WholeLines if has_a_last_line_end => return None,
-            MadeOf::PastedOver => return None,
+            MadeOf::PastedOver | MadeOf::GoesOnBelow => return None,
             MadeOf::Characters | MadeOf::ANewLine | MadeOf::DeletedCharacters => {
                 a_line_end_after(last, &above)?
             }

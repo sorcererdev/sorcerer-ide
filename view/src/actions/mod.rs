@@ -6,6 +6,7 @@ pub mod in_the_file;
 pub mod last_line;
 pub mod lists_in_flight;
 pub mod operators;
+pub mod over_blocks;
 pub mod pasting;
 pub mod registry;
 pub mod row;

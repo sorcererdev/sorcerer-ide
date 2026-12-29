@@ -1007,9 +1007,9 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
 #[test]
 fn keys_at_the_front_of_a_block_that_begins_inside_a_line_stay_in_it() {
     let each = [
-        ("0 x x x", "    later(&self) {}\n"),
-        ("0 d w d w", "    (&self) {}\n"),
-        ("0 a backspace z", "    zn later(&self) {}\n"),
+        ("0 x x x", "later(&self) {}\n"),
+        ("0 d w d w", "(&self) {}\n"),
+        ("0 a backspace z", "zn later(&self) {}\n"),
     ];
     for (keys, left) in each {
         let mut desk = desk_with_later_typed();

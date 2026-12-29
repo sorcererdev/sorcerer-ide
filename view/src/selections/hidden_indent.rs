@@ -10,41 +10,58 @@
 /// hidden blanks and the line as it is drawn. What a person types in the block does not change it. With the `fn`
 /// taken out, the first line is drawn with the blank that was behind that.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HiddenIndent(String);
+pub struct HiddenIndent {
+    blanks: String,
+    first_line: FirstLine,
+}
 
 impl HiddenIndent {
     /// That of `text`, or `before` where every line is blank and the block had one: a `c c` on its only line
     /// leaves the block where it was. A block that was never seen with text has the blanks its blank lines
     /// share.
-    pub fn of(text: &str, before: Option<&HiddenIndent>) -> HiddenIndent {
-        let lines = || text.lines().map(blanks_at_the_start);
+    pub fn of(text: &str, first_line: FirstLine, before: Option<&HiddenIndent>) -> HiddenIndent {
+        let lines = || first_line.whole_lines_of(text).map(blanks_at_the_start);
         let with_text = lines()
             .filter(|(blanks, line)| blanks.len() < line.len())
             .map(|(blanks, _)| blanks);
-        shared(with_text)
-            .map(|blanks| HiddenIndent(blanks.to_string()))
-            .or_else(|| before.cloned())
-            .or_else(|| {
-                let of_the_blank_lines = shared(lines().map(|(blanks, _)| blanks))?;
-                Some(HiddenIndent(of_the_blank_lines.to_string()))
-            })
-            .unwrap_or_default()
+        let blanks = shared(with_text)
+            .or_else(|| before.map(HiddenIndent::as_str))
+            .or_else(|| shared(lines().map(|(blanks, _)| blanks)))
+            .unwrap_or_default();
+        HiddenIndent {
+            blanks: blanks.to_string(),
+            first_line,
+        }
     }
 
-    /// Whether every line of `text` with text starts with it, so that it can go on being hidden.
-    pub(crate) fn is_in_every_line_of(&self, text: &str) -> bool {
-        let mut lines = text.lines().map(blanks_at_the_start);
-        lines.all(|(blanks, line)| blanks.len() == line.len() || blanks.starts_with(&self.0))
+    /// The same for `text`, or `None` where a line with text does not start with it, so that it cannot go on being
+    /// hidden.
+    pub(crate) fn still_in(&self, text: &str, first_line: FirstLine) -> Option<HiddenIndent> {
+        let mut lines = first_line.whole_lines_of(text).map(blanks_at_the_start);
+        let is_in_every_line = lines
+            .all(|(blanks, line)| blanks.len() == line.len() || blanks.starts_with(&self.blanks));
+        is_in_every_line.then(|| HiddenIndent {
+            blanks: self.blanks.clone(),
+            first_line,
+        })
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.blanks
     }
 
-    /// How many bytes of `line` are hidden: all of this at the start of a line with text, and of a line of
-    /// blanks as much as it has. Of four blanks, a line of two has two.
-    pub(crate) fn length_in(&self, line: &str) -> usize {
-        start_of_both(&self.0, line).len()
+    pub(crate) fn first_line(&self) -> FirstLine {
+        self.first_line
+    }
+
+    /// How many bytes of `line`, which starts at the byte `start` of the block, are hidden: all of this at the start
+    /// of a line with text, and of a line of blanks as much as it has. Of four blanks, a line of two has two. A
+    /// first line that is begun in the block above has none.
+    pub(crate) fn length_in(&self, line: &str, start: usize) -> usize {
+        if start == 0 && self.first_line == FirstLine::BegunAbove {
+            return 0;
+        }
+        start_of_both(&self.blanks, line).len()
     }
 
     /// The lines of `drawn` as they are in the file: this before each that has something on it. A line with nothing
@@ -59,10 +76,38 @@ impl HiddenIndent {
             .collect()
     }
 
-    /// `text` as it is drawn, `text` beginning at the start of a line: each line without what is hidden of it.
-    pub(crate) fn taken_from(&self, text: &str) -> String {
+    /// `text` as it is drawn, `text` beginning at the start of a line, the byte `start` of the block: each line
+    /// without what is hidden of it.
+    pub(crate) fn taken_from(&self, text: &str, start: usize) -> String {
+        let mut start = start;
         let lines = text.split_inclusive('\n');
-        lines.map(|line| &line[self.length_in(line)..]).collect()
+        lines
+            .map(|line| {
+                let hidden = self.length_in(line, start);
+                start += line.len();
+                &line[hidden..]
+            })
+            .collect()
+    }
+}
+
+/// Whether the first line of a block is a whole one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FirstLine {
+    #[default]
+    Whole,
+    /// It goes on with the last line of the block above, as after `    fn Z` there `) {` does. What blanks it
+    /// starts with are inside that line, so none is hidden, and they say nothing of the indentation.
+    BegunAbove,
+}
+
+impl FirstLine {
+    /// The lines of `text` that have their start in it.
+    fn whole_lines_of(self, text: &str) -> impl Iterator<Item = &str> {
+        text.lines().skip(match self {
+            FirstLine::Whole => 0,
+            FirstLine::BegunAbove => 1,
+        })
     }
 }
 

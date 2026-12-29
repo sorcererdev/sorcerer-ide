@@ -111,12 +111,13 @@ fn a_paste_over_a_selection_is_one_undo() {
     }
 }
 
-/// The text goes in the first block, and the part of the second that was selected goes.
+/// The text goes in the first block, and the part of the second that was selected goes. The two are no neighbors in
+/// their file, so the line above keeps its line end.
 #[test]
 fn a_paste_over_a_selection_across_two_blocks() {
     let (edits, view) = pasted_in_two_blocks("abc\n", "def\n", "y l l v j p");
 
-    assert_eq!(edits, [edit(1, (1, 4), "a"), edit(2, (0, 2), "")]);
+    assert_eq!(edits, [edit(1, (1, 3), "a"), edit(2, (0, 2), "")]);
     assert_eq!(register(&view), Some(("bc\nde", Characters)));
 }
 

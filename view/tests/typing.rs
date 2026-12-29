@@ -259,7 +259,8 @@ fn text_takes_the_place_of_a_selection() {
     assert_eq!(edits_sent(&desk).len(), 1);
 }
 
-/// The text goes in where the selection starts, and each block has an edit of its own.
+/// The text goes in where the selection starts, and each block has an edit of its own. They are no neighbors in
+/// their file, so the line above keeps its line end.
 #[test]
 fn text_takes_the_place_of_a_selection_across_two_blocks() {
     let blocks = vec![block(1, "ab\n"), block(2, "cd\n")];
@@ -274,7 +275,7 @@ fn text_takes_the_place_of_a_selection_across_two_blocks() {
         .iter()
         .map(|edit| (edit.block, edit.range, edit.text.as_str()))
         .collect();
-    assert_eq!(asked, [(1, (1, 3), "x"), (2, (0, 1), "")]);
+    assert_eq!(asked, [(1, (1, 2), "x"), (2, (0, 1), "")]);
 }
 
 /// The core refuses edits of one block that overlap, so those that overlap or touch go as one.

@@ -61,7 +61,7 @@ impl LineStarts {
         Some(Line {
             block,
             start,
-            hidden: hidden.length_in(line),
+            hidden: hidden.length_in(line, start),
             text: line,
             past_the_line_end,
         })
@@ -499,11 +499,11 @@ impl<'a> DocumentText<'a> {
         let hidden = self.hidden_in(piece.at.block).cloned().unwrap_or_default();
         let line = self.line_at(piece.at);
         if line.is_some_and(|line| line.start() == piece.at.byte) {
-            return hidden.taken_from(piece.text);
+            return hidden.taken_from(piece.text, piece.at.byte);
         }
         let line_end = piece.text.find('\n').map_or(piece.text.len(), |at| at + 1);
         let (first, from_a_start) = piece.text.split_at(line_end);
-        first.to_string() + &hidden.taken_from(from_a_start)
+        first.to_string() + &hidden.taken_from(from_a_start, piece.at.byte + line_end)
     }
 
     /// The indentation that the block numbered `number` hides, or `None` where it is not in the document.

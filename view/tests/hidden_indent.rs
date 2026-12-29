@@ -9,7 +9,7 @@ use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::register::RegisterKind;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_asked, edits_sent};
-use support::by_hand::{block_after, list_changed, pushed, replacing, typed};
+use support::by_hand::{block_after, change, list_changed, pushed, replacing, typed};
 use support::keys::assert_typed;
 use support::{Desk, block, head, press, put_the_head_at, view_of_blocks_with_mapping};
 
@@ -684,4 +684,64 @@ fn the_line_of_a_composition_is_the_one_that_is_drawn() {
     assert_eq!(view.line_at_the_head(), Some(("    1".to_string(), 4)));
     press(&mut view, "j");
     assert_eq!(view.line_at_the_head(), Some((String::new(), 0)));
+}
+
+/// The blanks that `o` gave go out whole at `escape`, though others changed what is hidden of them since, or
+/// while the `o` was on its way.
+#[test]
+fn an_indent_that_was_given_goes_out_when_what_is_hidden_has_changed() {
+    let hides_four = "    fn now() {\n        // c\n    }\n";
+    let hides_none = "    fn now() {\n        // c\nz\n    }\n";
+    // Where the `z` is, below the comment.
+    let z = 28;
+    for (text, range, put_in, left) in [
+        (
+            hides_four,
+            (z, z),
+            "z\n",
+            "    fn now() {\n        // c\n\nz\n    }\n",
+        ),
+        (
+            hides_none,
+            (z, z + 2),
+            "",
+            "    fn now() {\n        // c\n\n    }\n",
+        ),
+    ] {
+        for keys in ["o", "A enter"] {
+            for others in [Others::ComeFirst, Others::ComeLater] {
+                let mut view = view_of(text);
+                put_the_head_at(&mut view, F);
+                press(&mut view, &format!("j {keys}"));
+                assert_eq!(edit_asked(&mut view), ((27, 27), "\n        ".to_string()));
+                match others {
+                    Others::ComeFirst => {
+                        view.take(by_an_agent(&[(range, put_in)]));
+                        view.take(typed(vec![change(2, 27, "\n        ")]));
+                    }
+                    Others::ComeLater => {
+                        view.take(typed(vec![change(1, 27, "\n        ")]));
+                        view.take(pushed(WireBlockChange {
+                            author: "agent".to_string(),
+                            ..replacing(2, (range.0 + 9, range.1 + 9), put_in)
+                        }));
+                    }
+                }
+
+                press(&mut view, "escape");
+
+                let ((start, end), nothing) = edit_asked(&mut view);
+                let mut file = view.blocks()[0].text.clone();
+                file.replace_range(start..end, &nothing);
+                assert_eq!(file, left, "{keys} {others:?}");
+            }
+        }
+    }
+}
+
+/// When others change the text: while the `o` is on its way, or once its line is there.
+#[derive(Clone, Copy, Debug)]
+enum Others {
+    ComeFirst,
+    ComeLater,
 }

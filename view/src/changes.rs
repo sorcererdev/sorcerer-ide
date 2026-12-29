@@ -47,6 +47,9 @@ struct OpenChange {
 ///
 /// After `enter` at the end of `  a` they are the bytes 4 to 6, the two blanks of the line below. There
 /// is at least one.
+///
+/// They are all the blanks up to there that the line has in the file. How many of them are drawn is not said here,
+/// as what the block hides may change when others edit it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GivenIndent {
     pub block: u64,
@@ -318,15 +321,14 @@ fn is_one_character(text: &str) -> bool {
 }
 
 impl GivenIndent {
-    /// The `count` bytes before `head`, given as the indent of its line in `text`. `None` when `count` is
-    /// 0, and when those are not the blanks that the line starts with: the text is then another than the
-    /// one it was given in.
-    pub(crate) fn before(head: Position, count: usize, text: &DocumentText) -> Option<GivenIndent> {
+    /// What is before `head` on its line in `text`, given as the indent of that. `None` where nothing is there,
+    /// and where something else than blanks is among it: the text is then another than the one it was given in.
+    pub(crate) fn before(head: Position, text: &DocumentText) -> Option<GivenIndent> {
         let line = text.line_at(head)?;
-        let is_there = count > 0 && line.drawn_blanks_before(head.byte).len() == count;
+        let is_there = line.start() < head.byte && head.byte <= line.first_non_blank();
         is_there.then(|| GivenIndent {
             block: head.block,
-            bytes: line.edge()..head.byte,
+            bytes: line.start()..head.byte,
         })
     }
 
@@ -385,9 +387,7 @@ impl GivenIndent {
 
     /// Whether its line in `text` holds these blanks and nothing else.
     pub(crate) fn is_all_of_its_line(&self, text: &DocumentText) -> bool {
-        text.line_at(self.start()).is_some_and(|line| {
-            line.drawn_bytes() == self.bytes
-                && line.drawn_blanks_before(self.bytes.end).len() == self.bytes.len()
-        })
+        text.line_at(self.start())
+            .is_some_and(|line| line.bytes() == self.bytes && line.first_non_blank() == line.end())
     }
 }

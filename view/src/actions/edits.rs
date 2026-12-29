@@ -10,6 +10,7 @@ use sorcerer_ide::protocol::messages::{
 use crate::actions::in_the_file::InTheFile;
 use crate::actions::last_line::{LastLine, landing_on};
 use crate::actions::lists_in_flight::{ListInFlight, landed};
+use crate::actions::over_blocks::OverBlocks;
 use crate::register::Register;
 use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
@@ -42,10 +43,8 @@ pub struct Landing {
     pub at: Position,
     pub back: usize,
     pub then: OnItsLine,
-    /// How many of the bytes before the head are an indent that the edit gives its line, for a person
-    /// to type after: 2 for `enter` at the end of `  a`, and 1 for `backspace` after it. It is 0 for an
-    /// edit that gives none.
-    pub indent: usize,
+    /// Given by `enter` at the end of `  a`, and by `backspace` after it, which leaves one blank of the two.
+    pub indent: Indent,
 }
 
 /// What a head does last, on the line it has come to.
@@ -55,6 +54,24 @@ pub enum OnItsLine {
     GoesToTheFirstNonBlank,
     /// To this column, or to the line's end where that is nearer.
     GoesToTheColumn(WantedColumn),
+}
+
+/// Whether an edit gives the line of its head the blanks before the head, for a person to type after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Indent {
+    Given,
+    NotGiven,
+}
+
+impl Indent {
+    /// That of an edit that puts `count` blanks there: with none, nothing is given.
+    pub(crate) fn of(count: usize) -> Indent {
+        if count > 0 {
+            Indent::Given
+        } else {
+            Indent::NotGiven
+        }
+    }
 }
 
 /// `text` in place of the bytes `bytes` of the text of block `block`.
@@ -81,6 +98,8 @@ pub enum MadeOf {
     /// Any text, that pasted text takes the place of. That is all there is to put in: it has what the
     /// block's last line needs already.
     PastedOver,
+    /// Any text up to the end of a block, where the line that is left goes on in the block below.
+    GoesOnBelow,
 }
 
 impl PlannedEdits {
@@ -102,13 +121,9 @@ impl PlannedEdits {
         text: &DocumentText,
         blocks: &[WireBlock],
     ) -> PlannedEdits {
-        let in_the_file: Vec<InTheFile> = joined(replaced)
+        let in_the_file: Vec<InTheFile> = OverBlocks::of_all(joined(replaced), blocks)
             .into_iter()
-            .filter_map(|edit| {
-                let block = blocks.iter().find(|block| block.number == edit.block)?;
-                let hidden = text.hidden_in(edit.block)?;
-                Some(InTheFile::of(edit, &block.text, hidden))
-            })
+            .filter_map(|over| InTheFile::of(over, text, blocks))
             .collect();
         let landings: Vec<Landing> = landings
             .into_iter()
@@ -117,8 +132,8 @@ impl PlannedEdits {
                 edit.map_or(landing, |edit| edit.landing(landing))
             })
             .collect();
-        let apart = joined(in_the_file.into_iter().map(|edit| edit.replaced).collect());
-        PlannedEdits::with_the_last_lines(apart, landings, blocks)
+        let parts = in_the_file.into_iter().flat_map(|edit| edit.replaced);
+        PlannedEdits::with_the_last_lines(joined(parts.collect()), landings, blocks)
     }
 
     /// The edits `apart` of the file, none of which overlaps or touches another, and with them what the last
@@ -255,7 +270,7 @@ impl Landing {
             at,
             back: 0,
             then: OnItsLine::Stays,
-            indent: 0,
+            indent: Indent::NotGiven,
         }
     }
 

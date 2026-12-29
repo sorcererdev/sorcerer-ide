@@ -4,6 +4,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::out_of_date::is_up_to_date;
+use crate::selections::hidden_indent::FirstLine;
 use crate::selections::position::Position;
 use crate::selections::text::LineStarts;
 
@@ -256,9 +257,32 @@ fn has_the_start_of_the_line(above: &WireBlock, block: &WireBlock) -> bool {
     ends_inside_a_line && has_the_line_of(above, block)
 }
 
+/// Whether the first line of `block`, one of `blocks`, is begun in a block above it.
+pub(crate) fn first_line_of(block: &WireBlock, blocks: &[WireBlock]) -> FirstLine {
+    let mut above = blocks.iter().take_while(|one| one.number != block.number);
+    if above.any(|one| has_the_start_of_the_line(one, block)) {
+        FirstLine::BegunAbove
+    } else {
+        FirstLine::Whole
+    }
+}
+
 /// Whether `above` ends on the line that `block` begins on.
 fn has_the_line_of(above: &WireBlock, block: &WireBlock) -> bool {
     are_of_one_text(above, block) && above.lines.1 == block.lines.0
+}
+
+/// Whether `below` goes on in the file where `above` ends, so that the two are one text.
+pub(crate) fn are_neighbors(above: &WireBlock, below: &WireBlock) -> bool {
+    let begins_right_below = are_of_one_text(above, below) && above.lines.1 + 1 == below.lines.0;
+    goes_on_in(above, below) || (above.text.ends_with('\n') && begins_right_below)
+}
+
+/// Whether the line that `above` ends on goes on in `below`. That of an empty block is the first line of the block
+/// below it.
+pub(crate) fn goes_on_in(above: &WireBlock, below: &WireBlock) -> bool {
+    has_the_start_of_the_line(above, below)
+        || (above.text.is_empty() && begin_on_one_line(above, below))
 }
 
 /// Whether both are parts of the same file at the same version.

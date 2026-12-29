@@ -14,9 +14,10 @@ use crate::effect::ColorsOwed;
 use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
-use crate::selections::hidden_indent::HiddenIndent;
+use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
+use crate::selections::through_the_list::first_line_of;
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
@@ -58,17 +59,19 @@ impl DocumentLayout {
             .collect();
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
-        let blocks = blocks
+        let laid_out = blocks
             .iter()
             .zip(hidden_still)
-            .map(
-                |(block, hidden_still)| match take_the_layout_of(&mut previous, block) {
-                    Some(old) if old.still_fits(block) => old.with_the_header_of(block),
-                    old => BlockLayout::of(block, old, hidden_still, colors),
-                },
-            )
-            .collect();
-        DocumentLayout { blocks }
+            .map(|(block, hidden_still)| {
+                let first_line = first_line_of(block, blocks);
+                match take_the_layout_of(&mut previous, block) {
+                    Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
+                    old => BlockLayout::of(block, first_line, old, hidden_still, colors),
+                }
+            });
+        DocumentLayout {
+            blocks: laid_out.collect(),
+        }
     }
 
     /// The indentation that `block`, one of the `blocks` there are now, goes on hiding, or `None` where that is
@@ -91,11 +94,10 @@ impl DocumentLayout {
             },
             Arrival::FromElsewhere => None,
         };
-        goes_on_from
-            .filter(|old| old.has_a_text())
-            .map(|old| &old.hidden)
-            .filter(|hidden| hidden.is_in_every_line_of(&block.text))
-            .cloned()
+        goes_on_from.filter(|old| old.has_a_text()).and_then(|old| {
+            old.hidden
+                .still_in(&block.text, first_line_of(block, blocks))
+        })
     }
 
     /// The layout of the block that `block`, a new one among `blocks`, was divided off: it had the first line of
@@ -224,6 +226,7 @@ impl BlockLayout {
     /// hiding, if it does. A text comes only with a block that is up to date.
     fn of(
         block: &WireBlock,
+        first_line: FirstLine,
         before: Option<BlockLayout>,
         hidden_still: Option<HiddenIndent>,
         colors: &dyn Colors,
@@ -241,12 +244,13 @@ impl BlockLayout {
                 colors: shown,
             };
         }
+        let hidden_before = had_a_text.then_some(&hidden);
         BlockLayout {
             from: LaidOutFrom::of(block),
             header: header_text(block),
             line_starts: LineStarts::of(&block.text),
             hidden: hidden_still
-                .unwrap_or_else(|| HiddenIndent::of(&block.text, had_a_text.then_some(&hidden))),
+                .unwrap_or_else(|| HiddenIndent::of(&block.text, first_line, hidden_before)),
             colors: shown.of_the_next_text(block, colors),
         }
     }
@@ -260,8 +264,9 @@ impl BlockLayout {
     /// the text it had. One that is up to date has the text this was made from when it is at the same
     /// version, on the same lines and as long: a core that is started again may use a number anew for
     /// another part of the same file.
-    fn still_fits(&self, block: &WireBlock) -> bool {
-        !is_up_to_date(block) || (self.has_a_text() && self.from == LaidOutFrom::of(block))
+    fn still_fits(&self, block: &WireBlock, first_line: FirstLine) -> bool {
+        let is_of_its_text = self.has_a_text() && self.from == LaidOutFrom::of(block);
+        !is_up_to_date(block) || (is_of_its_text && self.hidden.first_line() == first_line)
     }
 
     /// Whether this window had a text of the block to lay out.

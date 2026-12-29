@@ -3,7 +3,7 @@
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Side;
-use crate::actions::edits::{Landing, MadeOf, PlannedEdits, Replaced};
+use crate::actions::edits::{Indent, Landing, MadeOf, PlannedEdits, Replaced};
 use crate::changes::GivenIndent;
 use crate::keys::mapping::Covers;
 use crate::selections::position::Position;
@@ -94,11 +94,13 @@ impl Typing<'_> {
     /// is still the editor's: of four blanks, three are given then.
     fn taken_before(&self, head: Position) -> (Replaced, Landing) {
         let start = self.text.one_back_in_its_block(head);
-        let left_of_an_indent = self
-            .indent_given_at(head)
-            .map_or(0, |given| start.byte.saturating_sub(given.bytes.start));
+        let line = self.text.line_at(head);
+        let is_given = self.indent_given_at(head).is_some();
+        let left_of_an_indent = line
+            .filter(|_| is_given)
+            .map_or(0, |line| start.byte.saturating_sub(line.edge()));
         let landing = Landing {
-            indent: left_of_an_indent,
+            indent: Indent::of(left_of_an_indent),
             ..Landing::at(start)
         };
         (Replaced::by_nothing(start, head.byte - start.byte), landing)
@@ -133,7 +135,7 @@ impl Typing<'_> {
             ..Replaced::by_nothing(start, count)
         };
         let landing = Landing {
-            indent: indent.len(),
+            indent: Indent::of(indent.len()),
             ..Landing::at(start)
         };
         Some((replaced, landing))
@@ -177,7 +179,7 @@ impl Typing<'_> {
         };
         let landing = Landing {
             back,
-            indent: indent.len(),
+            indent: Indent::of(indent.len()),
             ..Landing::at(at)
         };
         Some((replaced, landing))
