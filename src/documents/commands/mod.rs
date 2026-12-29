@@ -8,6 +8,7 @@ pub mod find_again;
 pub mod follow_changes;
 pub mod open_document;
 pub mod redo;
+pub mod remove_block;
 pub mod save_document;
 pub mod tell;
 pub mod type_in_blocks;

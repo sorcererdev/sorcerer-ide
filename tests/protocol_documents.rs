@@ -551,3 +551,103 @@ fn typing_undo_redo_and_save_need_a_document() {
         assert_eq!(refusal_of(&reply).0, "no_such_document");
     }
 }
+
+fn remove_from_main(protocol: &Protocol, block: u64) -> Reply {
+    let request = Request::RemoveBlock {
+        document: "main".to_string(),
+        block,
+    };
+    answer(protocol, request)
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap()
+}
+
+#[test]
+fn each_new_request_is_one_line_of_json() {
+    let remove = Request::RemoveBlock {
+        document: "main".to_string(),
+        block: 1,
+    };
+    let nodes = Request::NodesToAdd {
+        document: "main".to_string(),
+        file: "src/a.rs".to_string(),
+    };
+
+    assert_eq!(
+        json(&remove),
+        r#"{"ask":"remove_block","document":"main","block":1}"#
+    );
+    assert_eq!(json(&Request::Files), r#"{"ask":"files"}"#);
+    assert_eq!(
+        json(&nodes),
+        r#"{"ask":"nodes_to_add","document":"main","file":"src/a.rs"}"#
+    );
+}
+
+#[test]
+fn a_block_is_removed_once_its_file_is_saved() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
+
+    let refused = remove_from_main(&protocol, 1);
+    save_main(&protocol);
+    let removed = remove_from_main(&protocol, 1);
+
+    assert_eq!(
+        refusal_of(&refused),
+        (
+            "unsaved_edits",
+            format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
+                .as_str()
+        )
+    );
+    assert_eq!(
+        json(&removed),
+        r#"{"ok":{"block_removed":{"document":"main","block":1}}}"#
+    );
+    assert!(blocks_of_main(&protocol).is_empty());
+}
+
+#[test]
+fn the_files_of_the_repository_are_one_line_of_json() {
+    let (protocol, _disk) = protocol_with_version_a();
+
+    let files = answer(&protocol, Request::Files);
+
+    assert_eq!(
+        json(&files),
+        format!(r#"{{"ok":{{"files":["{A_PATH}"]}}}}"#)
+    );
+}
+
+#[test]
+fn the_nodes_to_add_are_one_line_of_json() {
+    let (protocol, _disk) = protocol_with_version_a();
+    block_of_version_a(&protocol);
+    let request = Request::NodesToAdd {
+        document: "main".to_string(),
+        file: A_PATH.to_string(),
+    };
+
+    let reply = answer(&protocol, request);
+
+    let file_row = r#"{"ok":{"nodes_to_add":[{"node":{"position":0,"version":"5613ed51"#;
+    let reply_json = json(&reply);
+    assert!(reply_json.starts_with(file_row), "{reply_json}");
+    let Reply::Ok(Answer::NodesToAdd(nodes)) = reply else {
+        panic!("expected the nodes");
+    };
+    assert_eq!(
+        (nodes[0].kind.as_str(), nodes[0].lines, nodes[0].in_block),
+        ("file", (1, 38), Some(1))
+    );
+    let row = json(&nodes[0]);
+    assert!(
+        row.contains(r#""kind":"file","lines":[1,38],"first_line":""#),
+        "{row}"
+    );
+    assert!(row.ends_with(r#""in_block":1}"#), "{row}");
+}

@@ -1,0 +1,65 @@
+//! The `remove_block` command of the documents feature: takes a block out of a document.
+
+use crate::documents::internals::domain::block::BlockNumber;
+use crate::documents::internals::domain::document::Document;
+use crate::documents::internals::domain::document_event::DocumentEvent;
+use crate::documents::internals::domain::document_name::DocumentName;
+use crate::documents::internals::domain::held_documents::Changed;
+use crate::documents::internals::domain::refusal::DocumentsRefusal;
+use crate::documents::main::Documents;
+use crate::workspace::FilePath;
+use crate::workspace::queries::held_unsaved::held_unsaved;
+
+/// The `remove_block` command: takes the block number `block` out of `document`, as a person asks.
+/// The number is not used again, and a key that names it is refused as `NoSuchBlock`. The file
+/// stays held.
+///
+/// The last block that the document has of a file is refused as `UnsavedEdits` while the file has
+/// edits that are not saved, whoever made them and whatever the block's state: nobody would see them.
+/// Once it goes, every undo group of the document with an edit in the file is forgotten whole, as an
+/// undo would else change a file that is not shown. A group that typed in `src/a.rs` and in
+/// `notes.txt` goes with the last block of either.
+///
+/// With `(` typed into the only block of a file, it is refused until the file is saved. With two blocks
+/// of the file, either goes at once.
+///
+/// The documents' lock is held from the judgement to the block's removal, so no key slips in between.
+/// What is told, `BlocksChanged` with the order that is left and no block, is put in line under the same
+/// lock. It waits there for `tell`, which the caller calls next.
+pub fn remove_block(
+    documents: &Documents,
+    document: &DocumentName,
+    block: BlockNumber,
+) -> Result<(), DocumentsRefusal> {
+    documents.held.change(document, |held| {
+        let file = held.block(block)?.file().clone();
+        let without = held.without_block(block);
+        let kept = if without.has_a_block_of(&file) {
+            without
+        } else {
+            without_the_last_of_its_file(documents, without, &file)?
+        };
+        Ok(Changed {
+            tells: DocumentEvent::BlocksChanged {
+                document: document.clone(),
+                order: kept.order(),
+                blocks: Vec::new(),
+            },
+            document: kept,
+            outcome: (),
+        })
+    })
+}
+
+/// `document`, which has no block of `file` any more, without the groups that typed in it. Refused while
+/// the file has unsaved edits.
+fn without_the_last_of_its_file(
+    documents: &Documents,
+    document: Document,
+    file: &FilePath,
+) -> Result<Document, DocumentsRefusal> {
+    if held_unsaved(&documents.workspace, file)? {
+        return Err(DocumentsRefusal::UnsavedEdits { file: file.clone() });
+    }
+    Ok(document.with_groups(|groups| groups.without_edits_in(file)))
+}

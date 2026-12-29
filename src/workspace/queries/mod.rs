@@ -9,6 +9,7 @@ pub mod file_settled;
 pub mod file_text;
 pub mod files;
 pub mod files_asked;
+pub mod held_unsaved;
 pub mod marked_file;
 pub mod nodes;
 pub mod nodes_of_whole_lines;

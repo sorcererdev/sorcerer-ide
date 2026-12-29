@@ -131,6 +131,28 @@ impl Document {
         Ok((self.with_placed(block.clone(), place), block))
     }
 
+    /// The first block, top first, that a block over the lines `measured` of `file` would overlap, as
+    /// `with_block` judges it, or `None` when such a block could be added.
+    pub fn block_in_the_way_of(
+        &self,
+        file: &FilePath,
+        measured: &WholeLines,
+    ) -> Option<BlockNumber> {
+        let new = Block::new(self.next_number, file.clone(), measured.clone());
+        let mut held = self.blocks.iter();
+        let in_the_way = held.find(|held| held.apart_from(&new).is_err());
+        in_the_way.map(Block::number)
+    }
+
+    /// The document without the block `number`, which a person took out. Unlike one that a finding took
+    /// out it is not remembered, so a key that names it is refused. Its number is not used again.
+    pub fn without_block(&self, number: BlockNumber) -> Document {
+        let mut without = self.clone();
+        without.blocks.retain(|block| block.number() != number);
+        without.down_the_files.retain(|held| *held != number);
+        without
+    }
+
     /// Whether a block of the document is of `file`.
     pub fn has_a_block_of(&self, file: &FilePath) -> bool {
         self.blocks_of(file).next().is_some()

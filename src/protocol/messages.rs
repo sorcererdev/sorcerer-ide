@@ -82,6 +82,13 @@ pub enum Request {
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,
+    /// Take a block out of a document. Read as JSON:
+    /// `{"ask":"remove_block","document":"main","block":1}`.
+    RemoveBlock { document: String, block: u64 },
+    /// The files of the repository, to pick one from.
+    Files,
+    /// The nodes of a file that a person may add to a document.
+    NodesToAdd { document: String, file: String },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -120,6 +127,18 @@ pub struct WireNodeLine {
     pub kind: String,
     pub lines: (usize, usize),
     pub first_line: String,
+}
+
+/// A node that a person may add to a document: its `lines` are the whole lines that a block of it
+/// would show, and `in_block` is the block of the document that is in its way, `null` when it can be
+/// added.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireNodeToAdd {
+    pub node: WireNode,
+    pub kind: String,
+    pub lines: (usize, usize),
+    pub first_line: String,
+    pub in_block: Option<u64>,
 }
 
 /// A file with unsaved edits, and whether the disk has moved since it was read.
@@ -325,6 +344,15 @@ pub enum Answer {
     BlockAdded {
         block: WireBlock,
     },
+    /// `RemoveBlock` took the block `block` out of `document`.
+    BlockRemoved {
+        document: String,
+        block: u64,
+    },
+    /// The files of the repository, in path order.
+    Files(Vec<String>),
+    /// The file's own node, and then every node that fills whole lines, in the order of the file.
+    NodesToAdd(Vec<WireNodeToAdd>),
     /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
     /// number of the change in each block's file. `changes` has every change after the ones that the
     /// request named, this one included, for every block of each file typed in: file by file, and oldest

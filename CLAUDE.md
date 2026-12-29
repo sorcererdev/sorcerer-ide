@@ -126,8 +126,8 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
   code, not tried).
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
-  `discard`, `stop` and `add` (it changes the core's state: it adds a block to a document) are the
-  person's too: an agent never runs them. `document` only reads.
+  `discard`, `stop`, `add` and `remove` (the last two change the core's state: they add a block to a
+  document and take one out) are the person's too: an agent never runs them. `document` only reads.
 
 ## Adding code
 

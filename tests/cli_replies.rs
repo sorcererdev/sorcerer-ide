@@ -629,6 +629,16 @@ fn an_added_block_says_its_number_and_lines() {
 }
 
 #[test]
+fn a_removed_block_says_its_number_and_document() {
+    let shown = reply_text(&Reply::Ok(Answer::BlockRemoved {
+        document: "main".to_string(),
+        block: 2,
+    }));
+
+    assert_eq!(shown.text, "removed block 2 of main");
+}
+
+#[test]
 fn typing_undo_and_redo_name_their_group() {
     let changes = Vec::new;
     let typed = Reply::Ok(Answer::Typed {

@@ -477,3 +477,25 @@ fn add_carries_bottom_and_the_document() {
 fn add_without_a_node_is_a_usage_error() {
     assert!(invoke(&["add", "a.rs"], "/r").is_err());
 }
+
+#[test]
+fn remove_takes_a_block_of_main_or_of_the_document_named() {
+    let removes = |document: &str| {
+        Ok(sends(Request::RemoveBlock {
+            document: document.to_string(),
+            block: 2,
+        }))
+    };
+
+    assert_eq!(invoke(&["remove", "2"], "/r"), removes("main"));
+    assert_eq!(
+        invoke(&["remove", "2", "--document", "notes"], "/r"),
+        removes("notes")
+    );
+}
+
+#[test]
+fn remove_without_a_block_number_is_a_usage_error() {
+    assert!(invoke(&["remove"], "/r").is_err());
+    assert!(invoke(&["remove", "two"], "/r").is_err());
+}

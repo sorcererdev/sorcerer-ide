@@ -201,6 +201,14 @@ enum Command {
         #[arg(long, default_value = "main")]
         document: String,
     },
+    /// Take a block out of a document; refused for the last block of a file with unsaved edits.
+    Remove {
+        /// The block's number, as `document` prints it.
+        block: u64,
+        /// The document to take it out of.
+        #[arg(long, default_value = "main")]
+        document: String,
+    },
 }
 
 fn is_help_or_version(kind: ErrorKind) -> bool {
@@ -278,6 +286,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
             node: node_of_text(&node)?,
             place: place_of_flag(bottom),
         })),
+        Command::Remove { block, document } => Ok(sends(Request::RemoveBlock { document, block })),
     }
 }
 
