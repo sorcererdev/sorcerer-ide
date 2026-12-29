@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::workspace::{FilePath, NodeMark};
+use crate::kernel::hash::Hash;
+use crate::workspace::{FilePath, NodeMark, Rank};
 
 use super::block::{Block, BlockNumber};
 use super::document::Document;
@@ -39,12 +40,42 @@ pub struct KeptBlock {
 ///
 /// Other lines alone do not count, as each line typed above a block gives it others. Nor does the empty
 /// document `main` that every core starts with: a store without it says the same.
-pub fn is_worth_a_write(last: &[KeptDocument], now: &[KeptDocument]) -> bool {
-    let said = |documents: &[KeptDocument]| -> Vec<KeptDocument> {
-        let said = documents.iter().filter(|it| !it.is_as_a_core_starts());
-        said.map(KeptDocument::without_lines).collect()
-    };
-    said(last) != said(now)
+///
+/// Neither does another hash or rank alone, of a block whose file is one of the `unsaved`. They are of a text
+/// that only this core has. The next core finds the saved text, and in that the node that was kept last. So ten
+/// letters typed in a body are no reason to write, and the save after them is one.
+pub fn is_worth_a_write(
+    last: &[KeptDocument],
+    now: &[KeptDocument],
+    unsaved: &BTreeSet<FilePath>,
+) -> bool {
+    all_that_is_said_in(last, unsaved) != all_that_is_said_in(now, unsaved)
+}
+
+fn all_that_is_said_in<'a>(
+    documents: &'a [KeptDocument],
+    unsaved: &BTreeSet<FilePath>,
+) -> Vec<Says<'a>> {
+    let with_something = documents.iter().filter(|it| !it.is_as_a_core_starts());
+    with_something.map(|it| it.says(unsaved)).collect()
+}
+
+/// What a document says that is worth a write.
+#[derive(PartialEq)]
+struct Says<'a> {
+    name: &'a DocumentName,
+    next_number: BlockNumber,
+    blocks: Vec<BlockSays<'a>>,
+}
+
+#[derive(PartialEq)]
+struct BlockSays<'a> {
+    number: BlockNumber,
+    file: &'a FilePath,
+    kind: &'a str,
+    first_line: &'a str,
+    /// `None` while the file has unsaved edits.
+    hash_and_rank: Option<(Hash, Rank)>,
 }
 
 impl KeptDocument {
@@ -82,19 +113,27 @@ impl KeptDocument {
             && self.next_number == BlockNumber::FIRST
     }
 
-    fn without_lines(&self) -> KeptDocument {
-        let blocks = self.blocks.iter().map(|block| KeptBlock {
-            lines: (0, 0),
-            ..block.clone()
-        });
-        KeptDocument {
-            blocks: blocks.collect(),
-            ..self.clone()
+    fn says<'a>(&'a self, unsaved: &BTreeSet<FilePath>) -> Says<'a> {
+        Says {
+            name: &self.name,
+            next_number: self.next_number,
+            blocks: self.blocks.iter().map(|it| it.says(unsaved)).collect(),
         }
     }
 }
 
 impl KeptBlock {
+    fn says(&self, unsaved: &BTreeSet<FilePath>) -> BlockSays<'_> {
+        let is_saved = !unsaved.contains(&self.file);
+        BlockSays {
+            number: self.number,
+            file: &self.file,
+            kind: &self.mark.kind,
+            first_line: &self.mark.first_line,
+            hash_and_rank: is_saved.then_some((self.mark.hash, self.mark.rank)),
+        }
+    }
+
     fn of(block: &Block) -> KeptBlock {
         KeptBlock {
             number: block.number(),

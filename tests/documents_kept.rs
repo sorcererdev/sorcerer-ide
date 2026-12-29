@@ -166,6 +166,12 @@ impl Core {
         self.follow();
     }
 
+    /// Saves the files of the document, and follows that.
+    fn save(&self) {
+        save_document(&self.documents, &DocumentName::main(), Author::Person).unwrap();
+        self.follow();
+    }
+
     /// Looks at every held file, as after a hint of the watcher, and follows that.
     fn look(&self, disk: &TestDisk) -> Vec<DocumentEvent> {
         disk.tell_something_changed();
@@ -393,19 +399,58 @@ fn a_key_that_changes_no_mark_writes_nothing() {
 }
 
 #[test]
-fn one_that_changes_the_hash_writes_once_settled() {
+fn letters_typed_in_a_body_are_written_once_when_they_are_saved() {
     let store = store_with_now();
     let (core, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
     let writes = store.writes();
 
-    core.type_in(1, 51, "(");
-    core.follow();
-    core.type_in(1, 52, ")");
-    core.follow();
-    assert_eq!(store.writes(), writes);
-    core.settle(A_PATH);
+    // Behind `self.time`, and the nodes are found again after each.
 
+    for typed in 0..10 {
+        core.type_in(1, 51 + typed, "x");
+        core.follow();
+        core.settle(A_PATH);
+    }
+    assert!(core.blocks()[0].text.contains("xxxxxxxxxx"));
+    assert_eq!(store.writes(), writes);
+
+    core.save();
     assert_eq!(store.writes(), writes + 1);
+    core.follow();
+    assert_eq!(store.writes(), writes + 1);
+}
+
+/// Two functions have one label, and only the hash says which of them is the block after the text above it
+/// changed while no core ran.
+#[test]
+fn a_block_that_was_typed_in_and_saved_is_found_by_its_hash() {
+    let store = TestStore::default();
+    let (first, _disk) = Core::started(&store, &[("b.rs", "fn b() {\n    1;\n}\n")]);
+    first.add("b.rs", "fn b() {");
+    first.type_in(1, 14, "0");
+    first.follow();
+    first.settle("b.rs");
+    first.save();
+
+    let with_another_above = "fn b() {\n    2;\n}\n\nfn b() {\n    10;\n}\n";
+    let (second, _disk) = Core::started(&store, &[("b.rs", with_another_above)]);
+
+    assert_eq!(second.blocks()[0].text, "fn b() {\n    10;\n}\n");
+}
+
+/// A block added while the file has unsaved edits is written at once, as is one that went.
+#[test]
+fn a_changed_list_is_written_also_with_unsaved_edits() {
+    let store = store_with_now();
+    let (core, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
+    core.type_in(1, 51, "x");
+    core.follow();
+    let writes = store.writes();
+
+    core.add(A_PATH, FN_AT);
+    assert_eq!(store.writes(), writes + 1);
+    core.remove(2);
+    assert_eq!(store.writes(), writes + 2);
 }
 
 #[test]
@@ -450,7 +495,8 @@ fn no_command_leaves_a_change_out_of_the_store() {
     catch_up(&core.documents);
     kept_by("catch_up");
     save_document(&core.documents, &main, Author::Person).unwrap();
-    kept_by("save_document");
+    core.follow();
+    kept_by("follow_changes of a save");
     core.add("b.rs", "fn b() {}");
     disk.write("b.rs", "fn c() {}\n");
     core.look(&disk);
@@ -602,7 +648,6 @@ fn documents_that_are_only_built_touch_no_file() {
 fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
     let dir = repository();
     put_a_store(&dir, bytes);
-    fs::write(set_aside_of(&dir), "an older one").unwrap();
 
     let core = Core::serving(dir.path());
 
@@ -650,9 +695,43 @@ fn a_store_that_is_half_written_is_set_aside() {
 }
 
 #[test]
-fn a_store_of_another_format_is_set_aside() {
-    an_unreadable_store_is_set_aside(br#"{"format":2,"documents":[]}"#);
-    an_unreadable_store_is_set_aside(br#"{"format":2,"pages":{}}"#);
+fn a_store_of_a_format_that_never_was_is_set_aside() {
+    an_unreadable_store_is_set_aside(br#"{"format":0,"documents":[]}"#);
+}
+
+/// A newer core wrote it, and it is whole. This one may be an older window's, started for a moment.
+#[test]
+fn a_store_of_a_later_format_is_left_where_it_is() {
+    for bytes in [
+        &br#"{"format":2,"documents":[]}"#[..],
+        &br#"{"format":2,"pages":{}}"#[..],
+    ] {
+        let dir = repository();
+        put_a_store(&dir, bytes);
+
+        let core = Core::serving(dir.path());
+        assert_eq!(core.blocks(), []);
+        core.add(A_PATH, FN_NOW);
+        core.type_later();
+        drop(core);
+
+        assert_eq!(fs::read(store_of(&dir)).unwrap(), bytes);
+        assert!(!set_aside_of(&dir).exists());
+    }
+}
+
+#[test]
+fn a_store_that_was_set_aside_is_not_replaced_by_the_next() {
+    let dir = repository();
+    for bytes in ["first", "second", "third"] {
+        put_a_store(&dir, bytes.as_bytes());
+        drop(Core::serving(dir.path()));
+    }
+
+    let beside = |name: &str| fs::read_to_string(store_of(&dir).with_file_name(name)).unwrap();
+    assert_eq!(beside("documents.json.unreadable"), "first");
+    assert_eq!(beside("documents.json.unreadable-2"), "second");
+    assert_eq!(beside("documents.json.unreadable-3"), "third");
 }
 
 #[test]
@@ -680,13 +759,18 @@ fn a_store_that_says_more_than_is_known_is_set_aside() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_store_that_cannot_be_set_aside_is_never_written_over() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = repository();
     put_a_store(&dir, b"half");
-    // No file can be renamed over a folder with something in it.
-    fs::create_dir_all(set_aside_of(&dir).join("full")).unwrap();
+    let folder = store_of(&dir).parent().unwrap().to_path_buf();
+    // The lock is there to be taken, and nothing in the folder can be renamed.
+    fs::write(folder.join("documents.lock"), "").unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
 
     let core = Core::serving(dir.path());
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
     core.add(A_PATH, FN_NOW);
     core.type_later();
 

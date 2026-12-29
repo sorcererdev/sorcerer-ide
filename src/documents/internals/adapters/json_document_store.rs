@@ -20,6 +20,10 @@ use crate::kernel::hash::Hash;
 use crate::workspace::{FilePath, NodeMark, Rank};
 
 /// The format that this core writes, and the only one it reads.
+///
+/// Any change of the shape below needs the next number here, one more field too. A core reads no name that it
+/// does not know. It would set aside, as unreadable, a store that has one more field and the number it knows,
+/// where it leaves one of a later number as it is.
 const FORMAT: u64 = 1;
 
 /// The documents in one JSON file, `sorcerer-ide/documents.json` in the Git folder of the working tree: Git
@@ -44,7 +48,7 @@ pub struct JsonDocumentStore {
 struct Now {
     /// The file to write. `None` before the store is read, when there is no Git folder, when the file is
     /// not this core's own, and when it could neither be read nor set aside: it is somebody's only copy
-    /// then.
+    /// then. `None` too for a store of a newer core.
     file: Option<OwnFile>,
     last_written: Vec<KeptDocument>,
     /// Whether the last write failed. The person was told, and is not told again until one succeeds.
@@ -85,7 +89,11 @@ impl DocumentStore for JsonDocumentStore {
         };
         let (file, documents) = match read(&file.path) {
             Ok(documents) => (Some(file), documents),
-            Err(reason) => (set_aside(file, &reason), Vec::new()),
+            Err(NotRead::OfALaterFormat(format)) => {
+                report(&of_a_newer_core_text(&file.path, format));
+                (None, Vec::new())
+            }
+            Err(NotRead::Unreadable(reason)) => (set_aside(file, &reason), Vec::new()),
         };
         *self.now() = Now {
             file,
@@ -95,12 +103,12 @@ impl DocumentStore for JsonDocumentStore {
         documents
     }
 
-    fn keep(&self, documents: &[KeptDocument]) {
+    fn keep(&self, documents: &[KeptDocument], unsaved: &BTreeSet<FilePath>) {
         let mut now = self.now();
         let Some(file) = &now.file else {
             return;
         };
-        if !is_worth_a_write(&now.last_written, documents) {
+        if !is_worth_a_write(&now.last_written, documents, unsaved) {
             return;
         }
         match write(&file.path, documents) {
@@ -164,18 +172,38 @@ fn locked(folder: &Path) -> Result<File, TryLockError> {
 }
 
 /// The documents in `file`, none when it is not there, or why it cannot be read.
-fn read(file: &Path) -> Result<Vec<KeptDocument>, String> {
+fn read(file: &Path) -> Result<Vec<KeptDocument>, NotRead> {
     match std::fs::read(file) {
         Ok(bytes) => documents_in(&bytes),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(NotRead::Unreadable(error.to_string())),
     }
 }
 
-/// Renames `file`, which cannot be read, in place of one that was set aside before. Gives it as the file to
-/// write from now on, or `None` when it could not be renamed and so must stay as it is.
+/// Why the documents in a file were not read.
+enum NotRead {
+    /// A newer core wrote them, in this format. They are whole, and that core reads them.
+    OfALaterFormat(u64),
+    /// What is wrong with them.
+    Unreadable(String),
+}
+
+impl From<String> for NotRead {
+    fn from(reason: String) -> NotRead {
+        NotRead::Unreadable(reason)
+    }
+}
+
+impl From<serde_json::Error> for NotRead {
+    fn from(error: serde_json::Error) -> NotRead {
+        NotRead::Unreadable(error.to_string())
+    }
+}
+
+/// Renames `file`, which cannot be read, to a name that nothing has yet. Gives it as the file to write
+/// from now on, or `None` when it could not be renamed and so must stay as it is.
 fn set_aside(file: OwnFile, reason: &str) -> Option<OwnFile> {
-    let aside = file.path.with_file_name("documents.json.unreadable");
+    let aside = free_name_beside(&file.path);
     match std::fs::rename(&file.path, &aside) {
         Ok(()) => {
             report(&set_aside_text(&aside, reason));
@@ -186,6 +214,19 @@ fn set_aside(file: OwnFile, reason: &str) -> Option<OwnFile> {
             None
         }
     }
+}
+
+/// `documents.json.unreadable` beside `file`, or `.unreadable-2`, `.unreadable-3` and so on when stores were
+/// set aside before. Each of those may be somebody's only copy.
+fn free_name_beside(file: &Path) -> PathBuf {
+    let first = file.with_file_name("documents.json.unreadable");
+    let next =
+        (2..).map(|number| file.with_file_name(format!("documents.json.unreadable-{number}")));
+    let is_free = |name: &PathBuf| std::fs::symlink_metadata(name).is_err();
+    let mut names = std::iter::once(first).chain(next);
+    names
+        .find(is_free)
+        .expect("there is always one more number")
 }
 
 /// Puts `documents` in `file`, whole or not at all. The second file is on the disk before it is renamed, or
@@ -230,6 +271,15 @@ fn left_there_text(file: &Path, reason: &str, error: &std::io::Error) -> String 
     format!(
         "the kept documents in {} could not be read: {reason}. They could not be set aside either: {error}. \
          The documents start empty, and nothing is kept until the core is started again.",
+        file.display()
+    )
+}
+
+fn of_a_newer_core_text(file: &Path, format: u64) -> String {
+    format!(
+        "the kept documents in {} are of a newer core: they have the format {format}, and this core reads \
+         the format {FORMAT}. They are left as they are. The documents start empty, and this core does not \
+         keep them.",
         file.display()
     )
 }
@@ -304,15 +354,22 @@ fn json_of(documents: &[KeptDocument]) -> Vec<u8> {
 }
 
 /// The documents that `bytes` say, or what is wrong with them.
-fn documents_in(bytes: &[u8]) -> Result<Vec<KeptDocument>, String> {
-    let any: AnyFormat = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-    if any.format != FORMAT {
-        return Err(format!(
+fn documents_in(bytes: &[u8]) -> Result<Vec<KeptDocument>, NotRead> {
+    let any: AnyFormat = serde_json::from_slice(bytes)?;
+    if any.format > FORMAT {
+        return Err(NotRead::OfALaterFormat(any.format));
+    }
+    if any.format < FORMAT {
+        return Err(NotRead::Unreadable(format!(
             "it has the format {}, and this core reads the format {FORMAT}",
             any.format
-        ));
+        )));
     }
-    let store: JsonStore = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+    let store: JsonStore = serde_json::from_slice(bytes)?;
+    Ok(documents_of(store)?)
+}
+
+fn documents_of(store: JsonStore) -> Result<Vec<KeptDocument>, String> {
     let documents = store.documents.into_iter().map(JsonDocument::kept);
     let documents: Vec<KeptDocument> = documents.collect::<Result<_, _>>()?;
     let names: BTreeSet<&DocumentName> = documents.iter().map(|document| &document.name).collect();

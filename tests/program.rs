@@ -1246,31 +1246,51 @@ fn a_second_serve_and_a_client_leave_the_store_alone() {
 
 #[test]
 fn a_store_that_cannot_be_read_is_said_once() {
-    let repository = Repository::with_version_a();
-    let folder = std::fs::canonicalize(repository.folder.path()).unwrap();
-    let folder = folder.join(".git/sorcerer-ide");
-    std::fs::create_dir(&folder).unwrap();
-    std::fs::write(
-        folder.join("documents.json"),
-        "{\"format\":2,\"documents\":[]}",
-    )
-    .unwrap();
+    let (said, folder, _repository) = said_beside_a_store_of("{\"format\":0,\"documents\":[]}");
 
-    let core = repository.serve();
-    now_added(&repository);
-    repository.run(&["stop"]);
-
-    let ended = core.running.ended();
     let set_aside = folder.join("documents.json.unreadable");
     assert_eq!(
-        ended.err,
+        said,
         format!(
-            "the kept documents could not be read and were set aside as {}: it has the format 2, and \
+            "the kept documents could not be read and were set aside as {}: it has the format 0, and \
              this core reads the format 1. The documents start empty.\n",
             set_aside.display()
         )
     );
     assert!(set_aside.exists());
+}
+
+#[test]
+fn a_store_of_a_newer_core_is_said_once_and_left_where_it_is() {
+    let of_a_newer_core = "{\"format\":2,\"documents\":[]}";
+    let (said, folder, _repository) = said_beside_a_store_of(of_a_newer_core);
+
+    let store = folder.join("documents.json");
+    assert_eq!(
+        said,
+        format!(
+            "the kept documents in {} are of a newer core: they have the format 2, and this core reads \
+             the format 1. They are left as they are. The documents start empty, and this core does not \
+             keep them.\n",
+            store.display()
+        )
+    );
+    assert_eq!(std::fs::read_to_string(store).unwrap(), of_a_newer_core);
+}
+
+/// What a core says on standard error that starts beside a store of `text`, has a block added and is stopped.
+/// The folder of the store comes with it, and the repository that has it.
+fn said_beside_a_store_of(text: &str) -> (String, PathBuf, Repository) {
+    let repository = Repository::with_version_a();
+    let folder = std::fs::canonicalize(repository.folder.path()).unwrap();
+    let folder = folder.join(".git/sorcerer-ide");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("documents.json"), text).unwrap();
+
+    let core = repository.serve();
+    now_added(&repository);
+    repository.run(&["stop"]);
+    (core.running.ended().err, folder, repository)
 }
 
 #[test]
