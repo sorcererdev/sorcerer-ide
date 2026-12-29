@@ -1,5 +1,5 @@
 #![cfg(target_os = "macos")]
-//! What each row of the window says and in which colours: the text, the list of keys on the last
+//! What each row of the window says and in which colors: the text, the list of keys on the last
 //! rows above the status row, the list to add from in the same place, and the status row.
 
 use std::ops::Range;
@@ -51,12 +51,12 @@ impl Places {
     }
 }
 
-/// A stretch of one painted row, and the colour it was painted in.
+/// A stretch of one painted row, and the color it was painted in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintedRun {
     pub text: String,
-    pub colour: Hsla,
-    /// The colour behind the text, or `None` where the row's own background shows.
+    pub color: Hsla,
+    /// The color behind the text, or `None` where the row's own background shows.
     pub behind: Option<Hsla>,
 }
 
@@ -66,7 +66,7 @@ pub(crate) struct PlacedRow {
     pub(crate) runs: Vec<PaintedRun>,
 }
 
-/// The rows to paint in `palette`'s colours, top first: the text from row 0 on, then the list of
+/// The rows to paint in `palette`'s colors, top first: the text from row 0 on, then the list of
 /// keys or the list to add from, then the status row.
 pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> Vec<PlacedRow> {
     let text = frame.rows.iter().map(|row| text_row(row, palette));
@@ -90,7 +90,7 @@ fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
         Row::Header { text } => vec![run(text, palette.header)],
         Row::Line { runs, .. } => runs
             .iter()
-            .map(|shown| code_run(&shown.text, palette.style(shown.colour)))
+            .map(|shown| code_run(&shown.text, palette.style(shown.color)))
             .collect(),
     }
 }
@@ -98,7 +98,7 @@ fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
 fn code_run(text: &str, style: CodeStyle) -> PaintedRun {
     PaintedRun {
         text: text.to_string(),
-        colour: style.letters,
+        color: style.letters,
         behind: style.behind,
     }
 }
@@ -149,15 +149,15 @@ fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<Pa
         .collect()
 }
 
-/// `> src/main.rs` for the chosen row, in the colour of a key's name, and two spaces before any other: plain,
-/// or in the status row's colour when it is not to be chosen.
+/// `> src/main.rs` for the chosen row, in the color of a key's name, and two spaces before any other: plain,
+/// or in the status row's color when it is not to be chosen.
 fn choice_run(choice: &Choice, palette: &Palette) -> PaintedRun {
-    let (mark, colour) = match choice.is {
+    let (mark, color) = match choice.is {
         ChoiceIs::Chosen => ("> ", palette.key_name),
         ChoiceIs::ToChoose => ("  ", palette.code.plain.letters),
         ChoiceIs::NotToBeChosen => ("  ", palette.status),
     };
-    run(&format!("{mark}{}", choice.text), colour)
+    run(&format!("{mark}{}", choice.text), color)
 }
 
 /// The number of characters in the longest of `texts`.
@@ -178,11 +178,11 @@ fn status_row(frame: &Frame, palette: &Palette) -> Vec<PaintedRun> {
     }
 }
 
-/// `text` in `colour`, on whatever is behind the row.
-fn run(text: &str, colour: Hsla) -> PaintedRun {
+/// `text` in `color`, on whatever is behind the row.
+fn run(text: &str, color: Hsla) -> PaintedRun {
     PaintedRun {
         text: text.to_string(),
-        colour,
+        color,
         behind: None,
     }
 }

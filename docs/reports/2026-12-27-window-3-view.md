@@ -30,7 +30,7 @@ and has no keyboard and no input method.
    `timeoutlen` is unless you set it. *Cost of a limit, if one is wanted later:* the view would need a moment
    of its own for it, as it has for the unsaved mark.
 6. **A key in a very long file takes 9 ms of work** (5,839 lines), and 4 ms in 1,238 lines. Is that good enough
-   for now? The likely cause is that a block's colours are worked out again for each letter. This was not looked
+   for now? The likely cause is that a block's colors are worked out again for each letter. This was not looked
    into.
 
 ## What was built
@@ -215,7 +215,7 @@ very last line differ too.
 - **Part 4:** a document of blocks from several files, the list to add them, taking a block out, a store for
   documents, lost blocks, and selections over more than one block.
 - **Later:** an agent that can mend a broken file; a file watcher; the look at the disk taken off the path of
-  a key; colours that are not worked out again for each letter.
+  a key; colors that are not worked out again for each letter.
 
 ## What `spellbook check` cannot check of the new rules
 

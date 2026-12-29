@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; British spelling, plain words. `mod.rs` files hold declarations only.
+- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; American spelling, plain words. `mod.rs` files hold declarations only.
 - New commands are made with `spellbook new command --set feature=workspace --set command=… --set "purpose=…"`, then filled in. Module lines in regions are written by `spellbook sync`, never typed.
 - Every commit passes `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `spellbook check` and `spellbook sync --check` ("the full check list" below), and is signed off (`git commit -s`). Stage files by name.
 - No I/O outside adapters and `src/main.rs`. No rule about code in `tool_server`, `protocol` or `cli`.
@@ -46,7 +46,7 @@
 
 **A known limit that a delete makes worse, for the maintainer to know.** A blank line ends the lead, also under an attribute (§5.2). With `#[test]`, a blank line, `fn a() {}` and then `fn b() {}`, deleting `a` leaves `#[test]` above `b`, which becomes a test. The file parses, and the reply shows only `a`. This plan builds the rule as it stands, with a test that states the case. rustfmt leaves such a blank line, and clippy's `empty_line_after_outer_attr` flags it.
 
-**What the trial showed.** Deleting every node (or an even sample of about 400) of 156 Rust files of this repository: 4,882 deletes made, no id outside the edit lost, no blank line doubled or left at the start or end of a block. 74 were refused as breaking the parse, as they should be. 2,752 of the texts were put back beside a neighbour: 2,710 gave the same code in the same order and 42 were refused because the neighbour shares its line.
+**What the trial showed.** Deleting every node (or an even sample of about 400) of 156 Rust files of this repository: 4,882 deletes made, no id outside the edit lost, no blank line doubled or left at the start or end of a block. 74 were refused as breaking the parse, as they should be. 2,752 of the texts were put back beside a neighbor: 2,710 gave the same code in the same order and 42 were refused because the neighbor shares its line.
 
 ---
 
@@ -89,11 +89,11 @@ pub trailing_kinds: &'static [&'static str],      // a new field of LineFacts
 pub bottom: u32,                                  // the comment after the node, or the node itself
 
 // spacing.rs, moved from insertion.rs and taking the unit alone
-pub fn blank_lines_above(file: &OpenFile, unit: &Unit) -> Option<usize>   // None: no neighbour there
+pub fn blank_lines_above(file: &OpenFile, unit: &Unit) -> Option<usize>   // None: no neighbor there
 pub fn blank_lines_below(file: &OpenFile, unit: &Unit) -> Option<usize>
 ```
 
-**The rule:** after the node on its last line stands nothing but white space and at most one separator, as today; or the next sibling is of a trailing kind, is on that one line only, has only white space and at most one separator between the node and it, and has only white space after it. Anything else is `SharesALine`. The neighbour below a unit is counted from `bottom`, so a node's own comment is not its neighbour. A `///` comment's bytes hold its line end, so the line's end can be the comment's own end.
+**The rule:** after the node on its last line stands nothing but white space and at most one separator, as today; or the next sibling is of a trailing kind, is on that one line only, has only white space and at most one separator between the node and it, and has only white space after it. Anything else is `SharesALine`. The neighbor below a unit is counted from `bottom`, so a node's own comment is not its neighbor. A `///` comment's bytes hold its line end, so the line's end can be the comment's own end.
 
 - [ ] **Step 1: Change and add the tests** in `tests/workspace_insert.rs`:
   - `a_lead_of_a_node_that_shares_its_line_is_refused` becomes `a_lead_stands_for_its_node_with_the_comment_after_it`. In `fn a() {\n    // About b.\n    let b = 2; // why\n}\n`, `let c = 3;` before `// About b.` gives `fn a() {\n    let c = 3;\n    // About b.\n    let b = 2; // why\n}\n`; after it, `…    let b = 2; // why\n    let c = 3;\n}\n`.
@@ -151,7 +151,7 @@ pub fn unchanged_node(&self, held: &HeldNode) -> Result<u32, Refusal>
 
 - The order of refusals: the look's own (`NoSuchFile` and the like); the id (gone, changed, read again); the root or a shared line; `BreaksTheParse`.
 - `unit_of` is asked about the node named, not `node_led_by`: an attribute or a comment that leads can be deleted alone.
-- The blank lines that go too. Let *up* and *down* be the blank lines directly above and below the unit, whatever is beyond them, and a *neighbour* be as `spacing.rs` has it. *Up* go when there is no neighbour below, or when there are neighbours on both sides and *down* is not 0. *Down* go when there is no neighbour above. So an only child takes both.
+- The blank lines that go too. Let *up* and *down* be the blank lines directly above and below the unit, whatever is beyond them, and a *neighbor* be as `spacing.rs` has it. *Up* go when there is no neighbor below, or when there are neighbors on both sides and *down* is not 0. *Down* go when there is no neighbor above. So an only child takes both.
 - Texts (Decision 8), whole:
   - `Refusal::text` for `NothingBesideTheRoot`: "nothing can be put beside a file's root, or deleted in its place. Give a node inside it; to change the whole file, replace the file's own node; to delete the file, use `delete-file`." An agent reads the same with `delete_file`, so `tool_text` gets an arm of its own for it.
   - `BreaksTheParse`: "the change would leave the file with a parse error." An agent reads that and " Nothing was changed."

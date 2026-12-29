@@ -1,12 +1,12 @@
-//! The colour of code: what a stretch of text is, so the window can paint it, behind a trait so
-//! that the source of colour can change.
+//! The color of code: what a stretch of text is, so the window can paint it, behind a trait so
+//! that the source of color can change.
 
 use std::ops::Range;
 
 /// What a stretch of code is, for painting. `Text` is a string of the code, such as `"main"`;
-/// `Plain` is everything no other colour claims.
+/// `Plain` is everything no other color claims.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Colour {
+pub enum Color {
     Plain,
     /// `fn`, `pub`, `let`: every keyword that is not `Control`.
     Keyword,
@@ -47,33 +47,33 @@ pub enum Colour {
     Heading,
 }
 
-/// One coloured stretch of a text: its bytes, counted from the start of that text, and its
-/// colour. In `fn now()`, the keyword `fn` is bytes `0..2`.
+/// One colored stretch of a text: its bytes, counted from the start of that text, and its
+/// color. In `fn now()`, the keyword `fn` is bytes `0..2`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     pub bytes: Range<usize>,
-    pub colour: Colour,
+    pub color: Color,
 }
 
-/// A source of colour for the view's copy.
-pub trait Colours: Send {
-    /// The coloured stretches of `text`, a file's or a part of one, in order and never
-    /// overlapping. Bytes in no span are `Colour::Plain`.
-    fn colour(&self, file: &str, text: &str) -> Vec<Span>;
+/// A source of color for the view's copy.
+pub trait Colors: Send {
+    /// The colored stretches of `text`, a file's or a part of one, in order and never
+    /// overlapping. Bytes in no span are `Color::Plain`.
+    fn color(&self, file: &str, text: &str) -> Vec<Span>;
 }
 
-/// Colour that gives no spans, so every byte is `Colour::Plain`: for tests, and for a view that
-/// shows text without colour.
+/// Color that gives no spans, so every byte is `Color::Plain`: for tests, and for a view that
+/// shows text without color.
 ///
 /// ```
-/// use sorcerer_ide_view::colour::colours::{Colours, NoColours};
-/// assert!(NoColours.colour("src/platform/adapters/fixed_clock.rs", "fn now()").is_empty());
+/// use sorcerer_ide_view::color::colors::{Colors, NoColors};
+/// assert!(NoColors.color("src/platform/adapters/fixed_clock.rs", "fn now()").is_empty());
 /// ```
 #[derive(Clone, Copy, Debug, Default)]
-pub struct NoColours;
+pub struct NoColors;
 
-impl Colours for NoColours {
-    fn colour(&self, _file: &str, _text: &str) -> Vec<Span> {
+impl Colors for NoColors {
+    fn color(&self, _file: &str, _text: &str) -> Vec<Span> {
         Vec::new()
     }
 }

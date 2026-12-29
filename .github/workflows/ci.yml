@@ -1,7 +1,7 @@
 name: ci
 # A branch with a pull request is checked once, by the pull_request run; main is checked on every
 # push. A new push to a pull request cancels its run still going for the older commit; a run on
-# main is never cancelled, so every merged commit gets its full check.
+# main is never canceled, so every merged commit gets its full check.
 on:
   push:
     branches: [main]

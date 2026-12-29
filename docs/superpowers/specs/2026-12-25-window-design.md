@@ -17,7 +17,7 @@ this piece is underneath, and the design is judged by three things:
 
 - **The core gains what any window needs**: typed edits, undo, a channel that pushes changes, and
   `documents`.
-- **Every behaviour is an action**, separate from the key, click or gesture that asks for it.
+- **Every behavior is an action**, separate from the key, click or gesture that asks for it.
   Vim-like keys are one mapping file over the actions. The same base must carry an Emacs, VS Code,
   JetBrains or Helix style of mapping, and a person's own, without the editor changing.
 - **Every dependency sits behind a wall**, the toolkit first, so that it can be replaced.
@@ -92,13 +92,13 @@ Non-goals (not now, and not blocked)
 - Showing what an agent changed, batches, tasks, responses (pieces 2 to 4).
 - Search in the text or across files, go to definition, completion, diagnostics.
 - Splits, tabs, several documents on screen, terminal panes.
-- Mappings other than Vim basics; the long tail of Vim; scripting of new behaviour.
+- Mappings other than Vim basics; the long tail of Vim; scripting of new behavior.
 - A window on Linux or Windows. The core's tests on those systems are unchanged.
-- Settings for fonts and colours beyond one built-in light and one dark theme.
+- Settings for fonts and colors beyond one built-in light and one dark theme.
 
 Anti-goals (these would make it a failure even if it works)
 
-- A behaviour that can only be reached by a key, or a key handled anywhere but the mapping.
+- A behavior that can only be reached by a key, or a key handled anywhere but the mapping.
 - The word "Vim", or a mode's name, in the editor's code outside the mapping file and its tests.
 - Text that the window holds and the core does not. The only exception is a composition in
   progress (section 5.6).
@@ -120,7 +120,7 @@ adopting a browser.
 - **A web view with CodeMirror 6.** Text and a Vim mode for nothing, but a JavaScript editor
   would hold the text, against the core owning it.
 
-Slint's licence is not permissive; Floem's last release was in November 2024; Xilem is still
+Slint's license is not permissive; Floem's last release was in November 2024; Xilem is still
 called experimental; egui and iced are built for forms and offer no gain for an editor.
 
 ### 4.2 Where the document lives
@@ -140,7 +140,7 @@ called experimental; egui and iced are built for forms and offer no gain for an 
 
 A block is opened from a node and remembers which, as a label.
 
-### 4.4 How the keys are modelled
+### 4.4 How the keys are modeled
 
 - **Small actions over selections, a context, and layers of key trees in a file (chosen, section
   5.7).** It is what Vim, Emacs, VS Code, JetBrains and Helix have in common.
@@ -163,7 +163,7 @@ A block is opened from a node and remembers which, as a label.
   sorcerer-ide-window      GPUI: one element, input, paint. macOS for now.
           |                takes plain input, draws a plain frame
   sorcerer-ide-view        no toolkit: the copy of the document, selections, context, actions,
-          |                mappings, layout, colour, and the link to the core
+          |                mappings, layout, color, and the link to the core
        socket
           |
   sorcerer-ide (the core)  protocol -> documents -> workspace -> kernel
@@ -373,7 +373,7 @@ and gives a frame:
 
 - Input, as plain data: a key with its modifiers, typed text, a composition (started, changed,
   ended), a click or drag at a row and column, a scroll, a new size, a line from the core.
-- Output, as plain data: a **frame** (the visible rows as coloured runs of text, the selections,
+- Output, as plain data: a **frame** (the visible rows as colored runs of text, the selections,
   the cursor's shape, the status row, the list of keys when asked for) and the requests to send.
 
 Inside it:
@@ -383,8 +383,8 @@ Inside it:
 - **Selections, context, actions, mappings**: section 5.7.
 - **Layout.** Rows from blocks. A block starts with a header row (file, lines, unsaved or lost)
   that the cursor skips. Only visible rows are laid out. Lines are not wrapped.
-- **Colour.** Syntax colour worked out in the view from its copy, with the grammars' own
-  highlight queries, behind a trait so the source of colour can change.
+- **Color.** Syntax color worked out in the view from its copy, with the grammars' own
+  highlight queries, behind a trait so the source of color can change.
 - **The link.** A trait with two implementations: the socket, and an in-process link to a core
   built `in_memory()`.
 
@@ -408,7 +408,7 @@ A refusal is always shown with its text, in the status row.
 
 ### 5.7 Keys: the base
 
-**Actions.** Every behaviour is an action in one registry: a name, arguments, a sentence saying
+**Actions.** Every behavior is an action in one registry: a name, arguments, a sentence saying
 what it does, and what it needs to run (a selection that is not empty, a cursor in a block). An edit
 in a block that is lost, behind or unreadable can be asked for, and is refused with the reason (changed
 on 2026-12-27; it was "a block that is not lost").
@@ -505,7 +505,7 @@ are not rules in the editor.
 
 ### 5.10 What is meant to be replaced
 
-The look of everything: header rows, the status row, the key list, the add list, colours. They
+The look of everything: header rows, the status row, the key list, the add list, colors. They
 are the least that makes the parts usable. The frame is plain data so that a redesign changes
 what the view puts in it and how the window paints it, and not the core, the actions or the
 mappings.
@@ -516,15 +516,15 @@ Each in the table is permissive and sits behind one module or crate. MPL-2.0 is 
 (ruled on 2026-12-26; CONTRIBUTING.md has the rule): GPUI brings two such packages, `option-ext`
 and `cbindgen`.
 
-| Dependency | Licence | Used by | Behind |
+| Dependency | License | Used by | Behind |
 |---|---|---|---|
 | `gpui`, `gpui_platform` =0.3.0 (features `runtime_shaders`, `font-kit`) | Apache-2.0 | `window` | The crate itself |
-| The tree-sitter grammars the core has, for highlight queries | MIT | `view` | The colour trait |
+| The tree-sitter grammars the core has, for highlight queries | MIT | `view` | The color trait |
 | `toml` | MIT or Apache-2.0 | `view` | The mapping reader |
 | `ignore` | MIT or Unlicense | core | The `Files` adapter |
 
 No code from Zed's `editor`, `vim` or `multi_buffer` crates (GPL), from cosmic-edit (GPL) or from
-the prototypes. Licences are checked again when each is added.
+the prototypes. Licenses are checked again when each is added.
 
 ## 7. Tests
 
@@ -553,15 +553,15 @@ Each part has its own plan, and ends with a hand run by the maintainer.
 
 | Part | Built | Run at the end |
 |---|---|---|
-| 1. A window that shows | The workspace of three crates and its CI. The missed-frame experiment first, with a stop for the maintainer if GPUI is the cause and cannot be worked around. `documents` with `open_document`, `add_block`, `document_text`; the connection that stays open; the view's copy, layout and colour; the window. | `sorcerer-ide-window src/platform/adapters/fixed_clock.rs` shows the file in colour and scrolls with the wheel. |
+| 1. A window that shows | The workspace of three crates and its CI. The missed-frame experiment first, with a stop for the maintainer if GPUI is the cause and cannot be worked around. `documents` with `open_document`, `add_block`, `document_text`; the connection that stays open; the view's copy, layout and color; the window. | `sorcerer-ide-window src/platform/adapters/fixed_clock.rs` shows the file in color and scrolls with the wheel. |
 | 2. Keys | Actions, selections, context, mappings, waiting, `show_keys`, `ask_action`; the Vim mapping's motions, visual modes and `y`; the Neovim files. | Move through the file with the keys of section 5.8; change a binding in a file of your own and see it hold. |
 | 3. Editing | `edit_text` and the tree when needed; `take_back`; `settle`; `type_in_blocks`, `undo`, `redo`, `save_document`; `Announcements` and the push; insert mode, operators, `.`, composition, the wait for the echo; the measurements. | The example of section 2, then `u`, `Ctrl-r`, `:w`. An agent's `replace_node` from a terminal appears while you watch. |
 | 4. Pieces | Blocks from several files: following, lost blocks, `DocumentStore`, `files`, the add list, `remove_block`. | A document of `now`, `at` and a test from `tests/clock.rs`, edited and saved, and still there after the core restarts. |
 
 ## 9. Calls made by the author, open to overrule
 
-Decided by the maintainer: GPUI behind a wall; separation over every dependency; behaviours
-separate from input, with Neovim-like keys as a mapping; a base that generalises, not full
+Decided by the maintainer: GPUI behind a wall; separation over every dependency; behaviors
+separate from input, with Neovim-like keys as a mapping; a base that generalizes, not full
 support of any style; the first experience is a minimal one that will be redesigned.
 
 The rest are the author's calls.
@@ -590,7 +590,7 @@ The rest are the author's calls.
 6. **One document, `main`, and its block list is kept between runs** (5.4).
 7. **Blocks may not overlap.**
 8. **Someone else's edit exactly at a block's edge is outside it.**
-9. **Syntax colour is worked out in the view**, not sent by the core.
+9. **Syntax color is worked out in the view**, not sent by the core.
 10. **JSON lines stay**; the hop was measured at 0.25 ms or less at the 99th percentile.
 11. **No time limit on a key sequence**; the Vim basics have no pair of bindings that needs one.
 12. **The mapping is read at start**, not reloaded while running.

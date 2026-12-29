@@ -21,11 +21,11 @@ pub struct DiskFiles {
 
 impl Files for DiskFiles {
     /// The system's own path of the file (`canonicalize`), from the root's own path. On the
-    /// usual macOS disk that gives each name as it was made, so `src/A.rs` is spelt `src/a.rs`.
+    /// usual macOS disk that gives each name as it was made, so `src/A.rs` is spelled `src/a.rs`.
     ///
-    /// A file with nothing at it is spelt by the folders that are there: with `linked` a link to
-    /// `src`, `linked/new.rs` is spelt `src/new.rs`. A link that leads nowhere has nothing
-    /// at it, so `broken` and `broken/new.rs` are spelt as typed. Where the front that is there
+    /// A file with nothing at it is spelled by the folders that are there: with `linked` a link to
+    /// `src`, `linked/new.rs` is spelled `src/new.rs`. A link that leads nowhere has nothing
+    /// at it, so `broken` and `broken/new.rs` are spelled as typed. Where the front that is there
     /// is a file, with parts left to go beneath it, nothing can be made there.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String> {
         let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;

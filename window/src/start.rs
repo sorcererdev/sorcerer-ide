@@ -12,7 +12,7 @@ use gpui::{
     WindowOptions, px, size,
 };
 use gpui_platform::application;
-use sorcerer_ide_view::colour::GrammarColours;
+use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
 use sorcerer_ide_view::link::asked_on_a_thread::AskedOnAThread;
@@ -25,7 +25,7 @@ use sorcerer_ide_view::sorcerer_ide::cli::queries::reply_text::link_error_text;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 use sorcerer_ide_view::view::View;
 
-use crate::colouring::colour_on_a_thread;
+use crate::coloring::color_on_a_thread;
 use crate::document_window::{DocumentWindow, title_of};
 use crate::measuring::{MEASURE_TYPING, Measuring};
 use crate::messages::read_on_a_thread;
@@ -140,7 +140,7 @@ pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, St
         Ok(text) => mapping_at_start(text.as_deref()),
         Err(why) => (default_mapping(), Some(why)),
     };
-    let view = View::opening(show, Box::new(GrammarColours::new()), mapping);
+    let view = View::opening(show, Box::new(GrammarColors::new()), mapping);
     match notice {
         Some(text) => view.with_notice(text),
         None => view,
@@ -157,7 +157,7 @@ fn run_the_window(
 ) {
     let Standing { root, repository } = standing;
     let messages = read_on_a_thread(Arc::clone(&link), move || watching_main(&root));
-    let colouring = colour_on_a_thread(Box::new(GrammarColours::new()));
+    let coloring = color_on_a_thread(Box::new(GrammarColors::new()));
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
@@ -165,7 +165,7 @@ fn run_the_window(
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
                 let document = cx.new(|cx| {
-                    DocumentWindow::new(view, link, messages, colouring, &repository, window, cx)
+                    DocumentWindow::new(view, link, messages, coloring, &repository, window, cx)
                 });
                 once_open(document.clone(), window, cx);
                 document

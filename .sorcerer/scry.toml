@@ -1,6 +1,6 @@
 # The rules scry reviews changed code against, with a model. The mechanical half of the
 # architecture rules is also checked by `spellbook check` (.sorcerer/spellbook/rules.toml); the
-# judgement half is here. Keep these, CLAUDE.md and docs/architecture.md in step.
+# judgment half is here. Keep these, CLAUDE.md and docs/architecture.md in step.
 
 # --- the architecture -------------------------------------------------------------------------
 
@@ -157,7 +157,7 @@ request is in flight at a time, and what is pressed while a row of actions waits
 An edit that was in flight when the connection closed is never sent again.
 The window reads its link on a thread and writes it on another; code on the window's own thread that
 waits for the core for longer than the 4 ms of the echo, once the window is open, is a finding. A third
-thread works out the colours of long blocks, and code on the window's own thread that waits for it is a
+thread works out the colors of long blocks, and code on the window's own thread that waits for it is a
 finding."""
 
 [[rule]]
@@ -233,8 +233,8 @@ id = "comments-say-why"
 text = """
 A function, type or module whose name does not say everything has a doc comment a newcomer can
 follow: plain full sentences, the real numbers and limits ("at most 3 findings per file"), what
-the return value means, and a short worked example where the behaviour is not obvious.
-Compressed jargon or CAPITALISED argument names are a finding. A comment inside a body explains
+the return value means, and a short worked example where the behavior is not obvious.
+Compressed jargon or CAPITALIZED argument names are a finding. A comment inside a body explains
 a why the code cannot show (a rule, a trap); a comment that repeats what the code does is a
 finding."""
 

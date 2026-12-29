@@ -34,7 +34,7 @@ each ending with something you can run:
    ([part 4](docs/reports/2026-12-25-missing-edits-4.md)). The hand runs are put off until the IDE
    is in daily use.
 5. Documents and the window, with basic keys. All four parts are built: on macOS,
-   `sorcerer-ide-window` shows a document of pieces of the repository's files in colour, moves, selects, copies and
+   `sorcerer-ide-window` shows a document of pieces of the repository's files in color, moves, selects, copies and
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` adds a piece from a list of
    files and their nodes, and `space x` takes one out; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
    `enter` accepts and `escape` goes back. A file may be named when the window starts, or none. The core and the
@@ -105,6 +105,6 @@ spellbook sync --check   # the module lists in mod.rs and lib.rs are up to date
 CI runs all of these on every pull request. [CONTRIBUTING.md](CONTRIBUTING.md) says how to
 install spellbook and how to add a feature.
 
-## Licence
+## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

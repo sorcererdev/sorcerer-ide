@@ -12,6 +12,6 @@ pub use keys::{J_K, goes_on, held_down, key_down, press_as_reported};
 pub use link::{Answers, TestLink};
 pub use window::{
     all_rows_painted, character_width, click, cursor_painted, is_near, last_key, last_painted,
-    next_answer, on_row, row_painted, text_of, text_of_the_last_row, window_coloured_by,
+    next_answer, on_row, row_painted, text_of, text_of_the_last_row, window_colored_by,
     window_of_20_rows, window_on, window_over,
 };

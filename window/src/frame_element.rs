@@ -24,7 +24,7 @@ use crate::theme::Palette;
 /// The width of a cursor drawn as a bar.
 const BAR_WIDTH: Pixels = px(2.);
 
-/// What the element painted in its last frame, as plain values: the frame it was given, the colour
+/// What the element painted in its last frame, as plain values: the frame it was given, the color
 /// behind it, what is selected, the cursor, and each row as it was painted, top first, the status
 /// row last.
 ///
@@ -38,7 +38,7 @@ const BAR_WIDTH: Pixels = px(2.);
 pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
-    /// The colours behind code. What is selected and the cursor are painted over them.
+    /// The colors behind code. What is selected and the cursor are painted over them.
     pub tints: Vec<PaintedTint>,
     pub selected: Vec<PaintedSpan>,
     /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
@@ -84,11 +84,11 @@ pub struct PaintedSpan {
     pub to_x: Pixels,
 }
 
-/// The colour behind a stretch of code as it was painted, one row high. In flatwhite each keyword has one.
+/// The color behind a stretch of code as it was painted, one row high. In flatwhite each keyword has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintedTint {
     pub span: PaintedSpan,
-    pub colour: Hsla,
+    pub color: Hsla,
 }
 
 /// Text that is not in the document yet as it was painted, underlined, over what stands after the cursor:
@@ -242,8 +242,8 @@ fn prepainted_of(frame: Frame, palette: Palette, rows: usize, window: &Window) -
 }
 
 fn line_of_the_open_text(frame: &Frame, palette: &Palette, window: &Window) -> Option<ShapedLine> {
-    let colour = palette.code.plain.letters;
-    Some(shaped_open_text(open_text_of(frame)?, colour, window))
+    let color = palette.code.plain.letters;
+    Some(shaped_open_text(open_text_of(frame)?, color, window))
 }
 
 /// What `frame` has at the cursor that is not in the text yet: the open composition, or else what a begun
@@ -293,7 +293,7 @@ fn painted_spans(frame: &Frame, text: &[PlacedLine], space: Pixels) -> Vec<Paint
         .collect()
 }
 
-/// Where the colours behind the runs of each row go. `lines` are the same rows, shaped.
+/// Where the colors behind the runs of each row go. `lines` are the same rows, shaped.
 fn painted_tints(placed: &[PlacedRow], lines: &[PlacedLine]) -> Vec<PaintedTint> {
     placed
         .iter()
@@ -302,14 +302,14 @@ fn painted_tints(placed: &[PlacedRow], lines: &[PlacedLine]) -> Vec<PaintedTint>
         .collect()
 }
 
-/// The tints of one row, measured on its shaped `line`: with a colour behind keywords alone, the row
+/// The tints of one row, measured on its shaped `line`: with a color behind keywords alone, the row
 /// `use std;` has one, from the start of the row to the end of `use`.
 fn tints_of_row(placed: &PlacedRow, line: &ShapedLine) -> Vec<PaintedTint> {
     bytes_of_the_runs(&placed.runs)
         .zip(&placed.runs)
         .filter_map(|(bytes, run)| {
             Some(PaintedTint {
-                colour: run.behind?,
+                color: run.behind?,
                 span: PaintedSpan {
                     row: placed.row,
                     from_x: line.x_for_index(bytes.start),
@@ -381,7 +381,7 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
     })
 }
 
-/// Paints the background, then the colours behind code, then what is selected, then the cursor, then the
+/// Paints the background, then the colors behind code, then what is selected, then the cursor, then the
 /// ground of the list of keys or of the list to add from. All of it goes before the rows, so that every
 /// character is read on top.
 fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
@@ -393,7 +393,7 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
     } = prepainted;
     window.paint_quad(fill(bounds, painted.background));
     for tint in &painted.tints {
-        window.paint_quad(fill(covered_by(&tint.span, bounds), tint.colour));
+        window.paint_quad(fill(covered_by(&tint.span, bounds), tint.color));
     }
     for span in &painted.selected {
         window.paint_quad(fill(covered_by(span, bounds), palette.selection));

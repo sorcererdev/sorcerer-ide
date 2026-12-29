@@ -8,14 +8,14 @@ use gpui::{
     Entity, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta,
     ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
 };
-use sorcerer_ide_view::colour::GrammarColours;
-use sorcerer_ide_view::colour::colours::{Colour, Span};
-use sorcerer_ide_view::effect::ColoursOwed;
+use sorcerer_ide_view::color::GrammarColors;
+use sorcerer_ide_view::color::colors::{Color, Span};
+use sorcerer_ide_view::effect::ColorsOwed;
 use sorcerer_ide_view::frame::{CursorShape, Row};
-use sorcerer_ide_view::input::Coloured;
+use sorcerer_ide_view::input::Colored;
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_window::built_in_themes::flatwhite;
-use sorcerer_ide_window::colouring::colour_on_a_thread;
+use sorcerer_ide_window::coloring::color_on_a_thread;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::painted_rows::PaintedRun;
@@ -27,7 +27,7 @@ use std::time::Duration;
 use support::{
     A_PATH, TestCore, VERSION_A, character_width, click, cursor_painted, is_near, key_down,
     last_key, last_painted, next_answer, on_row, press_as_reported, row_painted, text_of,
-    text_of_the_last_row, window_coloured_by, window_of_20_rows, window_over,
+    text_of_the_last_row, window_colored_by, window_of_20_rows, window_over,
 };
 
 /// A long file: 111,268 bytes that begin with lines of comment.
@@ -116,15 +116,15 @@ fn the_system_dark_paints_the_dark_palette_and_light_the_light(cx: &mut TestAppC
         let painted = last_painted(&window, cx);
         assert_eq!(painted.background, palette.background);
         assert_eq!(
-            colour_of_the_first_keyword(&painted),
-            palette.style(Colour::Keyword).letters
+            color_of_the_first_keyword(&painted),
+            palette.style(Color::Keyword).letters
         );
     }
 }
 
 /// Line 29 of version A is `    pub fn at(time: SystemTime) -> Self {`: `at` is characters 11 and 12.
 #[gpui::test]
-fn the_colour_behind_a_definition_is_painted_as_wide_as_its_name(cx: &mut TestAppContext) {
+fn the_color_behind_a_definition_is_painted_as_wide_as_its_name(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
     let width = character_width(&window, cx);
@@ -137,41 +137,41 @@ fn the_colour_behind_a_definition_is_painted_as_wide_as_its_name(cx: &mut TestAp
     let row = painted.rows.iter().position(is_the_line).unwrap();
     let on_the_row = painted.tints.iter().filter(|tint| tint.span.row == row);
     let [tint] = on_the_row.collect::<Vec<_>>()[..] else {
-        panic!("one colour behind the code of the row: {:?}", painted.tints);
+        panic!("one color behind the code of the row: {:?}", painted.tints);
     };
-    let definition = palette_of(&painted).style(Colour::Definition);
-    assert_eq!(Some(tint.colour), definition.behind);
+    let definition = palette_of(&painted).style(Color::Definition);
+    assert_eq!(Some(tint.color), definition.behind);
     assert!(is_near(tint.span.from_x, width * 11.));
     assert!(is_near(tint.span.to_x, width * 13.));
 }
 
 /// The test brings the thread's answer to the window itself, so that it decides when that comes.
 #[gpui::test]
-fn a_long_file_is_coloured_after_it_is_shown(cx: &mut TestAppContext) {
+fn a_long_file_is_colored_after_it_is_shown(cx: &mut TestAppContext) {
     let core = TestCore::holding_at(CASES_PATH, CASES);
-    let (asks, answers) = colour_on_a_thread(Box::new(GrammarColours::new()));
+    let (asks, answers) = color_on_a_thread(Box::new(GrammarColors::new()));
     let (brings, for_the_window) = async_channel::unbounded();
     let settled = core.settled_view(CASES_PATH);
-    let (window, cx) = window_coloured_by((asks, for_the_window), settled, cx);
+    let (window, cx) = window_colored_by((asks, for_the_window), settled, cx);
     let first_line = CASES.lines().next().unwrap();
     assert_eq!(row_painted(1, &window, cx), first_line);
-    assert!(coloured_runs(&window, cx).is_empty());
+    assert!(colored_runs(&window, cx).is_empty());
 
     brings.try_send(next_answer(&answers)).unwrap();
     cx.run_until_parked();
 
-    assert_eq!(coloured_runs(&window, cx)[0], first_line);
+    assert_eq!(colored_runs(&window, cx)[0], first_line);
 }
 
 /// Nobody answers here, and the key is painted all the same. The answer for the text before it comes late,
 /// and is dropped.
 #[gpui::test]
-fn a_key_in_a_long_file_waits_for_no_colours(cx: &mut TestAppContext) {
+fn a_key_in_a_long_file_waits_for_no_colors(cx: &mut TestAppContext) {
     let core = TestCore::holding_at(CASES_PATH, CASES);
     let (asks, asked) = async_channel::unbounded();
     let (brings, for_the_window) = async_channel::unbounded();
     let settled = core.settled_view(CASES_PATH);
-    let (window, cx) = window_coloured_by((asks, for_the_window), settled, cx);
+    let (window, cx) = window_colored_by((asks, for_the_window), settled, cx);
     let before = asked.try_recv().unwrap();
 
     cx.simulate_keystrokes("i x");
@@ -181,31 +181,31 @@ fn a_key_in_a_long_file_waits_for_no_colours(cx: &mut TestAppContext) {
     assert_eq!(after.text, format!("x{CASES}"));
 
     for (owed, painted) in [(before, vec![]), (after, vec!["x"])] {
-        brings.try_send(first_letter_coloured(owed)).unwrap();
+        brings.try_send(first_letter_colored(owed)).unwrap();
         cx.run_until_parked();
-        assert_eq!(coloured_runs(&window, cx), painted);
+        assert_eq!(colored_runs(&window, cx), painted);
     }
     assert!(asked.is_empty());
 }
 
-/// GPUI refuses a change while another is being made. Colours that come then are taken after it.
+/// GPUI refuses a change while another is being made. Colors that come then are taken after it.
 #[gpui::test]
-fn colours_that_come_during_a_change_are_not_lost(cx: &mut TestAppContext) {
+fn colors_that_come_during_a_change_are_not_lost(cx: &mut TestAppContext) {
     let core = TestCore::holding_at(CASES_PATH, CASES);
     let (asks, asked) = async_channel::unbounded();
     let (brings, for_the_window) = async_channel::unbounded();
     let settled = core.settled_view(CASES_PATH);
-    let (window, cx) = window_coloured_by((asks, for_the_window), settled, cx);
-    let answer = first_letter_coloured(asked.try_recv().unwrap());
+    let (window, cx) = window_colored_by((asks, for_the_window), settled, cx);
+    let answer = first_letter_colored(asked.try_recv().unwrap());
     let executor = cx.executor();
 
     brings.try_send(answer).unwrap();
     cx.update(|_, _| executor.run_until_parked());
-    assert!(coloured_runs(&window, cx).is_empty());
+    assert!(colored_runs(&window, cx).is_empty());
     cx.executor().advance_clock(Duration::from_millis(10));
     cx.run_until_parked();
 
-    assert_eq!(coloured_runs(&window, cx), ["#"]);
+    assert_eq!(colored_runs(&window, cx), ["#"]);
 }
 
 /// The person goes to another program, and comes back.
@@ -585,7 +585,7 @@ fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
     assert_eq!(painted.frame.rows.len(), before.frame.rows.len() - 1);
     assert_eq!(painted.rows[..18], before.rows[..18]);
     assert_eq!(text_of(&painted.rows[18]), format!("> {A_PATH}"));
-    assert_eq!(painted.rows[18][0].colour, palette_of(&painted).key_name);
+    assert_eq!(painted.rows[18][0].color, palette_of(&painted).key_name);
     assert_eq!(text_of_the_last_row(&painted), "add: fix");
     let cursor = painted.cursor.expect("a cursor to see");
     assert_eq!((cursor.row, cursor.shape), (19, CursorShape::Bar));
@@ -594,7 +594,7 @@ fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
 
 /// Nothing is shown yet, so no block is in the way of any row.
 #[gpui::test]
-fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_colour_of_a_key(cx: &mut TestAppContext) {
+fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_color_of_a_key(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let nothing_shown = core.settled(view_with_the_mapping(None, None));
     let (window, cx) = window_of_20_rows(nothing_shown, cx);
@@ -606,16 +606,16 @@ fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_colour_of_a_key(cx: &mut 
     let listed = list_painted(&painted);
     assert!(listed.len() > 1);
     assert!(text_of(&listed[0]).starts_with("> "));
-    assert_eq!(listed[0][0].colour, palette.key_name);
+    assert_eq!(listed[0][0].color, palette.key_name);
     for row in &listed[1..] {
         assert!(text_of(row).starts_with("  "));
-        assert_eq!(row[0].colour, palette.style(Colour::Plain).letters);
+        assert_eq!(row[0].color, palette.style(Color::Plain).letters);
     }
 }
 
 /// The whole file is shown, so every node of it is in the document.
 #[gpui::test]
-fn a_row_that_cannot_be_chosen_has_the_status_colour(cx: &mut TestAppContext) {
+fn a_row_that_cannot_be_chosen_has_the_status_color(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
@@ -629,7 +629,7 @@ fn a_row_that_cannot_be_chosen_has_the_status_colour(cx: &mut TestAppContext) {
         let text = text_of(&row);
         assert!(text.starts_with("  "), "{text}");
         assert!(text.ends_with("(in the document)"), "{text}");
-        assert_eq!(row[0].colour, palette_of(&painted).status);
+        assert_eq!(row[0].color, palette_of(&painted).status);
     }
 }
 
@@ -825,8 +825,8 @@ fn pixels_down(distance: Pixels) -> ScrollDelta {
     ScrollDelta::Pixels(point(px(0.), -distance))
 }
 
-/// The colour the first `Keyword` run of the frame was painted in.
-fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
+/// The color the first `Keyword` run of the frame was painted in.
+fn color_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
     let (row, run) = painted
         .frame
         .rows
@@ -835,12 +835,12 @@ fn colour_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
         .find_map(|(row, shown)| match shown {
             Row::Line { runs, .. } => runs
                 .iter()
-                .position(|run| run.colour == Colour::Keyword)
+                .position(|run| run.color == Color::Keyword)
                 .map(|run| (row, run)),
             Row::Header { .. } => None,
         })
         .expect("the frame holds a keyword");
-    painted.rows[row][run].colour
+    painted.rows[row][run].color
 }
 
 /// The palette `painted` was painted in.
@@ -861,28 +861,28 @@ fn list_painted(painted: &Painted) -> Vec<Vec<PaintedRun>> {
     painted.rows[above_the_status - listed..above_the_status].to_vec()
 }
 
-/// The text of each run of the last painted frame that has a colour.
-fn coloured_runs(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Vec<String> {
+/// The text of each run of the last painted frame that has a color.
+fn colored_runs(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Vec<String> {
     let rows = last_painted(window, cx).frame.rows;
     let runs = rows.into_iter().flat_map(|row| match row {
         Row::Line { runs, .. } => runs,
         Row::Header { .. } => Vec::new(),
     });
-    runs.filter(|run| run.colour != Colour::Plain)
+    runs.filter(|run| run.color != Color::Plain)
         .map(|run| run.text)
         .collect()
 }
 
-/// An answer to `owed` that gives a colour to the first letter alone.
-fn first_letter_coloured(owed: ColoursOwed) -> Coloured {
-    Coloured {
+/// An answer to `owed` that gives a color to the first letter alone.
+fn first_letter_colored(owed: ColorsOwed) -> Colored {
+    Colored {
         block: owed.block,
         version: owed.version,
         file: owed.file,
         lines: owed.lines,
         spans: vec![Span {
             bytes: 0..1,
-            colour: Colour::Keyword,
+            color: Color::Keyword,
         }],
     }
 }

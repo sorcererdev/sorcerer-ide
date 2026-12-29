@@ -19,7 +19,7 @@ Earlier prototypes answered the question and measured the answer on real history
 showed three faults this design removes:
 
 - two id systems side by side, one for definitions and one for every other node;
-- undo applied as a text diff, which can move a note onto an equal neighbour (section 3.2);
+- undo applied as a text diff, which can move a note onto an equal neighbor (section 3.2);
 - ids that silently name another node after a grammar update (section 4.4).
 
 ## 2. The example file
@@ -356,7 +356,7 @@ size of the file.
   position, which is sound only because equal hashes mean equal shapes.
 - A different kind gives a different hash: the name `roundMoney` in the import and the string
   `"roundMoney"` in `describe` are not equal.
-- Nothing is normalised: `toBe(4.2)` and `toBe( 4.2 )` have different hashes, so a reformatted
+- Nothing is normalized: `toBe(4.2)` and `toBe( 4.2 )` have different hashes, so a reformatted
   node is a changed node.
 
 The **version** of a file is the hash of its text: `3bece321` for version A. Two files with the
@@ -570,7 +570,7 @@ id, carry). Names are the builder's.
 
 ## 6. Dependencies
 
-Each needs a licence that fits Apache-2.0, checked when it is added.
+Each needs a license that fits Apache-2.0, checked when it is added.
 
 - A rope library, a hash function and a text diff library, used by the kernel.
 - For tests and benchmarks only: a parsing library with the TypeScript and Rust grammars, and a
@@ -588,7 +588,7 @@ The kernel is tested with plain values, in `tests/`.
 - Small trees are also written by hand through a test-only helper that turns nested brackets
   into spans, so most other tests need no parser: `(call (name) (args (name)))` is a tree of
   five nodes with the file node.
-- The prototypes' hard cases are rewritten as tests: two equal neighbours, an insert at a node's
+- The prototypes' hard cases are rewritten as tests: two equal neighbors, an insert at a node's
   edge, a node that grows, nested nodes of one kind and one range.
 - Property tests: a map is one-to-one and never crosses kinds; a change followed by its reverse
   gives the old text, and so the old version and its ids; a whole map and a partial map into the

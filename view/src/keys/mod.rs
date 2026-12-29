@@ -1,4 +1,4 @@
-//! Keys: what a press is, how a key is spelt, and what each key is bound to.
+//! Keys: what a press is, how a key is spelled, and what each key is bound to.
 // spellbook:region view-files-of-a-folder (from view/src/keys/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod built_in;
 pub mod condition;

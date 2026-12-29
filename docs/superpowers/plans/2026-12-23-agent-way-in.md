@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; British spelling, plain words.
+- Read `CLAUDE.md` first. "How the code reads" applies to every function; doc comments need a worked example; American spelling, plain words.
 - New features, commands, queries and feature ports are made with `spellbook new …`, then filled in. Module lines in regions are written by `spellbook sync`, never typed. Where a generator's output does not fit this plan, change the generated file and add a line to the gaps list of Task 11.
 - Every commit passes `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `spellbook check` and `spellbook sync --check` ("the full check list" below), and is signed off (`git commit -s`). Stage files by name.
 - No I/O outside adapters and `src/main.rs`. Only a `main.rs` (and a test) names an adapter. A feature's `ports/` and `domain/` name nothing of `platform`.
@@ -45,7 +45,7 @@
 7. **A session's line may be 16 MiB**, as a request's may. A longer one gets one error and ends the session, since its id cannot be read.
 8. **An unknown argument is refused**, naming the ones the tool takes.
 9. **`lines` is an array of two whole numbers**, `[35, 37]`. `sessions` rounds minutes down.
-10. **The short form of a node id is read in `workspace`** (`HeldNode`'s file), shared by `cli` and `tool_server`. `cli`'s behaviour does not change.
+10. **The short form of a node id is read in `workspace`** (`HeldNode`'s file), shared by `cli` and `tool_server`. `cli`'s behavior does not change.
 11. **The bridge ends with 0** when its input ended and when the core stopped; for the second it says so on standard error.
 12. **The first half of issue #9 stays open.** Recording a discard as the disk's step would be one word, but it would then say "the file changed outside the editor" after a discard of the person's own edits, which is as wrong as today's text. The second half is closed by Task 5.
 
@@ -156,7 +156,7 @@ pub trait Connection: Send + Sync {
 - The port `Link` has `listen(&self) -> Result<Box<dyn RequestListener>, LinkError>` and `send` as today; `RequestListener: Send + Sync` has `serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError>`.
 
 How it moves:
-- `Socket`'s folder, probe, lock-file and bind methods, `Connections`, `worth_trying_again` and the wake-up connect go to `unix_core_sockets.rs` unchanged in behaviour, with their comments and error texts. Dropping a `Listener` removes its socket file, then lets its share of the lock go.
+- `Socket`'s folder, probe, lock-file and bind methods, `Connections`, `worth_trying_again` and the wake-up connect go to `unix_core_sockets.rs` unchanged in behavior, with their comments and error texts. Dropping a `Listener` removes its socket file, then lets its share of the lock go.
 - The lock, in `UnixCoreSockets`, is a `Mutex<Weak<…>>` to a value holding the locked file and the set of sockets bound under it. `listen` of a socket already in the set is `AlreadyServing`; without this the second `listen` would remove the first one's live file as left over.
 - `socket_link.rs` keeps the request and reply lines, the 30-second waits, the 16 MiB limit and the mapping of write and read errors to `LinkError` (a closed connection while writing is `NoCore`, after writing is `Broken`). It has no `cfg(unix)`. The Task 2 rule moves into `Connection::read` and `connect`.
 - `src/main.rs`: `listen`, then print the serving line, then `serve`.

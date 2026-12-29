@@ -31,7 +31,7 @@ use crate::workspace::queries::held_unsaved::held_unsaved;
 /// With `(` typed into the only block of a file, it is refused until the file is saved. With two blocks
 /// of the file, either goes at once.
 ///
-/// The documents' lock is held from the judgement to the block's removal, so no key slips in between.
+/// The documents' lock is held from the judgment to the block's removal, so no key slips in between.
 /// What is told, `BlocksChanged` with the order that is left and no block, is put in line under the same
 /// lock. It waits there for `tell`, which the caller calls next.
 pub fn remove_block(

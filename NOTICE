@@ -2,5 +2,5 @@ Sorcerer IDE
 Copyright 2026 The Sorcerer IDE authors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE). Its third-party
-dependencies are named in Cargo.lock and keep their own licences. A built program is to come with
+dependencies are named in Cargo.lock and keep their own licenses. A built program is to come with
 their notices (see CONTRIBUTING.md).

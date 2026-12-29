@@ -295,7 +295,7 @@ global ignore file heeded, `.ignore` files not, links not followed, anything nam
 Only plain files are given; a name that is no `FilePath` is left out. One folder that cannot be read
 is passed over; only a root that cannot be read is an error. The double lists what it holds.
 
-- [ ] **Step 1:** Run the licence check of CONTRIBUTING.md on `ignore` and what it brings. If one
+- [ ] **Step 1:** Run the license check of CONTRIBUTING.md on `ignore` and what it brings. If one
   fails, stop and report.
 - [ ] **Step 2:** Failing tests: `files_leaves_out_what_git_ignores` (temporary repository with
   `.gitignore` holding `/built`, `built/a.rs`, `.github/ci.yml`, `src/a.rs`, `.git/config`: the

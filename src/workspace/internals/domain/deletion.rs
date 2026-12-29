@@ -55,7 +55,7 @@ impl Deletion {
 /// How many of the blank lines directly above the unit go with it, and how many of those directly
 /// below.
 ///
-/// - Between two neighbours, those above go when there are some below too, so the two gaps do not
+/// - Between two neighbors, those above go when there are some below too, so the two gaps do not
 ///   become one double gap. Of three blank lines above and two below, the two are left.
 /// - The first of its siblings takes those below it, and the last those above it, so that no
 ///   block starts or ends with a blank line.

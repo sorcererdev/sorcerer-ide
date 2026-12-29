@@ -52,7 +52,7 @@ pub enum Found {
 pub trait Files: Send + Sync {
     /// How the disk spells the file at `file`: its own path from the root, with links followed
     /// and each name as the disk holds it, or that it lies outside the root. A file that is not
-    /// there is spelt by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
+    /// there is spelled by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
     /// `src/new.rs`. Whether a file is there is `read`'s answer alone. A path beneath a file
     /// is `NotInAFolder`. An `Err` holds the system's message when the disk cannot answer.
     fn spelling(&self, file: &FilePath) -> Result<Spelling, String>;

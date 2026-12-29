@@ -123,7 +123,7 @@ enum PaintedFor {
 struct TimedKey {
     to_the_paint: Duration,
     /// How long the window's thread was held by the press, the wait for the reply included. So is the paint
-    /// of colours that came since the last one, as GPUI draws a window that has changed before it passes a
+    /// of colors that came since the last one, as GPUI draws a window that has changed before it passes a
     /// key on.
     held: Duration,
     /// The paints after the press, up to the one with the letter. 1 when it was in the first.

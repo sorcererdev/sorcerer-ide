@@ -7,7 +7,7 @@ use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
     Answer, Request, WireBlock, WireBlockChange, WireSavedFile,
 };
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -559,7 +559,7 @@ fn a_wheel_that_undoes_does_nothing_while_a_row_waits() {
 
 #[test]
 fn an_undo_before_the_document_has_come_waits_for_it() {
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     press(&mut view, "u");
     assert_eq!(view.next_request(), None);
 

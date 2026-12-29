@@ -8,7 +8,7 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WirePlace,
 };
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -84,7 +84,7 @@ fn show_the_function_at(core: &TestCore) {
 /// A desk whose window connects to `core` now, and shows what `main` has.
 fn desk_connecting_to(core: TestCore) -> Desk {
     let link = core.watching_main();
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     settle(&mut view, &link, WAIT).unwrap();
     Desk { view, link, core }
 }

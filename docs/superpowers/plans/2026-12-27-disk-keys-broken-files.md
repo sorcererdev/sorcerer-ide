@@ -8,8 +8,8 @@ parse.
 
 **Architecture:** Three parts, each a branch and a pull request of its own, in this order: A
 (disk), B (keys), C (broken files). A adds a port and a command to `workspace` and one push; the
-one joining thread drains it. B moves the colouring of a large block off the path of a key: the
-view carries the old colours over the edit and asks the window, by an effect, to colour on a
+one joining thread drains it. B moves the coloring of a large block off the path of a key: the
+view carries the old colors over the edit and asks the window, by an effect, to color on a
 thread. C makes a file typed broken one node, as a file opened broken is.
 
 **Tech Stack:** Rust 1.90 (core), 1.100 (`view/`, `window/`). One new dependency, `notify`, in
@@ -44,7 +44,7 @@ the joining thread is pinned, and a lost block is told by a push of its own.
    thread does not go round for ever. (Test in A2 and A5.)
 3. A checkout puts a folder, or bytes that are not UTF-8, where an open file was: no panic, and
    the joining thread goes on to the next path. (Test in A2.)
-4. Carried colours after typing a letter of more than one byte (`é`), and after deleting across
+4. Carried colors after typing a letter of more than one byte (`é`), and after deleting across
    a span's edge: every span lies inside the text and on character boundaries. (Property test in
    B3.)
 5. A person's `u` after an agent mended the file they broke: refused as `changed_since` and
@@ -219,7 +219,7 @@ Result<WatchedFolder, String>`; dropping it ends the watch. It queues each chang
 `FilePath`. `Workspace::real` starts it and holds it; when it cannot start, the core reports the
 message once and runs without it, as it does today.
 
-- [ ] **Step 1:** Run the dependency check of CONTRIBUTING.md on `notify`. If a licence fails,
+- [ ] **Step 1:** Run the dependency check of CONTRIBUTING.md on `notify`. If a license fails,
   stop and report: the fallback (the system's interface) is a decision for the maintainer.
 - [ ] **Step 2:** Failing test `a_file_written_by_another_program_wakes_the_wait`: a workspace on
   a temporary folder, a file written with `std::fs`, then `announced.wait()` gives
@@ -238,7 +238,7 @@ Added on 2026-12-27, from section 3.4 of the design.
 - Modify: `src/workspace/internals/domain/open_files.rs`, `src/workspace/queries/file_now.rs`,
   `src/workspace/commands/take_in_from_disk.rs`, `src/documents/commands/follow_changes.rs`,
   `src/documents/internals/domain/groups.rs`, `view/src/out_of_date.rs`, `view/src/copy.rs`,
-  `docs/architecture.md`, `CONTRIBUTING.md` (CC0-1.0, the licence of `notify`)
+  `docs/architecture.md`, `CONTRIBUTING.md` (CC0-1.0, the license of `notify`)
 - Test: `tests/workspace_disk_changes.rs`, `tests/documents_following.rs`,
   `tests/documents_typing.rs`, `tests/protocol_pushes.rs`, `view/tests/lost_blocks.rs`
 
@@ -295,9 +295,9 @@ goes.
 - [ ] **Step 1:** Build in release. Run the command at the end of
   `docs/measurements/2026-12-27-window-typing.md` for `view/tests/neovim/cases.toml`, alone, and
   sample the window's process for its 500 timed keys with macOS's `sample`.
-- [ ] **Step 2:** Write down the share of the window's thread spent in `GrammarColours::spans_of`,
+- [ ] **Step 2:** Write down the share of the window's thread spent in `GrammarColors::spans_of`,
   in `DocumentCopy` clones, in `LineStarts::of`, and in the equal-block compare.
-- [ ] **Step 3:** **Gate.** If the colouring is under half of the key's time, stop and report to
+- [ ] **Step 3:** **Gate.** If the coloring is under half of the key's time, stop and report to
   the maintainer; do not start B3 or B4. B2 and B5 go ahead either way.
 - [ ] **Step 4:** Commit.
 
@@ -305,7 +305,7 @@ goes.
 
 **Files:**
 - Modify: `view/src/layout.rs` (`DocumentLayout::after`), `view/src/shown_document.rs`
-- Test: `view/tests/colour.rs`, with a `Colours` double that counts its calls
+- Test: `view/tests/color.rs`, with a `Colors` double that counts its calls
 
 - A block of `blocks` with the number and version of an old one keeps that one's line starts and
   spans; its header is made again (a save changes `unsaved` and no version).
@@ -313,25 +313,25 @@ goes.
 - `take_reply`, `take_changes` and `take_save` move the copy out (`std::mem::take`) and do not
   clone it.
 
-- [ ] **Step 1:** Failing tests: `the_echo_of_an_edit_colours_nothing` (count stays);
-  `a_save_colours_nothing_and_the_header_loses_unsaved`; `a_block_with_another_version_is_coloured`.
-- [ ] **Step 2:** Run `cargo test -p sorcerer-ide-view --test colour`. Expected: the first two fail.
+- [ ] **Step 1:** Failing tests: `the_echo_of_an_edit_colors_nothing` (count stays);
+  `a_save_colors_nothing_and_the_header_loses_unsaved`; `a_block_with_another_version_is_colored`.
+- [ ] **Step 2:** Run `cargo test -p sorcerer-ide-view --test color`. Expected: the first two fail.
 - [ ] **Step 3:** Make the three changes.
 - [ ] **Step 4:** Run `cargo test --workspace`. Expected: pass.
 - [ ] **Step 5:** Commit.
 
-### Task B3: carried colours, and colours owed
+### Task B3: carried colors, and colors owed
 
 **Files:**
-- Create: `view/src/colour/carried.rs`
+- Create: `view/src/color/carried.rs`
 - Modify: `view/src/layout.rs`, `view/src/shown_document.rs`, `view/src/effect.rs`,
   `view/src/input.rs`, `view/src/view/the_view.rs`
-- Test: `view/tests/colour.rs`, `view/tests/typing.rs`
+- Test: `view/tests/color.rs`, `view/tests/typing.rs`
 
 **Interfaces, produced:**
 
 ```rust
-// colour/carried.rs
+// color/carried.rs
 /// The one stretch of `old` that `new` replaces, found from the bytes they share at each end,
 /// and how long its replacement is. For "fn at()" and "fn xat()": (3..3, 1).
 pub fn replaced_stretch(old: &str, new: &str) -> (Range<usize>, usize);
@@ -339,39 +339,39 @@ pub fn replaced_stretch(old: &str, new: &str) -> (Range<usize>, usize);
 pub fn carried(spans: &[Span], replaced: Range<usize>, new_length: usize) -> Vec<Span>;
 
 // layout.rs
-const COLOURED_AT_ONCE_BELOW: usize = 16 * 1024; // bytes of a block's text
+const COLORED_AT_ONCE_BELOW: usize = 16 * 1024; // bytes of a block's text
 
 // effect.rs
-Effect::ColourBlock(ColoursOwed)
-pub struct ColoursOwed {
+Effect::ColorBlock(ColorsOwed)
+pub struct ColorsOwed {
     pub block: u64, pub version: String, pub file: String, pub text: String,
-    /// What changed since the colours the block is shown in, for a colourer that keeps a tree.
+    /// What changed since the colors the block is shown in, for a colorer that keeps a tree.
     pub replaced: Range<usize>, pub new_length: usize,
 }
 
 // input.rs
-Input::Coloured(Coloured)
-pub struct Coloured { pub block: u64, pub version: String, pub spans: Vec<Span> }
+Input::Colored(Colored)
+pub struct Colored { pub block: u64, pub version: String, pub spans: Vec<Span> }
 ```
 
-A shown block whose text is `COLOURED_AT_ONCE_BELOW` or longer is never coloured on the path: an
+A shown block whose text is `COLORED_AT_ONCE_BELOW` or longer is never colored on the path: an
 old block of its number gives it carried spans, and a new one starts plain. Either way the view
-queues one `ColourBlock` for that block and version. `Input::Coloured` sets the spans when the
-block is still at that version, and is dropped otherwise. A shorter block is coloured at once, as
+queues one `ColorBlock` for that block and version. `Input::Colored` sets the spans when the
+block is still at that version, and is dropped otherwise. A shorter block is colored at once, as
 today, and makes no effect.
 
 - [ ] **Step 1:** Failing tests:
   - `carried_spans_stay_inside_the_text` (Review Focus 4), a property test: for any text, spans
     and one edit (insert or delete, `é` among the letters), every carried span lies inside the
     new text, on character boundaries, in order and without overlap.
-  - `a_letter_in_a_long_block_is_shown_before_its_colours`: a block of 20 KiB; after the reply
+  - `a_letter_in_a_long_block_is_shown_before_its_colors`: a block of 20 KiB; after the reply
     the frame has the letter, the spans after it moved by 1, the double was not called, and
-    `next_effect` gives one `ColourBlock` at the new version with `replaced` empty at the letter's
+    `next_effect` gives one `ColorBlock` at the new version with `replaced` empty at the letter's
     byte and `new_length == 1`.
-  - `colours_for_an_older_version_are_dropped`: two letters, then `Coloured` for the first.
-  - `a_new_long_block_is_plain_until_coloured`.
-  - `a_short_block_is_coloured_at_once`: 1,046 bytes, no effect, the double called once.
-  - `j_then_k_loses_no_j_while_colours_are_owed`, in `view/tests/typing.rs`, with `j k` mapped to
+  - `colors_for_an_older_version_are_dropped`: two letters, then `Colored` for the first.
+  - `a_new_long_block_is_plain_until_colored`.
+  - `a_short_block_is_colored_at_once`: 1,046 bytes, no effect, the double called once.
+  - `j_then_k_loses_no_j_while_colors_are_owed`, in `view/tests/typing.rs`, with `j k` mapped to
     the row of `escape` in the typing layer: `j`, `x` types `jx`; `j`, `j`, `k` types `j` and
     leaves the layer.
 - [ ] **Step 2:** Run. Expected: fail.
@@ -380,22 +380,22 @@ today, and makes no effect.
   type in `view/src/`). Expected: pass.
 - [ ] **Step 5:** Commit.
 
-### Task B4: the window colours on a thread
+### Task B4: the window colors on a thread
 
 **Files:**
-- Create: `window/src/colouring.rs` (starts with `#![cfg(target_os = "macos")]`)
+- Create: `window/src/coloring.rs` (starts with `#![cfg(target_os = "macos")]`)
 - Modify: `window/src/start.rs`, `window/src/messages.rs`, `window/src/document_window.rs`
 - Test: `window/tests/window.rs`
 
-**Interfaces, produced:** `colour_on_a_thread(colours: Box<dyn Colours>) -> (Sender<ColoursOwed>,
-Receiver<Coloured>)`, built as `read_on_a_thread` is. The thread takes all that waits and colours
-only the newest owed of each block. The window sends each `Effect::ColourBlock` to it, gives each
-answer to the view as `Input::Coloured`, and asks for a paint. `start.rs` builds a second
-`GrammarColours` for the thread.
+**Interfaces, produced:** `color_on_a_thread(colors: Box<dyn Colors>) -> (Sender<ColorsOwed>,
+Receiver<Colored>)`, built as `read_on_a_thread` is. The thread takes all that waits and colors
+only the newest owed of each block. The window sends each `Effect::ColorBlock` to it, gives each
+answer to the view as `Input::Colored`, and asks for a paint. `start.rs` builds a second
+`GrammarColors` for the thread.
 
-- [ ] **Step 1:** Failing test `a_long_file_is_coloured_after_it_is_shown`: the window's test
+- [ ] **Step 1:** Failing test `a_long_file_is_colored_after_it_is_shown`: the window's test
   support opens `cases.toml`; the first painted frame has plain runs, and a later one, waited for
-  on the answer and not on time, has a coloured run.
+  on the answer and not on time, has a colored run.
 - [ ] **Step 2:** Run `cargo test -p sorcerer-ide-window`. Expected: fail.
 - [ ] **Step 3:** Write the thread and its two ends.
 - [ ] **Step 4:** Run `cargo test --workspace`. Expected: pass.

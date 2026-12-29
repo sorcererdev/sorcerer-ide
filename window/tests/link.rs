@@ -13,7 +13,7 @@ use std::task::{self, Poll, Wake};
 use std::time::Duration;
 
 use gpui::{ClipboardItem, InputEvent, Keystroke, TestAppContext, px, size};
-use sorcerer_ide_view::colour::colours::{Colours, Span};
+use sorcerer_ide_view::color::colors::{Colors, Span};
 use sorcerer_ide_view::frame::CursorShape;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::asked_on_a_thread::AskedOnAThread;
@@ -291,10 +291,10 @@ fn a_request_that_cannot_be_written_ends_the_connection(cx: &mut TestAppContext)
 fn many_messages_do_not_hold_the_window(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let clock = cx.dispatcher.scheduler().clock();
-    let colours = SlowColours(move || clock.advance(Duration::from_millis(1)));
+    let colors = SlowColors(move || clock.advance(Duration::from_millis(1)));
     let view = View::opening(
         Some(A_PATH.to_string()),
-        Box::new(colours),
+        Box::new(colors),
         default_mapping(),
     );
     let settled = core.settled(view);
@@ -455,12 +455,12 @@ fn a_link_that_the_window_never_took_is_closed() {
 
 // --- What a test measures with ---------------------------------------------------------------------
 
-/// Colours a text plain, and does what it holds each time: a test moves its clock there, so that taking a
+/// Colors a text plain, and does what it holds each time: a test moves its clock there, so that taking a
 /// change takes time.
-struct SlowColours<Passes>(Passes);
+struct SlowColors<Passes>(Passes);
 
-impl<Passes: Fn() + Send> Colours for SlowColours<Passes> {
-    fn colour(&self, _file: &str, _text: &str) -> Vec<Span> {
+impl<Passes: Fn() + Send> Colors for SlowColors<Passes> {
+    fn color(&self, _file: &str, _text: &str) -> Vec<Span> {
         (self.0)();
         Vec::new()
     }

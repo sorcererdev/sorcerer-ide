@@ -645,12 +645,12 @@ enum Ended {
     Deleted(PutBack),
 }
 
-/// What became of the deleted text when it was put back beside a neighbour.
+/// What became of the deleted text when it was put back beside a neighbor.
 #[derive(Debug, PartialEq)]
 enum PutBack {
-    /// The node leads others, or had no neighbour.
+    /// The node leads others, or had no neighbor.
     NotTried,
-    /// The neighbour shares its line with other code.
+    /// The neighbor shares its line with other code.
     Refused,
     Done,
 }
@@ -670,7 +670,7 @@ impl Example {
     }
 
     /// Deletes the node at `position` in a fresh workspace, checks what is left, and puts the
-    /// text back when there is a neighbour to put it beside.
+    /// text back when there is a neighbor to put it beside.
     fn delete_and_put_back(&self, position: usize) -> Ended {
         let (workspace, _disk) = workspace_with(self.path, self.text);
         let node = &self.nodes[position];
@@ -710,7 +710,7 @@ impl Example {
     /// Puts the deleted text back beside the nearest sibling left, and checks that the code is as
     /// it was, blank lines and indents aside.
     fn put_back(&self, workspace: &Workspace, deleted: &Deleted, position: usize) -> PutBack {
-        let Some(place) = self.place_beside_a_neighbour(deleted, position) else {
+        let Some(place) = self.place_beside_a_neighbor(deleted, position) else {
             return PutBack::NotTried;
         };
         match insert(workspace, self.path, place, &deleted.text) {
@@ -729,7 +729,7 @@ impl Example {
     }
 
     /// After the nearest sibling above the deleted lines, or before the nearest below them.
-    fn place_beside_a_neighbour(&self, deleted: &Deleted, position: usize) -> Option<Beside> {
+    fn place_beside_a_neighbor(&self, deleted: &Deleted, position: usize) -> Option<Beside> {
         if LEADING_KINDS.contains(&self.nodes[position].kind.as_str()) {
             return None;
         }

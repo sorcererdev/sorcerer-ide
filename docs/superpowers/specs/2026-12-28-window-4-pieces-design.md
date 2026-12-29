@@ -74,7 +74,7 @@ How "a block is a node" is built. They differ in who knows where a node went.
 1. **`documents` measures its blocks again from the nodes.** Blocks follow bytes through each
    change, as now. `workspace` gains one query that finds nodes; `documents` gains one step,
    "find this file's blocks again", which runs whenever the file's nodes are new. A restart, a
-   checkout, a half-written file and a typed neighbour are one path. **Chosen by the maintainer.**
+   checkout, a half-written file and a typed neighbor are one path. **Chosen by the maintainer.**
 2. **A block holds a node id and `carry` moves it.** It is what the kernel was built for, and its
    guess across a change by the disk is better than a first line. But `workspace` would hand its
    maps up to `documents`, and the two finders of approach 1 are still needed, for the restart
@@ -361,9 +361,9 @@ no window. At least:
 
 - each row of the table in section 2, the half-written file among them;
 - two functions with the same first line, found by rank after a restart;
-- a typed neighbour above a block and one below; a node typed inside a block's node makes no
+- a typed neighbor above a block and one below; a node typed inside a block's node makes no
   block; a blank line typed below a block stays in it while the next function is typed;
-- `u` after a typed neighbour takes its block away, and `Ctrl-r` brings one back;
+- `u` after a typed neighbor takes its block away, and `Ctrl-r` brings one back;
 - a key measured before a split, in the part that stayed and in the part that left, lands at the
   same byte of the file;
 - an agent's `replace_node` of an `impl` that holds a block: the block is found by what is

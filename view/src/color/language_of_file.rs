@@ -1,8 +1,8 @@
-//! The language a file is coloured as, chosen by the ending of its name.
+//! The language a file is colored as, chosen by the ending of its name.
 
 use std::path::Path;
 
-/// A language the view can colour, each with a grammar of its own.
+/// A language the view can color, each with a grammar of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
     Rust,
@@ -13,10 +13,10 @@ pub enum Language {
 }
 
 /// The language of `file`, by the ending of its name: `rs`, `toml`, `json`, `md`, `yml` or
-/// `yaml`. A file with any other ending, or none, has no language and is not coloured.
+/// `yaml`. A file with any other ending, or none, has no language and is not colored.
 ///
 /// ```
-/// use sorcerer_ide_view::colour::language_of_file::{Language, language_of_file};
+/// use sorcerer_ide_view::color::language_of_file::{Language, language_of_file};
 /// assert_eq!(language_of_file("src/platform/adapters/fixed_clock.rs"), Some(Language::Rust));
 /// assert_eq!(language_of_file("Cargo.toml"), Some(Language::Toml));
 /// assert_eq!(language_of_file("LICENSE"), None);

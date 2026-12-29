@@ -11,7 +11,7 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide_view::actions::action::OperatorName;
 use sorcerer_ide_view::actions::edits::{OnItsLine, PlannedEdits};
 use sorcerer_ide_view::actions::operators::{Taken, edits_of};
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
@@ -601,7 +601,7 @@ fn desk_on_two_tables(text: &str) -> Desk {
     }
     let link = core.watching_main();
     let mapping = built_in("vim").unwrap();
-    let mut view = View::opening(None, Box::new(NoColours), mapping);
+    let mut view = View::opening(None, Box::new(NoColors), mapping);
     settle(&mut view, &link, WAIT).unwrap();
     view.take(Input::Resize { rows: 20 });
     Desk { view, link, core }

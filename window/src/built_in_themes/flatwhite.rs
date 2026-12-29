@@ -1,13 +1,13 @@
 #![cfg(target_os = "macos")]
-//! Flatwhite: warm and quiet, with a colour behind the few things to find at a glance. Those are strings,
+//! Flatwhite: warm and quiet, with a color behind the few things to find at a glance. Those are strings,
 //! numbers, constants, control flow, headings, and functions and types where they are defined. All other
-//! code has coloured letters.
+//! code has colored letters.
 //!
-//! The light background and the colours behind code are those of flatwhite-syntax by Dmitry Biletskyy
+//! The light background and the colors behind code are those of flatwhite-syntax by Dmitry Biletskyy
 //! (<https://github.com/biletskyy/flatwhite-syntax>, MIT). The letters are stronger than in that theme and
 //! tell more kinds of code apart, and the dark palette is made here, as that theme is light only.
 
-use crate::theme::{CodeStyle, CodeStyles, Palette, Theme, colour_of};
+use crate::theme::{CodeStyle, CodeStyles, Palette, Theme, color_of};
 
 pub fn theme() -> Theme {
     Theme {
@@ -19,14 +19,14 @@ pub fn theme() -> Theme {
 
 fn light() -> Palette {
     Palette {
-        background: colour_of(0xf7f3ee),
-        header: colour_of(0x85765f),
-        status: colour_of(0x85765f),
-        selection: colour_of(0xdcd3c6),
-        cursor_block: colour_of(0xd2caff),
-        cursor_bar: colour_of(0x6a4dff),
-        key_list: colour_of(0xf1ece4),
-        key_name: colour_of(0x6a4dff),
+        background: color_of(0xf7f3ee),
+        header: color_of(0x85765f),
+        status: color_of(0x85765f),
+        selection: color_of(0xdcd3c6),
+        cursor_block: color_of(0xd2caff),
+        cursor_bar: color_of(0x6a4dff),
+        key_list: color_of(0xf1ece4),
+        key_name: color_of(0x6a4dff),
         code: code_in(&Hues {
             plain: 0x4f4a43,
             quiet: 0x85765f,
@@ -49,14 +49,14 @@ fn light() -> Palette {
 
 fn dark() -> Palette {
     Palette {
-        background: colour_of(0x221f1b),
-        header: colour_of(0x9c8d78),
-        status: colour_of(0x9c8d78),
-        selection: colour_of(0x4a4237),
-        cursor_block: colour_of(0x51449a),
-        cursor_bar: colour_of(0xa797ff),
-        key_list: colour_of(0x2c2823),
-        key_name: colour_of(0xa797ff),
+        background: color_of(0x221f1b),
+        header: color_of(0x9c8d78),
+        status: color_of(0x9c8d78),
+        selection: color_of(0x4a4237),
+        cursor_block: color_of(0x51449a),
+        cursor_bar: color_of(0xa797ff),
+        key_list: color_of(0x2c2823),
+        key_name: color_of(0xa797ff),
         code: code_in(&Hues {
             plain: 0xd6cdc0,
             quiet: 0x9c8d78,
@@ -77,8 +77,8 @@ fn dark() -> Palette {
     }
 }
 
-/// The colours that a palette of flatwhite shows code in: letters alone, written `0xRRGGBB`, and letters
-/// with a colour behind them.
+/// The colors that a palette of flatwhite shows code in: letters alone, written `0xRRGGBB`, and letters
+/// with a color behind them.
 struct Hues {
     plain: u32,
     quiet: u32,
@@ -97,7 +97,7 @@ struct Hues {
     on_teal: CodeStyle,
 }
 
-/// Which code has which colour, the same in light and in dark.
+/// Which code has which color, the same in light and in dark.
 fn code_in(hues: &Hues) -> CodeStyles {
     CodeStyles {
         plain: CodeStyle::letters(hues.plain),

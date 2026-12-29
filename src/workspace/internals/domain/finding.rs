@@ -264,7 +264,7 @@ impl Nodes {
             .is_some_and(|parent| parent.0 == first || parent.1 == last)
     }
 
-    /// Whether two neighbours among the `outermost` nodes stand on one line and cannot be parted, as one
+    /// Whether two neighbors among the `outermost` nodes stand on one line and cannot be parted, as one
     /// of them does not fill whole lines. A function and the comment after it can stay together, and so
     /// can two comments.
     fn two_share_a_line(&self, outermost: &[u32]) -> bool {

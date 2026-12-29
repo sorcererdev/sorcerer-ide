@@ -133,7 +133,7 @@ impl Key {
     ///
     /// A capital letter with Control, Option or Command held can never match, because the press
     /// is reported with Shift and the small letter: `ctrl-D` is refused, and `ctrl-shift-d` is
-    /// how it is spelt. A press that types nothing is matched by its name, so a one-character
+    /// how it is spelled. A press that types nothing is matched by its name, so a one-character
     /// name is the character itself: a bare `d` is the typed character, never a key by name.
     ///
     /// The error is a sentence for the person who wrote it. `escpe` is refused as a name that is
@@ -156,7 +156,7 @@ impl Key {
     }
 
     /// The character a press of this key types: `G` for `G`, and a space for `space`, the one
-    /// character that is spelt as a name. `escape`, `ctrl-d` and `ctrl-space` type nothing.
+    /// character that is spelled as a name. `escape`, `ctrl-d` and `ctrl-space` type nothing.
     pub(crate) fn types(&self) -> Option<char> {
         match self {
             Key::Typed(typed) => Some(*typed),

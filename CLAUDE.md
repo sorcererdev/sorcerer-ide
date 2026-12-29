@@ -83,7 +83,7 @@ The rules above are the core's. The two other crates have their own, short:
   keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names
   these states. One request is in flight at a time; what is pressed meanwhile waits in line. The window
   reads its link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
-  most. A third thread works out the colours of long blocks, and the window's own thread never waits for
+  most. A third thread works out the colors of long blocks, and the window's own thread never waits for
   it.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
@@ -113,13 +113,13 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
   exactly (a last line end you leave out is lost). Ask `nodes` for a kind: `section`, `paragraph`,
   `list_item`, `pipe_table_row` (Markdown); `table`, `pair` (TOML); `block_mapping_pair`,
   `block_sequence_item` (YAML); `pair`, `object` (JSON). For a row, a dependency or a list item,
-  name its neighbour and `insert_node`; text after the last `use` joins the `use`s: go `before`
+  name its neighbor and `insert_node`; text after the last `use` joins the `use`s: go `before`
   the next item.
 - **Only the first line of a text is indented for you.** Every later line carries the indent it
   is to have in the file, as `read_node` shows. `replace_node` cannot move the first line of a
   node (a doc comment put in flush stays flush: `cargo fmt` repairs Rust). In YAML, text that
   would land outside its place is refused, but a wrong indent inside it is not always: `docs:`
-  with `  runs-on: x` below it lands as two neighbours. Compare the new nodes and the text in the
+  with `  runs-on: x` below it lands as two neighbors. Compare the new nodes and the text in the
   reply with what you meant. In JSON a new last member goes before the last one, with a comma.
 - **Files:** `create_file` makes one, `delete_file` (the id of the file's own node, from `nodes`
   with kind `file`) removes one, `rename_file` moves one. Those two hit the disk at once; every
@@ -162,7 +162,7 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
 - Commits are signed off (`git commit -s`).
 - Nothing private goes in the repository: no paths on one machine, no private notes or
   repositories, no personal names or addresses.
-- Plain words, short sentences and British spelling in documents and comments.
+- Plain words, short sentences and American spelling in documents and comments.
 
 ## How the code reads
 
@@ -181,7 +181,7 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
    is made (`units_not_yet_reviewed`, not `filter_units`).
 8. **Doc comments in plain words, with an example.** A newcomer can follow them: full sentences,
    the real numbers ("at most 3 findings per file"), what a return value means, a short worked
-   example where the behaviour is not obvious. No CAPITALISED argument names, no jargon. A comment
+   example where the behavior is not obvious. No CAPITALIZED argument names, no jargon. A comment
    inside a body explains a *why* the code cannot (a rule, a trap), never a *what*.
 9. **What the code relies on is a type.** An order, or a step's result that is the next step's only
    input, is a type whose constructor guarantees it. A meaningful `bool` is an enum.

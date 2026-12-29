@@ -33,10 +33,10 @@ pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
 
 /// Text that is not in the document yet, a composition for example, shaped as [`shaped`] does a row and
 /// with a line under it.
-pub(crate) fn shaped_open_text(text: &str, colour: Hsla, window: &Window) -> ShapedLine {
+pub(crate) fn shaped_open_text(text: &str, color: Hsla, window: &Window) -> ShapedLine {
     let run = PaintedRun {
         text: on_one_row(text),
-        colour,
+        color,
         behind: None,
     };
     let underline = UnderlineStyle {
@@ -57,7 +57,7 @@ fn shaped_with(
         .map(|run| TextRun {
             len: run.text.len(),
             font: font(FONT_FAMILY),
-            color: run.colour,
+            color: run.color,
             background_color: None,
             underline,
             strikethrough: None,
@@ -120,7 +120,7 @@ pub(crate) struct ShownText {
 }
 
 impl ShownText {
-    /// The rows of text of `frame` in an element at `bounds`. The colours of `palette` do not matter
+    /// The rows of text of `frame` in an element at `bounds`. The colors of `palette` do not matter
     /// here; shaping a row takes them.
     pub(crate) fn of(
         frame: &Frame,

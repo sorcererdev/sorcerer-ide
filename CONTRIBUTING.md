@@ -8,7 +8,7 @@ an issue so we can agree on the shape first.
 
 Every commit is signed off (`git commit -s`). The sign-off certifies the
 [Developer Certificate of Origin](https://developercertificate.org/): that you wrote the change,
-or have the right to submit it under the project's licence (Apache-2.0).
+or have the right to submit it under the project's license (Apache-2.0).
 
 ## Setting up
 
@@ -90,7 +90,7 @@ Run them all before you open a pull request.
 
 ## Running the window
 
-The window shows pieces of the repository's files, in colour, with a cursor, selections, the keys of the
+The window shows pieces of the repository's files, in color, with a cursor, selections, the keys of the
 Vim mapping and the wheel. It moves, copies and changes text, undoes and saves, and adds and removes blocks. It
 runs on macOS only, and it needs a core serving. In the repository:
 
@@ -267,19 +267,19 @@ The `mod` lines of `lib.rs` and of most `mod.rs` files are spellbook regions
 module, create its file and run `spellbook sync`; never type the `mod` line. Delete a file and
 `spellbook sync` drops its line. The generators run the sync for you.
 
-## Dependencies and their licences
+## Dependencies and their licenses
 
-Check the licence of each dependency you add, and of what it brings with it (`cargo tree`). We
-take the licences the Zed editor takes:
+Check the license of each dependency you add, and of what it brings with it (`cargo tree`). We
+take the licenses the Zed editor takes:
 
 - MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, CC0-1.0 and others as permissive are fine.
 - MPL-2.0 is fine too. It asks that changes to the package's own files are shared, and that people
   who are given a built program are told where its source is. It asks nothing of our own code.
-- GPL and AGPL are not taken, at any depth. Ask first about any other licence.
+- GPL and AGPL are not taken, at any depth. Ask first about any other license.
 
 Before a built program is first given to anyone, its notices are to be generated with
-[cargo-about](https://github.com/EmbarkStudios/cargo-about), from a list of the licences we take,
-so that a licence outside the list fails the build. This is not set up yet.
+[cargo-about](https://github.com/EmbarkStudios/cargo-about), from a list of the licenses we take,
+so that a license outside the list fails the build. This is not set up yet.
 
 ## Style
 
@@ -288,4 +288,4 @@ reads. It is written for coding agents, and it is the guide for people too.
 [docs/architecture.md](docs/architecture.md) explains the architecture in full. Scry, another
 Sorcerer tool, reviews changed code against the same rules (`.sorcerer/scry.toml`).
 
-Documents and comments use plain words, short sentences and British spelling.
+Documents and comments use plain words, short sentences and American spelling.

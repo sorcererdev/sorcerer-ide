@@ -336,7 +336,7 @@ fn a_node_that_grows_is_touched() {
 }
 
 #[test]
-fn two_equal_neighbours_from_outside() {
+fn two_equal_neighbors_from_outside() {
     let old_text = Text::new("(f (x) (x))");
     let pulled = Kept::of_change(&old_text, &diff(&old_text, &Text::new("(f (x))"))).unwrap();
 

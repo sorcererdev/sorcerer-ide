@@ -512,15 +512,15 @@ keys."up" = "choose_previous"
 **Interfaces, produced:** `Places { pub(crate) choices: Range<usize>, .. }`: the rows of the list,
 just above the status row, where the list of keys is at other times.
 
-- A chosen row is `> ` and its text, in the colour of a key's name. Any other row is two spaces and
-  its text: plain, or in the status row's colour when it is not to be chosen.
+- A chosen row is `> ` and its text, in the color of a key's name. Any other row is two spaces and
+  its text: plain, or in the status row's color when it is not to be chosen.
 - With the list open the status row is the label and the line, `add: clo`, in place of `:` and the
   line. The cursor is a bar at its end, as in the prompt.
 - A click or a drag on a row of the list does nothing.
 
 - [ ] **Step 1:** Failing tests: `the_list_to_add_from_is_painted_above_its_prompt` (after `space a`
   and `f i x`: the status row reads `add: fix`, the row above it `> ` and the path of version A, and
-  the text has one row fewer); `a_row_that_cannot_be_chosen_has_the_status_colour`;
+  the text has one row fewer); `a_row_that_cannot_be_chosen_has_the_status_color`;
   `a_click_on_the_list_does_nothing`; `the_list_goes_into_a_small_window`.
 - [ ] **Step 2:** Run `cargo test -p sorcerer-ide-window --test window`. Expected: the new ones fail.
 - [ ] **Step 3:** Build it. **Step 4:** Run all the checks. Expected: pass. **Step 5:** Commit.
@@ -534,7 +534,7 @@ just above the status row, where the list of keys is at other times.
   `view/src/view/{from_core,for_actions,the_view}.rs`, `view/src/keys/vim.toml`,
   `view/src/out_of_date.rs`, `view/src/copy.rs`, `view/src/layout.rs`, `view/src/frame.rs` (a comment)
 - Test: `view/tests/choosing.rs`, `opening.rs`, `frame.rs`, `lost_blocks.rs`, `connecting_again.rs`,
-  `following.rs`, `colour.rs`, `mapping.rs`
+  `following.rs`, `color.rs`, `mapping.rs`
 
 **Interfaces, produced:** `Action::RemoveFromDocument` (`remove_from_document`),
 `Exchange::ask_to_remove(&mut self, block: u64)`, `Asked::Removed`. In `vim.toml`, beside `space a`:

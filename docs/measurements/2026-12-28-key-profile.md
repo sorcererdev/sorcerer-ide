@@ -1,11 +1,11 @@
 # Where the time of a key goes in a long file, 2026-12-28
 
 A key typed in `view/tests/neovim/cases.toml` (5,839 lines, 111,268 bytes) takes about 8.3 ms: about 7.7 ms of
-colouring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core. This is a sample of the
+coloring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core. This is a sample of the
 window's own thread while the keys are typed.
 
-**Colouring the block is 96 % of the work on that thread.** By the code, the block is parsed and highlighted
-whole, once for each key. So the colouring is well over half of a key, and the work to colour on a thread goes
+**Coloring the block is 96 % of the work on that thread.** By the code, the block is parsed and highlighted
+whole, once for each key. So the coloring is well over half of a key, and the work to color on a thread goes
 ahead.
 
 - **Machine:** Apple M5 Pro, 18 cores, macOS 27.0.1. The load was 1 to 2.
@@ -31,7 +31,7 @@ The sampler starts at the first timed key and ends with the window. `$out` is a 
 
 Only the window's main thread is counted. A sample is **waiting** when the thread sleeps: in the run loop for the
 next event or timer, or on a semaphore or condition variable, which is where it waits for the core's reply.
-Every other sample is **work**. A sample is **colouring** when `GrammarColours::colour` is on its stack.
+Every other sample is **work**. A sample is **coloring** when `GrammarColors::color` is on its stack.
 `spans_of` is built into that function, so it has no frame of its own. The parser and the query are tree-sitter's
 C functions, which show by name.
 
@@ -56,8 +56,8 @@ the sampled runs.
 | All | 4,684 | 6,845 | 6,857 |
 | Waiting | 2,508 | 3,550 | 3,572 |
 | Work | 2,176 | 3,295 | 3,285 |
-| Colouring | 2,081 | 3,169 | 3,156 |
-| **Colouring, of the work** | **95.6 %** | **96.2 %** | **96.1 %** |
+| Coloring | 2,081 | 3,169 | 3,156 |
+| **Coloring, of the work** | **95.6 %** | **96.2 %** | **96.1 %** |
 
 The runs differ in how many samples the sampler took, not in their shares.
 
@@ -65,28 +65,28 @@ The runs differ in how many samples the sampler took, not in their shares.
 
 | Part | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
-| Colouring: the parse of the whole block | 52.2 % | 52.2 % | 52.5 % |
-| Colouring: the highlight query | 34.6 % | 33.2 % | 33.0 % |
-| Colouring: freeing the tree | 3.7 % | 5.6 % | 5.0 % |
-| Colouring: the highlighter around them, and the spans | 5.2 % | 5.2 % | 5.5 % |
+| Coloring: the parse of the whole block | 52.2 % | 52.2 % | 52.5 % |
+| Coloring: the highlight query | 34.6 % | 33.2 % | 33.0 % |
+| Coloring: freeing the tree | 3.7 % | 5.6 % | 5.0 % |
+| Coloring: the highlighter around them, and the spans | 5.2 % | 5.2 % | 5.5 % |
 | Paint | 1.8 % | 1.6 % | 1.4 % |
 | `LineStarts::of` | 0.9 % | 1.1 % | 1.0 % |
 | Clones of `DocumentCopy`, and other work on it | 0.1 % | 0.2 % | 0.2 % |
 | The compare of equal blocks | 0.0 % | 0.1 % | 0.0 % |
 | All else | 1.5 % | 0.9 % | 1.3 % |
 
-- **The parse is over half, and the query a third.** A colourer that only kept the tree would still run the query
+- **The parse is over half, and the query a third.** A colorer that only kept the tree would still run the query
   over the whole block.
-- **Nothing outside the colouring is above 2 %.** The clones, the line starts and the compare are about 1 %
+- **Nothing outside the coloring is above 2 %.** The clones, the line starts and the compare are about 1 %
   together. Making them cheaper would not be seen in this file.
-- **All the colouring came from the reply to the key.** None was under a told change or a save. It is done while
+- **All the coloring came from the reply to the key.** None was under a told change or a save. It is done while
   the window's thread waits for that reply: the reply is taken in within the wait, so the limit of 4 ms on the
   wait does not cut it short.
 
 The work and the wait for the reply make up the time the key holds the thread. Of the two together, in the
-sampled runs, the colouring is 92 to 93 %, other work 4 % and the wait 4 %. Applied to the timed key of 8.3 ms,
-that is about 7.7 ms of colouring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core: about
-0.6 ms outside the colouring. These are worked out from the shares, not timed by themselves.
+sampled runs, the coloring is 92 to 93 %, other work 4 % and the wait 4 %. Applied to the timed key of 8.3 ms,
+that is about 7.7 ms of coloring, 0.3 ms of other work in the window and 0.3 ms of waiting for the core: about
+0.6 ms outside the coloring. These are worked out from the shares, not timed by themselves.
 
 ## Not measured
 
@@ -105,8 +105,8 @@ start of each round.
 **Yes, `cases.toml` alone is under 2 ms at p50: 0.56 ms, 0.56 ms and 0.56 ms in the three runs.** It was 9.1 to
 9.2 ms.
 
-**A key no longer waits for the colours of a long block** (16 KiB or more: `kept.rs` and `cases.toml` here).
-The letter is in the first paint in the colours the block had, and the right colours follow. **How long they take
+**A key no longer waits for the colors of a long block** (16 KiB or more: `kept.rs` and `cases.toml` here).
+The letter is in the first paint in the colors the block had, and the right colors follow. **How long they take
 to follow was not measured.**
 
 ### What got slower
@@ -136,7 +136,7 @@ the four numbers.
 | `cases.toml`, alone | 9.23 / 9.73 / 10.25 / 12.57 | 0.56 / 0.62 / 1.11 / 1.37 | 0.56 / 0.63 / 1.17 / 1.38 | 0.56 / 0.63 / 1.20 / 1.44 |
 | `cases.toml`, with the agent | 9.07 / 15.88 / 23.40 / 27.73 | 0.58 / 1.27 / 17.82 / 19.98 | 0.58 / 1.38 / 19.07 / 20.04 | 0.58 / 1.39 / 17.81 / 20.02 |
 
-**GPUI paints a window that has changed before it passes a key on,** so the paint for colours that come late can
+**GPUI paints a window that has changed before it passes a key on,** so the paint for colors that come late can
 fall inside the time of a key. That can only make a number too high.
 
 ### How long the window's thread was held

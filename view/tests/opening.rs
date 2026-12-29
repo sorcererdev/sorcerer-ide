@@ -15,7 +15,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WirePlace,
 };
 use sorcerer_ide::workspace::{Author, FilePath};
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -35,7 +35,7 @@ const WAIT: Duration = Duration::from_secs(10);
 fn opening(show: Option<&str>) -> View {
     View::opening(
         show.map(str::to_string),
-        Box::new(NoColours),
+        Box::new(NoColors),
         default_mapping(),
     )
 }

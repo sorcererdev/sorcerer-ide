@@ -6,27 +6,27 @@ use super::open_file::{OpenFile, SettledFile};
 use super::unit::Unit;
 
 /// The blank lines directly above the unit, or `None` when nothing beside it stands above: the
-/// first method of an `impl` has the brace above it, not a neighbour.
+/// first method of an `impl` has the brace above it, not a neighbor.
 ///
 /// In `fn a() {}`, a blank line and `fn b() {}`, the unit of `b` has `Some(1)` and the unit of
 /// `a` has `None`.
 pub fn blank_lines_above(file: &SettledFile, unit: &Unit) -> Option<usize> {
     let around = file.tree().nodes()[unit.bottom as usize].parent?;
     let first_sibling = around + 1;
-    let has_a_neighbour = file.lines(first_sibling).1 < unit.first_line;
-    has_a_neighbour.then(|| blank_lines_directly_above(file, unit))
+    let has_a_neighbor = file.lines(first_sibling).1 < unit.first_line;
+    has_a_neighbor.then(|| blank_lines_directly_above(file, unit))
 }
 
 /// The blank lines directly below the unit, or `None` when no node beside it stands below. The
-/// comment after a node is part of its unit, so it is no neighbour.
+/// comment after a node is part of its unit, so it is no neighbor.
 ///
 /// In `fn a() {}`, a blank line and `fn b() {}`, the unit of `a` has `Some(1)` and the unit of
 /// `b` has `None`.
 pub fn blank_lines_below(file: &SettledFile, unit: &Unit) -> Option<usize> {
     let nodes = file.tree().nodes();
     let node = &nodes[unit.bottom as usize];
-    let has_a_neighbour = node.end < nodes[node.parent? as usize].end;
-    has_a_neighbour.then(|| blank_lines_directly_below(file, unit))
+    let has_a_neighbor = node.end < nodes[node.parent? as usize].end;
+    has_a_neighbor.then(|| blank_lines_directly_below(file, unit))
 }
 
 /// The blank lines directly above the unit, whatever is beyond them: 1 for the only method of an

@@ -283,9 +283,9 @@ fn a_comment_directly_above_the_first_yaml_pair_is_in_the_document() {
 
 #[test]
 fn a_comment_with_a_blank_line_below_it_stays_outside_the_yaml_document() {
-    let listed = listed("a.yaml", "# licence\n\na: 1\n");
+    let listed = listed("a.yaml", "# license\n\na: 1\n");
 
-    assert_eq!(around(&listed, "comment", "# licence"), 1);
+    assert_eq!(around(&listed, "comment", "# license"), 1);
     assert_eq!(of_kind(&listed, "document"), [((3, 3), "a: 1")]);
 }
 

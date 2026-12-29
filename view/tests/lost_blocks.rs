@@ -10,7 +10,7 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireMade,
 };
-use sorcerer_ide_view::colour::grammar_colours::GrammarColours;
+use sorcerer_ide_view::color::grammar_colors::GrammarColors;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -182,7 +182,7 @@ fn only_the_header_changes_when_a_block_is_lost() {
         unsaved: true,
         ..second("fn two() {}\n// more\n")
     };
-    let mut view = View::opening(None, Box::new(GrammarColours::new()), default_mapping());
+    let mut view = View::opening(None, Box::new(GrammarColors::new()), default_mapping());
     view.take(document(vec![block(1, FIRST_TEXT), unsaved]));
     view.take(Input::Resize { rows: 4 });
     press(&mut view, "j j");
@@ -197,7 +197,7 @@ fn only_the_header_changes_when_a_block_is_lost() {
 
     view.take(lost(2));
 
-    assert_eq!(view.frame(), expected, "text, colours, cursor and scroll");
+    assert_eq!(view.frame(), expected, "text, colors, cursor and scroll");
     assert_eq!(view.context("mode"), Some("visual"));
     assert_eq!(view.next_request(), None);
 }

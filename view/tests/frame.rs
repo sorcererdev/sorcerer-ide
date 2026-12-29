@@ -6,7 +6,7 @@ mod support;
 use std::time::Duration;
 
 use sorcerer_ide::protocol::messages::{Answer, Message, Reply, WireBlock, WireDocument};
-use sorcerer_ide_view::colour::colours::{Colour, NoColours};
+use sorcerer_ide_view::color::colors::{Color, NoColors};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -23,7 +23,7 @@ fn view_of_version_a() -> View {
     let core = TestCore::with_version_a();
     let mut view = View::opening(
         Some(A_PATH.to_string()),
-        Box::new(NoColours),
+        Box::new(NoColors),
         default_mapping(),
     );
     settle(&mut view, &core.watching_main(), WAIT).unwrap();
@@ -49,7 +49,7 @@ fn block(file: &str, text: &str) -> WireBlock {
 }
 
 fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     let document = WireDocument {
         name: "main".to_string(),
         list: 0,
@@ -127,7 +127,7 @@ fn line_36_is_one_plain_run_and_the_runs_of_a_line_join_to_its_text() {
     assert_eq!(*line, 36);
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].text, "        self.time");
-    assert_eq!(runs[0].colour, Colour::Plain);
+    assert_eq!(runs[0].color, Color::Plain);
     let source: Vec<&str> = support::VERSION_A.lines().collect();
     for row in &frame.rows[1..] {
         if let Row::Line { line, runs, .. } = row {
@@ -187,7 +187,7 @@ fn an_empty_document_gives_no_rows() {
 
 #[test]
 fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
-    let mut view = View::opening(None, Box::new(NoColours), default_mapping());
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
     view.take(Input::Resize { rows: 20 });
 
     let frame = view.frame();
@@ -385,7 +385,7 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
 #[test]
 fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
-    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColors);
 
     let rows = layout.rows(&blocks, 1, usize::MAX, &[]);
 
@@ -395,7 +395,7 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
 #[test]
 fn a_position_and_its_drawn_place_give_each_other_back() {
     let blocks = vec![block("src/a.rs", "\tab\n        x\né\n")];
-    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColors);
     let text = layout.text(&blocks);
 
     for (byte, row, column) in [(0, 1, 0), (1, 1, 4), (3, 1, 6), (8, 2, 4), (14, 3, 0)] {
@@ -409,7 +409,7 @@ fn a_position_and_its_drawn_place_give_each_other_back() {
 #[test]
 fn a_place_with_no_character_gives_the_nearest_one() {
     let blocks = vec![block("src/a.rs", "\tab\r\n")];
-    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColors);
     let text = layout.text(&blocks);
 
     for (place, row, column, byte) in [
@@ -426,7 +426,7 @@ fn a_place_with_no_character_gives_the_nearest_one() {
 #[test]
 fn a_position_no_row_shows_has_no_place() {
     let blocks = vec![block("src/a.rs", "é\n")];
-    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColors);
     let text = layout.text(&blocks);
 
     for (block, byte) in [(1, 1), (1, 9), (2, 0)] {
@@ -439,7 +439,7 @@ fn a_position_no_row_shows_has_no_place() {
 #[test]
 fn the_end_of_the_text_is_drawn_at_the_end_of_its_last_line() {
     let blocks = vec![block(A_PATH, support::VERSION_A)];
-    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColours);
+    let layout = DocumentLayout::after(DocumentLayout::default(), &blocks, &NoColors);
     let text = layout.text(&blocks);
 
     for byte in [1045, 1046] {

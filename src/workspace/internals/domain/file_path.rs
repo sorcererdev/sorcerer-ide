@@ -132,10 +132,10 @@ impl FilePath {
 }
 
 /// How the disk names the file at a path: its own spelling, with every link followed and each
-/// name as the disk holds it. On a disk that ignores case, `src/A.rs` is spelt `src/a.rs` when
-/// the file was made as `a.rs`; a link `src/b.rs` to `a.rs` is spelt `src/a.rs` too. A file not
-/// made yet is spelt by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
-/// spelt `src/new.rs`.
+/// name as the disk holds it. On a disk that ignores case, `src/A.rs` is spelled `src/a.rs` when
+/// the file was made as `a.rs`; a link `src/b.rs` to `a.rs` is spelled `src/a.rs` too. A file not
+/// made yet is spelled by where it would lie: with `linked` a link to `src`, `linked/new.rs` is
+/// spelled `src/new.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spelling {
     /// The file's own path from the root, with `/` between its parts. It is `""` for the root

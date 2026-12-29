@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use sorcerer_ide::protocol::commands::close_watching::close_watching;
 use sorcerer_ide::protocol::messages::{Message, Reply, Request, WireRefusal};
-use sorcerer_ide_view::colour::colours::NoColours;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::key::{Key, KeyPress, Modifiers};
@@ -81,7 +81,7 @@ impl Desk {
     /// A desk of a window that was opened on `core` with `show`, once its opening is done.
     fn settled(show: Option<String>, core: TestCore, mapping: Mapping, rows: usize) -> Desk {
         let link = core.watching_main();
-        let mut view = View::opening(show, Box::new(NoColours), mapping);
+        let mut view = View::opening(show, Box::new(NoColors), mapping);
         settle(&mut view, &link, WAIT).unwrap();
         link.forget_the_requests_seen();
         view.take(Input::Resize { rows });
@@ -261,7 +261,7 @@ pub fn agent_renames_at(desk: &Desk) {
 /// `"3 6 G"` presses three keys, and `"ctrl-d"` one.
 pub fn press(view: &mut View, keys: &str) {
     for spelling in keys.split(' ') {
-        view.take(Input::Key(press_spelt(spelling)));
+        view.take(Input::Key(press_spelled(spelling)));
     }
 }
 
@@ -277,7 +277,7 @@ fn mapping_of(toml: &str) -> Mapping {
 
 /// The press a keyboard makes for `spelling`. `G` is a press that types `G`, `space` one that
 /// types a space, and `ctrl-d` and `escape` type nothing.
-fn press_spelt(spelling: &str) -> KeyPress {
+fn press_spelled(spelling: &str) -> KeyPress {
     match Key::of_spelling(spelling).unwrap() {
         Key::Typed(typed) => KeyPress {
             name: typed.to_lowercase().to_string(),
