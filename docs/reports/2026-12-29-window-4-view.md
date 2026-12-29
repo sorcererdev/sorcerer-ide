@@ -103,7 +103,8 @@ What the building did otherwise:
 - The edits are lost, as the core alone holds them until they are saved. The window shows what is on the disk once
   another core serves, and says `the core was started again: unsaved edits in src/a.rs are lost`, or `in 2 files`,
   until the next key. A block that was never on the disk is `lost` and keeps its last text, to copy from.
-  `sorcerer-ide stop` refuses while anything is unsaved, so only a crash, a kill or a reboot leads here.
+  `sorcerer-ide stop` refuses while anything is unsaved, so only a crash, a kill, a reboot or `stop --discard` leads
+  here.
 - The window tells a new core by its counts, which begin anew. Where somebody has changed the same file as often
   before the window connects again, it can say nothing.
 
