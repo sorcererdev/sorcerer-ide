@@ -69,6 +69,37 @@ pub fn edges_after(stretch: &Range<usize>, edits: &[Edit], length_before: usize)
     }
 }
 
+/// The places in `stretch` that are strictly inside bytes that one of `edits` replaced, counted from its first
+/// byte in the text before all of them.
+///
+/// In `986..1044`, `x` in place of `1040..1046` takes the places 1,041 to 1,044, the stretch's end with them:
+/// `55..59`. A key at 1,040 is still beside the byte 1,039, and its place is not taken.
+pub fn places_inside_what_was_replaced(
+    stretch: &Range<usize>,
+    edits: &[Edit],
+) -> Vec<Range<usize>> {
+    let places = replaced_in_the_text_before(edits).into_iter();
+    let in_the_stretch = places.filter_map(|replaced| {
+        let first = max(replaced.start + 1, stretch.start);
+        let end = min(replaced.end, stretch.end + 1);
+        (first < end).then(|| first - stretch.start..end - stretch.start)
+    });
+    in_the_stretch.collect()
+}
+
+/// What each of `edits` replaced, in the text before all of them. They are in order from the top.
+fn replaced_in_the_text_before(edits: &[Edit]) -> Vec<Range<usize>> {
+    let (mut put_in, mut taken_out) = (0, 0);
+    let ranges = edits.iter().map(|edit| {
+        let replaced = edit.replaced();
+        let start = replaced.start + taken_out - put_in;
+        put_in += edit.inserted().len();
+        taken_out += replaced.len();
+        start..start + replaced.len()
+    });
+    ranges.collect()
+}
+
 /// Whether one of `edits` puts a text in the stretch that was typed there. `typed_in` says where each was
 /// typed, in the same order, and one that is missing was typed elsewhere. Bytes only taken out are no text.
 pub fn has_a_text_typed_in_it(edits: &[Edit], typed_in: &[TypedIn]) -> bool {

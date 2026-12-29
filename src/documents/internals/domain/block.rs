@@ -22,7 +22,8 @@ use super::finding::{BytesFound, FindingNumber};
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
 use super::stretch::{
-    Edges, TypedIn, edges_after, has_a_text_typed_in_it, is_guessed_inside, overlap, through_edit,
+    Edges, TypedIn, edges_after, has_a_text_typed_in_it, is_guessed_inside, overlap,
+    places_inside_what_was_replaced, through_edit,
 };
 
 /// The number of a block, from 1 in each document. A number is never used twice in one
@@ -617,7 +618,7 @@ impl Block {
             return None;
         };
         let lines = lines_of(&change.text, &bytes);
-        let edges_by_it_alone = edges_after(&place.bytes, &change.edits, length_before(change));
+        let of_the_change = edges_after(&place.bytes, &change.edits, length_before(change));
         Some(Step {
             change: BlockChange {
                 block: self.number,
@@ -638,8 +639,11 @@ impl Block {
                 last_change: LastChange::Numbered(change.number),
                 ..place.clone()
             },
-            edges: self.edges_after(edges_by_it_alone, change, typed_in),
-            edges_by_it_alone,
+            edges: self.edges_after(of_the_change, change, typed_in),
+            places_taken: match of_the_change {
+                Edges::Kept => Vec::new(),
+                Edges::Guessed => places_inside_what_was_replaced(&place.bytes, &change.edits),
+            },
         })
     }
 
@@ -661,9 +665,9 @@ impl Block {
 
     /// What is known of this block's edges after `change`, which alone does `of_the_change` to them.
     ///
-    /// An edge that is a guess stays
-    /// one until the block's node is found, or until a text is typed in the block: that text is the person's
-    /// own and must stay in it, so both edges count as kept until the next guess that reaches them.
+    /// An edge that is a guess stays one until the block's node is found, or until a text is typed in the
+    /// block: that text is the person's own and must stay in it, so both edges
+    /// count as kept until the next guess that reaches them.
     ///
     /// A checkout makes the edges of an emptied block a guess. Once `fn fresh() {}` is typed in it they count
     /// as kept, and the block is that function when its node is looked for.

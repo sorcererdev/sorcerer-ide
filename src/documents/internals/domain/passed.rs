@@ -46,10 +46,26 @@ pub struct Step {
     pub measured: WholeLines,
     /// What is known of the block's edges after the change.
     pub edges: Edges,
-    /// What the change did to the edges, whatever was known of them before: `Guessed` when a guess in it
-    /// held the block or crossed an edge. A text typed in the block later makes its edges count as kept,
-    /// and an edit from before the guess is no surer for it.
-    pub edges_by_it_alone: Edges,
+    /// The places in the block before the change that a guess took: both the bytes beside such a place are
+    /// gone. None when no guess held the block or crossed an edge.
+    pub places_taken: Vec<Range<usize>>,
+}
+
+impl Step {
+    /// Where `range`, measured in the block before the change, is after it. `None` when the change touched it
+    /// (see `BlockEdit::moves`), or was a guess that took its place.
+    ///
+    /// A point is never touched by an edit seen as it happened, as it stays where the text was. A guess says
+    /// only what bytes went and came. When it takes a function and puts another there, a key from inside the
+    /// first would land in the second.
+    fn moves(&self, range: Range<usize>) -> Option<Range<usize>> {
+        let mut taken = self.places_taken.iter();
+        if taken.any(|places| places.contains(&range.start)) {
+            return None;
+        }
+        let mut edits = self.change.edits.iter();
+        edits.try_fold(range, |range, edit| edit.moves(&range))
+    }
 }
 
 /// One thing that a stretch went through.
@@ -152,31 +168,14 @@ impl<'a> StillToPass<'a> {
     }
 
     /// `range` taken through the changes there are up to the next finding. `None` when one of them touched
-    /// it (see `BlockEdit::moves`), and when one was a guess that held or crossed the stretch and a finding
-    /// came after it.
-    ///
-    /// Such a guess says what bytes went and came, not in which function they are. Until the finding the
-    /// range is in its stretch all the same. The finding then puts the stretch where its node is, and nobody
-    /// knows where in it the range was meant.
-    pub fn bring(self, range: Range<usize>) -> Option<Brought<'a>> {
-        self.bring_on(range, Edges::Kept)
-    }
-
-    /// The same, where `so_far` says what the changes passed already did to the stretch's edges.
-    fn bring_on(mut self, range: Range<usize>, so_far: Edges) -> Option<Brought<'a>> {
+    /// it (see `Step::moves`).
+    pub fn bring(mut self, range: Range<usize>) -> Option<Brought<'a>> {
         match self.0.next() {
             None => Some(Brought::ToNow(range)),
-            Some(Passed::Finding(finding)) => {
-                (so_far == Edges::Kept).then_some(Brought::ToAFinding(&finding.found, range))
-            }
+            Some(Passed::Finding(finding)) => Some(Brought::ToAFinding(&finding.found, range)),
             Some(Passed::Change(step)) => {
-                let mut edits = step.change.edits.iter();
-                let moved = edits.try_fold(range, |range, edit| edit.moves(&range))?;
-                let so_far = match so_far {
-                    Edges::Kept => step.edges_by_it_alone,
-                    Edges::Guessed => Edges::Guessed,
-                };
-                self.bring_on(moved, so_far)
+                let moved = step.moves(range)?;
+                self.bring(moved)
             }
         }
     }
