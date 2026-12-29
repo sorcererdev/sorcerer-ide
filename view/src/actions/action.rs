@@ -187,6 +187,13 @@ pub enum Action {
     PromptAccept,
     PromptCancel,
     PromptDeleteBack,
+    /// Opens the list to add from, with the files of the repository. Its line is the prompt's, so what a
+    /// mapping binds for the prompt holds in it.
+    AddToDocument,
+    /// Chooses the next row of the list that can be chosen, or stays at the last.
+    ChooseNext,
+    /// Chooses the one before, or stays at the first.
+    ChoosePrevious,
     PlaceCursor,
     DragSelection,
     ScrollWithWheel,
@@ -222,6 +229,9 @@ static PLAIN: &[(&str, Action)] = &[
     ("prompt_accept", Action::PromptAccept),
     ("prompt_cancel", Action::PromptCancel),
     ("prompt_delete_back", Action::PromptDeleteBack),
+    ("add_to_document", Action::AddToDocument),
+    ("choose_next", Action::ChooseNext),
+    ("choose_previous", Action::ChoosePrevious),
     ("place_cursor", Action::PlaceCursor),
     ("drag_selection", Action::DragSelection),
     ("scroll_with_wheel", Action::ScrollWithWheel),
@@ -474,6 +484,9 @@ impl Action {
             | Action::PromptAccept
             | Action::PromptCancel
             | Action::PromptDeleteBack
+            | Action::AddToDocument
+            | Action::ChooseNext
+            | Action::ChoosePrevious
             | Action::PlaceCursor
             | Action::DragSelection
             | Action::ScrollWithWheel

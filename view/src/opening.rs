@@ -107,7 +107,7 @@ fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
         .map(|line| line.node.clone())
 }
 
-fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
+pub(crate) fn block_at_the_top(document: &str, file: String, node: WireNode) -> Request {
     Request::AddBlock {
         document: document.to_string(),
         file,

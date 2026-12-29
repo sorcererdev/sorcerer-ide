@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireRefusal};
+use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireNode, WireRefusal};
 
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
 use crate::keys::lookup::Pressed;
+use crate::opening::block_at_the_top;
 use crate::pointed::Pointed;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -29,6 +30,12 @@ pub(crate) enum Asked {
     DocumentAgain,
     /// The core, to look at the disk.
     ToLook,
+    /// The files of the repository, for the list to add from.
+    Files,
+    /// The nodes of `file` that may be added, for the same list.
+    Nodes { file: String },
+    /// A block, to be added.
+    Added,
 }
 
 /// What the action that paused a row wants of the core.
@@ -46,6 +53,17 @@ enum Wanted {
     },
     Turns(Turns),
     Save,
+    /// The files of the repository.
+    Files,
+    /// The nodes of `file` that may be added.
+    Nodes {
+        file: String,
+    },
+    /// `node` of `file` as a block at the top.
+    Add {
+        file: String,
+        node: WireNode,
+    },
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -205,6 +223,14 @@ impl Exchange {
                 Some((request_to_turn(document, turns.way), Asked::Turned))
             }
             Some(Wanted::Save) => Some((request_to_save(document), Asked::Saved)),
+            Some(Wanted::Files) => Some((Request::Files, Asked::Files)),
+            Some(Wanted::Nodes { file }) => Some((
+                request_for_the_nodes(document, &file),
+                Asked::Nodes { file },
+            )),
+            Some(Wanted::Add { file, node }) => {
+                Some((block_at_the_top(document, file, node), Asked::Added))
+            }
             None => None,
         }
     }
@@ -258,6 +284,21 @@ impl Exchange {
         self.wanted = Some(Wanted::Save);
     }
 
+    /// Has the files of the repository given, for the list to add from.
+    pub(crate) fn ask_for_the_files(&mut self) {
+        self.wanted = Some(Wanted::Files);
+    }
+
+    /// Has the nodes of `file` given that may be added.
+    pub(crate) fn ask_for_the_nodes(&mut self, file: String) {
+        self.wanted = Some(Wanted::Nodes { file });
+    }
+
+    /// Has `node` of `file` added as the top block.
+    pub(crate) fn ask_to_add(&mut self, file: String, node: WireNode) {
+        self.wanted = Some(Wanted::Add { file, node });
+    }
+
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
     /// that is refused nothing is sent again.
     pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
@@ -284,7 +325,14 @@ impl Exchange {
             Some(Wanted::Edits { planned, .. } | Wanted::IndentsOut { planned, .. }) => {
                 planned.edits.iter().any(|edit| edit.block == block)
             }
-            Some(Wanted::Turns(_) | Wanted::Save) | None => false,
+            Some(
+                Wanted::Turns(_)
+                | Wanted::Save
+                | Wanted::Files
+                | Wanted::Nodes { .. }
+                | Wanted::Add { .. },
+            )
+            | None => false,
         }
     }
 
@@ -303,6 +351,14 @@ impl Exchange {
     pub(crate) fn the_paused_row_has_edited(&mut self) {
         if let Some(row) = &mut self.paused {
             row.has_edited();
+        }
+    }
+
+    /// The row that waits takes the cursor to a block that it has added. Where a person types, what they type
+    /// there is another change than what they typed before.
+    pub(crate) fn the_paused_row_has_moved_a_head(&mut self) {
+        if let Some(row) = &mut self.paused {
+            row.has_moved_a_head();
         }
     }
 
@@ -544,6 +600,13 @@ fn request_to_turn(document: &str, way: Way) -> Request {
 fn request_to_save(document: &str) -> Request {
     Request::SaveDocument {
         document: document.to_string(),
+    }
+}
+
+fn request_for_the_nodes(document: &str, file: &str) -> Request {
+    Request::NodesToAdd {
+        document: document.to_string(),
+        file: file.to_string(),
     }
 }
 

@@ -6,7 +6,7 @@ use crate::prompt::Prompt;
 use crate::waiting::Waiting;
 
 /// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
-/// `count` and `prompt`). Each starts at its first value.
+/// `count`, `prompt` and `list`). Each starts at its first value.
 ///
 /// With a mapping that declares `pane` as `left` or `right`, `value("pane")` is `Some("left")`
 /// and `value("prompt")` is `Some("closed")` to begin with.
@@ -69,9 +69,15 @@ impl Context {
         self.with_the_editors(&waiting.contexts())
     }
 
-    /// This context with `prompt` at `open` when there is a prompt, and else at `closed`.
+    /// This context with `prompt` at `open` when there is a prompt, and else at `closed`. `list` is `open`
+    /// too when the prompt's line narrows the list to add from.
     pub fn with_the_prompt(&self, prompt: Option<&Prompt>) -> Context {
-        self.with_the_editors(&[("prompt", prompt.map_or("closed", |_| "open"))])
+        let open_or_closed = |is_open| if is_open { "open" } else { "closed" };
+        let has_a_list = prompt.and_then(Prompt::list).is_some();
+        self.with_the_editors(&[
+            ("prompt", open_or_closed(prompt.is_some())),
+            ("list", open_or_closed(has_a_list)),
+        ])
     }
 
     fn with_the_editors(&self, values: &[(&str, &str)]) -> Context {

@@ -11,6 +11,7 @@ use crate::actions::action::{Action, Object, OperatorName, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
 use crate::changes::{EditOn, FirstEdit, Recording};
+use crate::choosing::Accepted;
 use crate::effect::Effect;
 use crate::exchange::Way;
 use crate::prompt::Prompt;
@@ -72,6 +73,9 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
+        | Action::AddToDocument
+        | Action::ChooseNext
+        | Action::ChoosePrevious
         | Action::Quit => !action.wants_a_character(),
     }
 }
@@ -120,11 +124,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
-        Action::AskAction => view.prompt().is_none(),
+        Action::AskAction | Action::AddToDocument => view.prompt().is_none(),
         Action::InsertText(_) => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
         }
+        Action::ChooseNext | Action::ChoosePrevious => view.is_choosing(),
     }
 }
 
@@ -141,8 +146,10 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Undo
         | Action::Redo
         | Action::Repeat
-        | Action::Save => true,
+        | Action::Save
+        | Action::AddToDocument => true,
         Action::InsertText(_) => view.prompt().is_none(),
+        Action::PromptAccept => view.is_choosing(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
             let operator = view.waiting().operator();
@@ -156,7 +163,8 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Cancel
         | Action::ShowKeys
         | Action::AskAction
-        | Action::PromptAccept
+        | Action::ChooseNext
+        | Action::ChoosePrevious
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::PlaceCursor
@@ -340,6 +348,9 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
+        | Action::AddToDocument
+        | Action::ChooseNext
+        | Action::ChoosePrevious
         | Action::ScrollWithWheel
         | Action::Quit => ToTheHeads::NoMatter,
     }
@@ -386,6 +397,9 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
+        | Action::AddToDocument
+        | Action::ChooseNext
+        | Action::ChoosePrevious
         | Action::PlaceCursor
         | Action::DragSelection
         | Action::ScrollWithWheel
@@ -495,6 +509,9 @@ impl ToAnOperator<'_> {
             | Action::PromptAccept
             | Action::PromptCancel
             | Action::PromptDeleteBack
+            | Action::AddToDocument
+            | Action::ChooseNext
+            | Action::ChoosePrevious
             | Action::Quit => ToAnOperator::GiveUpInstead,
         }
     }
@@ -542,9 +559,16 @@ fn run(action: &Action, view: &mut View) -> Ran {
             }
             change_the_prompt(view, |prompt| Some(prompt.with(text)));
         }
-        Action::PromptAccept => return run_the_line(view),
-        Action::PromptCancel => change_the_prompt(view, |_| None),
+        Action::PromptAccept => return accept_the_prompt(view),
+        Action::PromptCancel => change_the_prompt(view, Prompt::back),
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
+        Action::AddToDocument => return view.open_the_list_to_add_from(),
+        Action::ChooseNext => {
+            change_the_prompt(view, |prompt| Some(prompt.with_the_next_chosen()));
+        }
+        Action::ChoosePrevious => {
+            change_the_prompt(view, |prompt| Some(prompt.with_the_previous_chosen()));
+        }
         Action::PlaceCursor => view.place_the_cursor(),
         Action::DragSelection => view.drag_the_selections(),
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
@@ -556,11 +580,23 @@ fn run(action: &Action, view: &mut View) -> Ran {
 /// Puts what `changed` gives in the place of the prompt. When that is `None` the prompt closes with
 /// nothing run, and a count or a register typed before it is given up.
 fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Prompt>) {
-    let prompt = view.prompt().cloned().and_then(changed);
+    let prompt = view.take_prompt().and_then(changed);
     if prompt.is_none() {
         view.drop_what_waits();
     }
     view.set_prompt(prompt);
+}
+
+/// Takes the chosen row where the prompt's line narrows the list to add from, and otherwise runs the line.
+///
+/// A file has its nodes listed. A node is added, and the list closes. With no row chosen nothing is done.
+fn accept_the_prompt(view: &mut View) -> Ran {
+    match view.prompt().and_then(Prompt::accepted) {
+        None => run_the_line(view),
+        Some(Accepted::Nothing) => Ran::GoesOn,
+        Some(Accepted::AFile(file)) => view.list_the_nodes_of(file),
+        Some(Accepted::ANode { file, node }) => view.add_the_node(file, node),
+    }
 }
 
 /// Closes the prompt, and has the row go on with the action its line asks for. A line that is no action

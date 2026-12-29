@@ -45,6 +45,19 @@ fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
     }
 }
 
+/// Where characters are not typed, whatever is selected.
+#[test]
+fn the_key_that_adds_a_block_is_listed() {
+    for keys in ["f1", "f1 v", "f1 V"] {
+        let lines = listed(BUILT_IN, keys);
+        let line = lines.iter().find(|line| line.keys == "space a").unwrap();
+        assert_eq!(line.actions, "add_to_document", "{keys}");
+        assert_eq!(line.sentence, sentence_of(&Action::AddToDocument), "{keys}");
+    }
+    let typing = listed(BUILT_IN, "f1 i");
+    assert!(typing.iter().all(|line| line.keys != "space a"));
+}
+
 #[test]
 fn the_first_lines_say_how_to_close_the_list_in_every_mode() {
     for keys in ["f1 v", "f1 V", "f1 y"] {

@@ -12,7 +12,7 @@ use crate::waiting::Waiting;
 /// in step with the contexts of the same names.
 ///
 /// After `wait_for` a waiting copy operator, the context `waiting` is `copy`; after
-/// `set_prompt(None)` the context `prompt` is `closed`.
+/// `set_prompt(None)` the contexts `prompt` and `list` are `closed`.
 pub struct KeyState {
     mapping: Mapping,
     context: Context,
@@ -93,8 +93,16 @@ impl KeyState {
         self.prompt = prompt;
     }
 
+    /// Closes the prompt and gives it, for a changed one to take its place. One with a list may have many
+    /// thousand files, which are then not copied for each key.
+    pub fn take_prompt(&mut self) -> Option<Prompt> {
+        let prompt = self.prompt.take();
+        self.set_prompt(None);
+        prompt
+    }
+
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as
-    /// it was. That is so for the editor's own, `waiting`, `count` and `prompt`: only what they tell of
+    /// it was. That is so for the editor's own, `waiting`, `count`, `prompt` and `list`: only what they tell of
     /// changes them, and no mapping may declare one.
     pub fn set_context(&mut self, name: &str, value: &str) {
         if let Some(context) = self.context.with(name, value) {

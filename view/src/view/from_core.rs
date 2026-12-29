@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireRefusal,
-    WireSavedFile,
+    Answer, Push, Reply, WireBlock, WireBlockChange, WireDocument, WireMade, WireNodeToAdd,
+    WireRefusal, WireSavedFile,
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
@@ -27,6 +27,10 @@ const NO_ANSWER_ABOUT_THE_TEXT: &str = "the core did not say whether the text wa
 /// Shown when the core answers a save with something else than what was saved, which it never does.
 const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 
+/// Shown when the core answers with something else than the files, the nodes or the block it was asked for,
+/// which it never does.
+const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
+
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
@@ -41,11 +45,12 @@ impl View {
     ///
     /// With the edit of an `a` in flight, or an `a` in line, the status row also asks to look at what was
     /// typed, until the first key after the document has come again. A notice that nobody has pressed a
-    /// key since is put away until then.
+    /// key since is put away until then. The list to add from closes, as its line is on that row.
     pub(super) fn take_the_close_of_the_link(&mut self) {
         if self.exchange.has_typing_in_doubt() {
             self.last_typed = LastTyped::IsInDoubt;
         }
+        self.close_the_list();
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
@@ -125,6 +130,16 @@ impl View {
             (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
             // What the look finds comes as pushes. A core that refuses is ending, and the link closes.
             (Some(Asked::ToLook), _) => {}
+            (Some(Asked::Files), Reply::Ok(Answer::Files(files))) => self.list_the_files(files),
+            (Some(Asked::Nodes { file }), Reply::Ok(Answer::NodesToAdd(nodes))) => {
+                self.list_the_nodes(file, nodes);
+            }
+            (Some(Asked::Added), Reply::Ok(Answer::BlockAdded { block })) => {
+                self.go_to_the_added_block(block.number);
+            }
+            (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
+                self.end_the_adding_saying(why_nothing_is_added(reply));
+            }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -236,6 +251,43 @@ impl View {
             self.end_the_row_saying(saved_text(files));
         } else {
             self.give_notice(saved_text(files));
+        }
+    }
+
+    // --- The list to add from ---
+
+    fn list_the_files(&mut self, files: &[String]) {
+        let prompt = self.take_prompt();
+        self.set_prompt(prompt.map(|prompt| prompt.with_files(files.to_vec())));
+    }
+
+    fn list_the_nodes(&mut self, file: String, nodes: &[WireNodeToAdd]) {
+        let prompt = self.take_prompt();
+        self.set_prompt(prompt.map(|prompt| prompt.with_nodes(file, nodes.to_vec())));
+    }
+
+    /// The core has added block number `block`. The document is read again, as the reply does not say where
+    /// the block is among the others, and the cursor then goes to its first byte. The mode stays.
+    fn go_to_the_added_block(&mut self, block: u64) {
+        let start = Position { block, byte: 0 };
+        self.exchange.the_paused_row_has_moved_a_head();
+        self.exchange.read_again_and_land(vec![Landing::at(start)]);
+    }
+
+    /// Nothing is added: closes the list, whose line is where `why` is said, and ends the row that waits.
+    ///
+    /// What was typed behind it was for the list, or for the block that was to be added, and is let go: the
+    /// `x` of `fix` run as a command would take a character out of the text.
+    fn end_the_adding_saying(&mut self, why: String) {
+        self.exchange.let_go_of_the_keys_in_line();
+        self.close_the_list();
+        self.end_the_row_saying(why);
+    }
+
+    /// Closes the list to add from, if it is open. A prompt that asks for an action stays.
+    fn close_the_list(&mut self) {
+        if self.is_choosing() {
+            self.set_prompt(None);
         }
     }
 
@@ -420,7 +472,9 @@ impl View {
         self.selections = self.selections.carried(&through);
         self.exchange.carry_the_places(&through);
         self.changes = std::mem::take(&mut self.changes).carried(&through);
-        if first_head.is_some_and(|head| !through.still_shows(head)) {
+        // While the prompt is open, what waits in line was typed for its line.
+        let was_typed_at_the_head = self.prompt().is_none();
+        if was_typed_at_the_head && first_head.is_some_and(|head| !through.still_shows(head)) {
             self.let_go_of_the_keys_in_line();
         }
         self.exchange
@@ -559,6 +613,14 @@ impl View {
         if let Reply::Ok(Answer::Document(read)) = reply {
             self.exchange.has_read(blocks_with_a_text_to_come(read));
         }
+    }
+}
+
+/// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked.
+fn why_nothing_is_added(reply: &Reply) -> String {
+    match reply {
+        Reply::Refused(refusal) => refusal.text.clone(),
+        Reply::Ok(_) => NO_ANSWER_TO_ADDING.to_string(),
     }
 }
 

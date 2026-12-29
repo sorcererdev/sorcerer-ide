@@ -1,9 +1,12 @@
 //! What actions ask of the view and have it do, but for the operators.
 
+use sorcerer_ide::protocol::messages::WireNode;
+
 use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::edits::PlannedEdits;
 use crate::actions::row::{Ran, Repeated, Row};
 use crate::actions::run::cannot_run_text;
+use crate::choosing::Choosing;
 use crate::context::Context;
 use crate::effect::Effect;
 use crate::exchange::Way;
@@ -25,6 +28,16 @@ impl View {
     /// Opens the prompt, changes its line, or closes it, and has the context say so.
     pub(crate) fn set_prompt(&mut self, prompt: Option<Prompt>) {
         self.keys.set_prompt(prompt);
+    }
+
+    /// Closes the prompt and gives it, for a changed one to take its place.
+    pub(crate) fn take_prompt(&mut self) -> Option<Prompt> {
+        self.keys.take_prompt()
+    }
+
+    /// Whether the list to add from is open. The prompt's line then narrows it.
+    pub(crate) fn is_choosing(&self) -> bool {
+        self.prompt().and_then(Prompt::list).is_some()
     }
 
     /// The action the prompt's line asks for, as [`Prompt::action`] says.
@@ -258,6 +271,30 @@ impl View {
     pub(crate) fn save_the_files(&mut self) -> Ran {
         self.drop_what_waits();
         self.exchange.ask_to_save();
+        Ran::Pauses
+    }
+
+    // --- Adding a block ---
+
+    /// Opens the list to add from, with no row until the core has given the files. What is pressed
+    /// meanwhile waits behind them, and then narrows them.
+    pub(crate) fn open_the_list_to_add_from(&mut self) -> Ran {
+        self.drop_what_waits();
+        self.set_prompt(Some(Prompt::choosing(Choosing::of_files())));
+        self.exchange.ask_for_the_files();
+        Ran::Pauses
+    }
+
+    /// Has the nodes of `file` for the rows of the list, once the core has given them.
+    pub(crate) fn list_the_nodes_of(&mut self, file: String) -> Ran {
+        self.exchange.ask_for_the_nodes(file);
+        Ran::Pauses
+    }
+
+    /// Closes the list, and has `node` of `file` added as the top block, with the cursor in it.
+    pub(crate) fn add_the_node(&mut self, file: String, node: WireNode) -> Ran {
+        self.set_prompt(None);
+        self.exchange.ask_to_add(file, node);
         Ran::Pauses
     }
 

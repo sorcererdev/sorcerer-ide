@@ -355,7 +355,7 @@ fn the_built_in_mapping_reads_clean() {
 }
 
 #[test]
-fn the_editor_has_three_contexts_of_its_own() {
+fn the_editor_has_four_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -368,6 +368,7 @@ fn the_editor_has_three_contexts_of_its_own() {
             ("waiting", "nothing copy delete change".to_string()),
             ("count", "none begun".to_string()),
             ("prompt", "closed open".to_string()),
+            ("list", "closed open".to_string()),
         ]
     );
 }

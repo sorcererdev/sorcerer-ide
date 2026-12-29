@@ -32,6 +32,7 @@ keys."." = "repeat"
 [[layer]]
 when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
+keys."space a" = "add_to_document"
 keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
@@ -221,3 +222,11 @@ when = "prompt == open"
 keys."enter" = "prompt_accept"
 keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
+
+# The list to add from, whose line is the prompt's: the keys above are its keys too.
+[[layer]]
+when = "list == open"
+keys."ctrl-n" = "choose_next"
+keys."down" = "choose_next"
+keys."ctrl-p" = "choose_previous"
+keys."up" = "choose_previous"

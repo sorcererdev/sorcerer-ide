@@ -16,7 +16,7 @@ use crate::colour::colours::Colours;
 use crate::composition::{Composition, PressWould};
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
-use crate::frame::{Cursor, Frame, KeyLine};
+use crate::frame::{Choices, Cursor, Frame, KeyLine};
 use crate::input::Input;
 use crate::keys::key::KeyPress;
 use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, keys_after};
@@ -28,6 +28,7 @@ use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
+use crate::prompt::Prompt;
 use crate::register::Register;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -79,6 +80,9 @@ pub struct View {
     /// The lines of the list while it is open, as the last input left them. They are worked out once
     /// for each input and not for each frame: on a very long document that takes long.
     listed_keys: Option<Vec<KeyLine>>,
+    /// What is shown of the list to add from while it is open, kept as `listed_keys` is: a repository may
+    /// have many thousand files to narrow.
+    listed_choices: Option<Choices>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -127,6 +131,7 @@ impl View {
             effects: VecDeque::new(),
             key_list: KeyListState::default(),
             listed_keys: None,
+            listed_choices: None,
             pointed: None,
             composition: None,
         }
@@ -191,7 +196,7 @@ impl View {
     fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
-            self.list_the_keys_anew();
+            self.list_anew();
             let Some(next) = self.next_in_line() else {
                 break;
             };
@@ -353,7 +358,7 @@ impl View {
 
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
-    /// gives none. While the list of keys is open its rows are not the text's: with 12 of the
+    /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
     /// 20 taken the frame has the header and lines 1 to 7.
     pub fn frame(&self) -> Frame {
         Frame {
@@ -362,6 +367,7 @@ impl View {
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
+            choices: self.listed_choices.clone(),
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
         }
@@ -565,28 +571,33 @@ impl View {
         self.key_list = self.key_list.toggled();
     }
 
-    /// The lines of the list of keys while it is open.
+    /// The lines of the list of keys while it is open. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyLine>> {
         match self.key_list {
-            KeyListState::Closed => None,
-            KeyListState::Open => Some(self.key_lines()),
+            KeyListState::Open if !self.is_choosing() => Some(self.key_lines()),
+            KeyListState::Open | KeyListState::Closed => None,
         }
     }
 
-    /// Works out the list of keys as an input or an action has left things, and makes room for
-    /// it. Every frame until the next input shows this list.
-    fn list_the_keys_anew(&mut self) {
+    /// Works out the open list as an input or an action has left things, and makes room for
+    /// it: that of keys, or that to add from. Every frame until the next input shows this list.
+    fn list_anew(&mut self) {
+        self.listed_choices = self.prompt().and_then(Prompt::choices);
         self.listed_keys = self.lines_of_the_key_list();
-        self.make_room_for_the_key_list();
+        self.make_room_for_the_open_list();
     }
 
-    /// Gives the list of keys the rows it now needs, at most [`KEY_LIST_ROWS`], and the text the
+    /// Gives the open list the rows it now needs, at most [`KEY_LIST_ROWS`] for that of keys, and the text the
     /// rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
-    fn make_room_for_the_key_list(&mut self) {
-        let listed = self.listed_keys.as_ref().map_or(0, Vec::len);
+    fn make_room_for_the_open_list(&mut self) {
+        let keys = self.listed_keys.as_ref().map_or(0, Vec::len);
+        let choices = self
+            .listed_choices
+            .as_ref()
+            .map_or(0, |choices| choices.rows.len());
         self.document
-            .give_up_rows(listed.min(KEY_LIST_ROWS), self.first_head());
+            .give_up_rows(keys.min(KEY_LIST_ROWS).max(choices), self.first_head());
     }
 
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.

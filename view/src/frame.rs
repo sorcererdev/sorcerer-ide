@@ -41,10 +41,14 @@ pub struct Frame {
     pub cursor: Option<Cursor>,
     pub status: String,
     /// The whole list of keys while it is open, for the window to show as much of as it has room
-    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it.
+    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it. `None` while there are `choices`,
+    /// which stand in the same place.
     pub keys: Option<Vec<KeyLine>>,
-    /// The line typed so far while the prompt is open, without the `:` before it.
+    /// The line typed so far while the prompt is open, without the `:` before it, or the label of
+    /// `choices`.
     pub prompt: Option<String>,
+    /// The list to add from, while it is open. The prompt's line narrows it, and `rows` leaves its rows free.
+    pub choices: Option<Choices>,
     /// The composition that is open, to draw at the cursor, or in the prompt's line while that is open. It
     /// is no part of the rows: copying text never takes it.
     pub composition: Option<Composition>,
@@ -52,6 +56,32 @@ pub struct Frame {
     /// where a person types. The next key says whether it goes into the text. The system's input method
     /// knows nothing of it, so it is no composition, and with one open this is `None`.
     pub typed_so_far: Option<String>,
+}
+
+/// The list to add from as the window shows it: the files, or the nodes of one of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choices {
+    /// What the prompt's line is shown after: `add: `, or `add: fixed_clock.rs > ` for the nodes of a file.
+    pub label: String,
+    /// At most `CHOICE_ROWS`, those around the chosen one, top first. There is none where the line leaves
+    /// none, or the core has not given them yet.
+    pub rows: Vec<Choice>,
+}
+
+/// One row of the list to add from: a path, or `function_item  fn now(&self) -> SystemTime {`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub text: String,
+    pub is: ChoiceIs,
+}
+
+/// Whether a row of the list is the one that would be accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChoiceIs {
+    Chosen,
+    ToChoose,
+    /// A block of the document is in its way. Its text says so.
+    NotToBeChosen,
 }
 
 /// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`

@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 /// The top row of the window and the number of rows it shows: its height, less the rows at its
-/// bottom that something else has taken, which is the open list of keys. A window of 20 with 12
+/// bottom that something else has taken, which is the open list, of keys or to add from. A window of 20 with 12
 /// taken shows 8.
 ///
 /// The top never goes below row 0, nor past the row that puts the last row at the bottom of the
