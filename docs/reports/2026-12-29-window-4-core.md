@@ -138,7 +138,7 @@ overrule. The design is marked where one changes a rule.
   of an added or removed block wait in line gets the newer list first and the older pushes after. A copy that
   applied those as they came failed in a random run: a push named a block that the reading no longer had. A copy
   that passed over what it did not know was right again once the line was empty, in 100,000 cases. The plan has to
-  settle this, with a number for the list, or by such a rule.
+  settle this, with a number for the list, or by such a rule. Since the window's half it has a number, `list`.
 - **`order` is to be applied:** the push has the numbers of all blocks, and in full only those that changed. Now
   the view reads the whole document again.
 - **The cursor through a division:** a person typing `later` below `now` has to go on in the new block.

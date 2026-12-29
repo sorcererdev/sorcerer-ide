@@ -70,18 +70,21 @@ The rules above are the core's. The two other crates have their own, short:
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
-  force, and `cancel` otherwise, as any other unbound key is. What a mode changes is a setting of a
+  force, and `cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows
+  under it, so an unbound typed character goes into its line. What a mode changes is a setting of a
   layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only `view/src/keys/built_in.rs` may say
   "Vim"; no file of `view/src/` or `window/src/` names a mode (`normal`, `visual`, `insert`), which is a
   context the mapping declares.
 - **The view shows the core's text and no other.** What is typed is shown once the core has made the
   edit, but for two things drawn at the cursor: a composition that is still open, and what a begun
   sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. A
-  block whose text is not its file's now (`lost`, `behind`, `unreadable`) keeps the last text shown, to
-  read and copy and not to change; only `view/src/out_of_date.rs` names these states. One request is in
-  flight at a time; what is pressed meanwhile waits in line. The window reads its link on one thread and
-  writes it on another, and its own thread waits for the core for 4 ms at most. A third thread works out
-  the colours of long blocks, and the window's own thread never waits for it.
+  change of the list of blocks is taken as the core pushes it, with no reading of the document; only a
+  push that is missing has it read again. A block whose text is not its file's now (`lost`, `unreadable`)
+  keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names
+  these states. One request is in flight at a time; what is pressed meanwhile waits in line. The window
+  reads its link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
+  most. A third thread works out the colours of long blocks, and the window's own thread never waits for
+  it.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

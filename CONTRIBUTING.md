@@ -90,9 +90,9 @@ Run them all before you open a pull request.
 
 ## Running the window
 
-The window shows a file of the repository, in colour, with a cursor, selections, the keys of the
-Vim mapping and the wheel. It moves, copies and changes text, undoes and saves. It runs on macOS
-only, and it needs a core serving. In the repository:
+The window shows pieces of the repository's files, in colour, with a cursor, selections, the keys of the
+Vim mapping and the wheel. It moves, copies and changes text, undoes and saves, and adds and removes blocks. It
+runs on macOS only, and it needs a core serving. In the repository:
 
 ```sh
 cargo install --path .         # the core: sorcerer-ide
@@ -101,11 +101,11 @@ sorcerer-ide serve             # in one terminal
 sorcerer-ide-window src/platform/adapters/fixed_clock.rs   # in a second terminal
 ```
 
-The window is titled with the repository's name. A file you name is put at the top of the
-document `main`, unless a block of it is there already; with no file the window shows `main` as it
-is. With no core serving it says so and opens nothing; it never starts one. A file the core
-refuses (one that is not there, say) still opens the window, and the refusal is in its status
-row. `sorcerer-ide document` prints the same document in the terminal.
+The window is titled with the repository's name. The file is optional. A file you name is put at the top of the
+document `main`; if a block of it is there already, nothing is added and the cursor goes to the first such
+block. With no file the window shows `main` as it is, and `space a` adds to it. With no core serving it says so
+and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
+window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal.
 
 What you type goes to the core, and the window shows the text once the core has it. Changes that others
 make, an agent say, are shown as they are made. So is a change that reaches the disk by another way, such
@@ -115,8 +115,20 @@ unsaved edits keeps them, and is not saved over what is on the disk. When the co
 open, says that it is not answering, and connects again once a core serves; look then at the last thing you
 typed, as it may not have arrived. Nothing is on the disk until you save (`:w`).
 
-A document is a list of blocks, and each is one node of a file, or a whole file. Until the window can do it,
-the command line adds and removes them:
+A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
+
+- `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down
+  arrow and `ctrl-p` or the up arrow choose a row, and `enter` accepts it: a file shows its nodes, and a node is
+  added at the top of the document, with the cursor in it. `escape`, or `backspace` on an empty line, goes back
+  from the nodes to the files, then closes the list. A node marked `(in the document)` cannot be chosen.
+- `space x` takes out the block that the cursor is in. It does not take the last block of a file that has unsaved
+  edits.
+
+Both keys work outside typing. A block whose node is gone says `lost` in its header and keeps the last text shown,
+until the node is found again. A block that was lost before the window first saw it has no line to put the cursor
+on: take it out from the command line, as below.
+
+The command line adds and removes blocks too:
 
 ```sh
 sorcerer-ide nodes src/platform/adapters/fixed_clock.rs --kind function_item   # the ids to add by
@@ -129,8 +141,8 @@ The last block of a file with unsaved edits is not removed: save the file first.
 in `sorcerer-ide/documents.json` in the Git folder, so they are there when it serves again. Git does not track
 that file. One that the core cannot read is moved aside as `documents.json.unreadable`, and the core says so.
 
-The core and the window have to be of the same version. After you pull, install both again, and stop the
-core and serve again.
+The core and the window have to be of the same version. Both can be installed from `main`. After you pull,
+install both again, and stop the core and serve again.
 
 ## Keys, and recording the Neovim files
 
@@ -169,6 +181,26 @@ no `when` holds after `:` as well: with `q` bound in one, `:q` could not be type
 A layer can also have settings, which say how the cursor and the selections behave: `cursor`, `rests`,
 `selection`, `move` and `typed`. `typed = "into_the_text"` has a typed character that no layer binds go
 into the text; without it such a key does nothing.
+
+If all you want is to leave typing with `j k`, this is the whole of `~/.config/sorcerer-ide/keys.toml`
+(`$XDG_CONFIG_HOME/sorcerer-ide/keys.toml` where that is set):
+
+```toml
+parent = "vim"
+
+[[layer]]
+when = "mode == insert and prompt == closed"
+keys."j k" = ["move left", "set mode normal"]
+```
+
+The built-in mapping does not bind `j k`. With the file above it is not bound in the prompt either, so there, and in
+the list to add from, `j k` types `jk`. To close the prompt and the list with it as `escape` does, add this layer:
+
+```toml
+[[layer]]
+when = "prompt == open"
+keys."j k" = "prompt_cancel"
+```
 
 The built-in mapping is measured against Neovim. `view/tests/neovim/cases.toml` is written by hand:
 each case is a name, a text or a fixture, where the cursor starts and the keys. `record.lua` plays

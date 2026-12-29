@@ -119,7 +119,9 @@ text = """
 mapping file) and names no toolkit type. `window/` is the only crate that names the toolkit
 (GPUI): one element paints a frame, and it holds no rule about what to show. The core never names
 either crate. A decision about what the frame holds, made in `window/`, or a file read, a clock
-read or a socket opened in `view/` outside its link, is a finding."""
+read or a socket opened in `view/` outside its link, is a finding. So is code outside
+`view/src/selections/through_the_list.rs` that works out, by itself, where a place that the view
+holds goes when the list of blocks changes."""
 
 [[rule]]
 id = "no-key-outside-the-mapping"
@@ -129,7 +131,8 @@ is the built-in one; a person's own file is read at start). Code in `view/src/` 
 that tests for a particular key, button or gesture, or that does what a key means without an
 action of the registry, is a finding. The one default is a typed character that no mapping binds:
 it is `insert_text` with the prompt open or with the setting `typed = "into_the_text"` in force, and
-`cancel` otherwise, as any other unbound key is. The editor's code names no mode
+`cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows under it,
+so an unbound typed character goes into its line. The editor's code names no mode
 (`normal`, `visual`, `insert`): a mode is a context a mapping declares, and what it changes is a
 setting of a layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only
 `view/src/keys/built_in.rs` says "Vim", to name the built-in file; `spellbook check` finds the name,
@@ -144,8 +147,10 @@ The view shows text that the core has confirmed, and no other: a key that types 
 the copy changes when the reply or a push says so. There are two exceptions, both drawn at the cursor
 and no part of the rows: a composition that is still open, and what a begun sequence of keys has typed
 where typed text goes in (the `j` of `j k`). The frame has the two apart, and the system's input method
-is told only of the first. A block whose text is not that of its file now (its state is other than
-`shown`: `lost`, `behind`, `unreadable`) keeps the last text that was shown, to read and copy; an edit in
+is told only of the first. A change of the list of blocks is taken as the core pushes it, with no reading
+of the document; only a push that is missing has it read again, and code that reads it for every such push
+is a finding. A block whose text is not that of its file now (its state is other than `shown`: `lost`,
+`unreadable`) keeps the last text that was shown, to read and copy; an edit in
 it that is sent to the core is a finding, and so is code of the view outside `view/src/out_of_date.rs`
 that asks for such a state by name. Code that changes the copy's text by itself is a finding. One
 request is in flight at a time, and what is pressed while a row of actions waits is taken in its turn.
