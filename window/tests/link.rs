@@ -163,6 +163,27 @@ fn a_moment_is_not_begun_again_by_each_push(cx: &mut TestAppContext) {
     }
 }
 
+/// The menu of keys comes 250 ms after the `g`, although somebody else changes the text in the meantime.
+#[gpui::test]
+fn a_push_does_not_begin_the_wait_again(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    cx.simulate_keystrokes("g");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    core.change_now(Author::Person, "of another person");
+    link.bring_a_message();
+    cx.run_until_parked();
+    assert_eq!(last_painted(&window, cx).frame.keys, None);
+
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    let menu = last_painted(&window, cx).frame.keys;
+    assert_eq!(menu.expect("the menu is shown").len(), 1);
+}
+
 #[gpui::test]
 fn another_link_takes_the_place_of_a_closed_one(cx: &mut TestAppContext) {
     let core = TestCore::holding("one\n");

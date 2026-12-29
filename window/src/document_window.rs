@@ -14,6 +14,7 @@ use sorcerer_ide_view::effect::{ColorsOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
+use sorcerer_ide_view::keys::lookup::KeysWait;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
@@ -49,6 +50,8 @@ pub struct DocumentWindow {
     asks_for_colors: Sender<ColorsOwed>,
     /// The moment that the view wants, while it passes.
     pub(crate) moment: Option<Task<()>>,
+    /// The wait for the next key that the view wants, while it is timed.
+    pub(crate) keys_wait: Option<(KeysWait, Task<()>)>,
     /// The text the system's input method holds as marked, as it last said. The view can have given up
     /// the composition of it since.
     pub(crate) marked_by_the_system: Option<String>,
@@ -112,6 +115,7 @@ impl DocumentWindow {
             arrivals,
             asks_for_colors,
             moment: None,
+            keys_wait: None,
             marked_by_the_system: None,
             rows_told: None,
             wheel: Wheel::default(),
@@ -287,6 +291,7 @@ impl DocumentWindow {
             self.carry_out(effect, window, cx);
         }
         self.begin_a_moment(window, cx);
+        self.follow_the_keys(window, cx);
     }
 
     /// Does one thing the view asks of the window. Closing it ends the program, as closing it by hand

@@ -557,6 +557,36 @@ fn a_click_on_the_key_list_or_the_status_row_does_nothing(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space");
+    pass(cx, 249);
+    assert_eq!(keys_listed(&window, cx), None);
+
+    pass(cx, 1);
+    let menu = keys_listed(&window, cx).expect("the menu is shown");
+    assert_eq!(menu, ["space ?", "space a", "space x", "space w"]);
+}
+
+#[gpui::test]
+fn each_key_begins_the_wait_again(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("g");
+    pass(cx, 200);
+    cx.simulate_keystrokes("escape g");
+    pass(cx, 200);
+    assert_eq!(keys_listed(&window, cx), None);
+
+    pass(cx, 50);
+    let menu = keys_listed(&window, cx).expect("the menu is shown");
+    assert_eq!(menu, ["g g"]);
+}
+
+#[gpui::test]
 fn the_prompt_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
@@ -789,6 +819,19 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
 }
 
 // --- What a test does and reads --------------------------------------------------------------------
+
+/// Has `milliseconds` pass, and what was timed to happen by then.
+fn pass(cx: &mut VisualTestContext, milliseconds: u64) {
+    cx.executor()
+        .advance_clock(Duration::from_millis(milliseconds));
+    cx.run_until_parked();
+}
+
+/// The keys in the list that the last frame shows, or `None` where it shows none.
+fn keys_listed(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<Vec<String>> {
+    let keys = last_painted(window, cx).frame.keys?;
+    Some(keys.into_iter().map(|line| line.keys).collect())
+}
 
 fn rows_asked(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> usize {
     window.read_with(cx, |window, _| window.rows_asked())
