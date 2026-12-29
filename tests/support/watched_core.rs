@@ -303,6 +303,7 @@ pub fn assert_an_added_block_reaches_every_watcher(core: &WatchedCore) {
     };
     let changed = Message::Push(Push::BlocksChanged {
         document: "main".to_string(),
+        list: 1,
         order: vec![1],
         blocks: vec![block],
     });

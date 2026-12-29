@@ -52,6 +52,7 @@ fn view_of(blocks: Vec<WireBlock>, rows: usize) -> View {
     let mut view = View::opening(None, Box::new(NoColours), default_mapping());
     let document = WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     };
     let reply = Reply::Ok(Answer::Document(document));
@@ -339,6 +340,7 @@ fn a_new_document_with_fewer_rows_pulls_the_top_back() {
 
     let short = WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks: vec![block("src/a.rs", "x\ny\n")],
     };
     let reply = Reply::Ok(Answer::Document(short));

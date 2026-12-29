@@ -736,12 +736,17 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   requests, made as the person. A block and an edit carry `last_change`, which is 0 for no change
   yet, and `finding`, which is 0 before the first; left out, it means 0. `pass_told_on` is `tell` with `push`,
   which tells what waited as `block_changed`, `file_saved`,
-  `block_lost` (`{"push":"block_lost","document":"main","block":1}`) and `blocks_changed`
-  (`{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[…]}`). A block that went is one whose
-  number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one that
-  added or removed the block, right after its reply. It has no number, so a window that begins to watch
-  between a change of the list and its push can be told the older list after the newer document. The view
-  does not take the list from it yet: it reads the document again, as after a
+  `block_lost` (`{"push":"block_lost","document":"main","block":1,"list":3}`) and `blocks_changed`
+  (`{"push":"blocks_changed","document":"main","list":2,"order":[2,1],"blocks":[…]}`). A block that went is one
+  whose number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one
+  that added or removed the block, right after its reply.
+- **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
+  from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
+  under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
+  put in line, so it may have what a push still says. A copy at number 4 passes over a push with 4 or less, takes
+  the one with 5, and reads the document again at 6, as one is missing.
+- **What the view does with them.** It does not take the list from a push yet: at each `blocks_changed` it
+  reads the document again, as after a
   change that does not go on from its text. The view keeps the last text it showed of a
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says

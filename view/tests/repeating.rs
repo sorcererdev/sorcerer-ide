@@ -559,6 +559,7 @@ fn a_document_read_again_while_it_runs() {
     desk.press_with_the_reply_held(".");
     let list_changed = Push::BlocksChanged {
         document: "main".to_string(),
+        list: 1,
         order: vec![1],
         blocks: Vec::new(),
     };

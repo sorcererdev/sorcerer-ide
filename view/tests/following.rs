@@ -324,6 +324,7 @@ fn a_changed_list_has_the_document_read_again() {
 
     view.take(Input::FromCore(Message::Push(Push::BlocksChanged {
         document: "main".to_string(),
+        list: 1,
         order: vec![2, 1],
         blocks: vec![new.clone()],
     })));
@@ -488,6 +489,7 @@ fn a_change_to_a_block_that_is_not_there_changes_nothing() {
 fn copy_of(blocks: Vec<WireBlock>) -> DocumentCopy {
     let document = sorcerer_ide::protocol::messages::WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     };
     DocumentCopy::of(document)

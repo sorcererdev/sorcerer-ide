@@ -93,6 +93,7 @@ fn block(file: &str, text: &str) -> WireBlock {
 fn document(blocks: Vec<WireBlock>) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     }))))
 }

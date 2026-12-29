@@ -50,6 +50,7 @@ fn document_now(
     let blocks = read.document.blocks().iter();
     Ok(DocumentNow {
         name: name.clone(),
+        list: document.list(),
         blocks: blocks
             .map(|block| read.block_now(block))
             .collect::<Result<_, _>>()?,

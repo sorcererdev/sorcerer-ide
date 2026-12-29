@@ -26,6 +26,7 @@ pub fn view_of_blocks_with_mapping(toml: &str, blocks: Vec<WireBlock>) -> View {
 pub fn document(blocks: Vec<WireBlock>) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
+        list: 0,
         blocks,
     }))))
 }

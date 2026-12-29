@@ -15,6 +15,7 @@ use super::block_text_edit::BlockTextEdit;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
 use super::groups::Groups;
+use super::list_number::ListNumber;
 use super::own_changes::{BlockBytes, EditOfABlock};
 use super::refusal::DocumentsRefusal;
 use super::stretch::TypedIn;
@@ -33,6 +34,8 @@ pub enum Place {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocumentNow {
     pub name: DocumentName,
+    /// The number of the list when the document was read (see [`ListNumber`]).
+    pub list: ListNumber,
     pub blocks: Vec<BlockNow>,
 }
 
@@ -40,6 +43,9 @@ pub struct DocumentNow {
 /// was typed in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
+    /// How often the list of blocks was told of. Only `HeldDocuments` moves it on, as it puts an event in
+    /// line. It is not kept between two runs of the core.
+    pub(super) list: ListNumber,
     pub(super) blocks: Vec<Block>,
     /// Every block's number, so that of two blocks of one file the one higher up in the file comes
     /// first. Where a block is shown says nothing of that.
@@ -70,6 +76,7 @@ pub(super) struct Gone {
 impl Default for Document {
     fn default() -> Document {
         Document {
+            list: ListNumber::default(),
             blocks: Vec::new(),
             down_the_files: Vec::new(),
             groups: Groups::default(),
@@ -105,6 +112,11 @@ impl Document {
         let mut gone = self.gone.iter().map(|gone| &gone.block);
         self.block(number)
             .or_else(|refusal| gone.find(|block| block.number() == number).ok_or(refusal))
+    }
+
+    /// How often the document's list was told of.
+    pub fn list(&self) -> ListNumber {
+        self.list
     }
 
     /// The groups of what was typed in the document.

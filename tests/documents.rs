@@ -12,16 +12,17 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::tell::tell;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::undo;
-use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, DocumentNow, DocumentsRefusal,
-    Place,
+    ListNumber, Place,
 };
 use sorcerer_ide::documents::{BlockTextEdit, GroupNumber, InGroup};
 use sorcerer_ide::kernel::hex_start::HexStart;
@@ -241,15 +242,17 @@ fn an_added_block_is_told_with_the_order_of_its_document() {
     let above = Place::Top;
     let second = add(&documents, "main", SYSTEM_CLOCK_PATH, system_clock, above).unwrap();
 
-    let changed = |document: &str, order: &[u64], block: BlockNow| DocumentEvent::BlocksChanged {
-        document: name(document),
-        order: order.iter().copied().map(BlockNumber).collect(),
-        blocks: vec![block],
-    };
+    let changed =
+        |document: &str, list: u64, order: &[u64], block: BlockNow| DocumentEvent::BlocksChanged {
+            document: name(document),
+            list: ListNumber(list),
+            order: order.iter().copied().map(BlockNumber).collect(),
+            blocks: vec![block],
+        };
     let expected = [
-        changed("main", &[1], first),
-        changed("notes", &[1], elsewhere),
-        changed("main", &[2, 1], second),
+        changed("main", 1, &[1], first),
+        changed("notes", 1, &[1], elsewhere),
+        changed("main", 2, &[2, 1], second),
     ];
     assert_eq!(told(&documents), expected);
     assert_eq!(told(&documents), [], "each is told once");
@@ -775,10 +778,126 @@ fn a_block_removed_is_told_with_the_order_that_is_left() {
         told(&core.documents),
         [DocumentEvent::BlocksChanged {
             document: name("main"),
+            list: ListNumber(3),
             order: vec![BlockNumber(1)],
             blocks: Vec::new(),
         }]
     );
+}
+
+// The number of the list
+
+/// The number of the list that `document` is read with, by the query and by the command.
+fn list_of(documents: &Documents, document: &str) -> u64 {
+    let read = document_text(documents, &name(document)).unwrap();
+    let opened = open_document(documents, &name(document)).unwrap();
+    assert_eq!(opened.list, read.list);
+    read.list.0
+}
+
+/// The number that each of `events` that tells of a list has, with its document.
+fn lists_in(events: &[DocumentEvent]) -> Vec<(&str, u64)> {
+    let told = events.iter().filter_map(|event| match event {
+        DocumentEvent::BlockLost { document, list, .. }
+        | DocumentEvent::BlocksChanged { document, list, .. } => Some((document.as_str(), list.0)),
+        DocumentEvent::BlockChanged { .. } | DocumentEvent::FileSaved { .. } => None,
+    });
+    told.collect()
+}
+
+#[test]
+fn the_list_counts_each_time_it_is_told_of() {
+    let (documents, workspace, _) = documents_over_version_a();
+    assert_eq!(list_of(&documents, "main"), 0);
+
+    let now = opened_with(&documents, &workspace, "main", NOW);
+    assert_eq!(lists_in(&told(&documents)), [("main", 1)]);
+    assert_eq!(list_of(&documents, "main"), 1);
+
+    type_at(&documents, &now, 51, "(");
+    save(&documents);
+    assert_eq!(
+        list_of(&documents, "main"),
+        1,
+        "a key does not change the list"
+    );
+
+    remove(&documents, 1).unwrap();
+    assert_eq!(lists_in(&told(&documents)), [("main", 2)]);
+    assert_eq!(list_of(&documents, "main"), 2);
+}
+
+#[test]
+fn two_blocks_lost_with_their_file_have_two_numbers() {
+    let core = WithNow::new();
+    opened_with(&core.documents, &core.workspace, "main", AT);
+    let when_added = told(&core.documents);
+
+    core.disk.delete(A_PATH);
+    look(&core.workspace, &core.disk);
+    let when_gone = told_after(&core.documents, &core.announced.take());
+
+    assert_eq!(lists_in(&when_added), [("main", 1), ("main", 2)]);
+    let lost = |block: u64, list: u64| DocumentEvent::BlockLost {
+        document: name("main"),
+        block,
+        list: ListNumber(list),
+    };
+    assert_eq!(when_gone, [lost(1, 3), lost(2, 4)]);
+    assert_eq!(list_of(&core.documents, "main"), 4);
+}
+
+/// Whoever reads the document before it is told of has the list already, and sees so by its number.
+#[test]
+fn a_reading_has_the_number_of_what_was_told_last() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+
+    let read_before = list_of(&documents, "main");
+    let told_later = told(&documents);
+
+    assert_eq!(read_before, 1);
+    assert_eq!(lists_in(&told_later), [("main", 1)]);
+}
+
+#[test]
+fn two_documents_count_apart() {
+    let (documents, workspace, _) = documents_over_version_a();
+    opened_with(&documents, &workspace, "main", NOW);
+    opened_with(&documents, &workspace, "notes", NOW);
+    opened_with(&documents, &workspace, "main", AT);
+
+    let told = told(&documents);
+
+    assert_eq!(lists_in(&told), [("main", 1), ("notes", 1), ("main", 2)]);
+    assert_eq!(list_of(&documents, "main"), 2);
+    assert_eq!(list_of(&documents, "notes"), 1);
+}
+
+/// The next core finds the block of `now` again as it starts, which is told to nobody and so not counted.
+#[test]
+fn a_core_started_again_counts_from_0() {
+    let store = TestStore::default();
+    let started = || {
+        let (workspace, disk, _announced) = Workspace::in_memory_announcing();
+        disk.write(A_PATH, VERSION_A);
+        let workspace = Arc::new(workspace);
+        let documents = Documents::in_memory_with(Arc::clone(&workspace), &store);
+        restore_documents(&documents).unwrap();
+        (documents, workspace)
+    };
+    let (first, workspace) = started();
+    opened_with(&first, &workspace, "main", NOW);
+    assert_eq!(list_of(&first, "main"), 1);
+
+    let (second, workspace) = started();
+    let blocks = blocks_of_main(&second);
+    let when_started = list_of(&second, "main");
+    opened_with(&second, &workspace, "main", AT);
+
+    assert_eq!(blocks[0].state, BlockState::Shown);
+    assert_eq!(when_started, 0);
+    assert_eq!(lists_in(&told(&second)), [("main", 1)]);
 }
 
 #[test]

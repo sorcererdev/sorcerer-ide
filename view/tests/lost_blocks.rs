@@ -108,6 +108,7 @@ fn lost(block: u64) -> Input {
     Input::FromCore(Message::Push(Push::BlockLost {
         document: "main".to_string(),
         block,
+        list: 1,
     }))
 }
 
