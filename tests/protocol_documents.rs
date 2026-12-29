@@ -14,8 +14,11 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireNode, WirePlace,
 };
+use sorcerer_ide::workspace::FilePath;
+use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use support::watched_core::WatchedCore;
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 
 fn protocol_with_version_a() -> (Protocol, TestDisk) {
@@ -253,6 +256,7 @@ fn edit_of(block: &WireBlock, range: (usize, usize), text: &str) -> WireBlockEdi
         block: block.number,
         version: block.version.clone(),
         last_change: block.last_change,
+        finding: block.finding,
         range,
         text: text.to_string(),
     }
@@ -300,7 +304,7 @@ fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
     block_of_version_a(&protocol);
     let asked = concat!(
         r#"{"ask":"type_in_blocks","document":"main","edits":["#,
-        r#"{"block":1,"version":"5613ed51abcf9b64049bfbf8309a7715","last_change":0,"#,
+        r#"{"block":1,"version":"5613ed51abcf9b64049bfbf8309a7715","last_change":0,"finding":0,"#,
         r#""range":[1037,1037],"text":"("}],"group":null}"#
     );
     let request: Request = serde_json::from_str(asked).unwrap();
@@ -313,10 +317,51 @@ fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
         concat!(
             r#"{"ok":{"typed":{"group":1,"made":[{"block":1,"number":1}],"changes":["#,
             r#"{"block":1,"number":1,"old":"5613ed51abcf9b64049bfbf8309a7715","#,
-            r#""new":"769010e94c15837a9c9d0ae938fa51fc","author":"person","#,
+            r#""new":"769010e94c15837a9c9d0ae938fa51fc","finding":0,"author":"person","#,
             r#""edits":[{"range":[1037,1037],"text":"("}],"lines":[1,38]}]}}}"#
         )
     );
+}
+
+/// `later` is typed below `now` and divided off. The edit has the last change but no finding, as a client
+/// from before they were counted sends it: byte 70 is one of the text before the split, 11 in `later`.
+#[test]
+fn an_edit_without_a_finding_is_read_as_before_the_first() {
+    let core = WatchedCore::in_memory();
+    let Reply::Ok(Answer::BlockAdded { block }) = add(&core.protocol, "main", 106, WirePlace::Top)
+    else {
+        panic!("expected the block");
+    };
+    let later = "\n    fn later(&self) {}\n";
+    type_in(&core.protocol, vec![edit_of(&block, (58, 58), later)], None);
+    core.pass_on();
+    settle(&core.workspace, &FilePath::new(A_PATH).unwrap()).unwrap();
+    core.pass_on();
+    let divided = blocks_of_main(&core.protocol);
+
+    let left_out = format!(
+        r#"{{"block":1,"version":"{}","last_change":1,"range":[70,70],"text":"x"}}"#,
+        divided[0].version
+    );
+    let edit: WireBlockEdit = serde_json::from_str(&left_out).unwrap();
+    let typed = type_in(&core.protocol, vec![edit], None);
+
+    assert_eq!(divided.len(), 2);
+    assert!(divided.iter().all(|block| block.finding == 1));
+    assert!(
+        matches!(typed, Reply::Ok(Answer::Typed { .. })),
+        "{typed:?}"
+    );
+    let blocks = blocks_of_main(&core.protocol);
+    assert_eq!(blocks[0].text, divided[0].text);
+    assert_eq!(blocks[1].text, "    fn latexr(&self) {}\n");
+}
+
+fn blocks_of_main(protocol: &Protocol) -> Vec<WireBlock> {
+    match answer(protocol, watch("main")) {
+        Reply::Ok(Answer::Document(document)) => document.blocks,
+        other => panic!("expected the document, got {other:?}"),
+    }
 }
 
 #[test]

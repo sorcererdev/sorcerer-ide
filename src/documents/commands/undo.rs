@@ -35,7 +35,9 @@ pub struct Undone {
 /// 1. Find the newest group made. With none it is refused as `NothingToUndo`.
 /// 2. Take all its edits back in one `take_back`, each where its bytes are now.
 /// 3. Take the blocks through the changes that made, and through those before them that they had not
-///    followed. A text that comes back is in the block it was in, also where two blocks touch.
+///    followed. A text that comes back is in the block it was in, also where two blocks touch. When that
+///    block went, or is not at the place any more, it is in the block above that ends there, or else in
+///    the one that holds the place.
 /// 4. Move the group to those undone, holding the changes that undid it.
 ///
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.

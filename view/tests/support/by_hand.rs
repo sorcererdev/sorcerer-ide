@@ -27,6 +27,7 @@ pub fn replacing(number: u64, range: (usize, usize), text: &str) -> WireBlockCha
         number,
         old: version(number - 1),
         new: version(number),
+        finding: 0,
         author: "person".to_string(),
         edits: vec![WireEdit {
             range,

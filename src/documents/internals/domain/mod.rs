@@ -8,11 +8,14 @@ pub mod block_text_edit;
 pub mod document;
 pub mod document_event;
 pub mod document_name;
+pub mod edits_in_the_files;
+pub mod finding;
 pub mod followed;
 pub mod found_again;
 pub mod groups;
 pub mod held_documents;
 pub mod own_changes;
+pub mod passed;
 pub mod refusal;
 pub mod stretch;
 // spellbook:end files-of-a-folder

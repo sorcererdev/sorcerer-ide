@@ -7,6 +7,8 @@ use crate::workspace::{LastChange, TextEdit};
 
 use super::block::BlockNumber;
 
+use super::finding::FindingNumber;
+
 /// One edit in a block: `text` in place of the bytes `range` of the block's text, as it was when its
 /// file was at `version`.
 ///
@@ -20,6 +22,9 @@ pub struct BlockTextEdit {
     /// The last change that text held, as `BlockNow` gave it. It is always named, as a file may have had
     /// `version` more than once, with the block elsewhere each time.
     pub last_change: LastChange,
+    /// The last finding that the block had gone through, as `BlockNow` gave it. A finding moves the edges of
+    /// a block and changes no text, so neither the version nor the change tells the two apart.
+    pub finding: FindingNumber,
     /// Counted from the block's first byte.
     pub range: Range<usize>,
     pub text: String,

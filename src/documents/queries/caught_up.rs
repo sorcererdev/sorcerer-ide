@@ -21,10 +21,13 @@ pub(in crate::documents) struct CaughtUp {
 }
 
 impl CaughtUp {
-    /// Whether it is known where `block`, one of the file's, is now.
+    /// Whether it is known where the bytes of `block`, one of the file's, are now. Those of a block that a
+    /// finding took out are where that finding put them, so its number may still be typed in.
     pub fn knows_where_it_is(&self, block: BlockNumber) -> bool {
-        let block = self.document.block(block);
-        block.is_ok_and(|block| block.is_at(self.version))
+        match self.document.block(block) {
+            Ok(block) => block.is_at(self.version),
+            Err(_) => self.document.block_or_one_that_went(block).is_ok(),
+        }
     }
 }
 

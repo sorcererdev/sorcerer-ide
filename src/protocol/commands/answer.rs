@@ -11,7 +11,7 @@ use crate::documents::commands::undo::undo;
 use crate::documents::queries::document_text::document_text;
 use crate::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
-    DocumentNow, DocumentsRefusal, GroupNumber, InGroup, Place,
+    DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::protocol::commands::pass_told_on::pass_told_on;
@@ -295,6 +295,7 @@ fn block_text_edit(edit: &WireBlockEdit) -> Result<BlockTextEdit, Refused> {
         block: BlockNumber(edit.block),
         version: hex_start(&edit.version)?,
         last_change: LastChange::of_number_or_zero(edit.last_change),
+        finding: FindingNumber(edit.finding),
         range: edit.range.0..edit.range.1,
         text: edit.text.clone(),
     })
@@ -397,6 +398,7 @@ pub(super) fn wire_block_change(change: BlockChange) -> WireBlockChange {
         number: change.number.get(),
         old: change.old.to_string(),
         new: change.new.to_string(),
+        finding: change.finding.0,
         author: change.author.to_string(),
         edits: change.edits.into_iter().map(wire_edit).collect(),
         lines: change.lines,
@@ -428,6 +430,7 @@ pub(super) fn wire_block(block: BlockNow) -> WireBlock {
         text: block.text,
         version: block.version.to_string(),
         last_change: block.last_change.number_or_zero(),
+        finding: block.finding.0,
         unsaved: block.unsaved,
     }
 }

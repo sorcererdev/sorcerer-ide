@@ -276,6 +276,7 @@ impl DocumentTypedIn {
                 block: self.block.number,
                 version: start_of(&self.block.version.to_string()),
                 last_change: self.block.last_change,
+                finding: self.block.finding,
                 range: self.at..self.at,
                 text: "x".to_string(),
             }],

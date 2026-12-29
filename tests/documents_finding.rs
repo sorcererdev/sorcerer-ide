@@ -17,7 +17,7 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent, DocumentName,
-    DocumentsRefusal, InGroup, Place,
+    DocumentsRefusal, FindingNumber, InGroup, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
@@ -162,6 +162,7 @@ impl Core {
             block: block.number,
             version: HexStart::parse(&block.version.to_string()).unwrap(),
             last_change: block.last_change,
+            finding: block.finding,
             range: range.clone(),
             text: text.to_string(),
         });
@@ -403,7 +404,7 @@ fn an_undo_takes_the_new_block_away() {
 
     let block = core.block();
     assert_eq!(block.text, VERSION_A[LINES_OF_NOW]);
-    assert_eq!(told, [changed(&[1], &[])]);
+    assert_eq!(told, [changed(&[1], &[block])]);
 }
 
 /// `o` puts its text before the line end of `now`, so that line end becomes the one of `later`. It is all
@@ -602,13 +603,11 @@ fn one_of_two_alike_left_makes_the_later_block_lost() {
 
     let told = core.checkout(OTHER_PATH, "fn a() {\n    3;\n}\n");
 
-    assert_eq!(
-        states(&core.blocks()),
-        [BlockState::Shown, BlockState::Lost]
-    );
-    assert_eq!(core.blocks()[0].text, "fn a() {\n    3;\n}\n");
-    // The guess had put block 1 on other lines, so it is told in full.
-    let in_full = changed(&[1, 2], &core.blocks()[..1]);
+    let blocks = core.blocks();
+    assert_eq!(states(&blocks), [BlockState::Shown, BlockState::Lost]);
+    assert_eq!(blocks[0].text, "fn a() {\n    3;\n}\n");
+    // The guess had put block 1 on other lines, so every block of the file is told in full.
+    let in_full = changed(&[1, 2], &blocks);
     assert_eq!(but_for_changes(told), [lost(2), in_full]);
 }
 
@@ -663,8 +662,50 @@ fn of_two_emptied_blocks_at_one_byte_the_lower_goes() {
     core.follow();
     let told = core.settle(OTHER_PATH);
 
-    assert_eq!(numbers(&core.blocks()), [a.number.0]);
-    assert_eq!(told, [changed(&[2], &[])]);
+    let blocks = core.blocks();
+    assert_eq!(numbers(&blocks), [a.number.0]);
+    assert_eq!(told, [changed(&[2], &blocks)]);
+}
+
+// The number of a finding
+
+/// `now`, `at` and a block of another file. A function typed below `now` is divided off, and `at`, whose own
+/// edges stay, has the new number too.
+#[test]
+fn a_finding_that_makes_a_block_has_a_number_in_every_block_of_the_file() {
+    let (core, now) = Core::with_now();
+    core.add(A_PATH, FN_AT);
+    core.disk.write(OTHER_PATH, "fn a() {}\n");
+    core.add(OTHER_PATH, "fn a() {}");
+
+    core.type_in(&now, 58..58, LATER);
+    core.follow();
+    let findings_before: Vec<FindingNumber> = findings(&core.blocks());
+    let told = core.settle(A_PATH);
+
+    let blocks = core.blocks();
+    assert_eq!(numbers(&blocks), [1, 4, 2, 3]);
+    assert_eq!(findings_before, [0, 0, 0].map(FindingNumber));
+    assert_eq!(findings(&blocks), [1, 1, 1, 0].map(FindingNumber));
+    assert_eq!(told, [changed(&[1, 4, 2, 3], &blocks[..3])]);
+}
+
+#[test]
+fn a_finding_that_only_labels_a_block_anew_has_no_number() {
+    let (core, now) = Core::with_now();
+
+    core.type_in(&now, 7..10, "later");
+    core.follow();
+    let told = core.settle(A_PATH);
+
+    let block = core.block();
+    assert_eq!(block.first_line, "fn later(&self) -> SystemTime {");
+    assert_eq!(block.finding, FindingNumber(0));
+    assert_eq!(told, [changed(&[1], &[block])]);
+}
+
+fn findings(blocks: &[BlockNow]) -> Vec<FindingNumber> {
+    blocks.iter().map(|block| block.finding).collect()
 }
 
 /// Version A with `now` emptied in its block, and saved.
@@ -1194,6 +1235,7 @@ impl Watching {
                 if !block.last_change.holds(change.number) {
                     assert_eq!(block.state, BlockState::Shown);
                     assert_eq!(block.version, change.old);
+                    assert_eq!(block.finding, change.finding);
                     block.text = after_edits(&block.text, &change.edits);
                     block.version = change.new;
                     block.lines = change.lines;
@@ -1224,7 +1266,15 @@ impl Watching {
 /// What is told of a block: all but whether it is saved, and for one with no text its label alone.
 fn as_told(block: &BlockNow) -> impl PartialEq + std::fmt::Debug + use<> {
     let is_shown = block.state == BlockState::Shown;
-    let text = is_shown.then(|| (block.text.clone(), block.lines, block.version));
+    let text_of = || {
+        (
+            block.text.clone(),
+            block.lines,
+            block.version,
+            block.finding,
+        )
+    };
+    let text = is_shown.then(text_of);
     let label = (block.number, block.first_line.clone(), block.kind.clone());
     (label, block.state.clone(), text)
 }

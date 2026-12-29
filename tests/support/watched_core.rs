@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::documents::{BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName};
+use sorcerer_ide::documents::{
+    BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, FindingNumber,
+};
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::ask::ask;
@@ -197,6 +199,7 @@ pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
             block: block.number,
             version: block.version.clone(),
             last_change: block.last_change,
+            finding: block.finding,
             range: (at, at),
             text: text.to_string(),
         }],
@@ -341,6 +344,7 @@ pub fn changes_of_1_kib(count: usize) -> Vec<DocumentEvent> {
                 number,
                 old: version,
                 new: version,
+                finding: FindingNumber(0),
                 author: Author::Person,
                 edits: vec![BlockEdit {
                     range: 0..0,

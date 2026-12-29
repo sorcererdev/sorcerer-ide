@@ -463,6 +463,32 @@ fn an_undo_with_a_gap_has_the_document_read_again() {
     assert!(view.settled());
 }
 
+/// The finding moved an edge of block 1, and the news of it is still on its way. So the change, which goes on
+/// from the version here, is counted in another text than the one here. The next key names the finding
+/// of the text it is typed in.
+#[test]
+fn a_change_after_another_finding_has_the_document_read_again() {
+    let mut view = view_of("one two\n");
+    let after_the_finding = WireBlockChange {
+        finding: 1,
+        ..change(1, 0, "x")
+    };
+
+    view.take(pushed(after_the_finding));
+
+    assert_eq!(view.blocks()[0].text, "one two\n");
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document(vec![WireBlock {
+        finding: 1,
+        ..block_after(1, "xtwo\n")
+    }]));
+    press(&mut view, "x");
+    match view.next_request() {
+        Some(Request::TypeInBlocks { edits, .. }) => assert_eq!(edits[0].finding, 1),
+        other => panic!("the view asks for no edit: {other:?}"),
+    }
+}
+
 /// An undo may have brought the saved text back, which the copy cannot tell here.
 #[test]
 fn an_undo_asks_whether_the_text_is_saved() {

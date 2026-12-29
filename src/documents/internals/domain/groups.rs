@@ -60,8 +60,8 @@ impl Way {
 pub struct TypedChange {
     pub file: FilePath,
     pub number: ChangeNumber,
-    /// The bytes that each block typed in had just before the change. When the change is taken back,
-    /// they say which block a text that comes back belongs to.
+    /// The bytes that each block of the file had just before the change. When the change is taken back,
+    /// they say which block a text that comes back belongs to, while that block is there.
     pub held_before: Vec<BlockBytes>,
 }
 

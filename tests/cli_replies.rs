@@ -552,6 +552,7 @@ fn block(number: u64, state: &str) -> WireBlock {
         },
         version: "5613ed51aaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
         last_change: 0,
+        finding: 0,
         unsaved: false,
     }
 }

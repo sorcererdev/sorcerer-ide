@@ -12,12 +12,14 @@ use crate::kernel::hash::Version;
 use crate::kernel::hex_start::HexStart;
 use crate::kernel::text::Text;
 use crate::workspace::{
-    ChangeMade, ChangeNumber, EdgesKept, FilePath, FileText, LastChange, NodeSought, Refusal,
-    TextEdit, TimeOfTheVersion, WholeLines,
+    ChangeMade, EdgesKept, FilePath, FileText, LastChange, NodeSought, Refusal, TextEdit,
+    TimeOfTheVersion, WholeLines,
 };
 
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
+use super::finding::{BytesFound, FindingNumber};
+use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
 use super::stretch::{
     Edges, TypedIn, edges_after, has_a_text_typed_in_it, is_guessed_inside, overlap, through_edit,
@@ -88,6 +90,9 @@ pub struct BlockNow {
     /// one, and names it in what they type (see `BlockTextEdit`). For a block that is not shown it
     /// is the last change followed.
     pub last_change: LastChange,
+    /// The last finding that the block went through: the next one may move its edges. Whoever types in this
+    /// text names it too. 0 when the block went through none.
+    pub finding: FindingNumber,
     /// Whether the file has changes not yet saved. False for a block that is lost or cannot be
     /// read.
     pub unsaved: bool,
@@ -114,9 +119,13 @@ pub struct Block {
     /// nowhere are those of an older text.
     measured: WholeLines,
     whereabouts: Whereabouts,
-    /// The last changes that a stretch went through since its bytes were last found elsewhere, oldest
-    /// first, at most [`KEPT_VERSIONS`]. An edit may be measured in the version before any of them.
-    followed: VecDeque<Arc<Step>>,
+    /// The last finding that moved an edge of a block of the file while this one was in the document. It
+    /// stays 0 for a block of a whole file, where a byte of the block is that byte of the file whatever is
+    /// found.
+    finding: FindingNumber,
+    /// What a stretch went through since it was last nowhere, changes and findings. An edit may be measured
+    /// in the text before any of them.
+    passed: AllPassed,
     /// Where the block was after the last change told of, or counted as told. It may have followed
     /// later ones already, ahead of their announcement.
     told: WholeLines,
@@ -157,31 +166,6 @@ pub enum Known {
     NotAtAll,
 }
 
-/// How many versions before the one now an edit in a stretch may be measured in.
-const KEPT_VERSIONS: usize = 256;
-
-/// What one change did to a block, and where it left it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Step {
-    change: BlockChange,
-    /// The last change that the block had followed before this one.
-    last_change_before: LastChange,
-    /// How many bytes the block had before the change.
-    length_before: usize,
-    /// The block after the change.
-    measured: WholeLines,
-    /// What is known of the block's edges after the change.
-    edges: Edges,
-}
-
-/// Which text of its file an edit was measured in: the one now, or the one that the change of this
-/// number started from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TimeNamed {
-    Now,
-    Before(ChangeNumber),
-}
-
 impl Block {
     /// Block `number` of `file`, over the whole lines `measured`.
     pub fn new(number: BlockNumber, file: FilePath, measured: WholeLines) -> Block {
@@ -189,7 +173,8 @@ impl Block {
             number,
             file,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
-            followed: VecDeque::new(),
+            finding: FindingNumber::default(),
+            passed: AllPassed::default(),
             told: measured.clone(),
             untold: VecDeque::new(),
             measured,
@@ -278,19 +263,13 @@ impl Block {
 
     /// This block with its node found on `lines`. Its edges are known again.
     ///
-    /// While its bytes stay, an edit measured before any of the changes it remembers still finds its
-    /// place. Once they do not, it remembers none of them, and such an edit is refused.
+    /// It still remembers what it went through. Where its bytes went, when they are others now, is for
+    /// `after_the_finding` to say.
     pub fn found_at(self, lines: WholeLines) -> Block {
         let was_somewhere = self.bytes().is_some();
-        let stays = was_somewhere && self.measured.bytes == lines.bytes;
         let found = Block {
             measured: lines,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
-            followed: if stays {
-                self.followed
-            } else {
-                VecDeque::new()
-            },
             ..self
         };
         if was_somewhere && !found.untold.is_empty() {
@@ -356,7 +335,7 @@ impl Block {
     fn nowhere(self, told_as: ToldAs) -> Block {
         let nowhere = Block {
             whereabouts: Whereabouts::Nowhere(told_as),
-            followed: VecDeque::new(),
+            passed: AllPassed::default(),
             ..self
         };
         nowhere.with_all_told()
@@ -393,97 +372,89 @@ impl Block {
         self.is_at(version).then(|| self.measured.bytes.clone())
     }
 
-    /// `edit`, which was typed in this block, as an edit of the block's file.
-    ///
-    /// - In a whole file a byte of the block is that byte of the file, in any version. So the edit
-    ///   goes on as it is, and whoever makes it judges its version, its number and its range.
-    /// - In a stretch the range is counted in the block's text of the version the edit names. It is
-    ///   taken through what each change since did inside the block, and given in the version now. So
-    ///   it stays in the block: text that an agent put exactly where the block ends is outside the
-    ///   block, and a key typed at that end lands before it. A range that a change touched is refused
-    ///   as `TextChanged`, and so is a version that is neither the one now nor one of the 256 before
-    ///   it. A range that reaches past the block's text is refused as `OutsideTheBlock`.
-    ///
-    /// `51..51` in the block of `now` at `5613ed51`, where it is bytes 986 to 1,044, is the point 1,037
-    /// of the file.
-    pub fn in_the_file(&self, edit: &BlockTextEdit) -> Result<TextEdit, DocumentsRefusal> {
-        let (version, time, range) = if self.measured.whole_file {
-            let time = TimeOfTheVersion::Holding(edit.last_change);
-            (edit.version.clone(), time, edit.range.clone())
-        } else {
-            let in_the_block = self.range_now(edit)?;
-            let start = self.measured.bytes.start;
-            let range = start + in_the_block.start..start + in_the_block.end;
-            // The range is measured in the text the file has now, so that is the time meant.
-            (
-                naming(self.measured.version),
-                TimeOfTheVersion::Latest,
-                range,
-            )
-        };
-        Ok(TextEdit {
+    /// Whether this is the block of its file's own node.
+    pub fn is_a_whole_file(&self) -> bool {
+        self.measured.whole_file
+    }
+
+    /// How many bytes long the block's text is.
+    pub fn length(&self) -> usize {
+        self.measured.bytes.len()
+    }
+
+    /// `edit`, which was typed in this block of a whole file, as an edit of the file.
+    pub fn edit_as_named(&self, edit: &BlockTextEdit) -> TextEdit {
+        TextEdit {
             file: self.file.clone(),
-            version,
-            time,
-            range,
+            version: edit.version.clone(),
+            time: TimeOfTheVersion::Holding(edit.last_change),
+            range: edit.range.clone(),
             text: edit.text.clone(),
-        })
+        }
     }
 
-    /// The range of `edit`, counted from the block's first byte, in the block's text now.
-    fn range_now(&self, edit: &BlockTextEdit) -> Result<Range<usize>, DocumentsRefusal> {
-        let file = || self.file.clone();
-        let text_changed = || Refusal::TextChanged { file: file() };
-        let range = &edit.range;
-        if range.start > range.end {
-            return Err(Refusal::NoSuchRange { file: file() }.into());
+    /// `text` in place of the bytes `range` of this stretch's text now, as an edit of the file. `51..51` in
+    /// the block of `now` is the point 1,037 of version A.
+    pub fn edit_now(&self, range: &Range<usize>, text: &str) -> TextEdit {
+        let start = self.measured.bytes.start;
+        TextEdit {
+            file: self.file.clone(),
+            version: naming(self.measured.version),
+            time: TimeOfTheVersion::Latest,
+            range: start + range.start..start + range.end,
+            text: text.to_string(),
         }
-        let since = self.steps_since(edit).ok_or_else(text_changed)?;
-        let length = since
-            .first()
-            .map_or(self.measured.bytes.len(), |step| step.length_before);
-        if range.end > length {
-            return Err(DocumentsRefusal::OutsideTheBlock { block: self.number });
-        }
-        let mut edits = since.iter().flat_map(|step| &step.change.edits);
-        let now = edits.try_fold(range.clone(), |range, edit| edit.moves(&range));
-        Ok(now.ok_or_else(text_changed)?)
     }
 
-    /// The changes that this stretch went through since the text that `edit` is measured in, oldest
-    /// first, or `None` when it no longer knows that text. A text typed and taken out again gives
-    /// one version twice, and the last change that the edit names says which of the two it is. A version
-    /// and a last change that no one text had together are not known either.
-    fn steps_since(&self, edit: &BlockTextEdit) -> Option<Vec<&Step>> {
-        let is_the_text = |version: Version, last_change: LastChange| {
-            edit.last_change == last_change && edit.version.fits(&version.hash())
-        };
-        if is_the_text(self.measured.version, self.measured.last_change) {
-            return Some(Vec::new());
+    /// All that this stretch went through since the text that `edit` is measured in, or `None` when it no
+    /// longer knows that text. A text typed and taken out again gives one version twice, and the last change
+    /// that the edit names says which of the two it is. A finding gives another text at one version and one
+    /// change, and the edit names that too. Three that no one text had together are not known either.
+    pub fn passed_since(&self, edit: &BlockTextEdit) -> Option<StillToPass<'_>> {
+        if self.moment().is_named_by(edit) {
+            return Some(StillToPass::default());
         }
-        let first = self
-            .followed
-            .iter()
-            .position(|step| is_the_text(step.change.old, step.last_change_before))?;
-        Some(self.followed.range(first..).map(Arc::as_ref).collect())
+        self.passed.since(edit)
     }
 
-    /// The time that `edit` names, if this stretch still knows it. A whole file knows none:
-    /// the workspace does.
-    pub fn time_named(&self, edit: &BlockTextEdit) -> Option<TimeNamed> {
-        if self.measured.whole_file {
-            return None;
-        }
-        let since = self.steps_since(edit)?;
-        let first = since.first().map(|step| step.change.number);
-        Some(first.map_or(TimeNamed::Now, TimeNamed::Before))
+    /// All that this stretch went through after the finding `number`, or `None` when it no longer knows.
+    pub fn passed_after(&self, number: FindingNumber) -> Option<StillToPass<'_>> {
+        self.passed.after_the_finding(number)
     }
 
-    /// What the change `first` and those after it did to this stretch, oldest first, as far as it
-    /// remembers.
-    pub fn changes_from(&self, first: ChangeNumber) -> impl Iterator<Item = &BlockChange> {
-        let followed = self.followed.iter().map(|step| &step.change);
-        followed.filter(move |change| change.number >= first)
+    /// Whether this is a stretch and still knows the text that `edit` is measured in. Of a whole file the
+    /// workspace knows it.
+    pub fn knows_the_text_of(&self, edit: &BlockTextEdit) -> bool {
+        !self.is_a_whole_file() && self.passed_since(edit).is_some()
+    }
+
+    fn moment(&self) -> Moment {
+        Moment {
+            version: self.measured.version,
+            last_change: self.measured.last_change,
+            finding: self.finding,
+        }
+    }
+
+    /// What the changes after `last` did to this stretch, oldest first, as far as it remembers.
+    pub fn changes_after(&self, last: LastChange) -> impl Iterator<Item = &BlockChange> {
+        self.passed.changes_after(last)
+    }
+
+    /// This block after a finding that moved an edge of a block of its file, which put its bytes where
+    /// `found` says. `before` is the same block before that finding, or `None` for one that the finding made.
+    ///
+    /// One that is nowhere remembers nothing. It has the number too, as all the blocks of the file are told
+    /// again.
+    pub fn after_the_finding(mut self, found: BytesFound, before: Option<&Block>) -> Block {
+        let had_a_text = before.filter(|before| before.bytes().is_some());
+        let before = had_a_text.map(|before| (before.moment(), before.length()));
+        self.finding = found.number;
+        if self.bytes().is_some() {
+            let finding = FindingPassed { before, found };
+            self.passed.remember(Passed::Finding(Arc::new(finding)));
+        }
+        self
     }
 
     /// What `change` did to a block of the whole file, which remembers no changes. `None` for a
@@ -647,6 +618,7 @@ impl Block {
                 number: change.number,
                 old: change.old,
                 new: change.new,
+                finding: self.finding,
                 author: change.author,
                 edits,
                 lines,
@@ -672,7 +644,10 @@ impl Block {
         if let Whereabouts::InTheText(_) = self.whereabouts {
             self.whereabouts = Whereabouts::InTheText(step.edges);
         }
-        self.remember(&step);
+        // The bytes of a whole file are the file's in any version, so it has nothing to remember.
+        if !self.is_a_whole_file() {
+            self.passed.remember(Passed::Change(Arc::clone(&step)));
+        }
         self.untold.push_back(step);
         self
     }
@@ -697,18 +672,6 @@ impl Block {
                 Edges::Guessed
             }
             _ => of_the_change,
-        }
-    }
-
-    /// Puts `step` among the changes followed, and forgets the oldest past [`KEPT_VERSIONS`]. A whole
-    /// file remembers none, as its bytes are the file's in any version.
-    fn remember(&mut self, step: &Arc<Step>) {
-        if self.measured.whole_file {
-            return;
-        }
-        self.followed.push_back(Arc::clone(step));
-        if self.followed.len() > KEPT_VERSIONS {
-            self.followed.pop_front();
         }
     }
 
@@ -749,6 +712,7 @@ impl Block {
             text,
             version: file.version,
             last_change,
+            finding: self.finding,
             unsaved: file.unsaved,
         }
     }
@@ -764,6 +728,7 @@ impl Block {
             text: String::new(),
             version: self.measured.version,
             last_change: self.measured.last_change,
+            finding: self.finding,
             unsaved: false,
         }
     }

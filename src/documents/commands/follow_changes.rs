@@ -16,7 +16,8 @@ use crate::workspace::{ChangeMade, Event};
 /// - A `FileSettled` finds them again too: typed text has its nodes now. The event does not say that the
 ///   file parses, nor that it is still at that version, and the finding asks the workspace for both.
 /// - Finding tells one `BlockLost` for each block whose node is not there any more, and one
-///   `BlocksChanged` with those that are new, found again, elsewhere or labelled otherwise. When it
+///   `BlocksChanged` with those that are new, found again, elsewhere or labelled otherwise. When an edge
+///   moved, or a block is new or went, it has every block of the file, with a new number. When finding
 ///   changes nothing, nothing is told (see `Document::told_of_the_finding`).
 /// - A `FileSaved` tells one `FileSaved` for each document with a block of the file.
 /// - A `FileDeleted`, whoever its author, tells one `BlockLost` for each block of the file that was not

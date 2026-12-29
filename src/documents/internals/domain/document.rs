@@ -1,19 +1,25 @@
 //! A document: a named, ordered list of blocks, where a new block goes in it, and the groups of
 //! what was typed in it.
 
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::iter;
+use std::sync::Arc;
 
-use crate::workspace::{ChangeMade, FilePath, LastChange, Refusal, WholeLines};
+use crate::kernel::hash::Version;
 
-use super::block::{Block, BlockNow, BlockNumber, TimeNamed};
+use crate::workspace::{ChangeMade, FilePath, LastChange, WholeLines};
+
+use super::block::{Block, BlockNow, BlockNumber};
 use super::block_change::BlockChange;
-use super::block_text_edit::{BlockTextEdit, EditInFile};
+use super::block_text_edit::BlockTextEdit;
 use super::document_name::DocumentName;
+use super::finding::FindingNumber;
 use super::groups::Groups;
-use super::own_changes::EditOfABlock;
+use super::own_changes::{BlockBytes, EditOfABlock};
 use super::refusal::DocumentsRefusal;
 use super::stretch::TypedIn;
+/// How many blocks that a finding took out a document remembers.
+pub(super) const KEPT_GONE: usize = 64;
 
 /// Where a new block goes in a document: above every block, or below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +51,12 @@ pub struct Document {
     pub(super) down_the_files: Vec<BlockNumber>,
     pub(super) groups: Groups,
     pub(super) next_number: BlockNumber,
+    /// How many findings there were that moved an edge, made a block or took one out.
+    pub(super) findings: FindingNumber,
+    /// The blocks that a finding took out, each as it was then, the last one at the end, at most
+    /// [`KEPT_GONE`]. A key that was pressed before may still name one, and what it went through leads to the
+    /// block that has its bytes now. They are in no list and in no reading.
+    pub(super) gone: VecDeque<Arc<Block>>,
 }
 
 impl Default for Document {
@@ -54,6 +66,8 @@ impl Default for Document {
             down_the_files: Vec::new(),
             groups: Groups::default(),
             next_number: BlockNumber::FIRST,
+            findings: FindingNumber::default(),
+            gone: VecDeque::new(),
         }
     }
 }
@@ -75,6 +89,14 @@ impl Document {
             .iter()
             .find(|block| block.number() == number)
             .ok_or(DocumentsRefusal::NoSuchBlock { block: number })
+    }
+
+    /// The same, or the one of that number that a finding took out, as it was then. Only the last
+    /// [`KEPT_GONE`] of those are known.
+    pub fn block_or_one_that_went(&self, number: BlockNumber) -> Result<&Block, DocumentsRefusal> {
+        let gone = || self.gone.iter().find(|block| block.number() == number);
+        self.block(number)
+            .or_else(|refusal| gone().map(Arc::as_ref).ok_or(refusal))
     }
 
     /// The groups of what was typed in the document.
@@ -117,6 +139,28 @@ impl Document {
     /// The blocks of `file`, in the document's order, top first.
     pub(super) fn blocks_of<'a>(&'a self, file: &'a FilePath) -> impl Iterator<Item = &'a Block> {
         self.blocks.iter().filter(move |block| block.file() == file)
+    }
+
+    /// The bytes that each block of `file` has in its text of `version`, from the top of the file down. A
+    /// block that is not there now is left out.
+    pub(super) fn bytes_of_blocks(&self, file: &FilePath, version: Version) -> Vec<BlockBytes> {
+        let down_the_file = self
+            .down_the_files
+            .iter()
+            .filter_map(|number| self.block(*number).ok())
+            .filter(|block| block.file() == file);
+        let held = down_the_file.filter_map(|block| {
+            Some(BlockBytes {
+                block: block.number(),
+                bytes: block.bytes_at(version)?,
+            })
+        });
+        held.collect()
+    }
+
+    /// Where the block is among all the blocks down the files, from 0.
+    pub(super) fn place_down_the_files(&self, block: BlockNumber) -> Option<usize> {
+        place_of(block, &self.down_the_files)
     }
 
     /// The document with what `change` makes of each block of `file`.
@@ -192,50 +236,6 @@ impl Document {
         followed.min().unwrap_or_default()
     }
 
-    /// `edits` as edits of the blocks' files (see `Block::in_the_file`), those of one file from the
-    /// top of the file down, block by block.
-    ///
-    /// Those of one file name one version of it, and one time when it had that version more than once,
-    /// or they are refused as `TextChanged`.
-    ///
-    /// Two texts put at one byte stay in the order they are sent in. So one typed at the end of a
-    /// block lands above one typed at the start of the block that touches it, whichever a window
-    /// sent first.
-    pub fn in_the_files(
-        &self,
-        edits: &[BlockTextEdit],
-    ) -> Result<Vec<EditInFile>, DocumentsRefusal> {
-        self.one_time_of_each_file(edits)?;
-        let mut down_the_files: Vec<&BlockTextEdit> = edits.iter().collect();
-        down_the_files.sort_by_key(|edit| {
-            let place = place_of(edit.block, &self.down_the_files);
-            (place, edit.range.start, edit.range.end)
-        });
-        let in_the_files = down_the_files.into_iter().map(|edit| {
-            Ok(EditInFile {
-                block: edit.block,
-                edit: self.block(edit.block)?.in_the_file(edit)?,
-            })
-        });
-        in_the_files.collect()
-    }
-
-    /// `Ok` unless two of `edits` are measured in two texts of one file.
-    fn one_time_of_each_file(&self, edits: &[BlockTextEdit]) -> Result<(), DocumentsRefusal> {
-        let mut named: BTreeMap<&FilePath, TimeNamed> = BTreeMap::new();
-        for edit in edits {
-            let block = self.block(edit.block)?;
-            let Some(time) = block.time_named(edit) else {
-                continue;
-            };
-            if *named.entry(block.file()).or_insert(time) != time {
-                let file = block.file().clone();
-                return Err(Refusal::TextChanged { file }.into());
-            }
-        }
-        Ok(())
-    }
-
     /// What the changes to `file` did to its blocks, after the version that those of `edits` in the
     /// file name and as far as the blocks have followed: oldest first, and for each change top first.
     /// Those that were followed or told long ago are among them.
@@ -249,7 +249,7 @@ impl Document {
         since: &[ChangeMade],
     ) -> Vec<BlockChange> {
         let typed_in = edits.iter().find_map(|edit| {
-            let block = self.block(edit.block).ok()?;
+            let block = self.block_or_one_that_went(edit.block).ok()?;
             (block.file() == file).then_some((block, edit))
         });
         let Some((block, edit)) = typed_in else {
@@ -259,13 +259,13 @@ impl Document {
             .iter()
             .filter(|change| block.last_change().holds(change.number));
         let of_the_whole_file = followed.filter_map(|change| block.whole_file_through(change));
-        let first = match block.time_named(edit) {
-            Some(TimeNamed::Before(first)) => Some(first),
-            Some(TimeNamed::Now) | None => None,
-        };
-        let of_the_stretches = first.into_iter().flat_map(|first| {
+        let last_had = block
+            .knows_the_text_of(edit)
+            .then_some(edit.last_change)
+            .into_iter();
+        let of_the_stretches = last_had.flat_map(|last| {
             let blocks = self.blocks_of(file);
-            blocks.flat_map(move |block| block.changes_from(first).cloned())
+            blocks.flat_map(move |block| block.changes_after(last).cloned())
         });
         let mut changes: Vec<BlockChange> = of_the_whole_file.chain(of_the_stretches).collect();
         changes.sort_by_key(|change| change.number);
@@ -282,8 +282,8 @@ impl Document {
         Document {
             blocks,
             down_the_files,
-            groups: self.groups.clone(),
             next_number: self.next_number.next(),
+            ..self.clone()
         }
     }
 

@@ -3,7 +3,8 @@
 
 mod support;
 
-use std::ops::Range;
+use std::collections::BTreeSet;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use proptest::prelude::*;
@@ -21,8 +22,9 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent,
-    DocumentName, DocumentsRefusal, GroupNumber, InGroup, Place,
+    DocumentName, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
+use sorcerer_ide::kernel::edit::Edit;
 use sorcerer_ide::kernel::hash::Version;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -33,13 +35,15 @@ use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_f
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, FilePath, FileText, HeldNode, LastChange, Refusal, SessionNumber,
-    TextEdit, TimeOfTheVersion,
+    Author, ChangeMade, ChangeNumber, FilePath, FileText, HeldNode, LastChange, Refusal,
+    SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
@@ -286,6 +290,25 @@ impl Core {
     fn text(&self, path: &str) -> String {
         self.now(path).text
     }
+
+    /// Settles version A's file, and follows that: its blocks are found again when it parses.
+    fn settle(&self) -> Vec<DocumentEvent> {
+        settle(&self.workspace, &file(A_PATH)).unwrap();
+        self.follow()
+    }
+
+    /// Saves, and then another program puts `text` in version A's file. The documents follow that.
+    fn checkout(&self, text: &str) {
+        self.save();
+        self.disk.write(A_PATH, text);
+        self.disk.tell_something_changed();
+        taken_in_and_followed(self);
+    }
+
+    /// The numbers of the blocks of `main`, top first.
+    fn order(&self) -> Vec<u64> {
+        self.blocks().iter().map(|block| block.number.0).collect()
+    }
 }
 
 fn name(name: &str) -> DocumentName {
@@ -308,6 +331,7 @@ fn edit(block: BlockNumber, version: &str, range: Range<usize>, text: &str) -> B
         version: HexStart::parse(version).unwrap(),
         range,
         last_change: LastChange::NoneYet,
+        finding: FindingNumber(0),
         text: text.to_string(),
     }
 }
@@ -316,6 +340,7 @@ fn edit(block: BlockNumber, version: &str, range: Range<usize>, text: &str) -> B
 fn edit_of(block: &BlockNow, range: Range<usize>, text: &str) -> BlockTextEdit {
     BlockTextEdit {
         last_change: block.last_change,
+        finding: block.finding,
         ..edit(block.number, &block.version.to_string(), range, text)
     }
 }
@@ -2010,6 +2035,266 @@ fn each_refusal_has_its_text() {
     );
 }
 
+// Edits measured before a finding
+
+/// What a person types below `now`: a blank line and the function `later`, 24 bytes.
+const LATER: &str = "\n    fn later(&self) {}\n";
+
+/// Version A with the block of `now`, `later` typed at its end and divided off as block 2. The block given
+/// is 1 as it was before that, with both functions in its 82 bytes.
+fn read_before_the_split() -> (Core, BlockNow) {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.type_one(edit_of(&now, 58..58, LATER));
+    core.follow();
+    let undivided = core.blocks().remove(0);
+    core.settle();
+    assert_eq!(undivided.text.len(), 82);
+    assert_eq!(core.order(), [1, 2]);
+    (core, undivided)
+}
+
+/// Version A with `later` at the end of `now`, and `put` in place of the bytes `range` of that.
+fn with_later_and(range: Range<usize>, put: &str) -> String {
+    let mut text = format!("{}{LATER}{}", &VERSION_A[..1044], &VERSION_A[1044..]);
+    text.replace_range(range, put);
+    text
+}
+
+#[test]
+fn a_key_measured_before_a_split_lands_at_the_same_byte() {
+    for (at, byte, block) in [(51, 1037, 0), (70, 1056, 1)] {
+        let (core, undivided) = read_before_the_split();
+
+        let typed = core.type_one(edit_of(&undivided, at..at, "x"));
+
+        assert_eq!(core.text(A_PATH), with_later_and(byte..byte, "x"));
+        assert!(core.block_texts()[block].contains('x'), "{at}");
+        // The reply names the block as the request did.
+        assert_eq!(typed.made.len(), 1);
+        assert_eq!(typed.made[0].0, undivided.number);
+    }
+}
+
+/// The byte where the two parts meet is the first of the lower one, and the end is the end of that.
+#[test]
+fn a_key_where_the_parts_meet_is_in_the_lower_one() {
+    for (at, place) in [(59, 0), (82, 23)] {
+        let (core, undivided) = read_before_the_split();
+        let later = core.blocks().remove(1);
+
+        core.type_one(edit_of(&undivided, at..at, "x"));
+
+        let mut expected = later.text;
+        expected.insert(place, 'x');
+        assert_eq!(core.block_texts()[1], expected);
+    }
+}
+
+#[test]
+fn a_delete_over_the_cut_is_one_change() {
+    let (core, undivided) = read_before_the_split();
+    let before = core.blocks();
+
+    let typed = core.type_one(edit_of(&undivided, 50..70, ""));
+
+    assert_eq!(core.text(A_PATH), with_later_and(1036..1056, ""));
+    let [(block, number)] = typed.made[..] else {
+        panic!("one number: {:?}", typed.made)
+    };
+    assert_eq!(block, undivided.number);
+    let own: Vec<BlockChange> = typed
+        .changes
+        .into_iter()
+        .filter(|change| change.number == number)
+        .collect();
+    let taken = |range| BlockEdit {
+        range,
+        text: String::new(),
+    };
+    assert_eq!(edits_of(&own, BlockNumber(1)), [taken(50..59)]);
+    assert_eq!(edits_of(&own, BlockNumber(2)), [taken(0..11)]);
+
+    core.undo().unwrap();
+    let texts: Vec<String> = before.into_iter().map(|block| block.text).collect();
+    assert_eq!(core.block_texts(), texts);
+}
+
+#[test]
+fn a_text_put_over_the_cut_goes_in_at_the_first_part() {
+    let (core, undivided) = read_before_the_split();
+
+    core.type_one(edit_of(&undivided, 50..70, "x"));
+
+    assert_eq!(core.text(A_PATH), with_later_and(1036..1056, "x"));
+    assert!(core.block_texts()[0].ends_with("self.timx"));
+}
+
+/// An agent's line where the two parts meet is in neither block. It is inside the range all the same.
+#[test]
+fn an_edit_over_the_cut_is_refused_once_a_text_was_put_there() {
+    let (core, undivided) = read_before_the_split();
+    core.agent_types(A_PATH, &[(1045..1045, "    // here\n")]);
+    core.follow();
+    let text = core.text(A_PATH);
+
+    for put in ["", "x"] {
+        let typed = core.type_in(vec![edit_of(&undivided, 50..70, put)], InGroup::New);
+        assert_eq!(typed, Err(text_changed(A_PATH)));
+    }
+    assert_eq!(core.text(A_PATH), text);
+}
+
+#[test]
+fn a_key_in_a_block_that_went_lands_where_it_was() {
+    let (core, _) = read_before_the_split();
+    let later = core.blocks().remove(1);
+    core.undo().unwrap();
+    core.follow();
+    core.settle();
+    assert_eq!(core.order(), [1]);
+
+    let typed = core.type_one(edit_of(&later, 5..5, "x"));
+
+    let expected = format!("{}x{}", &VERSION_A[..1044], &VERSION_A[1044..]);
+    assert_eq!(core.text(A_PATH), expected);
+    assert_eq!(core.block_texts(), [format!("{}x", &VERSION_A[986..1044])]);
+    assert_eq!(typed.made[0].0, later.number);
+}
+
+/// The text of `later` is cleared and its line is left, as `c c` does it. The block goes at once, and its
+/// line is one of block 1 from then on. The next key still names it.
+#[test]
+fn a_key_after_the_text_of_a_block_was_cleared_lands_on_its_line() {
+    let (core, _) = read_before_the_split();
+    let later = core.blocks().remove(1);
+    core.type_one(edit_of(&later, 0..22, ""));
+    core.follow();
+    let cleared = core.blocks().remove(1);
+    core.settle();
+    assert_eq!((cleared.text.as_str(), core.order()), ("\n", vec![1]));
+
+    core.type_one(edit_of(&cleared, 0..0, "x"));
+
+    assert_eq!(core.text(A_PATH), with_later_and(1045..1067, "x"));
+    assert_eq!(core.block_texts()[0].len(), 61);
+
+    // So does one from before it was cleared, behind what came in the place of its byte.
+    core.type_one(edit_of(&later, 4..4, "y"));
+    assert_eq!(core.text(A_PATH), with_later_and(1045..1067, "xy"));
+}
+
+/// The blank line below `now` is in its block until a checkout, which is a guess: then the block is the
+/// lines of its node and no more.
+#[test]
+fn a_key_in_bytes_no_block_holds_is_refused_as_text_changed() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.type_one(edit_of(&now, 58..58, "\n"));
+    core.follow();
+    let with_the_line = core.blocks().remove(0);
+    core.checkout(&format!("// one\n{}", core.text(A_PATH)));
+    let text = core.text(A_PATH);
+    assert_eq!(core.block_texts(), [now.text.as_str()]);
+
+    for range in [59..59, 58..59, 50..59] {
+        let typed = core.type_in(vec![edit_of(&with_the_line, range, "x")], InGroup::New);
+        assert_eq!(typed, Err(text_changed(A_PATH)));
+    }
+    assert_eq!(core.text(A_PATH), text);
+
+    core.type_one(edit_of(&with_the_line, 51..51, "x"));
+    assert_eq!(core.block_texts()[0].find('x'), Some(51));
+}
+
+/// Two findings and two changes since the text was read: the edit goes through each, in the block that
+/// holds it then.
+#[test]
+fn a_key_goes_through_findings_and_changes_in_turn() {
+    let (core, undivided) = read_before_the_split();
+    let later = core.blocks().remove(1);
+    core.type_one(edit_of(&later, 0..0, "    fn more(&self) {}\n\n"));
+    core.follow();
+    core.settle();
+    // The part with the stored label keeps the number.
+    assert_eq!(core.order(), [1, 3, 2]);
+    let third = core.blocks().remove(1);
+    core.type_one(edit_of(&third, 0..0, "    /// é\n"));
+    core.follow();
+
+    // Both name the place after `late`, and the second goes behind the first.
+    core.type_one(edit_of(&undivided, 70..70, "x"));
+    core.type_one(edit_of(&later, 11..11, "y"));
+
+    let expected = "    fn latexyr(&self) {}\n";
+    assert_eq!(core.block_texts()[2], expected);
+}
+
+/// A finding is one of the 256 steps too: the change that `later` came with, the finding that divided it
+/// off, and 254 keys.
+#[test]
+fn a_finding_counts_among_the_256_steps() {
+    let core = Core::over_version_a();
+    let now = core.add(A_PATH, NOW);
+    core.type_one(edit_of(&now, 58..58, LATER));
+    core.follow();
+    core.settle();
+    for _ in 0..254 {
+        let block = core.blocks().remove(0);
+        core.type_one(edit_of(&block, 0..0, " "));
+    }
+
+    let key = || vec![edit_of(&now, 51..51, "x")];
+    let of_the_oldest = core.type_in(key(), InGroup::New);
+    let of_the_one_before = core.type_in(key(), InGroup::New);
+
+    assert!(of_the_oldest.is_ok());
+    assert_eq!(of_the_one_before, Err(text_changed(A_PATH)));
+}
+
+#[test]
+fn redo_brings_the_block_back() {
+    for settled_between in [true, false] {
+        let (core, _) = read_before_the_split();
+        let typed = core.block_texts();
+
+        core.undo().unwrap();
+        if settled_between {
+            core.follow();
+            core.settle();
+            assert_eq!(core.order(), [1]);
+        }
+        core.redo().unwrap();
+
+        let in_the_blocks: String = core.block_texts().concat();
+        assert_eq!(in_the_blocks, typed.concat(), "never outside all blocks");
+        core.follow();
+        core.settle();
+        let number = if settled_between { 3 } else { 2 };
+        assert_eq!(core.order(), [1, number]);
+        assert_eq!(core.block_texts(), typed);
+    }
+}
+
+/// Block 2 went when its text was cleared, so the text comes back at the end of the block above.
+#[test]
+fn an_undo_after_a_block_went_puts_its_text_in_the_block_above() {
+    let (core, _) = read_before_the_split();
+    let typed = core.block_texts();
+    core.type_one(edit_of(&core.blocks()[1], 0..22, ""));
+    core.follow();
+    core.settle();
+    assert_eq!(core.order(), [1]);
+
+    core.undo().unwrap();
+
+    assert_eq!(core.block_texts(), [typed.concat()]);
+    core.follow();
+    core.settle();
+    assert_eq!(core.order(), [1, 3]);
+    assert_eq!(core.block_texts(), typed);
+}
+
 // The properties
 
 /// The file of the properties: `b` is the block of its middle lines, and `c` touches it.
@@ -2432,6 +2717,322 @@ proptest! {
                 core.redo().unwrap();
                 prop_assert_eq!(&texts(&core), expected);
             }
+        }
+    }
+}
+
+// The property of edits measured before findings
+
+/// What is typed in the blocks `at` and `now` of version A. Most of it leaves the file parsed.
+const TYPED: [&str; 8] = [
+    "",
+    " ",
+    "\n",
+    "x",
+    LATER,
+    "    /// é\n",
+    "    fn more(&self) {}",
+    "}\n    fn last(&self) {\n",
+];
+
+/// Something that happens to version A and its blocks.
+#[derive(Clone, Debug)]
+enum Happens {
+    /// A person types in blocks as an earlier reading gave them.
+    Typed {
+        reading: Index,
+        edits: Vec<(Index, Spot, &'static str)>,
+    },
+    Undone,
+    Redone,
+    /// An agent puts a text in place of a range of the file, exactly.
+    PutByAnAgent(Spot, &'static str),
+    /// An agent replaces a function, which is a guess.
+    Replaced {
+        function: &'static str,
+        text: &'static str,
+    },
+    CheckedOut(&'static str),
+}
+
+fn happens() -> impl Strategy<Value = Happens> {
+    let edit = || (any::<Index>(), spot(), select(&TYPED[..]));
+    let typed = (any::<Index>(), prop::collection::vec(edit(), 1..4));
+    let replaced = select(vec![
+        ("fn now(", NOW_REWRITTEN),
+        ("fn now(", NOW_AS_IT_WAS),
+        ("fn now(", "fn now(&self) {}\n\n    fn then(&self) {}"),
+        ("pub fn at(", AT_RENAMED),
+    ]);
+    let version_d: &'static str = &VERSION_D;
+    prop_oneof![
+        8 => typed.prop_map(|(reading, edits)| Happens::Typed { reading, edits }),
+        2 => Just(Happens::Undone),
+        1 => Just(Happens::Redone),
+        2 => (spot(), select(&TYPED[..])).prop_map(|(at, text)| Happens::PutByAnAgent(at, text)),
+        1 => replaced.prop_map(|(function, text)| Happens::Replaced { function, text }),
+        1 => select(vec![VERSION_A, version_d]).prop_map(Happens::CheckedOut),
+    ]
+}
+
+/// The blocks and their file as they were read at one time.
+struct Reading {
+    blocks: Vec<BlockNow>,
+    text: String,
+    /// The file's own last change. That of a lost block is an older one.
+    last_change: LastChange,
+}
+
+impl Reading {
+    fn of(core: &Core) -> Reading {
+        let now = core.now(A_PATH);
+        Reading {
+            blocks: core.blocks(),
+            text: now.text,
+            last_change: now.last_change,
+        }
+    }
+
+    /// The edits in the blocks of this reading, each with its range in the file's text then. Those that
+    /// reach into one before are left out, and those in a block whose place its text does not tell.
+    fn edits(&self, edits: &[(Index, Spot, &'static str)]) -> Vec<(BlockTextEdit, Range<usize>)> {
+        let measured = edits.iter().filter_map(|(block, spot, text)| {
+            let shown = self.blocks.iter().filter(|block| !block.text.is_empty());
+            let shown: Vec<&BlockNow> = shown.collect();
+            let block = (!shown.is_empty()).then(|| *block.get(&shown))?;
+            let [place] = &places_of(&self.text, block)[..] else {
+                return None;
+            };
+            let range = spot.in_text(&block.text);
+            let in_the_file = place.start + range.start..place.start + range.end;
+            Some((edit_of(block, range, text), in_the_file))
+        });
+        measured.fold(Vec::new(), |mut apart, edit| {
+            if !apart
+                .iter()
+                .any(|(_, before)| reach_into_each_other(before, &edit.1) || *before == edit.1)
+            {
+                apart.push(edit);
+            }
+            apart
+        })
+    }
+
+    /// The changes to the file since this reading, as the workspace keeps them.
+    fn changes_since(&self, core: &Core) -> Vec<ChangeMade> {
+        let request = ChangesAfterRequest {
+            file: file(A_PATH),
+            after: self.last_change,
+        };
+        changes_after(&core.workspace, &request).unwrap().changes
+    }
+}
+
+/// Where bytes of an earlier text are, as the workspace's own history has it.
+struct Traced {
+    /// Those of the bytes that are still there.
+    bytes: BTreeSet<usize>,
+    /// How many there were.
+    length: usize,
+    /// Where a text put at the first of them may go: before what others put there, or after it.
+    first: RangeInclusive<usize>,
+    /// Whether an edit took one of the bytes or was made between two of them, also one that put nothing
+    /// there and one that was undone since. The edit may be refused then.
+    touched: bool,
+}
+
+impl Traced {
+    fn starting_at(range: &Range<usize>) -> Traced {
+        Traced {
+            bytes: range.clone().collect(),
+            length: range.len(),
+            first: range.start..=range.start,
+            touched: false,
+        }
+    }
+
+    fn through(self, edit: &Edit) -> Traced {
+        let (replaced, put) = (edit.replaced(), edit.inserted().len());
+        let moved = |at: usize| at - replaced.len() + put;
+        let is_there = |at: &usize| !replaced.contains(at);
+        let ends = self.bytes.first().zip(self.bytes.last());
+        let is_between =
+            ends.is_some_and(|(first, last)| *first < replaced.start && replaced.start <= *last);
+        let place = |at: usize, where_it_was: usize| match at {
+            at if at < replaced.start => at,
+            at if at <= replaced.end => where_it_was,
+            at => moved(at),
+        };
+        Traced {
+            touched: self.touched || is_between || !self.bytes.iter().all(is_there),
+            length: self.length,
+            first: place(*self.first.start(), replaced.start)
+                ..=place(*self.first.end(), replaced.start + put),
+            bytes: self
+                .bytes
+                .into_iter()
+                .filter(is_there)
+                .map(|at| if at < replaced.start { at } else { moved(at) })
+                .collect(),
+        }
+    }
+
+    /// Whether all the bytes are there, with nothing between them.
+    fn is_in_one_piece(&self) -> bool {
+        let ends = self.bytes.first().zip(self.bytes.last());
+        let spanned = ends.map_or(0, |(first, last)| last + 1 - first);
+        self.bytes.len() == self.length && spanned == self.length
+    }
+}
+
+/// The bytes that `edits`, from the top down, took out, and the texts they put in, all by their places in
+/// the text before them.
+fn taken_and_put(edits: &[Edit]) -> (BTreeSet<usize>, Vec<(usize, String)>) {
+    let mut taken = BTreeSet::new();
+    let mut put = Vec::new();
+    let (mut put_in, mut taken_out) = (0, 0);
+    for edit in edits {
+        let (range, text) = (edit.replaced(), edit.inserted());
+        let start = range.start + taken_out - put_in;
+        taken.extend(start..start + range.len());
+        if !text.is_empty() {
+            put.push((start, text.to_string()));
+        }
+        put_in += text.len();
+        taken_out += range.len();
+    }
+    (taken, put)
+}
+
+/// Types `edits` in the blocks of `reading`, and holds what that did against the workspace's history: each
+/// edit is at the bytes it was measured at, or nothing was typed. It is refused only when one of those was
+/// touched since, or a guess came between, after which a block may have let go of them.
+fn type_as_read(core: &Core, reading: &Reading, edits: &[(Index, Spot, &'static str)]) {
+    let edits = reading.edits(edits);
+    if edits.is_empty() {
+        return;
+    }
+    let since = reading.changes_since(core);
+    let mut in_between = since.iter().flat_map(|change| &change.edits);
+    let traced: Vec<Traced> = edits
+        .iter()
+        .map(|(_, range)| {
+            let edits = since.iter().flat_map(|change| &change.edits);
+            edits.fold(Traced::starting_at(range), Traced::through)
+        })
+        .collect();
+    let was_guessed = in_between.any(|edit| matches!(edit, Edit::Guessed { .. }));
+    let before = core.text(A_PATH);
+    let asked: Vec<BlockTextEdit> = edits.iter().map(|(edit, _)| edit.clone()).collect();
+
+    let typed = match core.type_in(asked.clone(), InGroup::New) {
+        Ok(typed) => typed,
+        Err(refusal) => {
+            let was_touched = traced.iter().any(|traced| traced.touched);
+            assert!(was_guessed || was_touched, "{refusal:?} for {asked:?}");
+            assert_eq!(core.text(A_PATH), before);
+            return;
+        }
+    };
+
+    let now = reading.changes_since(core);
+    assert_eq!(now.len(), since.len() + 1, "one change");
+    let (taken, put) = taken_and_put(&now[since.len()].edits);
+    let meant: BTreeSet<usize> = traced.iter().flat_map(|it| it.bytes.clone()).collect();
+    assert_eq!(taken, meant);
+    assert!(traced.iter().all(Traced::is_in_one_piece));
+    let texts: Vec<(&str, &RangeInclusive<usize>)> = asked
+        .iter()
+        .zip(&traced)
+        .filter(|(edit, _)| !edit.text.is_empty())
+        .map(|(edit, traced)| (edit.text.as_str(), &traced.first))
+        .collect();
+    assert!(
+        are_each_at_their_place(&texts, &put),
+        "{texts:?} are at {put:?}"
+    );
+    let own = typed.made[0].1;
+    let texts_in_blocks: usize = typed
+        .changes
+        .iter()
+        .filter(|change| change.number == own)
+        .flat_map(|change| &change.edits)
+        .map(|edit| edit.text.len())
+        .sum();
+    let texts_asked: usize = asked.iter().map(|edit| edit.text.len()).sum();
+    assert_eq!(texts_in_blocks, texts_asked, "each text is in a block");
+}
+
+/// Whether `put` has each of `texts` once, at one of the places it may be at, and nothing else. Of two texts
+/// that are alike either may be the one that was put there.
+fn are_each_at_their_place(
+    texts: &[(&str, &RangeInclusive<usize>)],
+    put: &[(usize, String)],
+) -> bool {
+    let Some(((text, places), others)) = texts.split_first() else {
+        return put.is_empty();
+    };
+    put.iter().enumerate().any(|(which, (at, there))| {
+        let the_rest = [&put[..which], &put[which + 1..]].concat();
+        there == text && places.contains(at) && are_each_at_their_place(others, &the_rest)
+    })
+}
+
+/// An agent puts `text` in place of the first function that begins so, if there is one.
+fn agent_replaces_function(core: &Core, begins: &str, text: &str) {
+    let request = NodesRequest {
+        file: file(A_PATH),
+        kind: Some("function_item".to_string()),
+        lines: None,
+    };
+    let functions = nodes(&core.workspace, &request).unwrap_or_default();
+    let mut found = functions.iter();
+    if let Some(node) = found.find(|node| node.first_line.starts_with(begins)) {
+        let request = ReplaceNodeRequest {
+            file: file(A_PATH),
+            node: held(node.id),
+            text: text.to_string(),
+            author: AGENT,
+        };
+        // Refused where the text does not parse in its place.
+        let _ = replace_node(&core.workspace, &request);
+    }
+}
+
+proptest! {
+    #![proptest_config(Config {
+        rng_seed: RngSeed::Fixed(20_261_229),
+        failure_persistence: None,
+        ..Config::default()
+    })]
+
+    /// A person types in the blocks as they were read at any time before, while the file changes and the
+    /// nodes of its blocks are found again after each change that parses. Every edit made is at the byte
+    /// that the workspace's own history gives for it, and in a block.
+    #[test]
+    fn an_edit_of_an_earlier_reading_is_made_at_the_bytes_it_named(
+        steps in prop::collection::vec(happens(), 1..16),
+    ) {
+        let core = Core::over_version_a();
+        core.add(A_PATH, AT);
+        core.add(A_PATH, NOW);
+        let mut readings = vec![Reading::of(&core)];
+        for step in &steps {
+            match step {
+                Happens::Typed { reading, edits } => type_as_read(&core, reading.get(&readings), edits),
+                Happens::Undone => drop(core.undo()),
+                Happens::Redone => drop(core.redo()),
+                Happens::PutByAnAgent(at, text) => {
+                    let range = at.in_text(&core.text(A_PATH));
+                    core.agent_types(A_PATH, &[(range, text)]);
+                }
+                Happens::Replaced { function, text } => agent_replaces_function(&core, function, text),
+                Happens::CheckedOut(text) => core.checkout(text),
+            }
+            core.follow();
+            readings.push(Reading::of(&core));
+            core.settle();
+            readings.push(Reading::of(&core));
         }
     }
 }

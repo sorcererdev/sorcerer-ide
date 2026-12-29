@@ -7,6 +7,8 @@ use crate::workspace::{Author, ChangeNumber};
 
 use super::block::BlockNumber;
 
+use super::finding::FindingNumber;
+
 /// One edit inside a block: `text` in place of the bytes `range`, which are counted from the
 /// block's first byte, in the block's text as the edits before it left that.
 ///
@@ -60,6 +62,9 @@ pub struct BlockChange {
     pub old: Version,
     /// The file's version after it.
     pub new: Version,
+    /// The last finding that the block had gone through when the change reached it. The ranges of `edits`
+    /// are counted in the block as that finding left it.
+    pub finding: FindingNumber,
     pub author: Author,
     /// The parts of the change that are inside the block, in order.
     pub edits: Vec<BlockEdit>,

@@ -9,6 +9,8 @@ use crate::workspace::{ChangeNumber, FilePath};
 
 use super::block::BlockNumber;
 
+use super::stretch::{TypedIn, through_edit};
+
 /// The changes that one request on a document made to `file`, by their numbers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnChanges {
@@ -23,8 +25,8 @@ pub enum WhoseText {
     /// The change was typed: its first edit in the first of these blocks, its second in the second,
     /// and so on.
     TypedIn(Vec<BlockNumber>),
-    /// The change took another one back, and these are the bytes that the blocks typed in had
-    /// before that one. What comes back goes into the block that had it.
+    /// The change took another one back, and these are the bytes that the blocks of the file had before
+    /// that one. What comes back goes into the block that had it, or into the one that is there now.
     BackTo(Vec<BlockBytes>),
 }
 
@@ -53,31 +55,89 @@ impl OwnChanges {
 }
 
 impl WhoseText {
-    /// The blocks typed in, each once.
-    pub fn blocks(&self) -> BTreeSet<BlockNumber> {
-        match self {
-            WhoseText::TypedIn(blocks) => blocks.iter().copied().collect(),
-            WhoseText::BackTo(held) => held.iter().map(|held| held.block).collect(),
-        }
-    }
-
     /// `edits`, those of the change, each with the block whose text it puts in. They do together
-    /// what the change did.
+    /// what the change did. `blocks` are those of the file just before the change, down the file.
     ///
     /// Two blocks that touch, `986..1044` and `1044..1046`, both emptied by one change, get their
     /// text back as one edit of 60 bytes. It becomes two here, one of 58 bytes and one of 2.
-    pub fn block_by_block(&self, edits: &[Edit]) -> Vec<EditOfABlock> {
+    pub fn block_by_block(&self, edits: &[Edit], blocks: &[BlockBytes]) -> Vec<EditOfABlock> {
         match self {
-            WhoseText::TypedIn(blocks) => {
-                let blocks = blocks.iter().copied().map(Some);
-                let typed = edits.iter().cloned().zip(blocks);
+            WhoseText::TypedIn(typed_in) => {
+                let typed_in = typed_in.iter().copied().map(Some);
+                let typed = edits.iter().cloned().zip(typed_in);
                 typed
                     .map(|(edit, block)| EditOfABlock { edit, block })
                     .collect()
             }
-            WhoseText::BackTo(held) => edits.iter().flat_map(|edit| back_to(held, edit)).collect(),
+            WhoseText::BackTo(held) => back_in_blocks(held, edits, blocks),
         }
     }
+}
+
+impl BlockBytes {
+    /// Whether the block holds the byte `place` or ends just before it, so that a text put there can be in
+    /// the block.
+    pub fn reaches(&self, place: usize) -> bool {
+        self.bytes.start <= place && place <= self.bytes.end
+    }
+}
+
+/// `edits`, those of a change that took another back, each with the block that the text it brings goes into.
+/// `blocks` are those of the file just before the change.
+///
+/// The pieces are put in one after another, and each finds the blocks as the ones before left them. A
+/// blank line and `later` come back at the end of `now`, and the block that `later` had is gone: both
+/// are then in the block of `now`.
+fn back_in_blocks(held: &[BlockBytes], edits: &[Edit], blocks: &[BlockBytes]) -> Vec<EditOfABlock> {
+    let pieces = edits.iter().flat_map(|edit| back_to(held, edit));
+    let start = (blocks.to_vec(), Vec::new());
+    let (_, in_blocks) = pieces.fold(start, |(blocks, mut in_blocks), piece| {
+        let piece = piece.in_a_block_there(&blocks);
+        let blocks = blocks_after(&blocks, &piece);
+        in_blocks.push(piece);
+        (blocks, in_blocks)
+    });
+    in_blocks
+}
+
+impl EditOfABlock {
+    /// This with the block that its text goes into now: the one that had it, while that one still reaches the
+    /// place. Else the block above that ends there, so that a text which came after a block's last byte comes
+    /// back to that block; else the one that holds the place or begins there. An edit that brings
+    /// nothing back is no block's, and neither is one at a place that no block reaches.
+    fn in_a_block_there(self, blocks: &[BlockBytes]) -> EditOfABlock {
+        let Edit::Moved { at: place, .. } = self.edit else {
+            return self;
+        };
+        let reaching: Vec<&BlockBytes> =
+            blocks.iter().filter(|block| block.reaches(place)).collect();
+        let had_it = reaching.iter().find(|held| Some(held.block) == self.block);
+        let ends_there = reaching.iter().find(|held| held.bytes.end == place);
+        let goes_into = had_it.or(ends_there).or(reaching.first());
+        EditOfABlock {
+            block: goes_into.map(|held| held.block),
+            ..self
+        }
+    }
+}
+
+/// `blocks`, those of a file from its top down, after `edit`.
+fn blocks_after(blocks: &[BlockBytes], edit: &EditOfABlock) -> Vec<BlockBytes> {
+    let place_of = |block: BlockNumber| blocks.iter().position(|held| held.block == block);
+    let typed_in = edit.block.and_then(place_of);
+    let moved = blocks.iter().enumerate().map(|(place, held)| {
+        let typed_in = match typed_in {
+            Some(typed_in) if typed_in == place => TypedIn::ThisStretch,
+            Some(typed_in) if typed_in < place => TypedIn::AStretchAbove,
+            _ => TypedIn::Elsewhere,
+        };
+        let (bytes, _) = through_edit(&held.bytes, &edit.edit, typed_in);
+        BlockBytes {
+            block: held.block,
+            bytes,
+        }
+    });
+    moved.collect()
 }
 
 /// `edit`, one of a change that took another back, cut where one block's bytes end and the next

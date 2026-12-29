@@ -43,6 +43,7 @@ pub fn block(number: u64, text: &str) -> WireBlock {
         text: text.to_string(),
         version: "0".repeat(32),
         last_change: 0,
+        finding: 0,
         unsaved: false,
     }
 }
@@ -64,6 +65,7 @@ pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
             block: block.number,
             version: block.version.clone(),
             last_change: block.last_change,
+            finding: block.finding,
             range: (at, at),
             text: text.to_string(),
         }],

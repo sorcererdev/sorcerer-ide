@@ -30,7 +30,9 @@ pub enum DocumentEvent {
     BlockLost { document: DocumentName, block: u64 },
     /// The document's blocks changed otherwise than by an edit in them. `order` has the number of each
     /// block there is now, top first. `blocks` has in full, as they were then, those that are new, were
-    /// found again, are on other lines or have another label than before, or cannot be read any more. With
+    /// found again, are on other lines or have another label than before, or cannot be read any more. After a
+    /// finding with a new number it has every block of the file, lost ones too, as that number is new in
+    /// each of them. With
     /// block 2 added above block 1 the order is `[2, 1]`, and block 2 is in full. A block whose number is
     /// not in the order is no longer in the document.
     BlocksChanged {

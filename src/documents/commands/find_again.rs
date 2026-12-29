@@ -54,7 +54,7 @@ fn found_in(
     let sought = followed.sought_in(file, &text);
     let found = match marked.nodes_found(text.version, text.last_change, &sought) {
         NodesFound::NotNow => followed.with_its_whole_file(file, &text)?,
-        NodesFound::Found(found) => followed.clone().found_again(file, found, &text.text),
+        NodesFound::Found(found) => followed.clone().found_again(file, found, &text),
     };
     let told = found.told_of_the_finding(name, &followed, file, &text);
     Some((found, told))

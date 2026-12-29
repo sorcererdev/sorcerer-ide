@@ -175,6 +175,11 @@ pub struct WireBlock {
     /// The number of the last change to the file that `text` holds, and 0 when the file was never
     /// changed. An edit of this text names it, as the file may have one version more than once.
     pub last_change: u64,
+    /// The number of the last finding that the block went through, and 0 when it went through none. A
+    /// finding looks for the nodes of a file's blocks again, and may move the edges of a block without a
+    /// change to the file. An edit of this text names it too.
+    #[serde(default)]
+    pub finding: u64,
     pub unsaved: bool,
 }
 
@@ -196,6 +201,10 @@ pub struct WireBlockEdit {
     pub block: u64,
     pub version: String,
     pub last_change: u64,
+    /// The `finding` that the block was read with. Left out, it is 0: the text is from before the block's
+    /// first finding.
+    #[serde(default)]
+    pub finding: u64,
     /// The first byte and the one after the last, counted from the block's first byte.
     pub range: (usize, usize),
     pub text: String,
@@ -219,6 +228,11 @@ pub struct WireBlockChange {
     pub number: u64,
     pub old: String,
     pub new: String,
+    /// The finding that the ranges of `edits` are counted after, 0 for none. Where it is not that of the
+    /// client's copy of the block, the change is not one of that copy's text, and the document is to be
+    /// read again.
+    #[serde(default)]
+    pub finding: u64,
     pub author: String,
     pub edits: Vec<WireEdit>,
     pub lines: (usize, usize),
@@ -414,7 +428,8 @@ pub enum Push {
     /// The document's blocks changed otherwise than by an edit in them, whoever caused it, also when this
     /// very connection asked for it and has the reply. `order` has the number of each block there is now,
     /// top first, and `blocks` has in full those that are new, were found again after they were lost, are
-    /// on other lines or have another label than before, or cannot be read any more. With block 2 added
+    /// on other lines or have another label than before, or cannot be read any more. When one of them has
+    /// another `finding` than before, every block of its file is there, with that number. With block 2 added
     /// above block 1 it is
     /// `{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{"number":2,...}]}`. A block
     /// whose number is not in `order` is no longer in the document.

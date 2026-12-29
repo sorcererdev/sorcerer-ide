@@ -108,6 +108,7 @@ fn change(number: u64, range: (usize, usize), text: &str) -> WireBlockChange {
         number,
         old: version(number - 1),
         new: version(number),
+        finding: 0,
         author: "person".to_string(),
         edits: vec![WireEdit {
             range,

@@ -920,7 +920,13 @@ fn a_block_of_part_is_read_through_the_changes_that_wait_once_its_file_is_back()
         assert_eq!(not_followed.state, BlockState::Shown);
         assert_eq!(not_followed.text, before.text);
         assert_eq!(not_followed.lines, moved_down(before.lines, first_line));
-        assert_eq!(followed, not_followed);
+        assert_eq!(
+            followed,
+            BlockNow {
+                finding: followed.finding,
+                ..not_followed
+            }
+        );
         let numbers: Vec<u64> = changes_in(&told, "main")
             .iter()
             .map(|change| change.number.get())

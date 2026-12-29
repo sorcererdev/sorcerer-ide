@@ -4,13 +4,17 @@
 use std::cmp::{max, min};
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
+
+use crate::kernel::hash::Version;
 
 use crate::workspace::{FilePath, FileText, NodeFound, NodeSought};
 
 use super::block::{Block, BlockNow, BlockNumber, Known};
-use super::document::Document;
+use super::document::{Document, KEPT_GONE};
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
+use super::finding::BytesFound;
 use super::stretch::overlap;
 
 impl Document {
@@ -34,12 +38,14 @@ impl Document {
     ///
     /// With `later` typed below `now` in block 1, the document `[1]` becomes `[1, 2]`: block 1 is `now`
     /// and the blank line on lines 35 to 38, and block 2 is `later` on line 39.
-    pub fn found_again(self, file: &FilePath, found: Vec<NodeFound>, text: &str) -> Document {
+    pub fn found_again(self, file: &FilePath, found: Vec<NodeFound>, text: &FileText) -> Document {
         let looked_for: Vec<&Block> = self.blocks_of(file).collect();
-        let found = with_none_over_another(&looked_for, found, text);
-        self.with_blocks_where_found(file, found)
+        let found = with_none_over_another(&looked_for, found, &text.text);
+        self.clone()
+            .with_blocks_where_found(file, found)
             .with_their_order_from_the_bytes(file)
-            .without_blank_blocks_beside_others(file, text)
+            .without_blank_blocks_beside_others(file, &text.text)
+            .with_the_finding_counted(&self, file, text.version)
     }
 
     fn with_blocks_where_found(self, file: &FilePath, found: Vec<NodeFound>) -> Document {
@@ -144,6 +150,53 @@ impl Document {
         self.blocks_of(file).any(Block::is_a_whole_file_nowhere)
     }
 
+    /// This document, which came of `before` by a finding in the text `version` of `file`, with that finding
+    /// counted when it moved an edge, made a block or took one out. A block that was only lost, or has
+    /// another label, does not count.
+    ///
+    /// Each block of the file then remembers where the bytes it had went, and has the new number. So do
+    /// those that went, which the document keeps for the keys that still name them. The block of a whole
+    /// file needs neither: its bytes are the file's whatever is found.
+    fn with_the_finding_counted(
+        self,
+        before: &Document,
+        file: &FilePath,
+        version: Version,
+    ) -> Document {
+        let had = before.bytes_of_blocks(file, version);
+        let has = self.bytes_of_blocks(file, version);
+        let went: Vec<&Block> = before
+            .blocks_of(file)
+            .filter(|block| self.block(block.number()).is_err())
+            .collect();
+        let moved_an_edge = has.iter().any(|held| !had.contains(held));
+        if went.is_empty() && !moved_an_edge {
+            return self;
+        }
+        let number = self.findings.next();
+        let after_it = |block: Block| {
+            if block.is_a_whole_file() {
+                return block;
+            }
+            let held = had.iter().find(|held| held.block == block.number());
+            let found = held.map_or_else(
+                || BytesFound::of_no_text(number),
+                |held| BytesFound::of(number, held, &has),
+            );
+            let before = before.block(block.number()).ok();
+            block.after_the_finding(found, before)
+        };
+        let went = went.into_iter().map(|block| after_it(block.clone()));
+        let mut gone = self.gone.clone();
+        gone.extend(went.map(Arc::new));
+        gone.drain(..gone.len().saturating_sub(KEPT_GONE));
+        Document {
+            findings: number,
+            gone,
+            ..self.with_blocks_of(file, after_it)
+        }
+    }
+
     fn without(mut self, gone: &[BlockNumber]) -> Document {
         self.blocks.retain(|block| !gone.contains(&block.number()));
         self.down_the_files.retain(|number| !gone.contains(number));
@@ -151,9 +204,15 @@ impl Document {
     }
 
     /// What is told once this document came of `before`, whose blocks of `file` were looked for in `text`:
-    /// one `BlockLost` for each block that is lost now and was not, and then one `BlocksChanged`, with each
-    /// block in full that is new, was lost, or is elsewhere or labelled otherwise than before. It is
-    /// told also when a block went. When nothing of this happened, nothing is told.
+    /// one `BlockLost` for each block that is lost now and was not, and then one `BlocksChanged`.
+    ///
+    /// - After a finding with a new number that has every block of the file in full, as the edits typed from
+    ///   now on name that number, and a block that went is not in its order.
+    /// - Else it has those with another label or on other lines than before, and is not told when there
+    ///   are none.
+    ///
+    /// When `later` is divided off from `now`, block 1 and the new block 2 are both in full. When `now` only
+    /// has another name, block 1 is, with the finding it had.
     pub fn told_of_the_finding(
         &self,
         name: &DocumentName,
@@ -161,20 +220,18 @@ impl Document {
         file: &FilePath,
         text: &FileText,
     ) -> Vec<DocumentEvent> {
+        let is_counted = self.findings != before.findings;
         let is_news = |block: &&Block| match before.block(block.number()) {
             Ok(before) => block.bytes().is_some() && block.is_news_after(before),
             Err(_) => true,
         };
         let news: Vec<BlockNow> = self
             .blocks_of(file)
-            .filter(is_news)
+            .filter(|block| is_counted || is_news(block))
             .map(|block| block.read_in(text))
             .collect();
-        let one_went = before
-            .blocks_of(file)
-            .any(|block| self.block(block.number()).is_err());
         let mut told = self.told_of_those_lost(name, before);
-        if one_went || !news.is_empty() {
+        if is_counted || !news.is_empty() {
             told.push(self.list_changed(name, news));
         }
         told

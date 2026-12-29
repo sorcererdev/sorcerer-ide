@@ -104,6 +104,7 @@ impl TypingWindow {
                 block: self.block.number,
                 version: self.block.version.clone(),
                 last_change: self.block.last_change,
+                finding: self.block.finding,
                 range: (self.at, self.at),
                 text: "x".to_string(),
             }],
