@@ -190,6 +190,16 @@ impl ShownDocument {
         }
     }
 
+    /// Has the window begin at the row of `position`, or at the header above it on a block's first line, or as near to
+    /// that as the rows allow. A program settles its view before its window has any rows: [`ShownDocument::show`]
+    /// moves nothing then, and this holds once the window has them.
+    pub(crate) fn begin_at(&mut self, position: Position) {
+        if let Some(rows) = self.text().rows_showing(position) {
+            let total = self.layout.total_rows();
+            self.scroll = self.scroll.beginning_at(*rows.start(), total);
+        }
+    }
+
     /// Whether the row of `position` is in the window.
     pub(crate) fn has_in_the_window(&self, position: Position) -> bool {
         let place = self.text().place_of(position);

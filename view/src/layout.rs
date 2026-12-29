@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
+use crate::choosing::WHOLE_FILE;
 use crate::colour::carried::{carried, replaced_stretch};
 use crate::colour::colours::{Colour, Colours, Span};
 use crate::effect::ColoursOwed;
@@ -335,15 +336,26 @@ fn fit(spans: &[Span], text: &str) -> bool {
 }
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not
-/// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not.
+/// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not. After that comes its label.
 fn header_text(block: &WireBlock) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
-    let out_of_date =
-        why_out_of_date(block).map_or_else(String::new, |why| format!("  {}", why.header_text()));
+    let out_of_date = why_out_of_date(block).map_or_else(String::new, |why| {
+        format!("  {}{}", why.header_text(), label_text(block))
+    });
     format!(
         "{}  lines {}-{}{unsaved}{out_of_date}",
         block.file, block.lines.0, block.lines.1
     )
+}
+
+/// What a header tells a block by that may have no text to tell it by: two spaces, its kind and its first line,
+/// such as `  function_item fn now(&self) -> SystemTime {`. Nothing for a whole file, which its path tells.
+fn label_text(block: &WireBlock) -> String {
+    if block.kind == WHOLE_FILE {
+        String::new()
+    } else {
+        format!("  {} {}", block.kind, block.first_line)
+    }
 }
 
 /// The runs of the line at `range`, cut where the colour changes, with tabs as spaces.

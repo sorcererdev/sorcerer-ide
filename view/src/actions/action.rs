@@ -190,6 +190,8 @@ pub enum Action {
     /// Opens the list to add from, with the files of the repository. Its line is the prompt's, so what a
     /// mapping binds for the prompt holds in it.
     AddToDocument,
+    /// Takes the block with the first head out of the document. Its file stays as it is.
+    RemoveFromDocument,
     /// Chooses the next row of the list that can be chosen, or stays at the last.
     ChooseNext,
     /// Chooses the one before, or stays at the first.
@@ -230,6 +232,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("prompt_cancel", Action::PromptCancel),
     ("prompt_delete_back", Action::PromptDeleteBack),
     ("add_to_document", Action::AddToDocument),
+    ("remove_from_document", Action::RemoveFromDocument),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
     ("place_cursor", Action::PlaceCursor),
@@ -485,6 +488,7 @@ impl Action {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::AddToDocument
+            | Action::RemoveFromDocument
             | Action::ChooseNext
             | Action::ChoosePrevious
             | Action::PlaceCursor

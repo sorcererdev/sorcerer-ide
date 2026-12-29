@@ -32,6 +32,9 @@ const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
 /// which it never does.
 const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 
+/// Shown when the core answers with something else than that the block is taken out, which it never does.
+const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
+
 /// Shown while there is no connection, whatever keys are pressed.
 const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
@@ -52,7 +55,7 @@ impl View {
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
-            self.files_before = self.files_of_the_blocks();
+            self.files_before = Some(self.files_of_the_blocks());
         }
         self.opening = Opening::Closed;
         self.status = CORE_IS_GONE.to_string();
@@ -136,7 +139,13 @@ impl View {
                 self.go_to_the_added_block(block.number);
             }
             (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
-                self.end_the_adding_saying(why_nothing_is_added(reply));
+                self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
+            }
+            (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
+                self.read_again_without_the_block();
+            }
+            (Some(Asked::Removed), reply) => {
+                self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
             }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
@@ -304,11 +313,31 @@ impl View {
         }
     }
 
+    // --- Taking a block out ---
+
+    /// The core has taken the block out. The document is read again, and the cursor goes to what took its place as
+    /// where anybody takes a block out (see `carry_the_places`): when the list is told of, or with the document.
+    fn read_again_without_the_block(&mut self) {
+        self.exchange.the_paused_row_has_moved_a_head();
+        self.exchange.read_again();
+    }
+
+    /// The block is not taken out: says `why`. The keys in line behind that were typed for the block that was to
+    /// take its place. They do all that they do, but for their edits: those would be in the one that stays.
+    fn stay_with_the_block_saying(&mut self, why: String) {
+        self.exchange.nothing_is_taken_out();
+        self.end_the_row_saying(why);
+        self.let_go_of_what_was_typed_for_it();
+    }
+
+    // --- The document ---
+
     /// Takes a reply of the opening exchange, or the document that was read again. Heads that waited
     /// for the document land in it.
     fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
+        let opens_for_the_first_time = is_of_another_connection && self.files_before.is_none();
         let says_the_summary = self.says_the_summary();
         let before = self.document.copy().clone();
         self.keeping_the_head_in_the_window(|view| {
@@ -322,6 +351,9 @@ impl View {
         self.opening = opening.after(reply, self.document.copy());
         if self.has_opened() {
             self.show_the_notice_from_before_the_close();
+        }
+        if opens_for_the_first_time {
+            self.go_to_the_file_to_show();
         }
         self.have_the_core_look_for_a_text_to_come(reply);
         // They are places in the text as it was at the reply that brought them. Where an agent changed
@@ -359,8 +391,10 @@ impl View {
     /// The blocks that the document had, of the same file, when the last connection closed, too. In a
     /// view that opens for the first time there are none.
     fn blocks_of_before(&self) -> BTreeSet<u64> {
-        let same_file =
-            |block: &&WireBlock| self.files_before.get(&block.number) == Some(&block.file);
+        let Some(files_before) = &self.files_before else {
+            return BTreeSet::new();
+        };
+        let same_file = |block: &&WireBlock| files_before.get(&block.number) == Some(&block.file);
         let blocks = self.blocks().iter().filter(same_file);
         blocks.map(|block| block.number).collect()
     }
@@ -377,6 +411,24 @@ impl View {
     fn show_the_notice_from_before_the_close(&mut self) {
         let before = self.notice_before_the_close.take();
         self.notice = self.notice.take().or(before);
+    }
+
+    /// Puts the cursor at the start of the first block of the file that the window was started with, of those that
+    /// show their text. With no file, or none of its blocks shown, it stays at the top. A block that is still to be
+    /// added goes in at the top, where the cursor is. The window begins at the block.
+    fn go_to_the_file_to_show(&mut self) {
+        let copy = self.document.copy();
+        let is_of_the_file = |block: &&WireBlock| {
+            self.show.as_ref() == Some(&block.file) && copy.is_up_to_date(block.number)
+        };
+        if let Some(block) = copy.blocks().iter().find(is_of_the_file) {
+            let start = Position {
+                block: block.number,
+                byte: 0,
+            };
+            self.land(&[Landing::at(start)]);
+            self.document.begin_at(start);
+        }
     }
 
     /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
@@ -540,12 +592,14 @@ impl View {
     }
 
     /// The place that what waits is typed for: where the first cursor goes once the document has been read, or
-    /// else where it is. While a block is being added it is in that one, and in no block that is here.
+    /// else where it is. While a block is being added it is in that one, and in no block that is here. Nor is it
+    /// here where the person has the cursor's own block taken out: it is then in the one that takes its place.
     fn place_typed_for(&self) -> Option<Position> {
         if self.exchange.is_adding_a_block() {
             return None;
         }
-        self.exchange.first_landing().or_else(|| self.first_head())
+        let place = self.exchange.first_landing().or_else(|| self.first_head());
+        place.filter(|place| !self.exchange.has_taken_out(place.block))
     }
 
     /// The text that [`View::place_typed_for`] is in is not shown, and what waits in line was typed for it. It is
@@ -697,11 +751,12 @@ impl View {
     }
 }
 
-/// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked.
-fn why_nothing_is_added(reply: &Reply) -> String {
+/// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked, and
+/// `no_answer` says so.
+fn why_not_done(reply: &Reply, no_answer: &str) -> String {
     match reply {
         Reply::Refused(refusal) => refusal.text.clone(),
-        Reply::Ok(_) => NO_ANSWER_TO_ADDING.to_string(),
+        Reply::Ok(_) => no_answer.to_string(),
     }
 }
 

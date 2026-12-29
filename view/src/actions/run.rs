@@ -74,6 +74,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::RemoveFromDocument
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::Quit => !action.wants_a_character(),
@@ -121,6 +122,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::RemoveFromDocument
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
@@ -147,7 +149,8 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
-        | Action::AddToDocument => true,
+        | Action::AddToDocument
+        | Action::RemoveFromDocument => true,
         Action::InsertText(_) => view.prompt().is_none(),
         Action::PromptAccept => view.is_choosing(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
@@ -349,6 +352,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::RemoveFromDocument
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::ScrollWithWheel
@@ -398,6 +402,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::RemoveFromDocument
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::PlaceCursor
@@ -510,6 +515,7 @@ impl ToAnOperator<'_> {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::AddToDocument
+            | Action::RemoveFromDocument
             | Action::ChooseNext
             | Action::ChoosePrevious
             | Action::Quit => ToAnOperator::GiveUpInstead,
@@ -566,6 +572,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::PromptCancel => change_the_prompt(view, Prompt::back),
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
         Action::AddToDocument => return view.open_the_list_to_add_from(),
+        Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::ChooseNext => {
             change_the_prompt(view, |prompt| Some(prompt.with_the_next_chosen()));
         }
@@ -580,7 +587,8 @@ fn run(action: &Action, view: &mut View) -> Ran {
     Ran::GoesOn
 }
 
-/// Whether `action` is there to change the text, with no operator waiting for it. An operator is not, until
+/// Whether `action` is there to change the text, with no operator waiting for it. To take a block out counts as
+/// that: a key for a block that is gone takes no other one out. An operator is not one of these until
 /// it has its text: it may still wait for a motion. Nor is a paste, which may have lost what it is to go over
 /// and then says so. Both let go of their edits themselves.
 fn is_an_edit(action: &Action, view: &View) -> bool {

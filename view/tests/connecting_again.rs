@@ -22,8 +22,8 @@ use support::by_hand::{
 };
 use support::keys::assert_typed;
 use support::{
-    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
-    view_of_blocks_with_mapping,
+    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A, anchor_and_head, block,
+    document, head, press, run, view_of_blocks_with_mapping,
 };
 
 const GONE: &str = "the core is not answering; trying again";
@@ -642,6 +642,23 @@ fn a_selection_stays_only_in_the_block_it_was_in() {
     let mut view = in_the_second();
     opened_with(&mut view, vec![in_file("src/b.rs", block(5, "two\n"))]);
     assert_eq!(place(&view), (5, 0));
+}
+
+/// The window was started on version A, whose block is at the top. It goes there when it opens, and not again.
+#[test]
+fn the_cursor_stays_on_its_text_though_the_window_was_started_on_another_file() {
+    let mut desk = Desk::on_version_a();
+    let first_line = SYSTEM_CLOCK.lines().next().unwrap();
+    desk.core.add_at_the_bottom(SYSTEM_CLOCK_PATH, first_line);
+    desk.take_pushes_until_blocks(2);
+    desk.press("G l l");
+    let before = desk.view.selections().to_vec();
+    assert_eq!(before[0].head().block, desk.view.blocks()[1].number);
+
+    desk.lose_the_connection();
+    desk.connect_again();
+
+    assert_eq!(desk.view.selections(), before);
 }
 
 /// They are taken once the document has come, in its text.

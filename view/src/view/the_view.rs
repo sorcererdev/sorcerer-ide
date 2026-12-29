@@ -55,8 +55,8 @@ pub struct View {
     /// The file the window was opened with, which each new connection is to show too.
     pub(super) show: Option<String>,
     /// The file of each block when the last connection closed, by the block's number: a core that was
-    /// started again may give the numbers anew. Empty before that.
-    pub(super) files_before: BTreeMap<u64, String>,
+    /// started again may give the numbers anew. `None` until a connection has closed after its document came.
+    pub(super) files_before: Option<BTreeMap<u64, String>>,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,
     /// The change that is open, which the next edit may join.
@@ -109,15 +109,15 @@ pub(super) enum LastTyped {
 
 impl View {
     /// A view that has asked for nothing yet: it waits for the document its link watches. `show`
-    /// is a file to add at the top when the document has no block of it. `mapping` says what each
-    /// key does.
+    /// is a file to add at the top when the document has no block of it, and to go to when it has.
+    /// `mapping` says what each key does.
     pub fn opening(show: Option<String>, colours: Box<dyn Colours>, mapping: Mapping) -> View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
             show: show.clone(),
             opening: Opening::Awaiting(Awaited::Document { show }),
-            files_before: BTreeMap::new(),
+            files_before: None,
             exchange: Exchange::default(),
             changes: Changes::default(),
             status: String::new(),
@@ -315,7 +315,8 @@ impl View {
     }
 
     /// The selections: one, empty, at the first byte of the first block that shows its text, once the
-    /// document has come. None before that, and none where no block shows its text.
+    /// document has come, or of the first such block of the file that the window was started with. None before
+    /// that, and none where no block shows its text.
     pub fn selections(&self) -> &[Selection] {
         self.selections.as_slice()
     }

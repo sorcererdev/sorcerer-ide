@@ -320,6 +320,42 @@ fn a_block_that_is_not_shown_gives_its_header_and_no_lines() {
     );
 }
 
+/// Such a block may have no text to tell it by. A whole file is told by its path, and a block that shows its
+/// text by that.
+#[test]
+fn the_header_of_a_lost_block_has_its_label() {
+    let now = WireBlock {
+        kind: "function_item".to_string(),
+        first_line: "fn now(&self) -> SystemTime {".to_string(),
+        lines: (35, 37),
+        ..block("src/a.rs", "")
+    };
+    let in_state = |state: &str, reason: Option<&str>, block: &WireBlock| WireBlock {
+        state: state.to_string(),
+        reason: reason.map(str::to_string),
+        ..block.clone()
+    };
+    let not_utf8 = Some("src/a.rs is not UTF-8 text.");
+    let blocks = vec![
+        in_state("lost", None, &now),
+        in_state("unreadable", not_utf8, &now),
+        in_state("lost", None, &block("src/b.rs", "one\n")),
+        now,
+    ];
+
+    let frame = view_of(blocks, 20).frame();
+
+    assert_eq!(
+        texts(&frame)[..4],
+        [
+            "# src/a.rs  lines 35-37  lost  function_item fn now(&self) -> SystemTime {",
+            "# src/a.rs  lines 35-37  unreadable: src/a.rs is not UTF-8 text.  function_item fn now(&self) -> SystemTime {",
+            "# src/b.rs  lines 1-1  lost",
+            "# src/a.rs  lines 35-37",
+        ]
+    );
+}
+
 #[test]
 fn only_the_visible_rows_are_made_of_a_block_of_100000_lines() {
     let text = "let x = 1;\n".repeat(100_000);

@@ -318,6 +318,24 @@ impl View {
         Ran::Pauses
     }
 
+    // --- Taking a block out ---
+
+    /// Has the block with the first head taken out of the document. What is pressed meanwhile is for the block that
+    /// takes its place. An indent that nobody typed after goes out before the block does: after that there is
+    /// nothing here to take it out of.
+    pub(crate) fn take_the_block_out(&mut self) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
+        self.drop_what_waits();
+        let Some(head) = self.first_head() else {
+            self.give_notice(cannot_run_text(&Action::RemoveFromDocument));
+            return Ran::GivesUp;
+        };
+        self.exchange.ask_to_remove(head.block);
+        Ran::Pauses
+    }
+
     /// Whether a row of actions waits for the core.
     pub(crate) fn has_a_paused_row(&self) -> bool {
         self.exchange.has_a_paused_row()

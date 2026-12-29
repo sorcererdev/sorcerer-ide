@@ -16,7 +16,8 @@ pub struct Run {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
     /// The row above a block: `src/platform/adapters/fixed_clock.rs  lines 1-38`, with `  unsaved`
-    /// and then `  behind`, `  lost` or `  unreadable: <reason>` added when they hold.
+    /// and then `  lost` or `  unreadable: <reason>` added when they hold. After either of those comes what
+    /// the block is, such as `  function_item fn now(&self) -> SystemTime {`, unless it is a whole file.
     Header { text: String },
     /// One line of a block.
     Line {

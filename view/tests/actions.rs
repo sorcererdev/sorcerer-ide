@@ -104,6 +104,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::PromptAccept,
         Action::PromptCancel,
         Action::AddToDocument,
+        Action::RemoveFromDocument,
         Action::ChooseNext,
         Action::ChoosePrevious,
         Action::PromptDeleteBack,

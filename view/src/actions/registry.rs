@@ -145,6 +145,11 @@ static REGISTRY: &[Entry] = &[
         "",
         "Opens the list of files to add a block from.",
     ),
+    entry(
+        "remove_from_document",
+        "",
+        "Takes the block with the cursor out of the document, and leaves its file as it is.",
+    ),
     entry("choose_next", "", "Chooses the next row of the list."),
     entry("choose_previous", "", "Chooses the row of the list before."),
     entry("place_cursor", "", "Puts the cursor at the pointer."),

@@ -37,6 +37,8 @@ pub(crate) enum Asked {
     Nodes { file: String },
     /// A block, to be added.
     Added,
+    /// A block, to be taken out.
+    Removed,
 }
 
 /// What the action that paused a row wants of the core.
@@ -65,6 +67,8 @@ enum Wanted {
         file: String,
         node: WireNode,
     },
+    /// The block of this number out of the document.
+    Remove(u64),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -126,6 +130,9 @@ pub(crate) struct Exchange {
     to_paste_over: Vec<Option<Covered>>,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
+    /// The block that the person here had taken out last, or is having taken out. The core gives its number to no
+    /// other block.
+    taken_out: Option<u64>,
     paused: Option<Row>,
     /// The oldest first.
     in_line: VecDeque<(InLine, TypedFor)>,
@@ -232,6 +239,9 @@ impl Exchange {
             Some(Wanted::Add { file, node }) => {
                 Some((block_at_the_top(document, file, node), Asked::Added))
             }
+            Some(Wanted::Remove(block)) => {
+                Some((request_to_remove(document, block), Asked::Removed))
+            }
             None => None,
         }
     }
@@ -307,6 +317,22 @@ impl Exchange {
             || matches!(self.awaited, Some(Asked::Added))
     }
 
+    /// Has block number `block` taken out of the document.
+    pub(crate) fn ask_to_remove(&mut self, block: u64) {
+        self.wanted = Some(Wanted::Remove(block));
+        self.taken_out = Some(block);
+    }
+
+    /// The core has refused to take it out.
+    pub(crate) fn nothing_is_taken_out(&mut self) {
+        self.taken_out = None;
+    }
+
+    /// Whether block number `block` goes, or went, because the person here asked for it.
+    pub(crate) fn has_taken_out(&self, block: u64) -> bool {
+        self.taken_out == Some(block)
+    }
+
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
     /// that is refused nothing is sent again.
     pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
@@ -338,7 +364,8 @@ impl Exchange {
                 | Wanted::Save
                 | Wanted::Files
                 | Wanted::Nodes { .. }
-                | Wanted::Add { .. },
+                | Wanted::Add { .. }
+                | Wanted::Remove(_),
             )
             | None => false,
         }
@@ -644,6 +671,13 @@ fn request_for_the_nodes(document: &str, file: &str) -> Request {
     Request::NodesToAdd {
         document: document.to_string(),
         file: file.to_string(),
+    }
+}
+
+fn request_to_remove(document: &str, block: u64) -> Request {
+    Request::RemoveBlock {
+        document: document.to_string(),
+        block,
     }
 }
 

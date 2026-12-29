@@ -9,10 +9,13 @@ use sorcerer_ide::protocol::messages::{
 use sorcerer_ide_view::frame::{ChoiceIs, Choices};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::asked::{edit_asked, edits_in};
-use support::by_hand::{answered, list_changed, lost, refused, text_of_main};
+use support::asked::{edit_and_group_asked, edit_asked, edits_in};
+use support::by_hand::{
+    answered, change, list_changed, lost, refused, replacing, text_of_main, typed,
+};
 use support::{
-    A_PATH, Desk, SYSTEM_CLOCK_PATH, block, document_at, head, press, view_of_blocks_with_mapping,
+    A_PATH, Desk, SYSTEM_CLOCK_PATH, block, document_at, head, lost_block, press,
+    view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -553,6 +556,257 @@ fn edits_asked(view: &mut View) -> Vec<(u64, (usize, usize), String)> {
     edits
         .map(|edit| (edit.block, edit.range, edit.text))
         .collect()
+}
+
+// --- Taking a block out ----------------------------------------------------------------------------
+
+#[test]
+fn space_x_takes_the_block_under_the_cursor_out() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    desk.press("j l l");
+    let now = desk.view.blocks()[1].number;
+
+    desk.press("space x");
+
+    assert_eq!(numbers(&desk.view), [now]);
+    assert_eq!(desk.view.blocks()[0].first_line, NOW);
+    assert_eq!(first_head(&desk.view), (now, 0));
+    assert_eq!(desk.view.status(), "main  1 block");
+    assert_eq!(desk.view.context("mode"), Some("normal"));
+}
+
+#[test]
+fn the_last_block_of_a_file_with_unsaved_edits_stays_and_the_refusal_is_said() {
+    let desk = with_an_unsaved_edit_and_space_x_pressed();
+
+    assert!(desk.text().starts_with('x'));
+    assert_eq!(desk.view.blocks().len(), 1);
+    assert_eq!(head(&desk.view), 0);
+    assert_eq!(
+        desk.view.status(),
+        format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
+    );
+}
+
+#[test]
+fn once_saved_it_goes() {
+    let mut desk = with_an_unsaved_edit_and_space_x_pressed();
+
+    desk.press(": w enter");
+    desk.press("space x");
+
+    assert_eq!(numbers(&desk.view), [0; 0]);
+    assert!(desk.view.selections().is_empty());
+    assert_eq!(desk.view.status(), "main  no blocks");
+}
+
+fn with_an_unsaved_edit_and_space_x_pressed() -> Desk {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    desk.press("i x escape");
+    desk.press("space x");
+    desk
+}
+
+#[test]
+fn a_lost_block_with_its_last_text_can_be_taken_out() {
+    let mut desk = Desk::on_version_a();
+    desk.core.disk.delete(A_PATH);
+    desk.core.disk.tell_something_changed();
+    let loss = desk.link.next_soon();
+    desk.view.take(Input::FromCore(loss));
+    assert_eq!(desk.view.blocks()[0].state, "lost");
+    assert!(!desk.text().is_empty());
+
+    desk.press("space x");
+
+    assert_eq!(numbers(&desk.view), [0; 0]);
+    assert_eq!(desk.view.status(), "main  no blocks");
+}
+
+/// In an empty document, and where the only block never had a text here.
+#[test]
+fn space_x_where_there_is_no_cursor_says_it_cannot_run() {
+    for blocks in [Vec::new(), vec![lost_block(1)]] {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+        assert!(view.selections().is_empty());
+
+        press(&mut view, "space x");
+
+        assert_eq!(view.status(), "remove_from_document cannot run now");
+        assert_eq!(view.next_request(), None);
+    }
+}
+
+/// `later` is typed below `now` and saved, and its own block is taken out. An undo of it would change text
+/// that no block shows.
+#[test]
+fn an_undo_after_the_removal_changes_no_text_that_nobody_sees() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    desk.press("G o f n space l a t e r ( & s e l f ) space { } escape");
+    desk.take_pushes_until_blocks(2);
+    desk.press(": w enter");
+    let saved = desk.core.disk.read(A_PATH).unwrap();
+    assert!(saved.contains("    fn later(&self) {}\n"), "{saved}");
+    let now = desk.view.blocks()[0].number;
+    assert_ne!(first_head(&desk.view).0, now);
+
+    desk.press("space x");
+    assert_eq!(numbers(&desk.view), [now]);
+    assert_eq!(first_head(&desk.view).0, now);
+    let shown = desk.text();
+    desk.press("u");
+
+    assert_eq!(desk.view.status(), "nothing to undo.");
+    assert_eq!(desk.text(), shown);
+    // The core has nothing that is not on the disk, so its text of the file is this one.
+    desk.press(": w enter");
+    assert_eq!(desk.view.status(), "nothing to save");
+    assert_eq!(desk.core.disk.read(A_PATH), Some(saved));
+}
+
+/// The person took the block out themselves, so what they typed next is for the block they see then. The list
+/// of the blocks may be told of before the document is read again, and after.
+#[test]
+fn keys_typed_behind_space_x_go_on_in_the_block_that_took_its_place() {
+    for the_list_comes in [
+        "before the reply",
+        "before the reading",
+        "after the reading",
+    ] {
+        let mut view = view_that_takes_the_first_of_three_out("i x");
+        if the_list_comes == "before the reply" {
+            view.take(list_changed(1, &[2, 3], Vec::new()));
+        }
+        view.take(one_is_removed());
+        assert_eq!(view.next_request(), Some(text_of_main()));
+        if the_list_comes == "before the reading" {
+            view.take(list_changed(1, &[2, 3], Vec::new()));
+        }
+        view.take(document_at(1, vec![two(), three()]));
+        if the_list_comes == "after the reading" {
+            view.take(list_changed(1, &[2, 3], Vec::new()));
+        }
+
+        let x = (2, (0, 0), "x".to_string());
+        assert_eq!(edits_asked(&mut view), [x], "{the_list_comes}");
+        assert_eq!(view.status(), "main  2 blocks", "{the_list_comes}");
+    }
+}
+
+/// The block that took the place of the removed one is taken by somebody else, before the keys had their turn.
+#[test]
+fn keys_typed_behind_space_x_are_let_go_when_somebody_takes_the_next_block_too() {
+    let mut view = view_that_takes_the_first_of_three_out("i x");
+
+    view.take(one_is_removed());
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(list_changed(1, &[2, 3], Vec::new()));
+    view.take(list_changed(2, &[3], Vec::new()));
+    view.take(document_at(2, vec![three()]));
+
+    assert_eq!(edits_asked(&mut view), []);
+    assert_eq!(first_head(&view), (3, 0));
+    assert_eq!(view.context("mode"), Some("insert"));
+}
+
+/// The keys were meant for another block than the one that stays. So they edit nothing, and all else that they
+/// do is done.
+#[test]
+fn keys_typed_behind_a_space_x_that_is_refused_edit_nothing() {
+    let mut view = view_that_takes_the_first_of_three_out("d d i x");
+
+    view.take(refused("unsaved_edits"));
+
+    assert_eq!(edits_asked(&mut view), []);
+    assert_eq!(view.status(), "no.");
+    assert_eq!(numbers(&view), [1, 2, 3]);
+    assert_eq!(first_head(&view), (1, 0));
+    assert_eq!(view.context("mode"), Some("insert"));
+    press(&mut view, "y");
+    assert_eq!(edits_asked(&mut view), [(1, (0, 0), "y".to_string())]);
+}
+
+/// Somebody else removes block 1 while a letter is in flight in it. The `space x` in line was for that block.
+#[test]
+fn a_space_x_for_a_block_that_is_gone_takes_no_other_out() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n"), two()]);
+    press(&mut view, "i x");
+    assert!(view.next_request().is_some());
+    press(&mut view, "escape space x");
+
+    view.take(list_changed(1, &[2], Vec::new()));
+    view.take(refused("no_such_block"));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(numbers(&view), [2]);
+}
+
+/// Bound where a person types: the indent that `o` gave goes out before the block does, and what they type in
+/// the next block is another undo.
+#[test]
+fn a_block_taken_out_while_typing_leaves_no_blanks_and_ends_the_change() {
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == insert and prompt == closed\"\nkeys.\"ctrl-x\" = \"remove_from_document\"\n";
+    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "  one\n"), two()]);
+    press(&mut view, "o");
+    assert_eq!(edit_asked(&mut view), ((5, 5), "\n  ".to_string()));
+    view.take(typed(vec![change(1, 5, "\n  ")]));
+
+    press(&mut view, "ctrl-x");
+    let (range, text, group) = edit_and_group_asked(&mut view);
+    assert_eq!((range, text.as_str(), group), ((6, 8), "", Some(1)));
+    view.take(typed(vec![replacing(2, (6, 8), "")]));
+    assert_eq!(view.next_request(), Some(request_to_remove_one()));
+    view.take(one_is_removed());
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(1, vec![two()]));
+
+    assert_eq!(view.context("mode"), Some("insert"));
+    press(&mut view, "b");
+    let (range, text, group) = edit_and_group_asked(&mut view);
+    assert_eq!((range, text.as_str(), group), ((0, 0), "b", None));
+}
+
+/// A view of blocks 1, 2 and 3, each of a file of its own, that has just asked for block 1 to be taken out, with
+/// `keys` pressed behind that.
+fn view_that_takes_the_first_of_three_out(keys: &str) -> View {
+    let blocks = vec![block(1, "one\n"), two(), three()];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+    press(&mut view, "space x");
+    press(&mut view, keys);
+    assert_eq!(view.next_request(), Some(request_to_remove_one()));
+    view
+}
+
+fn request_to_remove_one() -> Request {
+    Request::RemoveBlock {
+        document: "main".to_string(),
+        block: 1,
+    }
+}
+
+fn one_is_removed() -> Input {
+    answered(Answer::BlockRemoved {
+        document: "main".to_string(),
+        block: 1,
+    })
+}
+
+/// Block 3, all of `src/c.rs`.
+fn three() -> WireBlock {
+    WireBlock {
+        file: "src/c.rs".to_string(),
+        ..block(3, "three\n")
+    }
+}
+
+fn numbers(view: &View) -> Vec<u64> {
+    view.blocks().iter().map(|block| block.number).collect()
+}
+
+/// The block that the first head is in, and its byte there.
+fn first_head(view: &View) -> (u64, usize) {
+    let at = view.selections()[0].head();
+    (at.block, at.byte)
 }
 
 // --- What is refused -------------------------------------------------------------------------------
