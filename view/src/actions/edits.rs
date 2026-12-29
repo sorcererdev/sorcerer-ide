@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange, WireBlockEdit};
+use sorcerer_ide::protocol::messages::{
+    WireBlock, WireBlockChange, WireBlockEdit, WireEdit, WireMade,
+};
 
 use crate::actions::last_line::{LastLine, landing_on};
 use crate::actions::lists_in_flight::{ListInFlight, landed};
@@ -141,6 +143,39 @@ impl PlannedEdits {
             })
             .collect()
     }
+
+    /// The landings where a list is missing, so that `changes` are of blocks that nobody knows the places in: each
+    /// is behind a text that a change of `made` put in, where that says it is. An `x` that went to byte 1 of the
+    /// new block 2 has its landing at byte 2 there.
+    pub(crate) fn landings_behind_their_texts(
+        &self,
+        made: &[WireMade],
+        changes: &[WireBlockChange],
+    ) -> Vec<Landing> {
+        let is_own =
+            |change: &WireBlockChange| made.iter().any(|made| made.number == change.number);
+        let ends = (0..changes.len())
+            .filter(|index| is_own(&changes[*index]))
+            .flat_map(|index| ends_of_the_texts(&changes[index], &changes[index + 1..]));
+        let landings = self.landings.iter().zip(ends);
+        landings
+            .map(|(landing, at)| Landing { at, ..*landing })
+            .collect()
+    }
+}
+
+/// Where each text that `change` put in ends, once the changes `later` have been made too.
+fn ends_of_the_texts(change: &WireBlockChange, later: &[WireBlockChange]) -> Vec<Position> {
+    let end_of = |(index, edit): (usize, &WireEdit)| {
+        let end = edit.range.0 + edit.text.len();
+        let later_edits = &change.edits[index + 1..];
+        let at = Position {
+            block: change.block,
+            byte: byte_after(end, later_edits, TextAtThePlace::GoesAfterIt),
+        };
+        position_after(at, later, TextAtThePlace::GoesAfterIt)
+    };
+    change.edits.iter().enumerate().map(end_of).collect()
 }
 
 /// The place `at` after `changes`, of which the one numbered `own` made the view's own edit in its file. Text

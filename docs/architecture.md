@@ -770,7 +770,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 
   A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
   heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the
-  core puts it in line before it makes the change, and where a push was missed the document is read. An edit is sent as it
+  core puts it in line before it makes the change, and where a push was missed the document is read. Should it not
+  come all the same, the document is read after a moment (a quarter of a second in the window), and the reply is
+  judged at once, so that no mistake in the core leaves the window waiting. An edit is sent as it
   was planned, and the core finds the bytes it named. Where it leaves the cursor is worked out from the reply's
   changes and the lists taken since it was planned, each list at its place among the changes
   (`actions/lists_in_flight.rs`).

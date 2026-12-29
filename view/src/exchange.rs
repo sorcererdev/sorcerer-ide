@@ -504,6 +504,11 @@ impl Exchange {
         self.ahead_of_the_list = Some(reply);
     }
 
+    /// Whether a reply is kept so.
+    pub(crate) fn waits_for_a_list(&self) -> bool {
+        self.ahead_of_the_list.is_some()
+    }
+
     /// The reply that was kept, to be judged once more. It is kept no longer.
     pub(crate) fn reply_kept_until_the_list(&mut self) -> Option<Reply> {
         self.ahead_of_the_list.take()

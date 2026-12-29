@@ -1151,6 +1151,45 @@ fn a_reply_whose_list_is_missing_has_the_document_read() {
     assert_eq!(view.next_request(), Some(text_of_main()));
 }
 
+/// Nothing more comes from the core, though it should. A moment later the document is read, and the `y` that
+/// waits in line is typed behind the `x`.
+#[test]
+fn a_reply_whose_list_never_comes_has_the_document_read_in_a_moment() {
+    let mut view = view_with_an_x_in_flight();
+    press(&mut view, "y");
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+    assert_eq!(view.next_request(), None);
+
+    assert!(view.wants_a_moment());
+    view.take(Input::AMomentPassed);
+    assert!(!view.wants_a_moment());
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    let part = |block, lines, text| WireBlock {
+        version: version(1),
+        last_change: 1,
+        finding: 1,
+        ..part_of("src/a.rs", block, lines, text)
+    };
+    let parts = vec![part(1, (1, 1), "a\n"), part(2, (2, 2), "bx\n")];
+    view.take(document_at(1, parts));
+
+    let y = (2, (2, 2), "y".to_string());
+    assert_eq!(edit_in_a_block_asked(&mut view), y);
+}
+
+/// The list comes within the moment: the document is not read.
+#[test]
+fn a_moment_after_the_list_has_come_reads_nothing() {
+    let mut view = view_with_an_x_in_flight();
+    view.take(typed(in_the_lower_part(1, 1, "x")));
+
+    view.take(divided_after(0, "b\n"));
+
+    assert!(!view.wants_a_moment());
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), None);
+}
+
 /// The connection closes while the reply waits for the list. With another one the view goes on as ever.
 #[test]
 fn a_reply_that_waits_is_forgotten_with_the_connection() {

@@ -187,15 +187,28 @@ impl View {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) {
-        let lists = self.exchange.lists_since_the_edits();
-        let planned_in = lists
-            .first()
-            .map_or(self.document.copy(), ListInFlight::before);
-        let landings = planned.landings_after(&planned_in.own_changes(made), changes, &lists);
+        let landings = self.landings_of(planned, made, changes);
         match self.apply(made, changes).left {
             Left::Nothing => self.land_where_the_text_changed(landings),
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
         }
+    }
+
+    /// Where the edits of `planned` leave the heads. The changes of a reply whose list is missing are of blocks
+    /// that are not here, so only they themselves say it.
+    fn landings_of(
+        &mut self,
+        planned: &PlannedEdits,
+        made: &[WireMade],
+        changes: &[WireBlockChange],
+    ) -> Vec<Landing> {
+        let lists = self.exchange.lists_since_the_edits();
+        let copy = self.document.copy();
+        if copy.is_before_the_finding_of(changes) {
+            return planned.landings_behind_their_texts(made, changes);
+        }
+        let planned_in = lists.first().map_or(copy, ListInFlight::before);
+        planned.landings_after(&planned_in.own_changes(made), changes, &lists)
     }
 
     fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
@@ -400,6 +413,11 @@ impl View {
                 ..
             } => self.take_the_list(*list, order, blocks),
         }
+        self.judge_the_reply_that_was_kept();
+    }
+
+    /// Takes a reply that was kept until its list, if there is one. It is kept again where the list has not come.
+    fn judge_the_reply_that_was_kept(&mut self) {
         if let Some(reply) = self.exchange.reply_kept_until_the_list() {
             self.take_reply(&reply);
         }
@@ -580,11 +598,13 @@ impl View {
     }
 
     /// A moment has passed: the core may have a text to give by now that it had not, and whoever was
-    /// changing a block whose mark is in doubt may have done.
+    /// changing a block whose mark is in doubt may have done. A list that a reply waits for should have come:
+    /// the document that is read has what it would have told, and the reply waits no more.
     pub(super) fn read_what_waited_a_moment(&mut self) {
-        if self.has_something_to_read_in_a_moment() {
+        if self.exchange.waits_for_a_list() || self.has_something_to_read_in_a_moment() {
             self.exchange.read_again();
         }
+        self.judge_the_reply_that_was_kept();
     }
 
     /// Whether a text is to come, or a mark is in doubt.
