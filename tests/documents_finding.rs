@@ -4,6 +4,7 @@
 mod support;
 
 use std::collections::BTreeSet;
+use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -42,7 +43,7 @@ use sorcerer_ide::workspace::queries::nodes_of_whole_lines::nodes_of_whole_lines
 use sorcerer_ide::workspace::queries::text_and_changes::text_and_changes;
 use sorcerer_ide::workspace::{
     Author, ChangeNumber, Event, FilePath, HeldNode, LastChange, NodeLine, NodesOfWholeLines,
-    Refusal, SessionNumber, TextEdit, TimeOfTheVersion, WholeLines,
+    Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{
@@ -1697,11 +1698,15 @@ struct Run {
     scene: Scene,
     core: Core,
     watching: Watching,
+    /// What was announced and is not followed yet.
+    waiting: Vec<Event>,
     /// The texts typed that are to be in a block, each with the change that typed it.
     marks: Vec<(String, ChangeNumber)>,
     marks_made: usize,
     /// Whether a guess came since the nodes of the blocks were last found. Their edges may then be unknown.
     is_guessed: bool,
+    /// Whether something was typed since the file was last settled. A block may then hold more than one node.
+    is_typed: bool,
 }
 
 impl Run {
@@ -1716,14 +1721,20 @@ impl Run {
             watching: Watching(core.blocks()),
             scene,
             core,
+            waiting: Vec::new(),
             marks: Vec::new(),
             marks_made: 0,
             is_guessed: false,
+            is_typed: false,
         }
     }
 
     /// Does `step`, and holds what comes of it against what is to be so after every step.
     fn play(&mut self, step: &Step) {
+        self.is_typed |= matches!(
+            step,
+            Step::Type(..) | Step::Undo | Step::Redo | Step::Put(..)
+        );
         match step {
             Step::Type(block, at, text) => self.type_in_a_block(block, at, text),
             Step::Undo => drop(self.core.try_to_undo()),
@@ -1753,8 +1764,14 @@ impl Run {
             // order. The list of a document has no number that would say so.
             Step::Watch => self.watching = Watching(self.core.blocks()),
         }
+        self.hear();
+        self.tell();
         self.forget_marks_that_left_the_file();
         self.assert_no_two_blocks_share_a_byte();
+        self.assert_the_copy_is_the_document();
+        if self.waiting.is_empty() && !self.is_typed {
+            self.assert_each_block_holds_one_node();
+        }
     }
 
     fn type_in_a_block(&mut self, block: &Index, at: &Spot, text: &str) {
@@ -1844,7 +1861,8 @@ impl Run {
     /// Follows all that was announced. Whoever watches then has the document. While no guess came since the
     /// last finding, no byte that was in a block is in none.
     fn follow(&mut self) {
-        let events = self.core.announced.take();
+        self.hear();
+        let events = mem::take(&mut self.waiting);
         self.is_guessed |= events.iter().any(is_a_guess);
         let guesses = events.iter().filter(|event| is_a_guess(event));
         for guess in guesses {
@@ -1855,16 +1873,19 @@ impl Run {
         follow_changes(&self.core.documents, &events);
         self.tell();
 
-        let read = self.core.blocks();
-        let as_told = |blocks: &[BlockNow]| blocks.iter().map(as_told).collect::<Vec<_>>();
-        assert_eq!(as_told(&self.watching.0), as_told(&read));
+        self.assert_the_copy_is_the_document();
         if !self.is_guessed {
-            self.assert_none_left(&before, &read);
+            self.assert_none_left(&before, &self.core.blocks());
         }
     }
 
+    /// Takes in what was announced. It waits to be followed.
+    fn hear(&mut self) {
+        self.waiting.extend(self.core.announced.take());
+    }
+
     /// Settles the file and follows that. If it parses the nodes of the blocks are found then: each block
-    /// holds one, and each text typed is in one.
+    /// holds one, which is checked after the step, and each text typed is in one.
     fn settle(&mut self) {
         self.follow();
         // Refused while the file is gone.
@@ -1872,7 +1893,7 @@ impl Run {
         self.follow();
         if let Ok(Settled::Recorded | Settled::NothingToSettle) = settled {
             self.is_guessed = false;
-            self.assert_each_block_holds_its_node();
+            self.is_typed = false;
             self.assert_the_marks_are_in_blocks();
         }
     }
@@ -1918,6 +1939,29 @@ impl Run {
         }
     }
 
+    /// Checks what a window has that was told all so far. Its blocks are the document's, in the same order, and
+    /// each that holds the same changes is the same. Once nothing waits to be followed, all are.
+    fn assert_the_copy_is_the_document(&self) {
+        let (copy, read) = (&self.watching.0, self.core.blocks());
+        let numbers = |blocks: &[BlockNow]| blocks.iter().map(|it| it.number).collect::<Vec<_>>();
+        assert_eq!(numbers(copy), numbers(&read));
+        // A key takes its block through what waits, and a text that cannot be read is seen by whoever reads.
+        // Both are told once they are followed.
+        let has_no_text = |event: &Event| {
+            matches!(
+                event,
+                Event::FileDeleted { .. } | Event::FileUnreadable { .. }
+            )
+        };
+        let a_loss_waits = self.waiting.iter().any(has_no_text);
+        for (copied, read) in copy.iter().zip(&read) {
+            let holds_the_same = copied.last_change == read.last_change && !a_loss_waits;
+            if self.waiting.is_empty() || holds_the_same {
+                assert_eq!(as_told(copied), as_told(read), "{:?}", self.waiting);
+            }
+        }
+    }
+
     /// Checks that `after`, the blocks once their nodes were looked for, hold every byte that `before` did.
     fn assert_none_left(&self, before: &[BlockNow], after: &[BlockNow]) {
         let text = self.held_text().unwrap_or_default();
@@ -1930,22 +1974,46 @@ impl Run {
         }
     }
 
-    /// Checks that each block shown holds the node of its label, but for one that is not of whole nodes.
-    fn assert_each_block_holds_its_node(&self) {
-        let text = self.held_text().unwrap_or_default();
-        let Ok(found) = nodes_of_whole_lines(&self.core.workspace, &file(A_PATH)) else {
+    /// Checks that each block shown holds one node, whose label it has, beside comments, attributes and blanks. Two
+    /// kinds of block are passed over: one that begins or ends inside a line, and one with a line that two nodes
+    /// share. Neither can be parted there. One that has a part of a node may hold one more, and any label.
+    fn assert_each_block_holds_one_node(&self) {
+        let Some((all, found)) = self.nodes_of_the_file() else {
             return;
         };
-        for block in self.blocks_shown() {
+        let text = self.held_text().unwrap_or_default();
+        let mut of_whole_lines = self.blocks_shown();
+        of_whole_lines.retain(|block| has_whole_lines(&text, block));
+        for block in of_whole_lines {
             let inside = nodes_inside(&block, &found);
-            let has_its_label = |node: &&WholeLines| {
-                (&node.mark.kind, &node.mark.first_line) == (&block.kind, &block.first_line)
-            };
-            assert!(
-                !is_of_whole_nodes(&text, &block, &inside) || inside.iter().any(has_its_label),
-                "{block:?} holds another node"
-            );
+            if !has_a_line_of_no_node(&block, &inside) {
+                assert_is_of_one_node(&block, &inside);
+            } else if !two_share_a_line(&block, &all) {
+                assert!(
+                    has_part_of_a_node(&block, &all),
+                    "{block:?} holds a line of no node"
+                );
+                assert!(
+                    nodes_to_divide_by(&inside).len() < 2,
+                    "{block:?} is not divided"
+                );
+            }
         }
+    }
+
+    /// The nodes of the file, all of them and those that fill whole lines. `None` while it does not parse, or
+    /// is another on the disk and nobody has looked.
+    fn nodes_of_the_file(&self) -> Option<(Vec<NodeLine>, NodesOfWholeLines)> {
+        let request = NodesRequest {
+            file: file(A_PATH),
+            kind: None,
+            lines: None,
+        };
+        let all = nodes(&self.core.workspace, &request).ok()?;
+        let found = nodes_of_whole_lines(&self.core.workspace, &file(A_PATH)).ok()?;
+        let parses = found.nodes.len() > 1;
+        let is_of_one_text = all[0].id.version == found.nodes[0].1.version;
+        (parses && is_of_one_text).then_some((all, found))
     }
 
     fn assert_the_marks_are_in_blocks(&self) {
@@ -1994,28 +2062,89 @@ fn bytes_in(text: &str, blocks: &[BlockNow]) -> Option<BTreeSet<usize>> {
 
 /// The nodes that fill whole lines and lie on the lines of `block`: the file itself for a block of the whole
 /// file, and the others for any other.
-fn nodes_inside<'a>(block: &BlockNow, found: &'a NodesOfWholeLines) -> Vec<&'a WholeLines> {
-    let nodes = found.nodes.iter().map(|(_, lines)| lines);
-    let is_inside = |node: &&WholeLines| {
-        node.whole_file == (block.kind == "file")
+fn nodes_inside<'a>(block: &BlockNow, found: &'a NodesOfWholeLines) -> Vec<&'a NodeLine> {
+    let nodes = found.nodes.iter().map(|(node, _)| node);
+    let is_inside = |node: &&NodeLine| {
+        (node.kind == "file") == (block.kind == "file")
             && block.lines.0 <= node.lines.0
             && node.lines.1 <= block.lines.1
     };
     nodes.filter(is_inside).collect()
 }
 
-/// Whether each line of `block` that is not blank is one of the nodes `inside` it, and there is such a line. A
-/// block that begins or ends inside a line is not of whole nodes, nor is one in which two share a line. Such a
-/// block keeps the label it had.
-fn is_of_whole_nodes(text: &str, block: &BlockNow, inside: &[&WholeLines]) -> bool {
-    let is_blank_or_in_a_node = |(line, text): (usize, &str)| {
-        let has_the_line = |node: &&WholeLines| node.lines.0 <= line && line <= node.lines.1;
-        text.trim().is_empty() || inside.iter().any(has_the_line)
-    };
+/// Whether one of `nodes` begins or ends in `block` and reaches out of it, as when a person deletes the bracket of
+/// `now` and types one in the block below.
+fn has_part_of_a_node(block: &BlockNow, nodes: &[NodeLine]) -> bool {
+    let (first, last) = block.lines;
+    let is_in_it = |line: usize| first <= line && line <= last;
+    let mut but_for_roots = nodes.iter().filter(|node| !is_a_root(node));
+    but_for_roots.any(|node| is_in_it(node.lines.0) != is_in_it(node.lines.1))
+}
+
+/// Whether `node` is the file's own, or the one of its grammar below it.
+fn is_a_root(node: &NodeLine) -> bool {
+    ["file", "source_file"].contains(&node.kind.as_str())
+}
+
+/// Those of the nodes `inside` a block, down the file, that are in no other of them, comments left out.
+fn nodes_to_divide_by<'a>(inside: &[&'a NodeLine]) -> Vec<&'a NodeLine> {
+    let mut outermost: Vec<&NodeLine> = Vec::new();
+    for node in inside {
+        if outermost.last().is_none_or(|it| it.lines.1 < node.lines.0) {
+            outermost.push(node);
+        }
+    }
+    outermost.retain(|node| !is_a_comment(node));
+    outermost
+}
+
+/// Whether `node` is a comment or an attribute, which is no block of its own beside another node.
+fn is_a_comment(node: &NodeLine) -> bool {
+    let kinds = [
+        "line_comment",
+        "block_comment",
+        "attribute_item",
+        "inner_attribute_item",
+    ];
+    kinds.contains(&node.kind.as_str())
+}
+
+/// Whether `block` has a line that is not blank and is in none of the nodes `inside` it. It is one that two
+/// nodes share, that the block begins or ends inside, or of a node that reaches out of the block.
+fn has_a_line_of_no_node(block: &BlockNow, inside: &[&NodeLine]) -> bool {
     let mut lines = (block.lines.0..).zip(block.text.lines());
-    !block.text.trim().is_empty()
-        && has_whole_lines(text, block)
-        && lines.all(is_blank_or_in_a_node)
+    lines.any(|(line, text)| !text.trim().is_empty() && !inside.iter().any(|it| is_on(it, line)))
+}
+
+/// Whether two of `nodes` stand on one line of `block`, as `later` typed on the line of the bracket that closes
+/// `now`. Only functions, their like and comments count: `self` and `time` are on one line too.
+fn two_share_a_line(block: &BlockNow, nodes: &[NodeLine]) -> bool {
+    let is_one_to_part = |node: &&NodeLine| {
+        let ends = ["_item", "_declaration", "_statement", "_comment"];
+        ends.iter().any(|end| node.kind.ends_with(end))
+    };
+    let parted: Vec<&NodeLine> = nodes.iter().filter(is_one_to_part).collect();
+    let on_the = |line: usize| parted.iter().filter(|node| is_on(node, line)).count();
+    (block.lines.0..=block.lines.1).any(|line| on_the(line) > 1)
+}
+
+fn is_on(node: &NodeLine, line: usize) -> bool {
+    node.lines.0 <= line && line <= node.lines.1
+}
+
+/// Checks that `block`, all of whose lines are of the nodes `inside` it, holds one node and has its label. Beside
+/// it are comments and attributes at most. A block of nothing else has the label of the first.
+fn assert_is_of_one_node(block: &BlockNow, inside: &[&NodeLine]) {
+    let nodes = nodes_to_divide_by(inside);
+    assert!(nodes.len() < 2, "{block:?} holds {nodes:?}");
+    let mut comments = inside.iter().filter(|node| is_a_comment(node));
+    let own = nodes.first().or(comments.next());
+    let has_its_label =
+        |node: &&NodeLine| (&node.kind, &node.first_line) == (&block.kind, &block.first_line);
+    assert!(
+        own.is_none_or(has_its_label),
+        "{block:?} has another label than {own:?}"
+    );
 }
 
 /// Whether `block` begins where a line of `text`, its file, begins, and ends where one ends.
@@ -2094,8 +2223,12 @@ proptest! {
     /// file is settled.
     ///
     /// - No two blocks share a byte, after every step.
-    /// - Whoever read the document once, and is told of all since, has it as it is.
-    /// - Once the file parses, each block holds the node it is labelled with, or nothing but blanks.
+    /// - Whoever read the document once, and is told of all since, has it as it is. After every step they have
+    ///   its blocks in its order, and each block with the changes they were told of. Once all is followed they
+    ///   have all of it.
+    /// - After each step at which the file parses, all is followed and nothing typed waits to be settled, a
+    ///   block holds one node, whose label it has, beside comments, attributes and blanks. For the blocks
+    ///   that are passed over, see `assert_each_block_holds_one_node`.
     /// - No byte leaves the document when nodes are looked for, as long as no guess came.
     /// - What was typed in a block is in a block, until somebody takes it out or a guess comes.
     #[test]

@@ -29,12 +29,23 @@ carry the cursor of a person into a block that was divided off. All was run on m
 **Tests:** 2,189 pass and none fail: 1,330 in the core, 778 in the view, 81 in the window.
 
 **Random runs.** One test makes up to 31 steps for each of 256 cases: a person types, undoes and redoes, an
-agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. After every step it checks
-that no two shown blocks share a byte, that each block of a file that parses holds one node or none, and that a
-copy which applies the pushes in order is the document. It was also run once with 100,000 cases, and found no
-fault. Six rules of the code were then broken on purpose, one at a time, and the test failed for each of them.
-The plan names `tests/documents_typing.rs` for this. It is in `tests/documents_finding.rs`, whose test had most
-of these steps already.
+agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. It checks:
+
+- after every step, that no two shown blocks share a byte;
+- after every step, that a copy which applies the pushes in order has the document's blocks in its order, and that
+  each block with the same changes is the same. A key can take a block further than was told yet. Once all is
+  followed, the whole copy is the document;
+- after every step that leaves the file parsed, followed and with nothing typed that waits to be settled, that each
+  block holds one node, beside comments, attributes and blanks, and has its label.
+
+The last check passes over three kinds of block, which cannot be divided or named so: one that begins or ends inside
+a line, one with a line that two nodes share, and one that holds a part of a node that reaches out of it. Of the
+third kind it still checks that it holds one whole node at most.
+
+It was also run once with 100,000 cases, and found no fault. Six rules of the code were broken on purpose, one at a
+time, for an earlier form of the test, and two for this one: a block that is not divided, and one that keeps its old
+label. The test failed for each. The plan names `tests/documents_typing.rs` for this. It is in
+`tests/documents_finding.rs`, whose test had most of these steps already.
 
 **Time.** Ten blocks of functions in one file, on an Apple M5 Pro in release, 2026-12-28. Three to four runs, each
 of 2,000 keys and 200 findings. Where two numbers have a dash between them, they are the lowest and the highest
@@ -133,6 +144,12 @@ overrule. The design is marked where one changes a rule.
   there is not in the document.
 - A line end that a person moved to the block below stays there. Two whole functions on the opening line of a
   `mod m {` that goes on below stay in one block.
+- A function typed on the line of the `impl`'s bracket leaves its block with the old label, until its line end is
+  typed.
+- An emptied block goes lost when an agent rewrites the `impl` around it, unless a node like the one it had is
+  there again.
+- When a person moves a bracket from one block to another, so that one node reaches over both, each block keeps
+  its part. The first then holds the head of a function and not all of it.
 - When an agent replaces a function between an undo and its parse, an edge at column 0 can fall on the wrong side.
 - A loss that is followed late can take text just typed out of the document. The file has it. It was so before.
 - Between a guess and the next finding, a byte that the comparison kept by chance can be another function's.
@@ -140,6 +157,8 @@ overrule. The design is marked where one changes a rule.
 **Keys, undo and the list**
 
 - A key in a file that was seen gone and is back is refused until the core has looked at the file.
+- A key measured before a text was put where two blocks meet, and whose range covers that place, is refused as
+  `text_changed`.
 - Adding a block right after a change on the disk can be refused as an overlap. Try again.
 - The undo groups forgotten with a file's last block do not come back with the file.
 - The window reads the document again at each `blocks_changed`, and the cursor keeps its byte, until its half is
