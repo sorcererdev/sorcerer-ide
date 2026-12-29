@@ -33,6 +33,10 @@ pub struct Palette {
     pub background: Hsla,
     /// The text of a block's header row.
     pub header: Hsla,
+    /// Behind a block's header row, over the whole width of the window.
+    pub header_band: Hsla,
+    /// The same behind the header of the block that the cursor is in. It is stronger, to be found at a glance.
+    pub header_band_here: Hsla,
     /// The text of the status row, and other text that is to stand back.
     pub status: Hsla,
     /// Behind what is selected. It differs from `cursor_block`, so that a block cursor at the end of a

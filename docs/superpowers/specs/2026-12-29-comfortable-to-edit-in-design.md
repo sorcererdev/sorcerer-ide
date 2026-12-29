@@ -1,6 +1,6 @@
 # Comfortable to edit in: design
 
-Issues #33 to #36. Status: approved on 2026-12-29.
+Issues #33 to #36. Status: approved on 2026-12-29. Section 1 (#33) is built.
 
 ## What it is for
 

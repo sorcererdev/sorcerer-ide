@@ -147,10 +147,13 @@ The view shows text that the core has confirmed, and no other: a key that types 
 the copy changes when the reply or a push says so. There are two exceptions, both drawn at the cursor
 and no part of the rows: a composition that is still open, and what a begun sequence of keys has typed
 where typed text goes in (the `j` of `j k`). The frame has the two apart, and the system's input method
-is told only of the first. A change of the list of blocks is taken as the core pushes it, with no reading
-of the document; only a push that is missing has it read again, and code that reads it for every such push
-is a finding. A block whose text is not that of its file now (its state is other than `shown`: `lost`,
-`unreadable`) keeps the last text that was shown, to read and copy; an edit in
+is told only of the first. A block is drawn without its hidden indentation, the blanks that all its lines
+share. An edit is said of the text as it is drawn and turned into the edit of the file in
+`view/src/actions/in_the_file.rs`; code that puts those blanks into an edit anywhere else, or a key or a
+motion that lets the cursor into them, is a finding. A change of the list of blocks is taken as the core
+pushes it, with no reading of the document; only a push that is missing has it read again, and code that
+reads it for every such push is a finding. A block whose text is not that of its file now (its state is
+other than `shown`: `lost`, `unreadable`) keeps the last text that was shown, to read and copy; an edit in
 it that is sent to the core is a finding, and so is code of the view outside `view/src/out_of_date.rs`
 that asks for such a state by name. Code that changes the copy's text by itself is a finding. One
 request is in flight at a time, and what is pressed while a row of actions waits is taken in its turn.

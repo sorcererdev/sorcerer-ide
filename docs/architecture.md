@@ -850,9 +850,16 @@ names them.
     document and nobody has saved it since. An agent's change then leaves the mark as it is. A person's may
     be an undo back to the saved text, so the document is read again once, 250 ms later
     (`Input::AMomentPassed`). The **layout** (`layout.rs`: rows from
-    blocks, a header row for each block, only the visible rows made, lines not wrapped, a tab drawn
+    blocks, a header row for each block and a gap before the header of every block but the first, only the
+    visible rows made, lines not wrapped, a tab drawn
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
-    **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`; the **color** (`color/`: the
+    **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`. The first row of the window is
+    always the header of the block that the top row belongs to (a gap belongs to the block above it), and the
+    rows below it are those from the one after the top on. So a line is seen only below the top row, and a
+    header stays in sight while its block is scrolled. Each block is drawn without its **hidden
+    indentation**, the run of blanks that all its lines with text shared when it came
+    (`selections/hidden_indent.rs`); what is typed here does not change it, and a text from elsewhere has it
+    worked out again. The **color** (`color/`: the
     grammars' own highlight queries, with more rules for Rust in `rust_highlights.scm`, as its grammar's own
     tell too few kinds of code apart; behind a trait; worked out once for each version of a block's
     text; a file over 512 KiB is shown uncolored). A block under 16 KiB is colored at once. A longer one is
@@ -862,14 +869,20 @@ names them.
   - the **selections** (`selections/`): a position is a block and a byte, a selection an anchor and
     a head (`selection.rs`, `selection_set.rs`), and the targets of a motion (`targets.rs`,
     `words.rs`) and the objects (`objects.rs`, `pair_objects.rs`) are pure functions of the text,
-    which also say what an operator takes from them. Movement is by `char`, not by grapheme. A
+    which also say what an operator takes from them. A position is in the file's text. A line has two
+    places where it begins (`text.rs`): its start, which whole lines are taken by, and its left edge behind the
+    hidden indentation, which columns count from and which motions and objects do not pass. Movement is by
+    `char`, not by grapheme. A
     change that somebody else made leaves each selection on its text (`following.rs`), and so does a change
     of which blocks there are (`through_the_list.rs`);
   - the **actions** (`actions/`): an action is a value with a text form (`move next_word_start`),
     the registry says what each does and needs (`registry.rs`), and `run.rs` runs it. A key is bound to a
     **row** of them, which pauses at one that asks the core for something and goes on with the answer
     (`row.rs`). `typing.rs`, `operators.rs` and `pasting.rs` work out the edits of the actions that change
-    text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's end. Only
+    text, as plain values (`edits.rs`), and `last_line.rs` keeps a line to type on at a text's end. They
+    say the edit of the text as it is drawn, and `in_the_file.rs` turns it into the edit of the file, in one
+    place for all of them: a line with text gets the hidden indentation, and a line with nothing drawn on it
+    stays empty. Copied text goes without it. Only
     actions that work are in the registry;
   - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
     and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
@@ -988,7 +1001,8 @@ names them.
   `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
-  and paints the colors behind code, the selected columns, the cursor, the rows of text
+  and paints a band behind each header over the whole width (stronger for the block with the cursor),
+  the colors behind code, the selected columns, the cursor, the rows of text
   (`painted_rows.rs`), the open
   composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
   from, just above the status row, and the prompt in the status row. `shaped_rows.rs` turns a pixel into a

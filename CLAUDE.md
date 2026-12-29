@@ -78,6 +78,8 @@ The rules above are the core's. The two other crates have their own, short:
 - **The view shows the core's text and no other.** What is typed is shown once the core has made the
   edit, but for two things drawn at the cursor: a composition that is still open, and what a begun
   sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. A
+  block is drawn without the indentation its lines share, and only `view/src/actions/in_the_file.rs` turns
+  an edit of the drawn text into one of the file. A
   change of the list of blocks is taken as the core pushes it, with no reading of the document; only a
   push that is missing has it read again. A block whose text is not its file's now (`lost`, `unreadable`)
   keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names

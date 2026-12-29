@@ -14,7 +14,10 @@ pub fn theme() -> Theme {
 fn light() -> Palette {
     Palette {
         background: color_of(0xffffff),
-        header: color_of(0x57606a),
+        // Darker than the status, so that it is read on both bands.
+        header: color_of(0x424a53),
+        header_band: color_of(0xeaeef2),
+        header_band_here: color_of(0xd0d7de),
         status: color_of(0x57606a),
         selection: color_of(0xe1e4e8),
         cursor_block: color_of(0xb6d4fe),
@@ -38,7 +41,10 @@ fn light() -> Palette {
 fn dark() -> Palette {
     Palette {
         background: color_of(0x0d1117),
-        header: color_of(0x8b949e),
+        // Lighter than the status, so that it is read on both bands.
+        header: color_of(0xb1bac4),
+        header_band: color_of(0x1c2128),
+        header_band_here: color_of(0x30363d),
         status: color_of(0x8b949e),
         selection: color_of(0x30363d),
         cursor_block: color_of(0x2b5a94),

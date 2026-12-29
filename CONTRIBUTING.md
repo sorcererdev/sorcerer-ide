@@ -107,6 +107,11 @@ block. With no file the window shows `main` as it is, and `space a` adds to it. 
 and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
 window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal.
 
+Each block has a header, a band over the whole width, and a gap below it. The band of the block with the cursor is
+stronger. The first row of the window is always the header of the block whose text is below it. A block is drawn
+from the left edge: the blanks that all its lines shared are in the file and are not shown. Columns count from
+that edge, copied text goes without those blanks, and pasted or typed text gets those of the block it goes into.
+
 What you type goes to the core, and the window shows the text once the core has it. Changes that others
 make, an agent say, are shown as they are made. So is a change that reaches the disk by another way, such
 as `git checkout` or `cargo fmt`: the core watches the folder, and any change in it, but for one under

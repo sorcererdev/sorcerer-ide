@@ -38,6 +38,8 @@ const BAR_WIDTH: Pixels = px(2.);
 pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
+    /// The band behind each header, over the whole width. That of the block with the cursor is stronger.
+    pub bands: Vec<PaintedTint>,
     /// The colors behind code. What is selected and the cursor are painted over them.
     pub tints: Vec<PaintedTint>,
     pub selected: Vec<PaintedSpan>,
@@ -84,7 +86,8 @@ pub struct PaintedSpan {
     pub to_x: Pixels,
 }
 
-/// The color behind a stretch of code as it was painted, one row high. In flatwhite each keyword has one.
+/// A color behind a stretch of a row as it was painted, one row high: behind code, or the band of a header. In
+/// flatwhite each keyword has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintedTint {
     pub span: PaintedSpan,
@@ -175,7 +178,7 @@ impl Element for FrameElement {
         let (frame, palette) = self.window.update(cx, |document, cx| {
             document.frame_of_rows(rows.saturating_sub(1), window, cx)
         });
-        prepainted_of(frame, palette, rows, window)
+        prepainted_of(frame, palette, rows, bounds.size.width, window)
     }
 
     /// Paints what is behind the rows, the rows and the open text, listens to the wheel, the keys, the
@@ -204,7 +207,13 @@ impl Element for FrameElement {
 }
 
 /// Everything `frame` needs to be painted in `palette` where `rows` rows fit.
-fn prepainted_of(frame: Frame, palette: Palette, rows: usize, window: &Window) -> Prepainted {
+fn prepainted_of(
+    frame: Frame,
+    palette: Palette,
+    rows: usize,
+    width: Pixels,
+    window: &Window,
+) -> Prepainted {
     let places = Places::of(&frame, rows);
     let placed = placed_rows(&frame, &palette, &places);
     let lines: Vec<PlacedLine> = placed
@@ -226,6 +235,7 @@ fn prepainted_of(frame: Frame, palette: Palette, rows: usize, window: &Window) -
     Prepainted {
         painted: Painted {
             background: palette.background,
+            bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
             tints: painted_tints(&placed, &lines),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
             cursor,
@@ -274,6 +284,41 @@ fn cursor_after(open: &PaintedOpenText) -> PaintedCursor {
         x: open.x + open.width,
         width: BAR_WIDTH,
         shape: CursorShape::Bar,
+    }
+}
+
+/// The band behind each header among `text`, the rows of the frame as they are placed: from the left edge to
+/// `width`. Those that a list stands over are not among them, and have none.
+fn painted_bands(
+    frame: &Frame,
+    text: &[PlacedLine],
+    palette: &Palette,
+    width: Pixels,
+) -> Vec<PaintedTint> {
+    text.iter()
+        .zip(&frame.rows)
+        .filter_map(|(placed, shown)| {
+            Some(PaintedTint {
+                color: band_behind(shown, palette)?,
+                span: PaintedSpan {
+                    row: placed.row,
+                    from_x: px(0.),
+                    to_x: width,
+                },
+            })
+        })
+        .collect()
+}
+
+/// The color of the band behind `shown`, which only a header has.
+fn band_behind(shown: &Row, palette: &Palette) -> Option<Hsla> {
+    match shown {
+        Row::Header {
+            has_the_cursor: true,
+            ..
+        } => Some(palette.header_band_here),
+        Row::Header { .. } => Some(palette.header_band),
+        Row::Gap | Row::Line { .. } => None,
     }
 }
 
@@ -381,9 +426,9 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
     })
 }
 
-/// Paints the background, then the colors behind code, then what is selected, then the cursor, then the
-/// ground of the list of keys or of the list to add from. All of it goes before the rows, so that every
-/// character is read on top.
+/// Paints the background, then the bands of the headers and the colors behind code, then what is selected,
+/// then the cursor, then the ground of the list of keys or of the list to add from. All of it goes before
+/// the rows, so that every character is read on top.
 fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
     let Prepainted {
         painted,
@@ -392,8 +437,8 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
         ..
     } = prepainted;
     window.paint_quad(fill(bounds, painted.background));
-    for tint in &painted.tints {
-        window.paint_quad(fill(covered_by(&tint.span, bounds), tint.color));
+    for stretch in painted.bands.iter().chain(&painted.tints) {
+        window.paint_quad(fill(covered_by(&stretch.span, bounds), stretch.color));
     }
     for span in &painted.selected {
         window.paint_quad(fill(covered_by(span, bounds), palette.selection));

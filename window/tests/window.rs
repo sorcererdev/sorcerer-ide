@@ -5,19 +5,22 @@
 mod support;
 
 use gpui::{
-    Entity, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
+    Entity, Hsla, InputEvent, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowAppearance, point, px, size,
 };
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::color::colors::{Color, Span};
 use sorcerer_ide_view::effect::ColorsOwed;
 use sorcerer_ide_view::frame::{CursorShape, Row};
-use sorcerer_ide_view::input::Colored;
+use sorcerer_ide_view::input::{Colored, Input};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{
+    Answer, Message, Reply, WireBlock, WireDocument,
+};
 use sorcerer_ide_window::built_in_themes::flatwhite;
 use sorcerer_ide_window::coloring::color_on_a_thread;
 use sorcerer_ide_window::document_window::DocumentWindow;
-use sorcerer_ide_window::frame_element::Painted;
+use sorcerer_ide_window::frame_element::{Painted, PaintedSpan, PaintedTint};
 use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
@@ -120,6 +123,75 @@ fn the_system_dark_paints_the_dark_palette_and_light_the_light(cx: &mut TestAppC
             palette.style(Color::Keyword).letters
         );
     }
+}
+
+#[gpui::test]
+fn a_header_is_a_band_across_the_window_and_stronger_with_the_cursor(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let mut settled = core.settled_view(A_PATH);
+    settled.view.take(two_blocks());
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    let painted = last_painted(&window, cx);
+    let palette = palette_of(&painted);
+    assert_eq!(
+        painted.bands,
+        [
+            band(0, palette.header_band_here),
+            band(3, palette.header_band),
+        ]
+    );
+    assert!(
+        painted.rows[2].is_empty(),
+        "the gap has no band and no text"
+    );
+    assert!(painted.tints.iter().all(|tint| tint.span.row != 0));
+
+    cx.simulate_keystrokes("j");
+
+    assert_eq!(
+        last_painted(&window, cx).bands,
+        [
+            band(0, palette.header_band),
+            band(3, palette.header_band_here),
+        ]
+    );
+}
+
+/// The band on `row` of a window 800 pixels wide.
+fn band(row: usize, color: Hsla) -> PaintedTint {
+    PaintedTint {
+        color,
+        span: PaintedSpan {
+            row,
+            from_x: px(0.),
+            to_x: px(800.),
+        },
+    }
+}
+
+/// A document of two blocks of one line each, `a` and `b`, as the core would give it.
+fn two_blocks() -> Input {
+    let block = |number, text: &str| WireBlock {
+        number,
+        file: A_PATH.to_string(),
+        kind: "file".to_string(),
+        first_line: String::new(),
+        state: "shown".to_string(),
+        reason: None,
+        lines: (1, 1),
+        text: text.to_string(),
+        version: "0".repeat(32),
+        last_change: 0,
+        finding: 0,
+        unsaved: false,
+    };
+    let document = WireDocument {
+        name: "main".to_string(),
+        list: 100,
+        blocks: vec![block(101, "a\n"), block(102, "b\n")],
+    };
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(document))))
 }
 
 /// Line 29 of version A is `    pub fn at(time: SystemTime) -> Self {`: `at` is characters 11 and 12.
