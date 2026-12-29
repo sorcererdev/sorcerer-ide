@@ -618,6 +618,28 @@ fn a_lost_block_with_its_last_text_can_be_taken_out() {
     assert_eq!(desk.view.status(), "main  no blocks");
 }
 
+/// The same for one whose file cannot be read: what is asked is the block alone, and no text of it.
+#[test]
+fn an_unreadable_block_with_its_last_text_can_be_taken_out() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n"), two()]);
+    let unreadable = WireBlock {
+        state: "unreadable".to_string(),
+        reason: Some("src/a.rs is not UTF-8 text.".to_string()),
+        text: String::new(),
+        ..block(1, "one\n")
+    };
+    view.take(document_at(1, vec![unreadable, two()]));
+    assert_eq!(view.blocks()[0].text, "one\n");
+
+    press(&mut view, "space x");
+
+    assert_eq!(view.next_request(), Some(request_to_remove_one()));
+    view.take(one_is_removed());
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(2, vec![two()]));
+    assert_eq!(first_head(&view), (2, 0));
+}
+
 /// In an empty document, and where the only block never had a text here.
 #[test]
 fn space_x_where_there_is_no_cursor_says_it_cannot_run() {

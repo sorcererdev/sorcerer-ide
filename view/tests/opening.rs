@@ -126,14 +126,20 @@ fn a_window_started_on_a_file_that_has_a_block_adds_nothing_and_goes_to_it() {
     let link = core.watching_main();
 
     let mut view = settled(Some(A_PATH), &link);
-    view.take(Input::Resize { rows: 5 });
+    view.take(Input::Resize { rows: 3 });
 
     assert_eq!(link.requests_seen().len(), 1, "only `Watch`");
     assert_eq!(view.blocks().len(), 2);
     let now = view.blocks()[1].number;
     assert_eq!(heads(&view), [(now, 0)]);
     assert!(view.selections()[0].is_empty());
-    assert!(view.frame().cursor.is_some(), "it is in the window");
+    // The header of the block is the first row of the window, and the cursor is on the next.
+    let frame = view.frame();
+    let top = Row::Header {
+        text: format!("{A_PATH}  lines 35-37"),
+    };
+    assert_eq!(frame.rows[0], top);
+    assert_eq!(frame.cursor.unwrap().row, 1);
     assert_eq!(view.status(), "main  2 blocks");
 }
 
