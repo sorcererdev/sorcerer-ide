@@ -745,12 +745,15 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
   put in line, so it may have what a push still says. A copy at number 4 passes over a push with 4 or less, takes
   the one with 5, and reads the document again at 6, as one is missing.
-- **What the view does with them.** It does not take the list from a push yet: at each `blocks_changed` it
-  reads the document again, as after a
-  change that does not go on from its text. The view keeps the last text it showed of a
+- **What the view does with them.** It takes both into its copy, and reads nothing. After a `blocks_changed` it
+  has the blocks of `order`, in that order: each as it was given in full, or else as the copy had it. It reads
+  the document again only where a push is missing, where `order` has a block that nobody gave it, or where the
+  push has no number, as from an older core. A reply can be here before a list from before it, so a block can be
+  given in full with an older text than the copy has: then only its label is taken, and after another finding
+  the document is read again. The view keeps the last text it showed of a
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state. It can be read and copied. An edit in it changes no file, and the status row says
-  why. When the block is found again, the document read again brings its text.
+  why. When the block is found again, the `blocks_changed` that says so brings its text.
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
@@ -797,8 +800,9 @@ names them.
   the system clipboard (`ToClipboard`), to read it (`ReadClipboard`: a paste from it waits until the
   window has said what it holds), to close the window, and to work out the colours of a long block while
   the keys go on (`ColourBlock`). Its parts:
-  - the **copy** (`copy.rs`: it applies the changes the core pushes, in the order of their numbers,
-    and has the document read again when one is missing). It works out by itself whether a block is
+  - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
+    blocks, each in the order of their numbers, and has the document read again when one is missing). It works
+    out by itself whether a block is
     unsaved, from the version on the disk. That version is not known where the block came unsaved in the
     document and nobody has saved it since. An agent's change then leaves the mark as it is. A person's may
     be an undo back to the saved text, so the document is read again once, 250 ms later
@@ -857,9 +861,10 @@ names them.
     `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
     from text is pure.
 
-  The opening exchange is `watch`, `nodes` of the file asked for, `add_block`; the view waits for
-  the core's document first. A refusal is shown with its text in the status row, and the window
-  still opens.
+  The opening exchange is `watch`, `nodes` of the file asked for, `add_block`, `document_text`; the view waits
+  for the core's document first. The document is read at the end because the reply to `add_block` has the
+  block and not its place among the others. A refusal is shown with its text in the status row, and the
+  window still opens.
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
@@ -876,9 +881,11 @@ names them.
   the composition; with one open, that alone is shown. While something is awaited the row of actions waits,
   and what is pressed meanwhile is in line (`exchange.rs`): each key is looked up in its turn, once what came
   before it is done. A refusal ends its row, and the line goes on. The changes of others are taken in at
-  once, by their numbers. Where one is missing, the document is read again. A block whose file is gone is
-  judged by the same rule, from the text it keeps, so the change that says the file is back shows it. For
-  every other reason a change has the document read again, and so it does where the window never had a text.
+  once, by their numbers. Where one is missing, the document is read again. A change that is pushed for a
+  block whose file is gone or cannot be read is passed over, as it was made before that: the list that gives
+  the block again has its text. The reply to the window's own edit can come once the file is back, so its
+  changes go on from the text that was kept, and show the block. For any other reason a change has the
+  document read again, and so does a reply where the window never had a text.
 
   **The view has the core look at the disk when the window becomes the active one**
   (`Input::BecameActive`): it asks `look_at_the_disk`, as a person who comes back may have changed files

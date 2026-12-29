@@ -89,6 +89,7 @@ fn a_file_to_show_is_added_at_the_top_of_an_empty_document() {
                 Request::Watch { .. },
                 Request::Nodes { kind: Some(kind), .. },
                 Request::AddBlock { place: WirePlace::Top, .. },
+                Request::DocumentText { .. },
             ] if kind == "file"
         ),
         "the core saw {seen:?}"
@@ -192,9 +193,24 @@ fn one_request_is_in_flight_at_a_time() {
     link.ask(&add).unwrap();
     view.take(Input::FromCore(next_message(&link)));
 
+    // The reply does not say where the block stands among the others, so it is not shown yet.
+    assert!(view.blocks().is_empty());
+    let read = view.next_request().unwrap();
+    assert!(matches!(read, Request::DocumentText { .. }), "{read:?}");
+    assert_eq!(view.next_request(), None);
+    assert!(!view.settled());
+    link.ask(&read).unwrap();
+    // The push of the list is before the document, which has the block already.
+    let pushed = next_message(&link);
+    assert_eq!(kinds_of(std::slice::from_ref(&pushed)), ["a push"]);
+    view.take(Input::FromCore(next_message(&link)));
+
     assert_eq!(view.next_request(), None);
     assert!(view.settled());
     assert_eq!(view.blocks().len(), 1);
+    view.take(Input::FromCore(pushed));
+    assert_eq!(view.blocks().len(), 1);
+    assert_eq!(view.next_request(), None);
 }
 
 #[test]
@@ -202,11 +218,6 @@ fn a_push_comes_over_the_in_process_link() {
     let core = TestCore::with_version_a();
     let link = core.watching_main();
     let view = settled(Some(A_PATH), &link);
-    let added = next_message(&link);
-    assert!(
-        matches!(added, Message::Push(Push::BlocksChanged { .. })),
-        "{added:?}"
-    );
 
     let typed = send(&core.protocol, &typed_at(&view.blocks()[0], 1037, "(")).unwrap();
 
@@ -238,7 +249,14 @@ fn settling_takes_a_push_between_two_replies() {
 
     assert_eq!(
         kinds_of(&link.messages_given()),
-        ["the document", "a push", "the nodes", "the block"]
+        [
+            "the document",
+            "a push",
+            "the nodes",
+            "the block",
+            "a push",
+            "the document"
+        ]
     );
     assert!(view.settled());
     assert_eq!(view.blocks().len(), 1);

@@ -8,7 +8,7 @@ use sorcerer_ide::protocol::messages::{
 };
 
 use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
-use crate::copy::{Applied, Left};
+use crate::copy::{Applied, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
@@ -169,7 +169,7 @@ impl View {
     /// does. It is so whether the text was so before the edit was planned or only after it.
     ///
     /// The core is not asked: the text shown is not the one the edit would be made in. Once the file is back
-    /// the core tells of it by a change, or the document is read, and then the text can be edited again.
+    /// the core gives the block again, or the document is read, and then the text can be edited again.
     pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
         let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
         let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));
@@ -219,18 +219,12 @@ impl View {
     fn take_the_document(&mut self, reply: &Reply) {
         let had_opened = self.has_opened();
         let is_of_another_connection = self.opening.awaits_the_document();
-        let says_the_summary = self.status == self.document.copy().summary_text();
+        let says_the_summary = self.says_the_summary();
         let indents = self.indents_and_the_text_up_to_them();
         self.keeping_the_head_in_the_window(|view| {
             view.document.take_reply(reply, view.colours.as_ref());
+            view.put_the_selections_in_the_new_blocks();
             let of_before = view.blocks_of_before();
-            // Until the exchange is done a block may still go in above, and the cursor starts there.
-            if !had_opened {
-                view.selections = view
-                    .selections
-                    .in_blocks(|block| of_before.contains(&block));
-            }
-            view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| {
                 let is_there = !is_of_another_connection || of_before.contains(&at.block);
                 is_there.then_some(at)
@@ -304,23 +298,84 @@ impl View {
     }
 
     /// Takes what the core tells of itself. It leaves alone what waits, the keys so far, the notice
-    /// and the status.
+    /// and the status, but for how many blocks there are.
+    ///
+    /// A change to a block that the copy does not have says nothing, and neither does one to a block whose
+    /// file is gone or cannot be read: it was made before that was known, and the list that gives the block
+    /// again has its text.
     pub(super) fn take_push(&mut self, push: &Push) {
         match push {
             Push::BlockChanged { change, .. } => {
-                self.take_changes(std::slice::from_ref(change));
+                if !self.document.copy().waits_for_the_list(change.block) {
+                    self.take_changes(std::slice::from_ref(change));
+                }
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
-            Push::BlockLost { block, .. } => self.take_a_loss(*block),
-            // The list is not taken from the push yet: the document that is read has it.
-            Push::BlocksChanged { .. } => self.exchange.read_again(),
+            Push::BlockLost { block, list, .. } => self.take_a_loss(*block, *list),
+            Push::BlocksChanged {
+                list,
+                order,
+                blocks,
+                ..
+            } => self.take_the_list(*list, order, blocks),
         }
     }
 
     /// Shows block number `block` as lost, with the text it had. All else stays as it is: what is selected,
     /// the mode, and what waits.
-    fn take_a_loss(&mut self, block: u64) {
-        self.document.take_loss(block, self.colours.as_ref());
+    fn take_a_loss(&mut self, block: u64, list: u64) {
+        let told = self.document.take_loss(block, list, self.colours.as_ref());
+        if told == Told::ToReadAgain {
+            self.exchange.read_again();
+        }
+    }
+
+    /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] has them. The selections, the clicks
+    /// in line and the given indents stay with their blocks, as after a reading. A status that said how many
+    /// blocks there are says it anew.
+    fn take_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) {
+        let says_the_summary = self.says_the_summary();
+        let indents = self.indents_and_the_text_up_to_them();
+        match self.show_the_list(list, order, blocks) {
+            Told::HadIt => {}
+            Told::ToReadAgain => self.exchange.read_again(),
+            Told::Taken => {
+                self.keep_the_indents_still_there(indents);
+                if says_the_summary {
+                    self.status = self.document.copy().summary_text();
+                }
+            }
+        }
+    }
+
+    fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
+        self.keeping_the_head_in_the_window(|view| {
+            let colours = view.colours.as_ref();
+            let told = view.document.take_list(list, order, blocks, colours);
+            if told == Told::Taken {
+                view.put_the_selections_in_the_new_blocks();
+                view.move_the_clicks_in_line(Some);
+            }
+            told
+        })
+    }
+
+    /// Whether the status row says how many blocks there are, and nothing of what somebody did.
+    fn says_the_summary(&self) -> bool {
+        self.status == self.document.copy().summary_text()
+    }
+
+    /// Brings every selection to a place in the blocks, which are others now. Until the opening exchange is
+    /// done a block may still go in above, and the cursor starts there: so only the blocks that were here
+    /// before the connection closed keep theirs until then.
+    fn put_the_selections_in_the_new_blocks(&mut self) {
+        if !self.has_opened() {
+            let of_before = self.blocks_of_before();
+            self.selections = self
+                .selections
+                .in_blocks(|block| of_before.contains(&block));
+        }
+        self.put_the_selections_in_the_text();
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

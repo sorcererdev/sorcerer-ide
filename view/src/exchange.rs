@@ -484,7 +484,7 @@ fn request_to_save(document: &str) -> Request {
     }
 }
 
-fn request_to_read(document: &str) -> Request {
+pub(crate) fn request_to_read(document: &str) -> Request {
     Request::DocumentText {
         document: document.to_string(),
     }

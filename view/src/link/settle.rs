@@ -13,8 +13,8 @@ use crate::view::View;
 /// settled. A push that comes before a reply is given to the view too. Each reply is awaited for
 /// `wait` at most, however many pushes come before it.
 ///
-/// A view opening on `main` with the file `fixed_clock.rs` to show settles after three replies:
-/// the document, the file's own node and the block added. A reply that does not come within
+/// A view opening on `main` with the file `fixed_clock.rs` to show settles after four replies:
+/// the document, the file's own node, the block added and the document with it. A reply that does not come within
 /// `wait` gives `LinkError::NoAnswer`; a core that has stopped gives `LinkError::NoCore`. Either
 /// way it returns, so nothing waits for ever on a core that has gone.
 pub fn settle(view: &mut View, link: &dyn CoreLink, wait: Duration) -> Result<(), LinkError> {

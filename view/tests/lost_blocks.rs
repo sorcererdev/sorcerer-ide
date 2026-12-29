@@ -18,7 +18,8 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
 use support::by_hand::{
-    answered, change, look_in_vain, pushed, refused, replacing, text_of_main, typed, version,
+    answered, change, list_changed, look_in_vain, pushed, refused, replacing, text_of_main, typed,
+    version,
 };
 use support::{
     A_PATH, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press, run,
@@ -104,12 +105,9 @@ fn read_with_the_second(view: &mut View, second: WireBlock) {
     }
 }
 
+/// Block number `block` is lost, which is the first that is told of the list after the document was read.
 fn lost(block: u64) -> Input {
-    Input::FromCore(Message::Push(Push::BlockLost {
-        document: "main".to_string(),
-        block,
-        list: 1,
-    }))
+    support::by_hand::lost(block, 1)
 }
 
 /// `change`, made in the second block.
@@ -277,21 +275,23 @@ fn an_older_change_and_a_save_told_of_after_the_loss_do_nothing() {
 }
 
 /// A reading had the text of the file that was back before the loss was told of. The change that gave that
-/// text comes after the loss, so the file is there. Its edits are in the text already: neither the text nor
-/// the cursor moves.
+/// text says nothing of the block, as it may be from before the loss. The list that comes after it has the
+/// block, and neither the text nor the cursor moves.
 #[test]
-fn a_change_it_has_that_is_told_of_after_the_loss_shows_the_block_again() {
+fn a_text_it_has_that_the_list_gives_after_the_loss_shows_the_block_again() {
     for (unsaved, header) in [
         (false, "src/b.rs  lines 1-2"),
         (true, "src/b.rs  lines 1-2  unsaved"),
     ] {
         let mut view = view_in_the_second();
         let read = second_at_change_2(unsaved);
-        view.take(document(vec![block(1, FIRST_TEXT), read]));
+        view.take(document(vec![block(1, FIRST_TEXT), read.clone()]));
         press(&mut view, "w");
         view.take(lost(2));
 
         view.take(pushed(in_the_second(change(2, 0, "x"))));
+        assert_eq!(view.blocks()[1].state, "lost");
+        view.take(list_changed(2, &[1, 2], vec![read]));
 
         assert_texts_and_cursor_stay(&mut view, header);
         assert_eq!(headers(&view)[1], header);
@@ -873,12 +873,14 @@ fn only_a_block_that_has_changed_is_read_again_in_a_moment() {
 }
 
 /// The text shown is that of change 0, and the block was read at change 4. Neither the change that goes on
-/// from the one nor the change that goes on from the other is made in the old text.
+/// from the one nor the change that goes on from the other is made in the old text. Of an unreadable file
+/// the list tells once it is back, so the change is passed over. Any other block is read again.
 #[test]
-fn a_change_to_a_text_that_is_out_of_date_has_it_read_again() {
+fn a_change_to_a_text_that_is_out_of_date_is_not_made_in_it() {
     for number in [1, 5] {
         for (read, header, _) in out_of_date_blocks() {
             let mut view = view_in_the_second();
+            let comes_back_with_the_list = read.state == "unreadable";
             let read = WireBlock {
                 version: version(4),
                 last_change: 4,
@@ -889,7 +891,8 @@ fn a_change_to_a_text_that_is_out_of_date_has_it_read_again() {
             view.take(pushed(in_the_second(change(number, 0, "x"))));
 
             assert_eq!(view.blocks()[1].text, SECOND_TEXT, "{header}, {number}");
-            assert_eq!(view.next_request(), Some(text_of_main()), "{header}");
+            let asked = (!comes_back_with_the_list).then(text_of_main);
+            assert_eq!(view.next_request(), asked, "{header}");
         }
     }
 }
@@ -943,15 +946,15 @@ fn comes_back(desk: &mut Desk, text: &str) {
     take_the_return(desk);
 }
 
-/// Gives the view the pushes up to the one that says a lost block was found again, and has it read the
-/// document, as it does then.
+/// Gives the view the pushes up to the one that says a lost block was found again, which has its text.
+/// Nothing is read for it.
 fn take_the_return(desk: &mut Desk) {
     loop {
         let push = desk.link.next_soon();
         let is_the_return = matches!(push, Message::Push(Push::BlocksChanged { .. }));
         desk.view.take(Input::FromCore(push));
         if is_the_return {
-            return desk.let_the_reply_come();
+            return;
         }
     }
 }
@@ -990,21 +993,31 @@ fn the_text_that_came_back_changed_is_shown_and_the_cursor_keeps_its_byte() {
 }
 
 #[test]
-fn a_change_that_does_not_go_on_from_the_kept_text_has_the_document_read_again() {
-    let mut view = view_in_the_second();
-    view.take(lost(2));
+fn a_change_told_of_after_the_loss_waits_for_the_list() {
+    for number in [1, 5] {
+        let mut view = view_in_the_second();
+        view.take(lost(2));
 
-    view.take(pushed(in_the_second(change(5, 0, "x"))));
+        view.take(pushed(in_the_second(change(number, 0, "x"))));
 
-    assert_eq!(view.blocks()[1].text, SECOND_TEXT);
-    assert_eq!(view.blocks()[1].state, "lost");
-    assert_eq!(view.next_request(), Some(text_of_main()));
+        assert_eq!(view.blocks()[1].text, SECOND_TEXT);
+        assert_eq!(view.blocks()[1].state, "lost");
+        assert_eq!(view.next_request(), None);
+        let back = WireBlock {
+            version: version(number),
+            last_change: number,
+            ..second("back\n")
+        };
+        view.take(list_changed(2, &[1, 2], vec![back.clone()]));
+        assert_eq!(view.blocks()[1], back);
+        assert_eq!(view.next_request(), None);
+    }
 }
 
 /// The window connected while the file was gone, so it has no text for the change to go on from, though the
 /// numbers fit. It stays so when the document is read once more meanwhile.
 #[test]
-fn a_block_never_seen_with_its_text_is_read_again_when_its_file_is_back() {
+fn a_block_never_seen_with_its_text_has_it_from_the_list_when_its_file_is_back() {
     for times_read in [1, 2] {
         let blocks = vec![block(1, FIRST_TEXT), second_read_as_lost()];
         let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks.clone());
@@ -1016,9 +1029,9 @@ fn a_block_never_seen_with_its_text_is_read_again_when_its_file_is_back() {
         let back = back_with_the_same_text();
         view.take(pushed(back));
         assert_eq!(view.blocks()[1].state, "lost");
-        assert_eq!(view.next_request(), Some(text_of_main()));
+        assert_eq!(view.next_request(), None);
 
-        view.take(document(vec![block(1, FIRST_TEXT), second(SECOND_TEXT)]));
+        view.take(list_changed(2, &[1, 2], vec![second(SECOND_TEXT)]));
         assert_eq!(view.blocks()[1].text, SECOND_TEXT);
         view.take(pushed(in_the_second(change(1, 0, "x"))));
         assert_eq!(view.blocks()[1].text, format!("x{SECOND_TEXT}"));

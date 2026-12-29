@@ -3,12 +3,13 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Message, Push, Request};
+use sorcerer_ide::protocol::messages::{Message, Request};
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::register::RegisterName;
 use sorcerer_ide_view::view::View;
 use support::asked::edits_sent;
+use support::by_hand::list_changed;
 use support::keys::{agent_renames_at, assert_typed};
 use support::{Desk, press};
 
@@ -557,13 +558,9 @@ fn a_document_read_again_while_it_runs() {
     desk.press("w C x escape j 0 w");
 
     desk.press_with_the_reply_held(".");
-    let list_changed = Push::BlocksChanged {
-        document: "main".to_string(),
-        list: 1,
-        order: vec![1],
-        blocks: Vec::new(),
-    };
-    desk.view.take(Input::FromCore(Message::Push(list_changed)));
+    let one_is_missing = 100;
+    desk.view
+        .take(list_changed(one_is_missing, &[1], Vec::new()));
     desk.let_the_reply_come();
 
     assert_typed(&desk, "ab x\ne x\n", 7, "normal");

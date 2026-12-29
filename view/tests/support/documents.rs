@@ -24,9 +24,14 @@ pub fn view_of_blocks_with_mapping(toml: &str, blocks: Vec<WireBlock>) -> View {
 
 /// The core's reply that gives the document `main` with `blocks`.
 pub fn document(blocks: Vec<WireBlock>) -> Input {
+    document_at(0, blocks)
+}
+
+/// The same, read when the list of its blocks had the number `list`.
+pub fn document_at(list: u64, blocks: Vec<WireBlock>) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(WireDocument {
         name: "main".to_string(),
-        list: 0,
+        list,
         blocks,
     }))))
 }

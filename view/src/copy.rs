@@ -8,12 +8,17 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireBlockChange
 use crate::out_of_date::{LOST, OutOfDate, SHOWN, is_up_to_date, why_out_of_date};
 
 /// A document's name and its blocks, top first. A `Document` reply replaces it whole; a
-/// `BlockAdded` reply puts its block first; a change is applied to the block it is about. A block's
+/// push about the list changes which blocks there are; a change is applied to the block it is about. A block's
 /// text that is out of date, as when its file is gone, stays until the core gives another, or tells of a
 /// change that goes on from it.
+///
+/// What the core tells of the list has a number, and so has the document. A copy at number 4 has what the
+/// pushes up to 4 say, takes the one with 5, and is to be read again at 6, as one is missing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentCopy {
     name: String,
+    /// The number of the last list or loss that is in the blocks.
+    list: u64,
     blocks: Vec<WireBlock>,
     /// The version of each file on the disk, where the copy knows it. A block at any other version
     /// is not saved.
@@ -49,6 +54,17 @@ pub enum Left {
     ToReadAgain,
 }
 
+/// What a push about the list did to the copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Told {
+    /// Nothing: the copy has what it says already.
+    HadIt,
+    /// The copy is as the push says now.
+    Taken,
+    /// Nothing: one before it is missing, or it says too little. The document is to be read again.
+    ToReadAgain,
+}
+
 /// What one change does to the copy.
 enum Step {
     /// The copy holds the change already, or shows no such block.
@@ -66,43 +82,31 @@ impl DocumentCopy {
     pub fn of(document: WireDocument) -> DocumentCopy {
         DocumentCopy {
             name: document.name,
+            list: document.list,
             on_the_disk: document.blocks.iter().filter_map(saved_version).collect(),
             blocks: document.blocks,
             never_had: BTreeSet::new(),
         }
     }
 
-    /// This copy with `block` above every other.
-    pub fn with_block_first(mut self, block: WireBlock) -> DocumentCopy {
-        self.on_the_disk.extend(saved_version(&block));
-        self.blocks.insert(0, block);
-        self
-    }
-
-    /// This copy as `reply` leaves it: a document replaces it, but for each text that it does not give, a
-    /// block added goes first, and every other reply leaves it as it was.
+    /// This copy as `reply` leaves it: a document replaces it, but for each text that it does not give, and
+    /// every other reply leaves it as it was. That of a block added does not say where in the list it is.
     pub fn after(self, reply: &Reply) -> DocumentCopy {
         match reply {
             Reply::Ok(Answer::Document(document)) => self.read_again_as(document.clone()),
-            Reply::Ok(Answer::BlockAdded { block }) => self.with_block_first(block.clone()),
             _ => self,
         }
     }
 
     /// The copy of `document`. Where the core gave no text of a block, as it is out of date, the block keeps
-    /// what this copy had of it (see `had_of`). The version and the last change are kept with the text, as
-    /// they say which text it is. With nothing to keep, the block is one of `never_had`, and the next change
-    /// to it has the document read again.
+    /// what this copy had of it (see `had_of` and `text_kept`). With
+    /// nothing to keep, the block is one of `never_had`, and the next change that a reply
+    /// gives to it has the document read again.
     fn read_again_as(&self, document: WireDocument) -> DocumentCopy {
         let mut read = DocumentCopy::of(document);
         for block in read.blocks.iter_mut().filter(|block| !is_up_to_date(block)) {
             if let Some(held) = self.had_of(block) {
-                *block = WireBlock {
-                    state: block.state.clone(),
-                    reason: block.reason.clone(),
-                    unsaved: block.unsaved,
-                    ..held.clone()
-                };
+                *block = text_kept(held, block);
             } else {
                 read.never_had.insert(block.number);
             }
@@ -150,14 +154,120 @@ impl DocumentCopy {
     }
 
     /// This copy once the core told that block number `block` is lost: the block is marked so, and keeps
-    /// the text it had. A block that the copy does not have is not added.
-    pub fn after_a_loss(mut self, block: u64) -> DocumentCopy {
+    /// the text it had. A block that the copy does not have is not added. `list` is the number of the push,
+    /// which is judged as that of a list is (see `after_the_list`).
+    pub fn after_a_loss(mut self, block: u64, list: u64) -> (DocumentCopy, Told) {
+        let told = self.told_by(list);
+        if told == Told::Taken {
+            self.list = list;
+            self.mark_as_lost(block);
+        }
+        (self, told)
+    }
+
+    fn mark_as_lost(&mut self, block: u64) {
         for held in self.blocks.iter_mut().filter(|held| held.number == block) {
             held.state = LOST.to_string();
             held.reason = None;
             held.unsaved = false;
         }
-        self
+    }
+
+    /// This copy with the blocks of `order`, in that order, as the core's list number `list` has them.
+    /// `blocks` are those that the core gave in full: the new ones, and those that were divided or found
+    /// again. Any other is as this copy has it, and a block that is not in `order` goes.
+    ///
+    /// With blocks 1 and 2 at list 4, the list 5 of `[3, 1]` with block 3 in full leaves blocks 3 and 1. The
+    /// list 4 says nothing new, and at 6 the document is to be read, as 5 is missing. So it is when `order`
+    /// has a block that neither the push nor this copy has. The copy is then as it was.
+    pub fn after_the_list(
+        self,
+        list: u64,
+        order: &[u64],
+        blocks: &[WireBlock],
+    ) -> (DocumentCopy, Told) {
+        match self.told_by(list) {
+            Told::Taken => match self.with_the_list(list, order, blocks) {
+                Some(copy) => (copy, Told::Taken),
+                None => (self, Told::ToReadAgain),
+            },
+            told => (self, told),
+        }
+    }
+
+    /// What a push with the number `list` is to this copy. A core counts from 1, so 0 comes from one that
+    /// is older than the numbers: nothing says then what the copy has of it.
+    fn told_by(&self, list: u64) -> Told {
+        if list == 0 || list > self.list + 1 {
+            Told::ToReadAgain
+        } else if list == self.list + 1 {
+            Told::Taken
+        } else {
+            Told::HadIt
+        }
+    }
+
+    /// This copy with the blocks of `order`, or `None` when one of them can be made of nothing here.
+    fn with_the_list(&self, list: u64, order: &[u64], given: &[WireBlock]) -> Option<DocumentCopy> {
+        let in_full = |number: u64| given.iter().find(|given| given.number == number);
+        let as_it_is_now = |number: &u64| match in_full(*number) {
+            Some(given) => self.given_in_full(given),
+            None => self.block(*number).cloned(),
+        };
+        let blocks: Vec<WireBlock> = order.iter().map(as_it_is_now).collect::<Option<_>>()?;
+        let has_no_text = |number: &u64| match in_full(*number) {
+            Some(given) => !is_up_to_date(given) && self.had_of(given).is_none(),
+            None => self.never_had.contains(number),
+        };
+        // An older block says which version was on the disk then, and not which one is now.
+        let taken_whole = given.iter().filter(|given| blocks.contains(given));
+        let mut on_the_disk = self.on_the_disk.clone();
+        on_the_disk.extend(taken_whole.filter_map(saved_version));
+        Some(DocumentCopy {
+            name: self.name.clone(),
+            list,
+            never_had: order.iter().copied().filter(has_no_text).collect(),
+            blocks,
+            on_the_disk,
+        })
+    }
+
+    /// The block that a list gave in full as `given`, or `None` when the document has to be read for it.
+    ///
+    /// One that came with no text keeps the text it had. The reply to a key can be here before a list from
+    /// before that key: the block at change 5 is then given at change 4. The text here is the newer one, and
+    /// only the label is taken. After another finding the ranges are of another part of the file, so
+    /// nothing says how the two texts go together.
+    fn given_in_full(&self, given: &WireBlock) -> Option<WireBlock> {
+        let Some(held) = self.had_of(given) else {
+            return Some(given.clone());
+        };
+        if !is_up_to_date(given) {
+            return Some(text_kept(held, given));
+        }
+        if given.last_change >= held.last_change {
+            return Some(given.clone());
+        }
+        (given.finding == held.finding).then(|| self.labelled_as(held, given))
+    }
+
+    /// `held` with the label of `given`, an older text of the same block. Its file is there, so a block that
+    /// was out of date is shown again: no later push would say so.
+    fn labelled_as(&self, held: &WireBlock, given: &WireBlock) -> WireBlock {
+        let labelled = WireBlock {
+            kind: given.kind.clone(),
+            first_line: given.first_line.clone(),
+            ..held.clone()
+        };
+        if is_up_to_date(held) {
+            return labelled;
+        }
+        WireBlock {
+            state: SHOWN.to_string(),
+            reason: None,
+            unsaved: self.on_the_disk.get(&held.file) != Some(&held.version),
+            ..labelled
+        }
     }
 
     fn step_of(&self, change: &WireBlockChange) -> Step {
@@ -252,6 +362,14 @@ impl DocumentCopy {
         self.block(block).is_some_and(|block| !is_up_to_date(block))
     }
 
+    /// Whether block number `block` is here with no text of its file, and the list of the blocks is what
+    /// gives it the next one: its file is gone, or cannot be read. A change that is told of meanwhile was
+    /// made before that, and there is nothing here for it to go on from.
+    pub fn waits_for_the_list(&self, block: u64) -> bool {
+        let why = self.block(block).and_then(why_out_of_date);
+        why.is_some_and(|why| why.ends_with_the_list())
+    }
+
     /// Whether the core has a text to give in a moment, of a block that is out of date.
     pub fn has_a_text_to_come(&self) -> bool {
         let mut why = self.blocks.iter().filter_map(why_out_of_date);
@@ -261,6 +379,11 @@ impl DocumentCopy {
     /// The document's name, such as `main`.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The number of the last list or loss that the copy has. The next push about the list is one more.
+    pub fn list(&self) -> u64 {
+        self.list
     }
 
     /// The blocks, top first.
@@ -317,6 +440,17 @@ fn saved_version(block: &WireBlock) -> Option<(String, String)> {
 
 fn is_saved(block: &WireBlock) -> bool {
     is_up_to_date(block) && !block.unsaved
+}
+
+/// The text that `held` has, with what `given` says of it: `given` came with no text, as the file is gone or
+/// cannot be read. The version and the last change are kept with the text, as they say which text it is.
+fn text_kept(held: &WireBlock, given: &WireBlock) -> WireBlock {
+    WireBlock {
+        state: given.state.clone(),
+        reason: given.reason.clone(),
+        unsaved: given.unsaved,
+        ..held.clone()
+    }
 }
 
 /// Whether the text of `block` has `change` in it already.

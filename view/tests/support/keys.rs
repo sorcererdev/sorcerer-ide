@@ -64,11 +64,24 @@ impl Desk {
 
     /// A desk settled on `file` of `core`, with `rows` rows of text. Its link has seen no request yet.
     fn showing(file: &str, core: TestCore, mapping: Mapping, rows: usize) -> Desk {
+        Desk::settled(Some(file.to_string()), core, mapping, rows)
+    }
+
+    /// A desk whose document has a block of each node of version A that starts with one of
+    /// `first_lines`, the first at the top, and no file to show. Of several that start so the outermost is
+    /// taken.
+    pub fn on_nodes(first_lines: &[&str]) -> Desk {
+        let core = TestCore::with_version_a();
+        for first_line in first_lines {
+            core.add_at_the_bottom(A_PATH, first_line);
+        }
+        Desk::settled(None, core, built_in("vim").unwrap(), ROWS)
+    }
+
+    /// A desk of a window that was opened on `core` with `show`, once its opening is done.
+    fn settled(show: Option<String>, core: TestCore, mapping: Mapping, rows: usize) -> Desk {
         let link = core.watching_main();
-        let mut view = View::opening(Some(file.to_string()), Box::new(NoColours), mapping);
-        settle(&mut view, &link, WAIT).unwrap();
-        // The core tells of the block that the view added right after its reply.
-        view.take(Input::FromCore(link.next_soon()));
+        let mut view = View::opening(show, Box::new(NoColours), mapping);
         settle(&mut view, &link, WAIT).unwrap();
         link.forget_the_requests_seen();
         view.take(Input::Resize { rows });
@@ -115,6 +128,14 @@ impl Desk {
     pub fn take_pushes_up_to_save(&mut self, count: usize) {
         let file = self.view.blocks()[0].file.clone();
         while self.link.saves_told_of(&file) < count {
+            self.take_the_next_push();
+        }
+    }
+
+    /// Gives the view the pushes that come until it has `count` blocks. It waits as
+    /// [`Desk::take_pushes_up_to`] does.
+    pub fn take_pushes_until_blocks(&mut self, count: usize) {
+        while self.view.blocks().len() != count {
             self.take_the_next_push();
         }
     }

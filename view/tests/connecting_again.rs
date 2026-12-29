@@ -492,7 +492,8 @@ fn a_core_started_again_gets_the_file_again() {
             [
                 Request::Watch { .. },
                 Request::Nodes { .. },
-                Request::AddBlock { .. }
+                Request::AddBlock { .. },
+                Request::DocumentText { .. }
             ]
         ),
         "{asked:?}"

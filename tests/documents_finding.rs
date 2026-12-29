@@ -1862,11 +1862,11 @@ impl Run {
             Step::Look => self.core.look(),
             Step::Goes => {
                 self.core.disk.delete(A_PATH);
-                self.look_and_follow();
+                self.core.look();
             }
             Step::IsNoText => {
                 self.core.disk.write_bytes(A_PATH, &[0x66, 0xff]);
-                self.look_and_follow();
+                self.core.look();
             }
             Step::Follow => self.follow(),
             Step::Settle => self.settle(),
@@ -1967,11 +1967,6 @@ impl Run {
         };
         // Refused where the disk has changed under unsaved edits.
         let _ = edit_text(&self.core.workspace, &request);
-    }
-
-    fn look_and_follow(&mut self) {
-        self.core.look();
-        self.follow();
     }
 
     /// Follows all that was announced. Whoever watches then has the document. While no guess came since the
@@ -2290,7 +2285,9 @@ fn has_whole_lines(text: &str, block: &BlockNow) -> bool {
     begins && (below.is_empty() || block.text.ends_with('\n'))
 }
 
-/// The blocks as a window has them that read the document once and was told all since.
+/// The blocks as a window has them that read the document once and was told all since. A change to a block
+/// read as lost or unreadable is passed over: it was made before the file went. Once the file is back the
+/// list has the block in full.
 struct Watching(Vec<BlockNow>);
 
 impl Watching {
@@ -2299,8 +2296,7 @@ impl Watching {
             DocumentEvent::BlockChanged { change, .. } => {
                 let mut blocks = self.0.iter_mut();
                 let block = blocks.find(|block| block.number == change.block).unwrap();
-                if !block.last_change.holds(change.number) {
-                    assert_eq!(block.state, BlockState::Shown);
+                if block.state == BlockState::Shown && !block.last_change.holds(change.number) {
                     assert_eq!(block.version, change.old);
                     assert_eq!(block.finding, change.finding);
                     block.text = after_edits(&block.text, &change.edits);

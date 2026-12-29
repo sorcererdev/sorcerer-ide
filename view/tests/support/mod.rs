@@ -15,8 +15,8 @@ pub mod recording_link;
 pub use core::{A_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, TestCore, VERSION_A};
 
 pub use documents::{
-    anchor_and_head, block, document, head, lost_block, put_the_head_at, run, typed_at,
-    view_of_blocks_with_mapping, whole_file,
+    anchor_and_head, block, document, document_at, head, lost_block, put_the_head_at, run,
+    typed_at, view_of_blocks_with_mapping, whole_file,
 };
 pub use keys::{Desk, press, view_with_mapping};
 pub use recording_link::RecordingLink;

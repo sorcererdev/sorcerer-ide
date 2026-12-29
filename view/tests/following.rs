@@ -18,7 +18,7 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::following::{TextAtThePlace, byte_after};
 use sorcerer_ide_view::view::View;
-use support::by_hand::look_in_vain;
+use support::by_hand::{list_changed, look_in_vain};
 use support::recording_link::{RecordingLink, WAIT};
 use support::{
     A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
@@ -314,7 +314,7 @@ fn a_gap_is_closed_by_reading_again() {
 }
 
 #[test]
-fn a_changed_list_has_the_document_read_again() {
+fn a_block_that_comes_in_above_leaves_the_head_on_its_text() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "ab\ncd\n")]);
     run(&mut view, "move down");
     let new = WireBlock {
@@ -322,19 +322,9 @@ fn a_changed_list_has_the_document_read_again() {
         ..block(2, "new\n")
     };
 
-    view.take(Input::FromCore(Message::Push(Push::BlocksChanged {
-        document: "main".to_string(),
-        list: 1,
-        order: vec![2, 1],
-        blocks: vec![new.clone()],
-    })));
+    view.take(list_changed(1, &[2, 1], vec![new.clone()]));
 
-    assert_eq!(view.blocks(), [block(1, "ab\ncd\n")]);
-    assert_eq!(view.next_request(), Some(text_of_main()));
-    assert_eq!(view.next_request(), None, "once at a time");
-    let read = [new, block(1, "ab\ncd\n")];
-    view.take(document(read.to_vec()));
-    assert_eq!(view.blocks(), read);
+    assert_eq!(view.blocks(), [new, block(1, "ab\ncd\n")]);
     assert_eq!(view.selections()[0].head().block, 1);
     assert_eq!(head(&view), 3);
     assert!(view.settled());

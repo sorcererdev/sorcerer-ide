@@ -44,8 +44,9 @@ const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
 ///
 /// Opening on `main` with `src/platform/adapters/fixed_clock.rs` to show, it waits for the
 /// document its link watches. With no block of that file in it, it asks for the file's own node,
-/// then adds that node at the top: three replies, one request in flight at a time. It is settled
-/// then, its copy holds the block of 38 lines and its status reads `main  1 block`.
+/// then adds that node at the top, and reads the document again: four replies, one request in flight at a
+/// time. It is settled then, its copy holds the block of 38 lines and its status reads
+/// `main  1 block`.
 pub struct View {
     pub(super) document: ShownDocument,
     pub(super) selections: SelectionSet,
