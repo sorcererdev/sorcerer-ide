@@ -608,9 +608,9 @@ just above the status row, where the list of keys is at other times.
 | # | Do | See |
 |---|---|---|
 | 1 | `cargo install --path .` and `cargo install --path window`. `sorcerer-ide stop` if a core runs. In one terminal `sorcerer-ide serve`, in a second `sorcerer-ide-window` | A window, `main` and its number of blocks on the status row |
-| 2 | `space a`, type `fixed`, `enter`, type `now`, `enter` | The rows narrow at each letter. Then the block of `now` at the top, the cursor on its first line |
-| 3 | `space a`, `fixed`, `enter`, type `at(`, `enter`. Then `space a`, type `tests/clock`, `enter`, choose a test with `ctrl-n`, `enter` | Three blocks, the newest at the top, each header with its file and lines |
-| 4 | `space a`, `fixed`, `enter`. Then `escape` twice | The rows of `now` and `at` end with `(in the document)`, and `ctrl-n` steps over them. The first `escape` shows the files, with `fixed` typed. The second closes the list |
+| 2 | `space a`, type `adapters/fixed`, `enter`, type `fn now`, `enter` | The rows narrow at each letter. Then the block of `now` at the top, the cursor on its first line |
+| 3 | `space a`, `adapters/fixed`, `enter`, type `fn at`, `enter`. Then `space a`, type `tests/clock`, `enter`, type `fn `, choose a test with `ctrl-n`, `enter` | Three blocks, the newest at the top, each header with its file and lines |
+| 4 | `space a`, `adapters/fixed`, `enter`, type `fn `. Then `escape` twice | The rows of `now` and `at` end with `(in the document)`, and `ctrl-n` steps over them. The first `escape` shows the files, with `adapters/fixed` typed. The second closes the list |
 | 5 | In `now`, on its last line: `o`, type `fn later(&self) {}`, then `escape` | A header appears above the new line. The cursor does not jump, and every letter is in order |
 | 6 | `u`, then `ctrl-r` | The block of `later` goes and the cursor is in `now`. Then a block of `later` is back |
 | 7 | `:w` and `enter` | The status row names each file as saved, and no header says `unsaved` |

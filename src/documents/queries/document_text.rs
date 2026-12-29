@@ -24,7 +24,8 @@ use crate::workspace::{ChangeMade, FilePath, FileText, Refusal};
 /// `NoSuchDocument`.
 ///
 /// Each file is read once, so the blocks of one file are of one moment, and each block's text,
-/// lines, version and last change go together.
+/// lines, version and last change go together. The number of the list is read with the blocks, under one
+/// hold of the documents' lock, and must stay so: a window takes a push by that number.
 ///
 /// The text is the one the core holds. A change of the disk is not in it until a command took it in, so
 /// nobody reads a text here that no change was told of.
