@@ -1,7 +1,7 @@
 # Find and open anything: design
 
-Issues #37 to #39. Status: proposed. It comes after "Comfortable to edit in" and rests on its list of
-definitions (section 4 there).
+Issues #37 to #39. Status: approved on 2026-12-29. It comes after "Comfortable to edit in" and rests on its list
+of definitions (section 4 there).
 
 ## What it is for
 

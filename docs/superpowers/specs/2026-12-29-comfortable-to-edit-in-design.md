@@ -1,6 +1,6 @@
 # Comfortable to edit in: design
 
-Issues #33 to #36. Status: proposed.
+Issues #33 to #36. Status: approved on 2026-12-29.
 
 ## What it is for
 
