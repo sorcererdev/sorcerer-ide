@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::documents::{BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName};
+use sorcerer_ide::documents::{
+    BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, FindingNumber,
+};
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::ask::ask;
@@ -15,7 +17,7 @@ use sorcerer_ide::protocol::commands::close_watched::close_watched;
 use sorcerer_ide::protocol::commands::close_watching::close_watching;
 use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::next_message::next_message;
-use sorcerer_ide::protocol::commands::push::push;
+use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
 use sorcerer_ide::protocol::commands::watch::watch;
@@ -88,7 +90,8 @@ impl WatchedCore {
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 while let Some(Heard { events, .. }) = self.announced.wait() {
-                    push(&self.protocol, follow_changes(&self.documents, &events));
+                    follow_changes(&self.documents, &events);
+                    pass_told_on(&self.protocol);
                 }
             });
             let _ended = EndedAtTheEnd(&self.announced);
@@ -98,8 +101,8 @@ impl WatchedCore {
 
     /// Passes on what was announced and not passed on yet.
     pub fn pass_on(&self) {
-        let events = self.announced.take();
-        push(&self.protocol, follow_changes(&self.documents, &events));
+        follow_changes(&self.documents, &self.announced.take());
+        pass_told_on(&self.protocol);
     }
 
     /// A connection that watches `document`, with the reply to its `Watch` read.
@@ -115,15 +118,19 @@ impl WatchedCore {
 
     /// Adds the whole of version A to `document`, which must be open.
     pub fn add_version_a(&self, document: &str) -> WireBlock {
-        let add = Request::AddBlock {
+        match send(&self.protocol, &self.adding_version_a(document)) {
+            Ok(Reply::Ok(Answer::BlockAdded { block })) => block,
+            other => panic!("expected the block, got {other:?}"),
+        }
+    }
+
+    /// The request to add the whole of version A to `document`.
+    pub fn adding_version_a(&self, document: &str) -> Request {
+        Request::AddBlock {
             document: document.to_string(),
             file: A_PATH.to_string(),
             node: self.whole_file(),
             place: WirePlace::Bottom,
-        };
-        match send(&self.protocol, &add) {
-            Ok(Reply::Ok(Answer::BlockAdded { block })) => block,
-            other => panic!("expected the block, got {other:?}"),
         }
     }
 
@@ -192,6 +199,7 @@ pub fn typed_at(block: &WireBlock, at: usize, text: &str) -> Request {
             block: block.number,
             version: block.version.clone(),
             last_change: block.last_change,
+            finding: block.finding,
             range: (at, at),
             text: text.to_string(),
         }],
@@ -215,8 +223,8 @@ pub fn summary(message: &Message) -> String {
 /// Types 200 edits on one connection, one after another, while another thread passes on what is
 /// announced, and gives what the connection read, in order, until the push of the last edit.
 pub fn read_while_typing_200_edits(core: &WatchedCore) -> Vec<String> {
-    let typing = core.watching("main");
     let block = core.add_version_a("main");
+    let typing = core.watching("main");
     let mut read = Vec::new();
     let mut read_until = |wanted: String| {
         while !read.contains(&wanted) {
@@ -263,8 +271,8 @@ pub fn assert_each_reply_came_before_its_push(read: &[String]) {
 /// connection gives that push and then the end, and that the second is told of what comes after.
 pub fn assert_closed_watchers_can_watch_again(core: &WatchedCore) {
     let (from_the_closed, again) = core.while_serving(|| {
-        let closed = core.watching("main");
         let block = core.add_version_a("main");
+        let closed = core.watching("main");
         send(&core.protocol, &typed_at(&block, 1037, "(")).unwrap();
         core.pass_on();
         close_watching(&core.protocol);
@@ -279,6 +287,26 @@ pub fn assert_closed_watchers_can_watch_again(core: &WatchedCore) {
     let from_the_closed: Vec<_> = from_the_closed.iter().map(summary).collect();
     assert_eq!(from_the_closed, ["pushed 1"]);
     assert_eq!(summary(&again), "pushed 2");
+}
+
+/// Has one of two clients that watch add version A, and checks that both are told of the list with the
+/// block in it, and that the one which added it reads its reply first.
+pub fn assert_an_added_block_reaches_every_watcher(core: &WatchedCore) {
+    let (added, told) = core.while_serving(|| {
+        let [adding, other] = [core.watching("main"), core.watching("main")];
+        ask(&adding, &core.adding_version_a("main")).unwrap();
+        (next(&adding), [next(&adding), next(&other)])
+    });
+
+    let Message::Reply(Reply::Ok(Answer::BlockAdded { block })) = added else {
+        panic!("expected the reply before the push, got {added:?}");
+    };
+    let changed = Message::Push(Push::BlocksChanged {
+        document: "main".to_string(),
+        order: vec![1],
+        blocks: vec![block],
+    });
+    assert_eq!(told, [changed.clone(), changed]);
 }
 
 /// Has a client close its own connection while another of its threads waits for a message there, and
@@ -316,6 +344,7 @@ pub fn changes_of_1_kib(count: usize) -> Vec<DocumentEvent> {
                 number,
                 old: version,
                 new: version,
+                finding: FindingNumber(0),
                 author: Author::Person,
                 edits: vec![BlockEdit {
                     range: 0..0,

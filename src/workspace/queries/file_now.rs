@@ -11,7 +11,7 @@ use crate::workspace::internals::domain::changes::{Changes, LastChange};
 use crate::workspace::internals::domain::disk_stamp::{BytesFound, DiskStamp, LastRead};
 use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::domain::last_seen::LastSeen;
+use crate::workspace::internals::domain::last_seen::{Edits, LastSeen};
 use crate::workspace::internals::domain::open_file::{ChangedFile, OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
@@ -58,12 +58,16 @@ pub(in crate::workspace) enum OnDisk {
 pub(in crate::workspace) struct Looked<F = OpenFile> {
     /// The file as it is now, or why it cannot be had.
     pub now: Result<FileNow<F>, Refusal>,
-    /// The open files with the disk's change in the file, or the file closed because it is gone.
+    /// The open files with the disk's change in the file, or with the file closed.
     pub open: OpenFiles,
-    /// The deletion to tell of when the look closed the file: it was open with nothing unsaved and
-    /// is gone from the disk. A `FileDeleted` by `Author::Disk`, with the version of the text held;
-    /// `now` is then the refusal `NoSuchFile`, or that of the folder at its path.
+    /// What to tell of when the look closed the file: it was held with nothing unsaved and
+    /// is gone from the disk, or is no longer UTF-8 there. A `FileDeleted` or a `FileUnreadable` by
+    /// `Author::Disk`, with the version of the text held;
+    /// `now` is then the refusal `NoSuchFile`, that of the folder at its path, or `NotUtf8`.
     pub closed: Option<Event>,
+    /// A `FileSettled` when the look recorded the nodes of typed text in the file it keeps in
+    /// `open` (see `look_in_nodes`). A command that is done tells of its own change instead.
+    pub settled: Option<Event>,
 }
 
 /// The file at `path` as it is now, for a query: [`look_at_the_disk`] without what it took in.
@@ -82,9 +86,11 @@ pub(in crate::workspace) fn file_now(
 /// file that is not there is refused as `NoSuchFile`, one whose bytes are not UTF-8 as
 /// `NotUtf8`, and one the disk cannot read with the disk's message.
 ///
-/// When a file that was open went from the path, it was set aside as it was held. The text found
+/// When a file that was open went from the path, or its bytes there stopped being UTF-8, with nothing
+/// unsaved, it is held as it was and closed to everyone (`OpenFile::is_closed_to_everyone`). A text found
 /// there again is then taken in as the next change from that text, by the disk, with no edits when it
-/// is the same (`file_not_open_now`), and the file is open again.
+/// is the same, and the file is open again. While it is not text again, only another way of being closed
+/// is news: bytes that are not UTF-8 where nothing was, or the other way round.
 ///
 /// An open file is compared with the disk:
 ///
@@ -95,11 +101,12 @@ pub(in crate::workspace) fn file_now(
 ///   disk version now, so nothing is unsaved (`disk_holds_what_is_held`);
 /// - the disk moved under unsaved edits: the file as held, edits and all;
 /// - the disk holds bytes that are not UTF-8 under unsaved edits: the same, a move
-///   (`held_file_beside`); with nothing unsaved it is refused as `NotUtf8`;
+///   (`held_file_beside`); with nothing unsaved it is closed, and refused as `NotUtf8`, with a
+///   `FileUnreadable` by the disk to be told of (`closed`);
 /// - the file is gone and nothing is unsaved: it is closed, and refused as `NoSuchFile`, with its
 ///   deletion by the disk to be told of (`closed`). With a folder at its path it is gone too, and the
 ///   refusal names the folder;
-/// - the file is gone under unsaved edits: the file as held, now last seen as `Gone`;
+/// - the file is gone under unsaved edits: the file as held, now last seen as `Gone(Unsaved)`;
 /// - the file is new, made here and never saved, and nothing is at its path: the file as held.
 ///   Anything else at the path is a move, as under any unsaved edits.
 ///
@@ -151,41 +158,34 @@ fn look(
         Ok(spelling) => spelling,
         Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
+    let held = open.held(path);
     if let Err(refusal) = path.check_spelling(spelling) {
-        return match open.get(path) {
+        return match held {
             Some(held) if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
             _ => Looked::refused(open.clone(), refusal),
         };
     }
-    match open.get(path) {
+    match held {
         Some(held) => held_file(workspace, open, path, held),
-        None => file_not_open_now(workspace, open, path),
+        None => file_not_held_now(workspace, open, path),
     }
 }
 
-/// The rows for a file that is not open. Where one is set aside, the disk's text is the next change
-/// from its text, as for any file that moved on the disk, and the file is open again.
-fn file_not_open_now(workspace: &Workspace, open: &OpenFiles, path: &FilePath) -> Looked {
+/// The rows for a file that is not held.
+fn file_not_held_now(workspace: &Workspace, open: &OpenFiles, path: &FilePath) -> Looked {
     let (on_disk, last_read) = match read_after_its_stamp(workspace, path) {
         Ok(read) => read,
         Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
-    let looked = match (on_disk, open.file_set_aside(path)) {
-        (OnDisk::Text(text), Some(held)) => {
-            let changed = file_taking_in(workspace, path, held, &text, Author::Disk);
-            Looked::taken_in(open, path, changed)
-        }
-        (OnDisk::Text(text), None) => {
+    let refused = |refusal| Looked::refused(open.clone(), refusal);
+    let looked = match on_disk {
+        OnDisk::Text(text) => {
             let file = file_first_read(workspace, path, text, open.last_change(path));
             Looked::kept(open.clone(), file, DiskNow::AsLastSeen)
         }
-        (OnDisk::NotText, _) => {
-            Looked::refused(open.clone(), Refusal::NotUtf8 { file: path.clone() })
-        }
-        (OnDisk::Folder, _) => Looked::refused(open.clone(), Refusal::a_folder(path)),
-        (OnDisk::Nothing, _) => {
-            Looked::refused(open.clone(), Refusal::NoSuchFile { file: path.clone() })
-        }
+        OnDisk::NotText => refused(Refusal::NotUtf8 { file: path.clone() }),
+        OnDisk::Folder => refused(Refusal::a_folder(path)),
+        OnDisk::Nothing => refused(Refusal::NoSuchFile { file: path.clone() }),
     };
     looked.remembering(path, last_read)
 }
@@ -222,17 +222,14 @@ fn held_file_now(
                 Looked::taken_in(open, path, changed)
             })
         }
-        OnDisk::NotText => {
-            held_file_beside(open, path, held, BytesFound::NotText).unwrap_or_else(|| {
-                Looked::refused(open.clone(), Refusal::NotUtf8 { file: path.clone() })
-            })
-        }
+        OnDisk::NotText => held_file_beside(open, path, held, BytesFound::NotText)
+            .unwrap_or_else(|| no_longer_text(open, path, held)),
         OnDisk::Folder if held.not_there_yet() => Looked::moved(open, held, DiskNow::Moved),
         OnDisk::Folder if held.unsaved() => Looked::refused(open.clone(), Refusal::a_folder(path)),
         OnDisk::Folder => gone(open, path, held, Refusal::a_folder(path)),
         OnDisk::Nothing if held.not_there_yet() => Looked::as_held(open, held),
         OnDisk::Nothing if held.unsaved() => {
-            let file = held.last_seen_as(LastSeen::Gone);
+            let file = held.last_seen_as(LastSeen::Gone(Edits::Unsaved));
             Looked::kept(open.with(path, file.clone()), file, DiskNow::Gone)
         }
         OnDisk::Nothing => {
@@ -262,7 +259,8 @@ fn held_file_for_a_key(
 
 /// The rows for a file that is open with a file on the disk, as far as they can be told from which bytes
 /// were `found` there. `None` when nothing is unsaved and the disk holds other bytes: then the text
-/// itself is needed, to be taken in, or the file is refused.
+/// itself is needed, to be taken in, or the file is closed. `None` too for a file closed to everyone,
+/// whatever was found: the very text held is news there, as the file is open again.
 ///
 /// Bytes that are not UTF-8 under unsaved edits are a move, like any other change of the disk: the
 /// edits are kept and a save is refused.
@@ -273,6 +271,7 @@ fn held_file_beside(
     found: BytesFound,
 ) -> Option<Looked> {
     match found {
+        _ if held.is_closed_to_everyone() => None,
         BytesFound::Text(version) if LastSeen::Version(version) == held.disk => {
             Some(Looked::as_held(open, held))
         }
@@ -284,13 +283,42 @@ fn held_file_beside(
     }
 }
 
-/// The file is not at its path any more, with nothing unsaved: it is closed and set aside, its
-/// deletion by the disk is to be told of, and the look is refused with `refusal`, which says what is
-/// there instead: nothing, or a folder.
+/// The file is not at its path any more, with nothing unsaved: it is closed to everyone, and the look is
+/// refused with `refusal`, which says what is there instead: nothing, or a folder.
 fn gone(open: &OpenFiles, path: &FilePath, held: &OpenFile, refusal: Refusal) -> Looked {
+    let seen = LastSeen::Gone(Edits::AllSaved);
+    let told = deleted_by_the_disk(path, held);
+    closed(open, path, held, seen, told, refusal)
+}
+
+/// The bytes at the file's path are not UTF-8, with nothing unsaved: it is closed to everyone, and the
+/// look is refused as `NotUtf8`.
+fn no_longer_text(open: &OpenFiles, path: &FilePath, held: &OpenFile) -> Looked {
+    let told = Event::FileUnreadable {
+        file: path.clone(),
+        version: held.text().version(),
+        author: Author::Disk,
+    };
+    let refusal = Refusal::NotUtf8 { file: path.clone() };
+    closed(open, path, held, LastSeen::NotText, told, refusal)
+}
+
+/// `held` closed to everyone, last seen as `seen`, with the event that is `told` of it. When it was seen
+/// so before, that was told already, and nothing is new.
+fn closed(
+    open: &OpenFiles,
+    path: &FilePath,
+    held: &OpenFile,
+    seen: LastSeen,
+    told: Event,
+    refusal: Refusal,
+) -> Looked {
+    if held.disk == seen {
+        return Looked::refused(open.clone(), refusal);
+    }
     Looked {
-        closed: Some(deleted_by_the_disk(path, held)),
-        ..Looked::refused(open.without(path), refusal)
+        closed: Some(told),
+        ..Looked::refused(open.with(path, held.last_seen_as(seen)), refusal)
     }
 }
 
@@ -304,7 +332,8 @@ fn disk_holds_what_is_held(open: &OpenFiles, path: &FilePath, held: &OpenFile) -
 
 /// `held` changed to the disk's text, as one step by `by`: the disk, or the author who drops the
 /// unsaved edits for what the disk holds. The diff runs over the whole file, since nobody
-/// saw which bytes went where. The disk's version is the one last seen now.
+/// saw which bytes went where. The disk's version is the one last seen now. For a file made where one
+/// went, `disk_text` is the text it is made with, and `create_file` says itself what was last seen.
 ///
 /// Typed edits are settled first, so the step is `by`'s alone. When their text does not parse, the
 /// steps start again at the disk's text.
@@ -345,10 +374,12 @@ pub(in crate::workspace) fn deleted_by_the_disk(path: &FilePath, held: &OpenFile
 impl<F> Looked<F> {
     /// What the look took in from the disk, to be announced: the deletion of the file it closed, or
     /// the change in the file, or nothing. A command announces it before its own event, and also
-    /// when it is then refused, since it keeps `open` either way.
+    /// when it is then refused, since it keeps `open` either way. Last comes `settled`, the nodes it
+    /// recorded of typed text.
     pub fn events_taken_in(&self) -> Vec<Event> {
         let changed = self.now.as_ref().ok().and_then(|now| now.taken_in.clone());
-        self.closed.clone().into_iter().chain(changed).collect()
+        let closed = self.closed.clone().into_iter();
+        closed.chain(changed).chain(self.settled.clone()).collect()
     }
 }
 
@@ -370,6 +401,7 @@ impl Looked {
                     },
                     now: Ok(FileNow { file, ..now }),
                     closed: self.closed,
+                    settled: self.settled,
                 }
             }
             now => Looked { now, ..self },
@@ -394,6 +426,7 @@ impl Looked {
             now: Ok(now),
             open,
             closed: None,
+            settled: None,
         }
     }
 
@@ -408,6 +441,7 @@ impl Looked {
             now: Ok(now),
             open,
             closed: None,
+            settled: None,
         }
     }
 
@@ -416,6 +450,7 @@ impl Looked {
             now: Err(refusal),
             open,
             closed: None,
+            settled: None,
         }
     }
 }

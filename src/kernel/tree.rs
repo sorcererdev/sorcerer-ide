@@ -59,7 +59,7 @@ pub struct Tree {
 }
 
 /// The name of the kind of node 0, which covers the whole text.
-const FILE_KIND: &str = "file";
+pub const FILE_KIND: &str = "file";
 
 /// The tags that tell, inside a node's hash, a stretch of the node's own bytes from a child's
 /// hash.

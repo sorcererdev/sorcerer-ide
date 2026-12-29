@@ -85,6 +85,7 @@ fn block(file: &str, text: &str) -> WireBlock {
         text: text.to_string(),
         version: "0".repeat(32),
         last_change: 0,
+        finding: 0,
         unsaved: false,
     }
 }
@@ -391,6 +392,7 @@ fn the_echo_of_an_edit_colours_nothing() {
         number: 1,
         old: was.version.clone(),
         new: "1".repeat(32),
+        finding: 0,
         author: "person".to_string(),
         edits: vec![WireEdit {
             range: (0, 0),

@@ -20,7 +20,7 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::{Settled, settle};
-use sorcerer_ide::workspace::main::{ParsesCounted, TestDisk, Workspace};
+use sorcerer_ide::workspace::main::{Announced, ParsesCounted, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
@@ -248,17 +248,93 @@ fn settle_with_nothing_typed() {
     assert_eq!(parses.so_far(), parsed);
 }
 
-/// Settling changes no text, so there is nothing to tell.
+/// Settling changes no text, so it tells of the nodes only: once, with the version they are of.
 #[test]
-fn settle_announces_nothing() {
+fn settling_announces_the_new_nodes() {
+    let (workspace, announced) = both_brackets_typed_and_heard();
+
+    assert_eq!(settle_a(&workspace), Settled::Recorded);
+
+    let events = announced.take();
+    assert_eq!(events, [the_nodes_of_version_c(&workspace)]);
+    assert_eq!(events[0].file_to_settle(), None);
+    assert_eq!(settle_a(&workspace), Settled::NothingToSettle);
+    assert_eq!(announced.take(), []);
+}
+
+/// After `(` alone nothing is recorded, so there is nothing to tell.
+#[test]
+fn a_broken_text_announces_nothing() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    type_the_opening_bracket(&workspace);
+    announced.take();
+
+    assert_eq!(settle_a(&workspace), Settled::NotParsing);
+
+    assert_eq!(announced.take(), []);
+}
+
+/// The replace settles the file on its way and is then refused: it tells of the nodes itself, as the
+/// `settle` after it finds nothing to do.
+#[test]
+fn a_refused_command_that_settled_announces_the_nodes() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    let now = id_at(&workspace, A_PATH, NOW);
+    type_both_brackets(&workspace);
+    announced.take();
+
+    changed_node(replace(&workspace, &now, NOW_COMMENTED));
+
+    assert_eq!(announced.take(), [the_nodes_of_version_c(&workspace)]);
+    assert_eq!(settle_a(&workspace), Settled::NothingToSettle);
+    assert_eq!(announced.take(), []);
+}
+
+/// `open_lines` keeps the file as it settled it, and changes no text, so it tells of the nodes.
+#[test]
+fn opening_lines_that_settled_announces_the_nodes() {
+    let (workspace, announced) = both_brackets_typed_and_heard();
+    let request = WholeLinesRequest {
+        file: file(A_PATH),
+        node: id_at(&workspace, A_PATH, NOW),
+    };
+
+    open_lines(&workspace, &request).unwrap();
+
+    assert_eq!(announced.take(), [the_nodes_of_version_c(&workspace)]);
+}
+
+/// The change it announces says as much, so neither the reply nor the announcements have more.
+#[test]
+fn a_replace_that_settled_replies_without_it() {
+    let (workspace, announced) = both_brackets_typed_and_heard();
+    let at_in_c = id_at(&workspace, A_PATH, AT);
+
+    let replaced = replace(&workspace, &at_in_c, AT_RENAMED).unwrap();
+
+    assert!(matches!(replaced.events[..], [Event::FileChanged { .. }]));
+    assert_eq!(announced.take(), replaced.events);
+}
+
+/// Version A with `(` and `)` typed and not settled, and what is announced from now on.
+fn both_brackets_typed_and_heard() -> (Workspace, Announced) {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     type_both_brackets(&workspace);
     announced.take();
+    (workspace, announced)
+}
 
-    assert_eq!(settle_a(&workspace), Settled::Recorded);
-
-    assert_eq!(announced.take(), []);
+/// The event that says the nodes of the example file are those of version C.
+fn the_nodes_of_version_c(workspace: &Workspace) -> Event {
+    let version = file_text(workspace, &file(A_PATH)).unwrap().version;
+    assert!(version.to_string().starts_with("f7dc094e"));
+    Event::FileSettled {
+        file: file(A_PATH),
+        version,
+    }
 }
 
 /// A line end is typed while `settle` parses version C. The parse is of a text the file no longer
@@ -829,10 +905,17 @@ fn only_a_change_and_a_rename_ask_to_settle_a_file() {
 
     let events = announced.take();
     let to_settle: Vec<_> = events.iter().map(Event::file_to_settle).collect();
-    // What was typed in, renamed, saved, deleted and made, in that order.
+    // What was typed in, renamed, saved, settled by the delete, deleted and made, in that order.
     assert_eq!(
         to_settle,
-        [Some(&file(A_PATH)), Some(&file(renamed)), None, None, None]
+        [
+            Some(&file(A_PATH)),
+            Some(&file(renamed)),
+            None,
+            None,
+            None,
+            None
+        ]
     );
 }
 

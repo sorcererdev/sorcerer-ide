@@ -162,9 +162,10 @@ fn sibling_below(file: &SettledFile, position: u32) -> Option<u32> {
 /// and then `fn b() {}`, text put before `b` lands below the blank line, so `#[test]` applies to
 /// the new text and `b` is no longer a test.
 fn leads(file: &SettledFile, above: u32, below: u32, facts: &LineFacts) -> bool {
-    let lines_down = file.lines(below).0 - file.lines(above).1;
+    // The kind is asked first, as it is known at once and the lines are not.
+    let lines_down = || file.lines(below).0 - file.lines(above).1;
     is_of_a_leading_kind(file, above, facts)
-        && lines_down <= 1
+        && lines_down() <= 1
         && only_leading_nodes_before(file, above, facts)
 }
 

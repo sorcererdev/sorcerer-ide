@@ -3,7 +3,7 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Message, Request};
+use sorcerer_ide::protocol::messages::{Message, Push, Request};
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::register::RegisterName;
@@ -547,6 +547,25 @@ fn a_push_while_it_runs() {
         agent_renames_at(desk);
         desk.press_with_the_reply_held(".");
     });
+}
+
+/// The document is read again after `fg` was taken out and before `x` is typed. Behind the last letter is
+/// no place for the cursor in `normal`, but the row is not done: `x` goes in there all the same.
+#[test]
+fn a_document_read_again_while_it_runs() {
+    let mut desk = desk_on("ab cd\ne fg\n");
+    desk.press("w C x escape j 0 w");
+
+    desk.press_with_the_reply_held(".");
+    let list_changed = Push::BlocksChanged {
+        document: "main".to_string(),
+        order: vec![1],
+        blocks: Vec::new(),
+    };
+    desk.view.take(Input::FromCore(Message::Push(list_changed)));
+    desk.let_the_reply_come();
+
+    assert_typed(&desk, "ab x\ne x\n", 7, "normal");
 }
 
 /// It stops there. What it had done is one undo, the record is kept, and nobody is left typing.

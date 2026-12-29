@@ -65,12 +65,15 @@ pub enum Event {
         author: Author,
         /// Which change to the file's path this is, counted since the core started.
         number: ChangeNumber,
+        /// The text before the change, of version `old`.
+        before: Text,
         /// The edits that lead from the text of `old` to `text`, in order.
         edits: Vec<Edit>,
         /// The text after the change, of version `new`.
         text: Text,
     },
-    /// A new file was made, open and not yet on the disk, with the text of `version`.
+    /// A new file was made, open and not yet on the disk, with the text of `version`. Where a file had
+    /// gone from the path, a `FileChanged` from the text that went comes right after it.
     FileCreated {
         file: FilePath,
         version: Version,
@@ -80,6 +83,13 @@ pub enum Event {
     /// file that was never saved give this. So does a file found gone from the disk and closed, by
     /// `Author::Disk`.
     FileDeleted {
+        file: FilePath,
+        version: Version,
+        author: Author,
+    },
+    /// The bytes at the file's path are not UTF-8 any more, found with nothing unsaved, and the file is
+    /// closed until they are; `version` is the text it held. It is always by `Author::Disk`.
+    FileUnreadable {
         file: FilePath,
         version: Version,
         author: Author,
@@ -97,16 +107,27 @@ pub enum Event {
         version: Version,
         author: Author,
     },
+    /// The nodes of a file are those of its text at `version` again, after typed edits, which are not
+    /// parsed: `settle` recorded them, or a command that settled on its way and then did not change the
+    /// file. No text changed, so there is no number and no author. It does not say that the text parses: a file
+    /// that was broken before the typing and still is has its one node, and a command that was then refused
+    /// tells of that too.
+    FileSettled { file: FilePath, version: Version },
 }
 
 impl Event {
     /// The file that is to be settled after this event, if there is one: the file that changed, or
     /// the new path of the one that was renamed. A file typed in and then renamed is held under its
-    /// new path only, so it is settled there. A file made, deleted or saved asks for nothing.
+    /// new path only, so it is settled there. A file made, deleted or saved asks for nothing. Neither does
+    /// one whose nodes were just recorded: to settle after that would go round for ever.
     pub fn file_to_settle(&self) -> Option<&FilePath> {
         match self {
             Event::FileChanged { file, .. } | Event::FileRenamed { to: file, .. } => Some(file),
-            Event::FileCreated { .. } | Event::FileDeleted { .. } | Event::FileSaved { .. } => None,
+            Event::FileCreated { .. }
+            | Event::FileDeleted { .. }
+            | Event::FileUnreadable { .. }
+            | Event::FileSaved { .. }
+            | Event::FileSettled { .. } => None,
         }
     }
 }

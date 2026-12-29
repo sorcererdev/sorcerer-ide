@@ -38,8 +38,9 @@ id = "domain-is-pure"
 text = """
 A feature's `internals/domain/` uses the kernel and the standard library only, and the
 vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
-`documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `FileText`,
-`LastChange`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`). It
+`documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
+`LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
+`WholeLines`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -82,13 +83,33 @@ keeps it through `Workspace::change` only if its file is still the same. Such a 
 once: one that writes to the disk or changes anything else itself is a finding. `delete_file`, which
 removes the file, calls `settle_before_the_lock` and then `Workspace::change` instead. The lock of `documents`
 is taken before the one of `workspace` and never after: code that calls `documents` while it holds
-`workspace`'s command lock is a finding. Only `src/main.rs` joins the features: its one thread gives
-each event to `follow_changes`, hands what that tells to `push`, then calls `settle`, and then has
-`take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed. When
+`workspace`'s command lock is a finding. A command of `documents` puts what is to be told in one line while
+it holds the documents' lock, and `tell` hands the line over in that order, one caller at a time. A command
+of `documents` that calls `tell`, a function given to `tell` that calls `tell`, and a
+caller of a command that may tell something that does not call `pass_told_on` after it, are findings. Only
+`src/main.rs` joins the features: its one thread gives
+each event to `follow_changes`, calls `pass_told_on`, then calls `settle`, and then has
+`take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed, and calls
+`keep_documents` after that look, also when it announced nothing. When
 the first two end in a panic it calls `catch_up` and then `close_watching`, in that order. The watcher of
 the folder only gives a hint, and only a core that serves starts it: a watcher that names a file, reads one
 or decides what a change means, or a client that watches, is a finding. No reply waits for a client to read
 a push."""
+
+[[rule]]
+id = "a-block-is-a-node-and-is-kept"
+text = """
+A block of `documents` is a node of a file. `find_again` finds it after each event that brings its file new
+nodes (`FileChanged`, `FileSettled`, and `FileRenamed` for the new path): it asks `marked_file` before it takes the
+documents' lock, since marking takes milliseconds and a key waits for that lock. A file read from the disk, written,
+parsed or marked by a finding with that lock held is a finding of this rule. An edit from before a guess that
+touched its block is made only when its whole line was kept (`KeptLines`), and never in another block: code that
+finds it a place in another way is a finding. A command that may change a list, or what a block's node is found
+by, ends with `keep_documents`, with the documents' lock free: the lock of the store is taken before it and
+never after, and `workspace` is asked last. Only the core that serves reads and writes the store, by calling
+`restore_documents` once before it serves; a client or an agent's bridge that calls it is a finding. So is code
+that moves or writes over a store of a later format, or one that was set aside. A person who removes a block
+forgets every undo group with an edit in its file; a finding that takes one out forgets none."""
 
 [[rule]]
 id = "the-view-and-the-window"

@@ -6,7 +6,7 @@ use crate::workspace::ChangeMade;
 use super::block_change::BlockChange;
 use super::document::Document;
 use super::groups::TypedChange;
-use super::own_changes::{BlockBytes, EditOfABlock, OwnChanges, WhoseText};
+use super::own_changes::{EditOfABlock, OwnChanges, WhoseText};
 
 /// A document whose blocks were taken through some changes, and what those did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,30 +59,18 @@ impl Followed {
         whose: &WhoseText,
         own: &OwnChanges,
     ) -> Followed {
+        let held_before = self.document.bytes_of_blocks(&own.file, change.old);
+        let edits = whose.block_by_block(&change.edits, &held_before);
         self.typed.push(TypedChange {
             file: own.file.clone(),
             number: change.number,
-            held_before: self.bytes_before(change, whose),
+            held_before,
         });
-        let edits = whose.block_by_block(&change.edits);
         let cut = ChangeMade {
             edits: edits.iter().map(|edit| edit.edit.clone()).collect(),
             ..change.clone()
         };
         self.through_one(&cut, &edits, own)
-    }
-
-    /// The bytes of the blocks typed in, in the text that the change starts from.
-    fn bytes_before(&self, change: &ChangeMade, whose: &WhoseText) -> Vec<BlockBytes> {
-        let blocks = whose.blocks().into_iter();
-        let held = blocks.filter_map(|number| {
-            let block = self.document.block(number).ok()?;
-            Some(BlockBytes {
-                block: number,
-                bytes: block.bytes_at(change.old)?,
-            })
-        });
-        held.collect()
     }
 
     fn through_one(

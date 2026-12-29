@@ -5,8 +5,12 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+
+use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::protocol::commands::{listen::listen, push::push, send::send, serve::serve};
+use sorcerer_ide::protocol::commands::{
+    listen::listen, pass_told_on::pass_told_on, send::send, serve::serve,
+};
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -77,9 +81,9 @@ impl Drop for InProcessCore {
 }
 
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended.
-/// It takes the four steps of the core's own program, in the same order: the documents follow the
-/// changes, the links that watch are told, the files are settled, and the workspace looks at one file it
-/// holds, once the disk was said to have changed.
+/// It takes the steps of the core's own program, in the same order: the documents follow the
+/// changes, the links that watch are told, the files are settled, the workspace looks at one file it
+/// holds, once the disk was said to have changed, after which the documents are kept.
 ///
 /// With `(` typed on one link, every link that watches is told of it, the one that typed after its
 /// reply. With two files changed on the disk, the links are told of the first before the second is
@@ -87,12 +91,13 @@ impl Drop for InProcessCore {
 fn pass_events_on(parts: &InProcessParts) {
     while let Some(heard) = parts.announced.wait() {
         for event in &heard.events {
-            let told = follow_changes(&parts.documents, std::slice::from_ref(event));
-            push(&parts.protocol, told);
+            follow_changes(&parts.documents, std::slice::from_ref(event));
+            pass_told_on(&parts.protocol);
         }
         settle_the_files_of(parts, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(parts);
+            keep_documents(&parts.documents);
         }
     }
 }

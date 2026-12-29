@@ -48,7 +48,8 @@ pub struct Typed {
     /// were followed or told before. They start right after the last change that the request names, also
     /// when the file had the named version more than once, and no number is missing before the first.
     /// A caller skips a number it has had, as `follow_changes` may have told it of one of them
-    /// meanwhile.
+    /// meanwhile. A change after a finding that the caller has not heard of has another `finding`
+    /// than its block, and the caller reads the document again.
     pub changes: Vec<BlockChange>,
 }
 
@@ -59,14 +60,16 @@ pub struct Typed {
 /// 2. Catch the blocks up with their files, so that each is where its text is now. A block that is
 ///    not there, or whose text is not known, is refused as `NoSuchBlock` or `BlockNotShown`.
 /// 3. Work out where each edit is in its block's text now, and so in the file (see
-///    `Block::in_the_file`), and make them all in one request to the workspace. Had a file one more
+///    `Document::in_the_files`), and make them all in one request to the workspace. Had a file one more
 ///    change meanwhile, go back to 2.
 /// 4. Take every block of those files through the change.
 /// 5. Put the change in the group, and forget the groups that were undone.
 ///
 /// What is typed in a block is in that block afterwards, also where two blocks touch, and wherever
 /// others put text in the meantime. An agent's line put exactly at the block's end is outside the
-/// block, and a key typed at that end lands before it.
+/// block, and a key typed at that end lands before it. An edit measured before a finding lands at the
+/// bytes it named, in the block that holds them now. A text put over bytes that are in two blocks now
+/// goes in the upper one, and the lower one only loses its part: that is one change and one undo.
 ///
 /// `(` at `51..51` in the block of `now` at version A is the byte 1,037 of the file. It gives version
 /// B, and the block is one byte longer. An edit with no text and no bytes is a change too.
@@ -182,7 +185,7 @@ fn blocks_by_file(
 ) -> Result<BTreeMap<FilePath, Vec<BlockNumber>>, DocumentsRefusal> {
     let mut by_file: BTreeMap<FilePath, Vec<BlockNumber>> = BTreeMap::new();
     for edit in edits {
-        let file = document.block(edit.block)?.file();
+        let file = document.block_or_one_that_went(edit.block)?.file();
         by_file.entry(file.clone()).or_default().push(edit.block);
     }
     Ok(by_file)
@@ -311,7 +314,7 @@ fn made_in_each_block(made: &Made) -> Vec<(BlockNumber, ChangeNumber)> {
     blocks
         .filter(|block| named.insert(*block))
         .filter_map(|block| {
-            let file = made.before.block(block).ok()?.file();
+            let file = made.before.block_or_one_that_went(block).ok()?.file();
             let mut files = made.edited.files.iter();
             let edited = files.find(|edited| edited.file == *file)?;
             Some((block, edited.number))

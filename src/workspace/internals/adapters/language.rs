@@ -82,6 +82,7 @@ const MARKDOWN_LINES_OF_A_BLOCK: [&str; 7] = [
 const RUST_LINE_FACTS: LineFacts = LineFacts {
     leading_kinds: &["attribute_item", "line_comment", "block_comment"],
     inner_comment_starts: &["//!", "/*!"],
+    inner_attribute_kinds: &["inner_attribute_item"],
     trailing_kinds: &["line_comment", "block_comment"],
     doc_comment_starts: &["///", "/**", "//!", "/*!"],
     separator: Some(','),
@@ -96,6 +97,7 @@ const RUST_LINE_FACTS: LineFacts = LineFacts {
 const LINE_FACTS_OF_COMMENTS: LineFacts = LineFacts {
     leading_kinds: &["comment"],
     inner_comment_starts: &[],
+    inner_attribute_kinds: &[],
     trailing_kinds: &["comment"],
     doc_comment_starts: &[],
     separator: None,

@@ -1,6 +1,6 @@
 //! Why the documents feature refused a request.
 
-use crate::workspace::Refusal;
+use crate::workspace::{FilePath, Refusal};
 
 use super::block::BlockNumber;
 use super::document_name::DocumentName;
@@ -22,14 +22,10 @@ pub enum DocumentsRefusal {
         kind: String,
         first_line: String,
     },
-    /// `block`, of the same file, is behind: its file is at another version than the one its
-    /// lines were measured in, so where they are now is not known and an overlap cannot be ruled
-    /// out.
-    BlockBehind { block: BlockNumber },
     /// The document has no block of this number.
     NoSuchBlock { block: BlockNumber },
-    /// `block` has no text to type in: its file is gone or cannot be read, or another file with another
-    /// text was made where it went, so that where the block's lines are is not known.
+    /// `block` has no text to type in: its file is gone or cannot be read, or the block's node was not
+    /// found in it, so that where the block's lines are is not known.
     BlockNotShown { block: BlockNumber },
     /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
     /// does in the 58 bytes of `now`.
@@ -41,14 +37,17 @@ pub enum DocumentsRefusal {
     NothingToUndo,
     /// No group was undone since the last edit was typed, or all were redone.
     NothingToRedo,
+    /// The block to take out is the last one the document has of `file`, which has edits that are not
+    /// saved: nobody would see them any more.
+    UnsavedEdits { file: FilePath },
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
 }
 
 impl DocumentsRefusal {
-    /// The refusal in plain words, as a person reads it. `BlockBehind` for block 2 is "block 2
-    /// of that file is behind its file, so an overlap cannot be ruled out.", and a refusal of the
+    /// The refusal in plain words, as a person reads it. `NoSuchBlock` for block 2 is "the document
+    /// has no block 2.", and a refusal of the
     /// workspace is its own text, such as "no such file: src/nothing.rs.".
     pub fn text(&self) -> String {
         match self {
@@ -62,9 +61,6 @@ impl DocumentsRefusal {
                 kind,
                 first_line,
             } => format!("the node overlaps block {block}, {kind} `{first_line}`."),
-            DocumentsRefusal::BlockBehind { block } => format!(
-                "block {block} of that file is behind its file, so an overlap cannot be ruled out."
-            ),
             DocumentsRefusal::NoSuchBlock { block } => {
                 format!("the document has no block {block}.")
             }
@@ -79,6 +75,9 @@ impl DocumentsRefusal {
             }
             DocumentsRefusal::NothingToUndo => "nothing to undo.".to_string(),
             DocumentsRefusal::NothingToRedo => "nothing to redo.".to_string(),
+            DocumentsRefusal::UnsavedEdits { file } => {
+                format!("{file} has unsaved edits, and this is its last block: save it first.")
+            }
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

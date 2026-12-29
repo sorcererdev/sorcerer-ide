@@ -312,6 +312,8 @@ impl View {
             }
             Push::FileSaved { file, version, .. } => self.take_a_save(file, version),
             Push::BlockLost { block, .. } => self.take_a_loss(*block),
+            // The list is not taken from the push yet: the document that is read has it.
+            Push::BlocksChanged { .. } => self.exchange.read_again(),
         }
     }
 
@@ -391,13 +393,20 @@ impl View {
 
     /// Brings every selection to a place that the text, which has changed, still has, and where the
     /// settings in force let its head rest.
+    ///
+    /// In the middle of a row the heads do not rest yet. A `.` that repeats `c w x` at a line's end has
+    /// taken the word out, and types `x` behind the last letter that is left. The settings in force are
+    /// not those of typing then, and would pull the head before that letter. The heads rest once the row
+    /// ends.
     fn put_the_selections_in_the_text(&mut self) {
         let text = self.text();
         self.selections = self
             .selections
             .kept_in(&text)
             .not_past_their_line_ends(&text);
-        self.rest_the_heads();
+        if !self.has_a_paused_row() {
+            self.rest_the_heads();
+        }
     }
 
     /// A moment has passed: the core may have a text to give by now that it had not, and whoever was

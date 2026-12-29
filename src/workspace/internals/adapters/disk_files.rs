@@ -1,5 +1,6 @@
 //! The disk files adapter: the files port of the workspace feature, as the running core uses it.
 
+use ignore::WalkBuilder;
 use std::fs::{File, Metadata, Permissions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -115,6 +116,50 @@ impl Files for DiskFiles {
     fn remove(&self, file: &FilePath) -> Result<(), String> {
         remove_if_there(&self.root.join(file.as_str())).map_err(|error| error.to_string())
     }
+
+    /// The walk passes over what it cannot read, so the root is asked first.
+    fn list(&self) -> Result<Vec<FilePath>, String> {
+        std::fs::read_dir(&self.root).map_err(|error| error.to_string())?;
+        let found = walk_of(&self.root).build().filter_map(Result::ok);
+        Ok(found
+            .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+            .filter_map(|entry| file_path_under(&self.root, entry.path()))
+            .collect())
+    }
+}
+
+/// The walk over what is under `root` and part of the repository: hidden files too, without what
+/// `.gitignore`, `.git/info/exclude` and the person's global ignore file name, and without
+/// anything named `.git`. The rules are Git's alone, so `.ignore` files, which are for other
+/// tools, are not read, nor is anything above the root. Every choice is made here, none left to
+/// the crate.
+fn walk_of(root: &Path) -> WalkBuilder {
+    let mut walk = WalkBuilder::new(root);
+    walk.hidden(false)
+        .parents(false)
+        .ignore(false)
+        .git_ignore(true)
+        .git_exclude(true)
+        .git_global(true)
+        // A `.git` that is a file counts too, as in a Git worktree. With this on, the rules of
+        // one repository also end at another that lies inside it, as they do for Git.
+        .require_git(true)
+        .ignore_case_insensitive(false)
+        .follow_links(false)
+        // A rule of the global file such as `/built` is read from this folder, else from the one
+        // the program was started in.
+        .current_dir(root)
+        .filter_entry(|entry| !entry.file_name().eq_ignore_ascii_case(".git"));
+    walk
+}
+
+/// The path of `found` from `root`, with `/` between its parts, or `None` when that is no
+/// [`FilePath`]: a name that is not UTF-8, or one with a `\` or a `:` in it.
+fn file_path_under(root: &Path, found: &Path) -> Option<FilePath> {
+    let under = found.strip_prefix(root).ok()?;
+    let parts = under.components().map(|part| part.as_os_str().to_str());
+    let parts: Option<Vec<&str>> = parts.collect();
+    FilePath::new(&parts?.join("/")).ok()
 }
 
 /// The spelling of `own`, the own path of what is there, with the parts `left` put back on the

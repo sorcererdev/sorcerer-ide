@@ -25,11 +25,14 @@ use sorcerer_ide::cli::queries::request_of_arguments::{
 };
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::keep_documents::keep_documents;
+use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
-    close_watching::close_watching, listen::listen, push::push, send::send, serve::serve,
+    close_watching::close_watching, listen::listen, pass_told_on::pass_told_on, send::send,
+    serve::serve,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -103,10 +106,13 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
+/// The documents that the last core kept are put back between the two: a second `serve` in the same place
+/// ends before that when it finds the sockets taken, and nobody can ask this one anything yet.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
+    put_the_documents_back(&ways_in.documents);
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
@@ -121,6 +127,14 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         scope.spawn(|| pass_events_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
+}
+
+/// Puts back the documents that the last core kept. After a panic in that the core serves all the same, and
+/// writes nothing in their place: one bad file would otherwise keep it from starting each time.
+fn put_the_documents_back(documents: &Documents) {
+    // It is refused only by a closed workspace, and nobody could ask for that yet.
+    let restore = || drop(restore_documents(documents));
+    going_on_after_a_panic(restore, documents_not_put_back_text);
 }
 
 /// Watches the repository's folder for changes made by other programs, until what this gives is dropped.
@@ -179,7 +193,8 @@ impl Drop for EndsEventsWhenDropped<'_> {
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
 /// before any file is settled, since that parses. The look at a file comes last: what it
 /// announces is passed on in the next turn, before the next file is looked at. So with ten files open
-/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two.
+/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two. After each look the
+/// documents are kept.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(heard) = ways_in.announced.wait() {
         for event in &heard.events {
@@ -188,6 +203,7 @@ fn pass_events_on(ways_in: &WaysIn) {
         settle_the_files_of(ways_in, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(ways_in);
+            keep_what_a_look_found_saved(ways_in);
         }
     }
 }
@@ -223,8 +239,8 @@ enum Ended {
 
 /// Has the documents follow `event`, and tells the windows that watch them.
 fn tell_of(ways_in: &WaysIn, event: &Event) {
-    let told = follow_changes(&ways_in.documents, std::slice::from_ref(event));
-    push(&ways_in.protocol, told);
+    follow_changes(&ways_in.documents, std::slice::from_ref(event));
+    pass_told_on(&ways_in.protocol);
 }
 
 /// Has the documents follow what they missed, and then every window connect again and read its document.
@@ -268,9 +284,25 @@ fn look_at_one_held_file(ways_in: &WaysIn) {
     }
 }
 
+/// Keeps the documents after a look at the disk, also one that announced nothing. When another program writes
+/// the very text that is held, the file is saved from then on, and no event says so. The hash of what was typed
+/// is worth a write now. A look that changed nothing of that writes nothing.
+fn keep_what_a_look_found_saved(ways_in: &WaysIn) {
+    going_on_after_a_panic(
+        || keep_documents(&ways_in.documents),
+        documents_not_kept_text,
+    );
+}
+
 fn change_not_passed_on_text() -> String {
     "the core failed while it passed a change on. No edit is lost: open windows connect again, and \
      then show the change."
+        .to_string()
+}
+
+fn documents_not_put_back_text() -> String {
+    "the core failed while it put the kept documents back, so blocks may be missing. The store is as it \
+     was, and nothing is kept until the core is started again."
         .to_string()
 }
 
@@ -307,6 +339,12 @@ fn held_file_not_looked_at_text() -> String {
         .to_string()
 }
 
+fn documents_not_kept_text() -> String {
+    "the core failed while it kept the documents after a look at the disk. No edit is lost, and it tries \
+     again after the next change."
+        .to_string()
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
@@ -329,7 +367,7 @@ impl WaysIn {
         let (workspace, disk, announced) = Workspace::real_watchable(root.to_path_buf());
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
-        let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+        let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
             protocol: Protocol::real(

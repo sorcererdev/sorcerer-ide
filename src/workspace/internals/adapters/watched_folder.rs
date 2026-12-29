@@ -1,7 +1,7 @@
 //! The watched folder adapter: what hints to the disk changes port when the core runs. It has the
 //! system tell of what happens under the repository's root.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use notify::event::{AccessKind, AccessMode};
@@ -54,12 +54,14 @@ fn hint_to(
 }
 
 /// Whether what the system `told` may mean that a file the core holds has changed. Anything does, an error
-/// too, but for two things:
+/// too, but for three things:
 ///
 /// - that a file was only opened, read or closed. Linux tells of that, and a look opens the file it looks
 ///   at, so the looks would never end. The close of a file that was open for writing is a hint: it is all
 ///   that Linux tells of a write through a memory map, and no look causes it;
-/// - what happens in `target/` alone, where a build writes thousands of files.
+/// - what happens in `target/` alone, where a build writes thousands of files;
+/// - what happens in `.git/sorcerer-ide/` alone, where the core itself keeps its documents: each time it
+///   wrote them it would look at every file it holds.
 fn is_a_hint(root: &Path, told: &notify::Result<Event>) -> bool {
     let Ok(event) = told else {
         return true;
@@ -67,10 +69,14 @@ fn is_a_hint(root: &Path, told: &notify::Result<Event>) -> bool {
     if event.need_rescan() {
         return true;
     }
-    let target = root.join("target");
-    let is_in_target_alone =
-        !event.paths.is_empty() && event.paths.iter().all(|path| path.starts_with(&target));
-    !leaves_the_file_as_it_was(event.kind) && !is_in_target_alone
+    !leaves_the_file_as_it_was(event.kind) && !is_all_in_silent_folders(root, &event.paths)
+}
+
+/// Whether each of `paths`, if there are any, is in a folder where nothing that happens is a hint.
+fn is_all_in_silent_folders(root: &Path, paths: &[PathBuf]) -> bool {
+    let silent = [root.join("target"), root.join(".git").join("sorcerer-ide")];
+    let is_silent = |path: &PathBuf| silent.iter().any(|folder| path.starts_with(folder));
+    !paths.is_empty() && paths.iter().all(is_silent)
 }
 
 /// Whether `kind` is of a file opened, read or closed, and not of one closed by a program that could write.

@@ -31,7 +31,8 @@ fn version_d() -> String {
         .replacen(at_in_a, at_in_d, 1)
 }
 
-/// Adds the whole of `file` at the bottom of `main`, as another client does. Nothing is pushed of it.
+/// Adds the whole of `file` at the bottom of `main`, as another client does. Only who watches by then is
+/// told of it.
 fn add_block_of(protocol: &Protocol, file: &str) -> WireBlock {
     let files_own_node = Request::Nodes {
         file: file.to_string(),
@@ -86,6 +87,7 @@ fn said(push: &Push) -> String {
         }
         Push::FileSaved { file, author, .. } => format!("{file} saved by {author}"),
         Push::BlockLost { block, .. } => format!("block {block} lost"),
+        Push::BlocksChanged { order, .. } => format!("the blocks are {order:?}"),
     }
 }
 
@@ -134,11 +136,18 @@ fn every_file_of_a_checkout_reaches_a_watching_window() {
     }
     core.disk.tell_something_changed();
 
-    // `src/f10.rs` comes before `src/f2.rs`.
+    // `src/f10.rs` comes before `src/f2.rs`. Each file has another first line then, so each block has
+    // another label.
     let in_path_order: Vec<String> = [1, 10, 2, 3, 4, 5, 6, 7, 8, 9]
-        .map(|block| format!("block {block} changed by disk"))
-        .to_vec();
-    assert_eq!(next_pushes(&link, 10), in_path_order);
+        .into_iter()
+        .flat_map(|block| {
+            [
+                format!("block {block} changed by disk"),
+                "the blocks are [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]".to_string(),
+            ]
+        })
+        .collect();
+    assert_eq!(next_pushes(&link, 20), in_path_order);
 }
 
 /// A watcher tells of the core's own save too. The core looks at that file before it looks at the
@@ -150,7 +159,11 @@ fn our_own_save_told_as_a_change_on_disk_is_only_a_save() {
     add_block_of(&core.protocol, SYSTEM_CLOCK_PATH);
     let link = watching_with_the_document_read(&core);
     link.ask(&typed_at(&block, 0, "// note\n")).unwrap();
-    assert_eq!(next_pushes(&link, 1), ["block 1 changed by person"]);
+    // The first line of the whole file is its label, and that is another one now.
+    assert_eq!(
+        next_pushes(&link, 2),
+        ["block 1 changed by person", "the blocks are [1, 2]"]
+    );
 
     let save = Request::SaveDocument {
         document: "main".to_string(),

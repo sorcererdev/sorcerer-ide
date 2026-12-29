@@ -39,7 +39,8 @@ each ending with something you can run:
    [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md) and
    part 3: [the core's half](docs/reports/2026-12-26-window-3-core.md) and
    [the window's](docs/reports/2026-12-27-window-3-view.md)). Part 4 makes a document of pieces of
-   several files.
+   several files. [The core's half](docs/reports/2026-12-29-window-4-core.md) of it is built, the window's
+   is not.
 6. History, then tasks dispatched to agents from the IDE.
 
 ## Layout

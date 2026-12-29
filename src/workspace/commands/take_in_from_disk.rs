@@ -39,7 +39,8 @@ pub enum MoreWaits {
 /// `FileChanged` by the disk and answers `Yes`; the second finds nothing and answers `No`. A file
 /// with unsaved edits is kept as it is and announces nothing, and after our own save the look
 /// finds the disk as last seen and announces nothing. A file the look refuses, such as one
-/// whose bytes are no longer UTF-8, is not the command's refusal: it answers `Ok`. A file found gone
+/// whose bytes are no longer UTF-8, is not the command's refusal: it answers `Ok`. Such a file is closed
+/// when nothing was unsaved, and one `FileUnreadable` by the disk is announced. A file found gone
 /// with nothing unsaved is closed, and one `FileDeleted` by the disk is announced; under unsaved
 /// edits it is kept, and nothing is announced. Once the closed file is there again, one
 /// `FileChanged` by the disk leads from the text that went to the text now, with no edits when it is

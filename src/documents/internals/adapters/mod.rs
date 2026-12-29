@@ -2,4 +2,7 @@
 //! its in-memory double. Only the feature's `main.rs` names them.
 
 // spellbook:region files-of-a-folder (from src/documents/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod git_folder;
+pub mod in_memory_document_store;
+pub mod json_document_store;
 // spellbook:end files-of-a-folder

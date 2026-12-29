@@ -57,7 +57,7 @@ fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
     let (workspace, _) = Workspace::real(root.to_path_buf());
     let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::real());
-    let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+    let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
     Protocol::real(workspace, agents, documents, Arc::new(sockets))
 }
 

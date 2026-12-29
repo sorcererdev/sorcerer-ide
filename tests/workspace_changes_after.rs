@@ -109,7 +109,8 @@ fn a_file_that_came_back_is_given_as_it_was_held_until_its_return_is_taken_in() 
     assert_eq!(numbers_after(&workspace, 0), (vec![1], version_a));
 }
 
-/// The last change given is the one that gave the text, until the look at the disk finds a newer text.
+/// The last change given is the one that gave the text. A newer text on the disk is not read until a
+/// command has taken it in.
 #[test]
 fn the_text_comes_with_the_changes_that_led_to_it() {
     let (workspace, disk) = Workspace::in_memory();
@@ -120,11 +121,18 @@ fn the_text_comes_with_the_changes_that_led_to_it() {
         file: file(A_PATH),
         after: LastChange::of_number_or_zero(1),
     };
+    let take_in = || {
+        disk.tell_something_changed();
+        while take_in_from_disk(&workspace) == Ok(MoreWaits::Yes) {}
+    };
 
     let now = text_and_changes(&workspace, &request).unwrap();
     disk.write(A_PATH, &VERSION_D);
-    let once_the_disk_changed = text_and_changes(&workspace, &request).unwrap();
+    let before_it_is_taken_in = text_and_changes(&workspace, &request).unwrap();
+    take_in();
+    let once_taken_in = text_and_changes(&workspace, &request).unwrap();
     disk.delete(A_PATH);
+    take_in();
     let refused = text_and_changes(&workspace, &request).unwrap_err();
 
     assert_eq!(now.text.text, VERSION_A);
@@ -132,7 +140,13 @@ fn the_text_comes_with_the_changes_that_led_to_it() {
     assert_eq!(now.changes[0].new, now.text.version);
     let last = LastChange::Numbered(now.changes[0].number);
     assert_eq!((last, last.number_or_zero()), (now.text.last_change, 2));
-    assert_eq!(once_the_disk_changed.text.text, *VERSION_D);
-    assert_eq!(once_the_disk_changed.changes, now.changes);
+    assert_eq!(before_it_is_taken_in, now);
+    assert_eq!(once_taken_in.text.text, *VERSION_D);
+    let numbers: Vec<u64> = once_taken_in
+        .changes
+        .iter()
+        .map(|change| change.number.get())
+        .collect();
+    assert_eq!(numbers, [2, 3]);
     assert_eq!(refused, Refusal::NoSuchFile { file: file(A_PATH) });
 }

@@ -59,8 +59,32 @@ impl Sample {
             self.name,
             self.text.len(),
             self.text.lines().count(),
-            self.text[..self.at].matches('\n').count() + 1,
+            self.line(),
         )
+    }
+
+    /// Ten of the `functions` in its text, spread over them all, the one that has the place typed in among
+    /// them. That place is in the function, or in the comment above it.
+    pub fn ten_of<T>(&self, functions: Vec<T>, lines_of: impl Fn(&T) -> (usize, usize)) -> Vec<T> {
+        let line = self.line();
+        let typed_in = functions.iter().position(|one| lines_of(one).1 >= line);
+        let typed_in = typed_in.expect("a function is at the place or below it");
+        let apart = functions.len() / 10;
+        let spread = functions.into_iter().skip(typed_in % apart).step_by(apart);
+        spread.take(10).collect()
+    }
+
+    /// How many bytes after the start of the first of `lines` it is typed in, if that is on one of them.
+    pub fn place_in(&self, lines: (usize, usize)) -> Option<usize> {
+        let lines_above = self.text.split_inclusive('\n').take(lines.0 - 1);
+        let start: usize = lines_above.map(str::len).sum();
+        let is_inside = lines.0 <= self.line() && self.line() <= lines.1;
+        is_inside.then(|| self.at - start)
+    }
+
+    /// The line that is typed in, from 1.
+    fn line(&self) -> usize {
+        self.text[..self.at].matches('\n').count() + 1
     }
 
     /// The path of the file in the repository made for it.

@@ -102,8 +102,9 @@ fn the_whole_lines_of_now() {
 
     assert_eq!(now.bytes, 986..1044);
     assert_eq!(now.lines, (35, 37));
-    assert_eq!(now.kind, "function_item");
-    assert_eq!(now.first_line, "fn now(&self) -> SystemTime {");
+    assert_eq!(now.mark.kind, "function_item");
+    assert_eq!(now.mark.first_line, "fn now(&self) -> SystemTime {");
+    assert!(now.mark.hash.to_string().starts_with("76887934"));
     assert!(!now.whole_file);
     assert!(now.version.to_string().starts_with("5613ed51"));
 }
@@ -112,16 +113,16 @@ fn the_whole_lines_of_now() {
 fn the_file_and_the_grammars_root_below_it_are_the_whole_file() {
     let workspace = workspace_with(A_PATH, VERSION_A);
 
-    for position in [0, 1] {
+    let [whole, root] = [0, 1].map(|position| {
         let node = held_at(&workspace, A_PATH, position);
+        lines_of(&workspace, A_PATH, node).unwrap()
+    });
 
-        let whole = lines_of(&workspace, A_PATH, node).unwrap();
-
-        assert_eq!(whole.bytes, 0..1046);
-        assert_eq!(whole.lines, (1, 38));
-        assert_eq!(whole.kind, "file");
-        assert!(whole.whole_file);
-    }
+    assert_eq!(whole.bytes, 0..1046);
+    assert_eq!(whole.lines, (1, 38));
+    assert_eq!(whole.mark.kind, "file");
+    assert!(whole.whole_file);
+    assert_eq!(root, whole);
 }
 
 #[test]

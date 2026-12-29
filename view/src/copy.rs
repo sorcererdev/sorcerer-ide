@@ -121,7 +121,8 @@ impl DocumentCopy {
     /// block they are given the oldest first.
     ///
     /// For a block at change 3 and version `v`, a change with a lower number is skipped, and so is
-    /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v`: it moves the version,
+    /// number 3 when its `new` is `v`. Number 4 is applied when its `old` is `v` and it was counted after
+    /// the finding that the block names, for its ranges are of that text. It moves the version,
     /// the number and the lines on, even with no edits. Any other change leaves the copy as it was, to
     /// be read again. A block whose file is gone is judged the same, by the text it keeps, and a change that
     /// is applied shows it again. So does the change that gave that text, told of after the loss (see
@@ -351,7 +352,9 @@ fn there_again(block: &WireBlock, change: &WireBlockChange) -> Option<WireBlock>
 
 /// `block` after `change`, or `None` when the change does not go on from its text.
 fn block_after(block: &WireBlock, change: &WireBlockChange) -> Option<WireBlock> {
-    let goes_on = change.number == block.last_change + 1 && change.old == block.version;
+    let goes_on = change.number == block.last_change + 1
+        && change.old == block.version
+        && change.finding == block.finding;
     Some(WireBlock {
         state: SHOWN.to_string(),
         reason: None,

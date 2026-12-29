@@ -5,20 +5,23 @@ use crate::agents::queries::sessions::sessions;
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::open_document::open_document;
 use crate::documents::commands::redo::redo;
+use crate::documents::commands::remove_block::remove_block;
 use crate::documents::commands::save_document::{SavedFile, save_document};
 use crate::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use crate::documents::commands::undo::undo;
 use crate::documents::queries::document_text::document_text;
+use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
-    DocumentNow, DocumentsRefusal, GroupNumber, InGroup, Place,
+    DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hex_start::{HexStart, HexStartError};
+use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDocument,
-    WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow, WirePlace, WireRefusal,
-    WireSavedFile, WireSession, WireUnsaved,
+    WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace,
+    WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -32,6 +35,8 @@ use crate::workspace::commands::look_again::look_again;
 use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::files::files;
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
@@ -199,6 +204,11 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             node,
             place,
         } => add_a_block(protocol, &document, &file, &node, place),
+        Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
+        Request::Files => files_to_pick_from(workspace),
+        Request::NodesToAdd { document, file } => {
+            nodes_of_a_file_to_add(protocol, &document, &file)
+        }
         Request::TypeInBlocks {
             document,
             edits,
@@ -237,7 +247,9 @@ fn document_of(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     Ok(Answer::Document(wire_document(now)))
 }
 
-/// `AddBlock`: the node's whole lines added to the document, and the new block as it is now.
+/// `AddBlock`: the node's whole lines added to the document, and the new block as it is now. Every
+/// connection that watches the document is told of it, the one that asked too: the link holds its pushes
+/// back until it has the reply.
 fn add_a_block(
     protocol: &Protocol,
     document: &str,
@@ -255,6 +267,7 @@ fn add_a_block(
         },
     };
     let block = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    pass_told_on(protocol);
     Ok(Answer::BlockAdded {
         block: wire_block(block),
     })
@@ -291,6 +304,7 @@ fn block_text_edit(edit: &WireBlockEdit) -> Result<BlockTextEdit, Refused> {
         block: BlockNumber(edit.block),
         version: hex_start(&edit.version)?,
         last_change: LastChange::of_number_or_zero(edit.last_change),
+        finding: FindingNumber(edit.finding),
         range: edit.range.0..edit.range.1,
         text: edit.text.clone(),
     })
@@ -333,6 +347,50 @@ fn save_a_document(protocol: &Protocol, document: &str) -> Result<Answer, Refuse
     })
 }
 
+/// `RemoveBlock`: the block taken out of the document. Every connection that watches the document is told
+/// of it, the one that asked too, after it has the reply.
+fn remove_a_block(protocol: &Protocol, document: &str, block: u64) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    remove_block(&protocol.documents, &name, BlockNumber(block)).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockRemoved {
+        document: name.to_string(),
+        block,
+    })
+}
+
+/// `Files`: the files of the repository.
+fn files_to_pick_from(workspace: &Workspace) -> Result<Answer, Refused> {
+    let found = files(workspace).map_err(wire_refusal)?;
+    let paths = found.iter().map(|file| file.as_str().to_string());
+    Ok(Answer::Files(paths.collect()))
+}
+
+/// `NodesToAdd`: the nodes of the file that may be added to the document.
+fn nodes_of_a_file_to_add(
+    protocol: &Protocol,
+    document: &str,
+    file: &str,
+) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let file = path(file)?;
+    let found = nodes_to_add(&protocol.documents, &name, &file).map_err(documents_refusal)?;
+    Ok(Answer::NodesToAdd(
+        found.into_iter().map(wire_node_to_add).collect(),
+    ))
+}
+
+fn wire_node_to_add(found: NodeToAdd) -> WireNodeToAdd {
+    let line = wire_node_line(found.node);
+    WireNodeToAdd {
+        node: line.node,
+        kind: line.kind,
+        lines: line.lines,
+        first_line: line.first_line,
+        in_block: found.in_block.map(|block| block.0),
+    }
+}
+
 fn wire_saved_file(saved: SavedFile) -> WireSavedFile {
     let (version, refusal) = match saved.outcome {
         Ok(version) => (Some(version.to_string()), None),
@@ -368,13 +426,13 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::BadName { .. } => "bad_document_name",
         DocumentsRefusal::NoSuchDocument { .. } => "no_such_document",
         DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
-        DocumentsRefusal::BlockBehind { .. } => "block_behind",
         DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
         DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
         DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
         DocumentsRefusal::GroupClosed { .. } => "group_closed",
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
+        DocumentsRefusal::UnsavedEdits { .. } => "unsaved_edits",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
 }
@@ -394,6 +452,7 @@ pub(super) fn wire_block_change(change: BlockChange) -> WireBlockChange {
         number: change.number.get(),
         old: change.old.to_string(),
         new: change.new.to_string(),
+        finding: change.finding.0,
         author: change.author.to_string(),
         edits: change.edits.into_iter().map(wire_edit).collect(),
         lines: change.lines,
@@ -411,7 +470,8 @@ fn wire_edit(edit: BlockEdit) -> WireEdit {
     }
 }
 
-fn wire_block(block: BlockNow) -> WireBlock {
+/// A block as a reply and a push both carry it.
+pub(super) fn wire_block(block: BlockNow) -> WireBlock {
     let (state, reason) = wire_state(&block.state);
     WireBlock {
         number: block.number.0,
@@ -424,6 +484,7 @@ fn wire_block(block: BlockNow) -> WireBlock {
         text: block.text,
         version: block.version.to_string(),
         last_change: block.last_change.number_or_zero(),
+        finding: block.finding.0,
         unsaved: block.unsaved,
     }
 }
@@ -432,7 +493,6 @@ fn wire_block(block: BlockNow) -> WireBlock {
 fn wire_state(state: &BlockState) -> (&'static str, Option<String>) {
     match state {
         BlockState::Shown => ("shown", None),
-        BlockState::Behind => ("behind", None),
         BlockState::Unreadable { reason } => ("unreadable", Some(reason.text())),
         BlockState::Lost => ("lost", None),
     }
@@ -517,6 +577,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
         Refusal::ChangedOnDisk { .. } => "changed_on_disk",
         Refusal::Unsaved { .. } => "unsaved",
         Refusal::Disk { .. } => "disk",
+        Refusal::FilesNotListed { .. } => "files_not_listed",
         Refusal::TextChanged { .. } => "text_changed",
         Refusal::NoSuchRange { .. } => "no_such_range",
         Refusal::EditsOverlap { .. } => "edits_overlap",
@@ -624,6 +685,18 @@ fn wire_event(event: Event) -> WireEvent {
             to: None,
             author: Some(author.to_string()),
         },
+        Event::FileUnreadable {
+            file,
+            version,
+            author,
+        } => WireEvent {
+            what: "file_unreadable".to_string(),
+            file: file.as_str().to_string(),
+            old: Some(version.to_string()),
+            new: None,
+            to: None,
+            author: Some(author.to_string()),
+        },
         Event::FileRenamed { from, to, author } => WireEvent {
             what: "file_renamed".to_string(),
             file: from.as_str().to_string(),
@@ -631,6 +704,15 @@ fn wire_event(event: Event) -> WireEvent {
             new: None,
             to: Some(to.as_str().to_string()),
             author: Some(author.to_string()),
+        },
+        // No reply carries this one: a command that is done announces its change instead.
+        Event::FileSettled { file, version } => WireEvent {
+            what: "file_settled".to_string(),
+            file: file.as_str().to_string(),
+            old: None,
+            new: Some(version.to_string()),
+            to: None,
+            author: None,
         },
     }
 }

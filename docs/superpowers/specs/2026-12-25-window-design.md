@@ -276,6 +276,8 @@ Which edits make one undo and in what order they are undone is not `workspace`'s
 
 ### 5.4 `documents`
 
+What a block is, its states and the store are now as in [the design of part 4](2026-12-28-window-4-pieces-design.md).
+
 A document is a named, ordered list of blocks. For now there is one, named `main`.
 
 A **block** is a file, a range of whole lines in it, the version that range is measured in, and

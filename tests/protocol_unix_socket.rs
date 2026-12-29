@@ -34,8 +34,9 @@ use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Reques
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{
     WatchedCore, all_until_closed, assert_a_client_can_close_its_connection,
-    assert_closed_watchers_can_watch_again, assert_each_reply_came_before_its_push,
-    changes_of_1_kib, next, next_ones, read_while_typing_200_edits, summary, typed_at,
+    assert_an_added_block_reaches_every_watcher, assert_closed_watchers_can_watch_again,
+    assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
+    read_while_typing_200_edits, summary, typed_at,
 };
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
@@ -68,7 +69,7 @@ fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let root = dir.path();
     let (workspace, _) = Workspace::real(root.to_path_buf());
     let workspace = Arc::new(workspace);
-    let documents = Arc::new(Documents::real(Arc::clone(&workspace)));
+    let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
     Protocol::real(
         workspace,
         Arc::new(Agents::real()),
@@ -455,8 +456,8 @@ fn a_push_crosses_the_socket() {
     let core = watched_core_on(&dir);
 
     let (reply, own, others) = core.while_serving(|| {
-        let [typing, reading] = [core.watching("main"), core.watching("main")];
         let block = core.add_version_a("main");
+        let [typing, reading] = [core.watching("main"), core.watching("main")];
         ask(&typing, &typed_at(&block, 1037, "(")).unwrap();
         let reply = next(&typing);
         core.pass_on();
@@ -476,6 +477,12 @@ fn a_reply_comes_before_the_push_its_edit_caused_over_the_socket() {
     let read = core.while_serving(|| read_while_typing_200_edits(&core));
 
     assert_each_reply_came_before_its_push(&read);
+}
+
+#[test]
+fn an_added_block_reaches_every_watcher_over_the_socket() {
+    let dir = repository();
+    assert_an_added_block_reaches_every_watcher(&watched_core_on(&dir));
 }
 
 /// The push is made while the text of the request is parsed, which it is then refused for.

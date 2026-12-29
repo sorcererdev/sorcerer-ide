@@ -6,13 +6,14 @@ mod support;
 
 use sorcerer_ide::documents::DocumentEvent;
 use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::next_message::next_message;
 use sorcerer_ide::protocol::commands::next_reply::next_reply;
 use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireBlockChange, WireNode,
+    Answer, LinkError, Message, Push, Reply, Request, WireBlockChange, WireNode, WirePlace,
 };
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -20,7 +21,8 @@ use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_fr
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, SessionNumber};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::watched_core::{
-    WatchedCore, assert_a_client_can_close_its_connection, assert_closed_watchers_can_watch_again,
+    WatchedCore, assert_a_client_can_close_its_connection,
+    assert_an_added_block_reaches_every_watcher, assert_closed_watchers_can_watch_again,
     assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
     read_while_typing_200_edits, summary, typed_at,
 };
@@ -54,8 +56,8 @@ fn two_watchers_see_each_others_edits_in_order() {
     let core = WatchedCore::in_memory();
 
     let (first, second) = core.while_serving(|| {
-        let [first, second] = [core.watching("main"), core.watching("main")];
         let block = core.add_version_a("main");
+        let [first, second] = [core.watching("main"), core.watching("main")];
         ask(&first, &typed_at(&block, 1037, "(")).unwrap();
         let mut read_first = vec![next(&first)];
         core.pass_on();
@@ -86,8 +88,8 @@ fn an_agents_change_reaches_a_watcher() {
     let core = WatchedCore::in_memory();
 
     let told = core.while_serving(|| {
-        let watched = core.watching("main");
         core.add_version_a("main");
+        let watched = core.watching("main");
         let digits = |digits: &str| HexStart::parse(digits).unwrap();
         let request = ReplaceNodeRequest {
             file: FilePath::new(A_PATH).unwrap(),
@@ -115,8 +117,8 @@ fn a_change_from_the_command_line_reaches_a_watcher_once() {
     let core = WatchedCore::in_memory();
 
     let (told, after) = core.while_serving(|| {
-        let watched = core.watching("main");
         core.add_version_a("main");
+        let watched = core.watching("main");
         let replace = Request::ReplaceNode {
             file: A_PATH.to_string(),
             node: WireNode {
@@ -142,8 +144,8 @@ fn a_save_reaches_a_watcher() {
     let core = WatchedCore::in_memory();
 
     let (typed, saved, pushed) = core.while_serving(|| {
-        let watched = core.watching("main");
         let block = core.add_version_a("main");
+        let watched = core.watching("main");
         ask(&watched, &typed_at(&block, 1037, "(")).unwrap();
         let save = Request::SaveDocument {
             document: "main".to_string(),
@@ -175,8 +177,8 @@ fn a_watcher_of_another_document_gets_nothing() {
 
     let read = core.while_serving(|| {
         let elsewhere = core.watching("notes");
-        let watched = core.watching("main");
         let block = core.add_version_a("main");
+        let watched = core.watching("main");
         ask(&watched, &typed_at(&block, 1037, "(")).unwrap();
         next(&watched);
         core.pass_on();
@@ -253,8 +255,8 @@ fn a_client_that_asks_without_reading_is_closed_before_its_replies_pile_up() {
     let one_mib = format!("// {}\n", "x".repeat(1024 * 1024));
 
     let (closed, read) = core.while_serving(|| {
-        let [idle, reading] = [core.watching("main"), core.watching("main")];
         let block = core.add_version_a("main");
+        let [idle, reading] = [core.watching("main"), core.watching("main")];
         ask(&reading, &typed_at(&block, 0, &one_mib)).unwrap();
         assert_eq!(summary(&next(&reading)), "typed 1");
         for _ in 0..70 {
@@ -334,8 +336,8 @@ fn a_window_that_watches_and_then_reads_the_document_misses_nothing() {
     let core = WatchedCore::in_memory();
 
     let (text, told) = core.while_serving(|| {
-        let typing = core.watching("main");
         let block = core.add_version_a("main");
+        let typing = core.watching("main");
         let opening = core.watching("main");
         ask(&typing, &typed_at(&block, 1037, "(")).unwrap();
         next(&typing);
@@ -398,12 +400,107 @@ fn block_lost_is_one_line_of_json() {
 }
 
 #[test]
+fn blocks_changed_is_one_line_of_json() {
+    let core = WatchedCore::in_memory();
+    let block = core.while_serving(|| core.add_version_a("main"));
+    let changed = Push::BlocksChanged {
+        document: "main".to_string(),
+        order: vec![2, 1],
+        blocks: vec![block.clone()],
+    };
+
+    let line = serde_json::to_string(&changed).unwrap();
+
+    let block = serde_json::to_string(&block).unwrap();
+    let expected = format!(
+        r#"{{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{block}]}}"#
+    );
+    assert_eq!(line, expected);
+    assert_eq!(changed.document(), "main");
+    assert_eq!(
+        serde_json::from_str::<Message>(&line).unwrap(),
+        Message::Push(changed)
+    );
+}
+
+#[test]
+fn an_added_block_reaches_every_watcher() {
+    assert_an_added_block_reaches_every_watcher(&WatchedCore::in_memory());
+}
+
+/// The requests to add each function of `file` at the bottom of `main`, from the top of the file down.
+fn adding_each_function(core: &WatchedCore, file: &str) -> Vec<Request> {
+    let functions = Request::Nodes {
+        file: file.to_string(),
+        kind: Some("function_item".to_string()),
+        lines: None,
+    };
+    let Ok(Reply::Ok(Answer::Nodes(functions))) = send(&core.protocol, &functions) else {
+        panic!("expected the nodes");
+    };
+    let adding = functions.into_iter().map(|function| Request::AddBlock {
+        document: "main".to_string(),
+        file: file.to_string(),
+        node: function.node,
+        place: WirePlace::Bottom,
+    });
+    adding.collect()
+}
+
+/// One thread adds 100 blocks, below the block of version A, while another has 100 changes to version A
+/// followed. Each hands out what waits, so either may push what the other put in line.
+#[test]
+fn what_is_told_has_the_order_it_happened_in() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    let functions: String = (1..=100).map(|n| format!("fn f{n}() {{}}\n")).collect();
+    disk.write("src/functions.rs", &functions);
+
+    let told = core.while_serving(|| {
+        let block = core.add_version_a("main");
+        let adding = adding_each_function(&core, "src/functions.rs");
+        let watched = core.watching("main");
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for add in adding {
+                    let added = answer(&core.protocol, add);
+                    assert!(matches!(added, Reply::Ok(_)), "{added:?}");
+                }
+            });
+            scope.spawn(|| {
+                for _ in 0..100 {
+                    let typed = answer(&core.protocol, typed_at(&block, 1037, "("));
+                    assert!(matches!(typed, Reply::Ok(_)), "{typed:?}");
+                    core.pass_on();
+                }
+            });
+        });
+        next_ones(&watched, 200)
+    });
+
+    let mut orders = Vec::new();
+    let mut changes = Vec::new();
+    for message in told {
+        match message {
+            Message::Push(Push::BlocksChanged { order, blocks, .. }) => {
+                let new: Vec<u64> = blocks.iter().map(|block| block.number).collect();
+                assert_eq!(order.last(), new.last());
+                orders.push(order);
+            }
+            other => changes.push(change_in(other).number),
+        }
+    }
+    let one_longer_each: Vec<Vec<u64>> = (2..=101).map(|last| (1..=last).collect()).collect();
+    assert_eq!(orders, one_longer_each);
+    assert!(changes.into_iter().eq(1..=100));
+}
+
+#[test]
 fn a_deleted_file_reaches_a_watcher_as_a_lost_block() {
     let core = WatchedCore::in_memory();
 
     let told = core.while_serving(|| {
-        let watched = core.watching("main");
         core.add_version_a("main");
+        let watched = core.watching("main");
         let the_file = NodesRequest {
             file: FilePath::new(A_PATH).unwrap(),
             kind: None,
@@ -436,31 +533,37 @@ fn take_in_and_pass_on(core: &WatchedCore) {
 }
 
 #[test]
-fn a_file_that_comes_back_reaches_a_watcher_as_a_change_after_the_loss() {
+fn a_file_that_comes_back_reaches_a_watcher_with_its_block_in_full() {
     let (core, disk) = WatchedCore::in_memory_and_its_disk();
 
     let (lost, back) = core.while_serving(|| {
-        let watched = core.watching("main");
         core.add_version_a("main");
+        let watched = core.watching("main");
         disk.delete(A_PATH);
         disk.tell_something_changed();
         take_in_and_pass_on(&core);
         disk.write(A_PATH, VERSION_A);
         disk.tell_something_changed();
         take_in_and_pass_on(&core);
-        (next(&watched), change_in(next(&watched)))
+        (next(&watched), next(&watched))
     });
 
     assert!(
         matches!(lost, Message::Push(Push::BlockLost { block: 1, .. })),
         "{lost:?}"
     );
+    let Message::Push(Push::BlocksChanged { order, blocks, .. }) = back else {
+        panic!("expected the push of the blocks, got {back:?}");
+    };
+    assert_eq!(order, [1]);
+    let [block] = &blocks[..] else {
+        panic!("not one block: {blocks:?}");
+    };
+    assert_eq!((block.number, block.last_change), (1, 1));
     assert_eq!(
-        (back.block, back.number, back.author.as_str()),
-        (1, 1, "disk")
+        (block.state.as_str(), block.text.as_str()),
+        ("shown", VERSION_A)
     );
-    assert!(back.old.starts_with("5613ed51"), "{}", back.old);
-    assert_eq!((back.new, back.edits), (back.old, vec![]));
 }
 
 #[test]
@@ -468,8 +571,8 @@ fn a_change_nobody_told_of_reaches_every_watcher_after_look_at_the_disk() {
     let (core, disk) = WatchedCore::in_memory_and_its_disk();
 
     let told = core.while_serving(|| {
-        let [asking, other] = [core.watching("main"), core.watching("main")];
         core.add_version_a("main");
+        let [asking, other] = [core.watching("main"), core.watching("main")];
         disk.write(A_PATH, &format!("// one\n{VERSION_A}"));
         ask(&asking, &Request::LookAtTheDisk).unwrap();
         assert_eq!(next(&asking), Message::Reply(Reply::Ok(Answer::Looking)));

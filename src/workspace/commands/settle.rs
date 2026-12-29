@@ -3,6 +3,7 @@
 
 use crate::kernel::text::Text;
 use crate::kernel::tree::{Parse, Tree};
+use crate::workspace::internals::domain::author::Event;
 use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::OpenFiles;
@@ -36,7 +37,8 @@ pub enum Settled {
 /// not parse, is never recorded. An id of `now` read in A is then refused as `NodeChanged`, and one
 /// of `at` is let through. After `(` alone the answer is `NotParsing`, and the edit goes on waiting.
 ///
-/// Settling changes no text, so it has no number and nothing is announced. It is refused only when
+/// Settling changes no text, so it has no number. When it answers `Recorded` it announces one
+/// `FileSettled`, with the version of the nodes it recorded; else nothing. It is refused only when
 /// the workspace is closed.
 pub fn settle(workspace: &Workspace, file: &FilePath) -> Result<Settled, Refusal> {
     let Some(text) = text_not_settled(workspace, file)? else {
@@ -85,9 +87,14 @@ fn text_not_settled(workspace: &Workspace, file: &FilePath) -> Result<Option<Tex
 
 /// Settles the file at `tree`, unless it no longer has the text that `tree`, a clean one, is of.
 fn record(workspace: &Workspace, file: &FilePath, tree: Tree) -> Result<Settled, Refusal> {
+    let version = tree.version();
     workspace.change(|open| {
         let (open, settled) = settled_in(open, file, tree);
-        Ok(Outcome::done(open, Vec::new(), settled))
+        let recorded = (settled == Settled::Recorded).then(|| Event::FileSettled {
+            file: file.clone(),
+            version,
+        });
+        Ok(Outcome::done(open, recorded.into_iter().collect(), settled))
     })
 }
 

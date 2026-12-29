@@ -2,12 +2,12 @@
 //! that watch them.
 
 use crate::documents::DocumentEvent;
-use crate::protocol::commands::answer::wire_block_change;
+use crate::protocol::commands::answer::{wire_block, wire_block_change};
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::Push;
 
 /// The `push` command: tells each of `events`, in order, to every connection that watches its
-/// document. `events` are what `follow_changes` gave.
+/// document. In the running core `events` are what `tell` hands over, and `pass_told_on` calls this.
 ///
 /// It puts them in each connection's queue and returns: it never waits for a client to read. With two
 /// windows watching `main` and `(` typed in one of them, both are told `block_changed`, and the one
@@ -40,6 +40,15 @@ fn push_of(event: DocumentEvent) -> Push {
         DocumentEvent::BlockLost { document, block } => Push::BlockLost {
             document: document.to_string(),
             block,
+        },
+        DocumentEvent::BlocksChanged {
+            document,
+            order,
+            blocks,
+        } => Push::BlocksChanged {
+            document: document.to_string(),
+            order: order.into_iter().map(|number| number.0).collect(),
+            blocks: blocks.into_iter().map(wire_block).collect(),
         },
     }
 }

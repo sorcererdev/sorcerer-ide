@@ -8,6 +8,7 @@ pub mod delete_file;
 pub mod delete_node;
 pub mod discard_edits;
 pub mod edit_text;
+pub mod hold_file;
 pub mod insert_node;
 pub mod look_again;
 pub mod open_lines;

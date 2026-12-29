@@ -60,8 +60,8 @@ impl Way {
 pub struct TypedChange {
     pub file: FilePath,
     pub number: ChangeNumber,
-    /// The bytes that each block typed in had just before the change. When the change is taken back,
-    /// they say which block a text that comes back belongs to.
+    /// The bytes that each block of the file had just before the change. When the change is taken back,
+    /// they say which block a text that comes back belongs to, while that block is there.
     pub held_before: Vec<BlockBytes>,
 }
 
@@ -183,7 +183,7 @@ impl Groups {
     /// Whether `refusal`, which the newest just met that way, is `ChangedSince` for the second time in
     /// a row. Then the person was told why, and the group before it is to be tried. The first refusal
     /// no longer counts once something was typed, a group was turned either way, or a file was made or
-    /// renamed (`without_edits_in`).
+    /// renamed, or a block of a file was removed (`without_edits_in`).
     pub fn refused_again(&self, way: Way, refusal: &Refusal) -> bool {
         let newest = self.newest(way).map(|group| group.number);
         matches!(refusal, Refusal::ChangedSince { .. })
@@ -208,7 +208,8 @@ impl Groups {
         self
     }
 
-    /// The groups without those that have an edit in `file`, made or undone.
+    /// The groups without those that have an edit in `file`, made or undone. Each goes whole, as half a group taken
+    /// back is not one undo.
     pub fn without_edits_in(mut self, file: &FilePath) -> Groups {
         let elsewhere =
             |group: &Arc<Group>| group.changes.iter().all(|change| change.file != *file);

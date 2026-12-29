@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::tell::tell;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::Documents;
@@ -24,6 +25,7 @@ use sorcerer_ide::workspace::{
     Author, FilePath, HeldNode, KEPT_CHANGES, LastChange, NodeLine, SessionNumber,
 };
 
+use crate::findings::{a_key_beside_a_finding, finding};
 use crate::harness::{Result, print_table};
 use crate::keys::{Typist, start_of};
 use crate::running_core::{RunningCore, TypingWindow};
@@ -54,13 +56,18 @@ pub fn measure_and_print() {
         print_table(&GROUPS.map(|keys| undo_of_a_group(&sample, keys)));
         print_memory_of_the_changes_kept(&sample);
     }
+    for sample in [Sample::longest_of_src(), Sample::of_5_000_lines()] {
+        println!("\nbeside a finding, ten blocks of {}", sample.description());
+        print_table(&finding(&sample));
+        print_table(&[a_key_beside_a_finding(&sample)]);
+    }
 }
 
-fn not_judged(name: &str, times: Vec<Duration>) -> Result {
+pub fn not_judged(name: &str, times: Vec<Duration>) -> Result {
     Result::of(name, None, times)
 }
 
-fn time_of(work: impl FnOnce()) -> Duration {
+pub fn time_of(work: impl FnOnce()) -> Duration {
     let started = Instant::now();
     work();
     started.elapsed()
@@ -126,7 +133,12 @@ fn settling(sample: &Sample) -> [Result; 3] {
     let mut settled = Vec::new();
     let mut held_up = Vec::new();
     let mut at_rest = Vec::new();
-    while_another_asks(&workspace, |longest| {
+    // To settle a file that is not open takes the command lock and does nothing else.
+    let not_open = FilePath::new("not_open.rs").expect("a plain name is a path");
+    let take_the_lock = || {
+        settle(&workspace, &not_open).expect("the workspace is open");
+    };
+    while_another_asks(take_the_lock, |longest| {
         for _ in 0..RUNS {
             typist.type_a_key();
             longest.start_again();
@@ -149,19 +161,19 @@ fn settling(sample: &Sample) -> [Result; 3] {
 }
 
 /// The longest time one call of the other thread took.
-struct Longest {
+pub struct Longest {
     nanoseconds: AtomicU64,
     calls: AtomicU64,
 }
 
 impl Longest {
     /// Forgets the calls so far, the one under way included.
-    fn start_again(&self) {
+    pub fn start_again(&self) {
         self.wait_for_a_call_to_end();
         self.nanoseconds.store(0, Ordering::SeqCst);
     }
 
-    fn so_far(&self) -> Duration {
+    pub fn so_far(&self) -> Duration {
         self.wait_for_a_call_to_end();
         Duration::from_nanos(self.nanoseconds.load(Ordering::SeqCst))
     }
@@ -174,10 +186,9 @@ impl Longest {
     }
 }
 
-/// Runs `measuring` while another thread asks the workspace, again and again, to settle a file that is
-/// not open: a command that takes the command lock and has nothing to do.
-fn while_another_asks(workspace: &Workspace, measuring: impl FnOnce(&Longest)) {
-    let not_open = FilePath::new("not_open.rs").expect("a plain name is a path");
+/// Runs `measuring` while another thread calls `ask` again and again. `ask` takes a lock and does nothing
+/// else, so the longest call tells about how long somebody held that lock.
+pub fn while_another_asks(ask: impl Fn() + Sync, measuring: impl FnOnce(&Longest)) {
     let longest = Longest {
         nanoseconds: AtomicU64::new(0),
         calls: AtomicU64::new(0),
@@ -186,9 +197,7 @@ fn while_another_asks(workspace: &Workspace, measuring: impl FnOnce(&Longest)) {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             while !done.load(Ordering::SeqCst) {
-                let took = time_of(|| {
-                    settle(workspace, &not_open).expect("the workspace is open");
-                });
+                let took = time_of(&ask);
                 let took = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
                 longest.nanoseconds.fetch_max(took, Ordering::SeqCst);
                 longest.calls.fetch_add(1, Ordering::SeqCst);
@@ -199,7 +208,7 @@ fn while_another_asks(workspace: &Workspace, measuring: impl FnOnce(&Longest)) {
     });
 }
 
-fn wait_for(time: Duration) {
+pub fn wait_for(time: Duration) {
     let started = Instant::now();
     while started.elapsed() < time {
         std::hint::spin_loop();
@@ -249,7 +258,7 @@ struct DocumentTypedIn {
 impl DocumentTypedIn {
     fn with(sample: &Sample, workspace: Workspace, announced: Announced) -> DocumentTypedIn {
         let workspace = Arc::new(workspace);
-        let documents = Documents::real(Arc::clone(&workspace));
+        let documents = Documents::in_memory(Arc::clone(&workspace));
         let add = AddBlockRequest {
             document: DocumentName::main(),
             file: Sample::path(),
@@ -275,6 +284,7 @@ impl DocumentTypedIn {
                 block: self.block.number,
                 version: start_of(&self.block.version.to_string()),
                 last_change: self.block.last_change,
+                finding: self.block.finding,
                 range: self.at..self.at,
                 text: "x".to_string(),
             }],
@@ -288,6 +298,7 @@ impl DocumentTypedIn {
         self.group = InGroup::Numbered(typed.group);
         self.at += 1;
         follow_changes(&self.documents, &self.announced.take());
+        tell(&self.documents, drop);
     }
 
     /// The function gets a comment after it, on its last line, which moves the place of the next key. The
@@ -325,7 +336,7 @@ fn first_of_kind(workspace: &Workspace, kind: &str) -> NodeLine {
     found.lines.into_iter().next().expect("there is one")
 }
 
-fn held(node: &NodeLine) -> HeldNode {
+pub fn held(node: &NodeLine) -> HeldNode {
     HeldNode {
         position: node.id.position,
         version: start_of(&node.id.version.to_string()),

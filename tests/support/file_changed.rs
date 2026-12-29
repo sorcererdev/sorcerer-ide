@@ -19,6 +19,7 @@ pub fn file_changed(path: &str, old: &str, change: Change, number: u64, author: 
         new: text.version(),
         author,
         number: (1..number).fold(ChangeNumber::FIRST, |latest, _| latest.next()),
+        before: old,
         edits: change.edits,
         text,
     }

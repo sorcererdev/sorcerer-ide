@@ -552,6 +552,7 @@ fn block(number: u64, state: &str) -> WireBlock {
         },
         version: "5613ed51aaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
         last_change: 0,
+        finding: 0,
         unsaved: false,
     }
 }
@@ -596,14 +597,6 @@ fn an_unsaved_block_says_so_on_its_line() {
 }
 
 #[test]
-fn a_block_that_is_behind_says_so_and_has_no_text() {
-    let shown = reply_text(&document_of(vec![block(1, "behind")]));
-
-    let expected = format!("document main, 1 block\n-- 1  {A_PATH}  lines 1-38  file  behind");
-    assert_eq!(shown.text, expected);
-}
-
-#[test]
 fn a_block_that_is_lost_says_so_and_has_no_text() {
     let shown = reply_text(&document_of(vec![block(1, "lost")]));
 
@@ -633,6 +626,16 @@ fn an_added_block_says_its_number_and_lines() {
     }));
 
     assert_eq!(shown.text, format!("added block 1: {A_PATH} lines 1-38"));
+}
+
+#[test]
+fn a_removed_block_says_its_number_and_document() {
+    let shown = reply_text(&Reply::Ok(Answer::BlockRemoved {
+        document: "main".to_string(),
+        block: 2,
+    }));
+
+    assert_eq!(shown.text, "removed block 2 of main");
 }
 
 #[test]

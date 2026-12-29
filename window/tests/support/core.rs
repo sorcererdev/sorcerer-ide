@@ -1,11 +1,13 @@
 //! A core for the window's tests, served in memory, and a view settled on it.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use async_channel::Receiver;
 use sorcerer_ide_view::colour::GrammarColours;
+use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
@@ -102,10 +104,16 @@ impl TestCore {
         ))
     }
 
-    /// `view`, which is about to open on `main`, once it has settled.
+    /// `view`, which is about to open on `main`, once it has settled. The core shows nothing in `main` before.
     pub fn settled(&self, mut view: View) -> Settled {
         let link = InProcessCoreLink::watching(&self.core, "main").unwrap();
         settle(&mut view, &link, WAIT).unwrap();
+        if !view.blocks().is_empty() {
+            // The core tells of the block that the view added right after its reply.
+            let added = link.next(Some(Instant::now() + WAIT)).unwrap().unwrap();
+            view.take(Input::FromCore(added));
+            settle(&mut view, &link, WAIT).unwrap();
+        }
         let (messages, for_the_window) = async_channel::unbounded();
         Settled {
             view,

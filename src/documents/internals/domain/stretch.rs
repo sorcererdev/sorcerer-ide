@@ -7,9 +7,10 @@ use crate::kernel::edit::Edit;
 
 use super::block_change::BlockEdit;
 
-/// Where an edit was typed, as one stretch sees it. It decides one thing, which the bytes do not
-/// say: whose text it is that is put exactly at the stretch's first or last byte, as two stretches
-/// may touch there.
+/// Where an edit was typed, as one stretch sees it. It says what the bytes do not say:
+/// whose text it is that is put exactly at the stretch's first or last byte, as two stretches
+/// may touch there. A text typed in the stretch also makes its edges count as kept (see
+/// `has_a_text_typed_in_it`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypedIn {
     /// In this stretch: the text is inside it.
@@ -29,6 +30,97 @@ enum Lies {
     After,
     /// Partly in the stretch and partly outside it, or all around it.
     Across,
+}
+
+/// Whether both edges of a stretch are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edges {
+    /// Every change left both in bytes that it kept exactly, or a text was typed in the stretch since the
+    /// last one that did not.
+    Kept,
+    /// A guessed edit reached over an edge, or held the whole stretch. The stretch goes on through the
+    /// changes all the same, and may be at the wrong place.
+    Guessed,
+}
+
+/// What the guesses of one change did to a stretch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guess {
+    /// None diffed a byte of it.
+    Elsewhere,
+    /// One diffed some of the stretch and nothing else.
+    Inside,
+    /// One reached over an edge, or held the whole stretch.
+    HeldOrCrossed,
+}
+
+impl Guess {
+    /// What is known of the stretch's edges after the change.
+    pub fn edges(self) -> Edges {
+        match self {
+            Guess::Elsewhere | Guess::Inside => Edges::Kept,
+            Guess::HeldOrCrossed => Edges::Guessed,
+        }
+    }
+
+    /// Whether one touched the stretch: held it, crossed it or lay inside it.
+    pub fn touched_it(self) -> bool {
+        self != Guess::Elsewhere
+    }
+}
+
+/// What the guesses among `edits`, one change, did to `stretch`. The stretch is measured in the
+/// text before the change, as is what a guessed edit diffed.
+///
+/// The disk's change of a whole file is a guess over all of it, so it holds the stretch
+/// `986..1044` and every other. An agent that replaces the node `990..1043` guesses inside that
+/// stretch.
+///
+/// A stretch with no bytes is held by a guess when its place is strictly inside what was diffed, or when
+/// that was the file's whole text, of `length_before` bytes. A guess that ends or begins at its place
+/// is elsewhere.
+pub fn guess_on(stretch: &Range<usize>, edits: &[Edit], length_before: usize) -> Guess {
+    let holds_or_crosses = |edit: &Edit| match edit {
+        Edit::Guessed { diffed, .. } => {
+            let is_of_the_whole_text = *diffed == (0..length_before);
+            let reaches_it = !diffed.is_empty() && overlap(diffed, stretch);
+            is_of_the_whole_text || (reaches_it && !is_guessed_inside(edit, stretch))
+        }
+        Edit::Exact { .. } | Edit::Moved { .. } => false,
+    };
+    let is_inside = |edit: &Edit| is_guessed_inside(edit, stretch);
+    if edits.iter().any(holds_or_crosses) {
+        Guess::HeldOrCrossed
+    } else if edits.iter().any(is_inside) {
+        Guess::Inside
+    } else {
+        Guess::Elsewhere
+    }
+}
+
+/// Whether one of `edits` puts a text in the stretch that was typed there. `typed_in` says where each was
+/// typed, in the same order, and one that is missing was typed elsewhere. Bytes only taken out are no text.
+pub fn has_a_text_typed_in_it(edits: &[Edit], typed_in: &[TypedIn]) -> bool {
+    let mut with_where = edits.iter().zip(typed_in);
+    with_where
+        .any(|(edit, typed_in)| *typed_in == TypedIn::ThisStretch && !edit.inserted().is_empty())
+}
+
+/// Whether `edit` was worked out by a diff of some of the stretch and of nothing else. Its text is then
+/// inside the stretch, also at the very edge: an agent that puts a doc comment above a function at the
+/// start of a line puts it at the first byte of that function's block.
+pub fn is_guessed_inside(edit: &Edit, stretch: &Range<usize>) -> bool {
+    let Edit::Guessed { diffed, .. } = edit else {
+        return false;
+    };
+    let is_within = stretch.start <= diffed.start && diffed.end <= stretch.end;
+    !diffed.is_empty() && is_within && diffed != stretch
+}
+
+/// Whether the two share a byte, or one that has no bytes is strictly inside the other. `986..1044` and
+/// `1044..1046` do not overlap, nor does `986..986` with either of them; `990..990` does with the first.
+pub fn overlap(one: &Range<usize>, other: &Range<usize>) -> bool {
+    one.start < other.end && other.start < one.end
 }
 
 /// The stretch after `edit`, and the part of the edit that is inside the stretch, if any is.

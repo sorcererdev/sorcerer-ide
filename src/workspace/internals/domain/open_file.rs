@@ -16,7 +16,7 @@ use super::changes::{ChangeNumber, Changes, KeptChange, TimeOfTheVersion};
 use super::disk_stamp::LastRead;
 use super::file_in_nodes::FileInNodes;
 use super::held_node::HeldNode;
-use super::last_seen::LastSeen;
+use super::last_seen::{Edits, LastSeen};
 use super::node_line::NodeLine;
 use super::node_now::NodeNow;
 use super::refusal::Refusal;
@@ -38,7 +38,7 @@ pub struct OpenFile {
     /// The typed edits since `tree` was made, or `None` when `tree` is the tree of `text`.
     unsettled: Option<Unsettled>,
     /// What was on the disk at the file's path when the workspace last looked. Edits are unsaved
-    /// when it is not `text`'s version.
+    /// or not as this and `text` say together (see `unsaved`).
     pub disk: LastSeen,
     /// What the last look that read the file at its path found there, or `None` when that is not known
     /// for certain: the file was never read, or something else was done to it since.
@@ -92,11 +92,28 @@ impl OpenFile {
         &self.text
     }
 
-    /// Whether the text held is not the one on the disk: edited and not saved, deleted from the
-    /// disk while edited, or made here and never saved. Version A opened and left alone has
-    /// nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
+    /// Whether the text held is one that the disk does not have and a person may still want: edited and not
+    /// saved, deleted from the disk while edited, or made here and never saved. Version A opened and left
+    /// alone has nothing unsaved; with `now` commented it has, until it is saved or `now` is put back.
+    ///
+    /// Once the file went under edits it stays unsaved, also when an undo brings back the text that was
+    /// saved: the core holds the only one. A file that is closed to everyone has nothing unsaved.
     pub fn unsaved(&self) -> bool {
-        self.disk != LastSeen::Version(self.text.version())
+        match self.disk {
+            LastSeen::Version(version) => version != self.text.version(),
+            LastSeen::NotThereYet | LastSeen::Gone(Edits::Unsaved) => true,
+            LastSeen::Gone(Edits::AllSaved) | LastSeen::NotText => false,
+        }
+    }
+
+    /// Whether nobody can read or change the file: it went from its path, or its bytes there are not
+    /// UTF-8, and nothing was unsaved. It is still held, as the text that the next change at its path
+    /// starts from. Such a file is said to be set aside.
+    pub fn is_closed_to_everyone(&self) -> bool {
+        matches!(
+            self.disk,
+            LastSeen::Gone(Edits::AllSaved) | LastSeen::NotText
+        )
     }
 
     /// Whether the file was made here and has never been written to the disk, so that a save must
@@ -292,7 +309,7 @@ impl OpenFile {
             });
         }
         let since = self.changes.since_the_latest(start, time);
-        let text = since.first()?.before.clone();
+        let text = since.first()?.made.before.clone();
         Some(KnownVersion { text, since })
     }
 

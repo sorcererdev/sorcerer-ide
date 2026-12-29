@@ -43,6 +43,14 @@ impl RecordingLink {
             .clone()
     }
 
+    /// Forgets the requests seen so far, so that a test counts only its own.
+    pub fn forget_the_requests_seen(&self) {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
     /// Every message that was taken off this link, the first first. One that still waits is not
     /// among them.
     pub fn messages_given(&self) -> Vec<Message> {

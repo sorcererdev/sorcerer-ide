@@ -82,6 +82,13 @@ pub enum Request {
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,
+    /// Take a block out of a document. Read as JSON:
+    /// `{"ask":"remove_block","document":"main","block":1}`.
+    RemoveBlock { document: String, block: u64 },
+    /// The files of the repository, to pick one from.
+    Files,
+    /// The nodes of a file that a person may add to a document.
+    NodesToAdd { document: String, file: String },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -122,6 +129,18 @@ pub struct WireNodeLine {
     pub first_line: String,
 }
 
+/// A node that a person may add to a document: its `lines` are the whole lines that a block of it
+/// would show, and `in_block` is the block of the document that is in its way, `null` when it can be
+/// added.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireNodeToAdd {
+    pub node: WireNode,
+    pub kind: String,
+    pub lines: (usize, usize),
+    pub first_line: String,
+    pub in_block: Option<u64>,
+}
+
 /// A file with unsaved edits, and whether the disk has moved since it was read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireUnsaved {
@@ -153,9 +172,9 @@ pub enum WirePlace {
 /// `shown`, `lines` `(1, 38)`, its 1,046 bytes in `text`, and `version` `5613ed51` followed by
 /// the other 24 digits.
 ///
-/// `state` is `shown` (the text is there), `behind` (the file is at another version than the one
-/// the block's lines were measured in), `unreadable` (the file is there but cannot be read) or
-/// `lost` (the file is gone, or a folder stands at its path). Only a shown block has `text`. For
+/// `state` is `shown` (the text is there), `unreadable` (the bytes at the file's path are not UTF-8
+/// text) or `lost` (the block's node is not found in its file, or the file is gone, or a folder
+/// stands at its path). Only a shown block has `text`. For
 /// `unreadable`, `reason` says why in plain words; for every other state it is `None` and is
 /// left out of the JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +194,11 @@ pub struct WireBlock {
     /// The number of the last change to the file that `text` holds, and 0 when the file was never
     /// changed. An edit of this text names it, as the file may have one version more than once.
     pub last_change: u64,
+    /// The number of the last finding that the block went through, and 0 when it went through none. A
+    /// finding looks for the nodes of a file's blocks again, and may move the edges of a block without a
+    /// change to the file. An edit of this text names it too.
+    #[serde(default)]
+    pub finding: u64,
     pub unsaved: bool,
 }
 
@@ -196,6 +220,10 @@ pub struct WireBlockEdit {
     pub block: u64,
     pub version: String,
     pub last_change: u64,
+    /// The `finding` that the block was read with. Left out, it is 0: the text is from before the block's
+    /// first finding.
+    #[serde(default)]
+    pub finding: u64,
     /// The first byte and the one after the last, counted from the block's first byte.
     pub range: (usize, usize),
     pub text: String,
@@ -219,6 +247,11 @@ pub struct WireBlockChange {
     pub number: u64,
     pub old: String,
     pub new: String,
+    /// The finding that the ranges of `edits` are counted after, 0 for none. Where it is not that of the
+    /// client's copy of the block, the change is not one of that copy's text, and the document is to be
+    /// read again.
+    #[serde(default)]
+    pub finding: u64,
     pub author: String,
     pub edits: Vec<WireEdit>,
     pub lines: (usize, usize),
@@ -242,9 +275,11 @@ pub struct WireSavedFile {
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
 /// `file_saved` (with `new` only, the version written), `file_created` (with `new` only),
-/// `file_deleted` (with `old` only, the version it held) or `file_renamed` (with `to` only, the new
+/// `file_deleted` or `file_unreadable` (with `old` only, the version it held; the second says that the
+/// bytes on the disk are no longer UTF-8) or `file_renamed` (with `to` only, the new
 /// path; `file` is the old one). Each carries `author`: `person`, `disk` or a session such as
-/// `session 1`.
+/// `session 1`. The one exception is `file_settled` (with `new` only, the version whose nodes were
+/// recorded), which has no author and which no reply carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireEvent {
     pub what: String,
@@ -309,6 +344,15 @@ pub enum Answer {
     BlockAdded {
         block: WireBlock,
     },
+    /// `RemoveBlock` took the block `block` out of `document`.
+    BlockRemoved {
+        document: String,
+        block: u64,
+    },
+    /// The files of the repository, in path order.
+    Files(Vec<String>),
+    /// The file's own node, and then every node that fills whole lines, in the order of the file.
+    NodesToAdd(Vec<WireNodeToAdd>),
     /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
     /// number of the change in each block's file. `changes` has every change after the ones that the
     /// request named, this one included, for every block of each file typed in: file by file, and oldest
@@ -405,11 +449,23 @@ pub enum Push {
         version: String,
         author: String,
     },
-    /// The file of one of the document's blocks was deleted, whoever deleted it, so the block is
-    /// lost: its text is gone and it shows as `lost`. A file with two blocks gives two of these. When
-    /// another program puts a file at the path again, the block is shown again by the `block_changed`
-    /// that goes on from its text, with no edits when the text is the same.
+    /// One of the document's blocks is lost: its node is not in its file any more, or the file was
+    /// deleted, whoever did it. Its text is gone and it shows as `lost`. A file with two blocks that goes
+    /// gives two of these. Once the block's node is found again, `blocks_changed` has the block in full.
     BlockLost { document: String, block: u64 },
+    /// The document's blocks changed otherwise than by an edit in them, whoever caused it, also when this
+    /// very connection asked for it and has the reply. `order` has the number of each block there is now,
+    /// top first, and `blocks` has in full those that are new, were found again after they were lost, are
+    /// on other lines or have another label than before, or cannot be read any more. When one of them has
+    /// another `finding` than before, every block of its file is there, with that number. With block 2 added
+    /// above block 1 it is
+    /// `{"push":"blocks_changed","document":"main","order":[2,1],"blocks":[{"number":2,...}]}`. A block
+    /// whose number is not in `order` is no longer in the document.
+    BlocksChanged {
+        document: String,
+        order: Vec<u64>,
+        blocks: Vec<WireBlock>,
+    },
 }
 
 impl Push {
@@ -418,7 +474,8 @@ impl Push {
         match self {
             Push::BlockChanged { document, .. }
             | Push::FileSaved { document, .. }
-            | Push::BlockLost { document, .. } => document,
+            | Push::BlockLost { document, .. }
+            | Push::BlocksChanged { document, .. } => document,
         }
     }
 }

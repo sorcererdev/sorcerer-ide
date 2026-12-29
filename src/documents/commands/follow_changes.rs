@@ -1,37 +1,48 @@
 //! The `follow_changes` command of the documents feature: moves the blocks of every document
-//! through the changes to their files, and gives what is to be told of them.
+//! through the changes to their files, and puts what is to be told of them in line.
 
-use crate::documents::internals::domain::document_event::DocumentEvent;
+use crate::documents::commands::find_again::find_again;
+use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::main::Documents;
 use crate::workspace::{ChangeMade, Event};
 
 /// The `follow_changes` command: moves the blocks of every document through the changes among
-/// `events`, which the workspace announced, and gives what is to be told of them, in the same order.
+/// `events`, which the workspace announced, and finds their nodes again. What is to be told of them waits,
+/// in the same order, for `tell`, which the caller calls next.
 ///
-/// - A `FileChanged` takes each block of the file through the change and gives one `BlockChanged`
+/// - A `FileChanged` takes each block of the file through the change and tells one `BlockChanged`
 ///   for it, even when nothing changed inside the block. A block that followed the change already
-///   does not move again; what the change did to it is told once (see `Block::follow`). A block
-///   measured in another version than the change starts from is left behind, with nothing told.
-/// - A `FileSaved` gives one `FileSaved` for each document with a block of the file.
-/// - A `FileDeleted`, whoever its author, gives one `BlockLost` for each block of the file, in each
-///   document with one, in the document's order and also for a block that was left behind. When
-///   another program puts a file at the path again, that is a `FileChanged` from the text that went,
-///   and the lost block follows it as any other. The groups stay, as the edits are kept until then.
-/// - A file made or renamed gives nothing. The numbers of a path's changes never begin
-///   again, so a block has nothing to forget. The groups with an edit in the file are forgotten:
-///   the workspace no longer keeps those edits under that path, and an undo of them would only be
-///   refused.
+///   does not move again; what the change did to it is told once (see `Block::follow`). Of a lost
+///   block nothing is told. Then the nodes of the file's blocks are found again.
+/// - A `FileSettled` finds them again too: typed text has its nodes now. The event does not say that the
+///   file parses, nor that it is still at that version, and the finding asks the workspace for both.
+/// - Finding tells one `BlockLost` for each block whose node is not there any more, and one
+///   `BlocksChanged` with those that are new, found again, elsewhere or labelled otherwise. When an edge
+///   moved, or a block is new or went, it has every block of the file, with a new number. When finding
+///   changes nothing, nothing is told (see `Document::told_of_the_finding`).
+/// - A `FileSaved` tells one `FileSaved` for each document with a block of the file.
+/// - A `FileDeleted`, whoever its author, tells one `BlockLost` for each block of the file that was not
+///   lost, in the document's order. The groups stay, as the edits are kept until then.
+/// - A `FileUnreadable` tells one `BlocksChanged` for each document with a block of the file, with those
+///   blocks as `unreadable`.
+/// - A `FileCreated` does nothing. Where a file went before, the change from its old text to the new one
+///   comes next as a `FileChanged` and has the blocks looked for. The groups stay: the workspace
+///   keeps the edits of the path from before the file went, and says itself which it can take back.
+/// - A `FileRenamed` tells one `BlockLost` for each block of the old path that was not lost, and has the
+///   blocks of the new path looked for in the file that is there now. The groups with an edit in either
+///   are forgotten: the workspace does not keep those edits under a new path, and an undo of them would
+///   only be refused.
 ///
 /// With `(` typed at byte 1,037 of version A, a block of the whole file is told `1037..1037 "("`,
 /// and the block of `at`, which ends above, is told of the new version and no edits.
-pub fn follow_changes(documents: &Documents, events: &[Event]) -> Vec<DocumentEvent> {
-    events
-        .iter()
-        .flat_map(|event| follow(documents, event))
-        .collect()
+pub fn follow_changes(documents: &Documents, events: &[Event]) {
+    for event in events {
+        follow(documents, event);
+    }
+    keep_documents(documents);
 }
 
-fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
+fn follow(documents: &Documents, event: &Event) {
     match event {
         Event::FileChanged {
             file,
@@ -39,6 +50,7 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
             new,
             author,
             number,
+            before,
             edits,
             text,
         } => {
@@ -46,35 +58,29 @@ fn follow(documents: &Documents, event: &Event) -> Vec<DocumentEvent> {
                 number: *number,
                 old: *old,
                 new: *new,
+                before: before.clone(),
                 edits: edits.clone(),
                 text: text.clone(),
                 author: *author,
             };
-            documents.held.follow(file, &change)
+            documents.held.follow(file, &change);
+            find_again(documents, file);
         }
+        Event::FileSettled { file, .. } => find_again(documents, file),
         Event::FileSaved {
             file,
             version,
             author,
-        } => {
-            let documents = documents.held.with_a_block_of(file).into_iter();
-            let saved = documents.map(|document| DocumentEvent::FileSaved {
-                document,
-                file: file.clone(),
-                version: *version,
-                author: *author,
-            });
-            saved.collect()
-        }
-        Event::FileCreated { file, .. } => {
-            documents.held.forget_edits_in(file);
-            Vec::new()
-        }
-        Event::FileDeleted { file, .. } => documents.held.losing(file),
+        } => documents.held.saved(file, *version, *author),
+        Event::FileCreated { .. } => {}
+        Event::FileDeleted { file, .. } => documents.held.lose(file),
+        Event::FileUnreadable { file, .. } => documents.held.cannot_read(file),
         Event::FileRenamed { from, to, .. } => {
             documents.held.forget_edits_in(from);
             documents.held.forget_edits_in(to);
-            Vec::new()
+            documents.held.lose(from);
+            documents.held.forget_where_blocks_are_in(to);
+            find_again(documents, to);
         }
     }
 }

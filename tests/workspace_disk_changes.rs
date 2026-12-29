@@ -15,16 +15,22 @@ use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, Created,
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, Edited, edit_text};
+use sorcerer_ide::workspace::commands::hold_file::hold_file;
 use sorcerer_ide::workspace::commands::look_again::look_again;
 use sorcerer_ide::workspace::commands::open_lines::open_lines;
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
-use sorcerer_ide::workspace::{Author, Event, FilePath, Refusal, TextEdit, TimeOfTheVersion};
+use sorcerer_ide::workspace::{
+    Author, ChangeNumber, Event, FilePath, LastChange, Refusal, SessionNumber, TextEdit,
+    TimeOfTheVersion,
+};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, VERSION_D, held};
 
@@ -134,6 +140,15 @@ fn gone_from_the_disk(path: &str, text: &str) -> Event {
     }
 }
 
+/// The disk holds bytes at `path` that are not UTF-8, where a file held `text`.
+fn unreadable_on_the_disk(path: &str, text: &str) -> Event {
+    Event::FileUnreadable {
+        file: file(path),
+        version: Text::new(text).version(),
+        author: Author::Disk,
+    }
+}
+
 /// A person makes a file at `path`.
 fn create(workspace: &Workspace, path: &str, text: &str) -> Result<Created, Refusal> {
     let request = CreateFileRequest {
@@ -168,6 +183,16 @@ fn version_a_gone() -> (Workspace, TestDisk, Announced) {
     (workspace, disk, announced)
 }
 
+/// Version A, open, once its file held bytes that are not UTF-8 and the core was told.
+fn version_a_unreadable() -> (Workspace, TestDisk, Announced) {
+    let (workspace, disk, announced) = over_version_a();
+    disk.write_bytes(A_PATH, &[0xff]);
+    disk.tell_something_changed();
+    let unreadable = [unreadable_on_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(taken_in(&workspace, &announced), unreadable);
+    (workspace, disk, announced)
+}
+
 /// Puts `text` at the path of version A, and tells the core.
 fn back_with(disk: &TestDisk, text: &str) {
     disk.write(A_PATH, text);
@@ -189,9 +214,15 @@ fn in_short(events: &[Event]) -> Vec<String> {
             let (number, old, new) = (number.get(), start(*old), start(*new));
             format!("change {number} by {author:?}: {old} to {new}")
         }
+        Event::FileCreated {
+            version, author, ..
+        } => format!("made by {author:?}: {}", start(*version)),
         Event::FileDeleted {
             version, author, ..
         } => format!("gone by {author:?}: {}", start(*version)),
+        Event::FileUnreadable {
+            version, author, ..
+        } => format!("unreadable by {author:?}: {}", start(*version)),
         other => panic!("not of a text: {other:?}"),
     });
     said.collect()
@@ -324,7 +355,8 @@ fn a_folder_or_bytes_that_are_not_text_do_not_stop_it() {
     disk.tell_something_changed();
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
-    assert_eq!(announced.take(), []);
+    let unreadable = [unreadable_on_the_disk("src/a.rs", "fn a() {}\n")];
+    assert_eq!(announced.take(), unreadable);
 
     assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
     let gone = [gone_from_the_disk("src/b.rs", "fn a() {}\n")];
@@ -385,6 +417,34 @@ fn a_file_gone_under_unsaved_edits_announces_nothing() {
     assert_eq!(unsaved_files(&workspace).unwrap(), [unsaved]);
 }
 
+/// The core holds the only text there is, so it is unsaved though it is the one that was saved.
+#[test]
+fn an_undo_back_to_the_saved_text_of_a_file_that_went_stays_unsaved() {
+    let (workspace, disk, announced) = over_version_a();
+    type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "x");
+    disk.delete(A_PATH);
+    disk.tell_something_changed();
+    taken_in(&workspace, &announced);
+    let typed = TypedEdit {
+        file: file(A_PATH),
+        number: ChangeNumber::FIRST,
+    };
+    let request = TakeBackRequest {
+        edits: vec![typed],
+        author: Author::Person,
+    };
+
+    take_back(&workspace, &request).unwrap();
+
+    let now = file_text(&workspace, &file(A_PATH)).unwrap();
+    assert_eq!((now.text.as_str(), now.unsaved), (VERSION_A, true));
+    let unsaved = UnsavedFile {
+        file: file(A_PATH),
+        disk_moved: true,
+    };
+    assert_eq!(unsaved_files(&workspace).unwrap(), [unsaved]);
+}
+
 #[test]
 fn a_file_made_where_one_went_is_announced_after_the_deletion() {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
@@ -394,14 +454,14 @@ fn a_file_made_where_one_went_is_announced_after_the_deletion() {
 
     let created = create(&workspace, A_PATH, "fn a() {}\n").unwrap();
 
-    let made = Event::FileCreated {
-        file: file(A_PATH),
-        version: Text::new("fn a() {}\n").version(),
-        author: Author::Person,
-    };
-    let both = [gone_from_the_disk(A_PATH, VERSION_A), made];
-    assert_eq!(created.events, both);
-    assert_eq!(announced.take(), both);
+    let (old, new) = (version_start(VERSION_A), version_start("fn a() {}\n"));
+    let all = [
+        format!("gone by Disk: {old}"),
+        format!("made by Person: {new}"),
+        format!("change 1 by Person: {old} to {new}"),
+    ];
+    assert_eq!(in_short(&created.events), all);
+    assert_eq!(announced.take(), created.events);
 }
 
 /// The text does not parse, so nothing is made. The file that went is closed all the same.
@@ -609,28 +669,53 @@ fn a_file_deleted_here_and_made_by_another_program_is_one_change_by_the_disk() {
     assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
 }
 
-/// The file made here is another one: once it is dropped, what another program puts at the path is a
-/// change from its text, and not from version A.
+/// The path has one history, whoever puts a text there: another program, or a session through the core.
 #[test]
-fn a_file_made_here_where_one_went_drops_what_was_set_aside() {
+fn a_file_made_here_where_one_went_is_the_next_change_from_its_text() {
     let (workspace, disk, announced) = version_a_gone();
-    create(&workspace, A_PATH, "fn a() {}\n").unwrap();
+    back_with(&disk, &VERSION_D);
+    taken_in(&workspace, &announced);
+    disk.delete(A_PATH);
+    disk.tell_something_changed();
+    taken_in(&workspace, &announced);
+    let request = CreateFileRequest {
+        file: file(A_PATH),
+        text: "fn a() {}\n".to_string(),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+
+    let created = create_file(&workspace, &request).unwrap();
+
+    let (old, new) = (version_start(&VERSION_D), version_start("fn a() {}\n"));
+    let session = "Session(SessionNumber(1))";
+    let both = [
+        format!("made by {session}: {new}"),
+        format!("change 2 by {session}: {old} to {new}"),
+    ];
+    assert_eq!(in_short(&created.events), both);
+    assert_eq!(announced.take(), created.events);
+    let not_on_the_disk_yet = UnsavedFile {
+        file: file(A_PATH),
+        disk_moved: false,
+    };
+    assert_eq!(unsaved_files(&workspace).unwrap(), [not_on_the_disk_yet]);
+
+    // Dropped again, it is the text that another program's file is the next change from.
     let request = DiscardEditsRequest {
         file: file(A_PATH),
         author: Author::Person,
     };
     discard_edits(&workspace, &request).unwrap();
     announced.take();
-
     back_with(&disk, &VERSION_D);
-
-    let back = change_by_the_disk(1, "fn a() {}\n", &VERSION_D);
+    let back = change_by_the_disk(3, "fn a() {}\n", &VERSION_D);
     assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
 }
 
-/// The renamed file was not open, and is not after the rename. So nothing is held at its new path.
+/// Nobody had the renamed file open. It is kept open at a path that blocks may still name, so that they
+/// can be found in its text.
 #[test]
-fn a_file_renamed_to_where_one_went_drops_what_was_set_aside() {
+fn a_closed_file_renamed_to_where_one_went_is_open_there() {
     let (workspace, disk, announced) = version_a_gone();
     disk.write("src/one.rs", "fn a() {}\n");
     let request = RenameFileRequest {
@@ -640,9 +725,20 @@ fn a_file_renamed_to_where_one_went_drops_what_was_set_aside() {
     };
     rename_file(&workspace, &request).unwrap();
     announced.take();
+    let read_before = disk.reads_of(A_PATH);
 
+    let request = ChangesAfterRequest {
+        file: file(A_PATH),
+        after: LastChange::NoneYet,
+    };
+    let after = changes_after(&workspace, &request).unwrap();
+
+    assert_eq!(disk.reads_of(A_PATH), read_before);
+    assert_eq!(after.version, Text::new("fn a() {}\n").version());
+    assert_eq!(after.changes, []);
+
+    // What went from there is dropped: the text now is no change from it.
     disk.tell_something_changed();
-
     assert_eq!(taken_in(&workspace, &announced), []);
 }
 
@@ -684,6 +780,74 @@ fn an_id_read_before_the_file_went_is_good_when_the_same_text_is_back() {
     };
 
     assert!(open_lines(&workspace, &request).is_ok());
+}
+
+// --- A file that is no text ------------------------------------------------------------------------
+
+#[test]
+fn bytes_that_are_not_text_are_announced_once() {
+    let (workspace, disk, announced) = version_a_unreadable();
+
+    disk.tell_something_changed();
+
+    assert_eq!(taken_in(&workspace, &announced), []);
+    let not_text = Refusal::NotUtf8 { file: file(A_PATH) };
+    let typed = try_to_type_at_the_start(&workspace, A_PATH, &version_start(VERSION_A), "x");
+    assert_eq!(typed, Err(not_text.clone()));
+    assert_eq!(file_text(&workspace, &file(A_PATH)), Err(not_text));
+    assert_eq!(announced.take(), []);
+    assert_eq!(unsaved_files(&workspace).unwrap(), []);
+}
+
+#[test]
+fn a_file_unreadable_and_text_again_is_one_change_from_the_text_before() {
+    for (text, has_edits) in [(VERSION_A, false), (VERSION_D.as_str(), true)] {
+        let (workspace, disk, announced) = version_a_unreadable();
+        back_with(&disk, text);
+
+        let events = taken_in(&workspace, &announced);
+
+        let back = change_by_the_disk(1, VERSION_A, text);
+        assert_eq!(in_short(&events), [back]);
+        assert!(
+            matches!(&events[0], Event::FileChanged { edits, .. } if edits.is_empty() != has_edits)
+        );
+        assert_eq!(file_text(&workspace, &file(A_PATH)).unwrap().text, text);
+        assert_eq!(unsaved_files(&workspace).unwrap(), []);
+    }
+}
+
+/// With a folder at the path the file is gone too.
+#[test]
+fn a_file_unreadable_and_then_gone_is_announced_as_deleted() {
+    for inside in [None, Some(format!("{A_PATH}/inside.rs"))] {
+        let (workspace, disk, announced) = version_a_unreadable();
+        disk.delete(A_PATH);
+        if let Some(inside) = &inside {
+            disk.write(inside, "fn a() {}\n");
+        }
+
+        disk.tell_something_changed();
+        let gone = [gone_from_the_disk(A_PATH, VERSION_A)];
+        assert_eq!(taken_in(&workspace, &announced), gone);
+
+        disk.tell_something_changed();
+        assert_eq!(taken_in(&workspace, &announced), []);
+    }
+}
+
+#[test]
+fn a_file_gone_and_then_there_as_no_text_is_announced_as_unreadable() {
+    let (workspace, disk, announced) = version_a_gone();
+    disk.write_bytes(A_PATH, &[0xff]);
+    disk.tell_something_changed();
+
+    let unreadable = [unreadable_on_the_disk(A_PATH, VERSION_A)];
+    assert_eq!(taken_in(&workspace, &announced), unreadable);
+
+    back_with(&disk, VERSION_A);
+    let back = change_by_the_disk(1, VERSION_A, VERSION_A);
+    assert_eq!(in_short(&taken_in(&workspace, &announced)), [back]);
 }
 
 // --- Rounds ----------------------------------------------------------------------------------------
@@ -802,10 +966,10 @@ fn a_look_that_panics_does_not_stop_the_round_nor_come_again() {
     assert_eq!(in_short(&announced.take()), [changed.clone(), changed]);
 }
 
-/// `src/b.rs` went and was set aside. After the round began a file that nobody has open is renamed to
-/// its path, so nothing is held there any more.
+/// `src/b.rs` went. After the round began a file that nobody has open is renamed to its path, so it is that
+/// one which has its turn, and its text that the disk's is a change from.
 #[test]
-fn a_file_no_longer_held_has_nothing_taken_in() {
+fn a_file_renamed_to_one_still_to_be_looked_at_has_its_turn() {
     let (workspace, disk, announced) = over_files(&["src/a.rs", "src/b.rs"]);
     disk.delete("src/b.rs");
     disk.write("src/c.rs", "fn c() {}\n");
@@ -824,7 +988,8 @@ fn a_file_no_longer_held_has_nothing_taken_in() {
 
     assert_eq!(looks_until_none_is_left(&workspace), 1);
 
-    assert_eq!(announced.take(), []);
+    let changed = change_by_the_disk(1, "fn c() {}\n", "fn d() {}\n");
+    assert_eq!(in_short(&announced.take()), [changed]);
 }
 
 #[test]
@@ -862,4 +1027,70 @@ fn look_again_is_refused_once_the_workspace_is_closed() {
 
     assert_eq!(look_again(&workspace), Err(Refusal::Closed));
     assert_eq!(take_in_from_disk(&workspace), Err(Refusal::Closed));
+}
+
+// A file held though it may not be there
+
+#[test]
+fn a_file_held_as_it_is_announces_its_next_change() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    assert_eq!(announced.take(), []);
+    disk.write(A_PATH, &VERSION_D);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, &VERSION_D));
+}
+
+#[test]
+fn a_file_held_while_missing_is_refused_and_not_unsaved_and_is_found_once_it_is_there() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    let refused = file_text(&workspace, &file(A_PATH));
+    assert_eq!(refused, Err(Refusal::NoSuchFile { file: file(A_PATH) }));
+    assert_eq!(unsaved_files(&workspace), Ok(Vec::new()));
+    assert_eq!(announced.take(), []);
+    disk.write(A_PATH, VERSION_A);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, VERSION_A));
+}
+
+#[test]
+fn a_file_held_while_it_is_no_text_is_found_once_it_is() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write_bytes(A_PATH, b"\xff");
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+    assert_eq!(announced.take(), [], "it was held as no text");
+    let refused = file_text(&workspace, &file(A_PATH));
+    assert_eq!(refused, Err(Refusal::NotUtf8 { file: file(A_PATH) }));
+    disk.write(A_PATH, VERSION_A);
+    disk.tell_something_changed();
+    looks_until_none_is_left(&workspace);
+
+    let events = announced.take();
+    assert!(is_one_change_by_the_disk(&events, A_PATH, VERSION_A));
+}
+
+#[test]
+fn a_file_that_is_open_is_held_with_its_unsaved_edits() {
+    let (workspace, _disk, announced) = over_files(&[A_PATH]);
+    let version = version_start(&file_text(&workspace, &file(A_PATH)).unwrap().text);
+    type_at_the_start(&workspace, A_PATH, &version, "\n");
+    announced.take();
+
+    hold_file(&workspace, &file(A_PATH)).unwrap();
+
+    assert_eq!(announced.take(), []);
+    assert_eq!(unsaved_files(&workspace).unwrap().len(), 1);
 }

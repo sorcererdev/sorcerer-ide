@@ -625,7 +625,6 @@ fn a_persons_own_mapping_is_in_force_from_the_start(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut TestAppContext) {
-    let core = TestCore::with_version_a();
     let unreadable = "keys.toml cannot be read: permission denied";
     let faulty = "name = \"mine\"\nparent = \"vim\"\n\n[[layer]]\nkeys.\"H\" = \"moov down\"\n";
     for (own, notice) in [
@@ -635,6 +634,7 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
             "keys.toml, line 5: no action named moov",
         ),
     ] {
+        let core = TestCore::with_version_a();
         let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(own));
         let (window, cx) = window_over(core.settled(view), cx);
         assert_eq!(text_of_the_last_row(&last_painted(&window, cx)), notice);

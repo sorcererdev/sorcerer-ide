@@ -935,19 +935,31 @@ fn goes(desk: &mut Desk) {
     assert_eq!(desk.view.blocks()[0].state, "lost");
 }
 
-/// Another program puts `text` at the path of version A, which is change `number` there.
-fn comes_back(desk: &mut Desk, text: &str, number: u64) {
+/// Another program puts `text` at the path of version A.
+fn comes_back(desk: &mut Desk, text: &str) {
     desk.core.disk.write(A_PATH, text);
     desk.core.disk.tell_something_changed();
-    desk.take_pushes_up_to(number);
+    take_the_return(desk);
 }
 
-/// The first block is shown with `text`, and the document was read once only, as the link opened.
-fn assert_shown_with_nothing_read(desk: &Desk, text: &str) {
+/// Gives the view the pushes up to the one that says a lost block was found again, and has it read the
+/// document, as it does then.
+fn take_the_return(desk: &mut Desk) {
+    loop {
+        let push = desk.link.next_soon();
+        let is_the_return = matches!(push, Message::Push(Push::BlocksChanged { .. }));
+        desk.view.take(Input::FromCore(push));
+        if is_the_return {
+            return desk.let_the_reply_come();
+        }
+    }
+}
+
+/// The first block is shown with `text`, and nothing is left to read.
+fn assert_shown(desk: &Desk, text: &str) {
     assert_eq!(desk.view.blocks()[0].state, "shown");
     assert_eq!(desk.text(), text);
     assert!(desk.view.settled() && !desk.view.wants_a_moment());
-    assert!(!desk.link.requests_seen().contains(&text_of_main()));
 }
 
 #[test]
@@ -955,9 +967,9 @@ fn a_lost_block_is_shown_again_when_the_same_text_is_back_and_can_be_typed_in() 
     let mut desk = Desk::on_version_a().at(1033);
 
     goes(&mut desk);
-    comes_back(&mut desk, VERSION_A, 1);
+    comes_back(&mut desk, VERSION_A);
 
-    assert_shown_with_nothing_read(&desk, VERSION_A);
+    assert_shown(&desk, VERSION_A);
     assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
     desk.press("i q");
     let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
@@ -965,15 +977,15 @@ fn a_lost_block_is_shown_again_when_the_same_text_is_back_and_can_be_typed_in() 
 }
 
 #[test]
-fn the_cursor_follows_the_text_that_came_back_changed() {
+fn the_text_that_came_back_changed_is_shown_and_the_cursor_keeps_its_byte() {
     let mut desk = Desk::on_version_a().at(1033);
     let changed = format!("// one\n{VERSION_A}");
 
     goes(&mut desk);
-    comes_back(&mut desk, &changed, 1);
+    comes_back(&mut desk, &changed);
 
-    assert_shown_with_nothing_read(&desk, &changed);
-    assert_eq!(anchor_and_head(&desk.view), (1040, 1040));
+    assert_shown(&desk, &changed);
+    assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
 }
 
 #[test]
@@ -1029,7 +1041,7 @@ fn a_begun_j_is_not_lost_when_the_file_comes_back_before_the_next_key() {
             goes(&mut desk);
             desk.press("j");
         }
-        comes_back(&mut desk, VERSION_A, 1);
+        comes_back(&mut desk, VERSION_A);
         assert_eq!(desk.view.keys_so_far(), "j");
 
         desk.press("a");
@@ -1053,14 +1065,15 @@ fn an_edit_in_flight_when_the_file_went_lands_once_it_is_back() {
     desk.let_the_reply_come();
 
     let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
-    assert_shown_with_nothing_read(&desk, &typed);
+    assert_shown(&desk, &typed);
     assert_eq!(head(&desk.view), 1034);
-    desk.take_pushes_up_to(2);
-    assert_shown_with_nothing_read(&desk, &typed);
+    take_the_return(&mut desk);
+    assert_shown(&desk, &typed);
+    assert_eq!(head(&desk.view), 1034);
 }
 
 /// The document is read while the file is back and the core has not looked, and the view hears of the loss only
-/// after that. Then the core tells of the return, which the reading had.
+/// after that. Then the core tells of the return.
 #[test]
 fn a_block_read_before_its_loss_is_told_of_is_shown_by_the_return() {
     let mut desk = Desk::on_version_a().at(1033);
@@ -1072,9 +1085,9 @@ fn a_block_read_before_its_loss_is_told_of_is_shown_by_the_return() {
 
     desk.view.take(loss);
     assert_eq!(desk.view.blocks()[0].state, "lost");
-    comes_back(&mut desk, VERSION_A, 1);
+    comes_back(&mut desk, VERSION_A);
 
-    assert_eq!(desk.view.blocks()[0].state, "shown");
+    assert_shown(&desk, VERSION_A);
     assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
     desk.press("i q");
     let typed = [&VERSION_A[..1033], "q", &VERSION_A[1033..]].concat();
@@ -1087,51 +1100,50 @@ fn gone_back_and_gone_again_is_lost_shown_and_lost() {
     let changed = format!("// one\n{VERSION_A}");
 
     goes(&mut desk);
-    comes_back(&mut desk, &changed, 1);
-    assert_shown_with_nothing_read(&desk, &changed);
+    comes_back(&mut desk, &changed);
+    assert_shown(&desk, &changed);
     goes(&mut desk);
     assert_eq!(desk.text(), changed);
-    comes_back(&mut desk, VERSION_A, 2);
+    comes_back(&mut desk, VERSION_A);
 
-    assert_shown_with_nothing_read(&desk, VERSION_A);
+    assert_shown(&desk, VERSION_A);
     assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
 }
 
-/// A file made through the core where one went, or renamed to there, is another file, so no change goes on
-/// from the text the block kept. The save is told of after the making, so all that was to be told has come.
+/// A file made through the core where one went is the next change from the text that went, as one that
+/// another program put there.
 #[test]
-fn a_block_stays_lost_when_another_file_is_made_in_its_place_until_the_document_is_read() {
-    let made_at = |path: &str| Request::CreateFile {
-        file: path.to_string(),
-        text: "// made\n".to_string(),
-    };
+fn a_block_is_shown_again_when_a_file_is_made_in_the_place_of_its_own() {
+    let mut desk = Desk::on_version_a().at(1033);
+    goes(&mut desk);
+
+    done_by_an_agent(&desk, made_at(A_PATH));
+    take_the_return(&mut desk);
+
+    assert_shown(&desk, "// made\n");
+}
+
+/// A file renamed to where one went is another file. Its text is what the block shows from then on.
+#[test]
+fn a_block_is_shown_again_when_another_file_is_renamed_to_its_place() {
+    let mut desk = Desk::on_version_a().at(1033);
+    goes(&mut desk);
+
+    done_by_an_agent(&desk, made_at("src/new.rs"));
     let renamed_to_it = Request::RenameFile {
         file: "src/new.rs".to_string(),
         to: A_PATH.to_string(),
     };
-    for making in [
-        vec![made_at(A_PATH)],
-        vec![made_at("src/new.rs"), renamed_to_it],
-    ] {
-        let mut desk = Desk::on_version_a().at(1033);
-        goes(&mut desk);
+    done_by_an_agent(&desk, renamed_to_it);
+    take_the_return(&mut desk);
 
-        for request in making {
-            done_by_an_agent(&desk, request);
-        }
-        done_by_an_agent(&desk, Request::SaveFile { file: None });
-        desk.take_pushes_up_to_save(1);
+    assert_shown(&desk, "// made\n");
+}
 
-        assert_eq!(desk.view.blocks()[0].state, "lost");
-        assert_eq!(desk.text(), VERSION_A);
-        assert_eq!(anchor_and_head(&desk.view), (1033, 1033));
-        assert_eq!(desk.view.next_request(), None);
-
-        desk.link.ask(&text_of_main()).unwrap();
-        let read = desk.link.next_soon();
-        desk.view.take(Input::FromCore(read));
-        assert_eq!(desk.view.blocks()[0].state, "shown");
-        assert_eq!(desk.text(), "// made\n");
+fn made_at(path: &str) -> Request {
+    Request::CreateFile {
+        file: path.to_string(),
+        text: "// made\n".to_string(),
     }
 }
 

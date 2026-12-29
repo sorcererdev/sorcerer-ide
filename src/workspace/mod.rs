@@ -16,9 +16,12 @@ pub use internals::domain::changes::{
 };
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;
+pub use internals::domain::finding::{EdgesKept, MarkedFile, NodeFound, NodeSought, NodesFound};
 pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};
 pub use internals::domain::node_line::NodeLine;
+pub use internals::domain::node_mark::{NodeMark, Rank};
 pub use internals::domain::node_now::NodeNow;
 pub use internals::domain::refusal::{NewText, ReadAgain, Refusal};
 pub use internals::domain::text_edit::TextEdit;
 pub use internals::domain::whole_lines::WholeLines;
+pub use queries::nodes_of_whole_lines::NodesOfWholeLines;

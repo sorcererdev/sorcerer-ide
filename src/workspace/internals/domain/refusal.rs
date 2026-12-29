@@ -86,6 +86,8 @@ pub enum Refusal {
     Unsaved { files: Vec<FilePath> },
     /// The disk refused to read, write, remove or rename the file, with the system's message.
     Disk { file: FilePath, message: String },
+    /// The disk refused to give the list of the repository's files, with the system's message.
+    FilesNotListed { message: String },
     /// The workspace was closed, as the core is stopping: nothing more is done or answered.
     Closed,
     /// A save of several files stopped part-way: the files in `saved` were written, then the
@@ -191,6 +193,9 @@ impl Refusal {
                 format!("these files have unsaved edits: {}", names(files))
             }
             Refusal::Disk { file, message } => format!("the disk refused {file}: {message}."),
+            Refusal::FilesNotListed { message } => {
+                format!("cannot list the files of this repository: {message}.")
+            }
             Refusal::Closed => "the workspace is closed: the core is stopping.".to_string(),
             Refusal::SavedInPart {
                 saved,

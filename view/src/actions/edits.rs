@@ -264,6 +264,7 @@ impl Replaced {
             block: self.block,
             version: block.version.clone(),
             last_change: block.last_change,
+            finding: block.finding,
             range: (self.bytes.start, self.bytes.end),
             text: self.text,
         })

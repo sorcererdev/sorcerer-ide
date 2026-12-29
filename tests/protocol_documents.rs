@@ -14,17 +14,33 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireNode, WirePlace,
 };
+use sorcerer_ide::workspace::FilePath;
+use sorcerer_ide::workspace::commands::settle::settle;
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use support::watched_core::WatchedCore;
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 
 fn protocol_with_version_a() -> (Protocol, TestDisk) {
+    let (protocol, disk, _) = protocol_with_version_a_and_its_workspace();
+    (protocol, disk)
+}
+
+fn protocol_with_version_a_and_its_workspace() -> (Protocol, TestDisk, Arc<Workspace>) {
     let (workspace, disk) = Workspace::in_memory();
     disk.write(A_PATH, VERSION_A);
     let workspace = Arc::new(workspace);
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    (Protocol::in_memory(workspace, agents, documents), disk)
+    let protocol = Protocol::in_memory(Arc::clone(&workspace), agents, documents);
+    (protocol, disk, workspace)
+}
+
+/// The core is told that something changed on the disk, and takes it in.
+fn taken_in(workspace: &Workspace, disk: &TestDisk) {
+    disk.tell_something_changed();
+    while take_in_from_disk(workspace) == Ok(MoreWaits::Yes) {}
 }
 
 fn watch(name: &str) -> Request {
@@ -184,9 +200,10 @@ fn a_bad_document_name_is_refused() {
 
 #[test]
 fn a_block_whose_file_is_gone_reads_lost() {
-    let (protocol, disk) = protocol_with_version_a();
+    let (protocol, disk, workspace) = protocol_with_version_a_and_its_workspace();
     add(&protocol, "main", 0, WirePlace::Top);
     disk.delete(A_PATH);
+    taken_in(&workspace, &disk);
 
     let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
         panic!("expected the document");
@@ -199,9 +216,10 @@ fn a_block_whose_file_is_gone_reads_lost() {
 
 #[test]
 fn a_block_whose_file_is_not_utf8_reads_unreadable_with_its_reason() {
-    let (protocol, disk) = protocol_with_version_a();
+    let (protocol, disk, workspace) = protocol_with_version_a_and_its_workspace();
     add(&protocol, "main", 0, WirePlace::Top);
     disk.write_bytes(A_PATH, &[0x66, 0xff, 0x0a]);
+    taken_in(&workspace, &disk);
 
     let Reply::Ok(Answer::Document(document)) = answer(&protocol, watch("main")) else {
         panic!("expected the document");
@@ -238,6 +256,7 @@ fn edit_of(block: &WireBlock, range: (usize, usize), text: &str) -> WireBlockEdi
         block: block.number,
         version: block.version.clone(),
         last_change: block.last_change,
+        finding: block.finding,
         range,
         text: text.to_string(),
     }
@@ -285,7 +304,7 @@ fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
     block_of_version_a(&protocol);
     let asked = concat!(
         r#"{"ask":"type_in_blocks","document":"main","edits":["#,
-        r#"{"block":1,"version":"5613ed51abcf9b64049bfbf8309a7715","last_change":0,"#,
+        r#"{"block":1,"version":"5613ed51abcf9b64049bfbf8309a7715","last_change":0,"finding":0,"#,
         r#""range":[1037,1037],"text":"("}],"group":null}"#
     );
     let request: Request = serde_json::from_str(asked).unwrap();
@@ -298,10 +317,51 @@ fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
         concat!(
             r#"{"ok":{"typed":{"group":1,"made":[{"block":1,"number":1}],"changes":["#,
             r#"{"block":1,"number":1,"old":"5613ed51abcf9b64049bfbf8309a7715","#,
-            r#""new":"769010e94c15837a9c9d0ae938fa51fc","author":"person","#,
+            r#""new":"769010e94c15837a9c9d0ae938fa51fc","finding":0,"author":"person","#,
             r#""edits":[{"range":[1037,1037],"text":"("}],"lines":[1,38]}]}}}"#
         )
     );
+}
+
+/// `later` is typed below `now` and divided off. The edit has the last change but no finding, as a client
+/// from before they were counted sends it: byte 70 is one of the text before the split, 11 in `later`.
+#[test]
+fn an_edit_without_a_finding_is_read_as_before_the_first() {
+    let core = WatchedCore::in_memory();
+    let Reply::Ok(Answer::BlockAdded { block }) = add(&core.protocol, "main", 106, WirePlace::Top)
+    else {
+        panic!("expected the block");
+    };
+    let later = "\n    fn later(&self) {}\n";
+    type_in(&core.protocol, vec![edit_of(&block, (58, 58), later)], None);
+    core.pass_on();
+    settle(&core.workspace, &FilePath::new(A_PATH).unwrap()).unwrap();
+    core.pass_on();
+    let divided = blocks_of_main(&core.protocol);
+
+    let left_out = format!(
+        r#"{{"block":1,"version":"{}","last_change":1,"range":[70,70],"text":"x"}}"#,
+        divided[0].version
+    );
+    let edit: WireBlockEdit = serde_json::from_str(&left_out).unwrap();
+    let typed = type_in(&core.protocol, vec![edit], None);
+
+    assert_eq!(divided.len(), 2);
+    assert!(divided.iter().all(|block| block.finding == 1));
+    assert!(
+        matches!(typed, Reply::Ok(Answer::Typed { .. })),
+        "{typed:?}"
+    );
+    let blocks = blocks_of_main(&core.protocol);
+    assert_eq!(blocks[0].text, divided[0].text);
+    assert_eq!(blocks[1].text, "    fn latexr(&self) {}\n");
+}
+
+fn blocks_of_main(protocol: &Protocol) -> Vec<WireBlock> {
+    match answer(protocol, watch("main")) {
+        Reply::Ok(Answer::Document(document)) => document.blocks,
+        other => panic!("expected the document, got {other:?}"),
+    }
 }
 
 #[test]
@@ -490,4 +550,104 @@ fn typing_undo_redo_and_save_need_a_document() {
         let reply = answer(&protocol, request);
         assert_eq!(refusal_of(&reply).0, "no_such_document");
     }
+}
+
+fn remove_from_main(protocol: &Protocol, block: u64) -> Reply {
+    let request = Request::RemoveBlock {
+        document: "main".to_string(),
+        block,
+    };
+    answer(protocol, request)
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap()
+}
+
+#[test]
+fn each_new_request_is_one_line_of_json() {
+    let remove = Request::RemoveBlock {
+        document: "main".to_string(),
+        block: 1,
+    };
+    let nodes = Request::NodesToAdd {
+        document: "main".to_string(),
+        file: "src/a.rs".to_string(),
+    };
+
+    assert_eq!(
+        json(&remove),
+        r#"{"ask":"remove_block","document":"main","block":1}"#
+    );
+    assert_eq!(json(&Request::Files), r#"{"ask":"files"}"#);
+    assert_eq!(
+        json(&nodes),
+        r#"{"ask":"nodes_to_add","document":"main","file":"src/a.rs"}"#
+    );
+}
+
+#[test]
+fn a_block_is_removed_once_its_file_is_saved() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
+
+    let refused = remove_from_main(&protocol, 1);
+    save_main(&protocol);
+    let removed = remove_from_main(&protocol, 1);
+
+    assert_eq!(
+        refusal_of(&refused),
+        (
+            "unsaved_edits",
+            format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
+                .as_str()
+        )
+    );
+    assert_eq!(
+        json(&removed),
+        r#"{"ok":{"block_removed":{"document":"main","block":1}}}"#
+    );
+    assert!(blocks_of_main(&protocol).is_empty());
+}
+
+#[test]
+fn the_files_of_the_repository_are_one_line_of_json() {
+    let (protocol, _disk) = protocol_with_version_a();
+
+    let files = answer(&protocol, Request::Files);
+
+    assert_eq!(
+        json(&files),
+        format!(r#"{{"ok":{{"files":["{A_PATH}"]}}}}"#)
+    );
+}
+
+#[test]
+fn the_nodes_to_add_are_one_line_of_json() {
+    let (protocol, _disk) = protocol_with_version_a();
+    block_of_version_a(&protocol);
+    let request = Request::NodesToAdd {
+        document: "main".to_string(),
+        file: A_PATH.to_string(),
+    };
+
+    let reply = answer(&protocol, request);
+
+    let file_row = r#"{"ok":{"nodes_to_add":[{"node":{"position":0,"version":"5613ed51"#;
+    let reply_json = json(&reply);
+    assert!(reply_json.starts_with(file_row), "{reply_json}");
+    let Reply::Ok(Answer::NodesToAdd(nodes)) = reply else {
+        panic!("expected the nodes");
+    };
+    assert_eq!(
+        (nodes[0].kind.as_str(), nodes[0].lines, nodes[0].in_block),
+        ("file", (1, 38), Some(1))
+    );
+    let row = json(&nodes[0]);
+    assert!(
+        row.contains(r#""kind":"file","lines":[1,38],"first_line":""#),
+        "{row}"
+    );
+    assert!(row.ends_with(r#""in_block":1}"#), "{row}");
 }

@@ -460,6 +460,8 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::EditNotKept { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
+        // No tool asks for the list of files.
+        | Refusal::FilesNotListed { .. }
         | Refusal::SavedInPart { .. } => refusal.text(),
     }
 }

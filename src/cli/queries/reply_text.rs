@@ -2,7 +2,7 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
-    WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    WireNodeNow, WireNodeToAdd, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -111,6 +111,9 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Sessions(sessions) => sessions_text(sessions),
         Answer::Document(document) => document_reply_text(document),
         Answer::BlockAdded { block } => block_added_text(block),
+        Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
+        Answer::Files(files) => files.join("\n"),
+        Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
         Answer::Typed { group, .. } => format!("typed, in group {group}"),
         Answer::Undone { group, .. } => format!("undone: group {group}"),
         Answer::Redone { group, .. } => format!("redone: group {group}"),
@@ -334,7 +337,7 @@ fn block_text(block: &WireBlock) -> String {
 }
 
 /// `-- 1  src/a.rs  lines 1-38  file`, then `  unsaved` when the file has unsaved edits, and
-/// `  behind`, `  lost` or `  unreadable: <reason>` when the block is not shown.
+/// `  lost` or `  unreadable: <reason>` when the block is not shown.
 fn block_line_text(block: &WireBlock) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
     format!(
@@ -350,7 +353,6 @@ fn block_line_text(block: &WireBlock) -> String {
 
 fn block_state_text(block: &WireBlock) -> String {
     match block.state.as_str() {
-        "behind" => "  behind".to_string(),
         "lost" => "  lost".to_string(),
         "unreadable" => format!(
             "  unreadable: {}",
@@ -365,6 +367,36 @@ fn block_added_text(block: &WireBlock) -> String {
     format!(
         "added block {}: {} lines {}-{}",
         block.number, block.file, block.lines.0, block.lines.1
+    )
+}
+
+/// `removed block 2 of main`.
+fn block_removed_text(document: &str, block: u64) -> String {
+    format!("removed block {block} of {document}")
+}
+
+/// One line per node, as `nodes_text` writes it, with `  in block 1` after one that a block is in the way
+/// of.
+fn nodes_to_add_text(nodes: &[WireNodeToAdd]) -> String {
+    nodes
+        .iter()
+        .map(node_to_add_text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn node_to_add_text(found: &WireNodeToAdd) -> String {
+    let marked = found
+        .in_block
+        .map(|block| format!("  in block {block}"))
+        .unwrap_or_default();
+    format!(
+        "{}  {}  lines {}-{}  {}{marked}",
+        short_id(&found.node),
+        found.kind,
+        found.lines.0,
+        found.lines.1,
+        found.first_line
     )
 }
 

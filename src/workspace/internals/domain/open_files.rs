@@ -6,20 +6,20 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use super::author::Event;
 use super::changes::LastChange;
 use super::file_path::FilePath;
+use super::last_seen::{Edits, LastSeen};
 use super::open_file::OpenFile;
 use super::outcome::Outcome;
 use super::refusal::Refusal;
 
-/// Every open file, by path, in path order. A value: a command makes a new one and swaps it in
+/// Every file held, by path, in path order. A value: a command makes a new one and swaps it in
 /// whole.
 #[derive(Clone, Debug, Default)]
 pub struct OpenFiles {
-    open: BTreeMap<FilePath, Arc<OpenFile>>,
-    /// Each file that was open and went from its path, as it was held then: its text, its steps and its
-    /// changes. It is closed to everyone. When another program puts a file at the path again, that is
-    /// the next change from the text here, so a path has one history and a file that went is a gap in
-    /// it, not its end. No path is both here and in `open`.
-    set_aside: BTreeMap<FilePath, Arc<OpenFile>>,
+    /// Each file that is held. One that went from its path, or whose bytes there are no longer text, stays
+    /// here as it was held then: its text, its steps and its changes. It is closed to everyone (see
+    /// `OpenFile::is_closed_to_everyone`). When a text is at the path again, that is the next change from
+    /// the text here, so a path has one history and a file that went is a gap in it, not its end.
+    files: BTreeMap<FilePath, Arc<OpenFile>>,
     /// The last change of each path that a file was renamed to while nobody had it open. The file
     /// goes on from it when it is opened, so a number never names two changes of one path.
     last_changes_of_the_closed: BTreeMap<FilePath, LastChange>,
@@ -29,42 +29,40 @@ pub struct OpenFiles {
 }
 
 impl OpenFiles {
-    /// The open file at `path`, or `None` when it is not open.
+    /// The open file at `path`, or `None` when it is not open. One that is closed to everyone is not.
     pub fn get(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
-        self.open.get(path)
+        self.held(path).filter(|file| !file.is_closed_to_everyone())
     }
 
-    /// The file that was open at `path`, as it was held when it went from there, or `None` when no
-    /// file did, or another one is there since.
-    pub fn file_set_aside(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
-        self.set_aside.get(path)
-    }
-
-    /// The file held at `path`, open or set aside: the text that the next change there starts from.
+    /// The file held at `path`, open or closed to everyone: the text that the next change there starts
+    /// from.
     pub fn held(&self, path: &FilePath) -> Option<&Arc<OpenFile>> {
-        self.get(path).or_else(|| self.file_set_aside(path))
+        self.files.get(path)
     }
 
     /// The open files with their paths, in path order.
     pub fn iter(&self) -> impl Iterator<Item = (&FilePath, &Arc<OpenFile>)> {
-        self.open.iter()
+        self.files
+            .iter()
+            .filter(|(_, file)| !file.is_closed_to_everyone())
     }
 
-    /// These open files with `file` at `path`, in place of what was there, open or set aside. The
-    /// other files are shared, not copied.
+    /// These open files with `file` at `path`, in place of what was held there. The other files are
+    /// shared, not copied.
     pub fn with(&self, path: &FilePath, file: impl Into<OpenFile>) -> OpenFiles {
         let mut after = self.clone();
-        after.set_aside.remove(path);
-        after.open.insert(path.clone(), Arc::new(file.into()));
+        after.files.insert(path.clone(), Arc::new(file.into()));
         after
     }
 
-    /// These open files without the one at `path`, which is closed and set aside as it was held. The
-    /// others are shared.
-    pub fn without(&self, path: &FilePath) -> OpenFiles {
-        let mut after = self.clone();
-        after.set_aside.extend(after.open.remove_entry(path));
-        after
+    /// These open files once the one at `path` went from there, with its unsaved edits if it had any:
+    /// it is held as it was, and closed to everyone. The others are shared. Where nothing is held there
+    /// is nothing to close.
+    pub fn gone(&self, path: &FilePath) -> OpenFiles {
+        match self.held(path) {
+            Some(held) => self.with(path, held.last_seen_as(LastSeen::Gone(Edits::AllSaved))),
+            None => self.clone(),
+        }
     }
 
     /// Whether the file at `path` is open here and is the very one that is open in `other`. Every change
@@ -77,39 +75,32 @@ impl OpenFiles {
         }
     }
 
-    /// These open files with the file at `path` as `other` holds it: open, set aside or neither. The
-    /// others stay as they are here.
+    /// These open files with the file at `path` as `other` holds it, if it does. The others stay as they
+    /// are here.
     pub fn with_the_file_of(&self, path: &FilePath, other: &OpenFiles) -> OpenFiles {
         let mut after = self.clone();
-        after.open.remove(path);
-        after.set_aside.remove(path);
-        let open = other.open.get(path).cloned();
-        let set_aside = other.set_aside.get(path).cloned();
-        after.open.extend(open.map(|file| (path.clone(), file)));
-        after
-            .set_aside
-            .extend(set_aside.map(|file| (path.clone(), file)));
+        after.files.remove(path);
+        let file = other.held(path).cloned();
+        after.files.extend(file.map(|file| (path.clone(), file)));
         after
     }
 
-    /// The last change to the file at `path`, open or not: none yet when it was never changed here. A
+    /// The last change to the file at `path`, held or not: none yet when it was never changed here. A
     /// file just opened or made goes on from it.
     pub fn last_change(&self, path: &FilePath) -> LastChange {
-        if let Some(file) = self.get(path) {
-            return file.changes.last_change();
+        match self.held(path) {
+            Some(file) => file.changes.last_change(),
+            None => {
+                let closed = self.last_changes_of_the_closed.get(path).copied();
+                closed.unwrap_or_default()
+            }
         }
-        let set_aside = self.file_set_aside(path);
-        let set_aside = set_aside.map(|file| file.changes.last_change());
-        let closed = self.last_changes_of_the_closed.get(path).copied();
-        set_aside.max(closed).unwrap_or_default()
     }
 
-    /// These open files once a file that nobody has open was renamed to `path`: the last change there
-    /// was `last`, and what was set aside there is dropped, as it was another file. For a path never
-    /// changed there is no number to remember.
+    /// These open files once a file that nobody has open was renamed to `path`, where nothing is held:
+    /// the last change there was `last`. For a path never changed there is no number to remember.
     pub fn with_a_closed_file_at(&self, path: &FilePath, last: LastChange) -> OpenFiles {
         let mut after = self.clone();
-        after.set_aside.remove(path);
         if last != LastChange::NoneYet {
             after.last_changes_of_the_closed.insert(path.clone(), last);
         }
@@ -121,11 +112,10 @@ impl OpenFiles {
         !self.still_to_look_at.is_empty()
     }
 
-    /// These open files at the start of a round: every file held, open or set aside, is to be looked at.
+    /// These open files at the start of a round: every file held, open or not, is to be looked at.
     pub fn with_every_file_to_look_at(&self) -> OpenFiles {
-        let held = self.open.keys().chain(self.set_aside.keys());
         OpenFiles {
-            still_to_look_at: held.cloned().collect(),
+            still_to_look_at: self.files.keys().cloned().collect(),
             ..self.clone()
         }
     }
@@ -179,6 +169,18 @@ impl OpenFilesCell {
             Held::Open(files) => Ok(Arc::clone(files)),
             Held::Closed => Err(Refusal::Closed),
         }
+    }
+
+    /// The open files as they are once no command is running, for a query that is asked because of an
+    /// event. An event is announced a moment before the files are swapped in, so [`OpenFilesCell::now`]
+    /// may still give those from before the change it tells of.
+    ///
+    /// The lock is held only to read, so nothing waits for what the query then does. A command that
+    /// called this would wait for itself.
+    pub fn now_between_commands(&self) -> Result<Arc<OpenFiles>, Refusal> {
+        // A poisoned lock is taken over: it guards nothing but the order of commands.
+        let _no_command_runs = self.commands.lock().unwrap_or_else(PoisonError::into_inner);
+        self.now()
     }
 
     /// Runs `command` on the open files, once no other command is running, and swaps in the

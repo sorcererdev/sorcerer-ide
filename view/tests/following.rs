@@ -108,6 +108,7 @@ fn change(number: u64, range: (usize, usize), text: &str) -> WireBlockChange {
         number,
         old: version(number - 1),
         new: version(number),
+        finding: 0,
         author: "person".to_string(),
         edits: vec![WireEdit {
             range,
@@ -313,6 +314,32 @@ fn a_gap_is_closed_by_reading_again() {
 }
 
 #[test]
+fn a_changed_list_has_the_document_read_again() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "ab\ncd\n")]);
+    run(&mut view, "move down");
+    let new = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "new\n")
+    };
+
+    view.take(Input::FromCore(Message::Push(Push::BlocksChanged {
+        document: "main".to_string(),
+        order: vec![2, 1],
+        blocks: vec![new.clone()],
+    })));
+
+    assert_eq!(view.blocks(), [block(1, "ab\ncd\n")]);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    assert_eq!(view.next_request(), None, "once at a time");
+    let read = [new, block(1, "ab\ncd\n")];
+    view.take(document(read.to_vec()));
+    assert_eq!(view.blocks(), read);
+    assert_eq!(view.selections()[0].head().block, 1);
+    assert_eq!(head(&view), 3);
+    assert!(view.settled());
+}
+
+#[test]
 fn a_change_elsewhere_moves_the_version_on() {
     let core = TestCore::with_version_a();
     add_the_block_of_now(&core);
@@ -366,33 +393,21 @@ fn only_what_was_applied_is_told() {
     assert_eq!(applied.left, Left::Nothing);
 }
 
-/// Reading takes in a move of the disk without keeping it, and gives it the next number. The disk is
-/// moved back then, and the core gives that number to another change.
+/// No core gives one number to two changes now. The view does not rest on that: it reads again, as the
+/// text it holds is not the one that this change leads to.
 #[test]
 fn a_number_given_twice_is_read_again() {
-    let core = Desk::on_version_a().core;
-    agent_renames_at(&core);
-    saved_elsewhere(&core);
-    let saved_text = block_now(&core).text;
-    core.disk.write(A_PATH, "// another branch\n");
-    let link = core.watching_main();
-    let mut view = view_settled_on(&link);
-    assert_eq!(view.blocks()[0].text, "// another branch\n");
-    assert_eq!(view.blocks()[0].last_change, 2);
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "a\n")]);
+    view.take(pushed(change(1, (0, 1), "b")));
+    let to_another_text = WireBlockChange {
+        new: version(9),
+        ..change(1, (0, 1), "c")
+    };
 
-    core.disk.write(A_PATH, &saved_text);
-    core.agent_replaces(
-        A_PATH,
-        "fn now(&self) -> SystemTime {",
-        "fn now(&self) -> SystemTime {\n        self.time // set\n    }",
-    );
-    take_pushes_up_to(2, &mut view, &link);
-    assert!(!view.settled());
-    settle(&mut view, &link, WAIT).unwrap();
+    view.take(pushed(to_another_text));
 
-    assert_eq!(view.blocks(), [block_now(&core)]);
-    assert!(view.blocks()[0].text.contains("// set"));
-    assert!(!view.wants_a_moment());
+    assert_eq!(view.blocks()[0].text, "b\n");
+    assert_eq!(view.next_request(), Some(text_of_main()));
 }
 
 #[test]

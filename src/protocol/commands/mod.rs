@@ -9,6 +9,7 @@ pub mod close_watching;
 pub mod listen;
 pub mod next_message;
 pub mod next_reply;
+pub mod pass_told_on;
 pub mod push;
 pub mod send;
 pub mod serve;
