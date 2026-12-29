@@ -254,6 +254,54 @@ fn a_fault_of_the_wrong_type_names_its_line() {
 }
 
 #[test]
+fn a_binding_may_have_a_name() {
+    let save = vec![Action::of_text("save").unwrap()];
+    let copy = vec![
+        Action::of_text("copy").unwrap(),
+        Action::of_text("cancel").unwrap(),
+    ];
+    for (binding, bound, name) in [
+        ("\"save\"", Bound::Actions(save.clone()), None),
+        ("[\"copy\", \"cancel\"]", Bound::Actions(copy.clone()), None),
+        ("false", Bound::Nothing, None),
+        ("{ do = \"save\" }", Bound::Actions(save.clone()), None),
+        (
+            "{ do = \"save\", name = \"save it\" }",
+            Bound::Actions(save),
+            Some("save it"),
+        ),
+        (
+            "{ do = [\"copy\", \"cancel\"], name = \"x\" }",
+            Bound::Actions(copy),
+            Some("x"),
+        ),
+    ] {
+        for key in ["keys.\"a\"", "click"] {
+            let mapping = read(&format!("name = \"x\"\n[[layer]]\n{key} = {binding}\n"));
+            let found = &mapping.layers()[0].bindings[0];
+            assert_eq!(found.bound, bound, "{key} = {binding}");
+            assert_eq!(found.name.as_deref(), name, "{key} = {binding}");
+        }
+    }
+}
+
+#[test]
+fn a_fault_in_a_named_binding_names_its_line() {
+    for (binding, word) in [
+        ("{ name = \"x\" }", "`do`"),
+        ("{ do = \"save\", name = \"\" }", "empty"),
+        ("{ do = \"save\", name = \"  \" }", "empty"),
+        ("{ do = \"save\", name = \"a\\nb\" }", "one line"),
+        ("{ do = \"save\", title = \"x\" }", "title"),
+        ("{ do = false, name = \"x\" }", "false"),
+        ("{ do = \"moov\" }", "no action named moov"),
+    ] {
+        let text = format!("name = \"x\"\n[[layer]]\nkeys.\"a\" = {binding}\n");
+        assert_fault(&text, 3, word);
+    }
+}
+
+#[test]
 fn a_typed_setting_that_is_none_names_the_two_there_are() {
     let text = "name = \"x\"\n[[layer]]\ntyped = \"somewhere\"\n";
 
@@ -359,10 +407,9 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
     let mapping = built_in("vim").expect("the built-in mapping");
     let key = |spelling: &str| Step::Key(Key::of_spelling(spelling).unwrap());
     let is_bound = |keys: [&str; 2], action: &str, mode: &str, prompt: &str| {
-        let binding = Binding {
-            sequence: keys.map(key).to_vec(),
-            bound: Bound::Actions(vec![Action::of_text(action).unwrap()]),
-        };
+        let sequence = keys.map(key);
+        let bound = Bound::Actions(vec![Action::of_text(action).unwrap()]);
+        let is_the_one = |binding: &Binding| binding.sequence == sequence && binding.bound == bound;
         let mut active = mapping.layers().iter().filter(|layer| {
             layer.when.holds(&|name| match name {
                 "mode" => Some(mode),
@@ -370,7 +417,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
                 _ => None,
             })
         });
-        active.any(|layer| layer.bindings.contains(&binding))
+        active.any(|layer| layer.bindings.iter().any(is_the_one))
     };
 
     for (keys, action) in [

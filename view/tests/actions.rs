@@ -97,6 +97,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Repeat,
         Action::Save,
         Action::ShowKeys,
+        Action::HideKeys,
         Action::AskAction,
         Action::InsertText(None),
         Action::InsertText(Some("x".to_string())),

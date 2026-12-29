@@ -33,6 +33,9 @@ const BETWEEN_TURNS: Duration = Duration::from_millis(1);
 /// The moment that `View::wants_a_moment` asks for.
 const A_MOMENT: Duration = Duration::from_millis(250);
 
+/// How long keys that have begun wait for the next one before the menu shows what goes on with them.
+const KEYS_WAIT: Duration = Duration::from_millis(250);
+
 /// How long the reading waits before each try to connect again.
 const PAUSE_BEFORE_A_TRY: Duration = Duration::from_secs(1);
 
@@ -278,6 +281,34 @@ impl DocumentWindow {
         self.moment = None;
         if self.view.wants_a_moment() {
             self.give(Input::AMomentPassed, window, cx);
+            self.ask_what_the_view_asks();
+            cx.notify();
+        }
+    }
+
+    /// Times the wait that the view wants for the keys that have begun, so that the menu comes [`KEYS_WAIT`]
+    /// after the last of them. One that is timed already goes on, whatever comes meanwhile. The timer of one
+    /// that is no longer wanted is dropped, which stops it.
+    pub(crate) fn follow_the_keys(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
+        let wanted = self.view.wait_wanted();
+        let timed = self.keys_wait.as_ref().map(|(wait, _)| *wait);
+        if wanted != timed {
+            self.keys_wait = wanted.map(|wait| (wait, DocumentWindow::time_the_keys(window, cx)));
+        }
+    }
+
+    /// The task that ends the wait now timed, once [`KEYS_WAIT`] has passed.
+    fn time_the_keys(window: &Window, cx: &Context<DocumentWindow>) -> Task<()> {
+        cx.spawn_in(window, async move |document, cx| {
+            cx.background_executor().timer(KEYS_WAIT).await;
+            // The window can be gone by now, and then nobody wants it.
+            let _ = change(&document, cx, DocumentWindow::end_the_keys_wait).await;
+        })
+    }
+
+    fn end_the_keys_wait(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        if let Some((wait, _)) = self.keys_wait.take() {
+            self.give(Input::KeysHaveWaited(wait), window, cx);
             self.ask_what_the_view_asks();
             cx.notify();
         }

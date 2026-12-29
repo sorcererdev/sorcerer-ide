@@ -4,6 +4,7 @@ use sorcerer_ide::protocol::messages::Message;
 
 use crate::color::colors::Span;
 use crate::keys::key::KeyPress;
+use crate::keys::lookup::KeysWait;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub enum Input {
     Clipboard(Option<String>),
     /// A moment has passed since the view asked for one (`View::wants_a_moment`).
     AMomentPassed,
+    /// The keys that have begun have waited as long as the view asked (`View::wait_wanted`).
+    KeysHaveWaited(KeysWait),
     /// The window has become the active one, as when a person comes back to it from another program. The
     /// core then looks at the disk. It is no key: nothing that has begun ends.
     BecameActive,

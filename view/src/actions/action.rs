@@ -180,6 +180,8 @@ pub enum Action {
     /// Writes every file of the document that has unsaved edits to the disk.
     Save,
     ShowKeys,
+    /// Closes the list of keys that a person has opened. It cannot run while that is closed.
+    HideKeys,
     AskAction,
     /// Text for the prompt while it is open, and otherwise for the document. `None` until a
     /// character is given.
@@ -227,6 +229,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("repeat", Action::Repeat),
     ("save", Action::Save),
     ("show_keys", Action::ShowKeys),
+    ("hide_keys", Action::HideKeys),
     ("ask_action", Action::AskAction),
     ("prompt_accept", Action::PromptAccept),
     ("prompt_cancel", Action::PromptCancel),
@@ -483,6 +486,7 @@ impl Action {
             | Action::Repeat
             | Action::Save
             | Action::ShowKeys
+            | Action::HideKeys
             | Action::AskAction
             | Action::PromptAccept
             | Action::PromptCancel

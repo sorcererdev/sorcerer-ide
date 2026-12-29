@@ -20,10 +20,10 @@ use crate::frame::{Choices, Cursor, Frame, KeyHint};
 use crate::input::Input;
 use crate::key_target::KeyTarget;
 use crate::keys::key::KeyPress;
-use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, bindings_after};
+use crate::keys::key_list::{KeyListState, bindings_after};
 use crate::keys::key_state::KeyState;
 use crate::keys::lookup::{
-    Found, PendingKeys, Press, active_layers, default_action, look_up, with_character,
+    Found, KeysWait, PendingKeys, Press, active_layers, default_action, look_up, with_character,
 };
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
@@ -178,6 +178,7 @@ impl View {
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
+            Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_core_look_if_it_is_there(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
@@ -360,6 +361,13 @@ impl View {
             .map_or(String::new(), PendingKeys::text)
     }
 
+    /// The wait that [`Input::KeysHaveWaited`] is to end, or `None` when no menu is to come. It is another one
+    /// after each key that leaves a sequence waiting for the next: after `g` there is one, and after `g g`
+    /// there is none.
+    pub fn wait_wanted(&self) -> Option<KeysWait> {
+        self.keys.wait_wanted()
+    }
+
     /// What `press` would do if it were taken now. Nothing changes: a sequence that has begun goes on. With
     /// `j k` bound where a person types and `j` pressed, `k` does more, and a `´` would only type.
     pub fn press_would(&self, press: &KeyPress) -> PressWould {
@@ -372,13 +380,14 @@ impl View {
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
-    /// 20 taken the frame has the header and lines 1 to 7.
+    /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have.
     pub fn frame(&self) -> Frame {
         Frame {
             rows: self.document.rows_in_the_window(&self.covered()),
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
+            key_rows: self.key_rows(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
             choices: self.choices(),
             composition: self.composition.clone(),
@@ -409,7 +418,7 @@ impl View {
         let key_target = keys.key_target();
         match self.outcome_of(&keys) {
             KeyOutcome::Run(actions) => self.run_a_row_for(key_target, actions),
-            KeyOutcome::WaitForNextKey => self.keys.keep_the_keys(Some(keys)),
+            KeyOutcome::WaitForNextKey => self.keys.wait_for_the_next_key(keys),
             KeyOutcome::TypeThenHandle(insert, last) => {
                 self.type_and_go_on(insert, key_target, InLine::Pressed(last));
             }
@@ -606,12 +615,26 @@ impl View {
         self.key_list = self.key_list.toggled();
     }
 
-    /// The lines of the list of keys while it is open. The list to add from takes its place.
+    pub(crate) fn close_the_key_list(&mut self) {
+        self.key_list = KeyListState::Closed;
+    }
+
+    /// Whether a person has the list of keys open. The menu does not count.
+    pub(crate) fn has_the_key_list_open(&self) -> bool {
+        self.key_list == KeyListState::Open
+    }
+
+    /// The lines of the list of keys: while a person has it open, and as the menu, once the keys that have begun
+    /// have waited. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
-        match self.key_list {
-            KeyListState::Open if !self.is_choosing() => Some(self.key_hints()),
-            KeyListState::Open | KeyListState::Closed => None,
-        }
+        let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
+        (is_shown && !self.is_choosing()).then(|| self.key_hints())
+    }
+
+    /// Whether the keys that have begun have waited, so that what goes on with them is shown.
+    fn the_menu_is_open(&self) -> bool {
+        let keys = self.keys.pending_keys();
+        keys.is_some_and(PendingKeys::have_waited)
     }
 
     /// Works out the open list as an input or an action has left things, and makes room for
@@ -621,14 +644,20 @@ impl View {
         self.make_room_for_the_open_list();
     }
 
-    /// Gives the open list the rows it now needs, at most [`KEY_LIST_ROWS`] for that of keys, and the text the
-    /// rest. Anything an input changes can make the list longer or shorter, so this comes after
+    /// Gives the open list, of keys or to add from, the rows it now needs, as far as it may have them,
+    /// and the text the rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
     fn make_room_for_the_open_list(&mut self) {
-        let keys = self.listed_keys.as_ref().map_or(0, Vec::len);
         let choices = self.choices().map_or(0, |choices| choices.rows.len());
         self.document
-            .give_up_rows(keys.min(KEY_LIST_ROWS).max(choices), self.first_head());
+            .give_up_rows(self.key_rows().max(choices), self.first_head());
+    }
+
+    /// The rows that the list of keys takes: as many as it has lines, up to what [`KeyListState::most_rows`]
+    /// allows it.
+    fn key_rows(&self) -> usize {
+        let lines = self.listed_keys.as_ref().map_or(0, Vec::len);
+        lines.min(self.key_list.most_rows(self.document.window_height()))
     }
 
     /// What is shown of the list to add from, while it is open.

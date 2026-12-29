@@ -87,6 +87,26 @@ pub struct PendingKeys {
     sequence: Vec<Press>,
     began_in: Context,
     key_target: KeyTarget,
+    waited: Waited,
+}
+
+/// Whether a sequence that has begun has waited for its next key as long as the view asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Waited {
+    NotYet,
+    LongEnough,
+}
+
+/// Which wait for the next key this is, counted from the start of the view. After `g`, `escape` and `g` the
+/// second `g` has another wait than the first, so that the end of the first says nothing of the second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeysWait(u64);
+
+impl KeysWait {
+    /// The wait that begins after this one.
+    pub(crate) fn next(self) -> KeysWait {
+        KeysWait(self.0 + 1)
+    }
 }
 
 impl PendingKeys {
@@ -102,6 +122,7 @@ impl PendingKeys {
                 sequence: vec![next],
                 began_in: now.clone(),
                 key_target: KeyTarget::Current,
+                waited: Waited::NotYet,
             },
         }
     }
@@ -143,6 +164,19 @@ impl PendingKeys {
     pub(crate) fn for_a_gone_target(self) -> PendingKeys {
         PendingKeys {
             key_target: KeyTarget::Gone,
+            ..self
+        }
+    }
+
+    /// Whether the keys have waited long enough for the menu to show what goes on with them.
+    pub(crate) fn have_waited(&self) -> bool {
+        self.waited == Waited::LongEnough
+    }
+
+    /// The same keys, now that they have waited. A key that goes on with them keeps that.
+    pub(crate) fn once_waited(self) -> PendingKeys {
+        PendingKeys {
+            waited: Waited::LongEnough,
             ..self
         }
     }

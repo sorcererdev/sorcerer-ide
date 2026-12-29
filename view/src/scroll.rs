@@ -26,6 +26,11 @@ impl Scroll {
         self.top
     }
 
+    /// The rows of the window, those that are taken too.
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
     /// The number of rows shown: none when more are taken than there are.
     pub fn rows_shown(&self) -> usize {
         self.height.saturating_sub(self.taken)

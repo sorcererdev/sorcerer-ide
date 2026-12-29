@@ -3,7 +3,8 @@
 //! The file is TOML: a `name`, a `parent` or both, `context.<name> = [values]`,
 //! `names.<short> = "<action>"`, and `[[layer]]` tables with a `when`, the five settings and the
 //! bindings (`keys."<sequence>"`, `click`, `drag`, `wheel`). A binding is the text of an action,
-//! a list of them, or `false`. The same is read when a table is written out in full
+//! a list of them, or `false`, or a table of that and a name for the list of keys:
+//! `{ do = "save", name = "save it" }`. The same is read when a table is written out in full
 //! (`[context]`, `[layer.keys]`).
 //!
 //! Every action is in the registry with arguments that fit, every condition names a context and a
@@ -77,6 +78,9 @@ const LAYER_KEYS: [&str; 10] = [
     "drag",
     "wheel",
 ];
+
+/// The keys of a binding that is written as a table.
+const NAMED_BINDING_KEYS: [&str; 2] = ["do", "name"];
 
 const CURSORS: [(&str, CursorShape); 2] =
     [("bar", CursorShape::Bar), ("block", CursorShape::Block)];
@@ -468,9 +472,52 @@ impl Reader<'_> {
         value: &TomlValue,
         known: &Known,
     ) -> Result<Binding, MappingFault> {
-        let bound = self.bound_of(value, known)?;
-        self.check_the_character(&sequence, &bound, value.span())?;
-        Ok(Binding { sequence, bound })
+        let (does, name) = self.does_and_name_of(value)?;
+        let bound = self.bound_of(does, known)?;
+        self.check_the_character(&sequence, &bound, does.span())?;
+        Ok(Binding {
+            sequence,
+            bound,
+            name,
+        })
+    }
+
+    /// What a binding does, and its name if it has one: `{ do = "save", name = "save it" }` gives `"save"` and
+    /// `save it`. One that is not written as a table is all of what it does, and has no name.
+    fn does_and_name_of<'v, 't>(
+        &self,
+        value: &'v TomlValue<'t>,
+    ) -> Result<(&'v TomlValue<'t>, Option<String>), MappingFault> {
+        let Some(table) = value.get_ref().as_table() else {
+            return Ok((value, None));
+        };
+        self.refuse_unknown_keys(table, &NAMED_BINDING_KEYS, "a binding")?;
+        let Some((_, does)) = entry(table, "do") else {
+            let text = "a binding written as a table has a `do`, which says what the keys do";
+            return Err(self.fault_at(value.span(), text.to_string()));
+        };
+        let Some((_, name)) = entry(table, "name") else {
+            return Ok((does, None));
+        };
+        if does.get_ref().as_bool() == Some(false) {
+            let text = "a binding to `false` does nothing, so it has no name";
+            return Err(self.fault_at(name.span(), text.to_string()));
+        }
+        Ok((does, Some(self.name_of_a_binding(name)?)))
+    }
+
+    /// The name is painted on one row, so it is one line, with something on it to read.
+    fn name_of_a_binding(&self, value: &TomlValue) -> Result<String, MappingFault> {
+        let name = self.text_of(value)?;
+        if name.trim().is_empty() {
+            let text = "the name of a binding is empty";
+            return Err(self.fault_at(value.span(), text.to_string()));
+        }
+        if name.contains(char::is_control) {
+            let text = "the name of a binding is one line, with no tab in it";
+            return Err(self.fault_at(value.span(), text.to_string()));
+        }
+        Ok(name.to_string())
     }
 
     fn bound_of(&self, value: &TomlValue, known: &Known) -> Result<Bound, MappingFault> {

@@ -2,7 +2,7 @@
 
 use crate::actions::action::Action;
 use crate::context::Context;
-use crate::keys::lookup::{PendingKeys, Press, active_layers, default_action};
+use crate::keys::lookup::{KeysWait, PendingKeys, Press, active_layers, default_action};
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::prompt::Prompt;
@@ -19,6 +19,8 @@ pub struct KeyState {
     waiting: Waiting,
     /// The sequence that has begun and waits for more keys, if any.
     pending_keys: Option<PendingKeys>,
+    /// The last wait for a next key that a key began.
+    last_wait: KeysWait,
     /// The line being typed, while the prompt is open.
     prompt: Option<Prompt>,
 }
@@ -31,6 +33,7 @@ impl KeyState {
             mapping,
             waiting: Waiting::default(),
             pending_keys: None,
+            last_wait: KeysWait::default(),
             prompt: None,
         }
     }
@@ -113,6 +116,28 @@ impl KeyState {
     /// Keeps `keys` as the sequence that has begun, or forgets it with `None`.
     pub fn keep_the_keys(&mut self, keys: Option<PendingKeys>) {
         self.pending_keys = keys;
+    }
+
+    /// Keeps `keys`, which a key has just left waiting for the next one, and begins their wait.
+    pub fn wait_for_the_next_key(&mut self, keys: PendingKeys) {
+        self.last_wait = self.last_wait.next();
+        self.keep_the_keys(Some(keys));
+    }
+
+    /// The wait whose end is to show the menu, or `None` where no menu is to come: nothing has begun, the
+    /// keys have waited already, or they are text. With `j k` bound where a person types, `j` is text for as
+    /// long as they like.
+    pub fn wait_wanted(&self) -> Option<KeysWait> {
+        let keys = self.pending_keys()?;
+        let are_text = self.accepts_text() && keys.typed().is_some();
+        (!keys.have_waited() && !are_text).then_some(self.last_wait)
+    }
+
+    /// `wait` is over. One that is not wanted now was for earlier keys, and changes nothing.
+    pub fn end_the_wait(&mut self, wait: KeysWait) {
+        if self.wait_wanted() == Some(wait) {
+            self.pending_keys = self.pending_keys.take().map(PendingKeys::once_waited);
+        }
     }
 
     /// The sequence that has begun, which is forgotten: the next key starts a new one.

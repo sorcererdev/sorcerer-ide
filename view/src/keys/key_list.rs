@@ -6,11 +6,14 @@ use crate::frame::KeyHint;
 use crate::keys::lookup::{Found, Press, begins_with, look_up, spelling_of};
 use crate::keys::mapping::{Binding, Bound, Layer};
 
-/// The most rows of the window the open list takes. A list of 50 keys takes 12, and one of 3 takes
+/// The most rows of the window the menu takes. A menu of 15 keys takes 12, and one of 3 takes
 /// 3.
-pub const KEY_LIST_ROWS: usize = 12;
+pub const MENU_ROWS: usize = 12;
 
-/// Whether the list is shown.
+/// The rows of the window that a list opened by hand leaves to the text, however many keys it has.
+pub const ROWS_LEFT_TO_THE_TEXT: usize = 3;
+
+/// Whether a person has the list open. The menu is shown without that.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KeyListState {
     #[default]
@@ -23,6 +26,16 @@ impl KeyListState {
         match self {
             KeyListState::Closed => KeyListState::Open,
             KeyListState::Open => KeyListState::Closed,
+        }
+    }
+
+    /// The most rows that a list of keys may take of a window of `height` rows. Opened by hand, it may take all
+    /// but [`ROWS_LEFT_TO_THE_TEXT`]: 17 of 20, and none of 3. While it is closed the only list there can be is
+    /// the menu, which takes [`MENU_ROWS`] at most.
+    pub fn most_rows(self, height: usize) -> usize {
+        match self {
+            KeyListState::Open => height.saturating_sub(ROWS_LEFT_TO_THE_TEXT),
+            KeyListState::Closed => height.min(MENU_ROWS),
         }
     }
 }
@@ -77,6 +90,7 @@ fn line_of(
     };
     (is_waited_for && is_run).then(|| KeyHint {
         keys: spelling_of(&sequence),
+        name: binding.name.clone(),
         actions: actions_text(actions),
         sentence: sentences_of(actions),
     })

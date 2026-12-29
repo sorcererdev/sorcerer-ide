@@ -493,12 +493,12 @@ fn the_key_list_is_painted_above_the_status_row(cx: &mut TestAppContext) {
 
     let painted = last_painted(&window, cx);
     assert_eq!(painted.rows.len(), 20);
-    assert_eq!(painted.rows[..7], before.rows[..7]);
+    assert_eq!(painted.rows[..3], before.rows[..3]);
     assert_eq!(painted.rows[19], before.rows[19]);
-    let list: Vec<String> = painted.rows[7..19].iter().map(|row| text_of(row)).collect();
+    let list: Vec<String> = painted.rows[3..19].iter().map(|row| text_of(row)).collect();
     assert!(list.iter().any(|row| row.contains("move next_word_start")));
     let keys = painted.frame.keys.expect("the list is open").len();
-    assert_eq!(list[11], format!("… and {} more", keys - 11));
+    assert_eq!(list[15], format!("… and {} more", keys - 15));
 }
 
 #[gpui::test]
@@ -515,7 +515,7 @@ fn the_key_list_goes_into_a_small_window(cx: &mut TestAppContext) {
     assert_eq!(text_of_the_last_row(&painted), "main  1 block");
 }
 
-/// The list takes rows 7 to 18, so row 6 is the last of the text.
+/// The list takes rows 3 to 18, so row 2 is the last of the text.
 #[gpui::test]
 fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
@@ -524,7 +524,7 @@ fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("space ?");
     assert_eq!(cursor_painted(&window, cx).row, 1);
     press_as_reported(cx, "shift-g->G");
-    assert_eq!(cursor_painted(&window, cx).row, 6);
+    assert_eq!(cursor_painted(&window, cx).row, 2);
 }
 
 #[gpui::test]
@@ -536,8 +536,8 @@ fn opening_the_key_list_keeps_a_cursor_on_the_last_row(cx: &mut TestAppContext) 
 
     cx.simulate_keystrokes("space ?");
 
-    assert_eq!(cursor_painted(&window, cx).row, 6);
-    assert_eq!(last_painted(&window, cx).rows[6], text_under_the_cursor);
+    assert_eq!(cursor_painted(&window, cx).row, 2);
+    assert_eq!(last_painted(&window, cx).rows[2], text_under_the_cursor);
 }
 
 #[gpui::test]
@@ -547,13 +547,57 @@ fn a_click_on_the_key_list_or_the_status_row_does_nothing(cx: &mut TestAppContex
     cx.simulate_keystrokes("space ?");
     let before = last_painted(&window, cx);
 
-    for row in [7, 18, 19] {
+    for row in [3, 18, 19] {
         click(cx, on_row(row, px(1.)));
         assert_eq!(last_painted(&window, cx), before, "row {row}");
     }
 
-    click(cx, on_row(6, px(1.)));
-    assert_eq!(cursor_painted(&window, cx).row, 6);
+    click(cx, on_row(2, px(1.)));
+    assert_eq!(cursor_painted(&window, cx).row, 2);
+}
+
+#[gpui::test]
+fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space");
+    pass(cx, 249);
+    assert_eq!(keys_listed(&window, cx), None);
+
+    pass(cx, 1);
+    let menu = keys_listed(&window, cx).expect("the menu is shown");
+    assert_eq!(menu, ["space ?", "space a", "space x", "space w"]);
+}
+
+#[gpui::test]
+fn each_key_begins_the_wait_again(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("g");
+    pass(cx, 200);
+    cx.simulate_keystrokes("escape g");
+    pass(cx, 200);
+    assert_eq!(keys_listed(&window, cx), None);
+
+    pass(cx, 50);
+    let menu = keys_listed(&window, cx).expect("the menu is shown");
+    assert_eq!(menu, ["g g"]);
+}
+
+#[gpui::test]
+fn the_menu_is_painted_with_the_names_of_the_keys(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space");
+    pass(cx, 250);
+
+    let painted = last_painted(&window, cx);
+    let rows: Vec<String> = painted.rows.iter().map(|row| text_of(row)).collect();
+    assert!(rows.iter().any(|row| row.contains("add a block")));
+    assert!(!rows.iter().any(|row| row.contains("add_to_document")));
 }
 
 #[gpui::test]
@@ -789,6 +833,19 @@ fn an_own_mapping_set_aside_is_a_notice_and_the_built_in_keys_work(cx: &mut Test
 }
 
 // --- What a test does and reads --------------------------------------------------------------------
+
+/// Has `milliseconds` pass, and what was timed to happen by then.
+fn pass(cx: &mut VisualTestContext, milliseconds: u64) {
+    cx.executor()
+        .advance_clock(Duration::from_millis(milliseconds));
+    cx.run_until_parked();
+}
+
+/// The keys in the list that the last frame shows, or `None` where it shows none.
+fn keys_listed(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<Vec<String>> {
+    let keys = last_painted(window, cx).frame.keys?;
+    Some(keys.into_iter().map(|line| line.keys).collect())
+}
 
 fn rows_asked(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> usize {
     window.read_with(cx, |window, _| window.rows_asked())

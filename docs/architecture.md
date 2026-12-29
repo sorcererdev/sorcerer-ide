@@ -925,6 +925,17 @@ names them.
   again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
 
+  **The menu of keys is the list of keys, shown because the keys that have begun have waited.** The view reads no
+  clock: it numbers each wait, says which one it wants, and marks the keys when the window gives that number back
+  (`Input::KeysHaveWaited`). The number of an earlier wait changes nothing. A key that goes on with the sequence
+  keeps the mark, so an open menu narrows at once, and the mark goes with the sequence. Keys that are text do not
+  wait: the `j` of `j k` where a person types has no menu. A binding may have a `name` in the mapping file, which
+  the list shows in place of the text of its actions. A list opened by hand (`show_keys`) takes the rows it needs
+  and leaves the text at least 3; the menu takes at most 12. The view works that out (`KeyListState::most_rows`)
+  and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
+  hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
+
+
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,
   and neither depends on the other. One is the text, which only a text from the core takes the place of.
@@ -1010,6 +1021,10 @@ names them.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
     is, and the reply is painted when it comes.
+  - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
+    that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
+    not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one
+    back as `Input::KeysHaveWaited`.
   - **Which keys the system gets** (`text_input.rs`). A key stops at the window, but one pressed with
     Command, and one that would only type a character (`View::press_would`). That one goes on to the
     system's input method, which knows the layout, caps lock and the dead keys, and gives its text back

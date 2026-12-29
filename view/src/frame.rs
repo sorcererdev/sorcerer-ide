@@ -41,10 +41,13 @@ pub struct Frame {
     /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
     pub cursor: Option<Cursor>,
     pub status: String,
-    /// The whole list of keys while it is open, for the window to show as much of as it has room
-    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it. `None` while there are `choices`,
+    /// The whole list of keys while it is open, or the menu, for the window to show as much of as it has room
+    /// for, which is `key_rows`. `None` while there are `choices`,
     /// which stand in the same place.
     pub keys: Option<Vec<KeyHint>>,
+    /// How many rows `rows` leaves free for `keys`: 17 of 20 for a list of 50 keys that was opened by hand, 4
+    /// for a menu of 4, and none while `keys` is `None`.
+    pub key_rows: usize,
     /// The line typed so far while the prompt is open, without the `:` before it, or the label of
     /// `choices`.
     pub prompt: Option<String>,
@@ -90,10 +93,20 @@ pub enum ChoiceIs {
 pub struct KeyHint {
     /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
     pub keys: String,
+    /// The name the mapping gives the binding, if it does: `add a block` for `space a`.
+    pub name: Option<String>,
     /// The text of the action, or of each with `, ` between two.
     pub actions: String,
     /// What the registry says of the action, or of each in turn.
     pub sentence: String,
+}
+
+impl KeyHint {
+    /// What the keys do, in the fewest words there are: the name, or the text of the actions where there is
+    /// none. `space a` has `add a block`, and `g g` has `move first_line`.
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.actions)
+    }
 }
 
 /// The cursor in a frame: its row, counted from 0 at the top of the frame, its column as the row is
