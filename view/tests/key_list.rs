@@ -7,7 +7,7 @@ use sorcerer_ide_view::actions::registry::sentence_of;
 use sorcerer_ide_view::effect::Effect;
 use sorcerer_ide_view::frame::{KeyHint, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
-use sorcerer_ide_view::keys::key_list::{KEY_LIST_ROWS, key_list};
+use sorcerer_ide_view::keys::key_list::key_list;
 use sorcerer_ide_view::keys::mapping::Layer;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::view::View;
@@ -35,7 +35,7 @@ fn space_questionmark_opens_and_closes_the_list() {
     assert_eq!(view.frame().keys, None);
 }
 
-/// The window shows 12 rows of the list, the last of them for what is left out.
+/// A window of 15 rows shows 12 rows of the list, the last of them for what is left out.
 #[test]
 fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
     let lines = listed(BUILT_IN, "space ?");
@@ -320,14 +320,26 @@ fn the_pointer_leaves_the_list_open() {
     assert!(view.frame().keys.is_some());
 }
 
-/// The window has 20 rows and the list takes 12 of them.
+/// The window has 20 rows and the list has more keys than that.
 #[test]
-fn the_open_list_takes_its_rows_from_the_text() {
+fn the_full_list_leaves_the_text_3_rows() {
     let mut view = opened(BUILT_IN);
-    assert_eq!(view.frame().rows.len(), 20 - KEY_LIST_ROWS);
+    assert_eq!(view.frame().key_rows, 17);
+    assert_eq!(view.frame().rows.len(), 3);
 
     press(&mut view, "space ?");
+    assert_eq!(view.frame().key_rows, 0);
     assert_eq!(view.frame().rows.len(), 20);
+}
+
+#[test]
+fn in_a_tall_window_every_key_is_shown() {
+    let mut view = view_with_mapping(BUILT_IN, 100);
+
+    press(&mut view, "space ?");
+
+    let frame = view.frame();
+    assert_eq!(frame.key_rows, frame.keys.unwrap().len());
 }
 
 #[test]
@@ -337,21 +349,21 @@ fn a_list_shorter_than_its_most_rows_takes_as_many_as_it_has() {
     press(&mut view, "g");
 
     let frame = view.frame();
-    let listed = frame.keys.unwrap().len();
-    assert!(listed < KEY_LIST_ROWS, "{listed} keys go on from g");
-    assert_eq!(frame.rows.len(), 20 - listed);
+    assert_eq!(frame.keys.unwrap().len(), 1);
+    assert_eq!(frame.key_rows, 1);
+    assert_eq!(frame.rows.len(), 19);
 }
 
 #[test]
 fn a_move_with_the_list_open_keeps_the_head_above_it() {
     let mut view = opened(BUILT_IN);
 
-    for row in [2, 3, 4, 5, 6, 7, 7, 7] {
+    for row in [2, 2, 2] {
         press(&mut view, "j");
         assert_eq!(row_of_the_cursor(&view), Some(row));
     }
     press(&mut view, "G");
-    assert_eq!(row_of_the_cursor(&view), Some(7));
+    assert_eq!(row_of_the_cursor(&view), Some(2));
     assert_eq!(last_line(&view), 38);
 }
 
@@ -361,7 +373,7 @@ fn the_wheel_reaches_the_last_line_above_the_open_list() {
 
     view.take(Input::Wheel { rows: 100 });
 
-    assert_eq!(view.frame().rows.len(), 8);
+    assert_eq!(view.frame().rows.len(), 3);
     assert_eq!(last_line(&view), 38);
 }
 
@@ -372,33 +384,33 @@ fn opening_the_list_scrolls_just_enough_to_keep_the_head_in_view() {
     assert_eq!(row_of_the_cursor(&view), Some(19));
 
     press(&mut view, "space ?");
-    assert_eq!(row_of_the_cursor(&view), Some(7));
-    assert_eq!(first_line(&view), 12);
+    assert_eq!(row_of_the_cursor(&view), Some(2));
+    assert_eq!(first_line(&view), 17);
 
     press(&mut view, "space ?");
-    assert_eq!(row_of_the_cursor(&view), Some(7));
-    assert_eq!(first_line(&view), 12);
+    assert_eq!(row_of_the_cursor(&view), Some(2));
+    assert_eq!(first_line(&view), 17);
 }
 
-/// Of 20 rows the text has 8 above the list, and of 15 it has 3.
+/// After `g` the list has one row, so of 20 rows the text has 19 above it, and of 15 it has 14.
 #[test]
 fn a_smaller_window_keeps_the_head_above_the_open_list() {
     let mut view = opened(BUILT_IN);
-    press(&mut view, "G");
-    assert_eq!(row_of_the_cursor(&view), Some(7));
+    press(&mut view, "G g");
+    assert_eq!(row_of_the_cursor(&view), Some(18));
 
     view.take(Input::Resize { rows: 15 });
 
-    assert_eq!(row_of_the_cursor(&view), Some(2));
+    assert_eq!(row_of_the_cursor(&view), Some(13));
     assert_eq!(last_line(&view), 38);
 }
 
-/// Of the 39 rows the last 8 are above the list, and 20 are in the window once it is closed.
+/// Of the 39 rows the last 3 are above the list, and 20 are in the window once it is closed.
 #[test]
 fn closing_the_list_at_the_end_fills_the_window() {
     let mut view = opened(BUILT_IN);
     press(&mut view, "G");
-    assert_eq!(first_line(&view), 31);
+    assert_eq!(first_line(&view), 36);
 
     press(&mut view, "space ?");
 
@@ -425,23 +437,23 @@ fn a_list_that_grows_keeps_the_head_in_view() {
 
     view.take(Input::Click(Pointer { row: 15, column: 0 }));
 
-    assert_eq!(view.frame().rows.len(), 8);
-    assert_eq!(row_of_the_cursor(&view), Some(7));
+    assert_eq!(view.frame().rows.len(), 3);
+    assert_eq!(row_of_the_cursor(&view), Some(2));
 }
 
 #[test]
-fn in_a_small_window_the_list_may_take_every_row() {
+fn in_a_small_window_the_text_keeps_3_rows() {
     let mut view = view_with_mapping(BUILT_IN, 5);
-
     press(&mut view, "space ?");
-    assert_eq!(view.frame().rows, vec![]);
-    press(&mut view, "j ctrl-d ctrl-u G g g");
-    view.take(Input::Wheel { rows: 100 });
-    view.take(Input::Click(Pointer { row: 0, column: 0 }));
-    assert_eq!(row_of_the_cursor(&view), None);
+    assert_eq!(view.frame().key_rows, 2);
+    assert_eq!(view.frame().rows.len(), 3);
 
-    press(&mut view, "space ?");
-    assert_eq!(view.frame().rows.len(), 5);
+    for rows in 0..=3 {
+        let mut view = view_with_mapping(BUILT_IN, rows);
+        press(&mut view, "space ? j G ctrl-d");
+        assert_eq!(view.frame().key_rows, 0, "{rows} rows");
+        assert_eq!(view.frame().rows.len(), rows, "{rows} rows");
+    }
 }
 
 #[test]

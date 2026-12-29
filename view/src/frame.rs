@@ -41,10 +41,13 @@ pub struct Frame {
     /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
     pub cursor: Option<Cursor>,
     pub status: String,
-    /// The whole list of keys while it is open, for the window to show as much of as it has room
-    /// for: at most `KEY_LIST_ROWS`, which `rows` leaves free for it. `None` while there are `choices`,
+    /// The whole list of keys while it is open, or the menu, for the window to show as much of as it has room
+    /// for, which is `key_rows`. `None` while there are `choices`,
     /// which stand in the same place.
     pub keys: Option<Vec<KeyHint>>,
+    /// How many rows `rows` leaves free for `keys`: 17 of 20 for a list of 50 keys that was opened by hand, 4
+    /// for a menu of 4, and none while `keys` is `None`.
+    pub key_rows: usize,
     /// The line typed so far while the prompt is open, without the `:` before it, or the label of
     /// `choices`.
     pub prompt: Option<String>,

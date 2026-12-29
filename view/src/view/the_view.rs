@@ -20,7 +20,7 @@ use crate::frame::{Choices, Cursor, Frame, KeyHint};
 use crate::input::Input;
 use crate::key_target::KeyTarget;
 use crate::keys::key::KeyPress;
-use crate::keys::key_list::{KEY_LIST_ROWS, KeyListState, bindings_after};
+use crate::keys::key_list::{KeyListState, bindings_after};
 use crate::keys::key_state::KeyState;
 use crate::keys::lookup::{
     Found, KeysWait, PendingKeys, Press, active_layers, default_action, look_up, with_character,
@@ -380,13 +380,14 @@ impl View {
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
-    /// 20 taken the frame has the header and lines 1 to 7.
+    /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have.
     pub fn frame(&self) -> Frame {
         Frame {
             rows: self.document.rows_in_the_window(&self.covered()),
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
+            key_rows: self.key_rows(),
             prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
             choices: self.choices(),
             composition: self.composition.clone(),
@@ -614,7 +615,8 @@ impl View {
         self.key_list = self.key_list.toggled();
     }
 
-    /// The lines of the list of keys while it is open. The list to add from takes its place.
+    /// The lines of the list of keys: while a person has it open, and as the menu, once the keys that have begun
+    /// have waited. The list to add from takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
         let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
         (is_shown && !self.is_choosing()).then(|| self.key_hints())
@@ -633,14 +635,20 @@ impl View {
         self.make_room_for_the_open_list();
     }
 
-    /// Gives the open list the rows it now needs, at most [`KEY_LIST_ROWS`] for that of keys, and the text the
-    /// rest. Anything an input changes can make the list longer or shorter, so this comes after
+    /// Gives the open list, of keys or to add from, the rows it now needs, as far as it may have them,
+    /// and the text the rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
     fn make_room_for_the_open_list(&mut self) {
-        let keys = self.listed_keys.as_ref().map_or(0, Vec::len);
         let choices = self.choices().map_or(0, |choices| choices.rows.len());
         self.document
-            .give_up_rows(keys.min(KEY_LIST_ROWS).max(choices), self.first_head());
+            .give_up_rows(self.key_rows().max(choices), self.first_head());
+    }
+
+    /// The rows that the list of keys takes: as many as it has lines, up to what [`KeyListState::most_rows`]
+    /// allows it.
+    fn key_rows(&self) -> usize {
+        let lines = self.listed_keys.as_ref().map_or(0, Vec::len);
+        lines.min(self.key_list.most_rows(self.document.window_height()))
     }
 
     /// What is shown of the list to add from, while it is open.

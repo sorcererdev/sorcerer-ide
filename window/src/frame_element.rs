@@ -30,7 +30,7 @@ const BAR_WIDTH: Pixels = px(2.);
 ///
 /// A window of 20 rows over version A of `fixed_clock.rs` paints 20 rows: the header, lines 1 to
 /// 18, and the status `main  1 block`. With the list of keys open it paints the header, lines 1 to
-/// 6, 12 rows of the list and the status. A window less than one row high paints none.
+/// 2, 16 rows of the list and the status. A window less than one row high paints none.
 ///
 /// The list of keys has rows of its own, so it hides nothing of `selected` or `cursor`. The list to add from
 /// has its rows in the same place, with the cursor in the line of its prompt on the status row.

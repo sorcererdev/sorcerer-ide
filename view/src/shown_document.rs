@@ -144,6 +144,11 @@ impl ShownDocument {
         })
     }
 
+    /// The rows of the window, those of an open list too.
+    pub(crate) fn window_height(&self) -> usize {
+        self.scroll.height()
+    }
+
     /// Makes the window `rows` rows tall. When `kept` is among the rows shown, the window moves by
     /// as little as will keep it there: with line 38 at the bottom of 20 rows, 5 rows show lines 34
     /// to 38.
@@ -152,7 +157,7 @@ impl ShownDocument {
         self.scroll_keeping(kept, scroll);
     }
 
-    /// Leaves the last `taken` rows of the window to something else: 12 to the open list of keys.
+    /// Leaves the last `taken` rows of the window to something else: 17 of 20 to the full list of keys.
     /// When `kept` is among the rows shown, the window moves by as little as will keep it there.
     pub(crate) fn give_up_rows(&mut self, taken: usize, kept: Option<Position>) {
         let scroll = self.scroll.with_rows_taken(taken, self.layout.total_rows());

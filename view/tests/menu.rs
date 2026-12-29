@@ -162,6 +162,24 @@ fn the_menu_has_the_names() {
     assert_eq!(labels_after("g"), ["move first_line"]);
 }
 
+/// The full list may take 17 of the 20 rows, and the menu no more than 12.
+#[test]
+fn a_long_menu_has_12_rows() {
+    let bindings: String = ('a'..='o')
+        .map(|letter| format!("keys.\"ctrl-k {letter}\" = \"move left\"\n"))
+        .collect();
+    let mut view = view_of(&format!("name = \"15 keys\"\n[[layer]]\n{bindings}"));
+    press(&mut view, "ctrl-k");
+    assert_eq!(view.frame().key_rows, 0);
+
+    pause(&mut view);
+
+    let frame = view.frame();
+    assert_eq!(frame.keys.unwrap().len(), 15);
+    assert_eq!(frame.key_rows, 12);
+    assert_eq!(frame.rows.len(), 8);
+}
+
 /// Tells the view that the keys have waited, if it wants to know, as the window does after a short time.
 fn pause(view: &mut View) {
     if let Some(wait) = view.wait_wanted() {

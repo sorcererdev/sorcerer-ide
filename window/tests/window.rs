@@ -493,12 +493,12 @@ fn the_key_list_is_painted_above_the_status_row(cx: &mut TestAppContext) {
 
     let painted = last_painted(&window, cx);
     assert_eq!(painted.rows.len(), 20);
-    assert_eq!(painted.rows[..7], before.rows[..7]);
+    assert_eq!(painted.rows[..3], before.rows[..3]);
     assert_eq!(painted.rows[19], before.rows[19]);
-    let list: Vec<String> = painted.rows[7..19].iter().map(|row| text_of(row)).collect();
+    let list: Vec<String> = painted.rows[3..19].iter().map(|row| text_of(row)).collect();
     assert!(list.iter().any(|row| row.contains("move next_word_start")));
     let keys = painted.frame.keys.expect("the list is open").len();
-    assert_eq!(list[11], format!("… and {} more", keys - 11));
+    assert_eq!(list[15], format!("… and {} more", keys - 15));
 }
 
 #[gpui::test]
@@ -515,7 +515,7 @@ fn the_key_list_goes_into_a_small_window(cx: &mut TestAppContext) {
     assert_eq!(text_of_the_last_row(&painted), "main  1 block");
 }
 
-/// The list takes rows 7 to 18, so row 6 is the last of the text.
+/// The list takes rows 3 to 18, so row 2 is the last of the text.
 #[gpui::test]
 fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
@@ -524,7 +524,7 @@ fn the_cursor_is_painted_above_the_open_key_list(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("space ?");
     assert_eq!(cursor_painted(&window, cx).row, 1);
     press_as_reported(cx, "shift-g->G");
-    assert_eq!(cursor_painted(&window, cx).row, 6);
+    assert_eq!(cursor_painted(&window, cx).row, 2);
 }
 
 #[gpui::test]
@@ -536,8 +536,8 @@ fn opening_the_key_list_keeps_a_cursor_on_the_last_row(cx: &mut TestAppContext) 
 
     cx.simulate_keystrokes("space ?");
 
-    assert_eq!(cursor_painted(&window, cx).row, 6);
-    assert_eq!(last_painted(&window, cx).rows[6], text_under_the_cursor);
+    assert_eq!(cursor_painted(&window, cx).row, 2);
+    assert_eq!(last_painted(&window, cx).rows[2], text_under_the_cursor);
 }
 
 #[gpui::test]
@@ -547,13 +547,13 @@ fn a_click_on_the_key_list_or_the_status_row_does_nothing(cx: &mut TestAppContex
     cx.simulate_keystrokes("space ?");
     let before = last_painted(&window, cx);
 
-    for row in [7, 18, 19] {
+    for row in [3, 18, 19] {
         click(cx, on_row(row, px(1.)));
         assert_eq!(last_painted(&window, cx), before, "row {row}");
     }
 
-    click(cx, on_row(6, px(1.)));
-    assert_eq!(cursor_painted(&window, cx).row, 6);
+    click(cx, on_row(2, px(1.)));
+    assert_eq!(cursor_painted(&window, cx).row, 2);
 }
 
 #[gpui::test]

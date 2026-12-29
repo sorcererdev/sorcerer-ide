@@ -8,12 +8,11 @@ use gpui::Hsla;
 use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, Row};
 
 use crate::theme::{CodeStyle, Palette};
-use sorcerer_ide_view::keys::key_list::KEY_LIST_ROWS;
 
 /// Which rows of the window hold what, counted from 0 at the top.
 ///
 /// In a window of 20 rows the text is on rows 0 to 18 and the status row is row 19. With the list
-/// of keys open the text is on rows 0 to 6 and the list on rows 7 to 18.
+/// of keys opened by hand the text is on rows 0 to 2 and the list on rows 3 to 18.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Places {
     /// The rows that show the text. A short document leaves rows empty below them.
@@ -33,7 +32,7 @@ impl Places {
     pub(crate) fn of(frame: &Frame, rows: usize) -> Places {
         let status = rows.checked_sub(1);
         let above_the_status = status.unwrap_or(0);
-        let of_keys = frame.keys.as_ref().map_or(0, Vec::len).min(KEY_LIST_ROWS);
+        let of_keys = frame.key_rows;
         let of_choices = frame.choices.as_ref().map_or(0, |list| list.rows.len());
         let first_of_the_choices = above_the_status.saturating_sub(of_choices);
         let first_of_the_keys = first_of_the_choices.saturating_sub(of_keys);
