@@ -44,6 +44,9 @@ pub struct KeptBlock {
 /// Neither does another hash or rank alone, of a block whose file is one of the `unsaved`. They are of a text
 /// that only this core has. The next core finds the saved text, and in that the node that was kept last. So ten
 /// letters typed in a body are no reason to write, and the save after them is one.
+///
+/// A write for another reason, as a block that was added, takes the hash of the unsaved text with it. If that
+/// text is never saved, the next core finds the node by its label.
 pub fn is_worth_a_write(
     last: &[KeptDocument],
     now: &[KeptDocument],

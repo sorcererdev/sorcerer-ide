@@ -705,7 +705,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
     when only lines moved. A hash or a rank that alone is another is written once the block's file has nothing
     unsaved, as the next core finds only the saved text: ten letters typed in a body write nothing, and the save
-    after them writes once. A write takes about 4 ms, on the thread that made the change. That is never a key.
+    after them writes once. When another program writes the very text that is held, the file is saved and no event
+    says so, so the documents are kept after each look at the disk too. A write takes about 4 ms, on the thread
+    that made the change. That is never a key.
   - **Who.** Only the core that serves. It calls `restore_documents` once, after it has bound its two sockets
     and before it says that it serves. That has `workspace` hold each block's file, also one that is gone
     (`hold_file`), and finds each block by its mark. Until then nothing is written, so a client and an agent's
@@ -753,7 +755,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
   more may wait. So what one file's look announced is passed on before the next file is looked at, and a
-  checkout of many files does not hold up the pushes of a key. A panic ends the work on that one
+  checkout of many files does not hold up the pushes of a key. After each look it calls `keep_documents`, also when
+  the look announced nothing (see "When" above). A panic ends the work on that one
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
   means for an open window, and goes on with the next. A guard ends the announcements once the core serves
   no more requests, which ends the thread, also while files still wait for their look.

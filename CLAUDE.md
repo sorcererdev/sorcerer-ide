@@ -42,7 +42,8 @@ short form.
   One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
   again and keep themselves (`follow_changes`), pushes what is told to those who watch, then settles the
   files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
-  have changed. After a panic in the first two it calls `catch_up` and then `close_watching`, in that
+  have changed, and has the documents keep themselves after that look too (`keep_documents`). After a panic
+  in the first two it calls `catch_up` and then `close_watching`, in that
   order. A change on the disk comes in through that command too: the watcher of the folder only gives a
   hint, which names no file, and only the core that serves starts it.
 - **A block is a node.** After each event that brings a file new nodes (`FileChanged`, `FileSettled`, and

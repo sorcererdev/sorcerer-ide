@@ -1189,6 +1189,40 @@ fn the_document_is_there_after_a_restart() {
     second.ended_well();
 }
 
+/// Another program writes the very text that the core holds unsaved. So the file is saved, which no event
+/// says, and the hash of `now` as it was typed has to be written all the same. The text is written again
+/// until the store is another, as macOS may never tell of a change.
+#[test]
+fn what_another_program_saves_as_it_was_typed_is_kept() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    now_added(&repository);
+    let watched = repository.watching_main();
+    let now = block_now(&watched, A_PATH);
+    typed(&watched, &now, 51, "x");
+    let as_typed = block_now(&watched, A_PATH).text;
+    let held = VERSION_A.replacen(&now.text, &as_typed, 1);
+    let folder = repository.folder.path();
+    let store = folder.join(".git/sorcerer-ide/documents.json");
+    let before = std::fs::read(&store).unwrap();
+
+    let latest = Instant::now() + LONGEST_WAIT;
+    while std::fs::read(&store).unwrap() == before {
+        assert!(Instant::now() < latest, "the store is as it was");
+        std::fs::write(folder.join("written_beside"), &held).unwrap();
+        std::fs::rename(folder.join("written_beside"), repository.file()).unwrap();
+        let soon = Instant::now() + Duration::from_millis(100);
+        next_message(&watched, Some(soon)).unwrap();
+    }
+
+    let nodes = repository.run(&["nodes", A_PATH]);
+    let id = id_of_the_line_ending(&nodes.out, "fn now(&self) -> SystemTime {");
+    let hash = id.rsplit('.').next().unwrap();
+    assert!(std::fs::read_to_string(&store).unwrap().contains(hash));
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+}
+
 /// A file taken away while no core runs, and put back while one does.
 #[test]
 fn a_block_whose_file_went_while_no_core_ran_is_still_in_the_document() {

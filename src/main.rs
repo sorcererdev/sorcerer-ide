@@ -25,6 +25,7 @@ use sorcerer_ide::cli::queries::request_of_arguments::{
 };
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
@@ -192,7 +193,8 @@ impl Drop for EndsEventsWhenDropped<'_> {
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
 /// before any file is settled, since that parses. The look at a file comes last: what it
 /// announces is passed on in the next turn, before the next file is looked at. So with ten files open
-/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two.
+/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two. After each look the
+/// documents are kept.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(heard) = ways_in.announced.wait() {
         for event in &heard.events {
@@ -201,6 +203,7 @@ fn pass_events_on(ways_in: &WaysIn) {
         settle_the_files_of(ways_in, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(ways_in);
+            keep_what_a_look_found_saved(ways_in);
         }
     }
 }
@@ -281,6 +284,16 @@ fn look_at_one_held_file(ways_in: &WaysIn) {
     }
 }
 
+/// Keeps the documents after a look at the disk, also one that announced nothing. When another program writes
+/// the very text that is held, the file is saved from then on, and no event says so. The hash of what was typed
+/// is worth a write now. A look that changed nothing of that writes nothing.
+fn keep_what_a_look_found_saved(ways_in: &WaysIn) {
+    going_on_after_a_panic(
+        || keep_documents(&ways_in.documents),
+        documents_not_kept_text,
+    );
+}
+
 fn change_not_passed_on_text() -> String {
     "the core failed while it passed a change on. No edit is lost: open windows connect again, and \
      then show the change."
@@ -323,6 +336,12 @@ fn file_not_settled_text(file: &FilePath) -> String {
 fn held_file_not_looked_at_text() -> String {
     "the core failed while it looked at a file on the disk. No edit is lost, but if the file changed there, \
      an open window may not show that until something in this folder changes again."
+        .to_string()
+}
+
+fn documents_not_kept_text() -> String {
+    "the core failed while it kept the documents after a look at the disk. No edit is lost, and it tries \
+     again after the next change."
         .to_string()
 }
 

@@ -26,7 +26,7 @@ carry the cursor of a person into a block that was divided off. All was run on m
 
 ## The numbers
 
-**Tests:** 2,203 pass and none fail: 1,344 in the core, 778 in the view, 81 in the window.
+**Tests:** 2,205 pass and none fail: 1,346 in the core, 778 in the view, 81 in the window.
 
 **Random runs.** One test makes up to 31 steps for each of 256 cases: a person types, undoes and redoes, an
 agent replaces and inserts nodes, the disk is rewritten, blocks are added and removed. It checks:
@@ -38,9 +38,10 @@ agent replaces and inserts nodes, the disk is rewritten, blocks are added and re
 - after every step that leaves the file parsed, followed and with nothing typed that waits to be settled, that each
   block holds one node, beside comments, attributes and blanks, and has its label.
 
-The last check passes over three kinds of block, which cannot be divided or named so: one that begins or ends inside
-a line, one with a line that two nodes share, and one that holds a part of a node that reaches out of it. Of the
-third kind it still checks that it holds one whole node at most.
+The last check passes over four kinds of block, which cannot be divided or named so: one that begins or ends inside
+a line, one with a line that two nodes share, one that holds a part of a node that reaches out of it, and one with no
+node in it, as when only the comma of a field is left. Of the third kind it still checks that it holds one whole node
+at most.
 
 The stricter checks found one fault, once in 150,000 cases: a doc comment that got its line end from a block that
 went kept its old label. That is mended and has a test, and a run of 200,000 cases then found nothing. Six rules of
@@ -116,7 +117,8 @@ overrule. The design is marked where one changes a rule.
 11. **A store of a later format is left alone.** A newer core wrote it. The older one keeps nothing in that run, and
     says so. An unreadable store is set aside under a free name, so none is replaced.
 12. **Letters typed in a body are written to the store once they are saved,** since the next core has the saved text
-    only. A changed list or label is written at once.
+    only. A changed list or label is written at once. The documents are also kept after each look at the disk, as
+    another program may have written the very text that is held, which no event says.
 13. **A block that holds only a comment takes that comment's mark,** and is found by it.
 14. **An inner attribute divides nothing,** as `#![allow(dead_code)]`. It stays in the block above, as a comment does.
 
@@ -164,7 +166,9 @@ overrule. The design is marked where one changes a rule.
   its part. The first then holds the head of a function and not all of it.
 - When an agent replaces a function between an undo and its parse, an edge at column 0 can fall on the wrong side.
 - A loss that is followed late can take text just typed out of the document. The file has it. It was so before.
-- Between a guess and the next finding, a byte that the comparison kept by chance can be another function's.
+- Between a guess and the next finding, a line that the comparison kept by chance can be another function's, as lines
+  such as `}` are alike. Say the disk makes `fn a() {}` of `a` and puts `fn k() { qqq }` below it. A key at the start
+  of `a`'s last line, before the core has looked, can land before the bracket of `k`.
 - A key can bring functions into the document that nobody added. Say `fn a` is a block, and a checkout moves its two
   statements into a new `fn c`. A key on one of them, sent before the core has looked, takes the checkout in and
   makes the block's edges count as kept. It lands on that statement, in `fn c`, and the finding makes a block of every
@@ -187,6 +191,9 @@ overrule. The design is marked where one changes a rule.
 **The store**
 
 - A core that is killed within 2 to 50 ms of a save forgets a block just divided off. The text is in the file.
+- A stop right after a save can leave the old hash of a body in the store, as the save is still to be followed. The
+  next core then finds the block by its label, which can be the wrong one of two alike. In a small file it did not
+  happen in 30 tries with the program. In a file of 4,000 functions it happened in all 30.
 - A core started in the instant another ends can find the store locked. It then keeps nothing, and says so. It did
   not happen in 80 restarts.
 - With a Git folder that cannot be written nothing is kept, and the core says so.

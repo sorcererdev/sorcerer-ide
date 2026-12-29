@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
@@ -435,6 +436,32 @@ fn a_block_that_was_typed_in_and_saved_is_found_by_its_hash() {
     let with_another_above = "fn b() {\n    2;\n}\n\nfn b() {\n    10;\n}\n";
     let (second, _disk) = Core::started(&store, &[("b.rs", with_another_above)]);
 
+    assert_eq!(second.blocks()[0].text, "fn b() {\n    10;\n}\n");
+}
+
+/// Another program writes the very text that is held. That saves the file, and the look which finds it announces
+/// nothing: the documents are kept after each look for that.
+#[test]
+fn a_text_written_by_another_program_as_it_is_held_is_kept_as_saved() {
+    let store = TestStore::default();
+    let (first, disk) = Core::started(&store, &[("b.rs", "fn b() {\n    1;\n}\n")]);
+    first.add("b.rs", "fn b() {");
+    first.type_in(1, 14, "0");
+    first.follow();
+    first.settle("b.rs");
+    let writes = store.writes();
+
+    disk.write("b.rs", &first.text("b.rs"));
+    disk.tell_something_changed();
+    take_in_from_disk(&first.workspace).unwrap();
+    assert!(first.announced.take().is_empty());
+    keep_documents(&first.documents);
+    assert_eq!(store.writes(), writes + 1);
+    keep_documents(&first.documents);
+    assert_eq!(store.writes(), writes + 1, "nothing is left to write");
+
+    let with_another_above = "fn b() {\n    2;\n}\n\nfn b() {\n    10;\n}\n";
+    let (second, _disk) = Core::started(&store, &[("b.rs", with_another_above)]);
     assert_eq!(second.blocks()[0].text, "fn b() {\n    10;\n}\n");
 }
 

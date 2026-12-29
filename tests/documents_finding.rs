@@ -2045,7 +2045,9 @@ impl Run {
 
     /// Checks that each block shown holds one node, whose label it has, beside comments, attributes and blanks. Two
     /// kinds of block are passed over: one that begins or ends inside a line, and one with a line that two nodes
-    /// share. Neither can be parted there. One that has a part of a node may hold one more, and any label.
+    /// share. Neither can be parted there. One that has a part of a node may hold one more, and any label. One with no
+    /// node in it keeps its label, as when a person deletes `time: SystemTime` from the block of a field and
+    /// leaves the comma.
     fn assert_each_block_holds_one_node(&self) {
         let Some((all, found)) = self.nodes_of_the_file() else {
             return;
@@ -2059,7 +2061,7 @@ impl Run {
                 assert_is_of_one_node(&block, &inside);
             } else if !two_share_a_line(&block, &all) {
                 assert!(
-                    has_part_of_a_node(&block, &all),
+                    inside.is_empty() || has_part_of_a_node(&block, &all),
                     "{block:?} holds a line of no node"
                 );
                 assert!(
