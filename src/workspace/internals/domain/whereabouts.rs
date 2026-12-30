@@ -63,7 +63,7 @@ impl Whereabouts {
         let mut put_in_below = 0;
         let mut taken_out_below = 0;
         let mut brought_back = Vec::new();
-        if reversal.takes_back().is_some() {
+        if reversal.made.takes_back.is_some() {
             for edit in reversal.made.edits.iter().rev() {
                 if let Edit::Moved { at, bytes, .. } = edit {
                     brought_back.push(Stretch {

@@ -85,7 +85,7 @@ impl WhereNow {
     }
 
     fn note_what_it_takes_back(&mut self, change: &KeptChange, brought_back: Whereabouts) {
-        if let Some(number) = change.takes_back() {
+        if let Some(number) = change.made.takes_back {
             let by = change.made.author;
             self.taken_back
                 .insert(number, TakenBack { by, brought_back });

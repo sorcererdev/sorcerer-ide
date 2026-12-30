@@ -4,6 +4,7 @@
 // spellbook:region files-of-a-folder (from src/workspace/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod changes_after;
 pub mod definition_at;
+pub mod definitions_holding;
 pub mod deletion_of;
 pub mod file_after;
 pub mod file_now;

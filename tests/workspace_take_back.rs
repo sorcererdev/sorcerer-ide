@@ -22,11 +22,11 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, LastChange, LastChanges,
-    Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
+    Author, ChangeMade, ChangeNumber, Event, FilePath, HeldNode, KEPT_CHANGES, LastChange,
+    LastChanges, Refusal, SessionNumber, TextEdit, TimeOfTheVersion,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
-use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held};
+use support::{A_PATH, AT_RENAMED, VERSION_A, VERSION_D, file_changed, held, taking_back};
 
 /// `at` in version A, by its position.
 const AT: u32 = 88;
@@ -233,6 +233,35 @@ fn redo_is_taking_back_the_taking_back() {
 
     assert_eq!(made(&redone), [(4, 5), (3, 6)]);
     assert_eq!(version_now(&workspace, A_PATH), "f7dc094e");
+}
+
+/// Whoever follows the changes knows an undo from a key: it says which edit it took back, and so does the redo.
+#[test]
+fn a_change_says_which_edit_it_took_back() {
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
+    disk.write(A_PATH, VERSION_A);
+    type_in(&workspace, A_PATH, 1037..1037, "(");
+    undo(&workspace, A_PATH, &[1]).unwrap();
+    undo(&workspace, A_PATH, &[2]).unwrap();
+    type_as(AGENT, &workspace, A_PATH, 0..0, "// top\n");
+    save(&workspace);
+    disk.write(A_PATH, VERSION_A);
+    undo(&workspace, A_PATH, &[1]).unwrap_err();
+
+    let events = announced.take();
+    let told = events.iter().filter_map(ChangeMade::told_by);
+    let told: Vec<(Author, Option<u64>)> = told
+        .map(|(_, change)| (change.author, change.takes_back.map(ChangeNumber::get)))
+        .collect();
+
+    let expected = [
+        (PERSON, None),
+        (PERSON, Some(1)),
+        (PERSON, Some(2)),
+        (AGENT, None),
+        (Author::Disk, None),
+    ];
+    assert_eq!(told, expected);
 }
 
 /// Undo and redo go on for ever, with an agent at work elsewhere all the while.
@@ -807,8 +836,11 @@ fn taking_back_is_announced_as_typed_changes() {
         }],
     };
     let expected = [
-        file_changed(A_PATH, &with_x, x_taken_out, 3, PERSON),
-        file_changed(A_PATH, &without_time, time_brought_back, 4, PERSON),
+        taking_back(2, file_changed(A_PATH, &with_x, x_taken_out, 3, PERSON)),
+        taking_back(
+            1,
+            file_changed(A_PATH, &without_time, time_brought_back, 4, PERSON),
+        ),
     ];
     assert_eq!(announced.take(), expected);
     assert_eq!(taken_back.events, expected);

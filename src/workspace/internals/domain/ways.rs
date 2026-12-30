@@ -64,7 +64,7 @@ fn after_the_last(since: &[Arc<KeptChange>], before_each: &[Whereabouts]) -> Whe
 /// The index in `since` of the edit that `change` takes back, or `None` when it takes none back or
 /// one from before.
 fn place_of_what_it_takes_back(change: &KeptChange, since: &[Arc<KeptChange>]) -> Option<usize> {
-    let number = change.takes_back()?;
+    let number = change.made.takes_back?;
     since
         .binary_search_by_key(&number, |change| change.made.number)
         .ok()

@@ -65,6 +65,8 @@ pub enum Event {
         author: Author,
         /// Which change to the file's path this is, counted since the core started.
         number: ChangeNumber,
+        /// The typed edit that the change took back, if it did, as an undo and a redo do.
+        takes_back: Option<ChangeNumber>,
         /// The text before the change, of version `old`.
         before: Text,
         /// The edits that lead from the text of `old` to `text`, in order.

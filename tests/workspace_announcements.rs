@@ -196,6 +196,7 @@ fn a_replace_is_announced_with_its_number_and_edits() {
             new,
             author,
             number,
+            takes_back: None,
             before,
             edits,
             text,

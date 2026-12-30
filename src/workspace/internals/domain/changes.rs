@@ -126,6 +126,9 @@ pub struct ChangeMade {
     /// The text after the change.
     pub text: Text,
     pub author: Author,
+    /// The number of the typed edit that this change took back, or `None` when it took none back. `(` typed as
+    /// change 1 and taken back is change 2, which has `Some(1)`; the redo is change 3, with `Some(2)`.
+    pub takes_back: Option<ChangeNumber>,
 }
 
 impl ChangeMade {
@@ -137,10 +140,41 @@ impl ChangeMade {
             new: self.new,
             author: self.author,
             number: self.number,
+            takes_back: self.takes_back,
             before: self.before.clone(),
             edits: self.edits.clone(),
             text: self.text.clone(),
         }
+    }
+
+    /// The file and the change that `event` tells of, as `ChangeMade::event` was given them, or `None` when it
+    /// tells of no change to a text.
+    pub fn told_by(event: &Event) -> Option<(&FilePath, ChangeMade)> {
+        let Event::FileChanged {
+            file,
+            old,
+            new,
+            author,
+            number,
+            takes_back,
+            before,
+            edits,
+            text,
+        } = event
+        else {
+            return None;
+        };
+        let change = ChangeMade {
+            number: *number,
+            old: *old,
+            new: *new,
+            before: before.clone(),
+            edits: edits.clone(),
+            text: text.clone(),
+            author: *author,
+            takes_back: *takes_back,
+        };
+        Some((file, change))
     }
 }
 
@@ -150,18 +184,9 @@ pub struct KeptChange {
     pub made: ChangeMade,
     /// The bytes of the text before that are still in the text after, and where.
     pub kept: Kept,
-    /// How it is taken back, when it was typed.
-    typed: Option<Typed>,
-}
-
-/// What only a typed change has: how it is taken back.
-#[derive(Debug)]
-struct Typed {
-    /// The change that takes the text after back to the text before, byte for byte. Its offsets are
-    /// in the text after.
-    reverse: Change,
-    /// The number of the typed edit that this one took back, or `None` when it was typed.
-    takes_back: Option<ChangeNumber>,
+    /// How it is taken back, when it was typed: the change that takes the text after back to the text before,
+    /// byte for byte. Its offsets are in the text after.
+    reverse: Option<Change>,
 }
 
 impl KeptChange {
@@ -176,10 +201,11 @@ impl KeptChange {
             .change_back(&self.made.before)
             .expect("the kept bytes are from the text before");
         KeptChange {
-            typed: Some(Typed {
-                reverse,
+            made: ChangeMade {
                 takes_back,
-            }),
+                ..self.made
+            },
+            reverse: Some(reverse),
             ..self
         }
     }
@@ -187,12 +213,7 @@ impl KeptChange {
     /// The change that takes this one back, in the text this one gave, or `None` when this one was
     /// not typed.
     pub fn reverse(&self) -> Option<&Change> {
-        self.typed.as_ref().map(|typed| &typed.reverse)
-    }
-
-    /// The number of the typed edit that this change took back, or `None` when it took none back.
-    pub fn takes_back(&self) -> Option<ChangeNumber> {
-        self.typed.as_ref()?.takes_back
+        self.reverse.as_ref()
     }
 }
 
@@ -251,11 +272,12 @@ impl Changes {
             edits: change.edits,
             text: applied.text,
             author,
+            takes_back: None,
         };
         KeptChange {
             made,
             kept: applied.kept,
-            typed: None,
+            reverse: None,
         }
     }
 

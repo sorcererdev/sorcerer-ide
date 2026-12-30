@@ -9,6 +9,9 @@ use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_n
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::definition_at::{DefinitionAtRequest, definition_at};
+use sorcerer_ide::workspace::queries::definitions_holding::{
+    DefinitionsHoldingRequest, definitions_holding,
+};
 use sorcerer_ide::workspace::queries::deletion_of::deletion_of;
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
@@ -131,6 +134,72 @@ fn the_definitions_of_version_a() {
         ("use std::time", None),
     ];
     assert_called(A_PATH, VERSION_A, &cases);
+}
+
+/// What `definitions_holding` calls each of the pairs of `lines`.
+fn holding(
+    workspace: &Workspace,
+    path: &str,
+    lines: &[(usize, usize)],
+) -> Result<Vec<Option<String>>, Refusal> {
+    let request = DefinitionsHoldingRequest {
+        file: file(path),
+        version: file_text(workspace, &file(path)).unwrap().version,
+        lines: lines.to_vec(),
+    };
+    let found = definitions_holding(workspace, &request)?.into_iter();
+    let called = |definition: Definition| format!("{} {}", definition.word, definition.name);
+    Ok(found.map(|definition| definition.map(called)).collect())
+}
+
+fn assert_holding(workspace: &Workspace, path: &str, cases: &[((usize, usize), Option<&str>)]) {
+    let lines: Vec<(usize, usize)> = cases.iter().map(|(lines, _)| *lines).collect();
+    let found = holding(workspace, path, &lines).unwrap();
+    for ((lines, expected), found) in cases.iter().zip(&found) {
+        assert_eq!(found.as_deref(), *expected, "lines {lines:?}");
+    }
+    assert_eq!(found.len(), cases.len());
+}
+
+#[test]
+fn the_smallest_definition_that_holds_both_lines_is_the_one() {
+    let (workspace, _disk) = workspace_with(A_PATH, VERSION_A);
+    let cases = [
+        ((36, 36), Some("fn now")),
+        ((35, 37), Some("fn now")),
+        ((28, 30), Some("fn at")),
+        ((30, 32), Some("impl FixedClock")),
+        ((31, 35), None),
+        ((3, 3), None),
+        ((7, 25), Some("struct FixedClock")),
+    ];
+    assert_holding(&workspace, A_PATH, &cases);
+
+    // Typed edits that wait are in it, and a line that nobody has is refused.
+    type_over(&workspace, A_PATH, "fn now", "fn then");
+    type_over(&workspace, A_PATH, "//! ", "//!\n//! ");
+    assert_holding(&workspace, A_PATH, &[((36, 38), Some("fn then"))]);
+    let no_such_range = Err(Refusal::NoSuchRange { file: file(A_PATH) });
+    for lines in [(0, 1), (3, 2), (40, 41)] {
+        assert_eq!(holding(&workspace, A_PATH, &[lines]), no_such_range);
+    }
+    type_over(&workspace, A_PATH, "self.time", "self.time(");
+    let not_parsing = holding(&workspace, A_PATH, &[(1, 1)]);
+    assert!(matches!(not_parsing, Err(Refusal::NotParsing { .. })));
+}
+
+/// A definition that shares a line holds the lines that are all its own.
+#[test]
+fn a_line_that_two_definitions_share_is_in_neither() {
+    let text = "fn a() {\n    one();\n} fn b() {}\nmod c { fn d() {} }\n";
+    let (workspace, _disk) = workspace_with(RUST, text);
+    let cases = [
+        ((2, 2), Some("fn a")),
+        ((1, 2), Some("fn a")),
+        ((3, 3), None),
+        ((4, 4), Some("mod c")),
+    ];
+    assert_holding(&workspace, RUST, &cases);
 }
 
 const EACH_KIND: &str = "\

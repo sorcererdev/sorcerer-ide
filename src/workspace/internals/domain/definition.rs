@@ -3,6 +3,7 @@
 
 use crate::kernel::hash::Hash;
 use crate::kernel::node_id::NodeId;
+use std::ops::Range;
 
 use super::deletion::{Deletion, unit_that_goes};
 use super::line_facts::{DefinitionKind, LineFacts, NameStands};
@@ -35,13 +36,37 @@ impl Definition {
     /// in `mod a { fn b() {} }` does, has its bytes alone.
     pub fn around(file: &SettledFile, byte: usize, facts: &LineFacts) -> Option<Definition> {
         let line = file.text().line_column(byte).ok()?.line;
-        // A node comes before those inside it, so the last one is the smallest.
-        let from_the_smallest = (0..file.tree().nodes().len() as u32).rev();
-        from_the_smallest
-            .filter_map(|node| Placed::of(file, node, facts))
+        from_the_smallest(file, facts)
             .find(|placed| placed.holds(line, byte))
-            .map(|placed| placed.definition(file))
+            .map(|placed| placed.definition())
     }
+
+    /// For each pair of `lines`, a first and a last line of the text of `file`, the smallest definition that both
+    /// are lines of, or `None` when there is none.
+    ///
+    /// In version A lines 36 to 36 are in `fn now`, and lines 30 to 32 in the `impl` around `at`: `at` ends on line
+    /// 31. One that shares a line with other code holds the lines whose bytes are all its own.
+    pub fn holding(
+        file: &SettledFile,
+        lines: &[(usize, usize)],
+        facts: &LineFacts,
+    ) -> Vec<Option<Definition>> {
+        let placed: Vec<Placed> = from_the_smallest(file, facts).collect();
+        let smallest_holding = |lines: &(usize, usize)| {
+            let smallest = placed.iter().find(|placed| placed.holds_lines(*lines));
+            smallest.map(Placed::definition)
+        };
+        lines.iter().map(smallest_holding).collect()
+    }
+}
+
+/// The definitions of `file`, each before the one it is in: a node comes before those inside it.
+fn from_the_smallest<'a>(
+    file: &'a SettledFile,
+    facts: &'a LineFacts,
+) -> impl Iterator<Item = Placed<'a>> {
+    let nodes = (0..file.tree().nodes().len() as u32).rev();
+    nodes.filter_map(|node| Placed::of(file, node, facts))
 }
 
 /// A node that is a definition, and where it stands.
@@ -70,17 +95,31 @@ impl<'a> Placed<'a> {
     fn holds(&self, line: usize, byte: usize) -> bool {
         match &self.unit {
             Some(unit) => (unit.first_line..=unit.last_line).contains(&line),
-            None => self.file.tree().nodes()[self.node as usize]
-                .range
-                .contains(&byte),
+            None => self.bytes().contains(&byte),
         }
     }
 
-    fn definition(self, file: &SettledFile) -> Definition {
-        let deletion = self.unit.map(|unit| Deletion::of(file, &unit));
+    fn holds_lines(&self, (first, last): (usize, usize)) -> bool {
+        match &self.unit {
+            Some(unit) => unit.first_line <= first && last <= unit.last_line,
+            None => {
+                let own = self.bytes();
+                let starts = self.file.line_range(first).start;
+                own.start <= starts && self.file.line_range(last).end <= own.end
+            }
+        }
+    }
+
+    fn bytes(&self) -> &Range<usize> {
+        &self.file.tree().nodes()[self.node as usize].range
+    }
+
+    fn definition(&self) -> Definition {
+        let file = self.file;
+        let deletion = self.unit.as_ref().map(|unit| Deletion::of(file, unit));
         Definition {
             node: file.tree().id(self.node),
-            name: self.name,
+            name: self.name.clone(),
             word: self.word.to_string(),
             lines: deletion
                 .as_ref()

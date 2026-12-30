@@ -18,9 +18,23 @@ pub fn file_changed(path: &str, old: &str, change: Change, number: u64, author: 
         old: old.version(),
         new: text.version(),
         author,
-        number: (1..number).fold(ChangeNumber::FIRST, |latest, _| latest.next()),
+        number: change_number(number),
+        takes_back: None,
         before: old,
         edits: change.edits,
         text,
     }
+}
+
+/// `event`, a `FileChanged`, as the one of a change that took back the edit `number` of the same file.
+pub fn taking_back(number: u64, mut event: Event) -> Event {
+    let Event::FileChanged { takes_back, .. } = &mut event else {
+        panic!("not a change: {event:?}");
+    };
+    *takes_back = Some(change_number(number));
+    event
+}
+
+fn change_number(number: u64) -> ChangeNumber {
+    (1..number).fold(ChangeNumber::FIRST, |latest, _| latest.next())
 }

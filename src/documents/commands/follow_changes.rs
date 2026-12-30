@@ -45,25 +45,8 @@ pub fn follow_changes(documents: &Documents, events: &[Event]) {
 
 fn follow(documents: &Documents, event: &Event) {
     match event {
-        Event::FileChanged {
-            file,
-            old,
-            new,
-            author,
-            number,
-            before,
-            edits,
-            text,
-        } => {
-            let change = ChangeMade {
-                number: *number,
-                old: *old,
-                new: *new,
-                before: before.clone(),
-                edits: edits.clone(),
-                text: text.clone(),
-                author: *author,
-            };
+        Event::FileChanged { .. } => {
+            let (file, change) = ChangeMade::told_by(event).expect("it tells of a change");
             documents.held.follow(file, &change);
             find_again(documents, file);
         }

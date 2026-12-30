@@ -34,17 +34,33 @@ pub fn definition_at(
     request: &DefinitionAtRequest,
 ) -> Result<Option<Definition>, Refusal> {
     let path = &request.file;
+    let file = parsed_at(workspace, path, request.version, |file| {
+        file.text().line_column(request.byte).is_ok()
+    })?;
+    let facts = workspace.parser.line_facts(path);
+    Ok(Definition::around(&file, request.byte, &facts))
+}
+
+/// The file at `path` with the nodes of its text, for a question about a place in its text of `version`.
+///
+/// Refused as `TextChanged` when it has another text by now, as `NoSuchRange` when that text does not have the place,
+/// and as `NotParsing` when it does not parse.
+pub(in crate::workspace) fn parsed_at(
+    workspace: &Workspace,
+    path: &FilePath,
+    version: Version,
+    has_the_place: impl Fn(&SettledFile) -> bool,
+) -> Result<SettledFile, Refusal> {
     let open = workspace.open.now()?;
     let file = file_settled(workspace, &open, path)?;
-    if file.text().version() != request.version {
+    if file.text().version() != version {
         return Err(Refusal::TextChanged { file: path.clone() });
     }
-    if file.text().line_column(request.byte).is_err() {
+    if !has_the_place(&file) {
         return Err(Refusal::NoSuchRange { file: path.clone() });
     }
     refuse_one_opened_broken(path, &file)?;
-    let facts = workspace.parser.line_facts(path);
-    Ok(Definition::around(&file, request.byte, &facts))
+    Ok(file)
 }
 
 /// A file that typed edits broke was refused before, with who typed them.
