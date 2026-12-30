@@ -16,7 +16,7 @@ use crate::selections::following::{TextAtThePlace, byte_after, position_after};
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
 use crate::selections::text::DocumentText;
-use crate::selections::through_the_list::ThroughTheList;
+use crate::selections::through_the_list::{ThroughTheList, where_the_file_goes_on};
 
 /// The most bytes that the edits of one action put in, 2 MiB. The core reads no request of over 16 MiB, and a
 /// byte takes up to six in one, so that a paste of this length always fits.
@@ -262,26 +262,41 @@ fn at_a_landing(change: &WireBlockChange, own: Option<u64>) -> TextAtThePlace {
 }
 
 /// Where the cursor goes after an undo or a redo that brought `changes`, those the view did not have, in
-/// the text they leave: the start of the topmost edit of the first that a person made. Text that comes there after it
-/// goes after the cursor. `None` when no person changed any text of a block.
+/// the text they leave: the topmost place that a person's edit of them starts at, `blocks` being those of the
+/// document as it is now. `None` when no person changed any text of a block.
 ///
 /// An undo takes `now` typed at 1033 out letter by letter, the `w` at 1035 first. The two letters before
 /// it then go too, and the cursor is at 1033.
-pub(crate) fn landing_of_a_turn(changes: &[WireBlockChange]) -> Option<Landing> {
-    let is_by_a_person =
-        |change: &WireBlockChange| change.author == "person" && !change.edits.is_empty();
-    let first = changes.iter().position(is_by_a_person)?;
-    let (change, later) = changes[first..].split_first()?;
-    let starts = change.edits.iter().enumerate().map(|(index, edit)| {
-        let later_edits = &change.edits[index + 1..];
-        byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt)
-    });
-    let start = Position {
-        block: change.block,
-        byte: starts.min()?,
+///
+/// Every edit counts and not the first alone. That one may have been made in a line that a later one pushes down, or
+/// in a block that was divided off below the others: the topmost place is the same whatever the order was.
+pub(crate) fn landing_of_a_turn(
+    changes: &[WireBlockChange],
+    blocks: &[WireBlock],
+) -> Option<Landing> {
+    let starts = (0..changes.len())
+        .filter(|index| changes[*index].author == "person")
+        .flat_map(|index| starts_of_the_edits(&changes[index], &changes[index + 1..]));
+    let in_the_document = |at: &Position| {
+        let block = blocks.iter().position(|block| block.number == at.block);
+        (block.unwrap_or(blocks.len()), at.byte)
     };
-    let after_all = position_after(start, later, TextAtThePlace::GoesAfterIt);
-    Some(Landing::at(after_all))
+    let topmost = starts.min_by_key(in_the_document)?;
+    Some(Landing::at(where_the_file_goes_on(topmost, blocks)))
+}
+
+/// Where each edit of `change` starts, once the changes `later` have been made too. Text that comes there after it
+/// goes after the place.
+fn starts_of_the_edits(change: &WireBlockChange, later: &[WireBlockChange]) -> Vec<Position> {
+    let start_of = |(index, edit): (usize, &WireEdit)| {
+        let later_edits = &change.edits[index + 1..];
+        let at = Position {
+            block: change.block,
+            byte: byte_after(edit.range.0, later_edits, TextAtThePlace::GoesAfterIt),
+        };
+        position_after(at, later, TextAtThePlace::GoesAfterIt)
+    };
+    change.edits.iter().enumerate().map(start_of).collect()
 }
 
 impl Landing {

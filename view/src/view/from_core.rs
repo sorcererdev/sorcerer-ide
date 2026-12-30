@@ -255,8 +255,10 @@ impl View {
     /// have. The cursor goes to where the person's text changed, at once or after the document has been
     /// read, when the copy could not take a change. Where no text here changed it stays on its text.
     fn take_what_was_turned(&mut self, changes: &[WireBlockChange]) {
-        let landings = Vec::from_iter(landing_of_a_turn(&self.document.copy().not_had(changes)));
-        match self.take_changes(changes) {
+        let new_here = self.document.copy().not_had(changes);
+        let left = self.take_changes(changes);
+        let landings = Vec::from_iter(landing_of_a_turn(&new_here, self.blocks()));
+        match left {
             Left::ToReadAgain => self.exchange.read_again_and_land(landings),
             Left::Nothing => self.land_where_the_text_changed(landings),
         }

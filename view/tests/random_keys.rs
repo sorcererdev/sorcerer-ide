@@ -50,6 +50,13 @@ const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 /// In 359 and 373 the hidden blanks of a joined line must go in the block that has the rest of the line.
 const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
 
+/// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
+/// made and not at the topmost. In 1609 and 4421 an `O` comes after one, on a line that is in two blocks.
+const TURNS: [u64; 6] = [90, 131, 1308, 1609, 3300, 4421];
+const TURNS_OF_ANY_KEYS: [u64; 1] = [425];
+const TURNS_WITH_SEARCHES: [u64; 2] = [325, 1173];
+const TURNS_OF_NEIGHBORS: [u64; 3] = [425, 458, 1255];
+
 const TWO_FUNCTIONS: &str = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}\n";
 
 /// The built-in mapping, with the two keys that leave typing for the person who asked for this.
@@ -63,7 +70,7 @@ keys."j k" = ["move left", "set mode normal"]
 
 #[test]
 fn keys_pressed_at_random_moments_leave_the_text_of_keys_pressed_one_by_one() {
-    for seed in SEEDS {
+    for seed in SEEDS.chain(TURNS) {
         let mut chance = Chance(seed);
         let keys = keys_by(&mut chance);
 
@@ -103,7 +110,7 @@ fn assert_the_same_with_pauses(keys_by: fn(&mut Chance) -> Vec<String>) {
     };
     // Most of the time goes by in pauses, which wait for the core, so the seeds go side by side.
     thread::scope(|side_by_side| {
-        for seed in SEEDS {
+        for seed in SEEDS.chain(TURNS) {
             side_by_side.spawn(move || is_the_same(seed));
         }
     });
@@ -113,16 +120,15 @@ fn assert_the_same_with_pauses(keys_by: fn(&mut Chance) -> Vec<String>) {
 /// line for line and with the cursor at the same place. In the file each line with something on it has the blanks.
 #[test]
 fn keys_leave_the_same_text_in_an_indented_block_and_in_one_that_is_not() {
-    for seed in SEEDS_OF_ANY_KEYS {
+    for seed in SEEDS_OF_ANY_KEYS.chain(TURNS_OF_ANY_KEYS) {
         assert_the_same_in_an_indented_block(seed, any_keys_by);
     }
 }
 
-/// So do they with searches among them. After a cut while typing an undo may leave the cursor on another line
-/// in one of the two, with searches or without (seed 425 of any keys): none of these seeds comes to that.
+/// So do they with searches among them.
 #[test]
 fn searches_among_the_keys_leave_the_same_text_in_an_indented_block_and_in_one_that_is_not() {
-    for seed in SEEDS_WITH_SEARCHES {
+    for seed in SEEDS_WITH_SEARCHES.chain(TURNS_WITH_SEARCHES) {
         assert_the_same_in_an_indented_block(seed, a_search_or_any_keys_by);
     }
 }
@@ -167,7 +173,7 @@ fn indented(text: &str) -> String {
 #[test]
 fn keys_leave_the_same_text_in_neighbors_that_are_indented_and_in_others_that_are_not() {
     thread::scope(|threads| {
-        for seed in SEEDS_OF_NEIGHBORS {
+        for seed in SEEDS_OF_NEIGHBORS.chain(TURNS_OF_NEIGHBORS) {
             threads.spawn(move || assert_the_same_in_neighbors(seed));
         }
     });
@@ -180,10 +186,12 @@ fn assert_the_same_in_neighbors(seed: u64) {
     let mut hiding = desk_of_two(&indented(TWO_FUNCTIONS));
     let mut so_far = String::new();
     for _ in 0..8 {
-        let keys = any_keys_by(&mut chance);
-        so_far = format!("{so_far} {}", keys.join(" "));
+        let keys = any_keys_by(&mut chance).join(" ");
+        so_far = format!("{so_far} {keys}");
         for desk in [&mut plain, &mut hiding] {
-            for key in &keys {
+            // Where a person types, `v j j p` is four changes. Without a pause the core may parse between two or not,
+            // and which blocks there are follows from that.
+            for key in keys.split(' ') {
                 desk.press(key);
                 pause(desk);
             }

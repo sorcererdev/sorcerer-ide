@@ -270,6 +270,10 @@ impl Typing<'_> {
     pub(crate) fn open_line(&self, side: Side) -> PlannedEdits {
         let heads = self.selections.iter().map(Selection::head);
         let (replaced, landings) = heads
+            .map(|head| match side {
+                Side::Above => self.on_the_start_of_the_whole_line(head),
+                Side::Below => head,
+            })
             .filter_map(|head| self.opened_beside(head, side))
             .unzip();
         PlannedEdits::of(replaced, landings, &self.text, self.blocks)
@@ -314,6 +318,16 @@ impl Typing<'_> {
         let end = where_its_line_goes_on(line.at(line.end()), self.blocks);
         let goes_on = self.text.line_at(end);
         goes_on.map_or(end, |line| line.at(line.end()))
+    }
+
+    /// The end of the block above, where that has begun the line of `head`, and else `head`.
+    fn on_the_start_of_the_whole_line(&self, head: Position) -> Position {
+        let number = self.text.number_of_line_at(head);
+        let begun_above = number.filter(|number| self.text.is_begun_above(*number));
+        let above = begun_above.and_then(|number| self.text.line(number.checked_sub(1)?));
+        above.map_or(head, |line| {
+            self.on_the_start_of_the_whole_line(line.at(line.end()))
+        })
     }
 }
 

@@ -349,6 +349,22 @@ fn a_line_that_loses_its_text_is_empty() {
     }
 }
 
+/// The `}` is typed behind the hidden blanks of the next line, once the cut has taken the empty one out. The undo
+/// brings that back above it, and the cursor goes to it: the first line it changed, as where nothing is hidden.
+#[test]
+fn an_undo_after_a_cut_while_typing_goes_to_the_first_line_it_changed() {
+    for text in [
+        "    fn now() {\n        1\n    }\n",
+        "fn now() {\n    1\n}\n",
+    ] {
+        let mut desk = Desk::on_text(text);
+        desk.press("c c cmd-x } escape u");
+        assert_eq!(desk.text(), text);
+        let cursor = desk.view.frame().cursor.unwrap();
+        assert_eq!((cursor.row, cursor.column), (1, 0), "{text}");
+    }
+}
+
 /// The indent that is given is the one that is seen, and the file has it whole.
 #[test]
 fn a_new_line_has_the_indentation_of_its_own() {

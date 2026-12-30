@@ -193,7 +193,8 @@ fn bytes_of_the_line_above(blocks: &[WireBlock], block: &WireBlock, index: usize
 /// byte 0 of block 2 is the byte behind the `}` in block 1. A block that has text of its own on that line keeps
 /// the place: with `    fn later` there, an `x` at its front is for its own first blank.
 ///
-/// So is the start of a block of which an undo has left nothing: the line there is the first of the block below.
+/// The end of a block of which an undo has left nothing, or only blanks, is the start of the block below that has the
+/// rest of the line, and it is so whether the blanks are hidden or not.
 /// What is typed there, and what a line made beside it has as its indent, is then as it is once the core has told
 /// that they are one block again.
 pub(crate) fn on_the_line_it_is_in(at: Position, blocks: &[WireBlock]) -> Position {
@@ -201,21 +202,27 @@ pub(crate) fn on_the_line_it_is_in(at: Position, blocks: &[WireBlock]) -> Positi
         return at;
     };
     let block = &blocks[index];
+    if ends_in_blanks(block) {
+        let on_the_text = at_the_start_of_the_next(at, blocks, goes_on_in);
+        if on_the_text != at {
+            return on_the_text;
+        }
+    }
     if at.byte > 0 || !has_nothing_on_its_first_line(block) {
         return at;
     }
     let mut above = blocks[..index].iter().rev();
-    if let Some(one) = above.find(|one| has_the_start_of_the_line(one, block)) {
-        return Position {
-            block: one.number,
-            byte: one.text.len(),
-        };
-    }
-    let mut below = blocks[index + 1..].iter();
-    match below.find(|one| !one.text.is_empty() && begin_on_one_line(one, block)) {
-        Some(one) if block.text.is_empty() => start_of(one),
-        _ => at,
-    }
+    let begins = above.find(|one| has_the_start_of_the_line(one, block) && !ends_in_blanks(one));
+    begins.map_or(at, |one| Position {
+        block: one.number,
+        byte: one.text.len(),
+    })
+}
+
+/// Whether the line that `block` ends on has nothing but blanks up to there.
+fn ends_in_blanks(block: &WireBlock) -> bool {
+    let last_line = block.text.rsplit('\n').next().unwrap_or_default();
+    last_line.trim_matches([' ', '\t']).is_empty()
 }
 
 /// Whether `block` is empty or begins with a line end.
@@ -232,16 +239,29 @@ fn begin_on_one_line(one: &WireBlock, other: &WireBlock) -> bool {
 ///
 /// A line made there has the line end of block 2 for its own, and needs no other.
 pub(crate) fn where_its_line_goes_on(at: Position, blocks: &[WireBlock]) -> Position {
+    at_the_start_of_the_next(at, blocks, has_the_start_of_the_line)
+}
+
+/// The same behind the last line end of a block too: behind that of block 1 begins the first line of block 2, where
+/// the file goes on there. The two are one place of the file.
+pub(crate) fn where_the_file_goes_on(at: Position, blocks: &[WireBlock]) -> Position {
+    at_the_start_of_the_next(at, blocks, are_neighbors)
+}
+
+/// `at`, but the end of a block is the start of the first block below it with a text that `goes_on` from there.
+fn at_the_start_of_the_next(
+    at: Position,
+    blocks: &[WireBlock],
+    goes_on: fn(&WireBlock, &WireBlock) -> bool,
+) -> Position {
     let Some(index) = blocks.iter().position(|one| one.number == at.block) else {
         return at;
     };
     let block = &blocks[index];
     let mut below = blocks[index + 1..].iter();
-    let goes_on = below.find(|one| !one.text.is_empty() && has_the_start_of_the_line(block, one));
-    match goes_on {
-        Some(one) if at.byte == block.text.len() => start_of(one),
-        _ => at,
-    }
+    let next = below.find(|one| !one.text.is_empty() && goes_on(block, one));
+    next.filter(|_| at.byte == block.text.len())
+        .map_or(at, start_of)
 }
 
 fn start_of(block: &WireBlock) -> Position {

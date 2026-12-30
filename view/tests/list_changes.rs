@@ -1020,6 +1020,42 @@ fn a_key_pressed_at_once_goes_there_from_an_empty_block_too() {
     }
 }
 
+/// An undo leaves the cursor at one place of the file, whether the core has told by then that what it
+/// brings back was divided off or not: on the empty line below the `}`, and behind the `}`, where the line is then in
+/// two blocks.
+#[test]
+fn a_key_after_an_undo_goes_to_one_place_whatever_was_told() {
+    let each = [
+        (format!("o escape o {LATER}"), "A x", "    }\n    x\n"),
+        (
+            format!("A {LATER} escape 0 l i enter"),
+            "O x",
+            "        x\n    }fn later(&self) {}\n",
+        ),
+        (
+            format!("A {LATER} escape 0 l i enter"),
+            "i x",
+            "    }xfn later(&self) {}\n",
+        ),
+    ];
+    for (typed, keys, lines) in each {
+        let as_it_ends = format!("        self.time\n{lines}");
+
+        let mut divided_first = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+        divided_first.press(&typed);
+        divided_first.take_pushes_until_blocks(2);
+        divided_first.press(&format!("escape u {keys}"));
+        let text = text_of_the_blocks(&divided_first.view);
+        assert!(text.ends_with(&as_it_ends), "{typed}, divided: {text}");
+
+        let mut never_told = Desk::on_nodes(&[FN_NOW]).at(END_OF_NOW);
+        press(&mut never_told.view, &format!("{typed} escape u {keys}"));
+        never_told.let_the_reply_come();
+        let text = text_of_the_blocks(&never_told.view);
+        assert!(text.ends_with(&as_it_ends), "{typed}, not told: {text}");
+    }
+}
+
 /// The line end behind the `}` is deleted with it, and block 2 begins inside line 37, behind a `(` that is typed so
 /// that something is left there. Without the `}` the file does not parse, so the core keeps the blocks so. The
 /// cursor is at the front of text that block 2 has itself, and the next key is for that.

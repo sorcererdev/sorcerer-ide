@@ -377,9 +377,9 @@ fn a_count_of_undos_stops_at_the_first_refusal() {
 }
 
 /// The cursor goes to where the person's text changed, not to what an agent did before it, and what
-/// comes after that takes the place along.
+/// comes after that takes the place along. Of several places it is the topmost.
 #[test]
-fn the_cursor_goes_to_the_first_edit_of_a_person() {
+fn the_cursor_goes_to_the_topmost_edit_of_a_person() {
     let mut view = view_of("one two\n");
     press(&mut view, "u");
     view.next_request();
@@ -391,12 +391,13 @@ fn the_cursor_goes_to_the_first_edit_of_a_person() {
             edits: Vec::new(),
             ..change(2, 0, "")
         },
-        replacing(3, (6, 7), ""),
-        replacing(4, (2, 3), ""),
-        change(5, 5, "s"),
+        replacing(3, (8, 9), ""),
+        replacing(4, (4, 5), ""),
+        by_an_agent(change(5, 0, "z")),
+        change(6, 6, "s"),
     ]));
 
-    assert_eq!(view.blocks()[0].text, "zzne swo\n");
+    assert_eq!(view.blocks()[0].text, "zzzon stw\n");
     assert_eq!(head(&view), 5);
     assert_eq!(view.selections().len(), 1);
 }
