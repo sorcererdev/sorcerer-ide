@@ -118,7 +118,7 @@ pub enum Request {
     Files,
     /// The nodes of a file that a person may add to a document.
     NodesToAdd { document: String, file: String },
-    /// The definitions or the files of the repository that have what was typed. Read as JSON:
+    /// The definitions, the files or the lines of the repository that have what was typed. Read as JSON:
     /// `{"ask":"find","what":"definitions","typed":"now clock"}`.
     Find { what: WireWhat, typed: String },
     /// All that agents changed and no person has reviewed, by the agents that did it.
@@ -209,6 +209,8 @@ pub struct WireNodeToAdd {
 pub enum WireWhat {
     Definitions,
     Files,
+    /// The lines of every file that have the typed text.
+    Lines,
 }
 
 /// A definition or a file that has what was typed. With `now` typed it is, on one line,
@@ -216,9 +218,10 @@ pub enum WireWhat {
 /// "in_name":[[12,15]],"in_file":[]}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireFound {
-    /// The name with the one around it. Empty for a file.
+    /// The name with the one around it. For a line it is that of the smallest definition around it. Empty for a file, and
+    /// for a line that is in none.
     pub name: String,
-    /// What it is, in the language's own word: `fn`, `impl`, `section`. Empty for a file.
+    /// What it is, in the language's own word: `fn`, `impl`, `section`. Empty where `name` is.
     pub word: String,
     pub file: String,
     /// The node that `AddBlock` is to be given: `null` for a whole file.
@@ -227,6 +230,32 @@ pub struct WireFound {
     pub in_name: Vec<(usize, usize)>,
     /// The bytes of `file` that are.
     pub in_file: Vec<(usize, usize)>,
+    /// The line, where `lines` were looked for.
+    #[serde(default)]
+    pub line: Option<WireFoundLine>,
+}
+
+/// A line that has what was typed. With `self.time` typed it is, on one line, `{"number":36,"at":{"version":"5613ed51…",
+/// "byte":1028},"piece":"self.time","in_piece":[[0,9]]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFoundLine {
+    /// Counted from 1.
+    pub number: usize,
+    /// Where the first match begins.
+    pub at: WireByteInFile,
+    /// The line without the blanks at its ends, or 200 characters of it with the first match among them.
+    pub piece: String,
+    /// The bytes of `piece` that are what was typed.
+    pub in_piece: Vec<(usize, usize)>,
+}
+
+/// A place in one text of a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireByteInFile {
+    /// The version of that text.
+    pub version: String,
+    /// Counted from the start of the file.
+    pub byte: usize,
 }
 
 /// A definition that may be deleted, with all that the question about it names. The node of `now` in version A is
@@ -613,11 +642,15 @@ pub enum Answer {
     Files(Vec<String>),
     /// The file's own node, and then every node that fills whole lines, in the order of the file.
     NodesToAdd(Vec<WireNodeToAdd>),
-    /// What a `Find` found: the best 50 at most, the best first. `complete` is false until the core has read the
+    /// What a `Find` found: the best 50 at most, the best first, or the first 200 lines, in the order of the files and of
+    /// their lines. `complete` is false until the core has read the
     /// repository once: there may be more, and `ListRead` tells when.
     Found {
         rows: Vec<WireFound>,
         complete: bool,
+        /// Whether more were found than `rows` has.
+        #[serde(default)]
+        more: bool,
     },
     /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
     /// number of the change in each block's file. `changes` has every change after the ones that the
@@ -819,7 +852,8 @@ pub enum Push {
     },
     /// Other files or other definitions can be found than before, so the answer to a `Find` may be another. It goes to
     /// every connection that watches, whichever document it watches: `{"push":"list_read","what":"definitions"}`. It is
-    /// told once the new list is there, also at the end of the first reading.
+    /// told once the new list is there, also at the end of the first reading. `definitions` says that the lines may be others
+    /// too, as a file's text and its definitions are read together: `lines` is never told.
     ListRead { what: WireWhat },
 }
 

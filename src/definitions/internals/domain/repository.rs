@@ -1,15 +1,17 @@
-//! The files of the repository with their definitions, as they were last read, and what is found in them.
+//! The files of the repository with their texts and definitions, as they were last read, and what is found in them.
 
 use std::ops::Range;
 use std::sync::Arc;
 
 use crate::kernel::hash::Version;
 use crate::kernel::node_id::NodeId;
+use crate::kernel::sought::Sought;
 use crate::workspace::{FileMark, FilePath, ListedDefinition, TextAndDefinitions};
 
 use super::fit::{Fitted, TypedWord, joined};
+use super::lines_found::{FoundLine, lines_with};
 
-/// The most rows that a search gives.
+/// The most rows that a search for definitions or files gives.
 pub const MOST_ROWS: usize = 50;
 
 /// What a person looks for.
@@ -17,10 +19,12 @@ pub const MOST_ROWS: usize = 50;
 pub enum What {
     Definitions,
     Files,
+    /// The lines of every file that have the typed text.
+    Lines,
 }
 
-/// Every file of the repository in path order, each with its definitions once it was read. A value: a reading makes a new
-/// one for each part that it has read, and those who search go on with the one they have.
+/// Every file of the repository in path order, each with its text and its definitions once it was read. A value: a reading
+/// makes a new one for each part that it has read, and those who search go on with the one they have.
 #[derive(Clone, Debug, Default)]
 pub struct Repository {
     files: Vec<Arc<ListedFile>>,
@@ -34,7 +38,7 @@ enum Known {
     Nothing,
     /// Which files there are.
     Files,
-    /// Their definitions too: a first reading has ended.
+    /// Their texts and definitions too: a first reading has ended.
     Definitions,
 }
 
@@ -51,14 +55,13 @@ pub struct ReadFile {
     /// The mark that it had just before it was read.
     mark: FileMark,
     /// `None` when it has no text to search: its bytes are not UTF-8, or too many.
-    #[expect(dead_code, reason = "the search for lines is to read it")]
     text: Option<ReadText>,
+    /// In the order of the file: each before those that are inside it.
     definitions: Vec<NamedDefinition>,
 }
 
 /// A text as it was read. The nodes and the lines of the definitions beside it are of this version.
 #[derive(Debug)]
-#[expect(dead_code, reason = "the search for lines is to read it")]
 struct ReadText {
     text: Box<str>,
     version: Version,
@@ -73,22 +76,34 @@ struct NamedDefinition {
     long_name: Box<str>,
     /// Where `now` begins in it.
     name_starts_at: usize,
+    /// The first and last lines of its block.
+    lines: (usize, usize),
 }
 
 /// One row of what was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoundRow {
-    /// `FixedClock::now`. Empty for a file.
+    /// `FixedClock::now`. For a line it is that of the smallest definition around it. Empty for a file, and for a line
+    /// that is in none.
     pub name: String,
-    /// `fn`. Empty for a file.
+    /// `fn`. Empty where `name` is.
     pub word: String,
     pub file: FilePath,
-    /// The node of the definition. `None` for a file.
+    /// The node of the definition. `None` where there is none.
     pub node: Option<NodeId>,
     /// The bytes of `name` that are what was typed.
     pub in_name: Vec<Range<usize>>,
     /// The bytes of the path that are.
     pub in_file: Vec<Range<usize>>,
+    /// The line, where lines were looked for.
+    pub line: Option<FoundLine>,
+}
+
+/// Whether there are more rows than were given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    Nothing,
+    LeftOut,
 }
 
 impl Repository {
@@ -137,7 +152,7 @@ impl Repository {
     /// Whether all that there is of `what` is known. Until then a search may miss some.
     pub fn is_complete(&self, what: What) -> bool {
         match what {
-            What::Definitions => self.known >= Known::Definitions,
+            What::Definitions | What::Lines => self.known >= Known::Definitions,
             What::Files => self.known >= Known::Files,
         }
     }
@@ -153,7 +168,8 @@ impl Repository {
         other.files.iter().all(is_here)
     }
 
-    /// The best rows of `what` for `typed`, at most 50, the best first.
+    /// The best rows of `what` for `typed`, at most 50, the best first, and whether there are more. Lines are not looked
+    /// for here: `lines_with` gives those of one file.
     ///
     /// The first word that is typed says how good a row is. It is looked for in the short name and in the long one, and the
     /// better counts: `now` is the whole of `FixedClock::now` in short, and `fixedclock` is its start in long. Of two that
@@ -161,22 +177,42 @@ impl Repository {
     /// only has to be there, in any of the five ways: in the long name or in the path.
     ///
     /// With nothing typed they are the first 50 in the order of the repository.
-    pub fn found(&self, what: What, typed: &str) -> Vec<FoundRow> {
+    pub fn found(&self, what: What, typed: &str) -> (Vec<FoundRow>, Rest) {
         let mut words = typed.split_whitespace().map(TypedWord::new);
         let Some(first) = words.next() else {
-            let rows = self.rows(what).take(MOST_ROWS);
-            return rows.map(|(_, row)| row.with_no_marks()).collect();
+            return self.first_rows(what);
         };
         let others: Vec<TypedWord> = words.collect();
-        let fitting = self.rows(what).filter_map(|(place, row)| {
-            let fitted = row.best_fit(&first)?;
-            let has_all = others.iter().all(|word| row.has(word));
-            has_all.then_some((fitted, place, row))
-        });
-        let best = the_best(fitting.collect(), |(fitted, place, _)| (*fitted, *place));
-        best.into_iter()
+        let fitting: Vec<_> = self
+            .rows(what)
+            .filter_map(|(place, row)| {
+                let fitted = row.best_fit(&first)?;
+                let has_all = others.iter().all(|word| row.has(word));
+                has_all.then_some((fitted, place, row))
+            })
+            .collect();
+        let rest = Rest::of(fitting.len(), MOST_ROWS);
+        let best = the_best(fitting, |(fitted, place, _)| (*fitted, *place));
+        let rows = best
+            .into_iter()
             .map(|(_, _, row)| row.with_marks(&first, &others))
-            .collect()
+            .collect();
+        (rows, rest)
+    }
+
+    /// The first 50 in the order of the repository.
+    fn first_rows(&self, what: What) -> (Vec<FoundRow>, Rest) {
+        let one_too_many = self.rows(what).take(MOST_ROWS + 1);
+        let mut rows: Vec<FoundRow> = one_too_many.map(|(_, row)| row.with_no_marks()).collect();
+        let rest = Rest::of(rows.len(), MOST_ROWS);
+        rows.truncate(MOST_ROWS);
+        (rows, rest)
+    }
+
+    /// The first lines of the file at `place` that have `sought`, and at most `most` of them. A file that was not read
+    /// yet, or that has no text, has none.
+    pub fn lines_with(&self, sought: &Sought, place: usize, most: usize) -> Vec<FoundRow> {
+        self.files[place].lines_with(sought, most)
     }
 
     /// Every row that there is of `what`, each with its place: that of its file, and its own among those of the file.
@@ -205,6 +241,17 @@ fn the_best<R, K: Ord>(mut rows: Vec<R>, key: impl Fn(&R) -> K) -> Vec<R> {
     rows
 }
 
+impl Rest {
+    /// Of `count` rows, or as many as were looked for, where at most `most` are given.
+    pub fn of(count: usize, most: usize) -> Rest {
+        if count > most {
+            Rest::LeftOut
+        } else {
+            Rest::Nothing
+        }
+    }
+}
+
 impl ReadFile {
     /// A file with what was read of it, which had `mark` just before.
     pub fn of(mark: FileMark, read: TextAndDefinitions) -> ReadFile {
@@ -227,6 +274,12 @@ impl ReadFile {
             definitions: Vec::new(),
         }
     }
+
+    /// The smallest definition that has the line. One comes before those inside it, and no two that stand side by side
+    /// share a line, so it is the last that has it.
+    fn definition_around(&self, line: usize) -> Option<&NamedDefinition> {
+        self.definitions.iter().rfind(|one| one.has_line(line))
+    }
 }
 
 impl NamedDefinition {
@@ -240,12 +293,18 @@ impl NamedDefinition {
             word: definition.word,
             long_name: format!("{around}{}", definition.name).into(),
             name_starts_at: around.len(),
+            lines: definition.lines,
         }
+    }
+
+    fn has_line(&self, number: usize) -> bool {
+        let (first, last) = self.lines;
+        (first..=last).contains(&number)
     }
 }
 
 impl ListedFile {
-    /// The file itself, or its definitions in its order.
+    /// The file itself, or its definitions in its order. Its lines are not among them: `lines_with` looks for those.
     fn rows(&self, what: What) -> impl Iterator<Item = Row<'_>> {
         let the_file = matches!(what, What::Files).then_some(Row {
             path: &self.path,
@@ -259,6 +318,28 @@ impl ListedFile {
                 path: &self.path,
                 definition: Some(definition),
             }))
+    }
+
+    /// The first lines that have `sought`, each with the smallest definition around it.
+    fn lines_with(&self, sought: &Sought, most: usize) -> Vec<FoundRow> {
+        let Some(read) = &self.read else {
+            return Vec::new();
+        };
+        let Some(ReadText { text, version }) = &read.text else {
+            return Vec::new();
+        };
+        let row_of = |line: FoundLine| {
+            let around = Row {
+                path: &self.path,
+                definition: read.definition_around(line.number),
+            };
+            FoundRow {
+                line: Some(line),
+                ..around.with_no_marks()
+            }
+        };
+        let lines = lines_with(sought, text, *version, most).into_iter();
+        lines.map(row_of).collect()
     }
 }
 
@@ -320,6 +401,7 @@ impl<'a> Row<'a> {
             node: self.definition.map(|definition| definition.node),
             in_name: Vec::new(),
             in_file: Vec::new(),
+            line: None,
         }
     }
 

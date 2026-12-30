@@ -7,7 +7,9 @@ use sorcerer_ide::protocol::main::Watched;
 use sorcerer_ide::protocol::messages::{Message, Push, Request, WireWhat};
 
 use crate::harness::Result;
-use crate::large_repository::{DEFINITIONS_IN_A_FILE, repository_of, write_file};
+use crate::large_repository::{
+    BYTES_OF_A_LONG_FILE, DEFINITIONS_IN_A_FILE, Files, Length, repository_of, write_file,
+};
 use crate::running_core::{RunningCore, next_reply_on};
 use crate::sample::Sample;
 use crate::searches::found;
@@ -16,8 +18,8 @@ use crate::typing_window::TypingWindow;
 /// The pause after a key, about that of a fast person who holds one down.
 const BETWEEN_KEYS: Duration = Duration::from_millis(5);
 
-/// Starts a core on a new repository of `files` files, and prints how long it takes until all are read, and the memory.
-pub fn measure_the_first(files: usize) -> RunningCore {
+/// Starts a core on a new repository of `files`, and prints how long it takes until all are read, and the memory.
+pub fn measure_the_first(files: Files) -> RunningCore {
     let repository = repository_of(files);
     let started = Instant::now();
     let core = RunningCore::serving(repository);
@@ -26,11 +28,17 @@ pub fn measure_the_first(files: usize) -> RunningCore {
     let read = started.elapsed();
 
     println!(
-        "{files} files, {} definitions",
-        files * DEFINITIONS_IN_A_FILE
+        "{} files, {} definitions{}",
+        files.count,
+        files.count * DEFINITIONS_IN_A_FILE,
+        match files.length {
+            Length::OfTheirDefinitions => String::new(),
+            Length::TenThousandBytes => format!(", {BYTES_OF_A_LONG_FILE} bytes a file"),
+        }
     );
     println!("serving after {served:.1?}, all read after {read:.1?}");
-    let empty = RunningCore::serving(repository_of(0));
+    let no_files = Files { count: 0, ..files };
+    let empty = RunningCore::serving(repository_of(no_files));
     wait_until_all_is_read(&empty.connection_to("main"));
     println!(
         "memory: {} MiB, and {} MiB with no files",
@@ -41,16 +49,16 @@ pub fn measure_the_first(files: usize) -> RunningCore {
 }
 
 /// Prints how long a reading takes with one file changed, which is one of every file's mark, and with 1,000.
-pub fn measure_the_later_ones(core: &RunningCore, files: usize) {
+pub fn measure_the_later_ones(core: &RunningCore, files: Files) {
     let watched = core.connection_to("main");
-    for changed in [1, 1, 1, 1_000.min(files)] {
+    for changed in [1, 1, 1, 1_000.min(files.count)] {
         // Another name on each run, or the list would be the same and nothing would be told.
         let name = format!("later_{:?}", Instant::now());
         let more = format!(
             "\nfn {}() {{}}\n",
             name.replace(|it: char| !it.is_ascii_alphanumeric(), "_")
         );
-        (0..changed).for_each(|number| write_file(core.folder(), number, &more));
+        (0..changed).for_each(|number| write_file(core.folder(), files, number, &more));
 
         let started = Instant::now();
         ask(&watched, &Request::LookAtTheDisk).expect("the request is written");
@@ -63,8 +71,8 @@ pub fn measure_the_later_ones(core: &RunningCore, files: usize) {
     }
 }
 
-/// One key from the request to the reply, while a new core reads a repository of `files` files, and as many keys after it.
-pub fn measure_keys_beside_the_first(files: usize) -> [Result; 2] {
+/// One key from the request to the reply, while a new core reads a repository of `files`, and as many keys after it.
+pub fn measure_keys_beside_the_first(files: Files) -> [Result; 2] {
     let core = RunningCore::serving(repository_of(files));
     let watched = core.connection_to("another");
     let mut window = TypingWindow::onto(&core, &Sample::short());

@@ -7,9 +7,10 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
-    WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireRefusal, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireAgent, WireBlock, WireByteInFile, WireDefinition, WireDocument,
+    WireEvent, WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
+    WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession,
+    WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -658,6 +659,36 @@ fn all_blocks_removed_name_the_document() {
     }));
 
     assert_eq!(shown.text, "removed every block of main");
+}
+
+#[test]
+fn a_found_line_says_its_file_its_number_and_its_text() {
+    let line = WireFoundLine {
+        number: 36,
+        at: WireByteInFile {
+            version: VERSION_C.to_string(),
+            byte: 1_028,
+        },
+        piece: "self.time".to_string(),
+        in_piece: vec![(0, 9)],
+    };
+    let row = WireFound {
+        name: "FixedClock::now".to_string(),
+        word: "fn".to_string(),
+        file: A_PATH.to_string(),
+        node: Some(node_107()),
+        in_name: Vec::new(),
+        in_file: Vec::new(),
+        line: Some(line),
+    };
+    let found = Reply::Ok(Answer::Found {
+        rows: vec![row],
+        complete: true,
+        more: false,
+    });
+
+    let expected = "src/platform/adapters/fixed_clock.rs:36  self.time";
+    assert_eq!(reply_text(&found).text, expected);
 }
 
 #[test]

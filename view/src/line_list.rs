@@ -1,7 +1,6 @@
 //! The list of the lines of the document that have every word that is typed.
 
 use sorcerer_ide::kernel::sought::Sought;
-
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::choosing::{CHOICE_ROWS, last_part, shown_around};

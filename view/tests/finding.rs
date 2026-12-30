@@ -211,6 +211,7 @@ fn a_long_name_is_cut() {
         view.take(answered(Answer::Found {
             rows: vec![row],
             complete: true,
+            more: false,
         }));
 
         let row = &rows(&view)[0];
@@ -271,6 +272,7 @@ fn a_repository_that_is_still_read_says_so() {
     view.take(answered(Answer::Found {
         rows: Vec::new(),
         complete: false,
+        more: false,
     }));
     assert_eq!(said(&view).as_deref(), Some("reading the repository"));
     assert_eq!(view.next_request(), None);
@@ -1135,7 +1137,11 @@ fn found_so_far(names: &[&str]) -> Input {
 }
 
 fn found_rows(rows: Vec<WireFound>, complete: bool) -> Input {
-    answered(Answer::Found { rows, complete })
+    answered(Answer::Found {
+        rows,
+        complete,
+        more: false,
+    })
 }
 
 fn row_of(name: &str) -> WireFound {
@@ -1146,6 +1152,7 @@ fn row_of(name: &str) -> WireFound {
         node: Some(node_of(name)),
         in_name: Vec::new(),
         in_file: Vec::new(),
+        line: None,
     }
 }
 

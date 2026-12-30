@@ -8,7 +8,7 @@ use crate::agents::queries::sessions::sessions;
 use crate::agents::{NotStarted, SessionNow};
 use crate::definitions::commands::ask_for_a_reading::ask_for_a_reading;
 use crate::definitions::queries::find::{FindRequest, find};
-use crate::definitions::{FoundRow, What};
+use crate::definitions::{FoundLine, FoundRow, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
@@ -37,10 +37,10 @@ use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireDefinition, WireDocument, WireEdit, WireEvent, WireFound, WireHunk, WireMade, WireNode,
-    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
-    WireWhat,
+    WireByteInFile, WireDefinition, WireDocument, WireEdit, WireEvent, WireFound, WireFoundLine,
+    WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal,
+    WireReviewGroup, WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile,
+    WireSession, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -562,12 +562,13 @@ fn wire_node_to_add(found: NodeToAdd) -> WireNodeToAdd {
     }
 }
 
-/// `Find`: the definitions or files that have what was typed.
+/// `Find`: the definitions, the files or the lines that have what was typed.
 fn what_is_found(protocol: &Protocol, what: WireWhat, typed: String) -> Result<Answer, Refused> {
     let request = FindRequest {
         what: match what {
             WireWhat::Definitions => What::Definitions,
             WireWhat::Files => What::Files,
+            WireWhat::Lines => What::Lines,
         },
         typed,
     };
@@ -575,14 +576,11 @@ fn what_is_found(protocol: &Protocol, what: WireWhat, typed: String) -> Result<A
     Ok(Answer::Found {
         rows: found.rows.into_iter().map(wire_found).collect(),
         complete: found.complete,
+        more: found.rest == Rest::LeftOut,
     })
 }
 
 fn wire_found(row: FoundRow) -> WireFound {
-    let wire_marks = |marks: Vec<Range<usize>>| {
-        let marks = marks.into_iter();
-        marks.map(|mark| (mark.start, mark.end)).collect()
-    };
     WireFound {
         name: row.name,
         word: row.word,
@@ -590,7 +588,25 @@ fn wire_found(row: FoundRow) -> WireFound {
         node: row.node.map(wire_node),
         in_name: wire_marks(row.in_name),
         in_file: wire_marks(row.in_file),
+        line: row.line.map(wire_found_line),
     }
+}
+
+fn wire_found_line(line: FoundLine) -> WireFoundLine {
+    WireFoundLine {
+        number: line.number,
+        at: WireByteInFile {
+            version: line.version.to_string(),
+            byte: line.byte,
+        },
+        piece: line.piece,
+        in_piece: wire_marks(line.in_piece),
+    }
+}
+
+fn wire_marks(marks: Vec<Range<usize>>) -> Vec<(usize, usize)> {
+    let marks = marks.into_iter();
+    marks.map(|mark| (mark.start, mark.end)).collect()
 }
 
 fn wire_saved_file(saved: SavedFile) -> WireSavedFile {

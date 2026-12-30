@@ -13,7 +13,8 @@ use crate::protocol::messages::{Push, WireWhat};
 /// waits for a client to read.
 pub fn push_list_read(protocol: &Protocol, what: What) {
     let what = match what {
-        What::Definitions => WireWhat::Definitions,
+        // The lines are read with the definitions, and a window from before lines could be found knows no other word.
+        What::Definitions | What::Lines => WireWhat::Definitions,
         What::Files => WireWhat::Files,
     };
     protocol.link.push(&Push::ListRead { what });

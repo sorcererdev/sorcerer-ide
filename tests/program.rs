@@ -1402,7 +1402,7 @@ fn found_once_it_is_read(watched: &Watched, typed: &str) -> Vec<String> {
     loop {
         ask(watched, &find_definitions(typed)).unwrap();
         match next(watched) {
-            Message::Reply(Reply::Ok(Answer::Found { rows, complete })) if complete => {
+            Message::Reply(Reply::Ok(Answer::Found { rows, complete, .. })) if complete => {
                 return rows.into_iter().map(|row| row.name).collect();
             }
             Message::Reply(Reply::Ok(Answer::Found { .. })) => {}

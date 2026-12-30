@@ -6,7 +6,6 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sorcerer_ide::kernel::sought::Sought;
-
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::choosing::WHOLE_FILE;

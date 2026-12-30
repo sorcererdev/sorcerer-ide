@@ -179,6 +179,7 @@ impl Finding {
         match self.what {
             WireWhat::Definitions => "definitions: ",
             WireWhat::Files => "files: ",
+            WireWhat::Lines => "in all files: ",
         }
     }
 

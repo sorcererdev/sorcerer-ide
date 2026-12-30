@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/definitions/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod fit;
+pub mod lines_found;
 pub mod repository;
 pub mod shared_list;
 // spellbook:end files-of-a-folder

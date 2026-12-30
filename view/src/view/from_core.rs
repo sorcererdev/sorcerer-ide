@@ -182,7 +182,10 @@ impl View {
             ) => {
                 self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
             }
-            (Some(Asked::Found { what, typed }), Reply::Ok(Answer::Found { rows, complete })) => {
+            (
+                Some(Asked::Found { what, typed }),
+                Reply::Ok(Answer::Found { rows, complete, .. }),
+            ) => {
                 self.show_what_was_found(what, typed, rows, *complete);
             }
             (Some(Asked::Found { what, typed }), reply) => {

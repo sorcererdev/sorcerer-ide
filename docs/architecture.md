@@ -1107,14 +1107,23 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   50 ms ([the measurements](measurements/2026-12-30-find.md)). **Known limits:** a line of many words takes longer, and
   what is typed meanwhile waits for it; a pasted line may be of any length; and a name in another Unicode form than the
   typed one is not found.
+- **`find` for `lines`** gives the first 200 lines that have the typed text, by the rules of `/` and by the same code
+  (`kernel/sought.rs`): in the order of the files and then of their lines (`lines_found.rs`). A row has the line's number,
+  200 characters of it at most with the first match in sight, the version and the byte of that match, and the smallest
+  definition around it. The `Workers` search many files at once, and a file is passed over only when it is behind the one
+  that has the row 201, so the rows are the same whichever worker ends first. All texts are in memory, so there is no
+  index: in 10,000 files of 10 KB a search takes 5 ms at most
+  ([the measurements](measurements/2026-12-30-find-lines.md)).
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
   one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
   thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody and nobody waits for it: "serving" is
   printed before it. After that only a window's `look_at_the_disk` asks for one, so a build that writes many files starts
   none. A guard calls `end_readings` once `serve` has returned, and the reading ends at its next part.
-- **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, and whether they
+- **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, whether there are
+  `more` than those, and whether they
   are `complete`, which is false until the first reading has ended. The push `{"push":"list_read","what":"files"}` goes to
-  every connection that watches, once another list is there. The list is swapped in before the push is made, and a push
+  every connection that watches, once another list is there. The one for `definitions` says that the lines may be others
+  too, and `lines` is never told. The list is swapped in before the push is made, and a push
   waits behind the reply that is being made. So whoever searched the list before hears of the new one after the answer, and
   asks again. When the files cannot be listed the first time, that is told as well, and the next search says why. No
   command of the command line searches.

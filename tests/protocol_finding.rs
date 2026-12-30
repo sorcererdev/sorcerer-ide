@@ -2,6 +2,7 @@
 
 mod support;
 
+use sorcerer_ide::definitions::What;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::definitions::commands::wait_for_a_reading::wait_for_a_reading;
 use sorcerer_ide::protocol::commands::answer::answer;
@@ -10,8 +11,8 @@ use sorcerer_ide::protocol::commands::push_list_read::push_list_read;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireFound, WireWhat,
 };
-use support::A_PATH;
 use support::watched_core::{WatchedCore, next};
+use support::{A_PATH, VERSION_A};
 
 fn find(what: WireWhat, typed: &str) -> Request {
     Request::Find {
@@ -28,7 +29,7 @@ fn read_and_tell(core: &WatchedCore) {
 
 fn rows_of(reply: Reply) -> (Vec<WireFound>, bool) {
     match reply {
-        Reply::Ok(Answer::Found { rows, complete }) => (rows, complete),
+        Reply::Ok(Answer::Found { rows, complete, .. }) => (rows, complete),
         other => panic!("expected what was found, got {other:?}"),
     }
 }
@@ -76,6 +77,7 @@ fn a_file_is_found_by_its_path() {
         node: None,
         in_name: vec![],
         in_file: vec![(22, 27)],
+        line: None,
     };
     assert_eq!(rows_of(reply), (vec![row], true));
 }
@@ -99,6 +101,55 @@ fn a_search_reads_as_json() {
         what: WireWhat::Files,
     });
     assert_eq!(push.unwrap(), r#"{"push":"list_read","what":"files"}"#);
+}
+
+#[test]
+fn a_line_reads_as_json() {
+    let core = WatchedCore::in_memory();
+    read_and_tell(&core);
+    let request: Request =
+        serde_json::from_str(r#"{"ask":"find","what":"lines","typed":"self.time"}"#).unwrap();
+    assert_eq!(request, find(WireWhat::Lines, "self.time"));
+
+    let reply = answer(&core.protocol, request);
+
+    let byte = VERSION_A.find("self.time").unwrap();
+    let (rows, _) = rows_of(reply.clone());
+    let node = rows[0].node.as_ref().unwrap();
+    let (version, hash) = (&node.version, &node.hash);
+    assert_eq!(&version[..8], "5613ed51");
+    let expected = format!(
+        r#"{{"ok":{{"found":{{"rows":[{{"name":"FixedClock::now","word":"fn","file":"{A_PATH}","node":{{"position":106,"version":"{version}","hash":"{hash}"}},"in_name":[],"in_file":[],"line":{{"number":36,"at":{{"version":"{version}","byte":{byte}}},"piece":"self.time","in_piece":[[0,9]]}}}}],"complete":true,"more":false}}}}}}"#
+    );
+    let json = serde_json::to_string(&reply).unwrap();
+    assert_eq!(json, expected);
+    assert_eq!(serde_json::from_str::<Reply>(&json).unwrap(), reply);
+}
+
+/// A core from before lines could be found says nothing of either.
+#[test]
+fn an_older_row_has_no_line() {
+    let json = r#"{"found":{"rows":[{"name":"","word":"","file":"a.rs","node":null,"in_name":[],"in_file":[]}],"complete":true}}"#;
+
+    let answer: Answer = serde_json::from_str(json).unwrap();
+
+    let Answer::Found { rows, more, .. } = answer else {
+        panic!("expected what was found");
+    };
+    assert_eq!((rows[0].line.as_ref(), more), (None, false));
+}
+
+#[test]
+fn another_list_of_lines_is_told_as_one_of_definitions() {
+    let core = WatchedCore::in_memory();
+
+    let told = core.while_serving(|| {
+        let watched = core.watching("main");
+        push_list_read(&core.protocol, What::Lines);
+        next(&watched)
+    });
+
+    assert_eq!(told, list_read(WireWhat::Definitions));
 }
 
 #[test]

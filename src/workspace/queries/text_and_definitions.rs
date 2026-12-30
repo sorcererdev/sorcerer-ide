@@ -1,5 +1,7 @@
 //! The `text_and_definitions` query of the workspace feature: the text of one file and its definitions, to find either.
 
+use std::fmt::Write;
+
 use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -48,7 +50,7 @@ pub fn text_and_definitions(
         None => text_of_a_file_not_open(workspace, &request.file)?,
     };
     Ok(TextAndDefinitions {
-        text: text.to_string(),
+        text: in_as_many_bytes(&text),
         version: text.version(),
         definitions: definitions_in(workspace, &open, request, text),
     })
@@ -71,4 +73,12 @@ fn definitions_in(
         None => file_first_read(workspace, path, text, open.last_change(path)),
     };
     ListedDefinition::all_of(in_nodes(workspace, path, file).file(), &facts)
+}
+
+/// The text with no room to spare. Whoever lists a repository keeps the text of every file, and a string that grows as it
+/// is written keeps room for more: 50 MB for 10,000 files of 10 KB.
+fn in_as_many_bytes(text: &Text) -> String {
+    let mut whole = String::with_capacity(text.len());
+    write!(whole, "{text}").expect("a string takes all that is written to it");
+    whole
 }

@@ -2,7 +2,6 @@
 //! stands in them.
 
 use sorcerer_ide::kernel::sought::Sought;
-
 use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange, WireMade};
 
 use crate::actions::action::Target;

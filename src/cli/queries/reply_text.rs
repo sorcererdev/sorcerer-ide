@@ -433,9 +433,10 @@ fn node_to_add_text(found: &WireNodeToAdd) -> String {
 
 /// One line per row: `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`, and the path alone for a file.
 fn found_text(rows: &[WireFound]) -> String {
-    let line = |row: &WireFound| match row.node {
-        Some(_) => format!("{}  {}  {}", row.name, row.word, row.file),
-        None => row.file.clone(),
+    let line = |row: &WireFound| match (&row.line, &row.node) {
+        (Some(line), _) => format!("{}:{}  {}", row.file, line.number, line.piece),
+        (None, Some(_)) => format!("{}  {}  {}", row.name, row.word, row.file),
+        (None, None) => row.file.clone(),
     };
     rows.iter().map(line).collect::<Vec<_>>().join("\n")
 }
