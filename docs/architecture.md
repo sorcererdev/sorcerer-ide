@@ -1129,7 +1129,7 @@ names them.
   sequence of keys has typed, the key list and the prompt when open, the list to add from or that of the document's
   lines when one is open
   (at most 10 rows, those around the chosen one; the key list is not shown with it), the panel in place of the rows
-  when one is open, and the status row. It
+  when one is open, the start page of an empty document, and the status row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`: every copy, and what is taken out, goes there), to read it
@@ -1212,8 +1212,8 @@ names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs`, `listing_lines.rs`, `deleting.rs` and `reviewing.rs` (what the actions have it do), `composing.rs`
-    and `given_indents.rs`;
+    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs` and `reviewing.rs` (what the actions have it
+    do), `starting.rs` (the page of an empty document), `composing.rs` and `given_indents.rs`;
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
@@ -1272,6 +1272,13 @@ names them.
   prompt stays open until the block has come, as for what is found: any other refusal, of either request, is said in the
   row above the line, and the keys in line behind it are let go. So they are behind a line that names no file, for which
   nothing is asked. The core writes the file with the next save of the document.
+
+  **An empty document has a start page.** It is `Frame::start_page` (`start_page.rs`: a drawing with stars, a greeting
+  and four keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no
+  block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. Its keys are those that
+  the mapping in force has for the four actions when nothing has been pressed, or `:find_file` where there is none. Where
+  it stands follows from the height of the window alone: a list that opens covers its end and does not move it. A
+  window too low for all of it has it without the drawing.
 
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is

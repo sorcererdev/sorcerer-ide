@@ -193,6 +193,8 @@ fn an_empty_document_gives_no_rows() {
     let frame = view.frame();
 
     assert!(frame.rows.is_empty());
+
+    assert!(frame.start_page.is_some());
     assert_eq!(frame.status, "main  no blocks");
 }
 
@@ -204,6 +206,8 @@ fn a_view_that_has_heard_nothing_gives_an_empty_frame() {
     let frame = view.frame();
 
     assert!(frame.rows.is_empty());
+
+    assert_eq!(frame.start_page, None);
     assert_eq!(frame.status, "");
 }
 

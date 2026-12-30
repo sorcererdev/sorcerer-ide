@@ -1,0 +1,51 @@
+//! When the page of an empty document shows, and which keys it names.
+
+use crate::context::Context;
+use crate::keys::key_list::key_list;
+use crate::keys::lookup::active_layers;
+use crate::keys::mapping::Mapping;
+use crate::start_page::{Room, StartKey, StartPage};
+use crate::view::View;
+
+impl View {
+    /// Whether the start page is what the window shows: the document has been read and has no block, and no panel is
+    /// open. It stays while the core is gone.
+    pub fn shows_the_start_page(&self) -> bool {
+        let copy = self.document.copy();
+        let has_been_read = !copy.name().is_empty();
+        has_been_read && copy.blocks().is_empty() && !self.has_the_panel_open()
+    }
+
+    /// The start page, while it shows.
+    pub(super) fn start_page(&self) -> Option<StartPage> {
+        let room = Room {
+            height: self.document.window_height(),
+            shown: self.document.rows_shown(),
+        };
+        self.shows_the_start_page()
+            .then(|| StartPage::of(&self.start_keys, room))
+    }
+}
+
+/// The lines of the start page's keys, as `mapping` has them when nothing has been pressed yet.
+///
+/// The keys are those bound to the one action: `space f` for `find_file`, or `ctrl-p` where a person's own mapping has
+/// that. An action that no key has is shown as it is typed at the prompt: `:find_file`.
+pub(super) fn start_keys(mapping: &Mapping) -> Vec<StartKey> {
+    let layers = active_layers(mapping, &Context::at_the_start(mapping));
+    let bound = key_list(&layers, &|_| true);
+    let what_begins = [
+        ("find_definition", "find a definition"),
+        ("find_file", "open a file"),
+        ("new_file", "make a new file"),
+        ("show_keys", "all keys"),
+    ];
+    let line_of = |(action, name): (&str, &'static str)| {
+        let hint = bound.iter().find(|hint| hint.actions == action);
+        StartKey {
+            keys: hint.map_or_else(|| format!(":{action}"), |hint| hint.keys.clone()),
+            name,
+        }
+    };
+    what_begins.into_iter().map(line_of).collect()
+}

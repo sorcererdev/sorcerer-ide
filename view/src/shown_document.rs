@@ -188,6 +188,11 @@ impl ShownDocument {
         self.scroll.height()
     }
 
+    /// The rows of the window that no open list has taken.
+    pub(crate) fn rows_shown(&self) -> usize {
+        self.scroll.rows_shown()
+    }
+
     /// Makes the window `rows` rows tall. When `kept` is among the rows shown, the window moves by
     /// as little as will keep it there: with line 38 at the bottom of 20 rows, 5 rows show lines 34
     /// to 38.

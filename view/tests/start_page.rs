@@ -1,0 +1,311 @@
+//! The page that an empty document shows: the drawing, the greeting and the keys that begin something.
+
+mod support;
+
+use sorcerer_ide_view::color::colors::NoColors;
+use sorcerer_ide_view::frame::Frame;
+use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::start_page::{StartPage, StartPart, StartRun};
+use sorcerer_ide_view::view::View;
+use support::by_hand::list_changed;
+use support::{A_PATH, Desk, block, lost_block, press, view_of_blocks_with_mapping};
+
+const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
+
+const AT: &str = "pub fn at(time: SystemTime) -> Self {";
+
+/// The picture of the design, without the blanks that all its lines begin with.
+const PICTURE: [&str; 12] = [
+    "       .        *",
+    "  *         .          .",
+    "       /\\",
+    ".     /  \\      *",
+    "     /____\\          .",
+    "    ( o  o )",
+    "         the page is blank. begin a spell:",
+    "",
+    "         space a    find a definition",
+    "         space f    open a file",
+    "         space n    make a new file",
+    "         space ?    all keys",
+];
+
+/// A view of an empty document with the mapping `toml`, in a window of `rows` rows.
+fn empty_view(toml: &str, rows: usize) -> View {
+    let mut view = view_of_blocks_with_mapping(toml, vec![]);
+    view.take(Input::Resize { rows });
+    view
+}
+
+fn page(view: &View) -> StartPage {
+    view.frame().start_page.expect("the page is shown")
+}
+
+fn text_of(line: &[StartRun]) -> String {
+    line.iter().map(|run| run.text.as_str()).collect()
+}
+
+fn texts(page: &StartPage) -> Vec<String> {
+    page.lines.iter().map(|line| text_of(line)).collect()
+}
+
+/// The line of the page that ends with `name`, without the blanks before it.
+fn line_for(view: &View, name: &str) -> String {
+    let texts = texts(&page(view)).into_iter();
+    let mut lines = texts.filter(|text| text.ends_with(name));
+    let line = lines.next().expect("the page has the line");
+    line.trim_start().to_string()
+}
+
+fn assert_only_the_page(frame: &Frame) {
+    assert!(frame.start_page.is_some());
+    assert!(frame.rows.is_empty());
+    assert_eq!(frame.cursor, None);
+}
+
+// --- What it shows ---------------------------------------------------------------------------------
+
+#[test]
+fn an_empty_document_shows_the_page() {
+    let view = empty_view(BUILT_IN, 20);
+
+    assert_only_the_page(&view.frame());
+    assert_eq!(texts(&page(&view)), PICTURE);
+    assert_eq!(page(&view).first_row, 4);
+    assert_eq!(page(&view).width, 42);
+    assert_eq!(view.frame().status, "main  no blocks");
+}
+
+#[test]
+fn each_part_says_what_it_is() {
+    let parts = |line: usize| -> Vec<(String, StartPart)> {
+        let page = page(&empty_view(BUILT_IN, 20));
+        let runs = page.lines[line].iter();
+        runs.map(|run| (run.text.clone(), run.is)).collect()
+    };
+    let part = |text: &str, is| (text.to_string(), is);
+
+    assert_eq!(
+        parts(0),
+        [
+            part("       ", StartPart::Drawing),
+            part(".", StartPart::FaintStar),
+            part("        ", StartPart::Drawing),
+            part("*", StartPart::BrightStar),
+        ]
+    );
+    assert_eq!(parts(6), [part(PICTURE[6], StartPart::Greeting)]);
+    assert_eq!(
+        parts(8),
+        [
+            part("         space a    ", StartPart::Key),
+            part("find a definition", StartPart::Name),
+        ]
+    );
+}
+
+#[test]
+fn the_keys_are_those_of_the_persons_mapping() {
+    let own = |bindings: &str| empty_view(&format!("{BUILT_IN}[[layer]]\n{bindings}"), 20);
+
+    let another = own("keys.\"space f\" = false\nkeys.\"ctrl-p\" = \"find_file\"\n");
+    assert_eq!(line_for(&another, "open a file"), "ctrl-p     open a file");
+
+    let unbound = own("keys.\"space a\" = false\n");
+    assert_eq!(
+        line_for(&unbound, "find a definition"),
+        ":find_definition    find a definition"
+    );
+    assert_eq!(
+        line_for(&unbound, "open a file"),
+        "space f             open a file"
+    );
+}
+
+/// The whole page has 12 lines, and 6 without the drawing.
+#[test]
+fn a_low_window_has_no_drawing() {
+    let whole = page(&empty_view(BUILT_IN, 12));
+    assert_eq!((whole.first_row, whole.lines.len()), (0, 12));
+
+    let low = page(&empty_view(BUILT_IN, 11));
+    let without_the_drawing = PICTURE[6..].iter().map(|line| line.trim_start());
+    assert_eq!(texts(&low), without_the_drawing.collect::<Vec<_>>());
+    assert_eq!(low.first_row, 2);
+
+    for rows in 0..6 {
+        let cut = page(&empty_view(BUILT_IN, rows));
+        assert_eq!((cut.first_row, cut.lines.len()), (0, rows));
+    }
+}
+
+// --- When it shows ---------------------------------------------------------------------------------
+
+#[test]
+fn there_is_no_page_before_the_document_is_read() {
+    let mut view = View::opening(None, Box::new(NoColors), default_mapping());
+    view.take(Input::Resize { rows: 20 });
+
+    assert!(!view.shows_the_start_page());
+    assert_eq!(view.frame().start_page, None);
+}
+
+#[test]
+fn there_is_no_page_beside_a_block() {
+    for only in [block(1, "one\n"), lost_block(1)] {
+        let view = view_of_blocks_with_mapping(BUILT_IN, vec![only]);
+
+        assert!(!view.shows_the_start_page());
+        assert_eq!(view.frame().start_page, None);
+    }
+}
+
+#[test]
+fn the_page_goes_with_the_first_block_and_comes_back_with_the_last() {
+    let mut desk = Desk::on_nodes(&[]);
+    let at_first = page(&desk.view);
+
+    desk.press("space n x enter");
+    assert_eq!(desk.view.frame().start_page, None);
+    assert!(!desk.view.frame().rows.is_empty());
+
+    desk.press("space x");
+    assert_eq!(page(&desk.view), at_first);
+}
+
+#[test]
+fn a_block_from_another_window_takes_the_page_away() {
+    let mut desk = Desk::on_nodes(&[]);
+
+    desk.core.add_at_the_bottom(A_PATH, AT);
+    desk.take_pushes_until_blocks(1);
+
+    assert_eq!(desk.view.frame().start_page, None);
+}
+
+#[test]
+fn the_page_does_not_move_under_a_list() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let at_first = page(&view);
+
+    // The menu takes 10 rows of the 20 here, and the list of keys 17.
+
+    for (keys, lines_left) in [
+        ("space", 6),
+        ("escape", 12),
+        ("space ?", 0),
+        ("space ?", 12),
+        (":", 12),
+    ] {
+        press(&mut view, keys);
+        if let Some(wait) = view.wait_wanted() {
+            view.take(Input::KeysHaveWaited(wait));
+        }
+
+        let now = page(&view);
+        assert_eq!(
+            (now.first_row, now.width),
+            (at_first.first_row, 42),
+            "{keys}"
+        );
+        assert_eq!(now.lines, at_first.lines[..lines_left], "{keys}");
+    }
+}
+
+/// What is found is on the last rows of the window, and the page keeps the rows above it.
+#[test]
+fn a_list_does_not_take_the_drawing_away() {
+    let mut desk = Desk::on_nodes(&[]);
+    let at_first = page(&desk.view);
+
+    desk.press("space a n o w");
+
+    let choices = desk.view.frame().choices.expect("the list is open");
+    assert!(!choices.rows.is_empty());
+    let now = page(&desk.view);
+    assert_eq!((now.first_row, now.width), (at_first.first_row, 42));
+    assert!(at_first.lines.starts_with(&now.lines));
+}
+
+#[test]
+fn the_page_is_the_same_whatever_has_begun() {
+    for keys in ["i", "v", "space", "g", "3"] {
+        let mut view = empty_view(BUILT_IN, 20);
+        let at_first = page(&view);
+
+        press(&mut view, keys);
+
+        assert_eq!(page(&view), at_first, "{keys}");
+    }
+}
+
+#[test]
+fn the_panel_takes_its_place() {
+    let mut desk = Desk::on_nodes(&[]);
+
+    desk.press("space r");
+    assert!(desk.view.frame().panel.is_some());
+    assert!(!desk.view.shows_the_start_page());
+    assert_eq!(desk.view.frame().start_page, None);
+
+    desk.press("q");
+    assert_only_the_page(&desk.view.frame());
+}
+
+#[test]
+fn nothing_else_does_anything_on_it() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let at_first = page(&view);
+    let there = Pointer { row: 5, column: 9 };
+
+    for input in [
+        Input::Click(there),
+        Input::Drag(there),
+        Input::Wheel { rows: 3 },
+    ] {
+        view.take(input);
+        assert_eq!(view.next_request(), None);
+        assert_eq!(page(&view), at_first);
+    }
+    press(&mut view, "i x");
+    assert_eq!(view.next_request(), None);
+    assert_eq!(page(&view), at_first);
+}
+
+#[test]
+fn space_t_and_space_d_say_that_they_cannot_run() {
+    for keys in ["space t", "space d"] {
+        let mut view = empty_view(BUILT_IN, 20);
+
+        press(&mut view, keys);
+
+        let frame = view.frame();
+        assert!(frame.status.ends_with("cannot run now"), "{}", frame.status);
+        assert_only_the_page(&frame);
+    }
+}
+
+#[test]
+fn the_page_stays_when_the_core_is_gone() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let at_first = page(&view);
+
+    view.take(Input::LinkClosed);
+    assert_eq!(page(&view), at_first);
+
+    // The document of the next connection is on its way.
+    view.take(Input::LinkOpened);
+    assert_eq!(page(&view), at_first);
+}
+
+/// A push that leaves no block brings it back too.
+#[test]
+fn the_page_comes_back_when_another_window_takes_the_last_block_out() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
+
+    view.take(list_changed(1, &[], vec![]));
+
+    assert!(view.shows_the_start_page());
+    assert_only_the_page(&view.frame());
+}

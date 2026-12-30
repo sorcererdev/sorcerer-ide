@@ -29,6 +29,7 @@ pub mod review_step;
 pub mod scroll;
 pub mod searching;
 pub mod shown_document;
+pub mod start_page;
 pub mod task_header;
 pub mod tasks;
 pub mod to_review;

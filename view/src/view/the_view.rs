@@ -39,9 +39,11 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::start_page::StartKey;
 use crate::tasks::Tasks;
 use crate::view::given_indents::DoneWith;
 use crate::view::reviewing::Rejects;
+use crate::view::starting::start_keys;
 
 /// Shown when nobody can say whether what was typed last has arrived.
 const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
@@ -92,6 +94,8 @@ pub struct View {
     listed_keys: Option<Vec<KeyHint>>,
     /// What is shown of the list of the document's lines while it is open. It is kept for the same reason.
     listed_lines: Option<Choices>,
+    /// The lines of the start page's keys. They follow from the mapping, which is the same one from the start.
+    pub(super) start_keys: Vec<StartKey>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -141,6 +145,7 @@ impl View {
             notice_before_the_close: None,
             last_typed: LastTyped::HasAnAnswer,
             colors,
+            start_keys: start_keys(&mapping),
             keys: KeyState::at_the_start(mapping),
             key_target: KeyTarget::Current,
             register: None,
@@ -465,6 +470,7 @@ impl View {
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
             panel: None,
+            start_page: self.start_page(),
         }
     }
 

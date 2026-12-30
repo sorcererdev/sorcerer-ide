@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::color::colors::Color;
 use crate::composition::Composition;
+use crate::start_page::StartPage;
 use crate::to_review::Margin;
 
 /// A stretch of one line with one color. Its text has tabs already turned into spaces.
@@ -85,6 +86,8 @@ pub struct Frame {
     /// The panel that is open over the document. There are no `rows` and no `cursor` then: it has the whole window,
     /// but for the list of keys and the status row.
     pub panel: Option<Panel>,
+    /// The page that an empty document shows. There are no `rows` and no `cursor` then. It is `None` behind a panel.
+    pub start_page: Option<StartPage>,
 }
 
 /// The panel over the document: a list to read row by row, such as what agents changed.
