@@ -131,7 +131,7 @@ impl<'a> Placed<'a> {
 
 /// The name of the definition at `node`, or `None` when it has none and so is no definition, as the text above the
 /// first heading of a Markdown file.
-fn name_of(file: &SettledFile, node: u32, kind: &DefinitionKind) -> Option<String> {
+pub(super) fn name_of(file: &SettledFile, node: u32, kind: &DefinitionKind) -> Option<String> {
     let first_of = |kinds: &[&str]| {
         children(file, node).find(|child| kinds.contains(&file.tree().kind(*child)))
     };
@@ -160,7 +160,7 @@ fn name_of(file: &SettledFile, node: u32, kind: &DefinitionKind) -> Option<Strin
 }
 
 /// The nodes directly inside the one at `node`, in order.
-fn children(file: &SettledFile, node: u32) -> impl Iterator<Item = u32> + '_ {
+pub(super) fn children(file: &SettledFile, node: u32) -> impl Iterator<Item = u32> + '_ {
     let nodes = file.tree().nodes();
     let end = nodes[node as usize].end;
     let below_the_end = move |next: u32| (next < end).then_some(next);
@@ -176,7 +176,7 @@ fn after_the_word(word: &str, text: &str) -> String {
 }
 
 /// `text` with one space for each stretch of white space inside it, and none around it.
-fn in_one_line(text: &str) -> String {
+pub(super) fn in_one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

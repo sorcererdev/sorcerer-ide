@@ -7,16 +7,19 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::definition_at::{DefinitionAtRequest, definition_at};
 use sorcerer_ide::workspace::queries::definitions_holding::{
     DefinitionsHoldingRequest, definitions_holding,
 };
+use sorcerer_ide::workspace::queries::definitions_of::definitions_of;
 use sorcerer_ide::workspace::queries::deletion_of::deletion_of;
+use sorcerer_ide::workspace::queries::file_mark::file_mark;
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{
-    Author, Definition, FilePath, HeldNode, Refusal, TextEdit, TimeOfTheVersion,
+    Author, Definition, FilePath, HeldNode, ListedDefinition, Refusal, TextEdit, TimeOfTheVersion,
 };
 use support::{A_PATH, VERSION_A, held};
 
@@ -472,4 +475,145 @@ fn a_byte_of_another_text_or_of_none_is_refused() {
         definition_at(&workspace, &request),
         Err(Refusal::TextChanged { file: file(RUST) })
     );
+}
+
+// --- The definitions of one file, to find by name ---------------------------------------------------
+
+/// The definitions of the file as `now inside FixedClock, fn`.
+fn listed(workspace: &Workspace, path: &str) -> Vec<String> {
+    let definitions = definitions_of(workspace, &file(path)).unwrap();
+    let as_a_line = |one: ListedDefinition| match one.inside {
+        Some(around) => format!("{} inside {around}, {}", one.name, one.word),
+        None => format!("{}, {}", one.name, one.word),
+    };
+    definitions.into_iter().map(as_a_line).collect()
+}
+
+fn listed_of(path: &str, text: &str) -> Vec<String> {
+    listed(&workspace_with(path, text).0, path)
+}
+
+#[test]
+fn the_list_has_the_definitions_in_the_order_of_the_file() {
+    let (workspace, _disk) = workspace_with(A_PATH, VERSION_A);
+
+    let expected = [
+        "FixedClock, struct",
+        "FixedClock, impl",
+        "at inside FixedClock, fn",
+        "Clock for FixedClock, impl",
+        "now inside FixedClock, fn",
+    ];
+    assert_eq!(listed(&workspace, A_PATH), expected);
+    let now = definitions_of(&workspace, &file(A_PATH)).unwrap().remove(4);
+    let around_now = around(&workspace, A_PATH, "self.time").unwrap().unwrap();
+    assert_eq!(now.node, around_now.node);
+}
+
+#[test]
+fn one_that_shares_its_line_is_left_out() {
+    assert_eq!(listed_of(RUST, "mod a { fn b() {} }\n"), ["a, mod"]);
+}
+
+#[test]
+fn the_name_around_a_method() {
+    let text = "impl<T: Copy> Iterator for List<T> where T: Eq {\n    fn next() {}\n}\n\
+                impl<T> crate::Tree<T> {\n    fn len() {}\n}\n\
+                impl A /* why */ {\n    fn a() {}\n}\n\
+                impl X for <B as Y>::Z {\n    fn z() {}\n}\n\
+                fn free() {\n    fn within() {}\n}\n\
+                mod tests {\n    mod deep {\n        fn works() {}\n    }\n}\n";
+    let expected = [
+        "Iterator for List<T>, impl",
+        "next inside List, fn",
+        "crate::Tree<T>, impl",
+        "len inside crate::Tree, fn",
+        "A /* why */, impl",
+        "a inside A, fn",
+        "X for <B as Y>::Z, impl",
+        "z inside <B as Y>::Z, fn",
+        "free, fn",
+        "within inside free, fn",
+        "tests, mod",
+        "deep inside tests, mod",
+        "works inside deep, fn",
+    ];
+    assert_eq!(listed_of(RUST, text), expected);
+
+    let sections = "# T\n\n## B\n\nb\n";
+    assert_eq!(listed_of("a.md", sections), ["T, section", "B, section"]);
+    let tables = "[a]\nb = 1\n\n[a.c]\nd = 1\n";
+    assert_eq!(listed_of("a.toml", tables), ["[a], table", "[a.c], table"]);
+}
+
+#[test]
+fn a_held_file_is_listed_as_it_was_typed() {
+    let (workspace, disk) = workspace_with(RUST, "fn a() {}\n");
+    type_over(&workspace, RUST, "fn a", "fn b");
+    let reads = disk.reads_of(RUST);
+
+    assert_eq!(listed(&workspace, RUST), ["b, fn"]);
+    assert_eq!(disk.reads_of(RUST), reads);
+
+    type_over(&workspace, RUST, "()", "((");
+    assert_eq!(listed(&workspace, RUST), [""; 0]);
+}
+
+#[test]
+fn a_file_with_no_text_and_one_that_does_not_parse() {
+    let (workspace, disk) = workspace_with(RUST, "fn a( {}\n");
+    disk.write_bytes("src/picture.rs", &[0xff, 0xfe]);
+
+    assert_eq!(listed(&workspace, RUST), [""; 0]);
+    let picture = definitions_of(&workspace, &file("src/picture.rs"));
+    assert!(matches!(picture, Err(Refusal::NotUtf8 { .. })));
+    let gone = definitions_of(&workspace, &file("src/gone.rs"));
+    assert!(matches!(gone, Err(Refusal::NoSuchFile { .. })));
+}
+
+#[test]
+fn a_language_without_definitions_is_not_read() {
+    let (workspace, disk) = workspace_with("a.json", "{\"a\": 1}\n");
+
+    assert_eq!(listed(&workspace, "a.json"), [""; 0]);
+    assert_eq!(disk.reads_of("a.json"), 0);
+}
+
+/// Where the file had been opened, the second listing would not read it.
+#[test]
+fn it_stays_closed() {
+    let (workspace, disk) = workspace_with(RUST, "fn a() {}\n");
+
+    listed(&workspace, RUST);
+    let after_one = disk.reads_of(RUST);
+    listed(&workspace, RUST);
+
+    assert_eq!(disk.reads_of(RUST), 2 * after_one);
+}
+
+#[test]
+fn what_changes_a_mark() {
+    let (workspace, disk) = workspace_with(RUST, "fn a() {}\n");
+    let mark = || file_mark(&workspace, &file(RUST)).unwrap();
+    let at_first = mark();
+    assert!(at_first.is_some());
+    assert_eq!(mark(), at_first);
+
+    disk.write(RUST, "fn b() {}\n");
+    let written = mark();
+    assert_ne!(written, at_first);
+    assert_eq!(disk.reads_of(RUST), 0);
+
+    type_over(&workspace, RUST, "fn b", "fn c");
+    let typed = mark();
+    assert_ne!(typed, written);
+    let save = SaveFileRequest {
+        file: None,
+        author: Author::Person,
+    };
+    save_file(&workspace, &save).unwrap();
+    assert_eq!(mark(), typed);
+
+    disk.delete("src/other.rs");
+    assert_eq!(file_mark(&workspace, &file("src/other.rs")), Ok(None));
 }

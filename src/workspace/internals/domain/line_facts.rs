@@ -77,6 +77,7 @@ pub struct DefinitionKind {
     /// What a person calls it.
     pub word: &'static str,
     pub name: NameStands,
+    pub names_those_inside: NamesThoseInside,
 }
 
 /// Where the name of a definition stands in its node.
@@ -95,6 +96,18 @@ pub enum NameStands {
     /// It is the words of the first node inside, which is a heading of this kind. A node that starts with
     /// something else has no name.
     InAHeading(&'static str),
+}
+
+/// How a definition is named in the names of those inside it: the `FixedClock` of `FixedClock::now`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NamesThoseInside {
+    /// In no way: a section of Markdown is called by its own heading, whatever it is in.
+    NotAtAll,
+    /// By its name: `tests` for what is in `mod tests`.
+    ByItsName,
+    /// By the type that is the last node before the first of these kinds, without its arguments: `List` for what is in
+    /// `impl<T> Iterator for List<T> {`.
+    ByTheTypeBefore(&'static [&'static str]),
 }
 
 impl LineFacts {

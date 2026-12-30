@@ -8,7 +8,7 @@
 use crate::workspace::internals::domain::author::Event;
 use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::FilePath;
-use crate::workspace::internals::domain::open_file::SettledFile;
+use crate::workspace::internals::domain::open_file::{OpenFile, SettledFile};
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
@@ -29,6 +29,18 @@ pub(in crate::workspace) fn file_in_nodes(
 ) -> Result<FileInNodes, Refusal> {
     let now = file_now(workspace, open, path)?;
     Ok(in_nodes(workspace, path, now.file))
+}
+
+/// The same with no look at the disk for an open file: that one is given as it is held.
+pub(in crate::workspace) fn held_or_on_the_disk(
+    workspace: &Workspace,
+    path: &FilePath,
+) -> Result<FileInNodes, Refusal> {
+    let open = workspace.open.now()?;
+    match open.get(path) {
+        Some(held) => Ok(in_nodes(workspace, path, OpenFile::clone(held))),
+        None => file_in_nodes(workspace, &open, path),
+    }
 }
 
 /// The same for a query that works inside a file: one that typed edits broke is refused as

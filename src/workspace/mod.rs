@@ -15,10 +15,12 @@ pub use internals::domain::changes::{
     ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange, LastChanges, TimeOfTheVersion,
 };
 pub use internals::domain::definition::Definition;
+pub use internals::domain::file_mark::FileMark;
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;
 pub use internals::domain::finding::{EdgesKept, MarkedFile, NodeFound, NodeSought, NodesFound};
 pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};
+pub use internals::domain::listed_definition::ListedDefinition;
 pub use internals::domain::node_line::NodeLine;
 pub use internals::domain::node_mark::{NodeMark, Rank};
 pub use internals::domain::node_now::NodeNow;

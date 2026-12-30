@@ -5,8 +5,10 @@
 pub mod changes_after;
 pub mod definition_at;
 pub mod definitions_holding;
+pub mod definitions_of;
 pub mod deletion_of;
 pub mod file_after;
+pub mod file_mark;
 pub mod file_now;
 pub mod file_settled;
 pub mod file_text;

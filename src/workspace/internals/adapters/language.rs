@@ -3,7 +3,7 @@
 
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::line_facts::{
-    DefinitionKind, Indent, LineFacts, NameStands, NodeEnds,
+    DefinitionKind, Indent, LineFacts, NameStands, NamesThoseInside, NodeEnds,
 };
 
 /// A language the parser has a grammar for.
@@ -132,8 +132,9 @@ const RUST_DEFINITIONS: [DefinitionKind; 13] = [
         word: "impl",
         name: NameStands::BetweenChildren {
             after: "type_parameters",
-            before: &["where_clause", "declaration_list"],
+            before: BELOW_THE_TYPE_OF_AN_IMPL,
         },
+        names_those_inside: NamesThoseInside::ByTheTypeBefore(BELOW_THE_TYPE_OF_AN_IMPL),
     },
     named("mod_item", "mod", NAMES),
     named("const_item", "const", NAMES),
@@ -147,17 +148,21 @@ const NAMES: &[&str] = &["identifier"];
 const TYPE_NAMES: &[&str] = &["type_identifier"];
 /// Inside a macro a function may be called `$name`.
 const FUNCTION_NAMES: &[&str] = &["identifier", "metavariable"];
+/// What stands after `Clock for FixedClock` in an `impl`.
+const BELOW_THE_TYPE_OF_AN_IMPL: &[&str] = &["where_clause", "declaration_list"];
 
 const TOML_DEFINITIONS: [DefinitionKind; 2] = [
     DefinitionKind {
         node: "table",
         word: "table",
         name: NameStands::InBrackets,
+        names_those_inside: NamesThoseInside::NotAtAll,
     },
     DefinitionKind {
         node: "table_array_element",
         word: "table",
         name: NameStands::InBrackets,
+        names_those_inside: NamesThoseInside::NotAtAll,
     },
 ];
 
@@ -165,6 +170,7 @@ const MARKDOWN_DEFINITIONS: [DefinitionKind; 1] = [DefinitionKind {
     node: "section",
     word: "section",
     name: NameStands::InAHeading("atx_heading"),
+    names_those_inside: NamesThoseInside::NotAtAll,
 }];
 
 /// A kind of node whose name is the first node of one of `names` directly inside it.
@@ -177,5 +183,6 @@ const fn named(
         node,
         word,
         name: NameStands::InAChild(names),
+        names_those_inside: NamesThoseInside::ByItsName,
     }
 }

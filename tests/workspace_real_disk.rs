@@ -25,6 +25,7 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, DiskWatch, Workspace, repository_root};
+use sorcerer_ide::workspace::queries::file_mark::file_mark;
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{
@@ -62,6 +63,28 @@ fn the_real_workspace_reads_a_file_under_its_root() {
 
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0].first_line, "fn a() {}");
+}
+
+/// Another program writes the file with as many bytes, and then puts another file in its place.
+#[test]
+fn another_text_on_the_disk_is_another_mark() {
+    let dir = repository();
+    let workspace = workspace_on(&dir);
+    let path = dir.path().join("src/a.rs");
+    let mark = || file_mark(&workspace, &FilePath::new("src/a.rs").unwrap()).unwrap();
+    let at_first = mark();
+    assert_eq!(mark(), at_first);
+
+    written_with_the_old_time(&path, "fn b() {}\n");
+    let written = mark();
+    assert_ne!(written, at_first);
+
+    fs::write(dir.path().join("other.rs"), "fn c() {}\n").unwrap();
+    fs::rename(dir.path().join("other.rs"), &path).unwrap();
+    assert_ne!(mark(), written);
+
+    fs::remove_file(&path).unwrap();
+    assert_eq!(mark(), None);
 }
 
 #[test]

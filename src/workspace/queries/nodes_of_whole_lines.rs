@@ -2,16 +2,14 @@
 //! lines, each with those lines, as a person may add them to a document.
 
 use crate::workspace::internals::domain::changes::LastChange;
-use crate::workspace::internals::domain::file_in_nodes::FileInNodes;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::node_line::NodeLine;
 use crate::workspace::internals::domain::node_mark::MarkedNodes;
-use crate::workspace::internals::domain::open_file::{OpenFile, SettledFile};
+use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::domain::whole_lines::WholeLines;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::in_nodes;
-use crate::workspace::queries::file_settled::file_in_nodes;
+use crate::workspace::queries::file_settled::held_or_on_the_disk;
 
 /// The nodes of a file that fill whole lines, of one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,15 +50,6 @@ pub fn nodes_of_whole_lines(
             .chain(inside)
             .collect(),
     })
-}
-
-/// The file with its nodes: as held when it is open, and else from the disk.
-fn held_or_on_the_disk(workspace: &Workspace, path: &FilePath) -> Result<FileInNodes, Refusal> {
-    let open = workspace.open.now()?;
-    match open.get(path) {
-        Some(held) => Ok(in_nodes(workspace, path, OpenFile::clone(held))),
-        None => file_in_nodes(workspace, &open, path),
-    }
 }
 
 fn the_file_itself(file: &SettledFile) -> (NodeLine, WholeLines) {

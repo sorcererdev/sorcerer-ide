@@ -387,7 +387,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   attributes above it are its own, and a blank line between two methods is the `impl`'s. The query
   `definitions_holding` gives the smallest one that has both a first and a last line, for many such pairs at once.
   The query `deletion_of` works out what `delete_node` would take out, by the same code and with the same refusals, and
-  gives it as a typed edit. All three parse what was typed in a copy, with no lock held.
+  gives it as a typed edit. All three parse what was typed in a copy, with no lock held. The query `definitions_of` lists
+  those of one file that have their lines to themselves, each with the name of the one around it, as `FixedClock` for its
+  method `now`. It keeps no file open. The query `file_mark` tells whether such a list is still right without reading the
+  file: by the version of the text that is held, or by the stamp that the disk gives.
 - **A change says what it takes back.** An undo and a redo are changes too, and each has the number of the typed
   edit that it took back (`ChangeMade::takes_back`), so that whoever follows a file can tell one from a key.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
