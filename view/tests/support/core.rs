@@ -204,24 +204,41 @@ impl TestCore {
     /// Nothing is done where the file does not parse or has no function, as an agent is refused there.
     pub fn agent_tries_to_replace_a_function(&self, file: &str, which: usize, text: &str) {
         let file = FilePath::new(file).unwrap();
-        let functions = NodesRequest {
-            file: file.clone(),
-            kind: Some("function_item".to_string()),
-            lines: None,
-        };
-        let Ok(functions) = nodes(&self.workspace, &functions) else {
-            return;
-        };
-        let Some(function) = functions.lines.iter().cycle().nth(which) else {
+        let Some(node) = self.function_number(&file, which) else {
             return;
         };
         let request = ReplaceNodeRequest {
-            node: held(function),
+            node,
             file,
             text: text.to_string(),
             author: Author::Session(SessionNumber::FIRST),
         };
         let _ = replace_node(&self.workspace, &request);
+    }
+
+    /// The same with nothing in the place of the function.
+    pub fn agent_tries_to_take_out_a_function(&self, file: &str, which: usize) {
+        let file = FilePath::new(file).unwrap();
+        let Some(node) = self.function_number(&file, which) else {
+            return;
+        };
+        let request = DeleteNodeRequest {
+            node,
+            file,
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        let _ = delete_node(&self.workspace, &request);
+    }
+
+    /// Function number `which` of `file`, counted from 0 and around its end, or `None` where there is none to be found.
+    fn function_number(&self, file: &FilePath, which: usize) -> Option<HeldNode> {
+        let functions = NodesRequest {
+            file: file.clone(),
+            kind: Some("function_item".to_string()),
+            lines: None,
+        };
+        let functions = nodes(&self.workspace, &functions).ok()?;
+        functions.lines.iter().cycle().nth(which).map(held)
     }
 
     fn node_starting_with(&self, file: &FilePath, first_line: &str) -> NodeLine {

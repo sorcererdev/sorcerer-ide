@@ -11,6 +11,7 @@ use crate::actions::row::Ran;
 use crate::choosing::last_part;
 use crate::exchange::Way;
 use crate::frame::Panel;
+use crate::keys::lookup::has_a_layer_for_the_panel;
 use crate::review_panel::{Left, ReviewPanel, ToDecide};
 use crate::review_rows::joined_text;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep, place_of};
@@ -20,6 +21,10 @@ use crate::view::given_indents::DoneWith;
 
 /// Shown when the core answers with something else than was asked for, which it never does.
 const NO_ANSWER_ABOUT_THE_REVIEW: &str = "the core did not say what is to review";
+
+/// Shown in place of the panel where no key of the mapping would do anything in it.
+const NO_LAYER_FOR_THE_PANEL: &str =
+    "the mapping has no layer with `panel == review`, so no key would close the panel";
 
 /// The most files that the status row names. More are counted.
 const MOST_FILES_NAMED: usize = 3;
@@ -63,6 +68,10 @@ impl View {
     /// Has the core give the list, to open the panel or to show in it anew. What is typed is one change up to here: a
     /// reject is one of its own. An indent that nobody typed after goes out first, as before an undo.
     fn read_what_is_to_review(&mut self) -> Ran {
+        if !has_a_layer_for_the_panel(self.keys.mapping()) {
+            self.give_notice(NO_LAYER_FOR_THE_PANEL.to_string());
+            return Ran::GivesUp;
+        }
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
         }

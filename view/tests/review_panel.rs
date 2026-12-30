@@ -526,6 +526,28 @@ fn a_a_typed_fast_accepts_two_rows_as_they_were_read() {
     assert!(at_the_cursor(&view).starts_with("▸ fn c"));
 }
 
+/// An agent changed the end of `at` first and then its beginning, so the upper of its two places has the later number.
+#[test]
+fn a_row_with_a_later_place_above_an_earlier_one_goes_too() {
+    let with_the_low_note =
+        "pub fn at(time: SystemTime) -> Self {\n        Self { time }\n        // low\n    }";
+    let with_both =
+        with_the_low_note.replace("{\n        Self", "{\n        // high\n        Self");
+    for key in ["a", "x"] {
+        let mut desk = Desk::on_version_a();
+        desk.core.agent_replaces(A_PATH, FN_AT, with_the_low_note);
+        desk.core.agent_replaces(A_PATH, FN_AT, &with_both);
+        desk.take_all_that_is_told();
+        desk.press("space r");
+        assert!(at_the_cursor(&desk.view).ends_with("+2"), "{key}");
+
+        desk.press(key);
+        desk.take_all_that_is_told();
+
+        assert_eq!(read(&desk.view), ["nothing here"], "{key}");
+    }
+}
+
 /// The `a` was for the row behind the one that changed. On that one it is not sent, and on none it was not meant for.
 #[test]
 fn a_row_that_changed_since_is_marked_and_the_keys_behind_it_are_let_go() {
@@ -868,6 +890,29 @@ keys."p" = "paste after"
     desk.press("q z");
     assert_ne!(desk.text(), VERSION_A);
     assert_eq!(desk.view.context("mode"), Some("insert"));
+}
+
+/// No key would do anything in the panel, not even close it. One that names only the closed panel is no better.
+#[test]
+fn a_mapping_with_no_layer_for_the_panel_does_not_open_it_and_says_why() {
+    let of_the_code = [
+        "[[layer]]\n",
+        "[[layer]]\nwhen = \"panel == closed\"\n",
+        "[[layer]]\nwhen = \"panel != review\"\n",
+    ];
+    for layer in of_the_code {
+        let toml = format!("name = \"mine\"\n{layer}keys.\"r\" = \"review\"\n");
+        let mut view = view_of_blocks_with_mapping(&toml, vec![block(1, "one\n")]);
+
+        press(&mut view, "r");
+
+        assert_eq!(view.next_request(), None, "{layer}");
+        assert!(!has_the_panel(&view), "{layer}");
+        assert_eq!(
+            view.frame().status,
+            "the mapping has no layer with `panel == review`, so no key would close the panel"
+        );
+    }
 }
 
 #[test]

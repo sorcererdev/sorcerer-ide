@@ -1127,10 +1127,13 @@ names them.
   for each frame from the matches and the cursor, unless there is a message to show.
 
   **The lines to review are marked in the margin** (`to_review.rs`): `ToReview` before a line that an agent wrote, and
-  `TakenOutAbove` on the line below a place where agents only took lines out. The marks are part of the block in the
+  `TakenOutAbove` on the line below a place where agents only took lines out. Where no block shows that line, as at the
+  end of a file, the last line of the block above has `TakenOutBelow` (`MarksOfABlock`). So a place between two blocks
+  is marked and counted once. The marks are part of the block in the
   copy, as the core gave them for the whole file. The core tells of each change twice, first the change and then what
   is to review after it. In between the view takes the marks through the change by the rule for what a person types:
-  they move with the lines, and a line that was touched has none. So no mark is on another line, and one that is missing
+  they move with the lines, a line that was touched has none, and those above the block are left out. So no mark is on
+  another line, and one that is missing
   comes a moment later. The push `to_review` names its change. Where a block is at that very change it has those marks.
   Where the block is behind, as after an accept that caught up with a change nobody was told of yet, it has none until
   the change is there. Where the block has a later change the marks stay, as the core says them again after that one;
@@ -1155,6 +1158,8 @@ names them.
 
   The editor's own context `panel` is `review` while it is open and else `closed`. While it is not `closed` only the
   layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
+  With a mapping that has no layer for the open panel, `review` asks for nothing, and the status row says that no key
+  would close it.
   What the cursor and the selections are is still said by the layers of the document. A click and a drag are `cancel`.
   The wheel takes the cursor of the panel along, so it has its turn in line behind the keys pressed before it. Over the
   text it changes only what is shown and never waits.

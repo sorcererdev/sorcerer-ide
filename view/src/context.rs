@@ -1,6 +1,6 @@
 //! The context: the named values the conditions of a mapping's layers test.
 
-use crate::keys::built_in::{NO_PANEL, PANEL, editor_contexts};
+use crate::keys::built_in::{NO_PANEL, PANEL, REVIEW_PANEL, editor_contexts};
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
 use crate::question::Question;
@@ -95,7 +95,11 @@ impl Context {
 
     /// This context with `panel` at `review` while the panel of what agents changed is open, and else at `closed`.
     pub(crate) fn with_the_panel(&self, panel: Option<&ReviewPanel>) -> Context {
-        let value = if panel.is_some() { "review" } else { NO_PANEL };
+        let value = if panel.is_some() {
+            REVIEW_PANEL
+        } else {
+            NO_PANEL
+        };
         self.with_the_editors(&[(PANEL, value)])
     }
 

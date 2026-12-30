@@ -21,7 +21,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 use crate::selections::through_the_list::first_line_of;
-use crate::to_review::Marks;
+use crate::to_review::MarksOfABlock;
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
@@ -178,6 +178,7 @@ impl DocumentLayout {
                 let on_it = OnTheBlock {
                     selected: selected.collect(),
                     cursor: cursor.map(|cursor| cursor.byte),
+                    marks: layout.marks_of(block, blocks),
                 };
                 rows.extend(wanted.map(|row| layout.row(block, row - first_row_of_block, &on_it)));
             }
@@ -201,7 +202,7 @@ impl DocumentLayout {
                     level: layout.level,
                     first_line_in_file: block.lines.0,
                     matches: &layout.matches,
-                    marks: Marks::of(block),
+                    marks: layout.marks_of(block, blocks),
                 }),
         )
     }
@@ -245,11 +246,12 @@ struct StillInForce {
     level: Option<Level>,
 }
 
-/// What the rows of one block show of the selections, in bytes of its text.
-struct OnTheBlock {
+/// What the rows of one block show of the selections, in bytes of its text, and what is to review in it.
+struct OnTheBlock<'a> {
     selected: Vec<Range<usize>>,
     /// The first head, when it is in the block.
     cursor: Option<usize>,
+    marks: MarksOfABlock<'a>,
 }
 
 /// The header text, where each line starts, and the color of one block.
@@ -377,6 +379,11 @@ impl BlockLayout {
         rows_of_a_block(self.line_starts.count())
     }
 
+    /// What is to review in `block`, whose text this lays out and which is one of `blocks`.
+    fn marks_of<'a>(&self, block: &'a WireBlock, blocks: &[WireBlock]) -> MarksOfABlock<'a> {
+        MarksOfABlock::of(block, self.line_starts.count(), blocks)
+    }
+
     /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `on_it` is what the row
     /// shows of the selections.
     fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
@@ -397,7 +404,7 @@ impl BlockLayout {
         let here = matches.iter().position(has_the_cursor);
         Row::Line {
             line: block.lines.0 + index,
-            margin: Marks::of(block).margin_of(block.lines.0 + index),
+            margin: on_it.marks.margin_of(block.lines.0 + index),
             runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
             selected: line.columns_of(&on_it.selected),
             found_here: here.and_then(|index| found.get(index).cloned()),

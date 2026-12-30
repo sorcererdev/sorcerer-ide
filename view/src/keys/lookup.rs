@@ -5,7 +5,8 @@ use std::fmt;
 use crate::actions::action::Action;
 use crate::context::Context;
 use crate::key_target::KeyTarget;
-use crate::keys::built_in::PANEL;
+use crate::keys::built_in::{PANEL, REVIEW_PANEL};
+use crate::keys::condition::Test;
 use crate::keys::key::{Key, KeyPress};
 use crate::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
 
@@ -194,13 +195,25 @@ fn text_typed_by(keys: &[Press]) -> Option<String> {
 /// key that a mapping has for the code does anything to it.
 pub fn active_layers<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Layer> {
     let layers = layers_that_hold(mapping, context).into_iter();
-    let is_for_the_panel = |layer: &&Layer| {
-        let mut tests = layer.when.tests().iter();
-        tests.any(|test| test.context == PANEL)
-    };
     layers
-        .filter(|layer| !context.has_a_panel() || is_for_the_panel(layer))
+        .filter(|layer| !context.has_a_panel() || names_the_panel(layer))
         .collect()
+}
+
+/// Whether a layer of `mapping` can be in force while the panel is open. With none no key does anything there, and the
+/// panel could not be closed. A layer with `panel == closed` is not one.
+pub(crate) fn has_a_layer_for_the_panel(mapping: &Mapping) -> bool {
+    let of_the_panel = |test: &&Test| test.context == PANEL;
+    let is_for_the_open_one = |layer: &Layer| {
+        let mut tests = layer.when.tests().iter().filter(of_the_panel);
+        names_the_panel(layer) && tests.all(|test| test.holds_for(Some(REVIEW_PANEL)))
+    };
+    mapping.layers().iter().any(is_for_the_open_one)
+}
+
+fn names_the_panel(layer: &Layer) -> bool {
+    let mut tests = layer.when.tests().iter();
+    tests.any(|test| test.context == PANEL)
 }
 
 /// The layers of `mapping` whose conditions hold in `context`, the later first, whether a panel is open or not: the

@@ -15,6 +15,14 @@ pub struct Test {
     pub value: String,
 }
 
+impl Test {
+    /// Whether it holds while its context has `value`, or is not known.
+    pub(crate) fn holds_for(&self, value: Option<&str>) -> bool {
+        let equal = value == Some(self.value.as_str());
+        equal == (self.comparison == Comparison::Equal)
+    }
+}
+
 /// Tests that must all hold. `pane == left and prompt == closed` has two. No test at all (a
 /// layer with no `when`) always holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -48,10 +56,8 @@ impl Condition {
     /// With `pane` at `left` and `prompt` at `open`, `pane == left and prompt == closed`
     /// does not hold.
     pub fn holds<'v>(&self, value_of: &dyn Fn(&str) -> Option<&'v str>) -> bool {
-        self.tests.iter().all(|test| {
-            let equal = value_of(&test.context) == Some(test.value.as_str());
-            equal == (test.comparison == Comparison::Equal)
-        })
+        let mut tests = self.tests.iter();
+        tests.all(|test| test.holds_for(value_of(&test.context)))
     }
 }
 

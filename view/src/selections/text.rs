@@ -8,7 +8,7 @@ use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::matches::{Matches, MatchesOfABlock};
 use crate::selections::position::Position;
-use crate::to_review::Marks;
+use crate::to_review::MarksOfABlock;
 
 /// How many columns a tab stop is apart.
 pub(crate) const TAB_WIDTH: usize = 4;
@@ -335,7 +335,7 @@ pub struct BlockText<'a> {
     /// The bytes that match what is looked for, in order and apart. None where nothing is.
     pub matches: &'a [Range<usize>],
     /// What of the block's file is to review.
-    pub marks: Marks<'a>,
+    pub marks: MarksOfABlock<'a>,
 }
 
 /// A stretch of the text of one block, and where it starts.
@@ -353,7 +353,7 @@ struct BlockInDocument<'a> {
     level: Level,
     first_line_in_file: usize,
     matches: &'a [Range<usize>],
-    marks: Marks<'a>,
+    marks: MarksOfABlock<'a>,
     /// The row of its header.
     first_row: usize,
     /// How many lines the blocks above it have.

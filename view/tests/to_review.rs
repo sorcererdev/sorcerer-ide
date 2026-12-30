@@ -5,7 +5,7 @@ mod support;
 
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireRowSeen,
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireRowSeen,
 };
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
@@ -134,6 +134,58 @@ fn lines_that_were_only_taken_out_are_marked_on_the_line_below() {
     assert_eq!(marked(&desk.view), [(36, Margin::TakenOutAbove)]);
 }
 
+/// No line is below them, so the last one that is there has the mark, and the keys go to it.
+#[test]
+fn lines_taken_out_at_the_end_of_the_file_are_marked_on_its_last_line() {
+    let mut desk = Desk::on_the_file("fn a() {\n    one();\n}\n\nfn b() {}\n");
+
+    desk.core.agent_takes_out(A_PATH, "fn b() {}");
+    desk.take_all_that_is_told();
+
+    assert_eq!(marked(&desk.view), [(3, Margin::TakenOutBelow)]);
+    assert_eq!(desk.view.frame().status, "main  1 block  1 to review");
+    desk.press("] c");
+    assert_eq!(line_of_the_cursor(&desk), 3);
+}
+
+/// Lines 1 and 2 are one block, and 3 and 4 another. Agents took lines out between the two.
+#[test]
+fn lines_taken_out_between_two_blocks_are_one_place() {
+    let upper = |taken_out: &[usize]| WireBlock {
+        taken_out: taken_out.to_vec(),
+        ..block(1, "one\ntwo\n")
+    };
+    let lower = |state: &str| WireBlock {
+        lines: (3, 4),
+        taken_out: vec![3],
+        state: state.to_string(),
+        ..block(2, "six\nten\n")
+    };
+    let of = |blocks| view_of_blocks_with_mapping("name = \"test\"\nparent = \"vim\"\n", blocks);
+
+    let both = of(vec![upper(&[3]), lower("shown")]);
+    assert_eq!(marked(&both), [(3, Margin::TakenOutAbove)]);
+    assert_eq!(both.frame().status, "main  2 blocks  1 to review");
+
+    // Nothing shows line 3 as it is now, so the block above it has the mark.
+    for view in [of(vec![upper(&[3])]), of(vec![upper(&[3]), lower("lost")])] {
+        assert_eq!(marked(&view), [(2, Margin::TakenOutBelow)]);
+        assert!(view.frame().status.ends_with("  1 to review"));
+    }
+}
+
+/// A line has one mark, and what is marked with it is one place.
+#[test]
+fn lines_taken_out_below_a_line_with_a_mark_are_one_place_with_it() {
+    let below_a_bar = view_with("one\ntwo\n", &[(1, 2)], &[3]);
+    assert_eq!(marked(&below_a_bar), to_review(&[1, 2]));
+    assert_eq!(below_a_bar.frame().status, "main  1 block  1 to review");
+
+    let around_a_line = view_with("one\n", &[], &[1, 2]);
+    assert_eq!(marked(&around_a_line), [(1, Margin::TakenOutAbove)]);
+    assert_eq!(around_a_line.frame().status, "main  1 block  1 to review");
+}
+
 #[test]
 fn a_window_that_opens_later_has_the_marks_with_the_document() {
     let mut desk = desk_with_a_note();
@@ -195,6 +247,26 @@ fn a_place_where_lines_went_moves_with_its_line_and_goes_when_that_goes() {
         let expected = expected.iter().map(|line| (*line, Margin::TakenOutAbove));
         assert_eq!(marked(&view), expected.collect::<Vec<_>>(), "{what}");
     }
+}
+
+/// Lines 29 to 31 above the block at line 35 are an agent's. Once 4 lines above it go, the block begins at line 31.
+#[test]
+fn a_mark_above_a_block_that_moves_up_is_on_no_line_of_it() {
+    let below = WireBlock {
+        lines: (35, 37),
+        to_review: vec![(29, 31), (36, 36)],
+        taken_out: vec![32],
+        ..block(1, "one\ntwo\nsix\n")
+    };
+    let mut view = view_of_blocks_with_mapping("name = \"test\"\nparent = \"vim\"\n", vec![below]);
+
+    view.take(pushed(WireBlockChange {
+        edits: Vec::new(),
+        lines: (31, 33),
+        ..change(1, 0, "")
+    }));
+
+    assert_eq!(marked(&view), to_review(&[32]));
 }
 
 /// An `Accept` elsewhere can have the review ahead of the documents: what it says is of a text that this window does

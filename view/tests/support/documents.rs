@@ -11,7 +11,7 @@ use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::selections::hidden_indent::HiddenIndent;
 use sorcerer_ide_view::selections::indentation::Level;
 use sorcerer_ide_view::selections::text::{BlockText, LineStarts};
-use sorcerer_ide_view::to_review::Marks;
+use sorcerer_ide_view::to_review::MarksOfABlock;
 use std::sync::LazyLock;
 
 use sorcerer_ide_view::view::View;
@@ -96,7 +96,7 @@ pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -
         level: Level::Blanks(4),
         first_line_in_file: 1,
         matches: &[],
-        marks: Marks::default(),
+        marks: MarksOfABlock::default(),
     }
 }
 

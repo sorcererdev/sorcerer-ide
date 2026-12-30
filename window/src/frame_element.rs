@@ -536,16 +536,19 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
 }
 
 /// Paints in the margin which lines are to review: a bar as high as the row before each line that an agent wrote, and
-/// a short stroke at the top of the row below lines that were only taken out.
+/// a short stroke at the top of the row below lines that were only taken out, or at the bottom of the row above them.
 fn paint_the_margin(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
+    let bar = size(MARK_WIDTH, LINE_HEIGHT);
+    let stroke = size(MARGIN - px(2.), MARK_WIDTH);
     for mark in &prepainted.painted.margin {
-        let row = on_row(mark.row, px(0.), MARGIN, bounds);
-        let covered = match mark.margin {
+        let (down, covered) = match mark.margin {
             Margin::Nothing => continue,
-            Margin::ToReview => size(MARK_WIDTH, LINE_HEIGHT),
-            Margin::TakenOutAbove => size(MARGIN - px(2.), MARK_WIDTH),
+            Margin::ToReview => (px(0.), bar),
+            Margin::TakenOutAbove => (px(0.), stroke),
+            Margin::TakenOutBelow => (LINE_HEIGHT - MARK_WIDTH, stroke),
         };
-        let covered = Bounds::new(row.origin, covered);
+        let row = on_row(mark.row, px(0.), MARGIN, bounds);
+        let covered = Bounds::new(row.origin + point(px(0.), down), covered);
         window.paint_quad(fill(covered, prepainted.palette.to_review));
     }
 }

@@ -20,6 +20,8 @@ pub enum Margin {
     ToReview,
     /// Agents took lines out just above this one, and put none in their place.
     TakenOutAbove,
+    /// The same just below this one, where no block shows the line that is there now, or the file ends.
+    TakenOutBelow,
 }
 
 /// The marks of one file, by the numbers of its lines, counted from 1.
@@ -36,7 +38,7 @@ pub struct Marks<'a> {
 
 impl<'a> Marks<'a> {
     /// Those of the file that `block` shows. A text that is not its file's now has none.
-    pub fn of(block: &'a WireBlock) -> Marks<'a> {
+    fn of(block: &'a WireBlock) -> Marks<'a> {
         if !is_up_to_date(block) {
             return Marks::default();
         }
@@ -45,34 +47,77 @@ impl<'a> Marks<'a> {
             taken_out: &block.taken_out,
         }
     }
+}
 
-    /// What stands before the line with the number `line`.
+/// The marks as one block shows them.
+///
+/// Lines taken out are marked on the line below them. Where no block shows that line, as at the end of a file or below a
+/// function that stands alone in the document, the last line above them has the mark. So each place has one, and is
+/// counted once, also where one block ends just above another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarksOfABlock<'a> {
+    of_the_file: Marks<'a>,
+    /// The number of the last line, where lines were taken out just below it and no block shows the line there.
+    last_above_a_place: Option<usize>,
+}
+
+impl<'a> MarksOfABlock<'a> {
+    /// Those of `block`, which is one of `blocks` and shows `count` lines.
+    pub(crate) fn of(block: &'a WireBlock, count: usize, blocks: &[WireBlock]) -> Self {
+        let of_the_file = Marks::of(block);
+        let below = block.lines.0 + count;
+        let is_the_last_above_one = count > 0
+            && of_the_file.taken_out.contains(&below)
+            && !is_shown_by_another(below, block, blocks);
+        MarksOfABlock {
+            of_the_file,
+            last_above_a_place: is_the_last_above_one.then(|| below - 1),
+        }
+    }
+
+    /// What stands before the line with the number `line`. A line has one mark: a bar comes before a stroke, and one
+    /// above the line before one below it.
     pub(crate) fn margin_of(&self, line: usize) -> Margin {
+        let Marks { lines, taken_out } = self.of_the_file;
         let has_it = |(first, last): &(usize, usize)| (*first..=*last).contains(&line);
-        if self.lines.iter().any(has_it) {
+        if lines.iter().any(has_it) {
             Margin::ToReview
-        } else if self.taken_out.contains(&line) {
+        } else if taken_out.contains(&line) {
             Margin::TakenOutAbove
+        } else if self.last_above_a_place == Some(line) {
+            Margin::TakenOutBelow
         } else {
             Margin::Nothing
         }
     }
 
     /// The first line of each place that is to review and has a line in `shown`, down the file. A run of lines that
-    /// begins above `shown` has the first line of that. Lines taken out just above a run are one place with it.
+    /// begins above `shown` has the first line of that. Lines taken out just above a run or just below it are one place
+    /// with it.
     pub(crate) fn places_in(&self, shown: Range<usize>) -> Vec<usize> {
+        let Marks { lines, taken_out } = self.of_the_file;
         let has_a_line =
             |(first, last): &&(usize, usize)| *first < shown.end && *last >= shown.start;
-        let runs = self.lines.iter().filter(has_a_line);
-        let taken_out = self.taken_out.iter().filter(|line| shown.contains(line));
+        let runs = lines.iter().filter(has_a_line);
+        let taken_out = taken_out.iter().filter(|line| shown.contains(line));
+        let has_only_that = |line: &usize| self.margin_of(*line) == Margin::TakenOutBelow;
         let mut places: Vec<usize> = runs
             .map(|(first, _)| *first.max(&shown.start))
             .chain(taken_out.copied())
+            .chain(self.last_above_a_place.filter(has_only_that))
             .collect();
         places.sort_unstable();
         places.dedup();
         places
     }
+}
+
+/// Whether another of `blocks` than `block` shows line `line` of its file.
+fn is_shown_by_another(line: usize, block: &WireBlock, blocks: &[WireBlock]) -> bool {
+    let mut others = blocks.iter().filter(|other| {
+        other.number != block.number && other.file == block.file && is_up_to_date(other)
+    });
+    others.any(|other| (other.lines.0..=other.lines.1).contains(&line))
 }
 
 /// An edit as a change of whole lines: from the line `first` of the file on, `taken` lines go and `put` lines come in
@@ -172,20 +217,14 @@ impl LinesChanged {
 }
 
 /// `block` with its marks taken through `changes`, one after another, which were made to its text. After them its first
-/// line has the number `first_line`: more or fewer lines may stand above the block than before.
+/// line has the number `first_line`: more or fewer lines may stand above the block than before. Marks above the block
+/// are left out, as nothing says here where they are now.
 pub(crate) fn marks_after(
     block: WireBlock,
     changes: &[LinesChanged],
     first_line: usize,
 ) -> WireBlock {
     let first_before = block.lines.0;
-    let with_the_lines_above = |line: usize| {
-        if line >= first_before {
-            line - first_before + first_line
-        } else {
-            line
-        }
-    };
     let to_review = changes.iter().fold(block.to_review, |lines, change| {
         lines
             .into_iter()
@@ -198,13 +237,18 @@ pub(crate) fn marks_after(
             .filter_map(|line| change.place_after(line))
             .collect()
     });
-    let moved = to_review.into_iter().map(|(first, last)| {
-        let first = with_the_lines_above(first);
-        (first, with_the_lines_above(last).max(first))
+    let with_the_lines_above = |line: usize| line - first_before + first_line;
+    let from_the_block_on = to_review
+        .into_iter()
+        .filter(|(_, last)| *last >= first_before);
+    let moved = from_the_block_on.map(|(first, last)| {
+        let first = first.max(first_before);
+        (with_the_lines_above(first), with_the_lines_above(last))
     });
+    let places = taken_out.into_iter().filter(|line| *line >= first_before);
     WireBlock {
         to_review: moved.collect(),
-        taken_out: taken_out.into_iter().map(with_the_lines_above).collect(),
+        taken_out: places.map(with_the_lines_above).collect(),
         ..block
     }
 }

@@ -31,7 +31,8 @@ to review: 4 changes by 2 agents                    the code changed since: g re
 
 - `space r` opens it over the whole window. `j` `k` move by row, `tab` opens or closes a row, which shows
   each hunk's old lines with `-` and its new lines with `+`. `a` accepts, `x` rejects, `enter` goes to the
-  code, `q` closes. On a header `a` and `x` take every row below it.
+  code, `q` closes. On a header `a` and `x` take every row below it. **As built:** with a mapping that has no layer for
+  the open panel it does not open, as no key could close it, and the status row says so.
 - **My choice:** `g` reads the list again; `u` and `ctrl-r` work as in the code, and the status row names
   the files they changed. `a` or `x` on a header, and `x` on a new file, ask `y/n` first, as `space d` does.
   A window that starts again kept nothing: the bars come with the document, and the list is read.
@@ -39,7 +40,8 @@ to review: 4 changes by 2 agents                    the code changed since: g re
   adds the definition, or the file, at the bottom first.
 - In the code a bar `▌` in the left margin marks each line not reviewed, and `] c` and `[ c` go to the next
   and the last hunk of the document. **My choice:** where lines were only taken out, the line below has `▔`
-  there, and the status row ends with `5 to review`.
+  there, and the status row ends with `5 to review`. **As built:** where no block shows the line below, as at the end
+  of a file, the last line above has the stroke at its bottom.
 
 ### The model
 **The reviewed text of a file is its live text with each hunk turned back. A hunk is a run of whole lines

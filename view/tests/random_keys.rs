@@ -568,7 +568,7 @@ fn keys_of_the_panel_by(chance: &mut Chance) -> Vec<String> {
     pressed
 }
 
-/// An agent writes a function anew, or takes out the lines in it.
+/// An agent writes a function anew, takes out the lines in it, or takes out all of it.
 fn an_agent_acts(desk: &Desk, step: usize, chance: &mut Chance) -> String {
     let which = chance.below(4);
     let texts = [
@@ -578,10 +578,17 @@ fn an_agent_acts(desk: &Desk, step: usize, chance: &mut Chance) -> String {
         format!("fn by_agent_{step}(&self) {{ // agent\n    }} // agent"),
         format!("fn by_agent_{step}(&self) {{}} // agent\n\n    fn more_{step}() {{}} // agent"),
     ];
-    let text = &texts[chance.below(texts.len())];
-    let core = &desk.core;
-    core.agent_tries_to_replace_a_function(A_PATH, which, text);
-    format!("(an agent writes function {which}: {text:?})")
+    match texts.get(chance.below(texts.len() + 1)) {
+        Some(text) => {
+            desk.core
+                .agent_tries_to_replace_a_function(A_PATH, which, text);
+            format!("(an agent writes function {which}: {text:?})")
+        }
+        None => {
+            desk.core.agent_tries_to_take_out_a_function(A_PATH, which);
+            format!("(an agent takes out function {which})")
+        }
+    }
 }
 
 /// A person accepts one of the rows there are, in another window.
@@ -625,19 +632,21 @@ fn assert_the_marks_are_the_cores(desk: &Desk, so_far: &str) {
     let of_the_core = but_for_what_is_kept(&blocks_of_the_core(desk));
     assert_eq!(but_for_what_is_kept(blocks), of_the_core, "{so_far}");
     let marks = lines_to_review(&desk.core.review, &FilePath::new(A_PATH).unwrap());
-    let expected: Vec<(usize, Margin)> = blocks
-        .iter()
-        .flat_map(|block| {
-            let is_found = block.state == "shown";
-            let drawn = block.text.lines().count().max(1);
-            let lines = (block.lines.0..).take(drawn);
-            let marks = &marks;
-            lines.map(move |line| match is_found {
-                true => (line, margin_of(marks, line)),
-                false => (line, Margin::Nothing),
-            })
-        })
-        .collect();
+    let is_found = |block: &WireBlock| block.state == "shown";
+    let found = blocks.iter().filter(|block| is_found(block));
+    let shown: Vec<usize> = found.flat_map(lines_drawn).collect();
+    let margins_of = |block| {
+        let lines = lines_drawn(block);
+        let above_a_place = lines.end - 1;
+        let goes_below = marks.taken_out.contains(&lines.end) && !shown.contains(&lines.end);
+        let margin = |line| match margin_of(&marks, line) {
+            _ if !is_found(block) => Margin::Nothing,
+            Margin::Nothing if goes_below && line == above_a_place => Margin::TakenOutBelow,
+            margin => margin,
+        };
+        lines.map(|line| (line, margin(line))).collect::<Vec<_>>()
+    };
+    let expected: Vec<(usize, Margin)> = blocks.iter().flat_map(margins_of).collect();
     let rows = desk.view.frame().rows.into_iter();
     let drawn: Vec<(usize, Margin)> = rows
         .filter_map(|row| match row {
@@ -646,6 +655,12 @@ fn assert_the_marks_are_the_cores(desk: &Desk, so_far: &str) {
         })
         .collect();
     assert_eq!(drawn, expected, "{so_far}");
+}
+
+/// The lines of the file that `block` shows.
+fn lines_drawn(block: &WireBlock) -> std::ops::Range<usize> {
+    let count = block.text.lines().count().max(1);
+    block.lines.0..block.lines.0 + count
 }
 
 /// What the core's lines ask for before line `line`.
@@ -665,6 +680,7 @@ fn but_for_what_is_kept(blocks: &[WireBlock]) -> Vec<WireBlock> {
     let without = |block: &WireBlock| match block.state.as_str() {
         "shown" => block.clone(),
         _ => WireBlock {
+            lines: (0, 0),
             text: String::new(),
             version: String::new(),
             last_change: 0,

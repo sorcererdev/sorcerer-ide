@@ -10,6 +10,8 @@ const VIM: &str = include_str!("vim.toml");
 /// The context that says which panel is open over the document, and its value while there is none.
 pub(crate) const PANEL: &str = "panel";
 pub(crate) const NO_PANEL: &str = "closed";
+/// Its value while the panel of what agents changed is open.
+pub(crate) const REVIEW_PANEL: &str = "review";
 
 /// The mapping built into the program of that name, or `None`. Only `vim` is.
 pub fn built_in(name: &str) -> Option<Mapping> {
@@ -32,7 +34,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("register", ["none", "named"].into_iter()),
         declared("prompt", ["closed", "open", "question"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
-        declared(PANEL, [NO_PANEL, "review"].into_iter()),
+        declared(PANEL, [NO_PANEL, REVIEW_PANEL].into_iter()),
     ]
 }
 

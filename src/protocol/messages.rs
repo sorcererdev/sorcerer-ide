@@ -6,6 +6,8 @@
 //! This file has no generator: it is a public file beside `main.rs`, which the feature's
 //! generators do not make.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// What a client asks. One request is one row of the workspace's commands and queries, plus
@@ -403,7 +405,8 @@ pub struct WireHunk {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireRowSeen {
     pub file: String,
-    /// The numbers of its hunks.
+    /// The numbers of its hunks, the lowest first. In the row they are in the order of the lines: a hunk that an agent
+    /// made later, above another, has the higher number.
     pub hunks: Vec<u64>,
     /// All 32 digits that the row came with.
     pub seen: String,
@@ -417,11 +420,13 @@ pub struct WireRowRefused {
 }
 
 impl WireReviewRow {
-    /// What a person who has read this row says to have read.
+    /// What a person who has read this row says to have read. It is equal to what the core names in its reply once the
+    /// row is decided.
     pub fn as_seen(&self) -> WireRowSeen {
+        let numbers: BTreeSet<u64> = self.hunks.iter().map(|hunk| hunk.number).collect();
         WireRowSeen {
             file: self.file.clone(),
-            hunks: self.hunks.iter().map(|hunk| hunk.number).collect(),
+            hunks: numbers.into_iter().collect(),
             seen: self.seen.clone(),
         }
     }
