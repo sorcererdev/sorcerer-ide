@@ -58,7 +58,8 @@ hunks. Every change to the file moves the hunks, by one of these rules:
 3. **The disk's change** (`cargo fmt`, `git pull`, another editor). Outside the hunks it is in both texts and
    is not listed. Where it touches a hunk it becomes part of it, under the same names: only a person reviews.
    **As built:** a hunk that it makes the same in both texts is not listed and waits, so that it is there when the
-   disk has the agent's lines again.
+   disk has the agent's lines again. A line that it takes out of a hunk and puts in elsewhere, as the formatter does
+   with an agent's `use`, stays to be reviewed there.
 4. **A take-back** (`u`, `ctrl-r`) puts the hunks of its place back as they were before the edit it takes
    back: each person's edit that changed a hunk keeps what it changed, for as long as `workspace` keeps the
    edit (10,000 for a file). So `dG` and `u` leave an agent's lines to review. **As built:** that is exact while

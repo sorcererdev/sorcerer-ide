@@ -204,6 +204,33 @@ fn what_the_disk_changes_elsewhere_is_not_to_review() {
     assert_eq!(core.in_short(A_PATH), [hunk(37, TWO_LINES, LINE_36)]);
 }
 
+/// `cargo fmt` puts an agent's `use` in its order. No person has seen it.
+#[test]
+fn an_agents_line_that_the_disk_moves_is_still_to_review() {
+    let core = ReviewCore::over(A_PATH, "use a;\nuse m;\nuse p;\n");
+    core.types(FIRST, A_PATH, 0..0, "use z;\n");
+
+    core.takes_the_disks(DISK, A_PATH, "use a;\nuse m;\nuse p;\nuse z;\n");
+
+    assert_eq!(core.in_short(A_PATH), [hunk(4, "use z;\n", "")]);
+    assert_eq!(core.hunks(A_PATH)[0].by, BTreeSet::from([seen(FIRST)]));
+}
+
+/// Two lines that go together are one hunk, also when they are indented anew. The reviewed line that they stood for stays
+/// where it was.
+#[test]
+fn lines_that_the_disk_moves_together_are_one_hunk() {
+    let core = ReviewCore::over(A_PATH, "a\nb\nc\nd\ne\nf\n");
+    core.replaces(FIRST, A_PATH, "b\n", "one\ntwo\n");
+
+    core.takes_the_disks(DISK, A_PATH, "a\nc\nd\ne\nf\n  one\n  two\n");
+
+    assert_eq!(
+        core.in_short(A_PATH),
+        [hunk(2, "", "b\n"), hunk(6, "  one\n  two\n", "")]
+    );
+}
+
 #[test]
 fn a_hunk_that_the_disk_takes_away_and_puts_back_is_there_again() {
     let at_the_place = |old: &str, new: &str| {

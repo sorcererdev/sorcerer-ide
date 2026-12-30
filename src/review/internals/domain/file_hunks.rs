@@ -11,6 +11,7 @@ use crate::workspace::{Author, ChangeMade, ChangeNumber, KEPT_CHANGES, LastChang
 use super::agent::AgentSeen;
 use super::hunk::{HeldHunk, Hunk, HunkNumber, HunkNumbers};
 use super::line_edit::{LineEdit, Step, count_of_lines, steps_of};
+use super::moved_lines::with_the_moved_lines;
 use super::rejection::{edits_that_turn_back, hunks_left};
 use super::taken::Taken;
 
@@ -38,7 +39,8 @@ enum Whose {
     /// Typed by a person: the lines it touches are reviewed.
     Persons,
     /// Made by the disk, which reviews nothing. Where it touches a hunk, or puts lines at the place of one that has no
-    /// new ones, it becomes part of it: `git checkout` puts back there what an agent had taken out.
+    /// new ones, it becomes part of it: `git checkout` puts back there what an agent had taken out. A line that it takes
+    /// out of a hunk and puts in elsewhere stays to be reviewed there.
     TheDisks,
     /// Made by an undo of a change that did nothing to the hunks. It reviews nothing either.
     AnUndos,
@@ -60,7 +62,9 @@ impl FileHunks {
     /// all its lines are one hunk that stands for nothing.
     pub fn made_anew(&self, text: Text, followed: LastChange, agent: AgentSeen) -> FileHunks {
         let mut numbers = self.numbers;
-        let hunk = HeldHunk::of_all_lines(count_of_lines(&text), agent, &mut numbers);
+        let count = count_of_lines(&text);
+        let hunk = (count > 0)
+            .then(|| HeldHunk::of_lines_put_in(1, count, BTreeSet::from([agent]), &mut numbers));
         FileHunks {
             followed,
             text,
@@ -258,12 +262,17 @@ fn after_each(
     whose: &Whose,
     numbers: &mut HunkNumbers,
 ) -> Vec<HeldHunk> {
-    let steps = steps_of(text, edits).into_iter();
-    steps
+    let steps = steps_of(text, edits);
+    let after = steps
+        .iter()
         .filter(|step| !step.lines.does_nothing())
         .fold(hunks.to_vec(), |hunks, step| {
-            after_one(&hunks, &step, whose, numbers)
-        })
+            after_one(&hunks, step, whose, numbers)
+        });
+    match whose {
+        Whose::TheDisks => with_the_moved_lines(hunks, after, &steps, numbers),
+        Whose::Agents(_) | Whose::Persons | Whose::AnUndos => after,
+    }
 }
 
 /// `hunks` after the lines of `edit` changed, which made the text `before` the text `after`.

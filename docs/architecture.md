@@ -899,8 +899,9 @@ The program does not start it yet: its store, its messages and its panel come ne
   - An agent's makes one hunk of its lines and of the hunks in them or next to them. Lines at its ends that are the
     same in both texts are left out.
   - A person's takes each line that it touches out of its hunk. The old lines stay with the first part that is left.
-  - The disk's is no hunk of its own, and is part of the hunks it touches. A hunk whose new lines are its old ones
-    again is not shown and waits, as `git checkout` may put the agent's lines back.
+  - The disk's is no hunk of its own, and is part of the hunks it touches. A line that it takes out of a hunk and puts
+    in elsewhere, as `cargo fmt` does when it sorts, is a hunk there (`moved_lines`). A hunk whose new lines are its
+    old ones again is not shown and waits, as `git checkout` may put the agent's lines back.
 - **An undo reviews nothing.** What a person's change did to the hunks is kept under its number, as they were before and
   after it (`Taken`), for as long as the workspace keeps the change. The undo puts them back, and is kept in the same
   way for the redo. That holds while the place has the very text and hunks that the change left there. If not, what

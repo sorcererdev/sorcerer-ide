@@ -10,6 +10,7 @@ pub mod file_mark;
 pub mod held_review;
 pub mod hunk;
 pub mod line_edit;
+pub mod moved_lines;
 pub mod refusal;
 pub mod rejection;
 pub mod row;

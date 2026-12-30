@@ -66,19 +66,20 @@ pub struct HeldHunk {
 }
 
 impl HeldHunk {
-    /// The hunk of a new file with `count` lines, or `None` when it is empty.
-    pub fn of_all_lines(
+    /// The hunk of the `count` lines from `first_line` on, which stand for no reviewed line.
+    pub fn of_lines_put_in(
+        first_line: usize,
         count: usize,
-        agent: AgentSeen,
+        by: BTreeSet<AgentSeen>,
         numbers: &mut HunkNumbers,
-    ) -> Option<HeldHunk> {
-        (count > 0).then(|| HeldHunk {
+    ) -> HeldHunk {
+        HeldHunk {
             number: numbers.take(),
-            first_line: 1,
+            first_line,
             new_lines: count,
             old: Arc::from([]),
-            by: BTreeSet::from([agent]),
-        })
+            by,
+        }
     }
 
     /// The hunk with its text, where `text` is the live one.
