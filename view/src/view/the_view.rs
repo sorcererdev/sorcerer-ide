@@ -32,6 +32,7 @@ use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
 use crate::register::Register;
+use crate::review_rows::count_text;
 use crate::searching::Search;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
@@ -97,6 +98,8 @@ pub struct View {
     /// The rejects made here, for the status row to name one that is taken back.
     pub(super) rejects: Rejects,
     pub(super) local_time: LocalTime,
+    /// How many tasks agents are at work on now, as the core told on this connection.
+    pub(super) tasks_at_work: usize,
 }
 
 /// What the keys so far ask for.
@@ -148,6 +151,7 @@ impl View {
             composition: None,
             rejects: Vec::new(),
             local_time: LocalTime::default(),
+            tasks_at_work: 0,
         }
     }
 
@@ -227,6 +231,7 @@ impl View {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
             self.ask_for_the_definition_where_the_cursor_is();
+            self.ask_about_the_task_as_it_is_now();
             self.refresh_the_open_list();
             let Some((next, key_target)) = self.next_in_line() else {
                 break;
@@ -456,15 +461,21 @@ impl View {
         }
     }
 
-    /// The status, and behind it how many places in the blocks shown are to review: `main  1 block  5 to review`. A
-    /// question stands alone.
+    /// The status, and behind it how many places in the blocks shown are to review, and how many tasks agents are at work
+    /// on: `main  1 block  5 to review  1 task working`. A question stands alone.
     fn status_with_what_is_to_review(&self) -> String {
-        let status = self.status();
-        match self.text().places_to_review().len() {
-            0 => status.into_owned(),
-            _ if self.question().is_some() => status.into_owned(),
-            places => format!("{status}  {places} to review"),
+        let status = self.status().into_owned();
+        if self.question().is_some() {
+            return status;
         }
+        let places = self.text().places_to_review().len();
+        let to_review = (places > 0).then(|| format!("{places} to review"));
+        let working = (self.tasks_at_work > 0).then(|| {
+            let tasks = count_text(self.tasks_at_work, "task");
+            format!("{tasks} working")
+        });
+        let said = [Some(status), to_review, working].into_iter().flatten();
+        said.collect::<Vec<_>>().join("  ")
     }
 
     /// Whether the opening exchange is done.
@@ -707,7 +718,8 @@ impl View {
     /// have waited. A list that the prompt's line narrows takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
         let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
-        let has_another = self.prompt().is_some_and(Prompt::has_a_list);
+        let mut prompt = self.prompt().into_iter();
+        let has_another = prompt.any(|prompt| prompt.has_a_list() || prompt.is_for_a_task());
         (is_shown && !has_another).then(|| self.key_hints())
     }
 
@@ -748,6 +760,7 @@ impl View {
         self.listed_lines
             .clone()
             .or_else(|| self.prompt()?.choices())
+            .or_else(|| self.choices_of_a_task())
     }
 
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.

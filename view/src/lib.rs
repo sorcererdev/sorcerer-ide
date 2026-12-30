@@ -1,6 +1,7 @@
 // spellbook:region view-top-level-files (from view/src/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod changes;
 pub mod choosing;
+pub mod code_of_a_task;
 pub mod composition;
 pub mod context;
 pub mod copy;

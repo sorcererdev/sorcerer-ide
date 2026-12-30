@@ -18,6 +18,7 @@ use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::view::giving_a_task::{AboutATask, AskedAboutATask};
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -43,6 +44,10 @@ pub(crate) enum Asked {
     Removed,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
     Definition { look: usize },
+    /// Something about the task whose instruction is in the prompt.
+    AboutATask(AskedAboutATask),
+    /// Something that nobody waits for any more.
+    ForNobody,
     /// A definition, to be deleted.
     Deleted,
     /// Something about what is to review.
@@ -82,6 +87,11 @@ enum Wanted {
     Definition {
         request: Request,
         look: usize,
+    },
+    /// Something about the task whose instruction is in the prompt, with `request`.
+    AboutATask {
+        asked: AskedAboutATask,
+        request: Request,
     },
     /// The definition that this question was about, which `y` has answered.
     Delete(DefinitionToDelete),
@@ -261,6 +271,9 @@ impl Exchange {
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
+            Some(Wanted::AboutATask { asked, request }) => {
+                Some((request, Asked::AboutATask(asked)))
+            }
             Some(Wanted::Delete(definition)) => {
                 Some((request_to_delete(document, definition), Asked::Deleted))
             }
@@ -289,7 +302,7 @@ impl Exchange {
         let is_awaited = match &self.awaited {
             Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted) => true,
             Some(Asked::Review(step)) => step.changes_the_text(),
-            _ => false,
+            _ => self.awaits_a_task(),
         };
         let is_wanted = match &self.wanted {
             Some(Wanted::Edits { .. } | Wanted::Turns(_) | Wanted::Delete { .. }) => true,
@@ -384,6 +397,51 @@ impl Exchange {
         }
     }
 
+    /// Has `request` sent, which asks for `asked`. A question about something else that was not sent yet is asked no
+    /// more.
+    pub(crate) fn ask_about_a_task(&mut self, asked: AskedAboutATask, request: Request) {
+        self.wanted = Some(Wanted::AboutATask { asked, request });
+    }
+
+    /// The question about a task that is to be sent, if one is.
+    pub(crate) fn question_about_a_task(&self) -> Option<AskedAboutATask> {
+        match self.wanted {
+            Some(Wanted::AboutATask { asked, .. }) => Some(asked),
+            _ => None,
+        }
+    }
+
+    /// The question about a task that was to be sent is not.
+    pub(crate) fn ask_nothing_about_a_task(&mut self) {
+        if self.question_about_a_task().is_some() {
+            self.wanted = None;
+        }
+    }
+
+    /// The prompt has closed that the core was asked about, and another one is open.
+    pub(crate) fn the_definition_awaited_is_for_nobody(&mut self) {
+        if let Some(Asked::AboutATask(asked)) = self.awaited
+            && asked.what == AboutATask::WhichDefinition
+        {
+            self.awaited = Some(Asked::ForNobody);
+        }
+    }
+
+    /// Whether a task is being given, so that what is in line was pressed for the code, with the prompt closed.
+    pub(crate) fn is_giving_a_task(&self) -> bool {
+        let is_given = |asked: AskedAboutATask| asked.what == AboutATask::Give;
+        self.question_about_a_task().is_some_and(is_given) || self.awaits_a_task()
+    }
+
+    fn awaits_a_task(&self) -> bool {
+        matches!(self.awaited, Some(Asked::AboutATask(asked)) if asked.what == AboutATask::Give)
+    }
+
+    /// Whether something is still to be sent, but for a reading of the document.
+    pub(crate) fn wants_something(&self) -> bool {
+        self.wanted.is_some()
+    }
+
     /// Has the definition deleted that `question` is about.
     pub(crate) fn ask_to_delete(&mut self, definition: DefinitionToDelete) {
         self.wanted = Some(Wanted::Delete(definition));
@@ -445,6 +503,7 @@ impl Exchange {
                 | Wanted::Add { .. }
                 | Wanted::Remove(_)
                 | Wanted::Definition { .. }
+                | Wanted::AboutATask { .. }
                 | Wanted::Review(_)
                 | Wanted::Delete { .. },
             )

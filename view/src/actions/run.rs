@@ -84,6 +84,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
+        | Action::GiveTask
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -154,7 +155,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Search
         | Action::SearchLines
         | Action::AddToDocument
-        | Action::DeleteDefinition => view.prompt().is_none(),
+        | Action::DeleteDefinition
+        | Action::GiveTask => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
@@ -212,9 +214,10 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
+        | Action::GiveTask
         | Action::AnswerYes => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
-        Action::PromptAccept => view.is_choosing(),
+        Action::PromptAccept => view.is_choosing() || view.has_an_instruction(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
             let operator = view.waiting().operator();
@@ -447,6 +450,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::AddToDocument
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
+        | Action::GiveTask
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -508,6 +512,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::AddToDocument
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
+        | Action::GiveTask
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -635,6 +640,7 @@ impl ToAnOperator<'_> {
             | Action::AddToDocument
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
+            | Action::GiveTask
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious
@@ -699,6 +705,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::AddToDocument => return view.open_the_list_to_add_from(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
+        Action::GiveTask => return view.ask_for_an_instruction(),
         Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {
             choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
@@ -757,6 +764,9 @@ fn accept_the_prompt(view: &mut View) -> Ran {
     }
     if view.lists_the_lines() {
         return view.go_to_the_chosen_line();
+    }
+    if view.has_an_instruction() {
+        return view.give_the_task();
     }
     match view.prompt().and_then(Prompt::accepted) {
         None => run_the_line(view),

@@ -1,10 +1,11 @@
 //! The prompt: one line in which a person types the action to run, what narrows the list to add from
-//! or that of the document's lines, or the text to look for.
+//! or that of the document's lines, the text to look for, or what an agent is to do.
 
 use sorcerer_ide::protocol::messages::WireNodeToAdd;
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
+use crate::code_of_a_task::CodeOfATask;
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
 
@@ -28,6 +29,8 @@ enum AsksFor {
     AText,
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
+    /// An instruction for an agent, about this code. `None` once the code is gone.
+    ATask(Option<CodeOfATask>),
 }
 
 impl Prompt {
@@ -55,6 +58,14 @@ impl Prompt {
         }
     }
 
+    /// The prompt whose line is an instruction for an agent, about `code`. Nothing is typed yet.
+    pub(crate) fn for_a_task(code: CodeOfATask) -> Prompt {
+        Prompt {
+            line: String::new(),
+            asks_for: AsksFor::ATask(Some(code)),
+        }
+    }
+
     pub fn line(&self) -> &str {
         &self.line
     }
@@ -64,7 +75,7 @@ impl Prompt {
         match self.asks_for {
             AsksFor::AnAction => ":",
             AsksFor::AText => "/",
-            AsksFor::ABlockToAdd(_) | AsksFor::ALine => "",
+            AsksFor::ABlockToAdd(_) | AsksFor::ALine | AsksFor::ATask(_) => "",
         }
     }
 
@@ -72,7 +83,7 @@ impl Prompt {
     pub(crate) fn list(&self) -> Option<&Choosing> {
         match &self.asks_for {
             AsksFor::ABlockToAdd(list) => Some(list),
-            AsksFor::AnAction | AsksFor::AText | AsksFor::ALine => None,
+            AsksFor::AnAction | AsksFor::AText | AsksFor::ALine | AsksFor::ATask(_) => None,
         }
     }
 
@@ -90,8 +101,34 @@ impl Prompt {
     pub(crate) fn has_a_list(&self) -> bool {
         match self.asks_for {
             AsksFor::ABlockToAdd(_) | AsksFor::ALine => true,
-            AsksFor::AnAction | AsksFor::AText => false,
+            AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(_) => false,
         }
+    }
+
+    /// Whether the line is an instruction for an agent.
+    pub(crate) fn is_for_a_task(&self) -> bool {
+        matches!(self.asks_for, AsksFor::ATask(_))
+    }
+
+    /// The code that a task is given for. `None` when it is gone, and where the line asks for something else.
+    pub(crate) fn code_of_the_task(&self) -> Option<&CodeOfATask> {
+        match &self.asks_for {
+            AsksFor::ATask(code) => code.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The prompt with the code of its task as `changed` has it. One for anything else is as it was, and code that is
+    /// gone stays so.
+    pub(crate) fn with_the_code(
+        self,
+        changed: impl FnOnce(CodeOfATask) -> Option<CodeOfATask>,
+    ) -> Prompt {
+        let asks_for = match self.asks_for {
+            AsksFor::ATask(code) => AsksFor::ATask(code.and_then(changed)),
+            other => other,
+        };
+        Prompt { asks_for, ..self }
     }
 
     /// The prompt with `text` added at the end of its line: `mo` with `v` is `mov`.

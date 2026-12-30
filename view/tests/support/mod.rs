@@ -15,6 +15,7 @@ pub mod core;
 pub mod documents;
 pub mod keys;
 pub mod recording_link;
+pub mod task_agents;
 
 pub use chance::Chance;
 

@@ -153,6 +153,12 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   Markdown file, a table of a TOML file. It asks first, `delete fn now from fixed_clock.rs, lines 35-37? y/n`. Only
   `y` deletes. Any other key, or a click, closes the question and does nothing else. The text is not put on the
   clipboard.
+- `space t` gives an agent a task: about the selection, or the definition that the cursor is in, or its line where there
+  is none. The prompt says which, `task for fn now: `. Type what the agent is to do and press `enter`; `escape` gives
+  nothing. The core then starts your own `claude` program, which has to be installed and logged in, with the tools of the
+  core and no others. At most 4 tasks are at work at once, and the status row says how many are. A refusal says why above
+  the prompt, and what you typed stays there. When the core is killed, a program goes on without its tools until its turn
+  ends. The program keeps its own record of the conversation, as it does for any other.
 - `space r` opens the list of what agents changed and nobody has reviewed. `j` and `k` go over it, and `tab` shows or
   hides the lines of a change. `a` accepts it. `x` rejects it, which puts the old lines back. On the line that names an
   agent both are for all its changes, and ask first; so does `x` on a new file, which deletes it. `enter` goes to the

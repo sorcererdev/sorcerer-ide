@@ -6,6 +6,7 @@ pub mod deleting;
 pub mod for_actions;
 pub mod from_core;
 pub mod given_indents;
+pub mod giving_a_task;
 pub mod listing_lines;
 pub mod operators;
 pub mod pasting;

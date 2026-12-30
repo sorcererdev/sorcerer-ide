@@ -192,6 +192,11 @@ static REGISTRY: &[Entry] = &[
         "Asks whether to delete the function, or other definition, at the cursor from its file.",
     ),
     entry(
+        "give_task",
+        "",
+        "Asks what an agent is to do with the selection, or the definition at the cursor, and has it work.",
+    ),
+    entry(
         "answer_yes",
         "",
         "Does what the question asks about. Any other key does not.",

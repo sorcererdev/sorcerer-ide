@@ -63,6 +63,8 @@ impl View {
         self.close_the_question();
         self.keep_the_panel_without_a_core();
         self.end_what_waits_for_the_core();
+        // The next core tells of its tasks only if it has any.
+        self.tasks_at_work = 0;
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
             self.files_before = Some(self.files_of_the_blocks());
@@ -158,6 +160,10 @@ impl View {
                 self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
             }
             (Some(Asked::Definition { look }), reply) => self.take_the_definition(look, reply),
+            (Some(Asked::AboutATask(asked)), reply) => {
+                self.take_the_answer_about_the_task(asked, reply);
+            }
+            (Some(Asked::ForNobody), _) => {}
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::Review(step)), reply) => {
                 self.take_the_answer_about_the_review(step, reply);
@@ -550,7 +556,7 @@ impl View {
     /// again has its text. While a definition is being deleted all of it is passed over, as the document is read
     /// again once the core has answered.
     pub(super) fn take_push(&mut self, push: &Push) {
-        if self.exchange.is_deleting() {
+        if self.exchange.is_deleting() && !matches!(push, Push::Tasks { .. }) {
             return;
         }
         match push {
@@ -577,8 +583,7 @@ impl View {
                 change: *change,
                 marks: Marks { lines, taken_out },
             }),
-            // No part of the window shows the tasks yet.
-            Push::Tasks { .. } => {}
+            Push::Tasks { working, .. } => self.tasks_at_work = *working,
         }
         self.judge_the_reply_that_was_kept();
     }
@@ -639,6 +644,7 @@ impl View {
     /// blocks that were here before the connection closed keep a selection until then.
     fn carry_the_places(&mut self, before: DocumentCopy) {
         self.see_what_is_shown_again(&before);
+        self.carry_the_code_of_the_task(&before);
         if self.has_opened() {
             self.carry_them_through_the_list(before);
         } else {
@@ -716,8 +722,10 @@ impl View {
             self.drop_what_waits();
             self.give_notice(OPERATOR_WAS_LET_GO.to_string());
         }
-        // While the prompt is open, what waits in line was typed for its line, and with the panel for its rows.
-        if self.prompt().is_none() && !self.has_the_panel_open() {
+        // While the prompt is open, what waits in line was typed for its line, and with the panel for its rows. Behind
+        // a task that is being given it is for the text: the prompt closes once it is.
+        let is_for_the_prompt = self.prompt().is_some() && !self.exchange.is_giving_a_task();
+        if !is_for_the_prompt && !self.has_the_panel_open() {
             self.exchange.what_waits_was_typed_for_what_is_gone();
             let begun = self.keys.take_the_pending_keys();
             self.keys
@@ -758,6 +766,7 @@ impl View {
             let colors = view.colors.as_ref();
             let applied = view.document.take_changes(made, changes, colors);
             view.exchange.follow_what_to_paste_over(&applied.changes);
+            view.follow_the_code_of_the_task(&applied.changes);
             (view.selections, view.search) = view
                 .every_selection(|selections| selections.followed(&applied.changes, &view.text()));
             view.put_the_selections_in_the_text();

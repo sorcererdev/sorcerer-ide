@@ -264,6 +264,9 @@ pub enum Action {
     /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
     /// answered every key but one bound to `AnswerYes`, and a click, is a `Cancel`, which closes the question.
     DeleteDefinition,
+    /// Opens the prompt for an instruction to an agent, about what is selected or the definition around the first head.
+    /// `PromptAccept` has the core start an agent on it, and the prompt closes once it did.
+    GiveTask,
     /// Deletes what the question is about. It cannot run while none is open.
     AnswerYes,
     /// Chooses the next row of the list that can be chosen, or stays at the last.
@@ -319,6 +322,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("add_to_document", Action::AddToDocument),
     ("remove_from_document", Action::RemoveFromDocument),
     ("delete_definition", Action::DeleteDefinition),
+    ("give_task", Action::GiveTask),
     ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
@@ -608,6 +612,7 @@ impl Action {
             | Action::AddToDocument
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
+            | Action::GiveTask
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious

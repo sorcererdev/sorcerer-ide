@@ -116,14 +116,14 @@ pub enum PanelRowIs {
 }
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,
-/// or the lines of the document.
+/// or the lines of the document. The prompt of a task is one too, with what the task is about for its label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
     /// What the prompt's line is shown after: `add: `, `add: fixed_clock.rs > ` for the nodes of a file, or
-    /// `lines: `.
+    /// `lines: `, or `task for fn now: ` for an instruction to an agent.
     pub label: String,
     /// At most `CHOICE_ROWS`, those around the chosen one, top first. There is none where the line leaves
-    /// none, or the core has not given them yet.
+    /// none, or the core has not given them yet. For a task it is why no agent was started, while there is that to say.
     pub rows: Vec<Choice>,
 }
 
@@ -141,6 +141,7 @@ pub enum ChoiceIs {
     Chosen,
     ToChoose,
     /// A block of the document is in its way. Its text says so.
+    /// A row that says why no agent was started is one too.
     NotToBeChosen,
 }
 

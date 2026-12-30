@@ -173,6 +173,13 @@ impl Desk {
         }
     }
 
+    /// Gives the view the pushes that come until it `is_so`. It waits as [`Desk::take_pushes_up_to`] does.
+    pub fn take_pushes_until(&mut self, is_so: impl Fn(&View) -> bool) {
+        while !is_so(&self.view) {
+            self.take_the_next_push();
+        }
+    }
+
     fn take_the_next_push(&mut self) {
         match self.link.next_soon() {
             Message::Reply(reply) => panic!("a reply is before the push: {reply:?}"),

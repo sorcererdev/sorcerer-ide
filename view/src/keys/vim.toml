@@ -53,6 +53,7 @@ keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
+keys."space t" = { do = "give_task", name = "give an agent a task" }
 keys."space r" = { do = "review", name = "review what agents changed" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }

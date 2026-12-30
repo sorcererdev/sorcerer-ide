@@ -1196,6 +1196,19 @@ names them.
   in the block that took the place. An undo or a redo that leaves the cursor's block blank reads the document too, and
   one that is answered after the list lands through that list (`lists_in_flight.rs`).
 
+  **An instruction to an agent is typed in the prompt, at once.** `give_task` opens the prompt with no word from the
+  core (`view/giving_a_task.rs`), so what is typed ahead goes into its line. What the task is about is one value
+  (`code_of_a_task.rs`): the bytes that were selected, or the cursor, in one block, and the definition around them once
+  the core has named it, which is asked in the background. The bytes are moved by each edit and carried through each
+  reading of the document as the selections are, and the label before the line is worked out from them for each frame:
+  `task for lines 36-37 of fn now: `. An agent that writes the code anew leaves the task on what came in its place, and
+  code that is gone is said to be gone. `prompt_accept` sends the place as it is at that moment. The prompt closes when
+  the core says that the task began and not before: after a refusal, or a link that closed, the line is still there, with
+  why on the row above it. A refusal lets go of the keys in line, which were for the code behind the prompt. Nothing is
+  sent a second time by itself but after `not_read_yet` and the like, 3 times in all. The window shows the end of a line
+  that is longer than it is wide. How many tasks are at work comes from the core's push, taken even while a definition is
+  being deleted, and is the last thing in the status row.
+
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
   place that the person came from. The matches of a block (`selections/matches.rs`) are kept beside its layout, so

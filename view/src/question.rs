@@ -108,21 +108,26 @@ fn deleting_text(decision: Decision, rows: &[&WireReviewRow]) -> String {
 }
 
 fn question_text(definition: &WireDefinition) -> String {
-    let WireDefinition { word, file, .. } = definition;
+    let word = &definition.word;
     let name = cut_in_the_middle(&definition.name, MOST_OF_A_NAME);
-    let last_part = file.rsplit('/').next().unwrap_or(file);
-    let file = cut_in_the_middle(last_part, MOST_OF_A_FILE);
+    let file = file_name_text(&definition.file);
     let lines = lines_text(definition.lines);
     format!("delete {word} {name} from {file}, {lines}? y/n")
 }
 
 /// `lines 35-37`, or `line 6` for one.
-fn lines_text((first, last): (usize, usize)) -> String {
+pub(crate) fn lines_text((first, last): (usize, usize)) -> String {
     if first == last {
         format!("line {first}")
     } else {
         format!("lines {first}-{last}")
     }
+}
+
+/// The last part of the path `file`, cut where it is long: `fixed_clock.rs`.
+pub(crate) fn file_name_text(file: &str) -> String {
+    let last_part = file.rsplit('/').next().unwrap_or(file);
+    cut_in_the_middle(last_part, MOST_OF_A_FILE)
 }
 
 /// `name`, or where it has more than `most` characters its beginning and its end: `abc...xyz` with 9 at most.

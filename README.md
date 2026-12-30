@@ -38,7 +38,8 @@ each ending with something you can run:
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` adds a piece from a list of
    files and their nodes, `space x` takes one out, and `space d` deletes the definition at the cursor from its file
    once `y` has answered; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
-   `enter` accepts and `escape` goes back. `space r` lists what agents changed, to accept or reject. A file may be
+   `enter` accepts and `escape` goes back. `space t` gives an agent a task about the code at the cursor, and `space r`
+   lists what agents changed, to accept or reject. A file may be
    named when the window starts, or none. The core and the
    window can be installed from `main`. See the reports of
    [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md),
@@ -46,7 +47,8 @@ each ending with something you can run:
    [the window's](docs/reports/2026-12-27-window-3-view.md), and part 4:
    [the core's half](docs/reports/2026-12-29-window-4-core.md) and
    [the window's](docs/reports/2026-12-29-window-4-view.md).
-6. History, then tasks dispatched to agents from the IDE.
+6. History. Tasks dispatched to agents from the IDE are built: `space t` gives one, and `space r` lists them with what
+   they changed.
 
 ## Layout
 

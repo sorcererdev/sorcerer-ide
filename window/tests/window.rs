@@ -688,6 +688,7 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
             "space a",
             "space x",
             "space d",
+            "space t",
             "space r",
             "space w",
             "space s s",
@@ -825,6 +826,31 @@ fn a_row_that_cannot_be_chosen_has_the_status_color(cx: &mut TestAppContext) {
         assert!(text.ends_with("(in the document)"), "{text}");
         assert_eq!(row[0].color, palette_of(&painted).status);
     }
+}
+
+/// The window is 800 pixels wide. What a person types is at the end of the line, so the beginning is out of sight.
+#[gpui::test]
+fn a_long_instruction_is_shown_to_its_end(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+
+    cx.simulate_keystrokes("space t a");
+    let painted = last_painted(&window, cx);
+    let typed = text_of_the_last_row(&painted);
+    assert!(typed.starts_with("task for "), "{typed}");
+    let after_it = width * typed.chars().count() as f32;
+    assert!(is_near(painted.cursor.unwrap().x, after_it));
+
+    for _ in 0..200 {
+        cx.simulate_keystrokes("a");
+    }
+    let painted = last_painted(&window, cx);
+    assert!(text_of_the_last_row(&painted).ends_with(&"a".repeat(201)));
+    let cursor = painted.cursor.expect("a cursor to see");
+    assert_eq!((cursor.row, cursor.shape), (19, CursorShape::Bar));
+    let end = cursor.x + cursor.width;
+    assert!(end <= px(800.) && end > px(700.), "{end:?}");
 }
 
 /// The list has one row, row 18, above its prompt. A drag that begins on it selects nothing. The person's

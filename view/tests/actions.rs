@@ -119,6 +119,8 @@ fn one_of_every_action() -> Vec<Action> {
         Action::PromptCancel,
         Action::AddToDocument,
         Action::RemoveFromDocument,
+        Action::DeleteDefinition,
+        Action::GiveTask,
         Action::ChooseNext,
         Action::ChoosePrevious,
         Action::PromptDeleteBack,

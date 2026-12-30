@@ -27,6 +27,7 @@ use sorcerer_ide::workspace::{Author, Beside, Event, FilePath, HeldNode, NodeLin
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 
 use super::recording_link::RecordingLink;
+use super::task_agents::TaskAgents;
 
 /// The 1,046 bytes of version A, whose version starts `5613ed51`.
 pub const VERSION_A: &str = include_str!("../../../tests/fixtures/fixed_clock_a.rs.txt");
@@ -58,13 +59,14 @@ pub struct TestCore {
     pub workspace: Arc<Workspace>,
     pub review: Arc<Review>,
     pub disk: TestDisk,
+    pub task_agents: TaskAgents,
 }
 
 impl TestCore {
     /// A core whose disk holds version A at [`A_PATH`] and the system clock at
     /// [`SYSTEM_CLOCK_PATH`], with no document yet.
     pub fn with_version_a() -> TestCore {
-        let (parts, disk) = parts_over_version_a();
+        let (parts, disk, task_agents) = parts_over_version_a();
         let protocol = Arc::clone(&parts.protocol);
         let workspace = Arc::clone(&parts.workspace);
         let review = Arc::clone(&parts.review);
@@ -74,6 +76,7 @@ impl TestCore {
             workspace,
             review,
             disk,
+            task_agents,
         }
     }
 
@@ -322,13 +325,14 @@ impl TestCore {
 
 /// What a [`TestCore`] is served from, for a test that does something to it before it is served: the
 /// disk holds version A at [`A_PATH`] and the system clock at [`SYSTEM_CLOCK_PATH`].
-pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
+pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
     let workspace = Arc::new(workspace);
     let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
-    let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
+    let (agents, programs) = Agents::in_memory_with_programs(Arc::clone(&clock) as Arc<_>);
+    let agents = Arc::new(agents);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = Arc::new(Review::in_memory(
         Arc::clone(&workspace),
@@ -343,7 +347,7 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
     ));
     let protocol = Arc::new(Protocol::in_memory(
         Arc::clone(&workspace),
-        agents,
+        Arc::clone(&agents),
         Arc::clone(&documents),
         Arc::clone(&review),
         Arc::clone(&tasks),
@@ -356,7 +360,7 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
         tasks,
         announced,
     };
-    (parts, disk)
+    (parts, disk, TaskAgents { agents, programs })
 }
 
 /// The number of the change that a command ended with.

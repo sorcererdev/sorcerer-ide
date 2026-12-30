@@ -145,6 +145,8 @@ pub struct Prepainted {
     palette: Palette,
     places: Places,
     lines: Vec<PlacedLine>,
+    /// Where the status row starts: see [`x_of_the_status_row`].
+    status_row_x: Pixels,
     open_text_line: Option<ShapedLine>,
 }
 
@@ -215,7 +217,7 @@ impl Element for FrameElement {
         let text = past_the_margin(bounds);
         paint_behind_the_rows(prepainted, bounds, window);
         paint_the_margin(prepainted, bounds, window);
-        paint_lines(&prepainted.lines, text, window, cx);
+        paint_lines(prepainted, text, window, cx);
         paint_the_open_text(prepainted, text, window, cx);
         listen_to_the_wheel(&self.window, bounds, window);
         listen_to_the_keys(&self.window, window);
@@ -245,8 +247,10 @@ fn prepainted_of(
         })
         .collect();
     let space = width_of_a_space(window);
-    let cursor = painted_cursor(&frame, &places, &lines, space);
     let open_text_line = line_of_the_open_text(&frame, &palette, window);
+    let room = width - MARGIN;
+    let status_row_x = x_of_the_status_row(&frame, &lines, open_text_line.as_ref(), room);
+    let cursor = painted_cursor(&frame, &places, &lines, space, status_row_x);
     let open_text = painted_open_text(cursor.as_ref(), open_text_line.as_ref());
     let cursor = open_text.as_ref().map(cursor_after).or(cursor);
     let (composition, typed_so_far) = match frame.composition {
@@ -270,6 +274,7 @@ fn prepainted_of(
         palette,
         places,
         lines,
+        status_row_x,
         open_text_line,
     }
 }
@@ -466,20 +471,41 @@ fn painted_cursor(
     places: &Places,
     lines: &[PlacedLine],
     space: Pixels,
+    status_row_x: Pixels,
 ) -> Option<PaintedCursor> {
     match frame.prompt {
-        Some(_) => cursor_in_the_prompt(places, lines),
+        Some(_) => cursor_in_the_prompt(places, lines, status_row_x),
         None => cursor_in_the_text(frame, lines, space),
     }
 }
 
 /// A bar after the last character of the status row, which is the last of `lines`.
-fn cursor_in_the_prompt(places: &Places, lines: &[PlacedLine]) -> Option<PaintedCursor> {
+fn cursor_in_the_prompt(
+    places: &Places,
+    lines: &[PlacedLine],
+    status_row_x: Pixels,
+) -> Option<PaintedCursor> {
     Some(PaintedCursor {
         row: places.status?,
-        x: lines.last()?.line.width(),
+        x: status_row_x + lines.last()?.line.width(),
         width: BAR_WIDTH,
         shape: CursorShape::Bar,
+    })
+}
+
+/// Where the status row starts, counted from where the text does: 0, but to the left of that where the line of the
+/// prompt, with `open_text` and the cursor behind it, is longer than `room`. So the end of a long line is seen, which is
+/// where a person types.
+fn x_of_the_status_row(
+    frame: &Frame,
+    lines: &[PlacedLine],
+    open_text: Option<&ShapedLine>,
+    room: Pixels,
+) -> Pixels {
+    let line = lines.last().filter(|_| frame.prompt.is_some());
+    line.map_or(px(0.), |placed| {
+        let behind_it = open_text.map_or(px(0.), |open| open.width()) + BAR_WIDTH;
+        (room - placed.line.width() - behind_it).min(px(0.))
     })
 }
 
@@ -586,9 +612,15 @@ fn paint_the_open_text(
     }
 }
 
-fn paint_lines(lines: &[PlacedLine], text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    for placed in lines {
-        let covered = on_row(placed.row, px(0.), text.size.width, text);
+fn paint_lines(prepainted: &Prepainted, text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    for placed in &prepainted.lines {
+        let is_the_status_row = Some(placed.row) == prepainted.places.status;
+        let x = if is_the_status_row {
+            prepainted.status_row_x
+        } else {
+            px(0.)
+        };
+        let covered = on_row(placed.row, x, text.size.width, text);
         paint_line(&placed.line, placed.row, covered, window, cx);
     }
 }

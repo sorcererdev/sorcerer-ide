@@ -191,7 +191,7 @@ fn our_own_save_told_as_a_change_on_disk_is_only_a_save() {
 /// not certain, and not checked.
 #[test]
 fn a_core_ends_while_changed_files_still_wait() {
-    let (parts, disk) = parts_over_version_a();
+    let (parts, disk, _) = parts_over_version_a();
     for file in ["src/one.rs", "src/two.rs"] {
         make_file(&parts.workspace, file);
     }
