@@ -220,7 +220,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::GiveTask
         | Action::AnswerYes => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
-        Action::ChooseNext | Action::ChoosePrevious => view.has_rows_due(),
+        Action::ChooseNext | Action::ChoosePrevious => view.waits_for_rows(),
         Action::PromptAccept => view.is_choosing() || view.has_an_instruction(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
@@ -797,7 +797,7 @@ fn choose_a_row(
     in_the_text: fn(&LinesAround) -> Option<usize>,
     in_the_list: fn(Prompt) -> Prompt,
 ) -> Ran {
-    if view.has_rows_due() {
+    if view.waits_for_rows() {
         return Ran::PausesAndRunsAgain;
     }
     if view.lists_the_lines() {

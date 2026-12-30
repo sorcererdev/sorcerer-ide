@@ -1252,17 +1252,18 @@ names them.
   request that nothing else goes before is a `find` for the line as it is at that moment. So of `n`, `o` and `w` typed
   fast there are two searches at most, and there is none to take back. The old rows stay until others come. No letter
   waits for the core; a key that takes or chooses a row waits until the rows are of its line. The push `list_read` makes
-  the rows due as well. The core is told to look at the disk when the list opens and when a row was refused.
-  That no row is chosen is a state of this list, and then none is drawn as the chosen one. It is so where there is no
-  row, while the rows are not `complete`, and where the chosen row went. Once all rows of a line are there the first is
-  chosen, but not in the place of one that went: a key or another line chooses again. A chosen row stays chosen when other
-  rows come. Of two that look the same it is the second still if it was, and it went if there are more or fewer of them
-  now.
+  the rows due as well, but no key waits for that: `enter` takes the row that is shown as chosen, with the file and the
+  node it carries, and the core refuses a node that changed. The core is told to look at the disk when the list opens and
+  when a row was refused.
+  Where no row is chosen, none is drawn as the chosen one. It is so where there is no row, while the rows are not
+  `complete`, and where the chosen row went. A key can choose one then; otherwise the first is once all rows are there: of
+  another line, or of the same in a later answer. A chosen row stays chosen when other rows come. Of two that look the
+  same it is the second still if it was, and it went if there are more or fewer of them now.
   `prompt_accept` adds as from the other list, but the prompt stays open until the block has come. A refusal is said in a
   row below the others, and the line stays, so that the person can choose again. A refused search is said there too, and
   its line then has no rows: only another line or a push has the core asked again. After each of these, and after an
-  `enter` with nothing chosen, the keys in line behind it are let go: they were for the block. The marked letters have the
-  color of a match, over the list's own ground.
+  `enter` with nothing chosen, the keys in line behind it are let go: they were for the block. A search that is refused
+  while a block is awaited lets go of nothing. The marked letters have the color of a match, over the list's own ground.
 
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is

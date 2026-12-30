@@ -29,7 +29,9 @@ pub(crate) struct Finding {
     rows: Vec<WireFound>,
     /// `None` until the first have come.
     rows_are_of: Option<Searched>,
-    chosen: Chosen,
+    /// The place of the row that is chosen. `None` where there is no row, while the core still reads the repository, as a
+    /// better one may come, and where the chosen one went. A key may choose one then.
+    chosen: Option<usize>,
     /// Whether the core had read the whole repository. It is taken to have until it says that it had not.
     repository: Repository,
 }
@@ -55,27 +57,6 @@ enum Repository {
     IsStillRead,
 }
 
-/// Which row `enter` takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Chosen {
-    /// No row, as there was none, or not all of them. The first is chosen once all are there.
-    NoneYet,
-    /// The row at this place, by itself or by a key.
-    TheRowAt(usize),
-    /// No row, as the chosen one went. Whatever comes, a person chooses again: with a key, or with another line.
-    NoneAsItWent,
-}
-
-impl Chosen {
-    /// `None` where nothing is chosen.
-    fn place(self) -> Option<usize> {
-        match self {
-            Chosen::TheRowAt(place) => Some(place),
-            Chosen::NoneYet | Chosen::NoneAsItWent => None,
-        }
-    }
-}
-
 impl Finding {
     /// The list as it opens. Its rows are due.
     pub(crate) fn of(what: WireWhat) -> Finding {
@@ -83,7 +64,7 @@ impl Finding {
             what,
             rows: Vec::new(),
             rows_are_of: None,
-            chosen: Chosen::NoneYet,
+            chosen: None,
             repository: Repository::IsRead,
         }
     }
@@ -98,24 +79,25 @@ impl Finding {
         !self.is_of(line) || !self.rows_are_of.as_ref().is_some_and(is_in_step)
     }
 
-    fn is_of(&self, line: &str) -> bool {
+    /// Whether the rows are of `line`. Only then does a key take or choose one.
+    pub(crate) fn is_of(&self, line: &str) -> bool {
         let searched = self.rows_are_of.as_ref();
         searched.is_some_and(|searched| searched.line == line)
     }
 
     /// With the `rows` that the core has found by `line`. For another line than before the first is chosen. Where only the
-    /// repository is another, the chosen one stays chosen, wherever it is now.
+    /// repository is another, the chosen one stays chosen, wherever it is now. Where it went nothing is.
     ///
     /// Rows that are not `complete` have none chosen, as a better one may still come: `narrow` is there for `now` before
     /// the core has read `now`.
     pub(crate) fn with_rows(self, line: String, rows: Vec<WireFound>, complete: bool) -> Finding {
-        let chosen = if self.is_of(&line) {
-            self.chosen_among(&rows)
-        } else {
-            Chosen::NoneYet
+        let was_chosen = self.chosen.filter(|_| self.is_of(&line));
+        let chosen = match was_chosen {
+            Some(place) => self.place_in(&rows, place),
+            None if complete && !rows.is_empty() => Some(0),
+            None => None,
         };
-        let chooses_the_first = chosen == Chosen::NoneYet && complete;
-        let found = Finding {
+        Finding {
             what: self.what,
             rows,
             rows_are_of: Some(Searched {
@@ -128,30 +110,19 @@ impl Finding {
             } else {
                 Repository::IsStillRead
             },
-        };
-        if chooses_the_first {
-            found.with_the_row_chosen(0)
-        } else {
-            found
         }
     }
 
-    /// What is chosen once `rows` are there. Two rows can look the same: of `new`, `new` the second is chosen still where
-    /// there are two again. Where their number is another nobody can say which of them it was, so it went.
-    fn chosen_among(&self, rows: &[WireFound]) -> Chosen {
-        let Chosen::TheRowAt(place) = self.chosen else {
-            return self.chosen;
-        };
+    /// Where the row at `place` is in `rows`. Two can look the same: of `new`, `new` the second is the second still
+    /// where there are two again. Where their number is another nobody can say which of them it was, so it is `None`.
+    fn place_in(&self, rows: &[WireFound], place: usize) -> Option<usize> {
         let before = places_of_those_like(&self.rows[place], &self.rows);
         let now = places_of_those_like(&self.rows[place], rows);
-        let which = before.iter().position(|one| *one == place);
-        match which {
-            Some(which) if before.len() == now.len() => Chosen::TheRowAt(now[which]),
-            _ => Chosen::NoneAsItWent,
-        }
+        let which = before.iter().position(|one| *one == place)?;
+        (before.len() == now.len()).then(|| now[which])
     }
 
-    /// The rows may be others by now, so they are due for every line.
+    /// The rows may be others by now, so the core is to be asked for them. Until others come these are shown, and taken.
     pub(crate) fn with_rows_in_doubt(self) -> Finding {
         let in_doubt = |searched: Searched| Searched {
             rows: Rows::MayBeOthers,
@@ -165,28 +136,28 @@ impl Finding {
 
     /// The next row is chosen. At the last one that is the same, and where nothing is chosen it is the first.
     pub(crate) fn next(self) -> Finding {
-        let place = self.chosen.place();
-        self.with_the_row_chosen(place.map_or(0, |place| place + 1))
+        let place = self.chosen.map_or(0, |place| place + 1);
+        self.with_the_row_chosen(place)
     }
 
     /// The one before is chosen. At the first one that is the same, and where nothing is chosen it is the first.
     pub(crate) fn previous(self) -> Finding {
-        let place = self.chosen.place();
-        self.with_the_row_chosen(place.map_or(0, |place| place.saturating_sub(1)))
+        let place = self.chosen.map_or(0, |place| place.saturating_sub(1));
+        self.with_the_row_chosen(place)
     }
 
-    /// The row at `place` is chosen, or the last where there is none so far down. Without rows nothing changes.
+    /// The row at `place` is chosen, or the last where there is none so far down. Without rows nothing is.
     fn with_the_row_chosen(self, place: usize) -> Finding {
         let last = self.rows.len().checked_sub(1);
         Finding {
-            chosen: last.map_or(self.chosen, |last| Chosen::TheRowAt(last.min(place))),
+            chosen: last.map(|last| last.min(place)),
             ..self
         }
     }
 
-    /// The row that `enter` takes. `None` where nothing is chosen.
+    /// The row that is shown as chosen, which is the one that `enter` takes. `None` where nothing is.
     pub(crate) fn chosen(&self) -> Option<&WireFound> {
-        self.rows.get(self.chosen.place()?)
+        self.rows.get(self.chosen?)
     }
 
     /// What the window shows of the list: the rows around the chosen one, and below them what there is to say, which is
@@ -212,8 +183,7 @@ impl Finding {
     }
 
     fn rows_around_the_chosen(&self) -> Vec<Choice> {
-        let chosen = self.chosen.place();
-        let shown = shown_around(chosen.unwrap_or(0), self.rows.len());
+        let shown = shown_around(self.chosen.unwrap_or(0), self.rows.len());
         let rows: Vec<DrawnRow> = self.rows[shown.clone()].iter().map(DrawnRow::of).collect();
         let widest = |width: fn(&DrawnRow) -> usize| rows.iter().map(width).max().unwrap_or(0);
         let widths = (
@@ -221,7 +191,7 @@ impl Finding {
             widest(|row| row.word.width()),
         );
         let rows = shown.zip(&rows);
-        rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, chosen)))
+        rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, self.chosen)))
             .collect()
     }
 }

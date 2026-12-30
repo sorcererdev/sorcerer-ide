@@ -378,19 +378,17 @@ fn a_refused_search_is_said_and_the_list_stays() {
     assert_eq!(view.next_request(), None);
 }
 
-/// The rows from before are of another line, or of a repository that is another now.
 #[test]
 fn what_is_behind_a_refused_search_is_let_go() {
     let mut view = view_that_asks_for("n");
     view.take(found(&["now"]));
-    view.take(list_read(WireWhat::Definitions));
-    press(&mut view, "enter escape x");
-    assert_eq!(view.next_request(), Some(find("n")));
+    press(&mut view, "o enter escape x");
+    assert_eq!(view.next_request(), Some(find("no")));
 
     view.take(refused("unreadable"));
 
     assert_eq!(view.next_request(), None);
-    assert_eq!(line(&view).as_deref(), Some("n"));
+    assert_eq!(line(&view).as_deref(), Some("no"));
     assert_eq!(said(&view).as_deref(), Some("no."));
     assert_eq!(texts(&view), [""; 0]);
 }
@@ -406,20 +404,22 @@ fn the_chosen_row_stays_when_the_repository_changes() {
     assert_eq!(chosen(&view), "new   fn  src/b.rs");
 }
 
-/// Also when it comes back, as the person was not asked meanwhile.
 #[test]
-fn where_the_chosen_row_goes_none_is_chosen_until_a_key_does_or_the_line_changes() {
+fn where_the_chosen_row_goes_none_is_chosen_until_a_key_does_or_other_rows_come() {
     let mut view = view_that_asks_for("n");
     view.take(found(&["now", "new"]));
     press(&mut view, "ctrl-n");
 
     another_list_comes(&mut view, found(&["nap", "now"]));
     assert_nothing_is_chosen(&view);
-    another_list_comes(&mut view, found(&["now", "new"]));
-    assert_nothing_is_chosen(&view);
-
     press(&mut view, "ctrl-n");
+    assert_eq!(chosen(&view), "nap  fn  src/b.rs");
+
+    another_list_comes(&mut view, found(&["new"]));
+    assert_nothing_is_chosen(&view);
+    another_list_comes(&mut view, found(&["now", "new"]));
     assert_eq!(chosen(&view), "now  fn  src/b.rs");
+
     another_list_comes(&mut view, found(&["new"]));
     assert_nothing_is_chosen(&view);
     press(&mut view, "e");
@@ -594,57 +594,91 @@ fn what_is_behind_an_enter_without_a_row_is_let_go() {
     }
 }
 
-/// The person chose `nc`, and `enter` waits for the rows of another repository. It takes neither the row that is at its
-/// place then nor the first.
+/// The core told of another list just before, and may be searching it. The keys do not wait for those rows. Where the block
+/// is refused, as the row changed since, that is said and the list stays.
 #[test]
-fn enter_takes_no_other_row_where_the_chosen_one_went() {
-    let mut view = view_that_asks_for("n");
-    view.take(found(&["na", "nb", "nc"]));
-    press(&mut view, "ctrl-n ctrl-n");
-    view.take(list_read(WireWhat::Definitions));
-    press(&mut view, "enter i x");
-    assert_eq!(view.next_request(), Some(find("n")));
+fn enter_takes_the_row_that_is_shown_as_chosen() {
+    for is_searched_again in [false, true] {
+        let mut view = view_that_asks_for("n");
+        view.take(found(&["na", "nb", "nc"]));
+        view.take(list_read(WireWhat::Definitions));
+        if is_searched_again {
+            assert_eq!(view.next_request(), Some(find("n")));
+        }
+        press(&mut view, "ctrl-n ctrl-n");
+        assert_eq!(chosen(&view), "nc  fn  src/b.rs");
+        press(&mut view, "enter i x");
+        if is_searched_again {
+            assert_eq!(view.next_request(), None);
+            view.take(found(&["na", "nb", "nd"]));
+        }
 
-    view.take(found(&["na", "nb", "nd"]));
+        assert_eq!(view.next_request(), Some(adding("nc")));
+        view.take(refused("node_changed"));
 
-    assert_eq!(view.next_request(), None);
-    assert_nothing_is_chosen(&view);
-    assert_eq!(line(&view).as_deref(), Some("n"));
+        assert_eq!(said(&view).as_deref(), Some(CHANGED_SINCE));
+        assert_eq!(line(&view).as_deref(), Some("n"));
+        assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    }
 }
 
-/// Of two that look the same, the second is taken where it is the second still. With one of them gone nobody can say which
-/// one that is, so neither is taken.
+/// The search was asked for before the `enter`. Its refusal is not that of the block.
 #[test]
-fn enter_takes_the_same_one_of_two_that_look_the_same() {
+fn a_refused_search_leaves_the_row_that_was_taken() {
+    let mut view = view_that_asks_for("n");
+    view.take(found(&["now"]));
+    view.take(list_read(WireWhat::Definitions));
+    assert_eq!(view.next_request(), Some(find("n")));
+    press(&mut view, "enter i x");
+
+    view.take(refused("unreadable"));
+
+    assert_eq!(view.next_request(), Some(adding("now")));
+    two_comes(&mut view);
+    assert_eq!(edits_asked(&mut view), [(2, (0, 0), "x".to_string())]);
+}
+
+/// There is no wait for the rows that are asked for again, as nobody has seen what they may have.
+#[test]
+fn enter_takes_nothing_where_nothing_is_shown_as_chosen() {
+    let mut view = view_that_asks_for("n");
+    view.take(found_so_far(&["narrow"]));
+    view.take(list_read(WireWhat::Definitions));
+    assert_eq!(view.next_request(), Some(find("n")));
+    press(&mut view, "enter");
+
+    view.take(found(&["now"]));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(chosen(&view), "now  fn  src/b.rs");
+}
+
+/// Of two that look the same, the second is chosen where it is the second still. With one of them gone nobody can say which
+/// one that is, so none is chosen.
+#[test]
+fn the_same_one_of_two_that_look_the_same_stays_chosen() {
     let twin = |node: &str| WireFound {
         node: Some(node_of(node)),
         ..row_of("new")
     };
-    let mut view = view_that_asks_for("n");
-    view.take(found_rows(vec![twin("1"), twin("2")], true));
-    press(&mut view, "ctrl-n");
-    view.take(list_read(WireWhat::Definitions));
-    press(&mut view, "enter");
-    assert_eq!(view.next_request(), Some(find("n")));
-    let mut with_one_gone = view_that_asks_for("n");
-    with_one_gone.take(found_rows(vec![twin("1"), twin("2")], true));
-    press(&mut with_one_gone, "ctrl-n");
-    with_one_gone.take(list_read(WireWhat::Definitions));
-    press(&mut with_one_gone, "enter");
-    with_one_gone.next_request().unwrap();
-
-    view.take(found_rows(vec![row_of("n"), twin("1"), twin("2")], true));
-    with_one_gone.take(found_rows(vec![twin("1")], true));
-
-    let second = Request::AddBlock {
-        document: "main".to_string(),
-        file: "src/b.rs".to_string(),
-        node: Some(node_of("2")),
-        place: WirePlace::Below(1),
+    let with_the_second_chosen = || {
+        let mut view = view_that_asks_for("n");
+        view.take(found_rows(vec![twin("1"), twin("2")], true));
+        press(&mut view, "ctrl-n");
+        view
     };
-    assert_eq!(view.next_request(), Some(second));
-    assert_eq!(with_one_gone.next_request(), None);
-    assert_nothing_is_chosen(&with_one_gone);
+
+    let mut view = with_the_second_chosen();
+    another_list_comes(
+        &mut view,
+        found_rows(vec![row_of("n"), twin("1"), twin("2")], true),
+    );
+    press(&mut view, "enter");
+    assert_eq!(view.next_request(), Some(request_to_add(&twin("2"))));
+
+    let mut view = with_the_second_chosen();
+    another_list_comes(&mut view, found_rows(vec![twin("1")], true));
+    assert_nothing_is_chosen(&view);
 }
 
 #[test]
@@ -754,6 +788,7 @@ const NAMES: [&str; 5] = ["na", "nb", "new", "new", "nd"];
 
 /// Rows that are not all there yet, rows of another repository and refusals come at any moment. Until the core has added
 /// a block, or an `escape` was handled, the list is open with every letter that was typed for it: so none was a command.
+/// And an `enter` on a row that is shown as chosen always adds that very row.
 #[test]
 fn no_key_that_was_typed_for_the_list_reaches_the_code() {
     for seed in SEEDS {
@@ -770,19 +805,22 @@ struct TypingInTheList {
     chance: Chance,
     /// What the core has not answered yet.
     asked: Option<Request>,
+    /// Whether that is a search which was sent before the `enter` that takes a row.
+    is_searching: bool,
     /// The line, with every letter that was typed for it and not let go.
     line: String,
-    /// The line that the rows are of. `None` when they are of none, as after a push.
+    /// The rows that the core gave last.
+    rows: Vec<WireFound>,
+    /// The line that they are of. `None` until the first have come.
     rows_of: Option<String>,
-    /// Another list was told of since, or a row was refused.
-    are_in_doubt: bool,
-    /// Whether the core had read the repository when it gave the rows.
+    /// Whether the core had read the repository when it gave them.
     has_all_rows: bool,
     /// Whether a key has chosen a row since the line changed.
     chosen_by_a_key: bool,
-    /// The keys that are not handled yet, each with the name of the row that was chosen when it was pressed.
-    waiting: VecDeque<(&'static str, Option<String>)>,
-    is_adding: bool,
+    /// The keys that are not handled yet, each with the row that a person saw chosen when they pressed it.
+    waiting: VecDeque<(&'static str, Option<WireFound>)>,
+    /// The row that an `enter` has taken.
+    adding: Option<WireFound>,
     is_open: bool,
     /// The core has read the repository.
     is_read: bool,
@@ -797,13 +835,14 @@ impl TypingInTheList {
             asked: view.next_request(),
             view,
             chance: Chance(seed),
+            is_searching: false,
             line: String::new(),
+            rows: Vec::new(),
             rows_of: None,
-            are_in_doubt: false,
             has_all_rows: false,
             chosen_by_a_key: false,
             waiting: VecDeque::new(),
-            is_adding: false,
+            adding: None,
             is_open: true,
             is_read: false,
             log: vec![format!("seed {seed}")],
@@ -836,7 +875,6 @@ impl TypingInTheList {
         self.is_read |= self.chance.is_one_in(3);
         self.log.push(format!("push, read: {}", self.is_read));
         self.view.take(list_read(WireWhat::Definitions));
-        self.are_in_doubt = true;
     }
 
     fn the_core_answers(&mut self) {
@@ -852,18 +890,19 @@ impl TypingInTheList {
     fn answer_the_search(&mut self, typed: String, is_refused: bool) {
         self.log
             .push(format!("answer to {typed:?}, refused: {is_refused}"));
-        if is_refused {
-            self.waiting.clear();
-        }
+        self.is_searching = false;
         self.has_all_rows = self.is_read || is_refused;
         self.rows_of = Some(typed);
-        self.are_in_doubt = false;
-        let rows = self.rows_by_chance();
-        self.view.take(if is_refused {
-            refused("unreadable")
+        if is_refused {
+            self.rows = Vec::new();
+            self.view.take(refused("unreadable"));
+            if self.adding.is_none() {
+                self.waiting.clear();
+            }
         } else {
-            found_rows(rows, self.is_read)
-        });
+            self.rows = self.rows_by_chance();
+            self.view.take(found_rows(self.rows.clone(), self.is_read));
+        }
         self.handle_the_keys();
     }
 
@@ -881,9 +920,9 @@ impl TypingInTheList {
         self.log.push(format!("added: {}", !is_refused));
         if is_refused {
             self.view.take(refused("node_changed"));
-            self.is_adding = false;
+            assert_eq!(said(&self.view).as_deref(), Some(CHANGED_SINCE));
+            self.adding = None;
             self.waiting.clear();
-            self.are_in_doubt = true;
         } else {
             two_comes(&mut self.view);
             assert_closed(&self.view);
@@ -894,8 +933,8 @@ impl TypingInTheList {
     /// Goes through the keys that need not wait any more. A key that takes or chooses a row waits for those of the line,
     /// and every key waits for the block.
     fn handle_the_keys(&mut self) {
-        while self.is_open && !self.is_adding {
-            let is_due = self.are_in_doubt || self.rows_of.as_ref() != Some(&self.line);
+        while self.is_open && self.adding.is_none() {
+            let is_due = self.rows_of.as_ref() != Some(&self.line);
             let next = self.waiting.front().map(|(key, _)| *key);
             if next.is_none_or(|key| is_due && ["enter", "ctrl-n", "ctrl-p"].contains(&key)) {
                 return;
@@ -917,46 +956,46 @@ impl TypingInTheList {
     }
 
     /// It adds the row that was chosen when it was pressed, if there was one. Where it adds nothing, what is behind it is
-    /// let go.
-    fn enter_is_handled(&mut self, was_chosen: Option<String>) {
-        assert_eq!(self.asked, None, "{:?}", self.log);
-        self.asked = self.view.next_request();
-        self.is_adding = matches!(self.asked, Some(Request::AddBlock { .. }));
-        if !self.is_adding {
+    /// let go. From here on nothing else is asked for before that row, and it is asked for by its own file and node.
+    fn enter_is_handled(&mut self, was_chosen: Option<WireFound>) {
+        self.adding = was_chosen.or_else(|| self.row_chosen());
+        if self.adding.is_none() {
             return self.waiting.clear();
         }
+        self.is_searching = matches!(self.asked, Some(Request::Find { .. }));
         assert!(self.has_all_rows || self.chosen_by_a_key, "{:?}", self.log);
-        let now_chosen = name_of_the_chosen(&self.view);
-        assert!(now_chosen.is_some(), "{:?}", self.log);
-        assert!(
-            was_chosen.is_none() || was_chosen == now_chosen,
-            "{:?}",
-            self.log
-        );
     }
 
-    /// The name that a person sees chosen, where the rows are of the line and no key waits.
-    fn row_chosen_for_the_line(&self) -> Option<String> {
+    /// The row that a person sees chosen, where the rows are of the line and no key waits.
+    fn row_chosen_for_the_line(&self) -> Option<WireFound> {
         let is_seen = self.waiting.is_empty() && self.rows_of.as_ref() == Some(&self.line);
-        name_of_the_chosen(&self.view).filter(|_| is_seen)
+        self.row_chosen().filter(|_| is_seen)
+    }
+
+    fn row_chosen(&self) -> Option<WireFound> {
+        self.rows.get(place_of_the_chosen(&self.view)?).cloned()
     }
 
     fn assert_the_list_has_every_key(&self) {
         let log = &self.log;
         assert_eq!(line(&self.view).as_ref(), Some(&self.line), "{log:?}");
         assert!(self.view.frame().choices.is_some(), "{log:?}");
-        let is_for_the_list = matches!(
-            self.asked,
-            None | Some(Request::LookAtTheDisk | Request::Find { .. } | Request::AddBlock { .. })
-        );
+        let is_for_the_list = match (&self.asked, &self.adding) {
+            (Some(Request::LookAtTheDisk), _) | (None, None) => true,
+            (Some(Request::Find { .. }), None) => true,
+            // The search was sent before the `enter`.
+            (Some(Request::Find { .. }), Some(_)) => self.is_searching,
+            (Some(asked), Some(row)) => *asked == request_to_add(row),
+            _ => false,
+        };
         assert!(is_for_the_list, "{:?} after {log:?}", self.asked);
     }
 }
 
-fn name_of_the_chosen(view: &View) -> Option<String> {
+/// The place of the row that a person sees chosen.
+fn place_of_the_chosen(view: &View) -> Option<usize> {
     let rows = view.frame().choices?.rows;
-    let chosen = rows.into_iter().find(|row| row.is == ChoiceIs::Chosen)?;
-    Some(chosen.text.split(' ').next()?.to_string())
+    rows.iter().position(|row| row.is == ChoiceIs::Chosen)
 }
 
 // --- What the core says, by hand -------------------------------------------------------------------
@@ -1020,10 +1059,15 @@ fn node_of(name: &str) -> WireNode {
 
 /// The request to add what is listed as `name` below block 1.
 fn adding(name: &str) -> Request {
+    request_to_add(&row_of(name))
+}
+
+/// The same for `row`: its file, and the very node that it carries.
+fn request_to_add(row: &WireFound) -> Request {
     Request::AddBlock {
         document: "main".to_string(),
-        file: "src/b.rs".to_string(),
-        node: Some(node_of(name)),
+        file: row.file.clone(),
+        node: row.node.clone(),
         place: WirePlace::Below(1),
     }
 }

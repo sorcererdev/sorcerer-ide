@@ -78,12 +78,15 @@ than a key may.
 
 Each letter changes the line at once, and the rows follow. The rows say which line they are of. While that is not the
 line as it is, the view asks for that line as soon as nothing else is awaited, and `enter`, `ctrl-n` and `ctrl-p` wait.
-So the lines between are never sent, and `now` and a fast `enter` never take a row that was found for `no`. A push or a
-refused add makes the rows of no line.
+So the lines between are never sent, and `now` and a fast `enter` never take a row that was found for `no`. After a push
+or a refused add the rows are asked for again, and no key waits for that.
+
+What is shown as chosen is what `enter` takes, at once, with the file and the node that the row carries. If that changed
+since, the core refuses it, and the list says so.
 
 The first row is chosen once all rows are there. No row is chosen, and none is shown as chosen, where there is none, while
-the repository is still read, and where the chosen row went. Then `ctrl-n` or `ctrl-p` chooses one, or another line
-does. A row that a person has chosen stays chosen while it is there. `enter` with no row chosen adds nothing, and the
+the repository is still read, and where the chosen row went. Then `ctrl-n` or `ctrl-p` chooses one, or other rows that
+come do. A row that is chosen stays chosen while it is there. `enter` with no row chosen adds nothing, and the
 list and its line stay. What was typed behind it was for the block and is let go, so that it is no command in the code.
 A search that is refused is said in the list, which stays too, and its line has no rows. It is not asked for again before
 the line or the repository is another.

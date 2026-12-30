@@ -129,10 +129,16 @@ impl Prompt {
         }
     }
 
-    /// Whether the rows of that list are to be asked for, as they are not those of the line as it is.
+    /// Whether the core is to be asked for the rows of that list: they are of another line, or may be others by now.
     pub(crate) fn has_rows_due(&self) -> bool {
         self.finding()
             .is_some_and(|finding| finding.is_due_for(&self.line))
+    }
+
+    /// Whether the rows of that list are of another line than the one as it is, or none have come.
+    pub(crate) fn has_rows_of_another_line(&self) -> bool {
+        self.finding()
+            .is_some_and(|finding| !finding.is_of(&self.line))
     }
 
     /// Whether the line is an instruction for an agent.

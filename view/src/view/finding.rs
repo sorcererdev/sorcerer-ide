@@ -41,6 +41,11 @@ impl View {
 
     /// Whether the list is open and its rows are of another line than the one that is typed. A key that takes or chooses a
     /// row waits then for those that the person typed for.
+    pub(crate) fn waits_for_rows(&self) -> bool {
+        self.prompt().is_some_and(Prompt::has_rows_of_another_line)
+    }
+
+    /// Whether the list is open and the core is to be asked for its rows.
     pub(crate) fn has_rows_due(&self) -> bool {
         self.prompt().is_some_and(Prompt::has_rows_due)
     }
@@ -48,10 +53,12 @@ impl View {
     /// Has the chosen row shown below the block with the first head, or at the bottom where there is no cursor. The list
     /// stays open until the core has said that it is, so that a line is never lost.
     ///
+    /// It is the row that the person sees, also where the repository is another since: the core refuses it if it changed.
+    ///
     /// Where nothing is chosen the list stays as it is, which says that. What was typed behind was for a block that does
     /// not come, and is let go.
     pub(crate) fn go_to_what_is_chosen(&mut self) -> Ran {
-        if self.has_rows_due() {
+        if self.waits_for_rows() {
             return Ran::PausesAndRunsAgain;
         }
         let Some(chosen) = self.finding().and_then(Finding::chosen).cloned() else {
@@ -92,15 +99,20 @@ impl View {
     /// The core refused to search for `typed`, which is said. The list and its line stay, and `typed` has no rows: so it is
     /// asked for again only once the line or the repository is another. What was typed behind a key that waited for the rows
     /// is let go.
+    ///
+    /// Where a row was taken meanwhile, nothing is said: the block comes, or its own refusal is said.
     pub(super) fn say_that_nothing_is_searched(
         &mut self,
         what: WireWhat,
         typed: String,
         why: String,
     ) {
-        if self.finds(what) {
+        if !self.finds(what) {
+            return;
+        }
+        self.show_what_was_found(what, typed, &[], true);
+        if !self.exchange.is_adding_a_block() {
             self.exchange.let_go_of_the_keys_in_line();
-            self.show_what_was_found(what, typed, &[], true);
             self.end_the_row_saying(why);
         }
     }
