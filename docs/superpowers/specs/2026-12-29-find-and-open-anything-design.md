@@ -58,8 +58,8 @@ Of two that are as good, the one found in the shorter text comes first, and then
 A new feature of the core, `definitions`, above `workspace` and below `protocol`:
 
 - **What it holds:** for each file of the repository its definitions (name, the name around it, kind, lines and
-  node) and the mark by which it was read: the time and size of the file on the disk, or the version when the
-  core holds the file. Held files give their text with unsaved edits.
+  node) and the mark by which it was read: the time and size of the file on the disk, or the version and the length when
+  the core holds the file. Held files give their text with unsaved edits.
 - **When it reads:** once in the background, on a thread of its own, when the core begins to serve. After that it
   reads again when a window has the core look at the disk: when it gets the focus, when a list opens, and after an
   add that was refused. A reading lists the files and reads those whose mark is another. No answer waits for it.
@@ -69,7 +69,8 @@ A new feature of the core, `definitions`, above `workspace` and below `protocol`
 - **While it still reads:** until the first reading has ended the answer is marked as not complete, and the list
   says `reading the repository`. The paths are there first, and then the definitions. The core pushes a line when
   either is another than before, and a list that is open asks again.
-- A file that does not parse is found as a file, and has no definitions.
+- A file that does not parse is found as a file, and has no definitions. Nor has one over 2 MB: it is listed as a
+  file only, and never read or parsed for definitions.
 
 The core does the matching, for definitions and for files, and gives the best 50 with the letters that matched.
 A repository may have a few hundred thousand definitions, and sending them all to the window would take longer
@@ -79,6 +80,13 @@ Each letter changes the line at once, and the rows follow. The rows say which li
 line as it is, the view asks for that line as soon as nothing else is awaited, and `enter`, `ctrl-n` and `ctrl-p` wait.
 So the lines between are never sent, and `now` and a fast `enter` never take a row that was found for `no`. A push or a
 refused add makes the rows of no line.
+
+The first row is chosen once all rows are there. No row is chosen, and none is shown as chosen, where there is none, while
+the repository is still read, and where the chosen row went. Then `ctrl-n` or `ctrl-p` chooses one, or another line
+does. A row that a person has chosen stays chosen while it is there. `enter` with no row chosen adds nothing, and the
+list and its line stay. What was typed behind it was for the block and is let go, so that it is no command in the code.
+A search that is refused is said in the list, which stays too, and its line has no rows. It is not asked for again before
+the line or the repository is another.
 
 **The target:** under 50 ms from a letter to its rows, with 10,000 files and 200,000 definitions, on the
 machine the other measurements were made on. The measurement makes its own repository, and its report goes in

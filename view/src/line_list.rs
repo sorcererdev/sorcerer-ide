@@ -93,11 +93,7 @@ impl LinesAround {
         );
         let choice = |(place, row): (usize, &RowOfALine)| Choice {
             text: row.text(widths),
-            is: if self.chosen == Some(place) {
-                ChoiceIs::Chosen
-            } else {
-                ChoiceIs::ToChoose
-            },
+            is: ChoiceIs::for_a_row(place, self.chosen),
             marks: Vec::new(),
         };
         Choices {

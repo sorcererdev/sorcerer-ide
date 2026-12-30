@@ -15,7 +15,6 @@ use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
 use crate::opening::request_to_add;
 use crate::pointed::Pointed;
-
 use crate::question::DefinitionToDelete;
 use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
@@ -664,7 +663,7 @@ impl Exchange {
             .collect();
     }
 
-    /// The list to add from has nothing to give, or the block that was to be added is not there to type in, and
+    /// The list has nothing to give, or the block that was to be added is not there to type in, and
     /// what was typed in line behind it was for its line or for that block. All of it is let go, as a letter of
     /// one is a command where the prompt has closed. A click has a place of its own, and stays.
     pub(crate) fn let_go_of_the_keys_in_line(&mut self) {

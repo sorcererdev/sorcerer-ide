@@ -169,9 +169,9 @@ pub enum ChoiceIs {
 }
 
 impl ChoiceIs {
-    /// What the row at `place` is, with the row at `chosen` the one that is chosen.
-    pub(crate) fn for_a_row(place: usize, chosen: usize) -> ChoiceIs {
-        if place == chosen {
+    /// What the row at `place` is, with the row at `chosen` the one that is chosen. With `None` no row is.
+    pub(crate) fn for_a_row(place: usize, chosen: Option<usize>) -> ChoiceIs {
+        if chosen == Some(place) {
             ChoiceIs::Chosen
         } else {
             ChoiceIs::ToChoose

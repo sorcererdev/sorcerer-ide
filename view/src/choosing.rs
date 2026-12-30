@@ -151,7 +151,7 @@ impl Choosing {
             rows: shown
                 .map(|place| Choice {
                     text: self.text_of(self.left[place]),
-                    is: ChoiceIs::for_a_row(place, self.chosen),
+                    is: ChoiceIs::for_a_row(place, Some(self.chosen)),
                     marks: Vec::new(),
                 })
                 .collect(),

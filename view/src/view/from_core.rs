@@ -164,8 +164,9 @@ impl View {
             (Some(Asked::Found { what, typed }), Reply::Ok(Answer::Found { rows, complete })) => {
                 self.show_what_was_found(what, typed, rows, *complete);
             }
-            (Some(Asked::Found { what, .. }), reply) => {
-                self.stop_finding_saying(what, why_not_done(reply, NO_ANSWER_TO_ADDING));
+            (Some(Asked::Found { what, typed }), reply) => {
+                let why = why_not_done(reply, NO_ANSWER_TO_ADDING);
+                self.say_that_nothing_is_searched(what, typed, why);
             }
             (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
                 self.read_again_without_the_block();

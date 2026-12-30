@@ -47,12 +47,16 @@ impl View {
 
     /// Has the chosen row shown below the block with the first head, or at the bottom where there is no cursor. The list
     /// stays open until the core has said that it is, so that a line is never lost.
+    ///
+    /// Where nothing is chosen the list stays as it is, which says that. What was typed behind was for a block that does
+    /// not come, and is let go.
     pub(crate) fn go_to_what_is_chosen(&mut self) -> Ran {
         if self.has_rows_due() {
             return Ran::PausesAndRunsAgain;
         }
         let Some(chosen) = self.finding().and_then(Finding::chosen).cloned() else {
-            return Ran::GoesOn;
+            self.exchange.let_go_of_the_keys_in_line();
+            return Ran::GivesUp;
         };
         let place = self.place_for_a_new_block();
         self.exchange.ask_to_add(chosen.file, chosen.node, place);
@@ -85,10 +89,19 @@ impl View {
         }
     }
 
-    /// The core does not search, which is said, and the list closes.
-    pub(super) fn stop_finding_saying(&mut self, what: WireWhat, why: String) {
+    /// The core refused to search for `typed`, which is said. The list and its line stay, and `typed` has no rows: so it is
+    /// asked for again only once the line or the repository is another. What was typed behind a key that waited for the rows
+    /// is let go.
+    pub(super) fn say_that_nothing_is_searched(
+        &mut self,
+        what: WireWhat,
+        typed: String,
+        why: String,
+    ) {
         if self.finds(what) {
-            self.end_the_adding_saying(why);
+            self.exchange.let_go_of_the_keys_in_line();
+            self.show_what_was_found(what, typed, &[], true);
+            self.end_the_row_saying(why);
         }
     }
 

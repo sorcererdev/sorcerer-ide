@@ -29,8 +29,7 @@ pub(crate) struct Finding {
     rows: Vec<WireFound>,
     /// `None` until the first have come.
     rows_are_of: Option<Searched>,
-    /// Which of the rows is chosen. 0 where there is none.
-    chosen: usize,
+    chosen: Chosen,
     /// Whether the core had read the whole repository. It is taken to have until it says that it had not.
     repository: Repository,
 }
@@ -56,6 +55,27 @@ enum Repository {
     IsStillRead,
 }
 
+/// Which row `enter` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chosen {
+    /// No row, as there was none, or not all of them. The first is chosen once all are there.
+    NoneYet,
+    /// The row at this place, by itself or by a key.
+    TheRowAt(usize),
+    /// No row, as the chosen one went. Whatever comes, a person chooses again: with a key, or with another line.
+    NoneAsItWent,
+}
+
+impl Chosen {
+    /// `None` where nothing is chosen.
+    fn place(self) -> Option<usize> {
+        match self {
+            Chosen::TheRowAt(place) => Some(place),
+            Chosen::NoneYet | Chosen::NoneAsItWent => None,
+        }
+    }
+}
+
 impl Finding {
     /// The list as it opens. Its rows are due.
     pub(crate) fn of(what: WireWhat) -> Finding {
@@ -63,7 +83,7 @@ impl Finding {
             what,
             rows: Vec::new(),
             rows_are_of: None,
-            chosen: 0,
+            chosen: Chosen::NoneYet,
             repository: Repository::IsRead,
         }
     }
@@ -85,13 +105,17 @@ impl Finding {
 
     /// With the `rows` that the core has found by `line`. For another line than before the first is chosen. Where only the
     /// repository is another, the chosen one stays chosen, wherever it is now.
+    ///
+    /// Rows that are not `complete` have none chosen, as a better one may still come: `narrow` is there for `now` before
+    /// the core has read `now`.
     pub(crate) fn with_rows(self, line: String, rows: Vec<WireFound>, complete: bool) -> Finding {
         let chosen = if self.is_of(&line) {
-            self.place_of_the_chosen_in(&rows).unwrap_or(0)
+            self.chosen_among(&rows)
         } else {
-            0
+            Chosen::NoneYet
         };
-        Finding {
+        let chooses_the_first = chosen == Chosen::NoneYet && complete;
+        let found = Finding {
             what: self.what,
             rows,
             rows_are_of: Some(Searched {
@@ -104,21 +128,27 @@ impl Finding {
             } else {
                 Repository::IsStillRead
             },
+        };
+        if chooses_the_first {
+            found.with_the_row_chosen(0)
+        } else {
+            found
         }
     }
 
-    /// Where the chosen row is in `rows`. Two can look the same: it is the one at the same place, if that is one of them.
-    fn place_of_the_chosen_in(&self, rows: &[WireFound]) -> Option<usize> {
-        let chosen = self.chosen()?;
-        let looks_the_same = |place: &usize| {
-            let row = rows.get(*place);
-            row.is_some_and(|row| {
-                (&row.file, &row.name, &row.word) == (&chosen.file, &chosen.name, &chosen.word)
-            })
+    /// What is chosen once `rows` are there. Two rows can look the same: of `new`, `new` the second is chosen still where
+    /// there are two again. Where their number is another nobody can say which of them it was, so it went.
+    fn chosen_among(&self, rows: &[WireFound]) -> Chosen {
+        let Chosen::TheRowAt(place) = self.chosen else {
+            return self.chosen;
         };
-        std::iter::once(self.chosen)
-            .chain(0..rows.len())
-            .find(looks_the_same)
+        let before = places_of_those_like(&self.rows[place], &self.rows);
+        let now = places_of_those_like(&self.rows[place], rows);
+        let which = before.iter().position(|one| *one == place);
+        match which {
+            Some(which) if before.len() == now.len() => Chosen::TheRowAt(now[which]),
+            _ => Chosen::NoneAsItWent,
+        }
     }
 
     /// The rows may be others by now, so they are due for every line.
@@ -133,26 +163,30 @@ impl Finding {
         }
     }
 
-    /// The next row is chosen. At the last one that is the same.
+    /// The next row is chosen. At the last one that is the same, and where nothing is chosen it is the first.
     pub(crate) fn next(self) -> Finding {
-        let last = self.rows.len().saturating_sub(1);
-        Finding {
-            chosen: last.min(self.chosen + 1),
-            ..self
-        }
+        let place = self.chosen.place();
+        self.with_the_row_chosen(place.map_or(0, |place| place + 1))
     }
 
-    /// The one before is chosen. At the first one that is the same.
+    /// The one before is chosen. At the first one that is the same, and where nothing is chosen it is the first.
     pub(crate) fn previous(self) -> Finding {
+        let place = self.chosen.place();
+        self.with_the_row_chosen(place.map_or(0, |place| place.saturating_sub(1)))
+    }
+
+    /// The row at `place` is chosen, or the last where there is none so far down. Without rows nothing changes.
+    fn with_the_row_chosen(self, place: usize) -> Finding {
+        let last = self.rows.len().checked_sub(1);
         Finding {
-            chosen: self.chosen.saturating_sub(1),
+            chosen: last.map_or(self.chosen, |last| Chosen::TheRowAt(last.min(place))),
             ..self
         }
     }
 
-    /// The row that `enter` takes. `None` where there is none.
+    /// The row that `enter` takes. `None` where nothing is chosen.
     pub(crate) fn chosen(&self) -> Option<&WireFound> {
-        self.rows.get(self.chosen)
+        self.rows.get(self.chosen.place()?)
     }
 
     /// What the window shows of the list: the rows around the chosen one, and below them what there is to say, which is
@@ -178,7 +212,8 @@ impl Finding {
     }
 
     fn rows_around_the_chosen(&self) -> Vec<Choice> {
-        let shown = shown_around(self.chosen, self.rows.len());
+        let chosen = self.chosen.place();
+        let shown = shown_around(chosen.unwrap_or(0), self.rows.len());
         let rows: Vec<DrawnRow> = self.rows[shown.clone()].iter().map(DrawnRow::of).collect();
         let widest = |width: fn(&DrawnRow) -> usize| rows.iter().map(width).max().unwrap_or(0);
         let widths = (
@@ -186,9 +221,18 @@ impl Finding {
             widest(|row| row.word.width()),
         );
         let rows = shown.zip(&rows);
-        rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, self.chosen)))
+        rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, chosen)))
             .collect()
     }
+}
+
+/// The places in `rows` of those that look like `row`: the name, the word and the file are the same.
+fn places_of_those_like(row: &WireFound, rows: &[WireFound]) -> Vec<usize> {
+    let looks_like_it = |place: &usize| {
+        let one = &rows[*place];
+        (&one.name, &one.word, &one.file) == (&row.name, &row.word, &row.file)
+    };
+    (0..rows.len()).filter(looks_like_it).collect()
 }
 
 /// One row as the list shows it: `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`. A file has its path alone.

@@ -1086,13 +1086,16 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   (`file_mark` of `workspace`) and reads those that have another one (`definitions_of`), 256 files at a time, and swaps
   each part in. So only what changed is read, whatever changed it, and nobody has to say what that was: a key, an agent or
   another program. The mark is asked for before the file is read, so a file that changes meanwhile is read again by the
-  next reading. It tells its caller of other files and of other definitions, and with nothing new it tells nothing. The
+  next reading. It tells its caller of other files and of other definitions, and with nothing new it tells nothing. A
+  file over 2 MB, by the length in its mark, is listed as a file only: it is never read or parsed for definitions. The
   port `Workers` does many files at once, on half of the machine's threads. A file whose reading panics ends alone.
 - **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
   word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
   only to have one of them. Among 200,000 definitions a search takes 18 ms at most, and `benches/find.rs` holds it to
-  50 ms ([the measurements](measurements/2026-12-30-find.md)).
+  50 ms ([the measurements](measurements/2026-12-30-find.md)). **Known limits:** a line of many words takes longer, and
+  what is typed meanwhile waits for it; a pasted line may be of any length; and a name in another Unicode form than the
+  typed one is not found.
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
   one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
   thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody and nobody waits for it: "serving" is
@@ -1248,12 +1251,18 @@ names them.
   list knows the line that its rows are of. While that is not the line in the prompt, the rows are due, and the next
   request that nothing else goes before is a `find` for the line as it is at that moment. So of `n`, `o` and `w` typed
   fast there are two searches at most, and there is none to take back. The old rows stay until others come. No letter
-  waits for the core; a key that takes or chooses a row waits until the rows are of its line. For another line the first
-  row is chosen. The push `list_read` makes the rows due as well, and then the chosen one stays chosen. The core is told
-  to look at the disk when the list opens and when a row was refused.
+  waits for the core; a key that takes or chooses a row waits until the rows are of its line. The push `list_read` makes
+  the rows due as well. The core is told to look at the disk when the list opens and when a row was refused.
+  That no row is chosen is a state of this list, and then none is drawn as the chosen one. It is so where there is no
+  row, while the rows are not `complete`, and where the chosen row went. Once all rows of a line are there the first is
+  chosen, but not in the place of one that went: a key or another line chooses again. A chosen row stays chosen when other
+  rows come. Of two that look the same it is the second still if it was, and it went if there are more or fewer of them
+  now.
   `prompt_accept` adds as from the other list, but the prompt stays open until the block has come. A refusal is said in a
-  row below the others, and the line stays, so that the person can choose again; the keys behind the `enter` were for the
-  block and are let go. The marked letters have the color of a match, over the list's own ground.
+  row below the others, and the line stays, so that the person can choose again. A refused search is said there too, and
+  its line then has no rows: only another line or a push has the core asked again. After each of these, and after an
+  `enter` with nothing chosen, the keys in line behind it are let go: they were for the block. The marked letters have the
+  color of a match, over the list's own ground.
 
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is

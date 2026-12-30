@@ -822,12 +822,14 @@ fn a_task_by(chance: &mut Chance) -> Vec<String> {
     keys.map(|key| key.to_string()).collect()
 }
 
-/// The same with something of the repository found before each change, or a list that is closed again.
+/// The same with something of the repository found before each change, or a list that is closed again. There is no redo: it
+/// could bring back what was typed in a found block, and the next find of that block may then be refused or not.
 fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
     let changes = 2 + chance.below(4);
     let a_find_and_a_change = |_| {
         let mut keys = a_find_by(chance);
-        keys.extend(a_change_by(chance));
+        let change = a_change_by(chance).into_iter();
+        keys.extend(change.filter(|key| key != "ctrl-r"));
         keys
     };
     (0..changes).flat_map(a_find_and_a_change).collect()
@@ -844,7 +846,7 @@ fn a_find_by(chance: &mut Chance) -> Vec<String> {
         "s y s x backspace t enter i j k escape u",
         "n o w escape",
         "n backspace backspace",
-        "z z z enter ctrl-n escape",
+        "z z z ctrl-n escape",
         "s y s enter i x escape u",
         "c l o ctrl-n enter",
         "f i x enter",
