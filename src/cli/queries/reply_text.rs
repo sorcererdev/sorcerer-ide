@@ -2,8 +2,9 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
-    WireFound, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
+    WireFileInside, WireFolder, WireFound, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd,
+    WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession,
+    WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -119,6 +120,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
         Answer::Found { rows, .. } => found_text(rows),
+        Answer::Inside { folders, files } => inside_text(folders, files),
         Answer::Typed { group, .. } => format!("typed, in group {group}"),
         Answer::Undone { group, .. } => format!("undone: group {group}"),
         Answer::Redone { group, .. } => format!("redone: group {group}"),
@@ -439,6 +441,57 @@ fn found_text(rows: &[WireFound]) -> String {
         (None, None) => row.file.clone(),
     };
     rows.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// One line for each thing inside: `src/kernel  folder`, `src/lib.rs  file` or `fn now, lines 35-37 of src/a.rs`. A path
+/// that has nothing to give is a line too: `src/old: gone`, with the reason of one that is refused.
+fn inside_text(folders: &[WireFolder], files: &[WireFileInside]) -> String {
+    let folders = folders.iter().flat_map(lines_of_a_folder);
+    let files = files.iter().flat_map(lines_of_a_file);
+    folders.chain(files).collect::<Vec<_>>().join("\n")
+}
+
+fn lines_of_a_folder(folder: &WireFolder) -> Vec<String> {
+    if folder.is != "there" {
+        return vec![nothing_inside_text(
+            &folder.path,
+            &folder.is,
+            folder.reason.as_deref(),
+        )];
+    }
+    let entries = folder.entries.iter();
+    entries
+        .map(|entry| match folder.path.as_str() {
+            "" => format!("{}  {}", entry.name, entry.is),
+            path => format!("{path}/{}  {}", entry.name, entry.is),
+        })
+        .collect()
+}
+
+fn lines_of_a_file(inside: &WireFileInside) -> Vec<String> {
+    let WireFileInside {
+        file,
+        is,
+        definitions,
+        reason,
+    } = inside;
+    if is != "listed" {
+        return vec![nothing_inside_text(file, is, reason.as_deref())];
+    }
+    let definitions = definitions.iter();
+    definitions
+        .map(|found| {
+            let lines = lines_text(found.lines);
+            format!("{} {}, {lines} of {file}", found.word, found.name)
+        })
+        .collect()
+}
+
+fn nothing_inside_text(path: &str, is: &str, reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!("{path}: {is}: {reason}"),
+        None => format!("{path}: {is}"),
+    }
 }
 
 /// One line a file: `saved src/a.rs`, or `src/a.rs: ` and why it was not saved.

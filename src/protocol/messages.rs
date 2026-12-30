@@ -124,6 +124,13 @@ pub enum Request {
     /// The definitions, the files or the lines of the repository that have what was typed. Read as JSON:
     /// `{"ask":"find","what":"definitions","typed":"now clock"}`.
     Find { what: WireWhat, typed: String },
+    /// What is in each of these folders and no deeper, and what is defined in each of these files, for a tree of them. The
+    /// root is the folder `""`. More than 256 paths are refused as `too_many_paths`. Read as JSON:
+    /// `{"ask":"inside","folders":["","src"],"files":["src/lib.rs"]}`.
+    Inside {
+        folders: Vec<String>,
+        files: Vec<String>,
+    },
     /// All that agents changed and no person has reviewed, by the agents that did it.
     ToReview,
     /// The rows are reviewed from now on, as the person has read them and agrees. No text changes.
@@ -262,6 +269,63 @@ pub struct WireByteInFile {
     pub version: String,
     /// Counted from the start of the file.
     pub byte: usize,
+}
+
+/// A folder and what is in it. `src` with a folder and a file is, on one line, `{"path":"src","is":"there","entries":[
+/// {"name":"kernel","is":"folder","ignored":false,"leads_to":null},
+/// {"name":"lib.rs","is":"file","ignored":false,"leads_to":null}],"more":0,"reason":null}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFolder {
+    /// As it was asked for; empty for the root.
+    pub path: String,
+    /// `there`, `gone` when no folder is there, or `refused`.
+    pub is: String,
+    /// The folders first, then the files and the links, each by name: 1,000 at most. Empty unless `is` is `there`.
+    pub entries: Vec<WireEntry>,
+    /// How many more the folder has.
+    pub more: usize,
+    /// Why it is refused, for a person to read.
+    pub reason: Option<String>,
+}
+
+/// One thing in a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireEntry {
+    /// Its own name, such as `lib.rs`.
+    pub name: String,
+    /// `folder`, `file` or `link`.
+    pub is: String,
+    /// Whether Git ignores it.
+    pub ignored: bool,
+    /// For a link where it leads, in its own words, such as `../shared/a.rs`.
+    pub leads_to: Option<String>,
+}
+
+/// A file and what is defined in it. `src/a.rs` with one function is, on one line, `{"file":"src/a.rs","is":"listed",
+/// "definitions":[{"node":{…},"word":"fn","name":"now","lines":[1,3]}],"reason":null}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFileInside {
+    /// As it was asked for.
+    pub file: String,
+    /// `listed`, `does_not_parse`, `has_none` for a language without definitions and a text over 2 MB, `gone` or `refused`.
+    pub is: String,
+    /// In the order of the file. Empty unless `is` is `listed`.
+    pub definitions: Vec<WireDefinitionInside>,
+    /// Why it is refused, for a person to read.
+    pub reason: Option<String>,
+}
+
+/// One definition of a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDefinitionInside {
+    /// The node that `AddBlock` is to be given.
+    pub node: WireNode,
+    /// What it is, in the language's own word: `fn`, `impl`, `section`.
+    pub word: String,
+    /// Its own name, such as `now`. One whose lines are within another's is inside that one.
+    pub name: String,
+    /// Its first and last lines, counted from 1, with its doc comment and its attributes.
+    pub lines: (usize, usize),
 }
 
 /// A definition that may be deleted, with all that the question about it names. The node of `now` in version A is
@@ -657,6 +721,11 @@ pub enum Answer {
         /// Whether more were found than `rows` has.
         #[serde(default)]
         more: bool,
+    },
+    /// What is inside each path of an `Inside`, in its order. One that is gone or refused says so for itself.
+    Inside {
+        folders: Vec<WireFolder>,
+        files: Vec<WireFileInside>,
     },
     /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
     /// number of the change in each block's file. `changes` has every change after the ones that the

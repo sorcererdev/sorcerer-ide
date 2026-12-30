@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 use crate::agents::queries::sessions::sessions;
 use crate::agents::{NotStarted, SessionNow};
 use crate::definitions::commands::ask_for_a_reading::ask_for_a_reading;
+use crate::definitions::commands::read_the_repository::LONGEST_FILE_PARSED;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
@@ -37,10 +38,11 @@ use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireByteInFile, WireDefinition, WireDocument, WireEdit, WireEvent, WireFound, WireFoundLine,
-    WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal,
-    WireReviewGroup, WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile,
-    WireSession, WireUnsaved, WireWhat,
+    WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit, WireEntry,
+    WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade, WireNode,
+    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
+    WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -67,13 +69,15 @@ use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::main::Workspace;
+use crate::workspace::queries::definitions_in::{DefinitionsIn, definitions_in};
 use crate::workspace::queries::files::files;
+use crate::workspace::queries::folder::folder;
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
 use crate::workspace::{
-    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, NodeLine, NodeNow,
-    Refusal, ToGit,
+    Author, Beside, ChangeNumber, Entry, EntryIs, Event, FilePath, FolderPath, HeldNode,
+    LastChange, ListedDefinition, NodeLine, NodeNow, Refusal, ToGit,
 };
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
@@ -251,6 +255,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             nodes_of_a_file_to_add(protocol, &document, &file)
         }
         Request::Find { what, typed } => what_is_found(protocol, what, typed),
+        Request::Inside { folders, files } => what_is_inside(workspace, &folders, &files),
         Request::TypeInBlocks {
             document,
             edits,
@@ -627,6 +632,97 @@ fn wire_found_line(line: FoundLine) -> WireFoundLine {
 fn wire_marks(marks: Vec<Range<usize>>) -> Vec<(usize, usize)> {
     let marks = marks.into_iter();
     marks.map(|mark| (mark.start, mark.end)).collect()
+}
+
+/// The most paths that one `Inside` may name.
+const MOST_PATHS: usize = 256;
+
+/// `Inside`: what is in each folder and what is defined in each file. One that is gone or refused says so for itself, so
+/// the others are given.
+fn what_is_inside(
+    workspace: &Workspace,
+    folders: &[String],
+    files: &[String],
+) -> Result<Answer, Refused> {
+    let paths = folders.len() + files.len();
+    if paths > MOST_PATHS {
+        return Err(refusal_of(
+            "too_many_paths",
+            format!("{paths} paths are more than the {MOST_PATHS} that one request may name."),
+        ));
+    }
+    let folders = folders.iter().map(|path| wire_folder(workspace, path));
+    let files = files.iter().map(|file| wire_file_inside(workspace, file));
+    Ok(Answer::Inside {
+        folders: folders.collect(),
+        files: files.collect(),
+    })
+}
+
+fn wire_folder(workspace: &Workspace, path: &str) -> WireFolder {
+    let with_nothing = |is: &str, reason: Option<String>| WireFolder {
+        path: path.to_string(),
+        is: is.to_string(),
+        entries: Vec::new(),
+        more: 0,
+        reason,
+    };
+    match FolderPath::new(path).and_then(|asked| folder(workspace, &asked)) {
+        Ok(Some(now)) => WireFolder {
+            entries: now.entries.into_iter().map(wire_entry).collect(),
+            more: now.more,
+            ..with_nothing("there", None)
+        },
+        Ok(None) => with_nothing("gone", None),
+        Err(refusal) => with_nothing("refused", Some(refusal.text())),
+    }
+}
+
+fn wire_entry(entry: Entry) -> WireEntry {
+    let (is, leads_to) = match entry.is {
+        EntryIs::Folder => ("folder", None),
+        EntryIs::File => ("file", None),
+        EntryIs::Link { leads_to } => ("link", Some(leads_to)),
+    };
+    WireEntry {
+        name: entry.name,
+        is: is.to_string(),
+        ignored: entry.to_git == ToGit::Ignored,
+        leads_to,
+    }
+}
+
+fn wire_file_inside(workspace: &Workspace, file: &str) -> WireFileInside {
+    let with_nothing = |is: &str, reason: Option<String>| WireFileInside {
+        file: file.to_string(),
+        is: is.to_string(),
+        definitions: Vec::new(),
+        reason,
+    };
+    let found =
+        FilePath::new(file).and_then(|file| definitions_in(workspace, &file, LONGEST_FILE_PARSED));
+    match found {
+        Ok(DefinitionsIn::Listed(definitions)) => WireFileInside {
+            definitions: definitions
+                .into_iter()
+                .map(wire_definition_inside)
+                .collect(),
+            ..with_nothing("listed", None)
+        },
+        Ok(DefinitionsIn::DoesNotParse) => with_nothing("does_not_parse", None),
+        Ok(DefinitionsIn::HasNone) => with_nothing("has_none", None),
+        Err(Refusal::NoSuchFile { .. }) => with_nothing("gone", None),
+        Err(refusal) => with_nothing("refused", Some(refusal.text())),
+    }
+}
+
+fn wire_definition_inside(definition: ListedDefinition) -> WireDefinitionInside {
+    WireDefinitionInside {
+        node: wire_node(definition.node),
+        word: definition.word,
+        name: definition.name,
+        lines: definition.lines,
+    }
 }
 
 fn wire_saved_file(saved: SavedFile) -> WireSavedFile {

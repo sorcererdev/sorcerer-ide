@@ -18,7 +18,7 @@ const FILES_IN_A_PART: usize = 256;
 
 /// The most bytes of a file whose definitions are looked for: 2 MB. A longer one, such as a table that a program wrote,
 /// takes too long to parse. It has no definitions, and its text is searched all the same.
-const LONGEST_FILE_PARSED: usize = 2_000_000;
+pub const LONGEST_FILE_PARSED: usize = 2_000_000;
 
 /// The most bytes of a file that is read at all: 16 MB. A longer one is listed as a file and nothing more, and no byte of
 /// it is read.

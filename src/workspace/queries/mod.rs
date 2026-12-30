@@ -5,6 +5,7 @@
 pub mod changes_after;
 pub mod definition_at;
 pub mod definitions_holding;
+pub mod definitions_in;
 pub mod deletion_of;
 pub mod every_file;
 pub mod file_after;

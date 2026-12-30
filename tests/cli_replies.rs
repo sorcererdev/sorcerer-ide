@@ -7,10 +7,10 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireAgent, WireBlock, WireByteInFile, WireDefinition, WireDocument,
-    WireEvent, WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
-    WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession,
-    WireUnsaved,
+    Answer, LinkError, Reply, WireAgent, WireBlock, WireByteInFile, WireDefinition,
+    WireDefinitionInside, WireDocument, WireEntry, WireEvent, WireFileInside, WireFolder,
+    WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
+    WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -690,6 +690,53 @@ fn a_found_line_says_its_file_its_number_and_its_text() {
 
     let expected = "src/platform/adapters/fixed_clock.rs:36  self.time";
     assert_eq!(reply_text(&found).text, expected);
+}
+
+#[test]
+fn what_is_inside_has_a_line_for_each_thing() {
+    let folder = |path: &str, is: &str, entries| WireFolder {
+        path: path.to_string(),
+        is: is.to_string(),
+        entries,
+        more: 0,
+        reason: None,
+    };
+    let entry = |name: &str, is: &str| WireEntry {
+        name: name.to_string(),
+        is: is.to_string(),
+        ignored: false,
+        leads_to: None,
+    };
+    let now = WireDefinitionInside {
+        node: node_107(),
+        word: "fn".to_string(),
+        name: "now".to_string(),
+        lines: (35, 37),
+    };
+    let file = |file: &str, is: &str, definitions, reason: Option<&str>| WireFileInside {
+        file: file.to_string(),
+        is: is.to_string(),
+        definitions,
+        reason: reason.map(str::to_string),
+    };
+    let inside = Reply::Ok(Answer::Inside {
+        folders: vec![
+            folder("", "there", vec![entry("src", "folder")]),
+            folder("src", "there", vec![entry("a.rs", "file")]),
+            folder("old", "gone", vec![]),
+        ],
+        files: vec![
+            file("src/a.rs", "listed", vec![now], None),
+            file("../b.rs", "refused", vec![], Some("it is outside.")),
+        ],
+    });
+
+    let expected = "src  folder\n\
+                    src/a.rs  file\n\
+                    old: gone\n\
+                    fn now, lines 35-37 of src/a.rs\n\
+                    ../b.rs: refused: it is outside.";
+    assert_eq!(reply_text(&inside).text, expected);
 }
 
 #[test]

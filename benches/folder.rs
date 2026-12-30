@@ -10,10 +10,18 @@ mod harness;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::definitions::main::Definitions;
+use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
+use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::main::Protocol;
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request};
+use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::FolderPath;
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::every_file::every_file;
@@ -46,6 +54,7 @@ fn main() {
         one_folder(&workspace, "src/m7/p7", 2),
         one_folder(&workspace, FULL, 2),
         one_folder(&workspace, LARGE, 25),
+        what_is_inside_20_folders(&workspace),
         the_list_of_files(&workspace),
         a_later_reading(&workspace),
     ];
@@ -85,6 +94,47 @@ fn one_folder(workspace: &Workspace, path: &str, budget: u64) -> Result {
     let name = format!("the folder `{path}`, {entries} entries");
     let budget = Duration::from_millis(budget);
     measure(&name, budget, RUNS_OF_A_FOLDER, || (), |()| now())
+}
+
+/// What a window asks when it comes back with 20 folders open, of 50 entries each, from the request to the text of the
+/// reply.
+fn what_is_inside_20_folders(workspace: &Arc<Workspace>) -> Result {
+    let protocol = protocol_over(workspace);
+    let folders: Vec<String> = (0..20).map(|number| format!("src/m{number}")).collect();
+    let request = Request::Inside {
+        folders,
+        files: Vec::new(),
+    };
+    let ask = || {
+        let reply = answer(&protocol, request.clone());
+        assert!(matches!(reply, Reply::Ok(Answer::Inside { .. })));
+        serde_json::to_string(&reply).expect("the reply is written")
+    };
+    let budget = Duration::from_millis(10);
+    let name = "`inside` for 20 folders of 50 entries";
+    measure(name, budget, RUNS_OF_A_FOLDER, || (), |()| ask())
+}
+
+/// The protocol over the workspace on the disk. No other feature is asked anything.
+fn protocol_over(workspace: &Arc<Workspace>) -> Protocol {
+    let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
+    let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
+    let documents = Arc::new(Documents::in_memory(Arc::clone(workspace)));
+    let review = Review::in_memory(
+        Arc::clone(workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        Arc::clone(&clock) as Arc<_>,
+    );
+    let tasks = Tasks::in_memory(Arc::clone(&documents), Arc::clone(&agents), clock);
+    Protocol::in_memory(
+        Arc::clone(workspace),
+        agents,
+        documents,
+        Arc::new(Definitions::in_memory(Arc::clone(workspace))),
+        Arc::new(review),
+        Arc::new(tasks),
+    )
 }
 
 /// Every file on the disk, those that Git ignores too. It is a part of each reading.

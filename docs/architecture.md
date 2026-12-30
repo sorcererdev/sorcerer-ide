@@ -1164,6 +1164,12 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   is made, and a push waits behind the reply that is being made. So whoever searched the list before hears of the new one
   after the answer, and asks again. When the files cannot be listed the first time, that is told as well, and the next
   search says why. No command of the command line searches.
+- **What is inside a folder or a file, on the wire.** `{"ask":"inside","folders":["","src"],"files":["src/lib.rs"]}` is
+  asked by a window that shows a tree. It gives what is in each folder and no deeper (`folder` of `workspace`), and what
+  is defined in each file with the node that `add_block` takes (`definitions_in`). A file of a language without
+  definitions and one over 2 MB say `has_none`, and no byte of them is read. A path that is gone or refused says so for
+  itself, so one that went does not hide the others. Only more than 256 paths are refused as a whole. It is answered with
+  no command lock and changes nothing, and it does not ask the list of the repository, so it needs no reading.
 
 ## The view and the window
 

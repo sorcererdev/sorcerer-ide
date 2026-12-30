@@ -4,14 +4,13 @@ use std::fmt::Write;
 
 use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
-use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::listed_definition::ListedDefinition;
-use crate::workspace::internals::domain::open_file::OpenFile;
 use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_now::{file_first_read, in_nodes, text_of_a_file_not_open};
+use crate::workspace::queries::definitions_in::{DefinitionsIn, definitions_of_the_text};
+use crate::workspace::queries::file_now::text_of_a_file_not_open;
 
 /// Which file to read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,32 +54,23 @@ pub fn text_and_definitions(
     Ok(TextAndDefinitions {
         text: in_as_many_bytes(&text),
         version: text.version(),
-        definitions: definitions_in(workspace, &open, request, text),
+        definitions: definitions_to_find(workspace, &open, request, text),
     })
 }
 
-/// The definitions in `text`, the text of the file now, or `None` where it does not parse. A held file that was parsed
-/// already is not parsed again.
-fn definitions_in(
+/// The definitions in `text`, the text of the file now, as a search wants them: an empty list where there can be none,
+/// and `None` where the text does not parse.
+fn definitions_to_find(
     workspace: &Workspace,
     open: &OpenFiles,
     request: &TextAndDefinitionsRequest,
     text: Text,
 ) -> Option<Vec<ListedDefinition>> {
-    let path = &request.file;
-    let facts = workspace.parser.line_facts(path);
-    if facts.definition_kinds.is_empty() || text.len() > request.longest_parsed {
-        return Some(Vec::new());
-    }
-    let file = match open.get(path) {
-        Some(held) => OpenFile::clone(held),
-        None => file_first_read(workspace, path, text, open.last_change(path)),
-    };
-    let in_nodes = in_nodes(workspace, path, file);
-    let file = in_nodes.file();
-    match file.tree().parse() {
-        Parse::Clean => Some(ListedDefinition::all_of(file, &facts)),
-        Parse::Broken => None,
+    let longest = request.longest_parsed;
+    match definitions_of_the_text(workspace, open, &request.file, text, longest) {
+        DefinitionsIn::Listed(definitions) => Some(definitions),
+        DefinitionsIn::HasNone => Some(Vec::new()),
+        DefinitionsIn::DoesNotParse => None,
     }
 }
 
