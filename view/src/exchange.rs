@@ -42,6 +42,8 @@ pub(crate) enum Asked {
     Nodes { file: String },
     /// The definitions or the files of the repository that have what was `typed`, for the list to find one in.
     Found { what: WireWhat, typed: String },
+    /// A new file at the path `file`, to be added as a block then.
+    Created { file: String },
     /// A block, to be added.
     Added,
     /// A block, to be taken out.
@@ -79,6 +81,10 @@ enum Wanted {
     Files,
     /// The nodes of `file` that may be added.
     Nodes {
+        file: String,
+    },
+    /// A new `file` with nothing in it, to be added then.
+    Create {
         file: String,
     },
     /// `node` of `file` as a block at `place`, or the whole file with no node.
@@ -283,6 +289,9 @@ impl Exchange {
                 request_for_the_nodes(document, &file),
                 Asked::Nodes { file },
             )),
+            Some(Wanted::Create { file }) => {
+                Some((request_to_create(&file), Asked::Created { file }))
+            }
             Some(Wanted::Add { file, node, place }) => {
                 Some((request_to_add(document, file, node, place), Asked::Added))
             }
@@ -374,6 +383,11 @@ impl Exchange {
         self.wanted = Some(Wanted::Nodes { file });
     }
 
+    /// Has `file` made, with nothing in it, to be added as a block then.
+    pub(crate) fn ask_to_create(&mut self, file: String) {
+        self.wanted = Some(Wanted::Create { file });
+    }
+
     /// Has `node` of `file` added as a block at `place`, unless the document shows it already.
     pub(crate) fn ask_to_add(&mut self, file: String, node: Option<WireNode>, place: WirePlace) {
         self.wanted = Some(Wanted::Add { file, node, place });
@@ -383,10 +397,12 @@ impl Exchange {
     pub(crate) fn is_adding_a_block(&self) -> bool {
         matches!(
             self.wanted,
-            Some(Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. }))
+            Some(
+                Wanted::Create { .. } | Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. })
+            )
         ) || matches!(
             self.awaited,
-            Some(Asked::Added | Asked::Review(ReviewStep::Add { .. }))
+            Some(Asked::Created { .. } | Asked::Added | Asked::Review(ReviewStep::Add { .. }))
         )
     }
 
@@ -513,6 +529,7 @@ impl Exchange {
                 | Wanted::Save
                 | Wanted::Files
                 | Wanted::Nodes { .. }
+                | Wanted::Create { .. }
                 | Wanted::Add { .. }
                 | Wanted::Remove(_)
                 | Wanted::Definition { .. }
@@ -814,6 +831,14 @@ fn request_for_the_nodes(document: &str, file: &str) -> Request {
     Request::NodesToAdd {
         document: document.to_string(),
         file: file.to_string(),
+    }
+}
+
+/// The new file is empty: what is typed in its block is its text.
+fn request_to_create(file: &str) -> Request {
+    Request::CreateFile {
+        file: file.to_string(),
+        text: String::new(),
     }
 }
 

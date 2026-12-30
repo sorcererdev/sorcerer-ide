@@ -602,8 +602,16 @@ fn a_q_behind_the_last_a_closes_the_panel() {
 /// nothing back, and the `s` stops no task.
 #[test]
 fn what_begins_a_line_closes_the_panel_first() {
-    for keys in ["space t", "space a", "space f", "space s s", "/", ":"] {
-        for (letters, line) in [("m a k e", "make"), ("u s e", "use")] {
+    for (keys, begun_with) in [
+        ("space t", ""),
+        ("space a", ""),
+        ("space f", ""),
+        ("space n", "src/"),
+        ("space s s", ""),
+        ("/", ""),
+        (":", ""),
+    ] {
+        for (letters, typed) in [("m a k e", "make"), ("u s e", "use")] {
             let mut view = view_with_one_task_at_work();
 
             press(&mut view, "k");
@@ -621,7 +629,8 @@ fn what_begins_a_line_closes_the_panel_first() {
             let is_harmless = matches!(asked, None | Some(Request::Find { .. }));
             assert!(is_harmless, "{keys} {letters}: {asked:?}");
             assert_eq!(view.frame().panel, None, "{keys}");
-            assert_eq!(view.frame().prompt.as_deref(), Some(line), "{keys}");
+            let line = format!("{begun_with}{typed}");
+            assert_eq!(view.frame().prompt, Some(line), "{keys}");
         }
     }
 }

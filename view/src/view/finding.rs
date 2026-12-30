@@ -133,8 +133,9 @@ impl View {
         self.set_prompt(prompt.map(Prompt::with_the_rows_in_doubt));
     }
 
-    /// The chosen row is not shown, which is said. The list and its line stay, for the person to choose again, and the core
-    /// is to look at the disk, where the row may have changed. What was typed behind it was for the block, and is let go.
+    /// The chosen row is not shown, or there is no new file, which is said. The prompt and its line stay, for the person
+    /// to choose again or to mend the path. The core is to look at the disk, where the row may have changed. What was typed
+    /// behind it was for the block, and is let go.
     pub(super) fn stay_in_the_list_after(&mut self, refusal: &WireRefusal) {
         self.exchange.let_go_of_the_keys_in_line();
         self.end_the_row_saying(why_it_is_not_shown(refusal));

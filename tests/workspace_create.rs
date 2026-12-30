@@ -156,6 +156,29 @@ fn save_writes_a_new_file() {
     assert_eq!(disk.read(NEW).as_deref(), Some(OTHER_TEXT));
 }
 
+/// Also in a folder that is not there yet.
+#[test]
+fn an_empty_file_of_every_kind_is_made() {
+    for path in [
+        "a.rs",
+        "a.toml",
+        "a.md",
+        "a.json",
+        "a.yml",
+        "a.yaml",
+        "a.txt",
+        "new/folder/a.rs",
+    ] {
+        let (workspace, disk) = Workspace::in_memory();
+
+        create(&workspace, path, "").unwrap();
+        assert_eq!(disk.read(path), None, "{path}");
+        save(&workspace, Some(path)).unwrap();
+
+        assert_eq!(disk.read(path).as_deref(), Some(""), "{path}");
+    }
+}
+
 #[test]
 fn a_file_already_there_is_refused() {
     let held_version = |workspace: &Workspace| all_nodes(workspace, NEW).unwrap()[0].id.version;

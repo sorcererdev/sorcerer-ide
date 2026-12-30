@@ -12,8 +12,9 @@ use sorcerer_ide::documents::commands::undo::Undone;
 use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, Place,
 };
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
-use sorcerer_ide::workspace::{LastChange, NodeLine, Refusal};
+use sorcerer_ide::workspace::{Author, LastChange, NodeLine, Refusal};
 use support::document_core::{
     AGENT, Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, file, is_a_root, numbers,
 };
@@ -481,6 +482,24 @@ fn the_last_block_goes_with_edits_unsaved_and_they_are_saved() {
     assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
     assert_ne!(core.text(A_PATH), VERSION_A);
     assert_eq!(core.space_w(), NO_FILE);
+}
+
+#[test]
+fn a_new_file_whose_block_was_taken_out_is_still_saved() {
+    let core = Core::over(A_PATH, VERSION_A);
+    let new = CreateFileRequest {
+        file: file("src/new.rs"),
+        text: String::new(),
+        author: Author::Person,
+    };
+    create_file(&core.workspace, &new).unwrap();
+    let added = core.try_to_add("src/new.rs", None, Place::Bottom).unwrap();
+    core.take_out(added.block.number.0);
+    assert_eq!(core.disk.read("src/new.rs"), None);
+
+    assert_eq!(core.space_w(), ["src/new.rs"]);
+
+    assert_eq!(core.disk.read("src/new.rs").as_deref(), Some(""));
 }
 
 #[test]

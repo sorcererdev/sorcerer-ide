@@ -45,9 +45,10 @@ const FUNCTIONS: usize = 4;
 const CHANGED_SINCE: &str = "the code changed since";
 
 /// The keys to press, those more often that do more.
-const KEYS: [&str; 28] = [
+const KEYS: [&str; 29] = [
     "j", "j", "j", "k", "k", "k", "tab", "ctrl-d", "ctrl-u", "a", "a", "a", "x", "x", "x", "y",
     "y", "n", "g", "u", "ctrl-r", "enter", "s", "s", "q", "space t", "space a", "space f",
+    "space n",
 ];
 
 /// One thing that a person does with the panel open.
@@ -190,7 +191,8 @@ fn another_window_gives_a_task(desk: &Desk) {
 /// Up to 6 keys and turns of the wheel. Behind an `enter` or a `q` there is only the wheel, as a key would be for the
 /// code. Behind a `space t` the keys are an instruction, and an `enter` gives it. No `g`
 /// comes at once behind a `y`: the core may list a file for a moment longer that the `y` has deleted. Nor does an `enter`
-/// behind a `space a` or a `space f`: the core reads the repository meanwhile, so there may be no row yet to take.
+/// behind a `space a` or a `space f`: the core reads the repository meanwhile, so there may be no row yet to take. Nor
+/// behind a `space n`, which would make a file of no use here.
 fn some_done_by(chance: &mut Chance) -> Vec<Done> {
     let mut some = Vec::new();
     for _ in 0..1 + chance.below(6) {
@@ -201,8 +203,8 @@ fn some_done_by(chance: &mut Chance) -> Vec<Done> {
         let is_the_wheel = chance.is_one_in(4) || is_over;
         let reads_too_soon = key == Done::Key("g") && is_there("y");
         let finds = is_there("space a") || is_there("space f");
-        let takes_a_row = key == Done::Key("enter") && finds;
-        some.push(if is_the_wheel || reads_too_soon || takes_a_row {
+        let accepts_the_line = key == Done::Key("enter") && (finds || is_there("space n"));
+        some.push(if is_the_wheel || reads_too_soon || accepts_the_line {
             Done::Wheel(turned)
         } else {
             key

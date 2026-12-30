@@ -192,6 +192,11 @@ static REGISTRY: &[Entry] = &[
         "Finds a file of the repository by a few letters, shows it below the cursor and goes to it.",
     ),
     entry(
+        "new_file",
+        "",
+        "Asks for the path of a new file, makes it below the cursor and goes to it, or shows the one that is there.",
+    ),
+    entry(
         "remove_from_document",
         "",
         "Takes the block with the cursor out of the document, and leaves its file as it is.",

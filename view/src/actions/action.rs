@@ -266,6 +266,9 @@ pub enum Action {
     /// Opens the list of every definition or every file of the repository, which the prompt's line finds by a few letters.
     /// `PromptAccept` shows the chosen one in the document and goes to it.
     Find(WireWhat),
+    /// Opens the prompt for the path of a new file, which begins with the folder of the first head's file. `PromptAccept`
+    /// makes it, shows it in the document and goes to it. A file that is there already is only shown.
+    NewFile,
     /// Takes the block with the first head out of the document. Its file stays as it is.
     RemoveFromDocument,
     /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
@@ -329,6 +332,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("add_to_document", Action::AddToDocument),
     ("find_definition", Action::Find(WireWhat::Definitions)),
     ("find_file", Action::Find(WireWhat::Files)),
+    ("new_file", Action::NewFile),
     ("remove_from_document", Action::RemoveFromDocument),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
@@ -621,6 +625,7 @@ impl Action {
             | Action::PromptDeleteBack
             | Action::AddToDocument
             | Action::Find(_)
+            | Action::NewFile
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask

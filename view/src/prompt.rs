@@ -1,6 +1,6 @@
 //! The prompt: one line in which a person types the action to run, what narrows the list to add from
-//! or that of the document's lines, what finds a definition of the repository, the text to look for, or what an agent is
-//! to do.
+//! or that of the document's lines, what finds a definition of the repository, the text to look for, what an agent is
+//! to do, or the path of a new file.
 
 use sorcerer_ide::protocol::messages::{WireFound, WireNodeToAdd, WireWhat};
 
@@ -11,7 +11,7 @@ use crate::finding::Finding;
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
 
-/// The line typed so far, without the key that opened the prompt. It is empty to begin with.
+/// The line typed so far, without the key that opened the prompt. It is empty to begin with, but for a new file's.
 ///
 /// The line asks for an action, it is looked for in the document, or it narrows a list. A list is
 /// open only while the line is, and the row that is chosen is always one that the line leaves. The list of the
@@ -36,6 +36,8 @@ enum AsksFor {
     ALine,
     /// An instruction for an agent, about this code. `None` once the code is gone.
     ATask(Option<CodeOfATask>),
+    /// The path of a file to make.
+    ANewFile,
 }
 
 impl Prompt {
@@ -79,6 +81,14 @@ impl Prompt {
         }
     }
 
+    /// The prompt whose line is the path of a new file. It begins with the `folder` that the person is likely to mean.
+    pub(crate) fn for_a_new_file(folder: String) -> Prompt {
+        Prompt {
+            line: folder,
+            asks_for: AsksFor::ANewFile,
+        }
+    }
+
     pub fn line(&self) -> &str {
         &self.line
     }
@@ -91,7 +101,8 @@ impl Prompt {
             AsksFor::ABlockToAdd(_)
             | AsksFor::APlaceInTheRepository(_)
             | AsksFor::ALine
-            | AsksFor::ATask(_) => "",
+            | AsksFor::ATask(_)
+            | AsksFor::ANewFile => "",
         }
     }
 
@@ -117,7 +128,7 @@ impl Prompt {
     pub(crate) fn has_a_list(&self) -> bool {
         match self.asks_for {
             AsksFor::ABlockToAdd(_) | AsksFor::APlaceInTheRepository(_) | AsksFor::ALine => true,
-            AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(_) => false,
+            AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(_) | AsksFor::ANewFile => false,
         }
     }
 
@@ -144,6 +155,11 @@ impl Prompt {
     /// Whether the line is an instruction for an agent.
     pub(crate) fn is_for_a_task(&self) -> bool {
         matches!(self.asks_for, AsksFor::ATask(_))
+    }
+
+    /// Whether the line is the path of a new file.
+    pub(crate) fn is_for_a_new_file(&self) -> bool {
+        self.asks_for == AsksFor::ANewFile
     }
 
     /// The code that a task is given for. `None` when it is gone, and where the line asks for something else.

@@ -155,10 +155,26 @@ impl View {
                     byte: *at,
                 });
             }
-            (Some(Asked::Added), Reply::Refused(refusal)) if self.is_finding() => {
+            (Some(Asked::Created { file }), Reply::Ok(Answer::Created { .. })) => {
+                self.show_the_file_that_is_there(file);
+            }
+            (Some(Asked::Created { file }), Reply::Refused(refusal))
+                if refusal.reason == "already_there" =>
+            {
+                self.show_the_file_that_is_there(file);
+            }
+            (Some(Asked::Created { .. }), Reply::Refused(refusal)) => {
                 self.stay_in_the_list_after(refusal);
             }
-            (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
+            (Some(Asked::Added), Reply::Refused(refusal))
+                if self.is_finding() || self.is_naming_a_file() =>
+            {
+                self.stay_in_the_list_after(refusal);
+            }
+            (
+                Some(Asked::Files | Asked::Nodes { .. } | Asked::Created { .. } | Asked::Added),
+                reply,
+            ) => {
                 self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
             }
             (Some(Asked::Found { what, typed }), Reply::Ok(Answer::Found { rows, complete })) => {

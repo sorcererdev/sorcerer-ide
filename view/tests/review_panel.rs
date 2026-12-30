@@ -519,6 +519,7 @@ fn the_list_of_keys_leaves_the_cursor_in_sight() {
             "space t",
             "space a",
             "space f",
+            "space n",
             "space s s",
             "/",
             ":",

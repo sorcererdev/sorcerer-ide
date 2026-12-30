@@ -183,8 +183,8 @@ normal mode.
 
 - It reaches the disk with `space w`, which makes missing folders.
 - If the file is there already, it is opened, as `space f` does.
-- A path that the core refuses, such as one outside the repository, is explained in the status row, and the
-  line stays to be mended.
+- A path that the core refuses, such as one outside the repository, is explained in the row above the line, as for a
+  task, and the line stays to be mended.
 - `space x` on a new file that was never saved sets its block aside, and `u` brings it back. `space w` still
   writes the file.
 

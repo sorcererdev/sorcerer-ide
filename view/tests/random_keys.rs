@@ -840,22 +840,23 @@ fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
 /// not the first block that the cursor goes to: which one is first follows from whether a block was divided yet when the
 /// found one was put below it.
 fn a_find_by(chance: &mut Chance) -> Vec<String> {
-    let finds: [&str; 10] = [
-        "s t a r t enter i x escape u",
-        "s y s ctrl-n ctrl-p enter",
-        "s y s x backspace t enter i j k escape u",
-        "n o w escape",
-        "n backspace backspace",
-        "z z z ctrl-n escape",
-        "s y s enter i x escape u",
-        "c l o ctrl-n enter",
-        "f i x enter",
-        "a x j k escape",
+    let finds: [(&str, &str); 12] = [
+        ("space a", "s t a r t enter i x escape u"),
+        ("space a", "s y s ctrl-n ctrl-p enter"),
+        ("space a", "s y s x backspace t enter i j k escape u"),
+        ("space a", "n o w escape"),
+        ("space a", "n backspace backspace"),
+        ("space a", "z z z ctrl-n escape"),
+        ("space f", "s y s enter i x escape u"),
+        ("space f", "c l o ctrl-n enter"),
+        ("space f", "f i x enter"),
+        ("space f", "a x j k escape"),
+        ("space n", "x d d escape"),
+        ("space n", "x enter i x escape u"),
     ];
-    let which = chance.below(finds.len());
-    let opens = if which < 6 { "space a" } else { "space f" };
+    let (opens, behind) = finds[chance.below(finds.len())];
     let back_to_now = "/ f n space n o w enter";
-    let behind = finds[which].split(' ').chain(back_to_now.split(' '));
+    let behind = behind.split(' ').chain(back_to_now.split(' '));
     std::iter::once(opens)
         .chain(behind)
         .map(str::to_string)

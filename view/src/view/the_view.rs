@@ -724,7 +724,9 @@ impl View {
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
         let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
         let mut prompt = self.prompt().into_iter();
-        let has_another = prompt.any(|prompt| prompt.has_a_list() || prompt.is_for_a_task());
+        let has_another = prompt.any(|prompt| {
+            prompt.has_a_list() || prompt.is_for_a_task() || prompt.is_for_a_new_file()
+        });
         (is_shown && !has_another).then(|| self.key_hints())
     }
 
@@ -767,6 +769,7 @@ impl View {
             .or_else(|| self.prompt()?.choices())
             .or_else(|| self.choices_of_what_is_found())
             .or_else(|| self.choices_of_a_task())
+            .or_else(|| self.choices_of_a_new_file())
     }
 
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.

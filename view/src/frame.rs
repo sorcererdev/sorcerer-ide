@@ -124,15 +124,15 @@ pub enum PanelRowIs {
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,
 /// the lines of the document, or the definitions or files of the repository. The prompt of a task is one too, with what
-/// the task is about for its label.
+/// the task is about for its label, and so is that of a new file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
     /// What the prompt's line is shown after: `add: `, `add: fixed_clock.rs > ` for the nodes of a file, or
-    /// `lines: `, `definitions: `, `files: `, or `task for fn now: ` for an instruction to an agent.
+    /// `lines: `, `definitions: `, `files: `, `new file: `, or `task for fn now: ` for an instruction to an agent.
     pub label: String,
     /// At most `CHOICE_ROWS`, those around the chosen one, top first. There is none where the line leaves
     /// none, or the core has not given them yet. Below them is one more while there is something to say of the list, such as
-    /// that the repository is still read. For a task that is the only one.
+    /// that the repository is still read. For a task and a new file that is the only one.
     pub rows: Vec<Choice>,
 }
 

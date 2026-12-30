@@ -1265,6 +1265,14 @@ names them.
   `enter` with nothing chosen, the keys in line behind it are let go: they were for the block. A search that is refused
   while a block is awaited lets go of nothing. The marked letters have the color of a match, over the list's own ground.
 
+  **A new file is one more line in the prompt.** `new_file` opens the prompt with the folder of the file at the first
+  cursor (`view/making_a_file.rs`). `prompt_accept` sends `create_file` with no text, and `add_block` for the whole file
+  once that is answered. A refusal because the file is there already goes the same way on, so a file that somebody else
+  made, and one whose block was refused a moment ago, need no case of their own, and nobody remembers what was made. The
+  prompt stays open until the block has come, as for what is found: any other refusal, of either request, is said in the
+  row above the line, and the keys in line behind it are let go. So they are behind a line that names no file, for which
+  nothing is asked. The core writes the file with the next save of the document.
+
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is
   asked about 3 times in all, the second after a reading of the document. The answer opens the question

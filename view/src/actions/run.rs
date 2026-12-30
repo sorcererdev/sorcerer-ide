@@ -83,6 +83,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::Find(_)
+        | Action::NewFile
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -157,6 +158,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::SearchLines
         | Action::AddToDocument
         | Action::Find(_)
+        | Action::NewFile
         | Action::DeleteDefinition
         | Action::GiveTask => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
@@ -215,6 +217,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Save
         | Action::AddToDocument
         | Action::Find(_)
+        | Action::NewFile
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -452,6 +455,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::Find(_)
+        | Action::NewFile
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -515,6 +519,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::Find(_)
+        | Action::NewFile
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -644,6 +649,7 @@ impl ToAnOperator<'_> {
             | Action::PromptDeleteBack
             | Action::AddToDocument
             | Action::Find(_)
+            | Action::NewFile
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask
@@ -710,6 +716,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
         Action::AddToDocument => return view.open_the_list_to_add_from(),
         Action::Find(what) => return view.open_the_list_to_find(*what),
+        Action::NewFile => return view.ask_for_a_new_file(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(),
@@ -745,6 +752,7 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
             | Action::Save
             | Action::AddToDocument
             | Action::Find(_)
+            | Action::NewFile
             | Action::PromptAccept
             | Action::ChooseNext
             | Action::ChoosePrevious
@@ -778,6 +786,9 @@ fn accept_the_prompt(view: &mut View) -> Ran {
     }
     if view.is_finding() {
         return view.go_to_what_is_chosen();
+    }
+    if view.is_naming_a_file() {
+        return view.make_the_file_that_is_named();
     }
     if view.has_an_instruction() {
         return view.give_the_task();

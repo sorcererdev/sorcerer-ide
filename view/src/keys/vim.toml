@@ -47,6 +47,7 @@ when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
 keys."space a" = { do = "find_definition", name = "find a definition" }
 keys."space f" = { do = "find_file", name = "open a file" }
+keys."space n" = { do = "new_file", name = "make a new file" }
 keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
@@ -213,6 +214,9 @@ keys.">" = "shift_right"
 keys."<" = "shift_left"
 keys."space > >" = { do = "shift_right", name = "shift right" }
 keys."space < <" = { do = "shift_left", name = "shift left" }
+# Nothing stays selected, as the cursor goes to another file. The prompt opens first, for a document with no text, where
+# there is nothing to collapse.
+keys."space n" = { do = ["new_file", "set mode normal", "collapse head"], name = "make a new file" }
 click = ["place_cursor", "cancel", "set mode normal"]
 
 [[layer]]
@@ -320,6 +324,7 @@ keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
 keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
 keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
+keys."space n" = { do = ["close_panel", "new_file"], name = "close, and make a new file" }
 keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }

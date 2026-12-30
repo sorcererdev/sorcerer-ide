@@ -9,6 +9,7 @@ pub mod from_core;
 pub mod given_indents;
 pub mod giving_a_task;
 pub mod listing_lines;
+pub mod making_a_file;
 pub mod operators;
 pub mod pasting;
 pub mod reviewing;

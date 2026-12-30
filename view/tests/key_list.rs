@@ -79,6 +79,7 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
     for (added, action) in [
         ("space a", Action::Find(WireWhat::Definitions)),
         ("space f", Action::Find(WireWhat::Files)),
+        ("space n", Action::NewFile),
         ("space x", Action::RemoveFromDocument),
         ("space d", Action::DeleteDefinition),
         ("space t", Action::GiveTask),
@@ -86,8 +87,9 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
         for keys in ["space ?", "space ? v", "space ? V"] {
             let lines = listed(BUILT_IN, keys);
             let line = lines.iter().find(|line| line.keys == added).unwrap();
-            assert_eq!(line.actions, action.text(), "{keys}");
-            assert_eq!(line.sentence, sentence_of(&action), "{keys}");
+            // Out of a visual mode `space n` leaves that too.
+            assert!(line.actions.starts_with(&action.text()), "{keys}");
+            assert!(line.sentence.starts_with(sentence_of(&action)), "{keys}");
         }
         let typing = listed(BUILT_IN, "space ? i");
         assert!(typing.iter().all(|line| line.keys != added));

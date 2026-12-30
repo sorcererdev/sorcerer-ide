@@ -36,7 +36,7 @@ each ending with something you can run:
 5. Documents and the window, with basic keys. All four parts are built: on macOS,
    `sorcerer-ide-window` shows a document of pieces of the repository's files in color, moves, selects, copies and
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` finds a definition anywhere in the
-   repository by a few of its letters and adds it, `space f` opens a file in the same way,
+   repository by a few of its letters and adds it, `space f` opens a file in the same way, `space n` makes a new file,
    `space x` takes a piece out, and `space d` deletes the definition at the cursor from its file
    once `y` has answered; in a list `ctrl-n`, `ctrl-p` and the arrows choose,
    `enter` accepts and `escape` goes back. `space t` gives an agent a task about the code at the cursor, and `space r`
