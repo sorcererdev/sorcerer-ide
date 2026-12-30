@@ -1,4 +1,4 @@
-//! What waits for a later action: a count and an operator.
+//! What waits for a later action: a count, the name of a register and an operator.
 
 use crate::actions::action::{Action, OperatorName};
 
@@ -8,7 +8,16 @@ use crate::actions::action::{Action, OperatorName};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Waiting {
     count: Count,
+    register: Register,
     operator: Option<WaitingOperator>,
+}
+
+/// Whether a register was named for the next copy or paste. Which one is not kept, as each name is the clipboard's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Register {
+    #[default]
+    NotNamed,
+    Named,
 }
 
 /// An operator that waits for a motion or an object, and the steps of its row that wait with it.
@@ -38,7 +47,7 @@ impl Waiting {
                 finished: count,
                 being_typed: None,
             },
-            operator: None,
+            ..Waiting::default()
         }
     }
 
@@ -54,8 +63,16 @@ impl Waiting {
         }
     }
 
-    /// The same, but a digit begins another number: `3`, the name of a register and `2` are 6 and not 32.
-    pub fn with_the_number_finished(self) -> Waiting {
+    /// With a register named. A digit after it begins another number: `3`, the name of a register and `2` are 6
+    /// and not 32.
+    pub fn with_a_register(self) -> Waiting {
+        Waiting {
+            register: Register::Named,
+            ..self.with_the_number_finished()
+        }
+    }
+
+    fn with_the_number_finished(self) -> Waiting {
         Waiting {
             count: self.count.with_the_number_finished(),
             ..self
@@ -70,11 +87,11 @@ impl Waiting {
         }
     }
 
-    /// The same once an action has used the count.
+    /// The same once an action has used the count. A register that was named before it is for that action too.
     pub fn without_the_count(self) -> Waiting {
         Waiting {
-            count: Count::default(),
-            ..self
+            operator: self.operator,
+            ..Waiting::default()
         }
     }
 
@@ -93,12 +110,21 @@ impl Waiting {
     }
 
     /// The editor's contexts that say what waits, each with its value: `waiting` is the word of
-    /// the operator that does, `copy` or another, and `count` is `begun` from the first digit on.
-    pub fn contexts(&self) -> [(&'static str, &'static str); 2] {
+    /// the operator that does, `copy` or another, `count` is `begun` from the first digit on, and `register`
+    /// is `named` once one is.
+    pub fn contexts(&self) -> [(&'static str, &'static str); 3] {
         let operator = self.operator.as_ref();
         let waiting = operator.map_or("nothing", |operator| operator.name.word());
         let count = self.count().map_or("none", |_| "begun");
-        [("waiting", waiting), ("count", count)]
+        let register = match self.register {
+            Register::NotNamed => "none",
+            Register::Named => "named",
+        };
+        [
+            ("waiting", waiting),
+            ("count", count),
+            ("register", register),
+        ]
     }
 }
 

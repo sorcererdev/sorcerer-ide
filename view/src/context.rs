@@ -6,7 +6,7 @@ use crate::prompt::Prompt;
 use crate::waiting::Waiting;
 
 /// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
-/// `count`, `prompt` and `list`). Each starts at its first value.
+/// `count`, `register`, `prompt` and `list`). Each starts at its first value.
 ///
 /// With a mapping that declares `pane` as `left` or `right`, `value("pane")` is `Some("left")`
 /// and `value("prompt")` is `Some("closed")` to begin with.

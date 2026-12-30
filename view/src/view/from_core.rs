@@ -732,16 +732,18 @@ impl View {
     /// ends.
     fn put_the_selections_in_the_text(&mut self) {
         let text = self.text();
+        let settings = (!self.has_a_paused_row()).then(|| self.settings_in_force());
         (self.selections, self.search) = self.every_selection(|selections| {
-            selections
+            let kept = selections
                 .kept_in(&text)
                 .not_past_their_line_ends(&text)
-                .on_the_lines_they_are_in(self.blocks(), &text)
+                .on_the_lines_they_are_in(self.blocks(), &text);
+            match &settings {
+                Some(settings) => kept.rested(settings, &text),
+                None => kept,
+            }
         });
         self.keep_the_search_at_its_match();
-        if !self.has_a_paused_row() {
-            self.rest_the_heads();
-        }
     }
 
     /// A moment has passed: whoever was changing a block whose mark is in doubt may have done by now. A list

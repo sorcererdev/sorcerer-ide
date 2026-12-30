@@ -600,7 +600,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Change => return view.act_on_the_selections(OperatorName::Change),
         Action::Shift(way) => return view.act_on_the_selections(OperatorName::Shift(*way)),
         Action::Paste(place) => return view.paste(*place),
-        Action::Register(_) => view.wait_for(view.waiting().clone().with_the_number_finished()),
+        Action::Register(_) => view.wait_for(view.waiting().clone().with_a_register()),
         Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {

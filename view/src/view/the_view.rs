@@ -253,6 +253,9 @@ impl View {
     }
 
     fn take_now(&mut self, next: InLine) {
+        if !matches!(next, InLine::Pointed(_)) {
+            self.say_no_number_of_a_match();
+        }
         match next {
             InLine::Pressed(pressed) => self.handle_press(pressed),
             InLine::Pointed(pointed) => self.take_pointed(pointed),
@@ -312,14 +315,20 @@ impl View {
     /// The status row: the core's text for the last refusal, or else the document's name and its
     /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
     /// that could not run is named in its place until the next key, and while the core is gone it says so.
+    /// After a key that went to a match it is the number of that, `3 of 17`, if there is nothing else to say.
     ///
     /// Where the close of a connection left what was typed in doubt, that is said behind it:
     /// `main  1 block. Look at the last thing you typed`.
     pub fn status(&self) -> Cow<'_, str> {
-        let said = self.notice.as_deref().unwrap_or(&self.status);
+        let said = match &self.notice {
+            Some(notice) => Cow::Borrowed(notice.as_str()),
+            None => self
+                .which_match_text()
+                .map_or(Cow::Borrowed(self.status.as_str()), Cow::Owned),
+        };
         match self.last_typed {
-            LastTyped::HasAnAnswer => Cow::Borrowed(said),
-            LastTyped::IsInDoubt => Cow::Owned(with_the_doubt(said)),
+            LastTyped::HasAnAnswer => said,
+            LastTyped::IsInDoubt => Cow::Owned(with_the_doubt(&said)),
         }
     }
 
@@ -652,7 +661,7 @@ impl View {
 
     /// Works out the open list as an input or an action has left things, and makes room for it: that of keys, or one
     /// that the prompt's line narrows. Every frame until the next input shows this list.
-    fn refresh_the_open_list(&mut self) {
+    pub(super) fn refresh_the_open_list(&mut self) {
         self.listed_keys = self.lines_of_the_key_list();
         self.listed_lines = self.choices_of_lines();
         self.make_room_for_the_open_list();

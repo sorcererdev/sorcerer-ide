@@ -387,22 +387,18 @@ impl BlockLayout {
         let Some(line) = line else {
             return Row::Gap;
         };
-        let columns_of = |stretches: &[Range<usize>]| -> Vec<Range<usize>> {
-            let columns = stretches.iter().filter_map(|bytes| line.columns_in(bytes));
-            columns.collect()
-        };
-        let found = self.matches_in(line.bytes());
+        let matches = self.matches_in(line.bytes());
+        // A match is found in what is drawn, so each has its columns.
+        let found = line.columns_of(matches);
         let has_the_cursor =
-            |found: &&Range<usize>| on_it.cursor.is_some_and(|byte| found.contains(&byte));
+            |found: &Range<usize>| on_it.cursor.is_some_and(|byte| found.contains(&byte));
+        let here = matches.iter().position(has_the_cursor);
         Row::Line {
             line: block.lines.0 + index,
             runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
-            selected: columns_of(&on_it.selected),
-            found: columns_of(found),
-            found_here: found
-                .iter()
-                .find(has_the_cursor)
-                .and_then(|bytes| line.columns_in(bytes)),
+            selected: line.columns_of(&on_it.selected),
+            found_here: here.and_then(|index| found.get(index).cloned()),
+            found,
         }
     }
 

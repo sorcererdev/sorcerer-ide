@@ -154,9 +154,6 @@ impl View {
         let ground = self.document.ground_for(target, count);
         self.selections = self.selections.moved(target, &ground, &settings);
         self.document.move_the_window_with(target, count);
-        if target.is_a_match() {
-            self.say_which_match_it_is();
-        }
     }
 
     /// The count that waits, which waits no more.

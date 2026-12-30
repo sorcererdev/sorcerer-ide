@@ -222,9 +222,7 @@ impl Line<'_> {
     /// there: in `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
     /// block's text: inside a character, this panics.
     pub fn column_of(&self, byte: usize) -> usize {
-        self.drawn_text()[..self.within(byte)]
-            .chars()
-            .fold(0, column_after)
+        self.column_from((self.edge(), 0), byte)
     }
 
     /// The byte of the character drawn at `column`, or the line's end when the line is shorter.
@@ -242,10 +240,39 @@ impl Line<'_> {
     /// drawn. A line end is one column past the last character: the whole of line 36 of version A, which
     /// has 17 characters, is `0..18`.
     pub fn columns_in(&self, bytes: &Range<usize>) -> Option<Range<usize>> {
-        let from = bytes.start.max(self.edge());
-        let to = bytes.end.min(self.past_the_line_end);
-        let line_end = usize::from(to > self.end());
-        (from < to).then(|| self.column_of(from)..self.column_of(to) + line_end)
+        self.columns_of(std::slice::from_ref(bytes)).pop()
+    }
+
+    /// The columns that each of `stretches` takes, as [`Line::columns_in`] has them, without those that take none.
+    /// Where they are in the order of the line it is gone over once, however many there are.
+    pub(crate) fn columns_of(&self, stretches: &[Range<usize>]) -> Vec<Range<usize>> {
+        let at_the_edge = (self.edge(), 0);
+        let columns = stretches.iter().scan(at_the_edge, |reached, bytes| {
+            let from = bytes.start.max(self.edge());
+            let to = bytes.end.min(self.past_the_line_end);
+            if from >= to {
+                return Some(None);
+            }
+            let start = self.column_from(*reached, from);
+            let end = self.column_from((from, start), to);
+            *reached = (to, end);
+            let line_end = usize::from(to > self.end());
+            Some(Some(start..end + line_end))
+        });
+        columns.flatten().collect()
+    }
+
+    /// The column `byte` is drawn at, where the byte and the column of `known` are those of a place on the line. Only
+    /// what is between the two is gone over, unless `byte` is before that place.
+    fn column_from(&self, known: (usize, usize), byte: usize) -> usize {
+        let (known, column) = if known.0 <= byte {
+            known
+        } else {
+            (self.edge(), 0)
+        };
+        self.drawn_text()[self.within(known)..self.within(byte)]
+            .chars()
+            .fold(column, column_after)
     }
 
     /// How far into the characters that are drawn `byte` is.

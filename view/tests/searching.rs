@@ -17,7 +17,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::layout::{Arrival, DocumentLayout};
 use sorcerer_ide_view::selections::matches::Sought;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{change, list_changed, pushed, replacing};
+use support::by_hand::{change, list_changed, pushed, refused, replacing};
 use support::{
     Clipboard, Desk, anchor_and_head, block, document, head, press, put_the_head_at, run,
     view_of_blocks_with_mapping,
@@ -136,6 +136,17 @@ fn a_match_that_the_cursor_is_at_is_the_first() {
     put_the_head_at(&mut view, 6);
     press(&mut view, "/ a b");
     assert_eq!(head(&view), 6);
+}
+
+/// A tab goes on to the next stop of 4, so the columns of a match depend on all that is before it.
+#[test]
+fn each_match_of_a_line_has_the_columns_it_is_drawn_at() {
+    let mut view = view_of("a\tab\té ab\tab\n");
+    press(&mut view, "/ a b");
+    let found = vec![4..6, 10..12, 16..18];
+    assert_eq!(marks(&view), [(found.clone(), Some(4..6))]);
+    press(&mut view, "enter n");
+    assert_eq!(marks(&view), [(found, Some(10..12))]);
 }
 
 #[test]
@@ -336,6 +347,46 @@ fn the_number_of_the_match_is_said_until_the_next_key() {
 }
 
 #[test]
+fn a_refusal_is_said_and_not_the_number_of_the_match() {
+    for keys in ["/ a b enter x n", "x / a enter"] {
+        let mut view = view_of(THREE);
+        press(&mut view, keys);
+        view.next_request().unwrap();
+        view.take(refused("block_not_shown"));
+        assert_eq!(view.status(), "no.", "{keys}");
+        // Pressed once that could be read, the next key takes it away.
+        press(&mut view, "n");
+        assert!(view.status().ends_with(" of 4"), "{}", view.status());
+    }
+}
+
+/// The number is of the matches there are now, whoever took some out.
+#[test]
+fn the_number_of_the_match_goes_with_the_text() {
+    let mut view = view_of(THREE);
+    press(&mut view, "/ a b enter");
+    view.take(by_an_agent_as(1, (6, 12), ""));
+    let shown = |view: &View| (view.status().to_string(), count_of_marks(view));
+    assert_eq!(shown(&view), ("1 of 2".to_string(), 2));
+
+    // The match with the cursor goes, and another is left.
+    view.take(by_an_agent_as(2, (0, 2), ""));
+    assert_eq!(shown(&view), ("main  1 block".to_string(), 1));
+    view.take(by_an_agent_as(3, (4, 6), ""));
+    assert_eq!(shown(&view), ("no match".to_string(), 0));
+}
+
+#[test]
+fn a_key_that_waits_in_line_takes_the_number_of_the_match_away() {
+    let mut desk = Desk::on_text(THREE);
+    let before = desk.view.status().to_string();
+    desk.press_with_the_reply_held("x / a b enter x");
+    desk.let_the_reply_come();
+    assert_eq!(count_of_marks(&desk.view), 2);
+    assert_eq!(desk.view.status(), before);
+}
+
+#[test]
 fn before_any_search_there_is_no_next_match() {
     let mut view = view_of(THREE);
     press(&mut view, "n");
@@ -391,13 +442,21 @@ fn escape_clears_the_marks_and_n_brings_them_back() {
 fn escape_clears_the_marks_only_when_nothing_else_is_to_give_up() {
     let mut view = view_of(THREE);
     press(&mut view, "/ a b enter");
-    for keys in ["d escape", "3 escape", "v escape", "g escape"] {
+    for keys in [
+        "d escape",
+        "3 escape",
+        "\" + escape",
+        "\" escape",
+        "v escape",
+        "g escape",
+    ] {
         press(&mut view, keys);
         assert_eq!(count_of_marks(&view), 4, "{keys}");
     }
     press(&mut view, "space ? escape");
     assert_eq!((view.frame().keys, count_of_marks(&view)), (None, 4));
-    press(&mut view, "escape");
+    // A motion has no use for the register, and nothing waits after it.
+    press(&mut view, "\" + l escape");
     assert_eq!(count_of_marks(&view), 0);
 }
 
@@ -451,9 +510,14 @@ fn a_block_out_of_date_is_searched_in_the_text_it_shows() {
 // --- While others change the document ---
 
 fn by_an_agent(range: (usize, usize), text: &str) -> Input {
+    by_an_agent_as(1, range, text)
+}
+
+/// The same as change `number` of the file, for one that comes after others.
+fn by_an_agent_as(number: u64, range: (usize, usize), text: &str) -> Input {
     pushed(WireBlockChange {
         author: "agent".to_string(),
-        ..replacing(1, range, text)
+        ..replacing(number, range, text)
     })
 }
 
@@ -488,6 +552,41 @@ fn a_match_that_comes_while_the_search_is_typed_is_gone_to() {
     press(&mut view, "/ a b");
     view.take(by_an_agent((1, 1), " ab"));
     assert_eq!((head(&view), count_of_marks(&view)), (2, 2));
+}
+
+/// The line goes in between the first line of the window and the cursor, which stays in sight as it does with no
+/// search.
+#[test]
+fn escape_leaves_the_cursor_in_the_window_after_a_change_below_its_top() {
+    for keys in ["/ 5 escape", "/ z z escape", "space s s 5 escape"] {
+        let mut view = view_of(&sixty_lines());
+        press(&mut view, "3 0 G");
+        let (begun_with, escape) = keys.rsplit_once(' ').unwrap();
+        press(&mut view, begun_with);
+        view.take(by_an_agent((140, 140), "new\n"));
+        press(&mut view, escape);
+
+        let mut with_no_search = view_of(&sixty_lines());
+        press(&mut with_no_search, "3 0 G");
+        with_no_search.take(by_an_agent((140, 140), "new\n"));
+        assert!(with_no_search.frame().cursor.is_some());
+        assert_eq!(view.frame(), with_no_search.frame(), "{keys}");
+    }
+}
+
+/// A cursor that rests on the last character goes back to the one before it when that is taken out, and stays there
+/// when text comes behind it. So it is during a search too.
+#[test]
+fn escape_goes_back_to_where_the_cursor_would_be_with_no_search() {
+    for (keys, end) in [("$", "escape"), ("$ / z", "escape"), ("$ / a", "escape")] {
+        let mut view = view_of("abc\n");
+        press(&mut view, keys);
+        view.take(by_an_agent_as(1, (2, 3), ""));
+        view.take(by_an_agent_as(2, (2, 2), "xy"));
+        press(&mut view, end);
+        assert_eq!(view.blocks()[0].text, "abxy\n");
+        assert_eq!(anchor_and_head(&view), (1, 1), "{keys}");
+    }
 }
 
 #[test]

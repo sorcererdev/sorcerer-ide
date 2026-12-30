@@ -26,6 +26,8 @@ enum Marks {
     #[default]
     Hidden,
     Shown,
+    /// Since the last key, which went to a match: the status row says `3 of 17` until the next one.
+    ShownWithTheNumber,
 }
 
 /// Where a person was when they began to type a search, for `escape` to go back to, whatever has become of the
@@ -39,6 +41,14 @@ pub(crate) struct CameFrom {
     pub(crate) first_line_seen: SelectionSet,
     /// How many rows that line was below the top row of the window: 1, or 3 with the end of a block at the top.
     pub(crate) rows_above_it: usize,
+    pub(crate) cursor: CursorWas,
+}
+
+/// Whether the cursor was in the window. Only one that was is kept there when the text around it changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CursorWas {
+    InTheWindow,
+    OutOfSight,
 }
 
 impl Search {
@@ -54,8 +64,7 @@ impl Search {
     pub(crate) fn accepted(self, text: String) -> Search {
         Search {
             text: Some(text),
-            marks: Marks::Shown,
-            ..self.given_up()
+            ..self.given_up().with_marks()
         }
     }
 
@@ -68,9 +77,10 @@ impl Search {
         }
     }
 
+    /// With the matches marked, and the number of the one with the cursor said.
     pub(crate) fn with_marks(self) -> Search {
         Search {
-            marks: Marks::Shown,
+            marks: Marks::ShownWithTheNumber,
             ..self
         }
     }
@@ -82,13 +92,27 @@ impl Search {
         }
     }
 
+    /// The same once another key is taken: the number of the match is said no more.
+    pub(crate) fn without_the_number(self) -> Search {
+        let marks = match self.marks {
+            Marks::ShownWithTheNumber => Marks::Shown,
+            marks => marks,
+        };
+        Search { marks, ..self }
+    }
+
+    /// Whether the status row says which match the cursor is in.
+    pub(crate) fn says_the_number(&self) -> bool {
+        self.marks == Marks::ShownWithTheNumber
+    }
+
     pub(crate) fn text(&self) -> Option<&str> {
         self.text.as_deref()
     }
 
     /// The text whose matches are marked, or `None` where they are hidden, or nothing was looked for yet.
     pub(crate) fn marked_text(&self) -> Option<&str> {
-        self.text().filter(|_| self.marks == Marks::Shown)
+        self.text().filter(|_| self.marks != Marks::Hidden)
     }
 
     pub(crate) fn came_from(&self) -> Option<&CameFrom> {
@@ -114,7 +138,7 @@ impl Search {
         let came_from = self.came_from.as_ref().map(|came_from| CameFrom {
             selections: moved(&came_from.selections),
             first_line_seen: moved(&came_from.first_line_seen),
-            rows_above_it: came_from.rows_above_it,
+            ..came_from.clone()
         });
         Search {
             came_from,

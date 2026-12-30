@@ -18,13 +18,14 @@ pub fn default_mapping() -> Mapping {
     built_in("vim").expect("the built-in mapping is there")
 }
 
-/// The contexts the editor has of its own, which every mapping may test: `waiting`, `count`, `prompt`
-/// and `list`, each with its first value as the start.
+/// The contexts the editor has of its own, which every mapping may test: `waiting`, `count`,
+/// `register`, `prompt` and `list`, each with its first value as the start.
 pub fn editor_contexts() -> Vec<DeclaredContext> {
     let what_waits = std::iter::once("nothing").chain(OperatorName::words());
     vec![
         declared("waiting", what_waits),
         declared("count", ["none", "begun"].into_iter()),
+        declared("register", ["none", "named"].into_iter()),
         declared("prompt", ["closed", "open"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
     ]

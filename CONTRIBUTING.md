@@ -228,7 +228,6 @@ keys."j k" = ["move left", "set mode normal"]
 The built-in mapping does not bind `j k`. With the file above it is not bound in the prompt either, so there, in a
 search and in both lists, `j k` types `jk`. To close the prompt and a list with it as `escape` does, add this layer:
 
-
 ```toml
 [[layer]]
 when = "prompt == open"

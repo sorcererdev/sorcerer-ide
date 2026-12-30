@@ -3,7 +3,7 @@
 use crate::actions::action::Target;
 use crate::actions::row::Ran;
 use crate::prompt::Prompt;
-use crate::searching::{CameFrom, Search};
+use crate::searching::{CameFrom, CursorWas, Search};
 use crate::selections::matches::Sought;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
@@ -14,10 +14,15 @@ const NO_MATCH: &str = "no match";
 impl View {
     /// Opens the prompt for a text to look for. Nothing is marked until some of it is typed.
     pub(crate) fn begin_a_search(&mut self) {
+        self.begin_from_here(Prompt::searching());
+        self.mark_the_matches();
+    }
+
+    /// Opens `prompt`, which takes the person to another place as they type, or back to where they are now.
+    pub(super) fn begin_from_here(&mut self, prompt: Prompt) {
         self.drop_what_waits();
         self.search = std::mem::take(&mut self.search).begun(self.where_the_person_is());
-        self.set_prompt(Some(Prompt::searching()));
-        self.mark_the_matches();
+        self.set_prompt(Some(prompt));
     }
 
     /// Whether some text was looked for before, for `move next_match` to go on with.
@@ -70,7 +75,6 @@ impl View {
         self.mark_the_matches();
         self.go_back_to(&came_from);
         self.go_to_the_match_from(&came_from);
-        self.say_which_match_it_is();
         Ran::GoesOnFromAMatch
     }
 
@@ -83,16 +87,24 @@ impl View {
         }
     }
 
-    /// Has the status row say `3 of 17`, or that there is no match.
-    pub(super) fn say_which_match_it_is(&mut self) {
-        let said = self.which_match_text();
-        self.give_notice(said.unwrap_or_else(|| NO_MATCH.to_string()));
+    /// Another key is taken, from the line too, and the status row says `3 of 17` no more.
+    pub(super) fn say_no_number_of_a_match(&mut self) {
+        self.search = std::mem::take(&mut self.search).without_the_number();
     }
 
-    fn which_match_text(&self) -> Option<String> {
-        let (text, head) = (self.text(), self.first_head()?);
+    /// `3 of 17` once a key has gone to a match, until the next key, or that there is no match. It is worked out from
+    /// the matches and the cursor as they are now. `None` where neither is to be said: the text of the match may have
+    /// gone since, and others be left. While there is no connection the status row says that.
+    pub(super) fn which_match_text(&self) -> Option<String> {
+        if !self.search.says_the_number() || !self.has_opened() {
+            return None;
+        }
+        let text = self.text();
         let matches = text.matches();
-        let number = matches.number_at(head)?;
+        if matches.count() == 0 {
+            return Some(NO_MATCH.to_string());
+        }
+        let number = matches.number_at(self.first_head()?)?;
         Some(format!("{} of {}", number + 1, matches.count()))
     }
 
@@ -119,14 +131,19 @@ impl View {
         self.prompt().and_then(Prompt::text_to_find).is_some()
     }
 
-    pub(super) fn where_the_person_is(&self) -> CameFrom {
+    fn where_the_person_is(&self) -> CameFrom {
         let seen = self.document.first_line_seen();
+        let is_in_the_window = |head| self.document.has_in_the_window(head);
         CameFrom {
             selections: self.selections.clone(),
             first_line_seen: seen
                 .map(|(line, _)| SelectionSet::empty_at(line))
                 .unwrap_or_default(),
             rows_above_it: seen.map_or(1, |(_, rows)| rows),
+            cursor: match self.first_head().is_some_and(is_in_the_window) {
+                true => CursorWas::InTheWindow,
+                false => CursorWas::OutOfSight,
+            },
         }
     }
 
@@ -138,11 +155,17 @@ impl View {
         self.document.look_for(sought);
     }
 
+    /// Has the selections and the window as they were. A list that is open no more has given its rows back first, and
+    /// a cursor that was in the window is in it still, wherever text has come since.
     pub(super) fn go_back_to(&mut self, came_from: &CameFrom) {
+        self.refresh_the_open_list();
         self.selections = came_from.selections.clone();
         if let Some(line) = came_from.first_line_seen.first() {
             self.document
                 .begin_above(line.head(), came_from.rows_above_it);
+        }
+        if came_from.cursor == CursorWas::InTheWindow {
+            self.show_the_head();
         }
     }
 

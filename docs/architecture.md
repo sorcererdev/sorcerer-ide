@@ -846,7 +846,6 @@ names them.
   (`ReadClipboard`: every paste asks, and waits until the
   window has said what it holds), to close the window, and to work out the colors of a long block while
   the keys go on (`ColorBlock`). Its parts:
-
   - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
     blocks, each in the order of their numbers, and has the document read again when one is missing). It works
     out by itself whether a block is
@@ -904,14 +903,14 @@ names them.
     is open the view works it out after each input, not for each frame. The built-in mapping is
     `vim.toml`, named in `built_in.rs` and nowhere else; `mapping_at_start.rs` takes a person's own
     mapping when there is one, or sets it aside whole, with the first fault as a notice;
-  - what waits and what is held: `waiting.rs` (a count, and an operator with the rest
+  - what waits and what is held: `waiting.rs` (a count, whether a register was named, and an operator with the rest
     of the row it stands in; counts multiply), `register.rs` (the text last copied here and whether it was
     lines, which the clipboard does not say; `"+` and `""` are names of the clipboard, and there are no more
     registers), `view/pasting.rs` (what goes to the clipboard and comes from it: `paste` puts it in by the
     rules of `p`, and `insert_clipboard` has the row go on with an `insert_text` of it, so that `cmd-v` is
     typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
-    `delete`, `change`, `shift_right` or `shift_left`, and `count`, `prompt` and `list`), `prompt.rs`,
+    `delete`, `change`, `shift_right` or `shift_left`, and `count`, `register`, `prompt` and `list`), `prompt.rs`,
     `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
@@ -924,7 +923,6 @@ names them.
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
     `searching.rs` and `listing_lines.rs` (what the actions have it do), `composing.rs` and
     `given_indents.rs`;
-
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
@@ -961,6 +959,8 @@ names them.
   without the hidden indentation, and a match is within one line. While the text is typed after `/` the view goes to
   the first match at or after that place, and `prompt_cancel` goes back to it. `hide_matches` takes the marks away
   and cannot run without them, so the built-in mapping has it on `escape`, below every other use of that key.
+  The search also has whether the last key went to a match. While it did, the status row says `3 of 17`, worked out
+  for each frame from the matches and the cursor, unless there is a message to show.
 
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the

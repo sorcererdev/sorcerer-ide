@@ -435,7 +435,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
 }
 
 #[test]
-fn the_editor_has_four_contexts_of_its_own() {
+fn the_editor_has_five_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -450,6 +450,7 @@ fn the_editor_has_four_contexts_of_its_own() {
                 "nothing copy delete change shift_right shift_left".to_string()
             ),
             ("count", "none begun".to_string()),
+            ("register", "none named".to_string()),
             ("prompt", "closed open".to_string()),
             ("list", "closed open".to_string()),
         ]

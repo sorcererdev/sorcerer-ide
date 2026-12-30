@@ -11,9 +11,7 @@ use crate::view::View;
 impl View {
     /// Opens the list of lines. The line with the cursor is chosen, or the first one below it that is in the list.
     pub(crate) fn open_the_list_of_lines(&mut self) {
-        self.drop_what_waits();
-        self.search = std::mem::take(&mut self.search).begun(self.where_the_person_is());
-        self.set_prompt(Some(Prompt::listing_lines()));
+        self.begin_from_here(Prompt::listing_lines());
     }
 
     /// Whether the list of lines is open. The prompt's line then narrows it.

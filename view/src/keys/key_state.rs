@@ -105,8 +105,8 @@ impl KeyState {
     }
 
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as
-    /// it was. That is so for the editor's own, `waiting`, `count`, `prompt` and `list`: only what they tell of
-    /// changes them, and no mapping may declare one.
+    /// it was. That is so for the editor's own, `waiting`, `count`, `register`, `prompt` and `list`: only
+    /// what they tell of changes them, and no mapping may declare one.
     pub fn set_context(&mut self, name: &str, value: &str) {
         if let Some(context) = self.context.with(name, value) {
             self.context = context;
