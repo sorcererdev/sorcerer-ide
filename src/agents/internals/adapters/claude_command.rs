@@ -5,6 +5,7 @@ use serde_json::json;
 use crate::agents::internals::domain::program_start::ProgramStart;
 
 /// The name of the program in the person's PATH.
+#[cfg(unix)]
 pub const PROGRAM: &str = "claude";
 
 /// What the program puts before the names of the core's tools: `read_node` is its `mcp__sorcerer__read_node`.

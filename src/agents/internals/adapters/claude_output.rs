@@ -54,6 +54,7 @@ impl ClaudeOutput {
     }
 
     /// Whether the program has said how it ended. It has nothing more to do then.
+    #[cfg(unix)]
     pub fn has_a_result(&self) -> bool {
         self.end.is_some()
     }
