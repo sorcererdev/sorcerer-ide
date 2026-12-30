@@ -16,8 +16,8 @@ short form.
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
   `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
-  `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal` and
-  `TextAndDefinitions`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
+  `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`,
+  `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`;
@@ -77,6 +77,14 @@ short form.
   in `src/main.rs` reads (`wait_for_a_reading`, `read_the_repository`, and `push_list_read` for what is new). Only
   `look_at_the_disk` asks for a reading, and no reply and no key waits for one, but for an agent's two tools `find` and
   `search`: they ask for one and wait for it (`wait_for_a_new_reading`), so that an agent finds what it has just written.
+  The list has the files that Git ignores too, but for those in an ignored folder with more than 1,000 entries. Such a
+  file is listed and never read: it has no text and no definitions, and no tool of an agent is given one.
+- **A folder is read when it is asked for, and no deeper.** `inside` says what is in the folders and the files that a
+  window names: a folder's first 1,000 entries from one look at the disk (`folder` of `workspace`), each with whether Git
+  ignores it, and a file's definitions, from the list where the file still has the mark it was read with, else from one
+  parse. One reply does a moment's work and leaves out the paths it has not come to. Nothing below is read, nothing named
+  `.git` is given, and a link is named and never followed. It takes no command lock and changes nothing. Only the adapter
+  `DiskFiles` knows what Git ignores.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
@@ -102,8 +110,9 @@ The rules above are the core's. The two other crates have their own, short:
   follows from that line alone: while they are of another line they are due, and a key that takes or chooses one waits.
   While a question is open (`prompt == question`)
   only a key bound to `answer_yes` and the wheel keep their action: any other key or a click is `cancel`. While a
-  panel is open over the document (`panel` is not `closed`) only the layers whose condition names `panel` are in
-  force, any other key is `cancel`, and so is a click or a drag: nothing reaches the code behind it. What a
+  panel is open (`panel` is not `closed`), over the document or beside it, only the layers whose condition names
+  `panel` are in force, and any other key is `cancel`: no key reaches the code. Over the document a click or a drag is
+  `cancel` too. Beside it they find their action in those layers, as a key does. What a
   mode changes is a setting of a
   layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only `view/src/keys/built_in.rs` may say
   "Vim"; no file of `view/src/` or `window/src/` names a mode (`normal`, `visual`, `insert`), which is a
@@ -126,7 +135,16 @@ The rules above are the core's. The two other crates have their own, short:
   block keeps where each row begins beside where each line does. All else asks `DocumentText` for a row: nothing
   else compares a text with the width of the window. A byte is on one row, that which begins with it. `up` and
   `down` go by rows; with a count, behind an operator and with whole lines selected they go by lines of the file.
-  The window tells how many columns fit, and breaks nothing.
+  The window tells how many columns fit, and breaks nothing; the tree's are taken from them before the lines are
+  broken.
+- **The tree is beside the document, and has the keys while it is seen.** `tree` opens it (`panel == tree`) and
+  `close_panel` takes it off the screen: there is no tree that is seen and has no keys. It holds what is open, by
+  path, and what the core said is inside each (`view/src/tree.rs`). An open path is due when it opens, when a push
+  names its file or tells of another list, and when the person comes back; while the tree is closed nothing is asked.
+  The core is asked for all that is due in one request, behind all else, and what its reply leaves out is due again. A
+  key waits only for a path that was never read, which is then asked for alone, and `take_row` for its block. A row is
+  marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
+  tree's columns from those the window told.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

@@ -40,7 +40,8 @@ A feature's `internals/domain/` uses the kernel and the standard library only, a
 vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
-`WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal` and `TextAndDefinitions`;
+`WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`, `TextAndDefinitions` and
+`ToGit`;
 `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
@@ -156,7 +157,20 @@ change in between would be missed. The lock of its list is held to take or to sw
 read, a search, or a call of a port or of another feature under it is a finding. The list is swapped in before
 `push_list_read` is called for it. One thread of `src/main.rs` reads, and only a client's `look_at_the_disk` and an
 agent's tools `find` and `search` (`wait_for_a_new_reading`) ask for a reading. Only those two tools wait for one: code by
-which any other reply, or a key, waits for a reading, or by which a change of a file starts one, is a finding."""
+which any other reply, or a key, waits for a reading, or by which a change of a file starts one, is a finding. A file that
+Git ignores is listed and never read: code that reads one for the list, that gives one to a search for definitions or
+lines, or that gives one to a tool of an agent is a finding."""
+
+[[rule]]
+id = "a-folder-is-read-when-asked"
+text = """
+`inside` says what is in the folders and the files that a window names: a folder's first 1,000 entries from one look at
+the disk (`folder` of `workspace`), each with whether Git ignores it, and a file's definitions, from the list of
+`definitions` where the file still has the mark it was read with, else from one parse. One reply does a moment's work, at
+least one path of it, and leaves out what it has not come to. It takes no command lock and changes nothing. Code that
+walks below a folder to answer it, that follows a link, that gives something named `.git`, that reads a file's bytes to
+list a folder, or that asks Git's rules anywhere but in `DiskFiles` is a finding. So is a reading of the repository that
+walks an ignored folder past its entry 1,001."""
 
 [[rule]]
 id = "the-view-and-the-window"
@@ -179,7 +193,8 @@ up the difference. An animation with a start and an end, or a second place that 
 finding. The text slides by the change of `Frame::scrolled` alone: code of the view that counts an edit, a push, a new
 height or width or an open list in it is a finding, and so is code of the window that works out from the rows how far to
 slide. What was
-not on the screen has no distance, so a panel, a list, the first row and the status row are drawn in place. A frame asked
+not on the screen has no distance, so a panel, over the text or beside it, a list, the first row and the status row are
+drawn in place. A frame asked
 for while everything is at rest is a finding, and so is anything that keeps a typed letter out of the first paint, or a
 click that goes to another line than the one drawn under the pointer. The one thing that moves by itself is the stars of
 the start page: a timer gives the view one input per step (`STAR_STEP`), only while a star is in sight, the window is the
@@ -202,10 +217,10 @@ back is a finding, and so is a key that takes or chooses a row while the rows ar
 open (`prompt == question`) every
 key and click that is not bound to `answer_yes` is `cancel`, whatever it is bound to; that is no finding.
 Code that has a definition deleted without that answer is one, and so is code that rejects a file which an agent
-made, decides a whole group of the review panel, or has the core forget a task, without it. While a panel is open over
-the document (`panel` is
-not `closed`) only the layers whose condition names `panel` are in force, and a click or a drag is `cancel`; that is no
-finding either. A key of the document that reaches the code behind an open panel is one. The editor's code names no mode
+made, decides a whole group of the review panel, or has the core forget a task, without it. While a panel is open
+(`panel` is not `closed`), over the document or beside it, only the layers whose condition names `panel` are in force;
+over the document a click or a drag is `cancel`, and beside it they are looked up in those layers. That is no finding
+either. A key of the document that reaches the code while a panel is open is one. The editor's code names no mode
 (`normal`, `visual`, `insert`): a mode is a context a mapping declares, and what it changes is a
 setting of a layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only
 `view/src/keys/built_in.rs` says "Vim", to name the built-in file; `spellbook check` finds the name,
@@ -244,8 +259,22 @@ text = """
 `view/src/selections/row_starts.rs` breaks a long line into rows, and a block keeps where each row begins beside where
 each line does. All else asks `DocumentText` for a row: nothing else compares a text with the width of the window. A
 byte is on one row, that which begins with it. `up` and `down` go by rows; with a count, behind an operator and with
-whole lines selected they go by lines of the file. The window tells how many columns fit, and breaks nothing. Code
+whole lines selected they go by lines of the file. The window tells how many columns fit, and breaks nothing; the
+tree's are taken from them before the lines are broken. Code
 elsewhere that breaks a line of the document, or that takes one line for one row, is a finding."""
+
+[[rule]]
+id = "the-tree-has-the-keys-while-it-is-seen"
+text = """
+The tree of the files is beside the document. `tree` opens it (`panel == tree`) and `close_panel` takes it off the
+screen: a frame with a `side` while `panel` is not `tree` is a finding. It holds what is open, by path, and what the
+core said is inside each (`view/src/tree.rs`). An open path is due when it opens, when a push names its file or tells of
+another list, and when the person comes back. The core is asked for all that is due in one request, behind all else, and
+what its reply leaves out is due again. A key waits only for a path that was never read, which is then asked for alone,
+and `take_row` for its block: a key that waits for a path whose rows are known is a finding, and so is one that waits
+when nothing can answer it any more. So is a request for a path that is not open, a request while the tree is closed, a
+list that the tree keeps of what is in the document, and code outside `View::columns_for_the_text` that takes columns
+from those the window told."""
 
 [[rule]]
 id = "tests-at-the-service-level"
