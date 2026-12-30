@@ -14,6 +14,7 @@ pub use internals::domain::author::{Author, Event, SessionNumber};
 pub use internals::domain::changes::{
     ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange, LastChanges, TimeOfTheVersion,
 };
+pub use internals::domain::definition::Definition;
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;
 pub use internals::domain::finding::{EdgesKept, MarkedFile, NodeFound, NodeSought, NodesFound};

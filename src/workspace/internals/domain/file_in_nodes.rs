@@ -122,6 +122,6 @@ fn refuse_another_text(held: &HeldNode, whole: &SettledFile) -> Result<(), Refus
 fn not_parsing(path: &FilePath, by: Author) -> Refusal {
     Refusal::NotParsing {
         file: path.clone(),
-        author: by,
+        author: Some(by),
     }
 }

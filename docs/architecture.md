@@ -370,6 +370,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   share a line. The answer is `NotNow` when the blocks are at another text than the file was marked at.
   The query `nodes_of_whole_lines` lists the nodes of a file that fill whole lines, the file's own first,
   for a person who adds one.
+- **A definition is a node that a person calls by a name.** Which kinds of node are, what a person calls
+  them and where their name stands is in one list for each language (`LineFacts::definition_kinds`): in Rust
+  a function, a type, a trait, an `impl`, a module, a constant, a static or a macro; in TOML a table; in
+  Markdown a section that starts with a `#` heading; in JSON and YAML nothing. The query `definition_at` gives
+  the smallest one around a byte, with the lines that go when it is deleted: the doc comment and the
+  attributes above it are its own, and a blank line between two methods is the `impl`'s. The query
+  `deletion_of` works out what `delete_node` would take out, by the same code and with the same refusals, and
+  gives it as a typed edit. Both parse what was typed in a copy, with no lock held.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
   name in another case on a disk that ignores case (`src/A.rs` for `src/a.rs` on macOS). The
   `Files` port says how the disk spells a file (its own path under the root, links followed),

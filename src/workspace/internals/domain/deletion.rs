@@ -4,11 +4,13 @@
 use std::ops::Range;
 
 use super::line_edit::LineEdit;
+use super::line_facts::LineFacts;
 use super::open_file::{OpenFile, SettledFile};
+use super::refusal::Refusal;
 use super::spacing::{
     blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
 };
-use super::unit::Unit;
+use super::unit::{Unit, node_stood_for, unit_of};
 
 /// A unit taken out of its file in whole lines, each with its line end, with some of the blank
 /// lines beside it.
@@ -71,6 +73,12 @@ fn blank_lines_that_go(file: &SettledFile, unit: &Unit) -> (usize, usize) {
             blank_lines_directly_below(file, unit),
         ),
     }
+}
+
+/// The unit that goes when the node at `node` is deleted: that of the node it stands for (see `node_stood_for`), or
+/// why it cannot go.
+pub fn unit_that_goes(file: &SettledFile, node: u32, facts: &LineFacts) -> Result<Unit, Refusal> {
+    unit_of(file, node_stood_for(file, node), facts)
 }
 
 /// The bytes from the start of the first line to the end of the last, its line end included.

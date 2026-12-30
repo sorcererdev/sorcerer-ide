@@ -77,8 +77,12 @@ pub enum Refusal {
     /// The file parsed before, typed edits broke it, and what was asked needs its nodes. `author`
     /// typed last. With `(` typed after `self.time` in version A, no node inside the file
     /// can be named until the `)` is there too. The file's own node can, to be read, replaced whole
-    /// or deleted.
-    NotParsing { file: FilePath, author: Author },
+    /// or deleted. There is no `author` when the file did not parse as it was opened: that is only said where a
+    /// definition is asked for, as the file is one node then.
+    NotParsing {
+        file: FilePath,
+        author: Option<Author>,
+    },
     /// The file changed on the disk while it had unsaved edits, or a file has appeared at the
     /// path of a new one.
     ChangedOnDisk { file: FilePath },
@@ -183,9 +187,12 @@ impl Refusal {
             Refusal::EditNotKept { file } => {
                 format!("that edit of {file} can no longer be taken back.")
             }
-            Refusal::NotParsing { file, author } => {
-                format!("{file} does not parse as it stands; {author} changed it last.")
-            }
+            Refusal::NotParsing { file, author } => match author {
+                Some(author) => {
+                    format!("{file} does not parse as it stands; {author} changed it last.")
+                }
+                None => format!("{file} does not parse as it stands."),
+            },
             Refusal::ChangedOnDisk { file } => {
                 format!("{file} changed on disk since it was opened.")
             }

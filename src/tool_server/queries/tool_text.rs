@@ -163,7 +163,7 @@ fn nodes_text(file: &FilePath, found: &NodesFound, asked: &Narrowing) -> String 
 fn one_node_text(file: &FilePath, author: Author) -> String {
     let not_parsing = Refusal::NotParsing {
         file: file.clone(),
-        author,
+        author: Some(author),
     };
     typed_broken_text(&not_parsing, "Until it parses, the file is one node.")
 }

@@ -151,7 +151,7 @@ fn rename(workspace: &Workspace, to: &str) {
 fn not_parsing(path: &str, author: Author) -> Refusal {
     Refusal::NotParsing {
         file: file(path),
-        author,
+        author: Some(author),
     }
 }
 

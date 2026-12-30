@@ -2,7 +2,9 @@
 //! says of the lines its nodes stand on.
 
 use crate::workspace::internals::domain::file_path::FilePath;
-use crate::workspace::internals::domain::line_facts::{Indent, LineFacts, NodeEnds};
+use crate::workspace::internals::domain::line_facts::{
+    DefinitionKind, Indent, LineFacts, NameStands, NodeEnds,
+};
 
 /// A language the parser has a grammar for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +48,12 @@ impl Language {
     pub fn line_facts(self) -> LineFacts {
         match self {
             Language::Rust => RUST_LINE_FACTS,
-            Language::Toml | Language::Json => LineFacts {
+            Language::Toml => LineFacts {
+                separator: Some(','),
+                definition_kinds: &TOML_DEFINITIONS,
+                ..LINE_FACTS_OF_COMMENTS
+            },
+            Language::Json => LineFacts {
                 separator: Some(','),
                 ..LINE_FACTS_OF_COMMENTS
             },
@@ -58,6 +65,7 @@ impl Language {
             Language::Markdown => LineFacts {
                 blank_line_beside_all_but: Some(&MARKDOWN_LINES_OF_A_BLOCK),
                 block_edge_kinds: &["fenced_code_block_delimiter"],
+                definition_kinds: &MARKDOWN_DEFINITIONS,
                 ..LineFacts::default()
             },
         }
@@ -91,6 +99,7 @@ const RUST_LINE_FACTS: LineFacts = LineFacts {
     node_ends: NodeEnds::MayTakeInALineEnd,
     indent: Indent::Free,
     kinds_that_hold_nothing: &[],
+    definition_kinds: &RUST_DEFINITIONS,
 };
 
 /// The facts of a language whose comments are all of one sort, as `# why` is in TOML and YAML.
@@ -106,4 +115,67 @@ const LINE_FACTS_OF_COMMENTS: LineFacts = LineFacts {
     node_ends: NodeEnds::AtTheirText,
     indent: Indent::Free,
     kinds_that_hold_nothing: &[],
+    definition_kinds: &[],
 };
+
+/// The definitions of Rust. A call of a macro, a `use` and an `extern` block are none, and the signature of a
+/// function in an `extern` block or a trait is one.
+const RUST_DEFINITIONS: [DefinitionKind; 13] = [
+    named("function_item", "fn", FUNCTION_NAMES),
+    named("function_signature_item", "fn", FUNCTION_NAMES),
+    named("struct_item", "struct", TYPE_NAMES),
+    named("enum_item", "enum", TYPE_NAMES),
+    named("union_item", "union", TYPE_NAMES),
+    named("trait_item", "trait", TYPE_NAMES),
+    DefinitionKind {
+        node: "impl_item",
+        word: "impl",
+        name: NameStands::BetweenChildren {
+            after: "type_parameters",
+            before: &["where_clause", "declaration_list"],
+        },
+    },
+    named("mod_item", "mod", NAMES),
+    named("const_item", "const", NAMES),
+    named("static_item", "static", NAMES),
+    named("type_item", "type", TYPE_NAMES),
+    named("associated_type", "type", TYPE_NAMES),
+    named("macro_definition", "macro", NAMES),
+];
+
+const NAMES: &[&str] = &["identifier"];
+const TYPE_NAMES: &[&str] = &["type_identifier"];
+/// Inside a macro a function may be called `$name`.
+const FUNCTION_NAMES: &[&str] = &["identifier", "metavariable"];
+
+const TOML_DEFINITIONS: [DefinitionKind; 2] = [
+    DefinitionKind {
+        node: "table",
+        word: "table",
+        name: NameStands::InBrackets,
+    },
+    DefinitionKind {
+        node: "table_array_element",
+        word: "table",
+        name: NameStands::InBrackets,
+    },
+];
+
+const MARKDOWN_DEFINITIONS: [DefinitionKind; 1] = [DefinitionKind {
+    node: "section",
+    word: "section",
+    name: NameStands::InAHeading("atx_heading"),
+}];
+
+/// A kind of node whose name is the first node of one of `names` directly inside it.
+const fn named(
+    node: &'static str,
+    word: &'static str,
+    names: &'static [&'static str],
+) -> DefinitionKind {
+    DefinitionKind {
+        node,
+        word,
+        name: NameStands::InAChild(names),
+    }
+}

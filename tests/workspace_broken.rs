@@ -186,7 +186,7 @@ fn version_a_with(typed: &str) -> String {
 fn not_parsing() -> Refusal {
     Refusal::NotParsing {
         file: example_file(),
-        author: Author::Person,
+        author: Some(Author::Person),
     }
 }
 

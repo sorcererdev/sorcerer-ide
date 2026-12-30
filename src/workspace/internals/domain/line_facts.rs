@@ -43,6 +43,9 @@ pub struct LineFacts {
     /// beside them, such as a `document` (a bare `---`) or a `block_sequence_item` (a bare `-`).
     /// Where the indent says what a line is part of, such a node is not a value.
     pub kinds_that_hold_nothing: &'static [&'static str],
+    /// The kinds of node that are definitions, what a person calls by a name: in Rust a `function_item` and an
+    /// `impl_item` among others, in TOML a table, in Markdown a section, and in JSON and YAML none.
+    pub definition_kinds: &'static [DefinitionKind],
 }
 
 /// Where the nodes of a language end.
@@ -66,6 +69,34 @@ pub enum Indent {
     SaysWhatALineIsPartOf,
 }
 
+/// A kind of node that is a definition. In Rust `struct_item` is one, a person calls it a `struct`, and its name is
+/// the `type_identifier` in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DefinitionKind {
+    pub node: &'static str,
+    /// What a person calls it.
+    pub word: &'static str,
+    pub name: NameStands,
+}
+
+/// Where the name of a definition stands in its node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameStands {
+    /// It is the first node of one of these kinds directly inside: the `identifier` of a function.
+    InAChild(&'static [&'static str]),
+    /// It is the text between two nodes directly inside, or from the word of the kind on when there is no first one:
+    /// `Clock for Fixed<T>` of `impl<T> Clock for Fixed<T> where T: Copy {`.
+    BetweenChildren {
+        after: &'static str,
+        before: &'static [&'static str],
+    },
+    /// It is the first line in its brackets, without a comment: `[package]`.
+    InBrackets,
+    /// It is the words of the first node inside, which is a heading of this kind. A node that starts with
+    /// something else has no name.
+    InAHeading(&'static str),
+}
+
 impl LineFacts {
     /// Whether nodes of `kind` lead. In Rust `line_comment` does, and `function_item` does not.
     pub fn is_leading_kind(&self, kind: &str) -> bool {
@@ -80,6 +111,13 @@ impl LineFacts {
     /// Whether nodes of `kind` may trail a node on its line. In Rust `line_comment` does.
     pub fn is_trailing_kind(&self, kind: &str) -> bool {
         self.trailing_kinds.contains(&kind)
+    }
+
+    /// What nodes of `kind` define, or `None` when they define nothing. In Rust a `use_declaration` does not.
+    pub fn definition_kind(&self, kind: &str) -> Option<&'static DefinitionKind> {
+        self.definition_kinds
+            .iter()
+            .find(|definition| definition.node == kind)
     }
 
     /// The fewest blank lines that may stand between a node of `kind` and new text beside it: 1 for

@@ -2,15 +2,13 @@
 //! lines they stand on.
 
 use crate::workspace::internals::domain::author::{Author, Event};
-use crate::workspace::internals::domain::deletion::Deletion;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::held_node::HeldNode;
 use crate::workspace::internals::domain::open_file::SettledFile;
 use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
-use crate::workspace::internals::domain::unit::{node_stood_for, unit_of};
 use crate::workspace::main::Workspace;
-use crate::workspace::queries::file_after::file_after;
+use crate::workspace::queries::deletion_of::{file_without, what_goes_with};
 use crate::workspace::queries::file_now::FileNow;
 use crate::workspace::queries::file_settled::look_and_settle;
 
@@ -87,28 +85,12 @@ fn file_with_the_node_deleted(
     now: FileNow<SettledFile>,
     request: &DeleteNodeRequest,
 ) -> Result<(SettledFile, Deleted), Refusal> {
-    let deletion = deletion_asked_for(workspace, &now.file, request)?;
-    let facts = workspace.parser.line_facts(&request.file);
-    let edit = deletion.edit().planned_in(&now.file, &facts);
-    let after = file_after(workspace, &request.file, now, edit, request.author)?;
+    let deletion = what_goes_with(workspace, &request.file, &now.file, &request.node)?;
+    let after = file_without(workspace, &request.file, now, &deletion, request.author)?;
     let deleted = Deleted {
         lines: deletion.lines,
         text: deletion.text,
         events: after.events,
     };
     Ok((after.file, deleted))
-}
-
-/// What goes with the node the request names, or why it cannot be deleted. The id is judged
-/// before the place.
-fn deletion_asked_for(
-    workspace: &Workspace,
-    file: &SettledFile,
-    request: &DeleteNodeRequest,
-) -> Result<Deletion, Refusal> {
-    let named = file.unchanged_node(&request.node)?;
-    let position = node_stood_for(file, named);
-    let facts = workspace.parser.line_facts(&request.file);
-    let unit = unit_of(file, position, &facts)?;
-    Ok(Deletion::of(file, &unit))
 }
