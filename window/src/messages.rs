@@ -20,6 +20,8 @@ use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 
 use crate::document_window::DocumentWindow;
 
+use crate::timings::STAR_STEP;
+
 /// How long a frame waits for the reply to what was just typed.
 const ECHO_WAIT: Duration = Duration::from_millis(4);
 
@@ -312,6 +314,33 @@ impl DocumentWindow {
             self.ask_what_the_view_asks();
             cx.notify();
         }
+    }
+
+    /// Times the next step of the stars while they are to move: the start page shows, the window is the active one and
+    /// the movement is on. A step that is timed already goes on, whatever comes meanwhile. Else there is no timer.
+    pub(crate) fn follow_the_stars(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
+        let are_to_move =
+            self.view.shows_the_start_page() && window.is_window_active() && !cx.reduce_motion();
+        self.stars = are_to_move.then(|| {
+            let timed = self.stars.take();
+            timed.unwrap_or_else(|| DocumentWindow::time_the_stars(window, cx))
+        });
+    }
+
+    /// The task that moves the stars on, once [`STAR_STEP`] has passed.
+    fn time_the_stars(window: &Window, cx: &Context<DocumentWindow>) -> Task<()> {
+        cx.spawn_in(window, async move |document, cx| {
+            cx.background_executor().timer(STAR_STEP).await;
+            // The window can be gone by now, and then nobody wants it.
+            let _ = change(&document, cx, DocumentWindow::move_the_stars_on).await;
+        })
+    }
+
+    /// The step that was timed is over. As after every input, the next one is timed then.
+    fn move_the_stars_on(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+        self.stars = None;
+        self.give(Input::StarsMoveOn, window, cx);
+        cx.notify();
     }
 }
 

@@ -33,3 +33,6 @@ pub const AT_REST: Pixels = px(0.25);
 /// The most that one paint moves on, however long the last one is ago. So the first paint after a rest moves on
 /// already, and one that comes late makes no leap.
 pub const LONGEST_STEP: Duration = Duration::from_micros(33_333);
+
+/// How long the stars of the start page stay as they are, before two of them change.
+pub const STAR_STEP: Duration = Duration::from_millis(700);

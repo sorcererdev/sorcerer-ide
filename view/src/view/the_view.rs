@@ -96,6 +96,8 @@ pub struct View {
     listed_lines: Option<Choices>,
     /// The lines of the start page's keys. They follow from the mapping, which is the same one from the start.
     pub(super) start_keys: Vec<StartKey>,
+    /// How often the stars of the start page have moved on.
+    pub(super) star_step: u32,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -146,6 +148,7 @@ impl View {
             last_typed: LastTyped::HasAnAnswer,
             colors,
             start_keys: start_keys(&mapping),
+            star_step: 0,
             keys: KeyState::at_the_start(mapping),
             key_target: KeyTarget::Current,
             register: None,
@@ -225,6 +228,7 @@ impl View {
             Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_core_look_if_it_is_there(),
+            Input::StarsMoveOn => self.move_the_stars_on(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),

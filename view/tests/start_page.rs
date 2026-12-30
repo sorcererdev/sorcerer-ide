@@ -309,3 +309,100 @@ fn the_page_comes_back_when_another_window_takes_the_last_block_out() {
     assert!(view.shows_the_start_page());
     assert_only_the_page(&view.frame());
 }
+
+// --- The stars -------------------------------------------------------------------------------------
+
+/// Moves the stars on, and gives the page as it is then.
+fn next_step(view: &mut View) -> StartPage {
+    view.take(Input::StarsMoveOn);
+    page(view)
+}
+
+fn runs_of(page: &StartPage) -> Vec<StartRun> {
+    page.lines.concat()
+}
+
+fn is_a_star(run: &StartRun) -> bool {
+    matches!(run.is, StartPart::FaintStar | StartPart::BrightStar)
+}
+
+#[test]
+fn a_step_changes_two_stars_and_nothing_else() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let mut before = page(&view);
+
+    for step in 1..=8 {
+        let after = next_step(&mut view);
+
+        let (runs_before, runs_after) = (runs_of(&before), runs_of(&after));
+        assert_eq!(runs_before.len(), runs_after.len());
+        let pairs = runs_before.iter().zip(&runs_after);
+        let changed: Vec<_> = pairs.filter(|(one, other)| one != other).collect();
+        assert_eq!(changed.len(), 2, "step {step}");
+        for (one, other) in changed {
+            assert!(is_a_star(one) && is_a_star(other), "step {step}");
+            assert_eq!(one.text.len(), other.text.len(), "step {step}");
+        }
+        before = after;
+    }
+}
+
+#[test]
+fn after_eight_steps_all_is_as_at_first() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let at_first = page(&view);
+
+    for _ in 1..8 {
+        assert_ne!(next_step(&mut view), at_first);
+    }
+    assert_eq!(next_step(&mut view), at_first);
+}
+
+/// Every star is faint for a while and bright for a while.
+#[test]
+fn each_star_has_its_turn() {
+    let mut view = empty_view(BUILT_IN, 20);
+    let pages: Vec<StartPage> = (0..8).map(|_| next_step(&mut view)).collect();
+
+    let stars_of = |page: &StartPage| -> Vec<StartPart> {
+        let runs = runs_of(page).into_iter();
+        runs.filter(is_a_star).map(|run| run.is).collect()
+    };
+    for star in 0..8 {
+        let turns = pages.iter().map(|page| stars_of(page)[star]);
+        let bright = turns.filter(|turn| *turn == StartPart::BrightStar);
+        assert_eq!(bright.count(), 3, "star {star}");
+    }
+}
+
+#[test]
+fn a_step_asks_the_core_for_nothing_and_ends_nothing() {
+    let but_the_page = |view: &View| Frame {
+        start_page: None,
+        ..view.frame()
+    };
+    // A sequence that has begun, a line with something in it, and a notice.
+    for keys in ["space", ": w", "space t"] {
+        let mut view = empty_view(BUILT_IN, 20);
+        press(&mut view, keys);
+        let (before, begun) = (but_the_page(&view), view.pending_keys());
+        let (first, wait) = (page(&view), view.wait_wanted());
+
+        assert_ne!(next_step(&mut view), first, "{keys}");
+
+        assert_eq!(but_the_page(&view), before, "{keys}");
+        assert_eq!(view.pending_keys(), begun, "{keys}");
+        assert_eq!(view.wait_wanted(), wait, "{keys}");
+        assert_eq!(view.next_request(), None, "{keys}");
+    }
+}
+
+#[test]
+fn a_step_with_a_block_shown_changes_nothing() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
+    let before = view.frame();
+
+    view.take(Input::StarsMoveOn);
+
+    assert_eq!(view.frame(), before);
+}

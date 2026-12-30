@@ -56,6 +56,8 @@ pub struct DocumentWindow {
     pub(crate) moment: Option<Task<()>>,
     /// The wait for the next key that the view wants, while it is timed.
     pub(crate) keys_wait: Option<(KeysWait, Task<()>)>,
+    /// The next step of the stars of the start page, while it is timed. `None` while they are still.
+    pub(crate) stars: Option<Task<()>>,
     /// The text the system's input method holds as marked, as it last said. The view can have given up
     /// the composition of it since.
     pub(crate) marked_by_the_system: Option<String>,
@@ -110,6 +112,8 @@ impl DocumentWindow {
             cx.observe_window_activation(window, |document, window, cx| {
                 if window.is_window_active() {
                     document.became_active(window, cx);
+                } else {
+                    document.follow_the_stars(window, cx);
                 }
             });
         let focus = cx.focus_handle();
@@ -125,6 +129,7 @@ impl DocumentWindow {
             asks_for_colors,
             moment: None,
             keys_wait: None,
+            stars: None,
             marked_by_the_system: None,
             rows_told: None,
             wheel: Wheel::default(),
@@ -342,6 +347,7 @@ impl DocumentWindow {
         }
         self.begin_a_moment(window, cx);
         self.follow_the_keys(window, cx);
+        self.follow_the_stars(window, cx);
     }
 
     /// Does one thing the view asks of the window. Closing it ends the program, as closing it by hand

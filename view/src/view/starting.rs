@@ -23,7 +23,14 @@ impl View {
             shown: self.document.rows_shown(),
         };
         self.shows_the_start_page()
-            .then(|| StartPage::of(&self.start_keys, room))
+            .then(|| StartPage::of(&self.start_keys, room, self.star_step))
+    }
+
+    /// Moves the stars of the start page one step on, while it shows.
+    pub(super) fn move_the_stars_on(&mut self) {
+        if self.shows_the_start_page() {
+            self.star_step = self.star_step.wrapping_add(1);
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! The page that an empty document shows, as plain lines: a drawing with stars, a greeting, and the keys that begin
 //! something.
 
-/// The drawing. Each digit is the place of a star in the order in which they are bright: the first three are.
+/// The drawing. Each digit is a star, and its place in the order in which they turn bright: 0, 1 and 2 are at first.
 const DRAWING: [&str; 6] = [
     "       5        0",
     "  2         3          7",
@@ -11,8 +11,11 @@ const DRAWING: [&str; 6] = [
     "    ( o  o )",
 ];
 
-/// How many of the stars are bright.
+/// How many of the stars are bright at a time.
 const BRIGHT_STARS: u32 = 3;
+
+/// How many stars there are.
+const STARS: u32 = 8;
 
 const GREETING: &str = "the page is blank. begin a spell:";
 
@@ -74,9 +77,10 @@ impl StartPage {
     /// The page with `keys`, in the middle of the rows of the window, and without the drawing where these are too few.
     ///
     /// Only the height of the window says where it stands and whether it has the drawing. So a list that opens covers
-    /// the end of the page and moves nothing.
-    pub(crate) fn of(keys: &[StartKey], room: Room) -> StartPage {
-        let with_the_drawing = [drawing(), greeting_and(keys, BESIDE_THE_DRAWING)].concat();
+    /// the end of the page and moves nothing. `step` says how often the stars have moved on: with each step one turns
+    /// bright and one faint, and after 8 all is as it was.
+    pub(crate) fn of(keys: &[StartKey], room: Room, step: u32) -> StartPage {
+        let with_the_drawing = [drawing(step), greeting_and(keys, BESIDE_THE_DRAWING)].concat();
         let lines = if with_the_drawing.len() <= room.height {
             with_the_drawing
         } else {
@@ -92,29 +96,31 @@ impl StartPage {
     }
 }
 
-fn drawing() -> Vec<Vec<StartRun>> {
+fn drawing(step: u32) -> Vec<Vec<StartRun>> {
     DRAWING
         .iter()
-        .map(|line| line_of_the_drawing(line))
+        .map(|line| line_of_the_drawing(line, step))
         .collect()
 }
 
-/// `  2         3` is two blanks, a bright star, nine blanks and a faint one.
-fn line_of_the_drawing(line: &str) -> Vec<StartRun> {
+/// At step 0 `  2         3` is two blanks, a bright star, nine blanks and a faint one.
+fn line_of_the_drawing(line: &str, step: u32) -> Vec<StartRun> {
     let is_a_star = |character: char| character.is_ascii_digit();
     let pieces = line.split_inclusive(is_a_star);
     let runs = pieces.flat_map(|piece| {
         let drawn = piece.trim_end_matches(is_a_star);
-        let star = piece.chars().next_back().and_then(|last| last.to_digit(10));
+        let place = piece.chars().next_back().and_then(|last| last.to_digit(10));
         let drawn = (!drawn.is_empty()).then(|| run(drawn, StartPart::Drawing));
-        drawn.into_iter().chain(star.map(star_at))
+        let star = place.map(|place| star_at(place, step));
+        drawn.into_iter().chain(star)
     });
     runs.collect()
 }
 
-/// The star that has `place` in the order in which they are bright.
-fn star_at(place: u32) -> StartRun {
-    if place < BRIGHT_STARS {
+/// The star that is at `place` in the order in which they turn bright. At step 0 those at 0, 1 and 2 are bright, and at
+/// step 1 those at 7, 0 and 1.
+fn star_at(place: u32, step: u32) -> StartRun {
+    if (place + step % STARS) % STARS < BRIGHT_STARS {
         run("*", StartPart::BrightStar)
     } else {
         run(".", StartPart::FaintStar)

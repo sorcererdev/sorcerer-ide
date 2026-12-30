@@ -1507,6 +1507,12 @@ names them.
   - **The start page** (`start_page.rs`) is painted on the rows that the view gives it, with the widest of its lines in the
     middle of the window. Its rows are in their places, as those of a list are: it is no text, so nothing slides as it
     comes or goes.
+  - **The stars** (`messages.rs`, `follow_the_stars`) are the one thing that moves by itself. A timer gives the view one
+    input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while the start page shows, the window is the
+    active one and movement is on. This is looked at after each input, and when the window becomes the active one or
+    stops being so. A step that is timed goes on, so a key does not hold it up; at any other time there is no timer. The
+    view has no clock: it counts the steps, and the page follows from their number. Each turns one star bright and
+    another faint, and after 8 steps all is as it was. A step is painted once and asks for no frame of the display.
   - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
     that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
     not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one

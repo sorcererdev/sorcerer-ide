@@ -4,16 +4,21 @@
 
 mod support;
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::start_page::StartPage;
 use sorcerer_ide_view::view::View;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::shaped_rows::{LINE_HEIGHT, MARGIN};
 use support::{
-    Settled, TestCore, cursor_painted, last_painted, moving_window_of_20_rows, text_of,
-    window_of_20_rows,
+    Settled, TestCore, cursor_painted, frames_until_it_rests, last_painted,
+    moving_window_of_20_rows, text_of, window_of_20_rows,
 };
 
 const GREETING: &str = "         the page is blank. begin a spell:";
@@ -139,4 +144,184 @@ fn a_file_is_made_typed_in_and_saved(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("space w");
     assert_eq!(core.disk.read("src/new.rs").as_deref(), Some("a"));
+}
+
+// --- The stars -------------------------------------------------------------------------------------
+
+/// A window on the start page with the movement on, which a person has just come to.
+fn window_in_front<'a>(
+    core: &TestCore,
+    cx: &'a mut TestAppContext,
+) -> (Entity<DocumentWindow>, &'a mut VisualTestContext) {
+    let (window, cx) = moving_window_of_20_rows(on_the_page(core), cx);
+    leave(cx);
+    come_back(cx);
+    (window, cx)
+}
+
+fn leave(cx: &mut VisualTestContext) {
+    cx.deactivate_window();
+    cx.run_until_parked();
+}
+
+fn come_back(cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+}
+
+fn wait(milliseconds: u64, cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(Duration::from_millis(milliseconds));
+    cx.run_until_parked();
+}
+
+/// What is painted of the page now, and nothing else.
+fn page_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Option<StartPage> {
+    last_painted(window, cx).frame.start_page
+}
+
+/// Counts from now on how often the window asks to be painted.
+fn paints_asked(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Rc<Cell<usize>> {
+    let count = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&count);
+    cx.update(|_, cx| {
+        cx.observe(window, move |_, _| counted.set(counted.get() + 1))
+            .detach();
+    });
+    count
+}
+
+/// 10 seconds pass, and nothing is painted.
+fn assert_nothing_is_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) {
+    let before = last_painted(window, cx);
+    let paints = paints_asked(window, cx);
+    for _ in 0..100 {
+        wait(100, cx);
+    }
+    assert_eq!(paints.get(), 0);
+    assert_eq!(last_painted(window, cx), before);
+}
+
+#[gpui::test]
+fn the_stars_move_on_after_700_ms(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+    let at_first = page_painted(&window, cx);
+
+    wait(699, cx);
+    assert_eq!(page_painted(&window, cx), at_first);
+    wait(1, cx);
+    let second = page_painted(&window, cx);
+    assert_ne!(second, at_first);
+    wait(700, cx);
+    let third = page_painted(&window, cx);
+    assert!(third != second && third != at_first);
+}
+
+#[gpui::test]
+fn between_two_steps_nothing_is_painted(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+    let paints = paints_asked(&window, cx);
+
+    for _ in 0..35 {
+        wait(100, cx);
+    }
+
+    assert_eq!(paints.get(), 5);
+}
+
+#[gpui::test]
+fn they_are_still_while_the_window_is_not_in_front(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+    wait(400, cx);
+
+    leave(cx);
+    assert_nothing_is_painted(&window, cx);
+
+    let before = page_painted(&window, cx);
+    come_back(cx);
+    wait(699, cx);
+    assert_eq!(page_painted(&window, cx), before);
+    wait(1, cx);
+    assert_ne!(page_painted(&window, cx), before);
+}
+
+#[gpui::test]
+fn they_are_still_with_movement_off(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(on_the_page(&core), cx);
+    leave(cx);
+    come_back(cx);
+
+    assert_nothing_is_painted(&window, cx);
+}
+
+/// The program hears of the settings of macOS as the person comes back to the window, and before the window does.
+#[gpui::test]
+fn movement_that_is_switched_off_while_away_holds_at_once(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let Settled {
+        view,
+        link,
+        messages,
+    } = on_the_page(&core);
+    let coloring = (async_channel::unbounded().0, async_channel::unbounded().1);
+    let is_to_be_reduced = Rc::new(Cell::new(false));
+    let asked = Rc::clone(&is_to_be_reduced);
+    let (window, cx) = cx.add_window_view(|window, cx| {
+        // As `start.rs` does.
+        cx.observe_window_activation(window, move |_, _, cx| {
+            cx.set_reduce_motion(asked.get());
+        })
+        .detach();
+        DocumentWindow::new(view, link, messages, coloring, "sorcerer-ide", window, cx)
+    });
+    leave(cx);
+    come_back(cx);
+    let at_first = page_painted(&window, cx);
+    wait(700, cx);
+    assert_ne!(page_painted(&window, cx), at_first);
+
+    leave(cx);
+    is_to_be_reduced.set(true);
+    come_back(cx);
+
+    assert_nothing_is_painted(&window, cx);
+}
+
+#[gpui::test]
+fn they_stop_with_the_first_block_and_under_the_panel(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+
+    cx.simulate_keystrokes("space r");
+    assert_nothing_is_painted(&window, cx);
+
+    cx.simulate_keystrokes("q");
+    let before = page_painted(&window, cx);
+    assert!(before.is_some());
+    wait(700, cx);
+    assert_ne!(page_painted(&window, cx), before);
+
+    cx.simulate_keystrokes("space n x enter");
+    assert_eq!(page_painted(&window, cx), None);
+    frames_until_it_rests(cx);
+    assert_nothing_is_painted(&window, cx);
+}
+
+#[gpui::test]
+fn keys_do_not_hold_the_stars_up(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+    let at_first = page_painted(&window, cx);
+
+    wait(400, cx);
+    cx.simulate_keystrokes("v");
+    assert_eq!(page_painted(&window, cx), at_first);
+    wait(299, cx);
+    assert_eq!(page_painted(&window, cx), at_first);
+    wait(1, cx);
+    assert_ne!(page_painted(&window, cx), at_first);
 }
