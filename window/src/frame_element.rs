@@ -7,8 +7,8 @@ use std::ops::Range;
 
 use gpui::{
     App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hsla,
-    InspectorElementId, LayoutId, Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point,
-    px, size,
+    InspectorElementId, LayoutId, PathBuilder, Pixels, Point, ShapedLine, Size, Style, TextAlign,
+    Window, fill, point, px, size,
 };
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::to_review::Margin;
@@ -61,6 +61,9 @@ pub struct Painted {
     /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
     /// composition open, or something typed by a begun sequence of keys, it is a bar at the end of that.
     pub cursor: Option<PaintedCursor>,
+    /// The four corners of a cursor that is still on its way to there, from the top left one round with the clock,
+    /// counted from where the text begins. `None` when it is in its place, on its row as that was painted.
+    pub cursor_corners: Option<[Point<Pixels>; 4]>,
     /// `None` when none is open, or the cursor is off the rows shown.
     pub composition: Option<PaintedOpenText>,
     /// What a begun sequence of keys has typed, painted as a composition is: `j` with `j k` bound. It is
@@ -317,6 +320,7 @@ fn still_frame_of(
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
+        cursor_corners: None,
         text_away: px(0.),
         rows_beside: Vec::new(),
         frame,
@@ -358,6 +362,7 @@ fn on_its_way(
         let text_away = in_pixels_of_the_display(moving.text_away(), window);
         (moving, document.rows_in_sight(of_the_frame, text_away))
     });
+    painted.cursor_corners = moving.cursor_corners();
     painted.text_away = in_sight.text_away;
     painted.rows_beside = in_sight.beside;
     Prepainted {
@@ -736,14 +741,27 @@ fn paint_the_mark(at: &RowAt, palette: &Palette, bounds: Bounds<Pixels>, window:
     window.paint_quad(fill(covered, palette.to_review));
 }
 
+/// Paints the cursor in its place, or the shape between its four corners while it is on its way.
 fn paint_the_cursor(prepainted: &Prepainted, text: Bounds<Pixels>, window: &mut Window) {
     let Some(cursor) = &prepainted.painted.cursor else {
         return;
     };
     let color = prepainted.palette.cursor(cursor.shape);
-    if let Some(place) = prepainted.moving.cursor_bounds() {
+    if let Some(corners) = prepainted.painted.cursor_corners {
+        let corners = corners.map(|corner| text.origin + corner);
+        paint_between(&corners, color, window);
+    } else if let Some(place) = prepainted.moving.cursor_bounds() {
         let covered = Bounds::new(text.origin + place.origin, place.size);
         window.paint_quad(fill(covered, color));
+    }
+}
+
+/// Fills the shape between `corners`. One with no area is not drawn: for a frame, a cursor that turns over is a line.
+fn paint_between(corners: &[Point<Pixels>], color: Hsla, window: &mut Window) {
+    let mut shape = PathBuilder::fill();
+    shape.add_polygon(corners, true);
+    if let Ok(shape) = shape.build() {
+        window.paint_path(shape, color);
     }
 }
 
