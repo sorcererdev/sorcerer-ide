@@ -517,7 +517,8 @@ impl View {
         if here.is_empty() {
             self.stay_with_no_landing(&not_here);
         } else {
-            self.land(&here);
+            self.put_the_heads_at(&here);
+            self.keep_the_head_in_sight();
         }
     }
 
@@ -536,6 +537,11 @@ impl View {
     /// A head may then be where the settings in force do not let it rest: the next action of the row may
     /// set others, and the heads rest after it.
     pub(super) fn land(&mut self, landings: &[Landing]) {
+        self.put_the_heads_at(landings);
+        self.show_the_head();
+    }
+
+    fn put_the_heads_at(&mut self, landings: &[Landing]) {
         let text = self.text();
         let landed: SelectionSet = landings
             .iter()
@@ -546,7 +552,6 @@ impl View {
             .on_the_lines_they_are_in(self.blocks(), &text)
             .without_repeats();
         self.take_the_indents_given_at(landings);
-        self.show_the_head();
     }
 
     /// Takes what the core tells of itself. It leaves alone what waits, the keys so far, the notice
@@ -803,7 +808,7 @@ impl View {
         let was_in_it = is_in_it(self);
         let done = change_the_text(self);
         if let Some(head) = self.first_head().filter(|_| was_in_it) {
-            self.document.show(head);
+            self.document.keep_in_sight(head);
         }
         done
     }

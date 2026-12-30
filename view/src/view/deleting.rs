@@ -190,7 +190,7 @@ impl View {
         self.exchange.the_paused_row_has_moved_a_head();
         self.take_changes(changes);
         self.collapse_selections(End::Head);
-        self.show_the_head();
+        self.keep_the_head_in_sight();
         self.go_on_from_a_blank_block();
         self.exchange.read_again();
     }

@@ -449,6 +449,7 @@ impl View {
             rows: self
                 .document
                 .rows_in_the_window(&self.covered(), self.first_head()),
+            scrolled: self.document.scrolled(),
             cursor: self.cursor(),
             status: self.status_with_what_is_to_review(),
             keys: self.listed_keys.clone(),

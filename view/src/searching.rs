@@ -41,6 +41,10 @@ pub(crate) struct CameFrom {
     pub(crate) first_line_seen: SelectionSet,
     /// How many rows that line was below the top row of the window: 1, or 3 with the end of a block at the top.
     pub(crate) rows_above_it: usize,
+    /// How far the window was scrolled, as [`Frame::scrolled`] counts it.
+    ///
+    /// [`Frame::scrolled`]: crate::frame::Frame::scrolled
+    pub(crate) scrolled: i64,
     pub(crate) cursor: CursorWas,
 }
 

@@ -218,6 +218,14 @@ impl View {
         }
     }
 
+    /// The same after an edit has put the head there. The person typed and did not scroll, so the rows that the window
+    /// moves by are not counted: with `enter` on the last row the text is in its new place at once.
+    pub(crate) fn keep_the_head_in_sight(&mut self) {
+        if let Some(head) = self.first_head() {
+            self.document.keep_in_sight(head);
+        }
+    }
+
     // --- Typing ---
 
     /// Has `planned` sent to the core, for which the row that asks for it waits, or does nothing when

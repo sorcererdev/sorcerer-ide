@@ -140,6 +140,7 @@ impl View {
                 .map(|(line, _)| SelectionSet::empty_at(line))
                 .unwrap_or_default(),
             rows_above_it: seen.map_or(1, |(_, rows)| rows),
+            scrolled: self.document.scrolled(),
             cursor: match self.first_head().is_some_and(is_in_the_window) {
                 true => CursorWas::InTheWindow,
                 false => CursorWas::OutOfSight,
@@ -162,10 +163,10 @@ impl View {
         self.selections = came_from.selections.clone();
         if let Some(line) = came_from.first_line_seen.first() {
             self.document
-                .begin_above(line.head(), came_from.rows_above_it);
+                .go_back_above(line.head(), came_from.rows_above_it, came_from.scrolled);
         }
         if came_from.cursor == CursorWas::InTheWindow {
-            self.show_the_head();
+            self.keep_the_head_in_sight();
         }
     }
 

@@ -28,6 +28,8 @@ pub(crate) struct ShownDocument {
     copy: DocumentCopy,
     layout: DocumentLayout,
     scroll: Scroll,
+    /// The rows that a person has scrolled the window by.
+    scrolled: i64,
 }
 
 impl ShownDocument {
@@ -212,15 +214,24 @@ impl ShownDocument {
 
     /// Moves the window by `rows`, down when positive, as far as there are rows.
     pub(crate) fn move_the_window(&mut self, rows: i32) {
-        self.scroll = self.scroll.scrolled(rows, self.layout.total_rows());
+        self.scroll_to(self.scroll.scrolled(rows, self.layout.total_rows()));
     }
 
     /// Moves the window by as little as will have the line of `position` seen, below the header that is its first
     /// row. In a window of one row there is no room for it.
     pub(crate) fn show(&mut self, position: Position) {
-        if let Some(rows) = self.text().rows_showing(position) {
-            self.scroll = self.scroll.showing(rows);
-        }
+        self.scroll_to(self.scroll_showing(position));
+    }
+
+    /// The same for a text that has changed around `position`: nobody has scrolled, so nothing is counted.
+    pub(crate) fn keep_in_sight(&mut self, position: Position) {
+        self.scroll = self.scroll_showing(position);
+    }
+
+    /// The window moved by as little as will show `position`, or as it is where that has no row.
+    fn scroll_showing(&self, position: Position) -> Scroll {
+        let rows = self.text().rows_showing(position);
+        rows.map_or(self.scroll, |rows| self.scroll.showing(rows))
     }
 
     /// Has the window begin at the row above the line of `position`, which the line is then seen below, or as near to
@@ -244,15 +255,31 @@ impl ShownDocument {
         Some((line.at(line.start()), rows_above))
     }
 
-    /// Has the window begin `rows` above the line of `position`, or as near to that as the rows allow. It undoes
-    /// what has moved the window since [`ShownDocument::first_line_seen`] gave the two.
-    pub(crate) fn begin_above(&mut self, position: Position, rows: usize) {
+    /// Has the window begin `rows` above the line of `position`, or as near to that as the rows allow, and be scrolled
+    /// by as much as it was then, `scrolled`. It undoes what has moved the window since
+    /// [`ShownDocument::first_line_seen`] and [`ShownDocument::scrolled`] gave the three. So only what the person moved
+    /// it by is taken back in the count, and not the rows that it gave way to a list by.
+    pub(crate) fn go_back_above(&mut self, position: Position, rows: usize, scrolled: i64) {
         if let Some(place) = self.text().place_of(position) {
             let total = self.layout.total_rows();
-            self.scroll = self
-                .scroll
-                .beginning_at(place.row.saturating_sub(rows), total);
+            let top = place.row.saturating_sub(rows);
+            self.scroll = self.scroll.beginning_at(top, total);
+            self.scrolled = scrolled;
         }
+    }
+
+    /// How many rows a person has scrolled the window in all, down less up, as [`Frame::scrolled`] has it.
+    ///
+    /// [`Frame::scrolled`]: crate::frame::Frame::scrolled
+    pub(crate) fn scrolled(&self) -> i64 {
+        self.scrolled
+    }
+
+    /// Moves the window to `scroll` as a person asked for it, and counts the rows it really moves. Whatever moves the
+    /// window because the text or its room changed sets `self.scroll` by itself, and counts nothing.
+    fn scroll_to(&mut self, scroll: Scroll) {
+        self.scrolled += scroll.top() as i64 - self.scroll.top() as i64;
+        self.scroll = scroll;
     }
 
     /// Finds the matches of `sought` in every block, or takes them away with `None`. From then on a block that

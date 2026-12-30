@@ -51,6 +51,11 @@ pub enum Row {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub rows: Vec<Row>,
+    /// How many rows the window was scrolled in all since it opened, down less up: 10 after `ctrl-d` in a window of
+    /// 20 rows, and 0 again after `ctrl-u`. Only what a person does to move through the text counts. Where the window
+    /// moves because the text or its room changed, it stays as it was: 3 lines that an agent puts in above, a list
+    /// that opens. So the window can slide the text by the difference between two frames.
+    pub scrolled: i64,
     /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
     pub cursor: Option<Cursor>,
     pub status: String,
