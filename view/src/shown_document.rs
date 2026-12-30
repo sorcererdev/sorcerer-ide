@@ -1,6 +1,8 @@
 //! The document as the window shows it: its text, the rows it is drawn as, and where the window
 //! stands in them.
 
+use sorcerer_ide::kernel::sought::Sought;
+
 use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange, WireMade};
 
 use crate::actions::action::Target;
@@ -11,7 +13,6 @@ use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Colored, Pointer};
 use crate::layout::{Arrival, DocumentLayout};
 use crate::scroll::Scroll;
-use crate::selections::matches::Sought;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::targets::{Ground, rows_the_window_moves};

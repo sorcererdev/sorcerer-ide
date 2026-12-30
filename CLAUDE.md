@@ -91,7 +91,7 @@ The rules above are the core's. The two other crates have their own, short:
 - **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
   comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
   looks for: a person's mapping file is one, and the system's time zone), and no toolkit type. It rests on the core as a
-  library, for its messages.
+  library, for its messages and the kernel's matching of a text (`kernel/sought.rs`).
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in

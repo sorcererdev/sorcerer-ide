@@ -1,10 +1,11 @@
 //! What a search has the view do: mark the matches, go to them, and go back to where it was begun.
 
+use sorcerer_ide::kernel::sought::Sought;
+
 use crate::actions::action::Target;
 use crate::actions::row::Ran;
 use crate::prompt::Prompt;
 use crate::searching::{CameFrom, CursorWas, Search};
-use crate::selections::matches::Sought;
 use crate::selections::selection_set::SelectionSet;
 use crate::view::View;
 

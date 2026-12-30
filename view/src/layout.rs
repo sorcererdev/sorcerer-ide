@@ -5,6 +5,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use sorcerer_ide::kernel::sought::Sought;
+
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::choosing::WHOLE_FILE;
@@ -16,7 +18,6 @@ use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
-use crate::selections::matches::Sought;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};

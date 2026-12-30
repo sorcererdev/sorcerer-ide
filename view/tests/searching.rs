@@ -10,12 +10,12 @@ mod support;
 
 use std::ops::Range;
 
+use sorcerer_ide::kernel::sought::Sought;
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange};
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::layout::{Arrival, DocumentLayout};
-use sorcerer_ide_view::selections::matches::Sought;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{change, list_changed, pushed, refused, replacing};
 use support::{
@@ -67,44 +67,6 @@ fn first_line_shown(view: &View) -> usize {
         Row::Gap | Row::Header { .. } => None,
     });
     numbers.next().unwrap()
-}
-
-// --- What matches ---
-
-/// The bytes of `line` that match `sought`.
-fn found_in(sought: &str, line: &str) -> Vec<Range<usize>> {
-    Sought::of(sought).unwrap().stretches_in(line).collect()
-}
-
-#[test]
-fn small_letters_match_any_case_and_a_capital_only_itself() {
-    assert_eq!(found_in("ab", "ab AB Ab"), [0..2, 3..5, 6..8]);
-    assert_eq!(found_in("Ab", "ab AB Ab"), [6..8]);
-}
-
-#[test]
-fn matches_do_not_share_a_character() {
-    assert_eq!(found_in("aa", "aaaa"), [0..2, 2..4]);
-    assert_eq!(found_in("aa", "aaa"), [0..2]);
-}
-
-#[test]
-fn what_is_looked_for_is_plain_text() {
-    assert_eq!(found_in(".*", "a.b .*"), [4..6]);
-    assert_eq!(found_in("a b", "a  b a b"), [5..8]);
-}
-
-/// `İ` has two bytes and its small form three, so a match goes by the letters of the line and not by those of the
-/// line in small letters.
-#[test]
-fn a_letter_whose_small_form_is_longer_does_not_shift_a_match() {
-    assert_eq!(found_in("x", "İİx"), [4..5]);
-    assert_eq!(found_in("é", "aÉ"), [1..3]);
-}
-
-#[test]
-fn an_empty_text_is_nothing_to_look_for() {
-    assert_eq!(Sought::of(""), None);
 }
 
 // --- While it is typed ---

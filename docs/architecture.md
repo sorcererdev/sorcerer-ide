@@ -143,8 +143,9 @@ reading and writing Git, which only adapters inside a feature use.
 ## The pure kernel
 
 The kernel is the vocabulary everything else speaks: text, edits and changes, kept bytes, diff,
-the syntax tree, node ids and `carry`, which says which node of an old tree is which node of a
-new one. It has no commands or queries, only types and functions. Its design is in
+the syntax tree, node ids, `carry`, which says which node of an old tree is which node of a
+new one, and `sought`, which says where a text that is looked for is in another. It has no commands or
+queries, only types and functions. Its design is in
 [the kernel spec](superpowers/specs/2026-12-23-kernel-design.md).
 
 - **Pure.** The same input always gives the same output. No files, no clock, no randomness, no
@@ -156,6 +157,7 @@ new one. It has no commands or queries, only types and functions. Its design is 
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
+
 
 ## Between features
 
@@ -1116,8 +1118,8 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
 ## The view and the window
 
 Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
-library (for its message types, and to build one in memory for the view's tests); the core never
-names them.
+library (for its message types, for the kernel's matching of a text that is looked for, and to build one in memory
+for the view's tests); the core never names them.
 
 - **The view's one rule: no I/O outside `view/src/link/`.** Everything else in the view takes its
   input as a value and gives a frame as a value: there is no toolkit type in it and no clock
