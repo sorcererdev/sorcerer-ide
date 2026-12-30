@@ -14,7 +14,10 @@ use crate::workspace::main::Workspace;
 /// A query changes nothing and never calls a command, so it can run while a command is running.
 pub fn file_mark(workspace: &Workspace, file: &FilePath) -> Result<Option<FileMark>, Refusal> {
     if let Some(held) = workspace.open.now()?.get(file) {
-        return Ok(Some(FileMark::Held(held.text().version())));
+        return Ok(Some(FileMark::Held {
+            version: held.text().version(),
+            length: held.text().len() as u64,
+        }));
     }
     let stamp = workspace.files.stamp(file);
     let stamp = stamp.map_err(|message| Refusal::Disk {

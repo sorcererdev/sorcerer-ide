@@ -281,6 +281,44 @@ fn a_file_that_is_no_text_is_read_again_only_for_another_mark() {
     assert_eq!(repository.definitions(), ["a"]);
 }
 
+/// A file of exactly the greatest length is read, and one of a byte more is not.
+#[test]
+fn a_very_long_file_is_found_as_a_file_and_never_read() {
+    let of_length = |length: usize| format!("fn a() {{}}\n{}", " ".repeat(length - 10));
+    let repository = Repository::read(&[("src/a.rs", &of_length(2_000_001))]);
+    let disk = &repository.disk;
+    assert_eq!(repository.files(), ["src/a.rs"]);
+    assert_eq!(repository.definitions(), [""; 0]);
+    assert_eq!(repository.reading(), []);
+    assert_eq!(disk.reads_of("src/a.rs"), 0);
+
+    disk.write("src/a.rs", &of_length(2_000_000));
+    assert_eq!(repository.reading(), [What::Definitions]);
+    assert_eq!(repository.definitions(), ["a"]);
+    assert_eq!(disk.reads_of("src/a.rs"), 1);
+
+    disk.write("src/a.rs", &of_length(2_000_001));
+    assert_eq!(repository.reading(), [What::Definitions]);
+    assert_eq!(repository.definitions(), [""; 0]);
+    assert_eq!(repository.files(), ["src/a.rs"]);
+    assert_eq!(disk.reads_of("src/a.rs"), 1);
+}
+
+/// The core holds it, and its length goes by its unsaved edits.
+#[test]
+fn a_file_typed_too_long_has_no_definitions() {
+    let text = format!("fn a() {{}}\n{}", " ".repeat(1_999_990));
+    let repository = Repository::read(&[("src/a.rs", &text)]);
+
+    repository.types("src/a.rs", "{}", "{ }");
+    repository.reading();
+    assert_eq!(repository.definitions(), [""; 0]);
+
+    repository.types("src/a.rs", "{ }", "{}");
+    repository.reading();
+    assert_eq!(repository.definitions(), ["a"]);
+}
+
 #[test]
 fn a_job_that_panics_ends_alone() {
     let repository = Repository::read(&[("src/a.rs", "fn a() {}\n"), ("src/b.rs", "fn b() {}\n")]);

@@ -13,6 +13,10 @@ use crate::workspace::queries::files::files;
 /// How many files are read before those who search see them.
 const FILES_IN_A_PART: usize = 256;
 
+/// The most bytes of a file whose definitions are looked for: 2 MB. A longer one, such as a table that a program wrote,
+/// takes too long to parse. It is listed as a file and has no definitions, and no byte of it is read.
+const LONGEST_FILE_READ: u64 = 2_000_000;
+
 /// The `read_the_repository` command: lists the files of the repository, and reads the definitions of each that is other
 /// than it was read last. Every other file is only asked for its mark, so the second reading of a repository where one
 /// file was saved reads one file.
@@ -111,6 +115,9 @@ fn read_if_it_is_another(
     let mark = file_mark(&definitions.workspace, path).ok()??;
     if last_mark == Some(&mark) {
         return None;
+    }
+    if mark.length() > LONGEST_FILE_READ {
+        return Some(ReadFile::of(mark, Vec::new()));
     }
     match definitions_of(&definitions.workspace, path) {
         Ok(found) => Some(ReadFile::of(mark, found)),
