@@ -7,6 +7,7 @@ use crate::actions::operators::{Taken, TakenFromAll, copied, edits_of};
 use crate::actions::row::Ran;
 use crate::actions::shifting::{Shift, landing_on_the_first_line};
 use crate::selections::selection::Covered;
+use crate::selections::targets::Steps;
 use crate::view::View;
 
 /// Said by a shift of more levels than one request can have.
@@ -46,7 +47,7 @@ impl View {
     pub(crate) fn operate_up_to(&mut self, operator: OperatorName, target: &Target) -> Option<Ran> {
         let ground = self
             .document
-            .ground_for(target, self.keys.waiting().count());
+            .ground_for(target, self.keys.waiting().count(), Steps::Lines);
         let taken = TakenFromAll::by(&self.selections, &ground.text, |selection| {
             Taken::up_to(target, selection, &ground)
         });

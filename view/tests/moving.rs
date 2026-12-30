@@ -17,7 +17,7 @@ use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::keys::settings_in_force::{InForce, settings_in_force};
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::{Covered, Selection};
-use sorcerer_ide_view::selections::targets::{Ground, position_of};
+use sorcerer_ide_view::selections::targets::{Ground, Steps, position_of};
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
 use support::{
@@ -118,6 +118,7 @@ fn more_times_than_are_left_goes_to_the_last_of_them() {
     let ground = Ground {
         text: DocumentText::of([whole_file(1, source, &line_starts)].into_iter()),
         count: Some(5),
+        steps: Steps::Lines,
         half_window: 10,
     };
     let byte_from = |byte, target| {

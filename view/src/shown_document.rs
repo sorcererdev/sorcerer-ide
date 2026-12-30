@@ -14,7 +14,7 @@ use crate::layout::{Arrival, DocumentLayout};
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
-use crate::selections::targets::{Ground, rows_the_window_moves};
+use crate::selections::targets::{Ground, Steps, rows_the_window_moves};
 use crate::selections::text::{DocumentText, Place};
 use crate::to_review::SaidToReview;
 
@@ -332,11 +332,17 @@ impl ShownDocument {
         row > self.scroll.top() && self.scroll.shows(row)
     }
 
-    /// What a motion to `target` goes over, with `count` typed before it.
-    pub(crate) fn ground_for(&self, target: &Target, count: Option<usize>) -> Ground<'_> {
+    /// What a motion to `target` goes over, with `count` typed before it, `up` and `down` going by `steps`.
+    pub(crate) fn ground_for(
+        &self,
+        target: &Target,
+        count: Option<usize>,
+        steps: Steps,
+    ) -> Ground<'_> {
         Ground {
             text: self.text(),
             count,
+            steps,
             half_window: self.scroll_for(target, count).half_height(),
         }
     }

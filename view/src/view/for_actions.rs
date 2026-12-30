@@ -16,7 +16,7 @@ use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
-use crate::selections::targets::position_of;
+use crate::selections::targets::{Steps, position_of};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
@@ -162,7 +162,8 @@ impl View {
             moves,
             ..self.settings_in_force()
         };
-        let ground = self.document.ground_for(target, count);
+        let steps = Steps::of_a_move(count, settings.selection);
+        let ground = self.document.ground_for(target, count, steps);
         self.selections = self.selections.moved(target, &ground, &settings);
         self.document.move_the_window_with(target, count);
     }
@@ -175,7 +176,7 @@ impl View {
             _ => return,
         };
         let first = self.selections.first();
-        let ground = self.document.ground_for(target, None);
+        let ground = self.document.ground_for(target, None, Steps::Lines);
         if first.is_some_and(|first| position_of(target, first, &ground).is_none()) {
             self.give_notice(format!("no more to review {way}"));
         }

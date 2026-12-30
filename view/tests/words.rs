@@ -11,7 +11,7 @@ use sorcerer_ide_view::actions::action::{Action, Object, Target};
 use sorcerer_ide_view::selections::objects::range_of;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::selection::Selection;
-use sorcerer_ide_view::selections::targets::{Ground, position_of};
+use sorcerer_ide_view::selections::targets::{Ground, Steps, position_of};
 use sorcerer_ide_view::selections::text::{DocumentText, LineStarts};
 use sorcerer_ide_view::view::View;
 use support::{
@@ -961,6 +961,7 @@ fn moved_from(view: &View, target: &Target, byte: usize, times: usize) -> Option
     let ground = Ground {
         text: document,
         count: Some(times),
+        steps: Steps::Lines,
         half_window: 10,
     };
     position_of(target, &from, &ground).map(|reached| reached.byte)

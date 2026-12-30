@@ -1,7 +1,7 @@
 //! Where each target is, a selection whose head has gone there, and what lies on the way.
 
 use crate::actions::action::Target;
-use crate::keys::mapping::{Moves, Typed};
+use crate::keys::mapping::{Covers, Moves, Typed};
 use crate::keys::settings_in_force::InForce;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection, WantedColumn};
@@ -13,6 +13,27 @@ use crate::selections::words::{
     previous_word_start, to_character,
 };
 
+/// What `up` and `down` go by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Steps {
+    /// One row of the window, so that a line on three rows takes three steps.
+    Rows,
+    /// So many lines of the file as the count says.
+    Lines,
+}
+
+impl Steps {
+    /// Those of a move with `count` typed before it, where a selection covers what `covers` says. A count is one of
+    /// lines, as the numbers that a person reads are, and so is a step where whole lines are selected.
+    pub(crate) fn of_a_move(count: Option<usize>, covers: Covers) -> Steps {
+        if count.is_some() || covers == Covers::WholeLines {
+            Steps::Lines
+        } else {
+            Steps::Rows
+        }
+    }
+}
+
 /// What a motion goes over, and how far.
 ///
 /// After `3` in a window of 20 rows, `count` is `Some(3)` and `half_window` is 10.
@@ -20,6 +41,8 @@ pub struct Ground<'a> {
     pub text: DocumentText<'a>,
     /// The count typed before the motion, if any.
     pub count: Option<usize>,
+    /// What `up` and `down` go by.
+    pub steps: Steps,
     /// The rows a half window moves, whatever the count.
     pub half_window: usize,
 }
@@ -32,14 +55,15 @@ pub struct Ground<'a> {
 /// 1037 and `down` 1042, the end of the shorter line 37. With fewer lines or characters left than
 /// the count, it is the last of them: `line_end` nine times over is 1045, on line 38.
 ///
-/// `None` when there is nothing to go to: `up` on the first line, `left` at the start of a line,
-/// or, on the last line, `down` and also `line_end` with a count above 1, since both ask for a line
+/// `None` when there is nothing to go to: `up` on the first line or row, `left` at the start of a line,
+/// or, on the last, `down` and also `line_end` with a count above 1, since both ask for a line
 /// below it. With no count, or a count of 1, `last_line_of_the_count` and
 /// `last_character_of_the_count` are `None` too: the head is there already.
 pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option<Position> {
     let Ground {
         text,
         count,
+        steps,
         half_window,
     } = ground;
     let times = count.unwrap_or(1);
@@ -69,6 +93,8 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
             let below = number.saturating_add(times.saturating_sub(1));
             text.line(below.min(last)).map(|line| line.at(line.end()))
         }
+        Target::Up if *steps == Steps::Rows => row_above(row, text).and_then(on_row),
+        Target::Down if *steps == Steps::Rows => row_below(row, text).and_then(on_row),
         Target::Up if number == 0 => None,
         Target::Up => on_line(number.saturating_sub(times)),
         Target::Down if number == last => None,
@@ -327,6 +353,18 @@ fn characters(start: Position, end: Position) -> Covered {
         end,
         whole_lines: false,
     }
+}
+
+/// The nearest row above `row` that has text, over a header and a gap. `None` on the first of them.
+fn row_above(row: usize, text: &DocumentText) -> Option<usize> {
+    let above = text.row_on_or_above(row.checked_sub(1)?)?;
+    (above < row).then_some(above)
+}
+
+/// The nearest row below `row` that has text, over a gap and a header. `None` on the last of them.
+fn row_below(row: usize, text: &DocumentText) -> Option<usize> {
+    let below = text.row_on_or_below(row + 1)?;
+    (below > row).then_some(below)
 }
 
 /// The position on line `number` at the column `from` wants, or at the line's end when the line is
