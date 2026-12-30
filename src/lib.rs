@@ -12,6 +12,7 @@ pub mod kernel;
 pub mod platform;
 pub mod protocol;
 pub mod review;
+pub mod tasks;
 pub mod tool_server;
 pub mod workspace;
 // spellbook:end top-level-modules

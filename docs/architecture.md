@@ -93,7 +93,10 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   block is a node of one of its files, follows its changes and is found again in it; `review`'s names its `Author`,
   `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its
   hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject may be
-  refused there. `spellbook check` does not see this exception.) Its functions
+  refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
+  `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
+  place that it was given at, and `workspace`'s `SessionNumber` and `short_id`. `spellbook check` does not see this
+  exception.) Its functions
   take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
@@ -163,27 +166,30 @@ new one. It has no commands or queries, only types and functions. Its design is 
               \                /
           commands and queries of the features:
 
-                       tasks                  work handed to an agent
-                 /       |       \
-           agents    documents    history     sessions / the buffer / what the code was
-                 \       |       /
-                     workspace                the code as it is now
-                         |
-                       kernel                 plain types, no I/O
+                 tasks            review       what an agent was asked / what is to read
+                  |  \            /  |
+                  |   documents--+   |         the buffer
+                  |       |          |
+                  +--- agents -------+         sessions, and the programs of agents
+                          |
+             history   workspace               what the code was / the code as it is now
+                          |
+                        kernel                 plain types, no I/O
 
-  Built: kernel, workspace, agents, documents, protocol, tool_server. Both ways in rest on
-  workspace and agents; neither calls the other. protocol also rests on documents, for every
-  request about a document and for the pushes. agents rests on workspace for one type only (the
-  session's number), and documents rests on workspace for the files its blocks are taken from.
+  Built: all but history. Both ways in rest on workspace and agents; neither calls the other.
+  protocol also rests on documents, for every request about a document and for the pushes, and on
+  review. agents rests on workspace for one type only (the session's number), and documents rests
+  on workspace for the files its blocks are taken from. documents and agents do not know each other.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
-The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
-the open questions below. As built, `agents` has one port, the programs that it starts, and uses the clock and the random
-bytes, and `documents` has
+The place of `history` is a first cut. As built, `agents` has one port, the programs that it starts, and uses the clock
+and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files; `review` rests on `workspace`, `agents` and `documents`; `protocol` rests on `agents`, `documents`,
+the files; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
+task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
+and has no port of its own but the clock; `protocol` rests on `agents`, `documents`,
 `review` and `workspace`, and `tool_server` on `agents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
@@ -992,6 +998,32 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
 
 
 
+## What `tasks` is, as built
+
+The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-agents-design.md).
+
+- **`tasks`** holds the tasks of this run of the core, behind a lock of its own: the newest 20, and each one that is at
+  work. They are in no store: the changes that agents made stay in `review`, under the name of the task. A task has the
+  place that it was given at, the instruction, the state, the agent's last words (8 KiB at most) and its session.
+- **`give_task`** finds the place (`place_in_block` of `documents`), takes one of 4 slots, which gives the number, asks
+  `agents` for a ticket and starts the program. A refusal or a panic on the way gives the slot and the ticket back, and
+  there was no task: it is in the list only once its program was started. The number is not used again. A stop that
+  comes while the program is being started is kept, and sent right after. The program is told how to work, the file, the
+  lines and the definition, and then the instruction. No text of the code is sent, as the agent reads it with its tools,
+  and it never begins with the person's words, which could be a command of the program.
+- **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
+  why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
+  for is what it becomes. A tool that is not one of the core's stops it at once, and an answer of an agent whose session
+  never showed its ticket is a failure: it had no tools.
+- **Only the end of its program ends a task**, once, and the ticket ends with it. Then its slot is free.
+- **Its lock is the last one taken.** Nothing calls another feature or a port while holding it: what says that a program
+  is to be stopped gives it back, and the caller stops it after. So a program's thread, a person's request and the end of
+  the core never wait for each other in a circle.
+- **`wait_for_news`** blocks until the list is other than it last gave, so any number of changes is one piece of news. It
+  is for the one thread that tells the windows. `end_news` has it return.
+- **`stop_every_task`** stops all of them at once, has `give_task` refused as `Closing` from then on, and returns when the
+  last program is gone.
+
 ## The view and the window
 
 Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
@@ -1355,13 +1387,12 @@ They arrive one at a time, each made with the `feature` generator.
 - **history**: what the code was. Saves are kept between commits, and a node can be followed
   back through both. Restoring an old version is an edit sent to `workspace`, so it can be
   undone like any other.
-- **agents** (built, as above): the sessions connected now, and what each may call. Still to
-  come: running a session, and the port for the provider behind it. Which model or provider is
+- **agents** (built, as above): the sessions connected now, what each may call, and the program
+  behind a session that the core started. Which model or provider is
   behind a session is to be known only to this feature's adapters, so other providers can be
   added.
-- **tasks**: something you hand to an agent through the IDE, and the record of how it went: its
-  questions and its changes, with reasons, to accept or revert. It rests on `agents`. Your own
-  edits belong to no task; history records them.
+- **tasks** (built, as above): something you hand to an agent through the IDE, and how it went. Its
+  changes are in `review`, to accept or revert. Your own edits belong to no task; history records them.
 - **protocol** (built): the messages a window or the command line sends and receives. Each message
   maps to one command or one query; it holds no rule of its own.
 - **tool_server** (built, as above): the agent API. Each tool is one command or query, called on
@@ -1386,6 +1417,7 @@ These are not settled. A proposal that answers one is welcome (open an issue).
   (`changed on disk since it was opened`) and cannot discard; the person settles it with
   `sorcerer-ide discard`. `CLAUDE.md` says how to stay clear of it. Switching off the plain file
   tools now waits for the last part of the missing edits.
-- **Who builds a task's document.** A task is shown in the buffer, but `documents` knows nothing
-  about tasks. One proposal: `tasks` rests on `documents` and hands it finished blocks.
+- **Whether a task has a document of its own.** `tasks` rests on `documents`, so it could hand it
+  finished blocks. Today a task is shown in a panel, and `documents` knows nothing about tasks.
+
 

@@ -41,7 +41,9 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
 `WholeLines`; `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
-`KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`). It
+`KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
+`agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
+`DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 

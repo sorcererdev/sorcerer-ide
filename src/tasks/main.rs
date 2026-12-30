@@ -1,0 +1,61 @@
+//! Builds the tasks feature: with its real adapters when the core runs, or with
+//! in-memory doubles for tests.
+//!
+//! [`Tasks`] is the feature as its commands and queries take it, as their first
+//! argument: the documents that a task is given in, the agents whose programs work on it, the clock that says when it was
+//! given, and the tasks of this run. The program's `main.rs` calls [`Tasks::real`], a test calls
+//! [`Tasks::in_memory`]. This is the only file of the feature that names an adapter.
+
+use std::sync::Arc;
+
+use crate::agents::main::{Agents, StartedProgram};
+use crate::documents::main::Documents;
+use crate::platform::adapters::system_clock::SystemClock;
+use crate::platform::ports::clock::Clock;
+use crate::tasks::internals::domain::shared_tasks::SharedTasks;
+
+pub struct Tasks {
+    /// The documents that a place is named in.
+    pub(super) documents: Arc<Documents>,
+    /// The agents, which know the sessions and start the programs.
+    pub(super) agents: Arc<Agents>,
+    /// The names of the core's tools, which the agent of a task may call.
+    pub(super) tools: Vec<String>,
+    /// The tasks of this run. Whatever hears a program holds on to them too.
+    pub(super) shared: Arc<SharedTasks<StartedProgram>>,
+    // The ports, each filled by `real` and `in_memory` below.
+    pub(super) clock: Arc<dyn Clock>,
+}
+
+impl Tasks {
+    /// The feature as the running core uses it, with its real adapters. `tools` are the names of the core's tools, such as
+    /// `read_node`: the agent of a task gets these and no other. They are handed down, as this feature does not rest on
+    /// the one that has them.
+    pub fn real(documents: Arc<Documents>, agents: Arc<Agents>, tools: Vec<String>) -> Self {
+        Self {
+            documents,
+            agents,
+            tools,
+            shared: Arc::default(),
+            // Each port's real adapter.
+            clock: Arc::new(SystemClock),
+        }
+    }
+
+    /// The feature as a test uses it: on the given documents and agents, which are themselves in memory, so nothing
+    /// touches the disk, the network or the real clock, and no program is started. Its agents get `nodes` alone.
+    pub fn in_memory(
+        documents: Arc<Documents>,
+        agents: Arc<Agents>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            documents,
+            agents,
+            tools: vec!["nodes".to_string()],
+            shared: Arc::default(),
+            // Each port's in-memory double.
+            clock,
+        }
+    }
+}

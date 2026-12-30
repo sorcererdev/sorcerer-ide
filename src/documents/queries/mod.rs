@@ -2,8 +2,10 @@
 //! command, so it can run while a command is running.
 
 // spellbook:region files-of-a-folder (from src/documents/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod bytes_in_file;
 pub mod caught_up;
 pub mod definition_in_block;
 pub mod document_text;
 pub mod nodes_to_add;
+pub mod place_in_block;
 // spellbook:end files-of-a-folder

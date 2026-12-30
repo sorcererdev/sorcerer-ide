@@ -248,7 +248,7 @@ fn each_fault_has_its_kind() {
 #[test]
 fn a_program_that_is_not_there_is_not_heard() {
     let room = room();
-    room.programs.refuse(NotStarted::NotFound);
+    room.programs.refuse_the_next(NotStarted::NotFound);
     let refused = room.starts("x");
     assert_eq!(refused.err(), Some(NotStarted::NotFound));
     assert_eq!(room.heard(), []);

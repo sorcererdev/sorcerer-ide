@@ -1,18 +1,14 @@
 //! The `definition_in_block` query of the documents feature: the definition around a byte of a block, for the question
 //! whether to delete it.
 
-use crate::documents::internals::domain::block::{Block, BlockNumber};
-use crate::documents::internals::domain::block_text_edit::BlockTextEdit;
-use crate::documents::internals::domain::document::Document;
+use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::finding::FindingNumber;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
-use crate::documents::internals::domain::stretch::{TypedIn, through_edit};
 use crate::documents::main::Documents;
-use crate::documents::queries::caught_up::caught_up;
-use crate::kernel::hash::Version;
+use crate::documents::queries::bytes_in_file::bytes_in_file;
+use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::kernel::hex_start::HexStart;
-use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::queries::definition_at::{DefinitionAtRequest, definition_at};
 use crate::workspace::{Definition, FilePath, LastChange, Refusal};
 
@@ -54,14 +50,25 @@ pub fn definition_in_block(
     documents: &Documents,
     request: &DefinitionInBlockRequest,
 ) -> Result<Option<DefinitionInFile>, DocumentsRefusal> {
+    let place = PlaceInBlockRequest {
+        document: request.document.clone(),
+        block: request.block,
+        version: request.version.clone(),
+        last_change: request.last_change,
+        finding: request.finding,
+        range: request.byte..request.byte,
+    };
     for _ in 0..TRIES {
-        let place = documents.held.read(&request.document, |document| {
-            place_in_the_file(documents, document, request)
-        })?;
-        match definition_at(&documents.workspace, &place) {
+        let bytes = bytes_in_file(documents, &place)?;
+        let asked = DefinitionAtRequest {
+            file: bytes.file,
+            version: bytes.version,
+            byte: bytes.range.start,
+        };
+        match definition_at(&documents.workspace, &asked) {
             Err(Refusal::TextChanged { .. }) => {}
             found => {
-                let file = place.file;
+                let file = asked.file;
                 return Ok(found?.map(|definition| DefinitionInFile { file, definition }));
             }
         }
@@ -69,75 +76,4 @@ pub fn definition_in_block(
     Err(DocumentsRefusal::NotReadYet {
         block: request.block,
     })
-}
-
-/// Where the byte is in the file as it is now.
-fn place_in_the_file(
-    documents: &Documents,
-    document: &Document,
-    request: &DefinitionInBlockRequest,
-) -> Result<DefinitionAtRequest, DocumentsRefusal> {
-    let block = document.block(request.block)?;
-    let file = block.file().clone();
-    let (version, byte) = if block.is_a_whole_file() {
-        place_in_a_whole_file(documents, block, request)?
-    } else {
-        place_in_a_stretch(documents, document, block, request)?
-    };
-    Ok(DefinitionAtRequest {
-        file,
-        version,
-        byte,
-    })
-}
-
-/// The file's version now, and the byte in it, for a block of less than a file: where an empty edit typed there lands.
-fn place_in_a_stretch(
-    documents: &Documents,
-    document: &Document,
-    block: &Block,
-    request: &DefinitionInBlockRequest,
-) -> Result<(Version, usize), DocumentsRefusal> {
-    let not_shown = DocumentsRefusal::BlockNotShown {
-        block: request.block,
-    };
-    let caught_up = caught_up(documents, document.clone(), block.file())?;
-    if !caught_up.knows_where_it_is(request.block) {
-        return Err(not_shown);
-    }
-    let nothing_typed = BlockTextEdit {
-        block: request.block,
-        version: request.version.clone(),
-        last_change: request.last_change,
-        finding: request.finding,
-        range: request.byte..request.byte,
-        text: String::new(),
-    };
-    let landed = caught_up.document.in_the_files(&[nothing_typed])?;
-    let landed = landed.first().ok_or(not_shown)?;
-    Ok((caught_up.version, landed.edit.range.start))
-}
-
-/// The same for a block of a whole file, whose bytes are those of the file. It remembers no changes, but the
-/// workspace does.
-fn place_in_a_whole_file(
-    documents: &Documents,
-    block: &Block,
-    request: &DefinitionInBlockRequest,
-) -> Result<(Version, usize), DocumentsRefusal> {
-    let asked = ChangesAfterRequest {
-        file: block.file().clone(),
-        after: request.last_change,
-    };
-    let after = changes_after(&documents.workspace, &asked)?;
-    let named = after.changes.first().map_or(after.version, |next| next.old);
-    if !request.version.fits(&named.hash()) {
-        let file = asked.file;
-        return Err(Refusal::TextChanged { file }.into());
-    }
-    let edits = after.changes.iter().flat_map(|change| &change.edits);
-    let place = edits.fold(request.byte..request.byte, |place, edit| {
-        through_edit(&place, edit, TypedIn::Elsewhere).0
-    });
-    Ok((after.version, place.start))
 }

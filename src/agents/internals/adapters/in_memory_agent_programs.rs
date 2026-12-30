@@ -56,8 +56,8 @@ struct Running {
 }
 
 impl TestPrograms {
-    /// From now on no program starts, for this reason.
-    pub fn refuse(&self, refusal: NotStarted) {
+    /// The next program is not started, for this reason.
+    pub fn refuse_the_next(&self, refusal: NotStarted) {
         self.held().refusal = Some(refusal);
     }
 
@@ -112,7 +112,7 @@ impl AgentPrograms for TestPrograms {
         let meanwhile = self.held().while_it_starts.take();
         meanwhile.into_iter().for_each(|what| what());
         let mut held = self.held();
-        if let Some(refusal) = held.refusal {
+        if let Some(refusal) = held.refusal.take() {
             return Err(refusal);
         }
         let output = ClaudeOutput::default();

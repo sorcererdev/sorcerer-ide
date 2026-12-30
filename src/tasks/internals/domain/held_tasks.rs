@@ -1,0 +1,267 @@
+//! The tasks of this run of the core, and what each may do next.
+
+use std::collections::BTreeMap;
+
+use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled};
+use crate::workspace::SessionNumber;
+
+use super::refusal::TasksRefusal;
+use super::task::{State, Task, TaskNumber, Why};
+
+/// How many tasks may be at work at one time.
+pub const MOST_AT_ONCE: usize = 4;
+
+/// How many tasks are kept, the newest ones. One that is at work is always kept.
+const MOST_KEPT: usize = 20;
+
+/// The most that is kept of what an agent said last, in bytes.
+const LONGEST_WORDS: usize = 8 * 1024;
+
+/// The most that is kept of the name of a tool, in characters.
+const LONGEST_TOOL: usize = 64;
+
+/// The tasks, by number. `Program` is what stops the program of one.
+///
+/// A task goes this way:
+///
+/// 1. `take_a_slot` gives it a number. Nobody sees it yet.
+/// 2. Its program is started. When it is not, `give_the_slot_back` has it never been. Else `started` shows it.
+/// 3. `heard` keeps up with what its agent says and does, and `ended` closes it. Both may come before `started` does.
+/// 4. `forget` takes it out, or 20 newer ones do.
+///
+/// Nothing here stops a program or asks who has a ticket. What says that a program is to be stopped gives it back, and the
+/// caller does it once it has let go of the lock.
+#[derive(Debug)]
+pub struct HeldTasks<Program> {
+    tasks: BTreeMap<TaskNumber, Held<Program>>,
+    last_number: u64,
+    takes: Takes,
+}
+
+/// Whether new tasks are taken.
+#[derive(Debug, PartialEq, Eq)]
+enum Takes {
+    Tasks,
+    NoMore,
+}
+
+#[derive(Debug)]
+struct Held<Program> {
+    task: Task,
+    /// `None` until it was started.
+    program: Option<Program>,
+    stop: Option<Stop>,
+}
+
+/// That a task was told to stop.
+#[derive(Clone, Debug)]
+struct Stop {
+    how: StopHow,
+    /// What the task is once its program is gone.
+    then: State,
+}
+
+/// A program that is to be stopped, and how.
+pub type ToStop<Program> = (Program, StopHow);
+
+impl<Program> Default for HeldTasks<Program> {
+    fn default() -> HeldTasks<Program> {
+        HeldTasks {
+            tasks: BTreeMap::new(),
+            last_number: 0,
+            takes: Takes::Tasks,
+        }
+    }
+}
+
+impl<Program: Clone> HeldTasks<Program> {
+    /// Takes one of the 4 slots for the task that `task` makes of its number.
+    pub fn take_a_slot(
+        &mut self,
+        task: impl FnOnce(TaskNumber) -> Task,
+    ) -> Result<TaskNumber, TasksRefusal> {
+        if self.takes == Takes::NoMore {
+            return Err(TasksRefusal::Closing);
+        }
+        if self.at_work().count() >= MOST_AT_ONCE {
+            return Err(TasksRefusal::TooMany);
+        }
+        self.last_number += 1;
+        let number = TaskNumber(self.last_number);
+        let held = Held {
+            task: task(number),
+            program: None,
+            stop: None,
+        };
+        self.tasks.insert(number, held);
+        Ok(number)
+    }
+
+    /// The program of the task was not started: the task never was.
+    pub fn give_the_slot_back(&mut self, number: TaskNumber) {
+        self.tasks.remove(&number);
+    }
+
+    /// The program of the task was started, so the task is shown. Gives it as it is now, and how to stop the program when
+    /// a stop came meanwhile.
+    pub fn started(
+        &mut self,
+        number: TaskNumber,
+        program: Program,
+        conversation: ConversationId,
+    ) -> Option<(Task, Option<StopHow>)> {
+        let held = self.tasks.get_mut(&number)?;
+        held.program = Some(program);
+        held.task.conversation = Some(conversation);
+        let shown = (held.task.clone(), held.stop.as_ref().map(|stop| stop.how));
+        self.drop_the_oldest();
+        Some(shown)
+    }
+
+    /// The agent, whose session is `session` if it is known, said `words`.
+    pub fn said(&mut self, number: TaskNumber, words: &str, session: Option<SessionNumber>) {
+        if let Some(held) = self.tasks.get_mut(&number) {
+            held.keep_words(words);
+            held.is_at_work(None, session);
+        }
+    }
+
+    /// The agent called a tool. One that is not the core's stops the task: the program to stop is given, if it is known.
+    pub fn called(
+        &mut self,
+        number: TaskNumber,
+        tool: &ToolCalled,
+        session: Option<SessionNumber>,
+    ) -> Option<ToStop<Program>> {
+        let held = self.tasks.get_mut(&number)?;
+        match tool {
+            ToolCalled::OfTheCore(tool) => {
+                held.is_at_work(Some(short_name(tool)), session);
+                None
+            }
+            ToolCalled::Other(tool) => {
+                let why = Why::OtherTool(short_name(tool));
+                held.stop(StopHow::AtOnce, State::Failed(why))
+            }
+        }
+    }
+
+    /// The program is gone. With an answer the task is done, unless no session had its tools or it was stopped.
+    pub fn ended(&mut self, number: TaskNumber, end: ProgramEnd, session: Option<SessionNumber>) {
+        let Some(held) = self.tasks.get_mut(&number) else {
+            return;
+        };
+        held.task.session = session.or(held.task.session);
+        let by_itself = match end {
+            ProgramEnd::Failed(why) => State::Failed(Why::TheProgram(why)),
+            ProgramEnd::Answered(words) => {
+                held.keep_words(&words);
+                match held.task.session {
+                    Some(_) => State::Done,
+                    None => State::Failed(Why::NoTools),
+                }
+            }
+        };
+        let stopped = held.stop.as_ref().map(|stop| stop.then.clone());
+        held.task.state = stopped.unwrap_or(by_itself);
+        self.drop_the_oldest();
+    }
+
+    /// The person stops the task. One that is over stays as it is.
+    pub fn stop(&mut self, number: TaskNumber) -> Result<Option<ToStop<Program>>, TasksRefusal> {
+        let held = self.tasks.get_mut(&number);
+        let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
+        Ok(held.stop(StopHow::EndTheTurn, State::Stopped))
+    }
+
+    /// Stops every task, and takes no more from now on.
+    pub fn stop_all(&mut self) -> Vec<ToStop<Program>> {
+        self.takes = Takes::NoMore;
+        let all = self.tasks.values_mut();
+        all.filter_map(|held| held.stop(StopHow::AtOnce, State::Stopped))
+            .collect()
+    }
+
+    /// Takes out a task that is over.
+    pub fn forget(&mut self, number: TaskNumber) -> Result<(), TasksRefusal> {
+        let held = self.tasks.get(&number);
+        let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
+        if held.is_needed() {
+            return Err(TasksRefusal::StillWorking { task: number });
+        }
+        self.tasks.remove(&number);
+        Ok(())
+    }
+
+    /// The tasks whose program was started, the oldest first.
+    pub fn shown(&self) -> impl Iterator<Item = &Task> {
+        let shown = self.tasks.values().filter(|held| held.program.is_some());
+        shown.map(|held| &held.task)
+    }
+
+    /// The tasks that have a slot: their program runs, or is being started.
+    pub fn at_work(&self) -> impl Iterator<Item = &Task> {
+        let all = self.tasks.values().map(|held| &held.task);
+        all.filter(|task| !task.state.is_over())
+    }
+
+    fn drop_the_oldest(&mut self) {
+        let oldest_kept = self.tasks.keys().rev().nth(MOST_KEPT - 1).copied();
+        self.tasks
+            .retain(|number, held| Some(*number) >= oldest_kept || held.is_needed());
+    }
+}
+
+impl<Program: Clone> Held<Program> {
+    /// Whether it cannot go yet: it is at work, or whoever starts it has still to be told how it is.
+    fn is_needed(&self) -> bool {
+        !self.task.state.is_over() || self.program.is_none()
+    }
+
+    /// Something was heard of it. `tool` is the one it called, or `None` when it said something. One that is stopping is
+    /// so until it is gone.
+    fn is_at_work(&mut self, tool: Option<String>, session: Option<SessionNumber>) {
+        self.task.session = session.or(self.task.session);
+        self.task.state = match (&self.task.state, tool) {
+            (State::Starting, tool) => State::Working { tool },
+            (State::Working { .. }, Some(tool)) => State::Working { tool: Some(tool) },
+            (as_it_is, _) => as_it_is.clone(),
+        };
+    }
+
+    fn keep_words(&mut self, words: &str) {
+        if !words.trim().is_empty() {
+            self.task.words = first_bytes(words.trim(), LONGEST_WORDS).to_string();
+        }
+    }
+
+    /// Has it stop, and gives the program to stop, unless it is over or its program is not known yet: whoever starts that
+    /// is told then. What it was first stopped for stays.
+    fn stop(&mut self, how: StopHow, then: State) -> Option<ToStop<Program>> {
+        if self.task.state.is_over() {
+            return None;
+        }
+        self.task.state = State::Stopping;
+        let first = self.stop.take();
+        let then = first.as_ref().map_or(then, |first| first.then.clone());
+        let was_at_once = first.is_some_and(|first| first.how == StopHow::AtOnce);
+        let how = if was_at_once { StopHow::AtOnce } else { how };
+        self.stop = Some(Stop { how, then });
+        self.program.clone().map(|program| (program, how))
+    }
+}
+
+fn short_name(tool: &str) -> String {
+    let letters = tool.chars().filter(|letter| !letter.is_control());
+    letters.take(LONGEST_TOOL).collect()
+}
+
+/// The first `most` bytes of `text`, or a few fewer where a letter would be cut.
+fn first_bytes(text: &str, most: usize) -> &str {
+    let ends = (0..=most.min(text.len())).rev();
+    let whole = ends
+        .into_iter()
+        .find(|end| text.is_char_boundary(*end))
+        .unwrap_or(0);
+    &text[..whole]
+}

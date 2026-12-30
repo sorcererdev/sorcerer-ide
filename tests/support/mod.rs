@@ -16,6 +16,7 @@ pub mod moved_clock;
 pub mod review_core;
 pub mod review_over;
 pub mod serving;
+pub mod task_core;
 pub mod told_after;
 pub mod typescript;
 pub mod watched_core;
