@@ -16,7 +16,8 @@ use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 /// client closes it, the core closes all of them ([`Link::close_the_watching`]) or the core stops.
 /// A refused `Watch` is closed after its reply, as any other.
 ///
-/// Between the replies on such a connection come the pushes about its document. Each connection has
+/// Between the replies on such a connection come the pushes: those about its document, and those that say
+/// what is to review in a file, which go to every connection that watches. Each connection has
 /// a queue of its own, so one that is slow holds up nobody:
 ///
 /// - A push made while a request of the connection is being answered goes after the reply. So the
@@ -40,7 +41,7 @@ pub trait Link: Send + Sync {
     /// first [`Watching::next`]. With no core serving it gives `NoCore`.
     fn watch(&self, document: &str) -> Result<Box<dyn Watching>, LinkError>;
 
-    /// Tells `push` to every connection open on this core that watches its document. It is the
+    /// Tells `push` to every connection open on this core that it is for: `Push::is_for_a_watcher_of`. It is the
     /// core's end that calls it, on the link it listens on. It returns once the push is on its way to
     /// each queue, and never waits for a client.
     fn push(&self, push: &Push);

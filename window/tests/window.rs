@@ -186,6 +186,8 @@ fn two_blocks() -> Input {
         last_change: 0,
         finding: 0,
         unsaved: false,
+        to_review: vec![],
+        taken_out: vec![],
     };
     let document = WireDocument {
         name: "main".to_string(),

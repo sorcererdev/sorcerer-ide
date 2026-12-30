@@ -32,7 +32,7 @@ use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
     close_watching::close_watching, listen::listen, pass_told_on::pass_told_on, send::send,
-    serve::serve,
+    serve::serve, tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -256,13 +256,15 @@ fn tell_of(ways_in: &WaysIn, event: &Event) {
     pass_told_on(&ways_in.protocol);
 }
 
-/// Has the review follow `event`, and keeps what is to review then. After a panic in that no window starts again: what
-/// they show is right, and the hunks go through the missing change before the next one.
+/// Has the review follow `event`, tells the windows what is to review in its files then, and keeps that. After a panic
+/// in that no window starts again: the text they show is right, and the hunks go through the missing change before the
+/// next one.
 fn note_what_is_to_review(ways_in: &WaysIn, event: &Event) {
-    going_on_after_a_panic(
-        || review_the_changes(&ways_in.review, std::slice::from_ref(event)),
-        change_not_reviewed_text,
-    );
+    let review_and_tell = || {
+        let files = review_the_changes(&ways_in.review, std::slice::from_ref(event));
+        tell_to_review(&ways_in.protocol, &files);
+    };
+    going_on_after_a_panic(review_and_tell, change_not_reviewed_text);
     keep_what_is_to_review(ways_in);
 }
 
@@ -428,6 +430,7 @@ impl WaysIn {
                 Arc::clone(&workspace),
                 Arc::clone(&agents),
                 Arc::clone(&documents),
+                Arc::clone(&review),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
             ),
             tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),

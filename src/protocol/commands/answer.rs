@@ -1,5 +1,8 @@
 //! The `answer` command of the protocol feature: turns one request into one reply.
 
+use std::collections::BTreeSet;
+use std::time::UNIX_EPOCH;
+
 use crate::agents::SessionNow;
 use crate::agents::queries::sessions::sessions;
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
@@ -19,14 +22,24 @@ use crate::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
     DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
+use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
 use crate::protocol::commands::pass_told_on::pass_told_on;
+use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDefinition,
-    WireDocument, WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow,
-    WireNodeToAdd, WirePlace, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
+    WireDefinition, WireDocument, WireEdit, WireEvent, WireHunk, WireMade, WireNode, WireNodeLine,
+    WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs,
+    WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
+};
+use crate::review::commands::accept::accept;
+use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
+use crate::review::queries::lines_to_review::lines_to_review;
+use crate::review::queries::to_review::to_review;
+use crate::review::{
+    AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -255,6 +268,9 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::Undo { document } => undo_in(protocol, &document),
         Request::Redo { document } => redo_in(protocol, &document),
         Request::SaveDocument { document } => save_a_document(protocol, &document),
+        Request::ToReview => Ok(what_is_to_review(protocol)),
+        Request::Accept { rows } => accept_rows(protocol, &rows),
+        Request::Reject { document, rows } => reject_rows(protocol, &document, &rows),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             Ok(Answer::Looking)
@@ -275,14 +291,14 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
 fn watch(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let now = open_document(&protocol.documents, &name).map_err(documents_refusal)?;
-    Ok(Answer::Document(wire_document(now)))
+    Ok(Answer::Document(wire_document(protocol, now)))
 }
 
 /// `DocumentText`: the document as it is now.
 fn document_of(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let now = document_text(&protocol.documents, &name).map_err(documents_refusal)?;
-    Ok(Answer::Document(wire_document(now)))
+    Ok(Answer::Document(wire_document(protocol, now)))
 }
 
 /// `AddBlock`: the node's whole lines added to the document, and the new block as it is now. Every
@@ -307,7 +323,7 @@ fn add_a_block(
     let block = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::BlockAdded {
-        block: wire_block(block),
+        block: wire_block(protocol, block),
     })
 }
 
@@ -489,6 +505,161 @@ fn wire_saved_file(saved: SavedFile) -> WireSavedFile {
     }
 }
 
+/// `ToReview`: the rows, by the agents that changed them.
+fn what_is_to_review(protocol: &Protocol) -> Answer {
+    let ToReview { run, groups } = to_review(&protocol.review);
+    let groups = groups.into_iter().map(|group| WireReviewGroup {
+        by: group.by.into_iter().map(|by| wire_agent(by, run)).collect(),
+        rows: group.rows.into_iter().map(wire_review_row).collect(),
+    });
+    Answer::ToReview {
+        groups: groups.collect(),
+    }
+}
+
+/// `Accept`: the rows reviewed, but for those that changed since they were read. Every connection that watches is told
+/// what is left to review in their files, the one that asked after its reply.
+fn accept_rows(protocol: &Protocol, rows: &[WireRowSeen]) -> Result<Answer, Refused> {
+    let rows = rows_seen(rows)?;
+    let decided = accept(&protocol.review, &rows);
+    tell_to_review(protocol, &files_of(&rows));
+    Ok(Answer::Accepted {
+        done: wire_rows_seen(&decided.done),
+        changed: wire_rows_seen(&decided.changed),
+    })
+}
+
+/// `Reject`: what the rows stand for put back, as one step of the history of the document. The connections that watch
+/// are told of it as for `Accept`, also when it was refused: the review may have caught up with those files by then, and
+/// says nothing more of the changes that it has been through.
+fn reject_rows(
+    protocol: &Protocol,
+    document: &str,
+    rows: &[WireRowSeen],
+) -> Result<Answer, Refused> {
+    let request = RejectRequest {
+        document: document_name(document)?,
+        rows: rows_seen(rows)?,
+    };
+    let rejected = reject(&protocol.review, &request);
+    pass_told_on(protocol);
+    tell_to_review(protocol, &files_of(&request.rows));
+    let rejected = rejected.map_err(review_refusal)?;
+    let (group, changes) = rejected.typed.map_or((None, Vec::new()), |typed| {
+        (Some(typed.group.0), typed.changes)
+    });
+    Ok(Answer::Rejected {
+        done: wire_rows_seen(&rejected.decided.done),
+        changed: wire_rows_seen(&rejected.decided.changed),
+        refused: rejected.refused.into_iter().map(wire_row_refused).collect(),
+        group,
+        changes: wire_block_changes(changes),
+    })
+}
+
+fn files_of(rows: &[RowSeen]) -> BTreeSet<FilePath> {
+    rows.iter().map(|row| row.file.clone()).collect()
+}
+
+fn rows_seen(rows: &[WireRowSeen]) -> Result<Vec<RowSeen>, Refused> {
+    rows.iter().map(row_seen).collect()
+}
+
+fn row_seen(row: &WireRowSeen) -> Result<RowSeen, Refused> {
+    let seen = Hash::from_digits(&row.seen).ok_or_else(|| bad_row(row))?;
+    Ok(RowSeen {
+        file: path(&row.file)?,
+        hunks: row.hunks.iter().copied().map(HunkNumber).collect(),
+        seen: Seen(seen),
+    })
+}
+
+fn bad_row(row: &WireRowSeen) -> Refused {
+    Box::new(WireRefusal {
+        reason: "bad_row".to_string(),
+        text: format!(
+            "`{}` does not say what was read of a row of {}: it takes the 32 hex digits that the row came with.",
+            row.seen, row.file
+        ),
+        now: None,
+        files: Vec::new(),
+    })
+}
+
+fn wire_rows_seen(rows: &[RowSeen]) -> Vec<WireRowSeen> {
+    rows.iter().map(wire_row_seen).collect()
+}
+
+fn wire_row_seen(row: &RowSeen) -> WireRowSeen {
+    WireRowSeen {
+        file: row.file.as_str().to_string(),
+        hunks: row.hunks.iter().map(|number| number.0).collect(),
+        seen: row.seen.0.to_string(),
+    }
+}
+
+fn wire_row_refused(refused: RowRefused) -> WireRowRefused {
+    WireRowRefused {
+        row: wire_row_seen(&refused.row),
+        refusal: *wire_refusal(refused.refusal),
+    }
+}
+
+fn wire_agent(by: AgentNow, run_now: u64) -> WireAgent {
+    let since_1970 = by.first_change.duration_since(UNIX_EPOCH);
+    WireAgent {
+        session: by.agent.session.get(),
+        client: by.client,
+        // A clock set before 1970 gives 0.
+        first_change: since_1970.map_or(0, |time| time.as_secs()),
+        of_this_run: by.agent.run == run_now,
+    }
+}
+
+fn wire_review_row(row: Row) -> WireReviewRow {
+    WireReviewRow {
+        file: row.file.as_str().to_string(),
+        what: wire_row_is(row.what),
+        lines: row.lines,
+        hunks: row.hunks.into_iter().map(wire_hunk).collect(),
+        seen: row.seen.0.to_string(),
+    }
+}
+
+fn wire_row_is(what: RowIs) -> WireRowIs {
+    match what {
+        RowIs::Definition { word, name } => WireRowIs::Definition { word, name },
+        RowIs::RestOfFile => WireRowIs::RestOfFile,
+        RowIs::NewFile => WireRowIs::NewFile,
+        RowIs::DeletedFile => WireRowIs::DeletedFile,
+        RowIs::Renamed { from } => WireRowIs::Renamed {
+            from: from.as_str().to_string(),
+        },
+    }
+}
+
+fn wire_hunk(hunk: Hunk) -> WireHunk {
+    WireHunk {
+        number: hunk.number.0,
+        first_line: hunk.first_line,
+        new: hunk.new,
+        old: hunk.old,
+    }
+}
+
+/// A refusal of the review feature, as the reply carries it: `not_now`, or that of the documents.
+fn review_refusal(refusal: ReviewRefusal) -> Refused {
+    match refusal {
+        ReviewRefusal::Documents(refusal) => documents_refusal(refusal),
+        ReviewRefusal::NotNow => Box::new(WireRefusal {
+            reason: "not_now".to_string(),
+            text: refusal.text(),
+            now: None,
+            files: Vec::new(),
+        }),
+    }
+}
+
 fn document_name(name: &str) -> Result<DocumentName, Refused> {
     DocumentName::new(name).map_err(documents_refusal)
 }
@@ -524,11 +695,12 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
     }
 }
 
-fn wire_document(now: DocumentNow) -> WireDocument {
+fn wire_document(protocol: &Protocol, now: DocumentNow) -> WireDocument {
+    let blocks = now.blocks.into_iter();
     WireDocument {
         name: now.name.to_string(),
         list: now.list.0,
-        blocks: now.blocks.into_iter().map(wire_block).collect(),
+        blocks: blocks.map(|block| wire_block(protocol, block)).collect(),
     }
 }
 
@@ -559,8 +731,9 @@ fn wire_edit(edit: BlockEdit) -> WireEdit {
 }
 
 /// A block as a reply and a push both carry it.
-pub(super) fn wire_block(block: BlockNow) -> WireBlock {
+pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
     let (state, reason) = wire_state(&block.state);
+    let marked = lines_to_review(&protocol.review, &block.file);
     WireBlock {
         number: block.number.0,
         file: block.file.as_str().to_string(),
@@ -574,6 +747,8 @@ pub(super) fn wire_block(block: BlockNow) -> WireBlock {
         last_change: block.last_change.number_or_zero(),
         finding: block.finding.0,
         unsaved: block.unsaved,
+        to_review: marked.lines,
+        taken_out: marked.taken_out,
     }
 }
 

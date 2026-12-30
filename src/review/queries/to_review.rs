@@ -33,7 +33,7 @@ pub fn to_review(review: &Review) -> ToReview {
     let files = copy.files().into_iter();
     let rows = files.flat_map(|file| rows_in(review, &mut copy, &file, TIMES));
     let rows: Vec<Row> = rows.collect();
-    ToReview::of(rows, |agent| copy.named(agent))
+    ToReview::of(copy.run(), rows, |agent| copy.named(agent))
 }
 
 /// Takes the hunks of `file` through the changes to it that they did not go through yet.

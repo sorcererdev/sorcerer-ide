@@ -105,7 +105,8 @@ The window is titled with the repository's name. The file is optional. A file yo
 document `main`; if a block of it is there already, nothing is added and the cursor goes to the first such
 block. With no file the window shows `main` as it is, and `space a` adds to it. With no core serving it says so
 and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
-window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal.
+window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal, and
+`sorcerer-ide review` lists what agents changed and nobody has reviewed yet.
 
 Each block has a header, a band over the whole width, and a gap below it. The band of the block with the cursor is
 stronger. The first row of the window is always the header of the block whose text is below it. A block is drawn

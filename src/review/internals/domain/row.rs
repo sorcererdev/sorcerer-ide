@@ -14,6 +14,8 @@ use super::line_edit::lines_of;
 /// All that is to review, by the agents that made it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToReview {
+    /// Which run of the core this is. An agent of another one is not connected any more.
+    pub run: u64,
     /// By the agents: those of session 1 alone, those of sessions 1 and 2, and then those of session 2 alone.
     pub groups: Vec<Group>,
 }
@@ -230,8 +232,12 @@ fn with_its_own(
 }
 
 impl ToReview {
-    /// `rows` by the agents of their hunks. `named` says what is known of an agent.
-    pub fn of(rows: Vec<Row>, named: impl Fn(&AgentSeen) -> Option<AgentNow>) -> ToReview {
+    /// `rows` by the agents of their hunks, in the run `run` of the core. `named` says what is known of an agent.
+    pub fn of(
+        run: u64,
+        rows: Vec<Row>,
+        named: impl Fn(&AgentSeen) -> Option<AgentNow>,
+    ) -> ToReview {
         let mut by_agents: BTreeMap<BTreeSet<AgentSeen>, Vec<Row>> = BTreeMap::new();
         for row in rows {
             by_agents.entry(row.by.clone()).or_default().push(row);
@@ -241,6 +247,7 @@ impl ToReview {
             rows,
         });
         ToReview {
+            run,
             groups: groups.collect(),
         }
     }

@@ -110,6 +110,16 @@ pub enum Request {
     Files,
     /// The nodes of a file that a person may add to a document.
     NodesToAdd { document: String, file: String },
+    /// All that agents changed and no person has reviewed, by the agents that did it.
+    ToReview,
+    /// The rows are reviewed from now on, as the person has read them and agrees. No text changes.
+    Accept { rows: Vec<WireRowSeen> },
+    /// Puts back what the rows stand for: their old lines as one step of the history of `document`, and a file that
+    /// was made, deleted or renamed as it was before, at once and as no step.
+    Reject {
+        document: String,
+        rows: Vec<WireRowSeen>,
+    },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -238,6 +248,13 @@ pub struct WireBlock {
     #[serde(default)]
     pub finding: u64,
     pub unsaved: bool,
+    /// The first and the last line of each run of lines of the whole file that agents wrote and no person has
+    /// reviewed, as in the push `to_review`. Where that has not followed the last change yet, a push comes after this.
+    #[serde(default)]
+    pub to_review: Vec<(usize, usize)>,
+    /// The line of the file below each place where agents only took lines out.
+    #[serde(default)]
+    pub taken_out: Vec<usize>,
 }
 
 /// A document: its name and its blocks, top first.
@@ -313,6 +330,96 @@ pub struct WireSavedFile {
     pub file: String,
     pub version: Option<String>,
     pub refusal: Option<WireRefusal>,
+}
+
+/// The rows whose lines were changed by the same agents.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireReviewGroup {
+    pub by: Vec<WireAgent>,
+    /// By file, and down each file.
+    pub rows: Vec<WireReviewRow>,
+}
+
+/// An agent that changed something. The numbers of the sessions begin again with each run of the core, so session 1 of
+/// an earlier run is another agent than session 1 of this one: `of_this_run` and `first_change` tell them apart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireAgent {
+    pub session: u64,
+    /// What its client said it is, such as `claude-code 2.1.337`.
+    pub client: Option<String>,
+    /// When its first change was followed, in whole seconds since the start of 1970, UTC.
+    pub first_change: u64,
+    pub of_this_run: bool,
+}
+
+/// The hunks of one definition, or of what is in none. They are accepted and rejected together.
+///
+/// Two lines in place of line 36 of version A are a row with the definition `fn` `now`, `lines` `(35, 38)` and one hunk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireReviewRow {
+    pub file: String,
+    pub what: WireRowIs,
+    /// The first and the last line of the definition or of the file, or from the first hunk to the last.
+    pub lines: (usize, usize),
+    /// Down the file. A renamed file has none.
+    pub hunks: Vec<WireHunk>,
+    /// Goes back with the answer of the person, to say what they have read.
+    pub seen: String,
+}
+
+/// What the hunks of a row are in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireRowIs {
+    /// The smallest definition that has them, such as the `fn` `now`.
+    Definition { word: String, name: String },
+    /// No definition, or a file that does not parse.
+    RestOfFile,
+    /// A file that an agent made, while no line of it is reviewed.
+    NewFile,
+    /// A file that an agent deleted. Its one hunk has the lines that it had.
+    DeletedFile,
+    /// A file that an agent renamed.
+    Renamed { from: String },
+}
+
+/// Whole lines that agents wrote, `new`, and the reviewed lines that they stand for, `old`. Either may be empty, and
+/// each line has its line end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireHunk {
+    pub number: u64,
+    /// The line of the file that its first new line is, or that its old lines stood above.
+    pub first_line: usize,
+    pub new: Vec<String>,
+    pub old: Vec<String>,
+}
+
+/// A row as a person has read it, to be accepted or rejected: [`WireReviewRow::as_seen`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireRowSeen {
+    pub file: String,
+    /// The numbers of its hunks.
+    pub hunks: Vec<u64>,
+    /// All 32 digits that the row came with.
+    pub seen: String,
+}
+
+/// A row that could not be turned back, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireRowRefused {
+    pub row: WireRowSeen,
+    pub refusal: WireRefusal,
+}
+
+impl WireReviewRow {
+    /// What a person who has read this row says to have read.
+    pub fn as_seen(&self) -> WireRowSeen {
+        WireRowSeen {
+            file: self.file.clone(),
+            hunks: self.hunks.iter().map(|hunk| hunk.number).collect(),
+            seen: self.seen.clone(),
+        }
+    }
 }
 
 /// Something a command did to a file. `what` is `file_changed` (with `old` and `new`),
@@ -442,6 +549,28 @@ pub enum Answer {
     DocumentSaved {
         files: Vec<WireSavedFile>,
     },
+    /// What is to review: the changes of session 1 alone, those of sessions 1 and 2, and then those of session 2
+    /// alone. Rows of earlier runs of the core come before those.
+    ToReview {
+        groups: Vec<WireReviewGroup>,
+    },
+    /// What became of the rows to accept. Each is in one of the two.
+    Accepted {
+        done: Vec<WireRowSeen>,
+        /// Those that are not what the person has read any more. Nothing was done to them.
+        changed: Vec<WireRowSeen>,
+    },
+    /// What became of the rows to reject. Each is in one of the three.
+    Rejected {
+        done: Vec<WireRowSeen>,
+        changed: Vec<WireRowSeen>,
+        /// The rows of whole files that could not be turned back, and why. They stay to review.
+        refused: Vec<WireRowRefused>,
+        /// The group that the old lines were typed in, and `None` when no line was.
+        group: Option<u64>,
+        /// The changes that this brought to the blocks of the document, as for `Typed`.
+        changes: Vec<WireBlockChange>,
+    },
     /// The files the core holds are about to be looked at.
     Looking,
     Stopped,
@@ -543,16 +672,32 @@ pub enum Push {
         order: Vec<u64>,
         blocks: Vec<WireBlock>,
     },
+    /// What is to review in `file` may be other than before: somebody changed, made, deleted or renamed it, or accepted
+    /// or rejected something there. It goes to every connection that watches, whichever document it watches.
+    ///
+    /// `lines` has the first and the last line of each run of lines that agents wrote and no person has reviewed, and
+    /// `taken_out` the line below each place where they only took lines out, both counted in the text after change
+    /// number `change`, 0 for none. Two lines in place of line 36 of version A are
+    /// `{"push":"to_review","file":"src/platform/adapters/fixed_clock.rs","change":1,"lines":[[36,37]],"taken_out":[]}`.
+    /// Both are empty once all of the file is reviewed.
+    ToReview {
+        file: String,
+        change: u64,
+        lines: Vec<(usize, usize)>,
+        taken_out: Vec<usize>,
+    },
 }
 
 impl Push {
-    /// The document it is about: only the connections that watch that one are told.
-    pub fn document(&self) -> &str {
+    /// Whether a connection that watches `document` is told of it: only of that document, and of what is to review
+    /// whatever it watches.
+    pub fn is_for_a_watcher_of(&self, document: &str) -> bool {
         match self {
-            Push::BlockChanged { document, .. }
-            | Push::FileSaved { document, .. }
-            | Push::BlockLost { document, .. }
-            | Push::BlocksChanged { document, .. } => document,
+            Push::BlockChanged { document: of, .. }
+            | Push::FileSaved { document: of, .. }
+            | Push::BlockLost { document: of, .. }
+            | Push::BlocksChanged { document: of, .. } => of == document,
+            Push::ToReview { .. } => true,
         }
     }
 }

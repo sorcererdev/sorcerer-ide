@@ -69,6 +69,11 @@ impl Reviewed {
         }
     }
 
+    /// Which run of the core this is.
+    pub fn run(&self) -> u64 {
+        self.run
+    }
+
     /// The last change to `file` that its hunks went through.
     pub fn followed(&self, file: &FilePath) -> LastChange {
         let deleted = || self.last_deleted_at(file).map(|at| &self.deleted[at].hunks);
@@ -84,6 +89,25 @@ impl Reviewed {
     pub fn to_review_in(&self, file: &FilePath) -> Vec<Hunk> {
         let hunks = self.files.get(file);
         hunks.map(FileHunks::to_review).unwrap_or_default()
+    }
+
+    /// The first line of each of these hunks and how many new lines it has.
+    pub fn places_to_review_in(&self, file: &FilePath) -> Vec<(usize, usize)> {
+        let hunks = self.files.get(file);
+        hunks.map(FileHunks::places_to_review).unwrap_or_default()
+    }
+
+    /// Whether the list has a row for `file`: of its hunks, or of what an agent did to it as a whole.
+    pub fn has_a_row_for(&self, file: &FilePath) -> bool {
+        let is_renamed = || {
+            let marks = self.marks.get(file);
+            marks.is_some_and(|marks| marks.renamed.is_some())
+        };
+        let is_deleted = || self.deleted.iter().any(|deleted| deleted.file == *file);
+        !self.places_to_review_in(file).is_empty()
+            || self.is_new(file)
+            || is_renamed()
+            || is_deleted()
     }
 
     /// Every file of which something may be to review, by its path.

@@ -13,7 +13,7 @@ const FIRST_ANSWER_WAIT: Duration = Duration::from_secs(5);
 /// What the reading of a link tells.
 pub enum FromTheLink {
     /// The next reply or push. On a link that has just opened the first is the document.
-    Message(Message),
+    Message(Box<Message>),
     /// The core has closed the connection. Nothing more comes from it.
     Closed,
     /// A try to connect again came to nothing, and after a pause there is to be another. There is nothing to
@@ -73,7 +73,7 @@ fn read_until_it_closes(
     tell: &impl Fn(FromTheLink) -> Reading,
 ) -> Reading {
     while let Ok(message) = link.next(None) {
-        let told = message.map(|message| tell(FromTheLink::Message(message)));
+        let told = message.map(|message| tell(FromTheLink::Message(Box::new(message))));
         if told == Some(Reading::Ends) {
             return Reading::Ends;
         }
@@ -123,7 +123,7 @@ fn read_from_the_document_on(
     let Watching { link, document } = watching;
     let first = [
         FromTheLink::Opened(Arc::clone(&link)),
-        FromTheLink::Message(document),
+        FromTheLink::Message(Box::new(document)),
     ];
     for one in first {
         if tell(one) == Reading::Ends {

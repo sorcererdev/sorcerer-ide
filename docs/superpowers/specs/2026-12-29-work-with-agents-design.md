@@ -158,12 +158,15 @@ A new feature `review`, above `documents` and `agents`, below `protocol`. Its st
   disk has, and a discard or a new core lists that.
 
 ### Messages
-- `ToReview` gives the groups and rows: file, word and name, lines, counts, hunks, `seen`.
+- `ToReview` gives the groups and rows: file, word and name, lines, hunks, `seen`. A group's agents each say whether
+  they are of this run of the core. The counts are those of the hunks' lines.
 - `Accept { rows }` and `Reject { document, rows }`, each row with its file, hunk numbers and `seen`. The
-  answer names the rows done and those refused, and a reject gives its group and changes as `Typed` does.
+  answer names the rows done, those that changed since they were read, and for a reject those that could not be turned
+  back, each with why; a reject gives its group and changes as `Typed` does.
 - The push `to_review { file, change, lines, taken_out }` goes to every watcher after each followed change
   of a file with hunks; a block's reading has the same. Until it comes the view moves the bars through its
-  own edit and drops those on the lines it typed in, which is what rule 2 will say.
+  own edit and drops those on the lines it typed in, which is what rule 2 will say. **As built:** it goes out for a
+  file with any row, so also for a renamed one with no hunk, at both its paths, and after every accept and reject.
 
 ### Approaches
 | | For | Against |

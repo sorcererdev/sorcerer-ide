@@ -963,9 +963,11 @@ fn the_document() -> Message {
 /// What was told, in a word or two.
 fn in_words(told: &FromTheLink) -> &'static str {
     match told {
-        FromTheLink::Message(Message::Reply(Reply::Ok(Answer::Document(_)))) => "document",
-        FromTheLink::Message(Message::Reply(_)) => "another reply",
-        FromTheLink::Message(Message::Push(_)) => "push",
+        FromTheLink::Message(message) => match &**message {
+            Message::Reply(Reply::Ok(Answer::Document(_))) => "document",
+            Message::Reply(_) => "another reply",
+            Message::Push(_) => "push",
+        },
         FromTheLink::Closed => "closed",
         FromTheLink::TryingAgain => "trying again",
         FromTheLink::Opened(_) => "opened",

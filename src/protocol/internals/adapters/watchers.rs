@@ -19,11 +19,11 @@ struct Watcher {
 }
 
 impl Watchers {
-    /// Puts `push` in the queue of each connection that watches its document, and returns.
+    /// Puts `push` in the queue of each connection that it is for, and returns.
     pub fn tell(&self, push: &Push) {
         self.locked()
             .iter()
-            .filter(|watcher| watcher.document == push.document())
+            .filter(|watcher| push.is_for_a_watcher_of(&watcher.document))
             .for_each(|watcher| watcher.queue.push(push.clone()));
     }
 

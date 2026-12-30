@@ -117,7 +117,8 @@ impl Repository {
         let workspace = Arc::new(workspace);
         let documents = Arc::new(Documents::real(Arc::clone(&workspace), self.folder.path()));
         let agents = Arc::new(Agents::real());
-        let client = Protocol::real(workspace, agents, documents, Arc::new(sockets));
+        let review = support::review_over(&workspace, &agents, &documents);
+        let client = Protocol::real(workspace, agents, documents, review, Arc::new(sockets));
         let watched = watch(&client, "main").unwrap();
         next(&watched);
         watched
@@ -1354,13 +1355,25 @@ fn a_store_that_cannot_be_written_is_said_once() {
 fn what_an_agent_changed_is_still_to_review_after_a_restart() {
     let repository = Repository::with_clock_a();
     let core = repository.serve();
+    let watched = repository.watching_main();
     let mut bridge = repository.tools();
     bridge.ask(&initialize());
     bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
     let inserted =
         json!({"file": CLOCK_PATH, "after": "113@f5742195.5ba67b5e", "text": AGREE_TEST});
     bridge.call(1, "insert_node", inserted);
+    // The document has no block of that file, and its window is told all the same.
+    let told = next(&watched);
+    let Message::Push(Push::ToReview { file, lines, .. }) = &told else {
+        panic!("expected what is to review, got {told:?}");
+    };
+    assert_eq!((file.as_str(), lines.len()), (CLOCK_PATH, 1));
     bridge.call(2, "save_file", json!({"file": CLOCK_PATH}));
+    let listed = repository.run(&["review"]).out;
+    assert!(
+        listed.starts_with("session 1 (claude-code 2.1.337)\n  tests/clock.rs  "),
+        "{listed}"
+    );
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     closed_by_the_core(bridge);
     core.ended_well();
@@ -1369,9 +1382,14 @@ fn what_an_agent_changed_is_still_to_review_after_a_restart() {
     assert_eq!(of_run_1["files"][0]["file"], CLOCK_PATH);
 
     let next = repository.serve();
+    let listed_again = repository.run(&["review"]).out;
     repository.run(&["stop"]);
     next.ended_well();
 
+    assert_eq!(
+        listed_again,
+        listed.replacen("session 1", "session 1 of an earlier run", 1)
+    );
     let of_run_2 = kept_review(&repository);
     assert_eq!(of_run_2["run"], 2);
     assert_eq!(of_run_2["agents"], of_run_1["agents"]);

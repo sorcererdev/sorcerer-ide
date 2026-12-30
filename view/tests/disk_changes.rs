@@ -88,6 +88,7 @@ fn said(push: &Push) -> String {
         Push::FileSaved { file, author, .. } => format!("{file} saved by {author}"),
         Push::BlockLost { block, .. } => format!("block {block} lost"),
         Push::BlocksChanged { order, .. } => format!("the blocks are {order:?}"),
+        Push::ToReview { file, lines, .. } => format!("to review in {file}: {lines:?}"),
     }
 }
 

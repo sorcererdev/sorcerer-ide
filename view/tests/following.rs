@@ -21,8 +21,8 @@ use sorcerer_ide_view::view::View;
 use support::by_hand::list_changed;
 use support::recording_link::{RecordingLink, WAIT};
 use support::{
-    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, document, head, press, run,
-    typed_at, view_of_blocks_with_mapping,
+    A_PATH, Desk, TestCore, VERSION_A, anchor_and_head, block, but_for_the_marks, document, head,
+    press, run, typed_at, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -338,7 +338,7 @@ fn a_change_elsewhere_moves_the_version_on() {
     assert_eq!(after.text, before.text);
     assert_ne!(after.version, before.version);
     assert_eq!((before.last_change, after.last_change), (0, 1));
-    assert_eq!(after, block_now(&core));
+    assert_eq!(after, but_for_the_marks(&block_now(&core)));
 }
 
 #[test]

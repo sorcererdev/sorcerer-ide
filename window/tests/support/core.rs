@@ -17,6 +17,7 @@ use sorcerer_ide_view::sorcerer_ide::platform::adapters::fixed_clock::FixedClock
 use sorcerer_ide_view::sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide_view::sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{Reply, Request};
+use sorcerer_ide_view::sorcerer_ide::review::main::Review;
 use sorcerer_ide_view::sorcerer_ide::workspace::commands::replace_node::{
     ReplaceNodeRequest, replace_node,
 };
@@ -70,18 +71,26 @@ impl TestCore {
         let (workspace, disk, announced) = Workspace::in_memory_announcing();
         disk.write(path, text);
         let workspace = Arc::new(workspace);
-        let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
-        let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
+        let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
+        let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let review = Arc::new(Review::in_memory(
+            Arc::clone(&workspace),
+            Arc::clone(&agents),
+            Arc::clone(&documents),
+            clock,
+        ));
         let protocol = Arc::new(Protocol::in_memory(
             Arc::clone(&workspace),
             agents,
             Arc::clone(&documents),
+            Arc::clone(&review),
         ));
         let core = InProcessCore::serving(InProcessParts {
             protocol: Arc::clone(&protocol),
             workspace: Arc::clone(&workspace),
             documents,
+            review,
             announced,
         })
         .unwrap();

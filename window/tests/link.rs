@@ -305,7 +305,8 @@ fn a_request_that_cannot_be_written_ends_the_connection(cx: &mut TestAppContext)
     assert_eq!(row_painted(1, &window, cx), "yone");
 }
 
-/// 60 changes of an agent came before the reply, and the view takes 1 ms or more for each. The key returns
+/// 60 changes of an agent came before the reply, each with what is to review after it, and the view takes 1 ms or
+/// more for each change. The key returns
 /// after 4 ms of them. The window's task then takes the others, some at a time, with the event loop's turn
 /// in between.
 #[gpui::test]
@@ -333,7 +334,7 @@ fn many_messages_do_not_hold_the_window(cx: &mut TestAppContext) {
     let event = key_down("alt-space->\u{a0}").to_platform_input();
     cx.update(|window, cx| window.dispatch_event(event, cx));
     let left_by_the_key = link.messages.len();
-    assert!((1..61).contains(&left_by_the_key), "{left_by_the_key}");
+    assert!((1..121).contains(&left_by_the_key), "{left_by_the_key}");
     cx.run_until_parked();
     let left_by_a_turn = link.messages.len();
     assert!(
@@ -368,7 +369,7 @@ fn a_change_refused_once_loses_no_message(cx: &mut TestAppContext) {
 
     for comment in ["the first", "the second"] {
         core.change_now(Author::Session(SessionNumber::FIRST), comment);
-        link.bring_a_message();
+        link.bring_the_next_change();
         cx.update(|_, _| executor.run_until_parked());
         assert!(!all_rows_painted(&window, cx).contains(comment));
         cx.executor().advance_clock(Duration::from_millis(10));

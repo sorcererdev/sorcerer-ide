@@ -20,14 +20,18 @@ use sorcerer_ide::protocol::commands::next_message::next_message;
 use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
+use sorcerer_ide::protocol::commands::tell_to_review::tell_to_review;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireNode, WirePlace,
 };
+use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
+use sorcerer_ide::review::main::Review;
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
-use sorcerer_ide::workspace::{Author, ChangeNumber};
+use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
 
+use super::review_over::review_over;
 use super::{A_PATH, VERSION_A};
 
 /// A core over version A of `fixed_clock.rs`, and what its workspace announces.
@@ -35,6 +39,7 @@ pub struct WatchedCore {
     pub protocol: Protocol,
     pub workspace: Arc<Workspace>,
     documents: Arc<Documents>,
+    review: Arc<Review>,
     announced: Announced,
 }
 
@@ -46,11 +51,7 @@ impl WatchedCore {
     pub fn in_memory_and_its_disk() -> (WatchedCore, TestDisk) {
         let (workspace, disk, announced) = Workspace::in_memory_announcing();
         disk.write(A_PATH, VERSION_A);
-        let clock = Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH));
-        let agents = Arc::new(Agents::in_memory(clock));
-        let core = WatchedCore::over(workspace, announced, |workspace, documents| {
-            Protocol::in_memory(workspace, agents, documents)
-        });
+        let core = WatchedCore::over(workspace, announced, Protocol::in_memory);
         (core, disk)
     }
 
@@ -58,14 +59,23 @@ impl WatchedCore {
     pub fn over(
         workspace: Workspace,
         announced: Announced,
-        protocol_over: impl FnOnce(Arc<Workspace>, Arc<Documents>) -> Protocol,
+        protocol_over: impl FnOnce(Arc<Workspace>, Arc<Agents>, Arc<Documents>, Arc<Review>) -> Protocol,
     ) -> WatchedCore {
         let workspace = Arc::new(workspace);
+        let clock = Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH));
+        let agents = Arc::new(Agents::in_memory(clock));
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let review = review_over(&workspace, &agents, &documents);
         WatchedCore {
-            protocol: protocol_over(Arc::clone(&workspace), Arc::clone(&documents)),
+            protocol: protocol_over(
+                Arc::clone(&workspace),
+                agents,
+                Arc::clone(&documents),
+                Arc::clone(&review),
+            ),
             workspace,
             documents,
+            review,
             announced,
         }
     }
@@ -90,8 +100,7 @@ impl WatchedCore {
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 while let Some(Heard { events, .. }) = self.announced.wait() {
-                    follow_changes(&self.documents, &events);
-                    pass_told_on(&self.protocol);
+                    self.pass_these_on(&events);
                 }
             });
             let _ended = EndedAtTheEnd(&self.announced);
@@ -101,8 +110,14 @@ impl WatchedCore {
 
     /// Passes on what was announced and not passed on yet.
     pub fn pass_on(&self) {
-        follow_changes(&self.documents, &self.announced.take());
+        self.pass_these_on(&self.announced.take());
+    }
+
+    fn pass_these_on(&self, events: &[Event]) {
+        follow_changes(&self.documents, events);
         pass_told_on(&self.protocol);
+        let files = review_the_changes(&self.review, events);
+        tell_to_review(&self.protocol, &files);
     }
 
     /// A connection that watches `document`, with the reply to its `Watch` read.

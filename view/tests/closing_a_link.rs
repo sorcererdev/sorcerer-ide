@@ -48,8 +48,10 @@ fn closing_a_link_to_a_core_in_this_process() {
 fn closing_a_link_over_the_socket() {
     use sorcerer_ide::agents::main::Agents;
     use sorcerer_ide::documents::main::Documents;
+    use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
     use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
     use sorcerer_ide::protocol::main::Protocol;
+    use sorcerer_ide::review::main::Review;
     use sorcerer_ide::workspace::main::Workspace;
     use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
     use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
@@ -59,16 +61,26 @@ fn closing_a_link_over_the_socket() {
     let (workspace, announced) = Workspace::real(dir.path().to_path_buf());
     let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let agents = Arc::new(Agents::real());
+    let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
+    let review = Arc::new(Review::in_memory(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        Arc::new(clock),
+    ));
     let protocol = Arc::new(Protocol::real(
         Arc::clone(&workspace),
-        Arc::new(Agents::real()),
+        agents,
         Arc::clone(&documents),
+        Arc::clone(&review),
         Arc::new(UnixCoreSockets::in_folder(&sockets, dir.path())),
     ));
     let _core = InProcessCore::serving(InProcessParts {
         protocol,
         workspace,
         documents,
+        review,
         announced,
     })
     .unwrap();

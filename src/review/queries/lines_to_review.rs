@@ -1,6 +1,5 @@
 //! The `lines_to_review` query of the review feature: the lines of a file that no person has reviewed.
 
-use crate::review::internals::domain::hunk::Hunk;
 use crate::review::main::Review;
 use crate::workspace::{FilePath, LastChange};
 
@@ -24,16 +23,12 @@ pub struct MarkedLines {
 /// A query changes nothing and never calls a command.
 pub fn lines_to_review(review: &Review, file: &FilePath) -> MarkedLines {
     let reviewed = review.held.locked();
-    let hunks = reviewed.to_review_in(file);
-    let (with_lines, with_none): (Vec<&Hunk>, Vec<&Hunk>) =
-        hunks.iter().partition(|hunk| !hunk.new.is_empty());
+    let places = reviewed.places_to_review_in(file).into_iter();
+    let (with_lines, with_none): (Vec<_>, Vec<_>) = places.partition(|(_, count)| *count > 0);
+    let first_and_last = |(first, count): (usize, usize)| (first, first + count - 1);
     MarkedLines {
         change: reviewed.followed(file),
         lines: with_lines.into_iter().map(first_and_last).collect(),
-        taken_out: with_none.into_iter().map(|hunk| hunk.first_line).collect(),
+        taken_out: with_none.into_iter().map(|(first, _)| first).collect(),
     }
-}
-
-fn first_and_last(hunk: &Hunk) -> (usize, usize) {
-    (hunk.first_line, hunk.first_line + hunk.new.len() - 1)
 }

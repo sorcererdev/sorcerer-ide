@@ -213,7 +213,7 @@ impl DocumentWindow {
     /// nothing is asked on the wrong one.
     fn hear(&mut self, told: FromTheLink, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         let input = match told {
-            FromTheLink::Message(message) => Input::FromCore(message),
+            FromTheLink::Message(message) => Input::FromCore(*message),
             FromTheLink::Closed => {
                 self.link = None;
                 Input::LinkClosed

@@ -189,6 +189,8 @@ enum Command {
         #[arg(default_value = "main")]
         name: String,
     },
+    /// List what agents changed and nobody has reviewed yet. It is accepted or rejected in the window.
+    Review,
     /// Add the whole lines of a node to a document as a block.
     Add {
         file: String,
@@ -275,6 +277,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
         Command::Discard { file: typed } => Ok(sends(Request::DiscardEdits { file: file(&typed) })),
         Command::Sessions => Ok(sends(Request::Sessions)),
         Command::Document { name } => Ok(sends(Request::DocumentText { document: name })),
+        Command::Review => Ok(sends(Request::ToReview)),
         Command::Add {
             file: typed,
             node,

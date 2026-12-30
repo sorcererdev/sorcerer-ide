@@ -18,6 +18,7 @@ use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireNodeLine, WirePlace,
 };
+use sorcerer_ide::review::main::Review;
 use sorcerer_ide::workspace::main::Workspace;
 
 use crate::sample::Sample;
@@ -168,13 +169,15 @@ fn client_of(folder: &Path) -> Protocol {
     let sockets = UnixCoreSockets::in_folder(&folder.join("x/sorcerer-ide"), &root);
     let (workspace, _) = Workspace::real(root);
     let workspace = Arc::new(workspace);
+    let agents = Arc::new(Agents::real());
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), folder));
-    Protocol::real(
-        workspace,
-        Arc::new(Agents::real()),
-        documents,
-        Arc::new(sockets),
-    )
+    let review = Arc::new(Review::real(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        folder,
+    ));
+    Protocol::real(workspace, agents, documents, review, Arc::new(sockets))
 }
 
 /// The nodes of one kind in the sample, as the core has them.

@@ -33,7 +33,8 @@ fn protocol_with_version_a_and_its_workspace() -> (Protocol, TestDisk, Arc<Works
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    let protocol = Protocol::in_memory(Arc::clone(&workspace), agents, documents);
+    let review = support::review_over(&workspace, &agents, &documents);
+    let protocol = Protocol::in_memory(Arc::clone(&workspace), agents, documents, review);
     (protocol, disk, workspace)
 }
 

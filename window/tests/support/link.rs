@@ -7,7 +7,7 @@ use async_channel::Sender;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
-use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Message, Request};
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Message, Push, Request};
 
 use super::core::WAIT;
 
@@ -57,11 +57,24 @@ impl TestLink {
 
     /// Brings one message, and says whether it is a reply.
     pub fn bring_a_message(&self) -> bool {
+        self.bring_one_that_is(|message| matches!(message, Message::Reply(_)))
+    }
+
+    /// Brings the messages up to the next change of a block. What is to review after the change before it may be
+    /// among them.
+    pub fn bring_the_next_change(&self) {
+        let is_a_change =
+            |message: &Message| matches!(message, Message::Push(Push::BlockChanged { .. }));
+        while !self.bring_one_that_is(is_a_change) {}
+    }
+
+    /// Brings one message, and says whether it is what `is_it` looks for.
+    fn bring_one_that_is(&self, is_it: impl Fn(&Message) -> bool) -> bool {
         let until = Some(Instant::now() + WAIT);
         let message = self.link.next(until).unwrap().expect("a message comes");
-        let is_a_reply = matches!(message, Message::Reply(_));
-        self.tell(FromTheLink::Message(message));
-        is_a_reply
+        let found = is_it(&message);
+        self.tell(FromTheLink::Message(Box::new(message)));
+        found
     }
 
     /// The text of each edit asked for on this link.

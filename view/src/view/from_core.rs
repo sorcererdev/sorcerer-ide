@@ -574,6 +574,8 @@ impl View {
                 blocks,
                 ..
             } => self.take_the_list(*list, order, blocks),
+            // The view shows nothing of what is to review yet.
+            Push::ToReview { .. } => {}
         }
         self.judge_the_reply_that_was_kept();
     }

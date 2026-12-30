@@ -1,8 +1,9 @@
 //! A reply, or a failure to get one, as the text the command line prints.
 
 use crate::protocol::messages::{
-    Answer, LinkError, Reply, WireBlock, WireDefinition, WireDocument, WireEvent, WireNode,
-    WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
+    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -122,6 +123,9 @@ fn answer_text(answer: &Answer) -> String {
             format!("deleted {}, in group {group}", lines_text(*lines))
         }
         Answer::DocumentSaved { files } => document_saved_text(files),
+        Answer::ToReview { groups } => to_review_text(groups),
+        Answer::Accepted { done, .. } => format!("accepted {}", rows_text(done.len())),
+        Answer::Rejected { done, .. } => format!("rejected {}", rows_text(done.len())),
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }
@@ -430,6 +434,71 @@ fn document_saved_text(files: &[WireSavedFile]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Each group: the agents that made its changes, and below them a line for each row.
+///
+/// ```text
+/// session 1 (claude-code 2.1.337)
+///   src/platform/adapters/fixed_clock.rs  fn now, lines 35-38  +2 -1
+///   src/new.rs  a new file  +16 -0
+/// session 1 of an earlier run, session 2
+///   Cargo.toml  the rest of the file, line 12  +1 -1
+/// ```
+fn to_review_text(groups: &[WireReviewGroup]) -> String {
+    if groups.is_empty() {
+        return "nothing to review".to_string();
+    }
+    groups
+        .iter()
+        .flat_map(|group| {
+            let rows = group.rows.iter().map(review_row_text);
+            std::iter::once(agents_text(&group.by)).chain(rows)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn agents_text(agents: &[WireAgent]) -> String {
+    agents.iter().map(agent_text).collect::<Vec<_>>().join(", ")
+}
+
+/// `session 1 (claude-code 2.1.337)`, or `session 1 of an earlier run`, each with its client when that is known.
+fn agent_text(agent: &WireAgent) -> String {
+    let run = if agent.of_this_run {
+        ""
+    } else {
+        " of an earlier run"
+    };
+    let client = agent.client.as_ref().map(|client| format!(" ({client})"));
+    format!(
+        "session {}{run}{}",
+        agent.session,
+        client.unwrap_or_default()
+    )
+}
+
+/// The file, what the row is, and how many lines came and went.
+fn review_row_text(row: &WireReviewRow) -> String {
+    let what = match &row.what {
+        WireRowIs::Definition { word, name } => format!("{word} {name}, {}", lines_text(row.lines)),
+        WireRowIs::RestOfFile => format!("the rest of the file, {}", lines_text(row.lines)),
+        WireRowIs::NewFile => "a new file".to_string(),
+        WireRowIs::DeletedFile => "deleted".to_string(),
+        WireRowIs::Renamed { from } => return format!("  {}  renamed from {from}", row.file),
+    };
+    let came: usize = row.hunks.iter().map(|hunk| hunk.new.len()).sum();
+    let went: usize = row.hunks.iter().map(|hunk| hunk.old.len()).sum();
+    format!("  {}  {what}  +{came} -{went}", row.file)
+}
+
+/// `1 row` or `3 rows`.
+fn rows_text(count: usize) -> String {
+    if count == 1 {
+        "1 row".to_string()
+    } else {
+        format!("{count} rows")
+    }
 }
 
 /// One line per session: its number, its client padded to the widest (`(not yet named)` when it

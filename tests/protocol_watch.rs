@@ -31,7 +31,8 @@ fn protocol_with_version_a() -> Protocol {
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    Protocol::in_memory(workspace, agents, documents)
+    let review = support::review_over(&workspace, &agents, &documents);
+    Protocol::in_memory(workspace, agents, documents, review)
 }
 
 /// Runs `test` while a core serves `protocol` on another thread, and gives what `test` gave with

@@ -170,6 +170,15 @@ impl FileHunks {
             .collect()
     }
 
+    /// The first line of each of these hunks and how many new lines it has, down the file. It copies no text.
+    pub fn places_to_review(&self) -> Vec<(usize, usize)> {
+        let hunks = self.hunks.iter();
+        hunks
+            .filter(|hunk| !hunk.waits(&self.text))
+            .map(|hunk| (hunk.first_line, hunk.new_lines))
+            .collect()
+    }
+
     /// The hunks after `change`, which came next, in the run `run` of the core. A change that they have been through does
     /// nothing.
     ///

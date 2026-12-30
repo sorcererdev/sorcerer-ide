@@ -431,6 +431,19 @@ fn document_names_the_one_asked_for() {
 }
 
 #[test]
+fn review_asks_for_what_is_to_review() {
+    assert_eq!(invoke(&["review"], "/r"), Ok(sends(Request::ToReview)));
+}
+
+/// To accept and to reject are for the window: the command line only lists.
+#[test]
+fn there_is_no_command_to_accept_or_to_reject() {
+    assert!(invoke(&["accept"], "/r").is_err());
+    assert!(invoke(&["reject"], "/r").is_err());
+    assert!(invoke(&["review", "accept"], "/r").is_err());
+}
+
+#[test]
 fn add_puts_a_node_at_the_top_of_main() {
     assert_eq!(
         invoke(

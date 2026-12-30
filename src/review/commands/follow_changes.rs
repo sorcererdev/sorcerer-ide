@@ -1,5 +1,7 @@
 //! The `follow_changes` command of the review feature: takes the hunks of each file through the changes that were announced.
 
+use std::collections::BTreeSet;
+
 use crate::review::internals::domain::held_review::Reviewed;
 use crate::review::main::Review;
 use crate::review::queries::to_review::about;
@@ -9,16 +11,40 @@ use crate::workspace::{ChangeMade, Event, FilePath};
 /// The `follow_changes` command: takes the hunks of each file through `events`, in order, as `workspace` announced
 /// them, and notes the files that agents made, deleted and renamed.
 ///
+/// It gives the files whose lines to review are to be told anew: each one that changed, was made, deleted or renamed,
+/// and had something to review before that or has it now. A key in a file that no agent changed gives none, and one that
+/// reviews the last line of a file gives that file.
+///
 /// A change that a file's hunks went through before is passed over, as a command may have caught them up. Where one
 /// before it is missing, the workspace is asked for all that came since. A file that somebody made, deleted or renamed
 /// is as the event says, whatever it was caught up to: what came after that comes in the events after it.
 ///
 /// What is to review in a file that was saved is noted here, to be kept: by the time `keep_review` runs the workspace may
 /// be closed, as when a person saves and stops the core, and then it does not say any more what is saved.
-pub fn follow_changes(review: &Review, events: &[Event]) {
+pub fn follow_changes(review: &Review, events: &[Event]) -> BTreeSet<FilePath> {
     let mut reviewed = review.held.locked();
+    let mut to_be_told = BTreeSet::new();
     for event in events {
+        let files = files_whose_lines_change(event);
+        let had_a_row = |file: &&FilePath| reviewed.has_a_row_for(file);
+        to_be_told.extend(files.iter().copied().filter(had_a_row).cloned());
         follow_one(review, &mut reviewed, event);
+        let has_a_row = |file: &&FilePath| reviewed.has_a_row_for(file);
+        to_be_told.extend(files.iter().copied().filter(has_a_row).cloned());
+    }
+    to_be_told
+}
+
+/// The files whose lines to review may be others after `event`.
+fn files_whose_lines_change(event: &Event) -> Vec<&FilePath> {
+    match event {
+        Event::FileChanged { file, .. }
+        | Event::FileCreated { file, .. }
+        | Event::FileDeleted { file, .. } => vec![file],
+        Event::FileRenamed { from, to, .. } => vec![from, to],
+        Event::FileSaved { .. } | Event::FileUnreadable { .. } | Event::FileSettled { .. } => {
+            Vec::new()
+        }
     }
 }
 

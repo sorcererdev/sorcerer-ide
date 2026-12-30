@@ -322,12 +322,12 @@ impl KeptOpen {
         }
     }
 
-    /// Tells `push` to each connection that watches its document. One whose queue that makes too long
+    /// Tells `push` to each connection that it is for. One whose queue that makes too long
     /// is closed.
     fn tell(&mut self, push: &Push) {
         self.0
             .values()
-            .filter(|watcher| watcher.document == push.document())
+            .filter(|watcher| push.is_for_a_watcher_of(&watcher.document))
             .for_each(|watcher| watcher.replies.0.push(push.clone()));
         self.0
             .retain(|_, watcher| !watcher.replies.0.takes_no_more());

@@ -48,7 +48,8 @@ fn protocol_with_agents((agents, _clock): &(Arc<Agents>, Arc<MovedClock>)) -> Pr
 fn protocol_over(workspace: Workspace, agents: Arc<Agents>) -> Protocol {
     let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    Protocol::in_memory(workspace, agents, documents)
+    let review = support::review_over(&workspace, &agents, &documents);
+    Protocol::in_memory(workspace, agents, documents, review)
 }
 
 fn now_node() -> WireNode {

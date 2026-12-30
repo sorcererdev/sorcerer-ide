@@ -14,13 +14,15 @@ use crate::protocol::messages::Push;
 /// that typed reads the reply to its request first. With nobody watching, or no core listening,
 /// nothing happens.
 pub fn push(protocol: &Protocol, events: Vec<DocumentEvent>) {
+    // A block that is told in full says what is to review in its file, which `tell_to_review` may tell too.
+    let _one_at_a_time = protocol.telling_what_is_to_review();
     for event in events {
-        protocol.link.push(&push_of(event));
+        protocol.link.push(&push_of(protocol, event));
     }
 }
 
 /// The event as it is told: its kind, and the document it is about.
-fn push_of(event: DocumentEvent) -> Push {
+fn push_of(protocol: &Protocol, event: DocumentEvent) -> Push {
     match event {
         DocumentEvent::BlockChanged { document, change } => Push::BlockChanged {
             document: document.to_string(),
@@ -55,7 +57,10 @@ fn push_of(event: DocumentEvent) -> Push {
             document: document.to_string(),
             list: list.0,
             order: order.into_iter().map(|number| number.0).collect(),
-            blocks: blocks.into_iter().map(wire_block).collect(),
+            blocks: blocks
+                .into_iter()
+                .map(|block| wire_block(protocol, block))
+                .collect(),
         },
     }
 }

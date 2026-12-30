@@ -396,7 +396,7 @@ fn block_lost_is_one_line_of_json() {
         line,
         r#"{"push":"block_lost","document":"main","block":1,"list":1}"#
     );
-    assert_eq!(lost.document(), "main");
+    assert!(lost.is_for_a_watcher_of("main") && !lost.is_for_a_watcher_of("other"));
     assert_eq!(
         serde_json::from_str::<Message>(&line).unwrap(),
         Message::Push(lost)
@@ -421,7 +421,7 @@ fn blocks_changed_is_one_line_of_json() {
         r#"{{"push":"blocks_changed","document":"main","list":1,"order":[2,1],"blocks":[{block}]}}"#
     );
     assert_eq!(line, expected);
-    assert_eq!(changed.document(), "main");
+    assert!(changed.is_for_a_watcher_of("main") && !changed.is_for_a_watcher_of("other"));
     assert_eq!(
         serde_json::from_str::<Message>(&line).unwrap(),
         Message::Push(changed)

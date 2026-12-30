@@ -7,8 +7,9 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireBlock, WireDefinition, WireDocument, WireEvent, WireMade,
-    WireNode, WireNodeLine, WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
+    WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -554,6 +555,8 @@ fn block(number: u64, state: &str) -> WireBlock {
         last_change: 0,
         finding: 0,
         unsaved: false,
+        to_review: vec![],
+        taken_out: vec![],
     }
 }
 
@@ -717,6 +720,88 @@ fn a_document_saved_has_a_line_for_each_file() {
         shown.text,
         format!("saved {A_PATH}\nnotes.txt: the file changed on disk.")
     );
+}
+
+fn agent(session: u64, client: Option<&str>, of_this_run: bool) -> WireAgent {
+    WireAgent {
+        session,
+        client: client.map(str::to_string),
+        first_change: 1_000,
+        of_this_run,
+    }
+}
+
+/// A row with one hunk of `came` new lines and `went` old ones.
+fn row_to_review(
+    file: &str,
+    what: WireRowIs,
+    lines: (usize, usize),
+    (came, went): (usize, usize),
+) -> WireReviewRow {
+    WireReviewRow {
+        file: file.to_string(),
+        what,
+        lines,
+        hunks: vec![WireHunk {
+            number: 1,
+            first_line: lines.0,
+            new: vec!["a\n".to_string(); came],
+            old: vec!["b\n".to_string(); went],
+        }],
+        seen: "0".repeat(32),
+    }
+}
+
+#[test]
+fn what_is_to_review_has_a_line_for_each_group_and_each_row() {
+    let now = WireRowIs::Definition {
+        word: "fn".to_string(),
+        name: "now".to_string(),
+    };
+    let from = "old.rs".to_string();
+    let renamed = WireReviewRow {
+        hunks: vec![],
+        ..row_to_review("new.rs", WireRowIs::Renamed { from }, (1, 9), (0, 0))
+    };
+    let groups = vec![
+        WireReviewGroup {
+            by: vec![agent(1, Some("claude-code 2.1.337"), true)],
+            rows: vec![
+                row_to_review(A_PATH, now, (35, 38), (2, 1)),
+                row_to_review("a.rs", WireRowIs::NewFile, (1, 16), (16, 0)),
+                row_to_review("b.rs", WireRowIs::DeletedFile, (1, 9), (0, 9)),
+                renamed,
+            ],
+        },
+        WireReviewGroup {
+            by: vec![agent(1, None, false), agent(2, Some("cursor 1"), true)],
+            rows: vec![row_to_review(
+                "Cargo.toml",
+                WireRowIs::RestOfFile,
+                (12, 12),
+                (1, 1),
+            )],
+        },
+    ];
+
+    let shown = reply_text(&Reply::Ok(Answer::ToReview { groups }));
+
+    let expected = "session 1 (claude-code 2.1.337)\n  \
+                    src/platform/adapters/fixed_clock.rs  fn now, lines 35-38  +2 -1\n  \
+                    a.rs  a new file  +16 -0\n  \
+                    b.rs  deleted  +0 -9\n  \
+                    new.rs  renamed from old.rs\n\
+                    session 1 of an earlier run, session 2 (cursor 1)\n  \
+                    Cargo.toml  the rest of the file, line 12  +1 -1";
+    assert_eq!(shown.text, expected);
+    assert!(shown.success);
+}
+
+#[test]
+fn nothing_to_review_says_so() {
+    let nothing = Reply::Ok(Answer::ToReview { groups: vec![] });
+
+    assert_eq!(reply_text(&nothing).text, "nothing to review");
 }
 
 #[test]

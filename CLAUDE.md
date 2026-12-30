@@ -43,7 +43,8 @@ short form.
   `push`. `tell`'s own lock and the store's are taken before both, so no command of `documents` calls `tell`.
   One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
   again and keep themselves (`follow_changes`), pushes what is told to those who watch, has `review` follow the
-  event and keep itself (`keep_review`), then settles the
+  event, pushes what is to review in its files (`tell_to_review`) and has `review` keep itself (`keep_review`), then
+  settles the
   files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
   have changed, and has both keep themselves after that look too (`keep_documents`, `keep_review`). After a panic
   in the first two it calls `catch_up` and then `close_watching`, in that
@@ -149,7 +150,7 @@ through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTIN
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
   `discard`, `stop`, `add` and `remove` (the last two change the core's state: they add a block to a
-  document and take one out) are the person's too: an agent never runs them. `document` only reads.
+  document and take one out) are the person's too: an agent never runs them. `document` and `review` only read.
 
 ## Adding code
 

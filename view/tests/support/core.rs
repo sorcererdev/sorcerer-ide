@@ -14,6 +14,7 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
+use sorcerer_ide::review::main::Review;
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -246,18 +247,26 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
     disk.write(A_PATH, VERSION_A);
     disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
     let workspace = Arc::new(workspace);
-    let clock = FixedClock::at(SystemTime::UNIX_EPOCH);
-    let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
+    let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
+    let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let review = Arc::new(Review::in_memory(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        clock,
+    ));
     let protocol = Arc::new(Protocol::in_memory(
         Arc::clone(&workspace),
         agents,
         Arc::clone(&documents),
+        Arc::clone(&review),
     ));
     let parts = InProcessParts {
         protocol,
         workspace,
         documents,
+        review,
         announced,
     };
     (parts, disk)

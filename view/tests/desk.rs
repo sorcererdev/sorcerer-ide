@@ -40,8 +40,11 @@ fn ask_to_type(desk: &Desk, text: &str) {
 
 /// What the next `count` messages on the desk's link are, as [`summary`] writes them.
 fn next_ones(desk: &Desk, count: usize) -> Vec<String> {
-    (0..count)
-        .map(|_| summary(&desk.link.next_soon()))
+    std::iter::repeat_with(|| desk.link.next_soon())
+        // What is to review is told by another command, which a reply may come before or after.
+        .filter(|message| !matches!(message, Message::Push(Push::ToReview { .. })))
+        .take(count)
+        .map(|message| summary(&message))
         .collect()
 }
 

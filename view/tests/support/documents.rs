@@ -54,6 +54,8 @@ pub fn block(number: u64, text: &str) -> WireBlock {
         last_change: 0,
         finding: 0,
         unsaved: false,
+        to_review: vec![],
+        taken_out: vec![],
     }
 }
 
@@ -62,6 +64,15 @@ pub fn lost_block(number: u64) -> WireBlock {
     WireBlock {
         state: "lost".to_string(),
         ..block(number, "one\n")
+    }
+}
+
+/// `block` without the lines that are to review. The view does not keep those in step yet.
+pub fn but_for_the_marks(block: &WireBlock) -> WireBlock {
+    WireBlock {
+        to_review: vec![],
+        taken_out: vec![],
+        ..block.clone()
     }
 }
 

@@ -10,20 +10,25 @@ use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::protocol::commands::{
     listen::listen, pass_told_on::pass_told_on, send::send, serve::serve,
+    tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
+use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
+use sorcerer_ide::review::commands::keep_review::keep_review;
+use sorcerer_ide::review::main::Review;
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, Workspace};
 use sorcerer_ide::workspace::{Event, FilePath};
 
-/// What a core is served from. The `protocol` is built over the same `workspace` and `documents`,
+/// What a core is served from. The `protocol` is built over the same `workspace`, `documents` and `review`,
 /// and `announced` is what that workspace announces.
 pub struct InProcessParts {
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
     pub documents: Arc<Documents>,
+    pub review: Arc<Review>,
     pub announced: Announced,
 }
 
@@ -83,7 +88,8 @@ impl Drop for InProcessCore {
 /// Passes on what the workspace announces, some events at a time, until the announcements are ended.
 /// It takes the steps of the core's own program, in the same order: the documents follow the
 /// changes, the links that watch are told, the files are settled, the workspace looks at one file it
-/// holds, once the disk was said to have changed, after which the documents are kept.
+/// holds, once the disk was said to have changed, after which the documents are kept. The review follows each
+/// change once the links were told of it, and tells them what is to review in its file.
 ///
 /// With `(` typed on one link, every link that watches is told of it, the one that typed after its
 /// reply. With two files changed on the disk, the links are told of the first before the second is
@@ -93,11 +99,15 @@ fn pass_events_on(parts: &InProcessParts) {
         for event in &heard.events {
             follow_changes(&parts.documents, std::slice::from_ref(event));
             pass_told_on(&parts.protocol);
+            let files = review_the_changes(&parts.review, std::slice::from_ref(event));
+            tell_to_review(&parts.protocol, &files);
+            keep_review(&parts.review);
         }
         settle_the_files_of(parts, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(parts);
             keep_documents(&parts.documents);
+            keep_review(&parts.review);
         }
     }
 }

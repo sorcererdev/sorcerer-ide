@@ -27,8 +27,10 @@ fn agents() -> Arc<Agents> {
 /// The protocol over `workspace`, with the documents feature built over the same workspace.
 fn protocol_over(workspace: Workspace) -> Protocol {
     let workspace = Arc::new(workspace);
+    let agents = agents();
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    Protocol::in_memory(workspace, agents(), documents)
+    let review = support::review_over(&workspace, &agents, &documents);
+    Protocol::in_memory(workspace, agents, documents, review)
 }
 
 fn protocol_with_version_a() -> Protocol {
@@ -110,8 +112,10 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
         let sockets = Arc::new(RefusedCoreSockets::with(refusal));
         let protocol = {
             let workspace = Arc::new(workspace);
+            let agents = agents();
             let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-            Protocol::real(workspace, agents(), documents, sockets)
+            let review = support::review_over(&workspace, &agents, &documents);
+            Protocol::real(workspace, agents, documents, review, sockets)
         };
 
         assert_eq!(listen(&protocol).err(), Some(expected.clone()));

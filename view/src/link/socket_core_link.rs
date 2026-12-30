@@ -12,6 +12,8 @@ use sorcerer_ide::protocol::commands::{
 };
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
+use sorcerer_ide::review::main::Review;
+
 use sorcerer_ide::workspace::main::Workspace;
 
 use crate::link::core_link::CoreLink;
@@ -58,7 +60,13 @@ fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
     let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::real());
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
-    Protocol::real(workspace, agents, documents, Arc::new(sockets))
+    let review = Arc::new(Review::real(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        root,
+    ));
+    Protocol::real(workspace, agents, documents, review, Arc::new(sockets))
 }
 
 impl CoreLink for SocketCoreLink {

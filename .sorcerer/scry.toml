@@ -87,10 +87,12 @@ is taken before the one of `workspace` and never after: code that calls `documen
 `workspace`'s command lock is a finding. A command of `documents` puts what is to be told in one line while
 it holds the documents' lock, and `tell` hands the line over in that order, one caller at a time. A command
 of `documents` that calls `tell`, a function given to `tell` that calls `tell`, and a
-caller of a command that may tell something that does not call `pass_told_on` after it, are findings. Only
+caller of a command that may tell something that does not call `pass_told_on` after it, are findings. So is a caller
+of a command that may change what is to review in a file (`follow_changes`, `accept` and `reject` of `review`) and does
+not call `tell_to_review` for that file after it. Only
 `src/main.rs` joins the features: its one thread gives
-each event to `follow_changes` of `documents`, calls `pass_told_on`, gives the event to `follow_changes` of `review` and
-calls `keep_review`, then calls `settle`, and then has
+each event to `follow_changes` of `documents`, calls `pass_told_on`, gives the event to `follow_changes` of `review`,
+calls `tell_to_review` and `keep_review`, then calls `settle`, and then has
 `take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed, and calls
 `keep_documents` and `keep_review` after that look, also when it announced nothing. When
 the first two end in a panic it calls `catch_up` and then `close_watching`, in that order. The watcher of

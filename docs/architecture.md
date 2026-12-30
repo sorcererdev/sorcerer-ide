@@ -182,8 +182,8 @@ new one. It has no commands or queries, only types and functions. Its design is 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
 the open questions below. As built, `agents` has no port of its own and uses the clock, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files; `review` rests on `workspace`, `agents` and `documents`; `protocol` rests on `agents`, `documents` and
-`workspace`, and `tool_server` on `agents` and `workspace`.
+the files; `review` rests on `workspace`, `agents` and `documents`; `protocol` rests on `agents`, `documents`,
+`review` and `workspace`, and `tool_server` on `agents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -865,9 +865,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, then `pass_told_on`, and then
-  `review`'s `follow_changes` and `keep_review`,
+  `review`'s `follow_changes`, `tell_to_review` with the files that this gives, and `keep_review`,
   one event after another. (A connection's thread calls
-  `pass_told_on` too, after `add_block`, `remove_block`, `delete_definition`, `undo` and `redo`.) Then it calls
+  `pass_told_on` too, after `add_block`, `remove_block`, `delete_definition`, `undo`, `redo` and `reject`, and
+  `tell_to_review` after `accept` and `reject`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
@@ -889,8 +890,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 ## What `review` is, as built
 
 `review` knows what agents changed and no person has looked at. It rests on `workspace`, `agents` and `documents`.
-The program follows and keeps it; its messages and its panel come next. The design is section 1 of
-[Work with agents](superpowers/specs/2026-12-29-work-with-agents-design.md).
+The program follows and keeps it, and it is on the wire and on the command line; its panel comes next. The design is
+section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-design.md).
 
 - **A hunk is a run of whole lines that agents wrote**, maybe none, with the reviewed lines that they stand for, maybe
   none, and the agents' names. The reviewed text of a file is its live text with the old lines of each hunk in place of
@@ -944,6 +945,21 @@ The program follows and keeps it; its messages and its panel come next. The desi
   - **Its lock and its faults** are those of `documents.json`: both are a `StoreFile` of `platform`. When a kept text is
     missing or was changed, that is said, and the hunks are listed at the lines where they were, as far as the file has
     them. Only a deleted file whose text is gone is left out, and that is said too.
+- **On the wire and on the command line.** `to_review`, `accept {rows}` and `reject {document, rows}` are requests, the
+  last two made as the person. The list has the groups with their agents, and each row with its file, what it is, its
+  lines, its hunks and `seen`, 32 digits. A row to accept or reject is its file, the numbers of its hunks and `seen`; one
+  with other digits is refused as `bad_row`. The reply names the rows done, those that `changed` since they were read,
+  and for a reject those `refused`, each with why, and its group and changes. `sorcerer-ide review` prints the groups
+  and rows, and only reads. To accept and to reject there is no command.
+- **Every window is told which lines are to review.** The push
+  `{"push":"to_review","file":…,"change":4,"lines":[[36,37]],"taken_out":[40]}` goes to every connection that watches,
+  whichever document it watches. The lines are those of the text after that change of the file. `tell_to_review` sends
+  it: after each event for each of its files that has a row or just lost its last one, which `follow_changes` gives,
+  and after an `accept` or a `reject` for the files of the rows, as those may have caught up with a change that then
+  has nothing more to tell. A block has the same two lists, `to_review` and `taken_out`, for the whole of its file. Where
+  they are from before the last change, a push follows. Whoever reads the lines and pushes them holds one lock of
+  `protocol` meanwhile, so the last push about a file is never an older reading. It is taken after `tell`'s own lock and
+  before the review's.
 
 
 ## The view and the window

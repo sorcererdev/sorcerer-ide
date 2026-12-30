@@ -13,5 +13,6 @@ pub mod pass_told_on;
 pub mod push;
 pub mod send;
 pub mod serve;
+pub mod tell_to_review;
 pub mod watch;
 // spellbook:end files-of-a-folder
