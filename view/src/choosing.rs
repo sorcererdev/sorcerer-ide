@@ -153,6 +153,7 @@ impl Choosing {
                     text: self.text_of(self.left[place]),
                     is: ChoiceIs::for_a_row(place, Some(self.chosen)),
                     marks: Vec::new(),
+                    stands_back: false,
                 })
                 .collect(),
         }

@@ -6,7 +6,8 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
+use crate::workspace::internals::domain::folder::{Entry, EntryIs, FolderPath, ToGit};
+use crate::workspace::internals::ports::files::{Files, Found, Listed, Renamed, WrittenNew};
 
 /// Files kept in a map in memory, by path, so a test that uses them is fast, deterministic and
 /// isolated: it touches no disk, network or clock, and shares nothing with another test. A test
@@ -26,6 +27,8 @@ pub struct InMemoryFiles {
     written_after_a_read: Mutex<BTreeMap<String, Vec<u8>>>,
     /// How often each path was read, whatever was there.
     reads: Mutex<BTreeMap<String, usize>>,
+    /// The files and the folders that Git ignores.
+    ignored: Mutex<BTreeSet<String>>,
 }
 
 /// A file as it was last written.
@@ -138,6 +141,35 @@ impl InMemoryFiles {
         self.files().keys().any(|file| file.starts_with(&beneath))
     }
 
+    /// From now on the file or the folder at `path` is one that Git ignores.
+    pub fn ignore(&self, path: &str) {
+        self.ignored().insert(path.to_string());
+    }
+
+    /// The path given to `ignore` that has `file` ignored: its own, or that of the outermost folder around it.
+    fn rule_that_ignores(&self, file: &FilePath) -> Option<String> {
+        let path = file.as_str();
+        let ignored = self.ignored();
+        let folders = path.match_indices('/').map(|(at, _)| &path[..at]);
+        let mut fronts = folders.chain([path]);
+        fronts
+            .find(|front| ignored.contains(*front))
+            .map(str::to_string)
+    }
+
+    fn ignored(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
+        self.ignored.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every path the map holds, but for one that is no [`FilePath`].
+    fn file_paths(&self) -> Vec<FilePath> {
+        let files = self.files();
+        files
+            .keys()
+            .filter_map(|path| FilePath::new(path).ok())
+            .collect()
+    }
+
     fn reading_panics(&self, path: &str) -> bool {
         let panicking = self
             .panicking
@@ -228,12 +260,50 @@ impl Files for InMemoryFiles {
         Ok(())
     }
 
-    /// Every path the map holds, but for one that is no [`FilePath`]. The map has no ignore rules.
+    /// Every path the map holds, but for one that is no [`FilePath`] and those that `ignore` was told of.
     fn list(&self) -> Result<Vec<FilePath>, String> {
-        let files = self.files();
-        Ok(files
-            .keys()
-            .filter_map(|path| FilePath::new(path).ok())
-            .collect())
+        Ok(self.list_with_ignored(0)?.kept)
+    }
+
+    fn list_with_ignored(&self, most_in_a_folder: usize) -> Result<Listed, String> {
+        let mut kept = Vec::new();
+        let mut by_rule: BTreeMap<String, Vec<FilePath>> = BTreeMap::new();
+        for file in self.file_paths() {
+            match self.rule_that_ignores(&file) {
+                Some(rule) => by_rule.entry(rule).or_default().push(file),
+                None => kept.push(file),
+            }
+        }
+        let is_listed = |rule: &str, files: &[FilePath]| {
+            files.len() <= most_in_a_folder || files[0].as_str() == rule
+        };
+        let ignored = by_rule.into_iter();
+        let ignored = ignored.filter(|(rule, files)| is_listed(rule, files));
+        Ok(Listed {
+            kept,
+            ignored: ignored.flat_map(|(_, files)| files).collect(),
+        })
+    }
+
+    /// The map holds no folders of its own, so one is there where a file lies beneath it, and the root always is.
+    fn folder(&self, folder: &FolderPath) -> Result<Option<Vec<Entry>>, String> {
+        let mut by_name = BTreeMap::new();
+        for file in self.file_paths() {
+            if let Some((name, is)) = folder.entry_with(&file) {
+                by_name.insert(name.to_string(), is);
+            }
+        }
+        if by_name.is_empty() && folder.below_the_root().is_some() {
+            return Ok(None);
+        }
+        let entry = |(name, is): (String, EntryIs)| {
+            let path = folder.with(&name).ok()?;
+            let to_git = match self.rule_that_ignores(&path) {
+                Some(_) => ToGit::Ignored,
+                None => ToGit::Kept,
+            };
+            Some(Entry { name, is, to_git })
+        };
+        Ok(Some(by_name.into_iter().filter_map(entry).collect()))
     }
 }

@@ -63,5 +63,9 @@ harness = false
 name = "find"
 harness = false
 
+[[bench]]
+name = "folder"
+harness = false
+
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", default-features = false, features = ["event", "process", "std"] }

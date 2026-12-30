@@ -680,6 +680,7 @@ fn a_found_line_says_its_file_its_number_and_its_text() {
         in_name: Vec::new(),
         in_file: Vec::new(),
         line: Some(line),
+        ignored: false,
     };
     let found = Reply::Ok(Answer::Found {
         rows: vec![row],

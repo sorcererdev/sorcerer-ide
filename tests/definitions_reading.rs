@@ -14,7 +14,7 @@ use sorcerer_ide::definitions::commands::wait_for_a_new_reading::wait_for_a_new_
 use sorcerer_ide::definitions::commands::wait_for_a_reading::wait_for_a_reading;
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::definitions::queries::find::{FindRequest, find};
-use sorcerer_ide::definitions::{ReadingDue, What};
+use sorcerer_ide::definitions::{IgnoredFiles, ReadingDue, What};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -94,6 +94,7 @@ fn found(definitions: &Definitions, what: What) -> Result<Vec<(String, String)>,
     let request = FindRequest {
         what,
         typed: String::new(),
+        ignored: IgnoredFiles::Found,
     };
     let rows = find(definitions, &request)?.rows;
     Ok(rows
@@ -103,10 +104,12 @@ fn found(definitions: &Definitions, what: What) -> Result<Vec<(String, String)>,
 }
 
 fn is_complete(definitions: &Definitions, what: What) -> bool {
-    let typed = String::new();
-    find(definitions, &FindRequest { what, typed })
-        .unwrap()
-        .complete
+    let request = FindRequest {
+        what,
+        typed: String::new(),
+        ignored: IgnoredFiles::Found,
+    };
+    find(definitions, &request).unwrap().complete
 }
 
 #[test]
@@ -516,6 +519,7 @@ fn several_threads_read_every_file() {
         let request = FindRequest {
             what: What::Definitions,
             typed,
+            ignored: IgnoredFiles::Found,
         };
         assert_eq!(find(&definitions, &request).unwrap().rows.len(), 1);
     }

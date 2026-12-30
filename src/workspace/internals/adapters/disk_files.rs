@@ -1,13 +1,22 @@
 //! The disk files adapter: the files port of the workspace feature, as the running core uses it.
 
-use ignore::WalkBuilder;
-use std::fs::{File, Metadata, Permissions};
+use ignore::{WalkBuilder, WalkState};
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
+use std::fs::{DirEntry, File, FileType, Metadata, Permissions};
 use std::io::{ErrorKind, Write};
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::thread::{self, ScopedJoinHandle};
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::ports::files::{Files, Found, Renamed, WrittenNew};
+use crate::workspace::internals::domain::folder::{Entry, EntryIs, FolderPath, ToGit};
+use crate::workspace::internals::ports::files::{Files, Found, Listed, Renamed, WrittenNew};
+
+/// How many threads read the folders of the whole repository, for a list of its files.
+const THREADS_THAT_LIST: usize = 4;
 
 /// The files under the repository's root on the disk. `src/a.rs` is read from `root/src/a.rs`; a
 /// `FilePath` cannot leave the root, so nothing outside it is read.
@@ -120,11 +129,58 @@ impl Files for DiskFiles {
     /// The walk passes over what it cannot read, so the root is asked first.
     fn list(&self) -> Result<Vec<FilePath>, String> {
         std::fs::read_dir(&self.root).map_err(|error| error.to_string())?;
-        let found = walk_of(&self.root).build().filter_map(Result::ok);
-        Ok(found
-            .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        let found = found_by(walk_of(&self.root, |_| true).threads(THREADS_THAT_LIST));
+        Ok(self.plain_files_of(&found))
+    }
+
+    /// Git's rules are asked in one walk, which gives what is kept: files, links and folders. What such a folder has
+    /// beside them is ignored, so no rule is written for that here.
+    fn list_with_ignored(&self, most_in_a_folder: usize) -> Result<Listed, String> {
+        std::fs::read_dir(&self.root).map_err(|error| error.to_string())?;
+        let found = found_by(walk_of(&self.root, |_| true).threads(THREADS_THAT_LIST));
+        let kept: HashSet<&Path> = found.iter().map(ignore::DirEntry::path).collect();
+        let folders = found.iter().filter(|entry| is_a_folder(entry));
+        let folders: Vec<&Path> = folders.map(ignore::DirEntry::path).collect();
+        let ignored = ignored_files_of_each(&folders, &kept, most_in_a_folder);
+        let ignored = ignored.iter();
+        Ok(Listed {
+            ignored: ignored
+                .filter_map(|path| file_path_under(&self.root, path))
+                .collect(),
+            kept: self.plain_files_of(&found),
+        })
+    }
+
+    /// `read_dir` gives all that is in the folder, and a walk with Git's rules what of it is kept. The walk goes from the
+    /// root down to this folder alone, so it reads the rules of each folder on the way. It never comes to a folder in an
+    /// ignored one, all of which is ignored then.
+    fn folder(&self, folder: &FolderPath) -> Result<Option<Vec<Entry>>, String> {
+        let names = folder.names();
+        let path = names.fold(self.root.clone(), |path, name| path.join(name));
+        let there: Vec<DirEntry> = match std::fs::read_dir(&path) {
+            Ok(there) => there.filter_map(Result::ok).collect(),
+            Err(error) if is_nothing_there(&error) || path.is_file() => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        let kept = names_kept_in(&self.root, &path, folder.names().count());
+        let entries = there.iter();
+        Ok(Some(
+            entries
+                .filter_map(|found| entry_of(found, folder, &kept))
+                .collect(),
+        ))
+    }
+}
+
+impl DiskFiles {
+    /// The plain files among `found`.
+    fn plain_files_of(&self, found: &[ignore::DirEntry]) -> Vec<FilePath> {
+        let files = found
+            .iter()
+            .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()));
+        files
             .filter_map(|entry| file_path_under(&self.root, entry.path()))
-            .collect())
+            .collect()
     }
 }
 
@@ -132,8 +188,8 @@ impl Files for DiskFiles {
 /// `.gitignore`, `.git/info/exclude` and the person's global ignore file name, and without
 /// anything named `.git`. The rules are Git's alone, so `.ignore` files, which are for other
 /// tools, are not read, nor is anything above the root. Every choice is made here, none left to
-/// the crate.
-fn walk_of(root: &Path) -> WalkBuilder {
+/// the crate. A folder for which `goes_to` is false is not gone into, and neither it nor a file for which it is false is given.
+fn walk_of(root: &Path, goes_to: impl Fn(&Path) -> bool + Send + Sync + 'static) -> WalkBuilder {
     let mut walk = WalkBuilder::new(root);
     walk.hidden(false)
         .parents(false)
@@ -149,8 +205,144 @@ fn walk_of(root: &Path) -> WalkBuilder {
         // A rule of the global file such as `/built` is read from this folder, else from the one
         // the program was started in.
         .current_dir(root)
-        .filter_entry(|entry| !entry.file_name().eq_ignore_ascii_case(".git"));
+        // The builder keeps one filter only, the last that it is given.
+        .filter_entry(move |entry| !is_git(entry.file_name()) && goes_to(entry.path()));
     walk
+}
+
+/// All that `walk` finds and can read, in no order. The walk of the crate that goes on several threads is used for one
+/// thread too: the other one opens each folder before it asks whether to go into it, and so all those beside the way.
+fn found_by(walk: &WalkBuilder) -> Vec<ignore::DirEntry> {
+    let found = Mutex::new(Vec::new());
+    walk.build_parallel().run(|| {
+        Box::new(|entry| {
+            let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
+            found.extend(entry.ok());
+            WalkState::Continue
+        })
+    });
+    found.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether `name` is `.git`, in any case.
+fn is_git(name: &OsStr) -> bool {
+    name.eq_ignore_ascii_case(".git")
+}
+
+/// Whether the walk has gone into `entry`. The root is a folder also where it is named through a link.
+fn is_a_folder(entry: &ignore::DirEntry) -> bool {
+    entry.depth() == 0 || entry.file_type().is_some_and(|kind| kind.is_dir())
+}
+
+/// What `ignored_files_of` gives for each of `folders`, which threads share as the walk's do.
+fn ignored_files_of_each(folders: &[&Path], kept: &HashSet<&Path>, most: usize) -> Vec<PathBuf> {
+    let of_a_share = |share: &[&Path]| -> Vec<PathBuf> {
+        let share = share.iter();
+        share
+            .flat_map(|folder| ignored_files_of(folder, kept, most))
+            .collect()
+    };
+    let folders_in_a_share = folders.len().div_ceil(THREADS_THAT_LIST).max(1);
+    thread::scope(|scope| {
+        let shares = folders.chunks(folders_in_a_share);
+        let read: Vec<_> = shares
+            .map(|share| scope.spawn(move || of_a_share(share)))
+            .collect();
+        let read = read.into_iter().map(ScopedJoinHandle::join);
+        read.flat_map(|share| share.unwrap_or_else(|panic| resume_unwind(panic)))
+            .collect()
+    })
+}
+
+/// The plain files in `folder` that Git ignores, where `kept` has all that it does not. The files of an ignored folder in
+/// it are among them, unless there are more than `most` of those. A folder that cannot be read is passed over.
+fn ignored_files_of(folder: &Path, kept: &HashSet<&Path>, most: usize) -> Vec<PathBuf> {
+    let mut ignored = Vec::new();
+    for (path, kind) in paths_in(folder) {
+        if kept.contains(path.as_path()) {
+            continue;
+        }
+        if kind.is_file() {
+            ignored.push(path);
+        } else if kind.is_dir() {
+            ignored.extend(files_below(path, most).unwrap_or_default());
+        }
+    }
+    ignored
+}
+
+/// The plain files in `folder` and in the folders below it, or `None` once there are more than `most`. No link is
+/// followed.
+fn files_below(folder: PathBuf, most: usize) -> Option<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut folders = vec![folder];
+    while let Some(folder) = folders.pop() {
+        for (path, kind) in paths_in(&folder) {
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() {
+                files.push(path);
+            }
+            if files.len() > most {
+                return None;
+            }
+        }
+    }
+    Some(files)
+}
+
+/// What is in `folder`, but for `.git`. A link is one, whatever it leads to.
+fn paths_in(folder: &Path) -> impl Iterator<Item = (PathBuf, FileType)> {
+    let found = std::fs::read_dir(folder).into_iter().flatten();
+    found
+        .filter_map(Result::ok)
+        .filter(|entry| !is_git(&entry.file_name()))
+        .filter_map(|entry| Some((entry.path(), entry.file_type().ok()?)))
+}
+
+/// The names of what Git keeps in `folder`, which is `depth` folders below `root`.
+fn names_kept_in(root: &Path, folder: &Path, depth: usize) -> HashSet<OsString> {
+    let folder = folder.to_path_buf();
+    let is_on_the_way = move |path: &Path| {
+        folder.starts_with(path) || path.parent().is_some_and(|parent| parent == folder)
+    };
+    let in_the_folder = depth + 1;
+    let mut walk = walk_of(root, is_on_the_way);
+    let found = found_by(walk.max_depth(Some(in_the_folder)).threads(1));
+    let found = found.iter().filter(|entry| entry.depth() == in_the_folder);
+    found
+        .map(|entry| entry.file_name().to_os_string())
+        .collect()
+}
+
+/// `found` as the port gives it, or `None` for what it leaves out. `kept` has the names in `folder` that Git keeps.
+fn entry_of(found: &DirEntry, folder: &FolderPath, kept: &HashSet<OsString>) -> Option<Entry> {
+    let name = found.file_name();
+    let to_git = if kept.contains(&name) {
+        ToGit::Kept
+    } else {
+        ToGit::Ignored
+    };
+    let name = name.into_string().ok()?;
+    folder.with(&name).ok()?;
+    Some(Entry {
+        name,
+        is: what_it_is(found)?,
+        to_git,
+    })
+}
+
+fn what_it_is(found: &DirEntry) -> Option<EntryIs> {
+    let kind = found.file_type().ok()?;
+    if kind.is_symlink() {
+        let leads_to = std::fs::read_link(found.path()).ok()?;
+        let leads_to = leads_to.to_string_lossy().into_owned();
+        Some(EntryIs::Link { leads_to })
+    } else if kind.is_dir() {
+        Some(EntryIs::Folder)
+    } else {
+        kind.is_file().then_some(EntryIs::File)
+    }
 }
 
 /// The path of `found` from `root`, with `/` between its parts, or `None` when that is no

@@ -296,6 +296,8 @@ struct DrawnRow<'a> {
     second: String,
     last: &'a str,
     in_last: &'a [(usize, usize)],
+    /// It is a file that Git ignores.
+    stands_back: bool,
 }
 
 impl<'a> DrawnRow<'a> {
@@ -308,6 +310,7 @@ impl<'a> DrawnRow<'a> {
                 second: found.word.clone(),
                 last: &found.file,
                 in_last: &found.in_file,
+                stands_back: found.ignored,
             },
         }
     }
@@ -325,6 +328,7 @@ impl<'a> DrawnRow<'a> {
             second: cut_at_the_end(&found.name, NAME_COLUMNS_BEFORE_A_LINE).text,
             last: &line.piece,
             in_last: &line.in_piece,
+            stands_back: found.ignored,
         }
     }
 
@@ -344,6 +348,7 @@ impl<'a> DrawnRow<'a> {
             text: before_the_last + self.last,
             is,
             marks,
+            stands_back: self.stands_back,
         }
     }
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::definitions::queries::find::{FindRequest, find};
-use sorcerer_ide::definitions::{FoundRow, What};
+use sorcerer_ide::definitions::{FoundRow, IgnoredFiles, What};
 use sorcerer_ide::workspace::main::Workspace;
 use support::VERSION_A;
 
@@ -46,6 +46,7 @@ fn found(definitions: &Definitions, what: What, typed: &str) -> Vec<FoundRow> {
     let request = FindRequest {
         what,
         typed: typed.to_string(),
+        ignored: IgnoredFiles::Found,
     };
     find(definitions, &request).unwrap().rows
 }

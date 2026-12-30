@@ -19,6 +19,7 @@ pub use internals::domain::file_mark::FileMark;
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;
 pub use internals::domain::finding::{EdgesKept, MarkedFile, NodeFound, NodeSought, NodesFound};
+pub use internals::domain::folder::{Entry, EntryIs, FolderPath, ToGit};
 pub use internals::domain::held_node::{Beside, HeldNode, ShortForm, short_id};
 pub use internals::domain::listed_definition::ListedDefinition;
 pub use internals::domain::node_line::NodeLine;

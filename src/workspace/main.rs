@@ -318,6 +318,11 @@ impl TestDisk {
         self.0.delete(path);
     }
 
+    /// From now on the file or the folder at `path` is one that Git ignores, with all that is in it.
+    pub fn ignore(&self, path: &str) {
+        self.0.ignore(path);
+    }
+
     /// Puts `text` at `path` when the workspace next makes a file there, by a save or a rename,
     /// after its look at the disk and before its change: another program made the file at the
     /// same moment.

@@ -92,6 +92,7 @@ pub fn row_of(name: &str) -> WireFound {
         in_name: Vec::new(),
         in_file: Vec::new(),
         line: None,
+        ignored: false,
     }
 }
 

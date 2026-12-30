@@ -8,7 +8,7 @@ use crate::agents::queries::sessions::sessions;
 use crate::agents::{NotStarted, SessionNow};
 use crate::definitions::commands::ask_for_a_reading::ask_for_a_reading;
 use crate::definitions::queries::find::{FindRequest, find};
-use crate::definitions::{FoundLine, FoundRow, Rest, What};
+use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
@@ -72,7 +72,8 @@ use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
 use crate::workspace::{
-    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, NodeLine, NodeNow, Refusal,
+    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, NodeLine, NodeNow,
+    Refusal, ToGit,
 };
 
 /// The `answer` command: each request is one call to the workspace, made as `Author::Person`, or
@@ -588,6 +589,7 @@ fn what_is_found(protocol: &Protocol, what: WireWhat, typed: String) -> Result<A
             WireWhat::Lines => What::Lines,
         },
         typed,
+        ignored: IgnoredFiles::Found,
     };
     let found = find(&protocol.definitions, &request).map_err(wire_refusal)?;
     Ok(Answer::Found {
@@ -606,6 +608,7 @@ fn wire_found(row: FoundRow) -> WireFound {
         in_name: wire_marks(row.in_name),
         in_file: wire_marks(row.in_file),
         line: row.line.map(wire_found_line),
+        ignored: row.to_git == ToGit::Ignored,
     }
 }
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::definitions::queries::find::{FindRequest, FoundRows, find};
-use sorcerer_ide::definitions::{FoundLine, FoundRow, Rest, What};
+use sorcerer_ide::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -44,6 +44,7 @@ fn found(definitions: &Definitions, typed: &str) -> FoundRows {
     let request = FindRequest {
         what: What::Lines,
         typed: typed.to_string(),
+        ignored: IgnoredFiles::Found,
     };
     find(definitions, &request).unwrap()
 }

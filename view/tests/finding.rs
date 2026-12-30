@@ -120,6 +120,35 @@ fn a_file_is_found_by_its_name() {
 }
 
 #[test]
+fn an_ignored_file_stands_back_in_the_list_and_enter_opens_it() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    desk.core.disk.write("target/clock.log", "tick\n");
+    desk.core.disk.ignore("target");
+    desk.core.read_the_repository();
+
+    desk.press("space f c l o c k");
+    let shown = rows(&desk.view).into_iter();
+    let shown: Vec<_> = shown.map(|row| (row.text, row.stands_back)).collect();
+    let row = |path: &str, stands_back| (path.to_string(), stands_back);
+    assert_eq!(
+        shown,
+        [
+            row(A_PATH, false),
+            row(SYSTEM_CLOCK_PATH, false),
+            row("target/clock.log", true)
+        ]
+    );
+
+    desk.press("ctrl-n ctrl-n enter");
+
+    let added = &desk.view.blocks()[1];
+    assert_eq!(
+        (added.file.as_str(), added.text.as_str()),
+        ("target/clock.log", "tick\n")
+    );
+}
+
+#[test]
 fn the_letters_that_matched_are_marked() {
     let mut desk = desk_on(&[NOW]);
 

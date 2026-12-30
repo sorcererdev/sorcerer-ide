@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::definitions::internals::domain::repository::{HowRead, ReadFile, Repository, What};
 use crate::definitions::main::Definitions;
 use crate::workspace::Refusal;
+use crate::workspace::queries::every_file::every_file;
 use crate::workspace::queries::file_mark::file_mark;
-use crate::workspace::queries::files::files;
 use crate::workspace::queries::text_and_definitions::{
     TextAndDefinitionsRequest, text_and_definitions,
 };
@@ -30,6 +30,7 @@ const LONGEST_FILE_READ: u64 = 16_000_000;
 /// A file of any language is read, as its text is searched. One over 2 MB is not parsed, so it has no definitions, and
 /// one over 16 MB is not read at all. One that does not parse now keeps the definitions that it was last read with. One
 /// that cannot be read keeps all that is known of it, is among `FoundRows::not_read`, and is tried again each time.
+/// A file that Git ignores is listed and never read: it has no text and no definitions here.
 ///
 /// Those who search find what is read so far. `tell` is called with `Files` when other files are there than before, with
 /// `Definitions` when any was read or is gone, and with both by the first reading: from then on a search misses nothing.
@@ -66,7 +67,8 @@ fn with_the_files_there_are(
     definitions: &Definitions,
     before: &Repository,
 ) -> Result<Arc<Repository>, Refusal> {
-    let listed = Arc::new(before.with_files(files(&definitions.workspace)?));
+    let there_are = every_file(&definitions.workspace)?;
+    let listed = Arc::new(before.with_files(there_are.kept, there_are.ignored));
     definitions.list.swap_in(Arc::clone(&listed));
     Ok(listed)
 }

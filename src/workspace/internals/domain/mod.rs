@@ -13,6 +13,7 @@ pub mod file_mark;
 pub mod file_path;
 pub mod file_text;
 pub mod finding;
+pub mod folder;
 pub mod held_node;
 pub mod hinted;
 pub mod insertion;

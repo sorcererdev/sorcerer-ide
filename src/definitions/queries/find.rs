@@ -3,10 +3,13 @@
 use std::sync::{Mutex, PoisonError};
 
 use crate::definitions::internals::domain::lines_found::{FirstRows, MOST_LINES};
-use crate::definitions::internals::domain::repository::{FoundRow, Repository, Rest, What};
+use crate::definitions::internals::domain::repository::{
+    FoundRow, IgnoredFiles, Repository, Rest, What, with_the_file_first,
+};
 use crate::definitions::main::Definitions;
 use crate::kernel::sought::Sought;
-use crate::workspace::{FilePath, Refusal};
+use crate::workspace::queries::file_to_git::file_to_git;
+use crate::workspace::{FilePath, Refusal, ToGit};
 
 /// What a person looks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +18,8 @@ pub struct FindRequest {
     /// For definitions and files, words with spaces between them, such as `now clock`, and empty for the first ones there
     /// are. For lines, a text that is on one line, with its blanks, and nothing is found when it is empty.
     pub typed: String,
+    /// Whether files that Git ignores are found, where files are looked for.
+    pub ignored: IgnoredFiles,
 }
 
 /// What was found.
@@ -39,13 +44,18 @@ pub struct FoundRows {
 /// Lines are found by the rules of `/`: a plain text, in any case unless it has a capital. `self.time` finds the line 36 of
 /// version A of `src/platform/adapters/fixed_clock.rs`, in `FixedClock::now`.
 ///
+/// A person finds the files that Git ignores too, below every other: the list has them, but for those of an ignored folder
+/// with more than 1,000. A line that is the whole path of a file finds that file first, wherever it is: with
+/// `target/debug/build.log` typed, the disk is asked for that one file.
+///
 /// It searches the list as it was read last, and reads no file. Refused when the files could never be listed.
 ///
 /// A query changes nothing and never calls a command, so it can run while a command is running.
 pub fn find(definitions: &Definitions, request: &FindRequest) -> Result<FoundRows, Refusal> {
     let repository = definitions.list.now()?;
     let (rows, rest) = match request.what {
-        What::Definitions | What::Files => repository.found(request.what, &request.typed),
+        What::Definitions => repository.found(request.what, &request.typed, request.ignored),
+        What::Files => files_found(definitions, &repository, request),
         What::Lines => match Sought::of(&request.typed) {
             Some(sought) => first_lines_with(definitions, &repository, &sought),
             None => (Vec::new(), Rest::Nothing),
@@ -60,6 +70,37 @@ pub fn find(definitions: &Definitions, request: &FindRequest) -> Result<FoundRow
             What::Files => Vec::new(),
         },
     })
+}
+
+/// The files of the list that have what was typed. For a person the file whose whole path that is comes first.
+fn files_found(
+    definitions: &Definitions,
+    repository: &Repository,
+    request: &FindRequest,
+) -> (Vec<FoundRow>, Rest) {
+    let found = repository.found(What::Files, &request.typed, request.ignored);
+    let whole_path = match request.ignored {
+        IgnoredFiles::Found => FilePath::new(request.typed.trim()).ok(),
+        IgnoredFiles::LeftOut => None,
+    };
+    let Some(path) = whole_path else {
+        return found;
+    };
+    match to_git_wherever_it_is(definitions, repository, &path) {
+        Some(to_git) => with_the_file_first(&path, to_git, found),
+        None => found,
+    }
+}
+
+/// Whether Git ignores the file at `path`. The disk is asked where the list does not have it: it may be in an ignored
+/// folder with too many files. `None` when no file is there, or the disk cannot say, as most of what is typed is no path.
+fn to_git_wherever_it_is(
+    definitions: &Definitions,
+    repository: &Repository,
+    path: &FilePath,
+) -> Option<ToGit> {
+    let on_the_disk = || file_to_git(&definitions.workspace, path).ok().flatten();
+    repository.to_git(path).or_else(on_the_disk)
 }
 
 /// The first lines of the repository that have `sought`. Many files are searched at once, and no file is once enough lines

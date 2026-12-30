@@ -812,6 +812,29 @@ fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_color_of_a_key(cx: &mut T
     }
 }
 
+/// It is a file that Git ignores. The letters that were typed are marked in it as in any row.
+#[gpui::test]
+fn a_row_that_stands_back_has_the_color_of_the_status_row(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.disk.write("target/fixed.log", "tick\n");
+    core.disk.ignore("target");
+    core.read_the_repository();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+
+    cx.simulate_keystrokes("space f f i x");
+
+    let painted = last_painted(&window, cx);
+    let palette = palette_of(&painted);
+    let listed = list_painted(&painted);
+    assert_eq!(text_of(&listed[1]), "  target/fixed.log");
+    assert!(listed[1].iter().all(|run| run.color == palette.status));
+    assert!(
+        listed[1]
+            .iter()
+            .any(|run| run.behind == Some(palette.found))
+    );
+}
+
 /// The whole file is shown, so every node of it is in the document.
 #[gpui::test]
 fn a_row_of_what_is_in_the_document_says_so_and_can_be_chosen(cx: &mut TestAppContext) {

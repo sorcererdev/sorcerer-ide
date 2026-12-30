@@ -10,5 +10,5 @@ pub mod main;
 pub mod queries;
 
 pub use internals::domain::lines_found::FoundLine;
-pub use internals::domain::repository::{FoundRow, Rest, What};
+pub use internals::domain::repository::{FoundRow, IgnoredFiles, Rest, What};
 pub use internals::domain::shared_list::ReadingDue;

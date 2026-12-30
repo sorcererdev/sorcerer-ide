@@ -54,6 +54,17 @@ impl FilePath {
         &self.0
     }
 
+    /// The file's own name: `text.rs` for `src/kernel/text.rs`.
+    pub fn name(&self) -> &str {
+        self.folder_and_name().1
+    }
+
+    /// The folder that the file is in, `src/kernel` for `src/kernel/text.rs`, or `None` for a file in the root.
+    pub fn folder(&self) -> Option<FilePath> {
+        let (folder, _) = self.folder_and_name();
+        (!folder.is_empty()).then(|| FilePath(folder.to_string()))
+    }
+
     /// Whether this path is `other` with only the case of the file's own name changed: the folders
     /// are the same, and the names are equal but for case. A path is no change of case of itself.
     ///

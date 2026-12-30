@@ -6,9 +6,9 @@ use serde_json::{Map, Value};
 
 use crate::agents::Permission;
 use crate::agents::queries::may_call::{MayCallRequest, may_call};
-use crate::definitions::What;
 use crate::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
 use crate::definitions::queries::find::{FindRequest, find};
+use crate::definitions::{IgnoredFiles, What};
 use crate::tool_server::Tool;
 use crate::tool_server::main::ToolServer;
 use crate::tool_server::queries::tool_text::{
@@ -144,10 +144,12 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
         Tool::Find => Call::Find(FindRequest {
             what: given.kind_to_find()?,
             typed: given.text("name")?,
+            ignored: IgnoredFiles::LeftOut,
         }),
         Tool::Search => Call::Find(FindRequest {
             what: What::Lines,
             typed: given.text_on_one_line()?,
+            ignored: IgnoredFiles::LeftOut,
         }),
         Tool::Nodes => Call::Nodes(NodesRequest {
             file: given.file()?,

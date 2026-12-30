@@ -78,8 +78,22 @@ fn a_file_is_found_by_its_path() {
         in_name: vec![],
         in_file: vec![(22, 27)],
         line: None,
+        ignored: false,
     };
     assert_eq!(rows_of(reply), (vec![row], true));
+}
+
+#[test]
+fn a_file_that_git_ignores_is_found_and_said_to_be_one() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    disk.write(".env", "KEY=1\n");
+    disk.ignore(".env");
+    read_and_tell(&core);
+
+    let (rows, _) = rows_of(answer(&core.protocol, find(WireWhat::Files, "env")));
+
+    let found: Vec<_> = rows.iter().map(|row| (&*row.file, row.ignored)).collect();
+    assert_eq!(found, [(".env", true)]);
 }
 
 #[test]
@@ -119,7 +133,7 @@ fn a_line_reads_as_json() {
     let (version, hash) = (&node.version, &node.hash);
     assert_eq!(&version[..8], "5613ed51");
     let expected = format!(
-        r#"{{"ok":{{"found":{{"rows":[{{"name":"FixedClock::now","word":"fn","file":"{A_PATH}","node":{{"position":106,"version":"{version}","hash":"{hash}"}},"in_name":[],"in_file":[],"line":{{"number":36,"at":{{"version":"{version}","byte":{byte}}},"piece":"self.time","in_piece":[[0,9]]}}}}],"complete":true,"more":false}}}}}}"#
+        r#"{{"ok":{{"found":{{"rows":[{{"name":"FixedClock::now","word":"fn","file":"{A_PATH}","node":{{"position":106,"version":"{version}","hash":"{hash}"}},"in_name":[],"in_file":[],"line":{{"number":36,"at":{{"version":"{version}","byte":{byte}}},"piece":"self.time","in_piece":[[0,9]]}},"ignored":false}}],"complete":true,"more":false}}}}}}"#
     );
     let json = serde_json::to_string(&reply).unwrap();
     assert_eq!(json, expected);

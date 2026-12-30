@@ -54,6 +54,7 @@ pub struct TestCore {
     pub disk: TestDisk,
     protocol: Arc<Protocol>,
     workspace: Arc<Workspace>,
+    definitions: Arc<Definitions>,
 }
 
 /// A settled view, the link it settled on, and what the window is to be told of that link.
@@ -108,7 +109,7 @@ impl TestCore {
             protocol: Arc::clone(&protocol),
             workspace: Arc::clone(&workspace),
             documents,
-            definitions,
+            definitions: Arc::clone(&definitions),
             review,
             tasks,
             announced,
@@ -119,7 +120,14 @@ impl TestCore {
             disk,
             protocol,
             workspace,
+            definitions,
         }
+    }
+
+    /// Reads the repository again, and tells nobody. A test calls it after it has put its files on the disk, before it opens
+    /// a view.
+    pub fn read_the_repository(&self) {
+        read_the_repository(&self.definitions, |_| ()).unwrap();
     }
 
     /// A view of `main` that has settled, with `show` to add at the top, colored as the window

@@ -136,6 +136,22 @@ fn a_file_is_found_as_its_path() {
     });
 }
 
+/// Neither by its name nor by its whole path, nor by a text in it.
+#[test]
+fn an_agents_find_is_given_no_ignored_file() {
+    in_a_room(|room| {
+        room.disk.write("conf/.env", "KEY=sesame\n");
+        room.disk.ignore("conf/.env");
+
+        for name in ["env", "conf/.env"] {
+            assert_eq!(room.found("files", name), "no file has that name.");
+        }
+        assert_eq!(room.found("files", ""), A_PATH);
+        assert_eq!(room.searched("sesame"), "no line has that text.");
+        assert_eq!(room.disk.reads_of("conf/.env"), 0);
+    });
+}
+
 #[test]
 fn a_text_is_found_and_its_definition_read() {
     in_a_room(|room| {

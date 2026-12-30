@@ -17,19 +17,31 @@ use crate::workspace::main::Workspace;
 /// A query changes nothing and never calls a command, so it can run while a command is running.
 pub fn files(workspace: &Workspace) -> Result<Vec<FilePath>, Refusal> {
     let open = workspace.open.now()?;
-    let mut files = files_on_the_disk(workspace)?;
-    files.extend(files_not_there_yet(&open));
-    Ok(files.into_iter().collect())
+    let listed = workspace.files.list();
+    let listed = listed.map_err(|message| Refusal::FilesNotListed { message })?;
+    Ok(with_those_not_there_yet(listed, &open))
 }
 
-fn files_on_the_disk(workspace: &Workspace) -> Result<BTreeSet<FilePath>, Refusal> {
-    let listed = workspace.files.list();
-    let files = listed.map_err(|message| Refusal::FilesNotListed { message })?;
-    Ok(files.into_iter().collect())
+/// The files `listed` on the disk and those made here and not saved yet, in path order.
+pub(in crate::workspace) fn with_those_not_there_yet(
+    listed: Vec<FilePath>,
+    open: &OpenFiles,
+) -> Vec<FilePath> {
+    in_path_order(listed.into_iter().chain(files_not_there_yet(open)))
+}
+
+/// Each of `files` once, in path order.
+pub(in crate::workspace) fn in_path_order(
+    files: impl IntoIterator<Item = FilePath>,
+) -> Vec<FilePath> {
+    let in_order: BTreeSet<FilePath> = files.into_iter().collect();
+    in_order.into_iter().collect()
 }
 
 /// The open files made here and not saved yet.
-fn files_not_there_yet(open: &OpenFiles) -> impl Iterator<Item = FilePath> {
+pub(in crate::workspace) fn files_not_there_yet(
+    open: &OpenFiles,
+) -> impl Iterator<Item = FilePath> {
     open.iter()
         .filter(|(_, held)| held.not_there_yet())
         .map(|(path, _)| path.clone())

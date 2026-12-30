@@ -152,6 +152,8 @@ pub struct Choice {
     /// The bytes of `text` that are what was typed, for the window to mark. Only the lists of the repository's definitions
     /// and files have any.
     pub marks: Vec<Range<usize>>,
+    /// Whether it is drawn fainter than the others, as a file that Git ignores is. The chosen one is drawn as chosen.
+    pub stands_back: bool,
 }
 
 impl Choice {
@@ -161,6 +163,7 @@ impl Choice {
             text,
             is: ChoiceIs::NotToBeChosen,
             marks: Vec::new(),
+            stands_back: false,
         }
     }
 }

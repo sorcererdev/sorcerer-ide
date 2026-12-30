@@ -24,7 +24,8 @@
 #   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 #   `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 #   `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
-#   `WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal` and `TextAndDefinitions`;
+#   `WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`, `TextAndDefinitions` and
+#   `ToGit`;
 #   `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
@@ -58,6 +59,8 @@
 # - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked
 #   for before the file is read, that nothing is read or searched under the list's lock, and that only
 #   `look_at_the_disk` asks for a reading.
+# - How a folder is read (scry's `a-folder-is-read-when-asked`): that only `DiskFiles` asks Git's rules, that nothing
+#   below a folder is read for it, and that no file which Git ignores is read for the list of the repository.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).

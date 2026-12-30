@@ -3,6 +3,7 @@
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
+use crate::workspace::internals::domain::folder::{Entry, FolderPath};
 
 /// How the writing of a new file ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +43,15 @@ pub enum Found {
     File(Vec<u8>),
     /// A folder, which has no bytes to read.
     Folder,
+}
+
+/// The files of the repository that are on the disk, all from one look, in no order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    /// Those that `Files::list` gives.
+    pub kept: Vec<FilePath>,
+    /// Those that Git ignores.
+    pub ignored: Vec<FilePath>,
 }
 
 /// The files port: reads and writes the bytes of a file under the repository's root.
@@ -105,4 +115,18 @@ pub trait Files: Send + Sync {
     /// name that is no [`FilePath`] is left out. A folder that cannot be read is passed over. An
     /// `Err` holds the system's message when the root itself cannot be read.
     fn list(&self) -> Result<Vec<FilePath>, String>;
+
+    /// The files that `list` gives, and apart from them the plain files that Git ignores. An ignored folder that has more
+    /// than `most_in_a_folder` files, with those of the folders in it, gives none of them, and no more of it is looked at.
+    /// So a `target/` of 200,000 files costs little. No file is read, and nothing in `.git` is given. An `Err` is as for
+    /// `list`.
+    fn list_with_ignored(&self, most_in_a_folder: usize) -> Result<Listed, String>;
+
+    /// What is in `folder` and no deeper, in no order, each with whether Git ignores it. `None` when no folder is there:
+    /// nothing, or a file. A link is given as one and not followed. A name that no [`FilePath`] can have is left out, and
+    /// so is `.git`, and what is no file, folder or link, such as a socket. An `Err` holds the system's message when the
+    /// folder cannot be read.
+    ///
+    /// The path is the folder's own spelling (see `spelling`): with `linked` a link to `src`, `src` is asked for.
+    fn folder(&self, folder: &FolderPath) -> Result<Option<Vec<Entry>>, String>;
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::kernel::hash::Version;
 use crate::kernel::node_id::NodeId;
 use crate::kernel::sought::Sought;
-use crate::workspace::{FileMark, FilePath, ListedDefinition, TextAndDefinitions};
+use crate::workspace::{FileMark, FilePath, ListedDefinition, TextAndDefinitions, ToGit};
 
 use super::fit::{Fitted, TypedWord, joined};
 use super::lines_found::{FoundLine, lines_with};
@@ -23,11 +23,23 @@ pub enum What {
     Lines,
 }
 
+/// Whether a search for files finds those that Git ignores too. One for definitions or lines never does, as such a file is
+/// not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IgnoredFiles {
+    /// For an agent, which is not shown a file such as `.env`.
+    LeftOut,
+    /// For a person.
+    Found,
+}
+
 /// Every file of the repository in path order, each with its text and its definitions once it was read. A value: a reading
 /// makes a new one for each part that it has read, and those who search go on with the one they have.
 #[derive(Clone, Debug, Default)]
 pub struct Repository {
     files: Vec<Arc<ListedFile>>,
+    /// Those that Git ignores, in path order. They are found as files and never read, so nothing more is known of them.
+    ignored: Arc<[FilePath]>,
     known: Known,
 }
 
@@ -109,6 +121,8 @@ pub struct FoundRow {
     /// `fn`. Empty where `name` is.
     pub word: String,
     pub file: FilePath,
+    /// Whether Git ignores the file, which only the row of a whole file ever says.
+    pub to_git: ToGit,
     /// The node of the definition. `None` where there is none.
     pub node: Option<NodeId>,
     /// The bytes of `name` that are what was typed.
@@ -127,25 +141,27 @@ pub enum Rest {
 }
 
 impl Repository {
-    /// The repository with the files at `paths`, which are in path order. Those that were there keep what was read of them.
-    pub fn with_files(&self, paths: Vec<FilePath>) -> Repository {
+    /// The repository with the files at `paths` and those that Git ignores, both in path order. Those that were there keep
+    /// what was read of them.
+    pub fn with_files(&self, paths: Vec<FilePath>, ignored: Vec<FilePath>) -> Repository {
         let as_it_was = |path: FilePath| match self.place_of(&path) {
             Some(place) => Arc::clone(&self.files[place]),
             None => Arc::new(ListedFile::not_read_yet(path)),
         };
         Repository {
             files: paths.into_iter().map(as_it_was).collect(),
+            ignored: ignored.into(),
             known: self.known.max(Known::Files),
         }
     }
 
     /// The repository after a reading of the file at each place in `read`.
     pub fn with_read(&self, read: Vec<(usize, HowRead)>) -> Repository {
-        let mut files = self.files.clone();
+        let mut after = self.clone();
         for (place, how) in read {
-            files[place] = Arc::new(files[place].after(how));
+            after.files[place] = Arc::new(self.files[place].after(how));
         }
-        Repository { files, ..*self }
+        after
     }
 
     /// Whether the file at `place` is another once it was read like this.
@@ -215,12 +231,14 @@ impl Repository {
         }
     }
 
-    /// Whether `other` has the same files, whatever is in them.
+    /// Whether `other` has the same files, those that Git ignores too, whatever is in them.
     pub fn has_the_files_of(&self, other: &Repository) -> bool {
-        self.files.len() == other.files.len() && self.has_every_file_of(other)
+        self.files.len() == other.files.len()
+            && self.has_every_file_of(other)
+            && self.ignored == other.ignored
     }
 
-    /// Whether each file that `other` has is here too.
+    /// Whether each file that `other` has is here too. Those that Git ignores do not count, as nothing is read of them.
     pub fn has_every_file_of(&self, other: &Repository) -> bool {
         let is_here = |file: &Arc<ListedFile>| self.place_of(&file.path).is_some();
         other.files.iter().all(is_here)
@@ -234,15 +252,16 @@ impl Repository {
     /// are as good, the one found in the shorter text comes first, and then the order of the repository. Each other word
     /// only has to be there, in any of the five ways: in the long name or in the path.
     ///
-    /// With nothing typed they are the first 50 in the order of the repository.
-    pub fn found(&self, what: What, typed: &str) -> (Vec<FoundRow>, Rest) {
+    /// With nothing typed they are the first 50 in the order of the repository. A file that Git ignores is below every
+    /// other, however good it is.
+    pub fn found(&self, what: What, typed: &str, ignored: IgnoredFiles) -> (Vec<FoundRow>, Rest) {
         let mut words = typed.split_whitespace().map(TypedWord::new);
         let Some(first) = words.next() else {
-            return self.first_rows(what);
+            return self.first_rows(what, ignored);
         };
         let others: Vec<TypedWord> = words.collect();
         let fitting: Vec<_> = self
-            .rows(what)
+            .rows(what, ignored)
             .filter_map(|(place, row)| {
                 let fitted = row.best_fit(&first)?;
                 let has_all = others.iter().all(|word| row.has(word));
@@ -250,7 +269,9 @@ impl Repository {
             })
             .collect();
         let rest = Rest::of(fitting.len(), MOST_ROWS);
-        let best = the_best(fitting, |(fitted, place, _)| (*fitted, *place));
+        let best = the_best(fitting, |(fitted, place, row)| {
+            (row.to_git, *fitted, *place)
+        });
         let rows = best
             .into_iter()
             .map(|(_, _, row)| row.with_marks(&first, &others))
@@ -259,8 +280,8 @@ impl Repository {
     }
 
     /// The first 50 in the order of the repository.
-    fn first_rows(&self, what: What) -> (Vec<FoundRow>, Rest) {
-        let one_too_many = self.rows(what).take(MOST_ROWS + 1);
+    fn first_rows(&self, what: What, ignored: IgnoredFiles) -> (Vec<FoundRow>, Rest) {
+        let one_too_many = self.rows(what, ignored).take(MOST_ROWS + 1);
         let mut rows: Vec<FoundRow> = one_too_many.map(|(_, row)| row.with_no_marks()).collect();
         let rest = Rest::of(rows.len(), MOST_ROWS);
         rows.truncate(MOST_ROWS);
@@ -273,15 +294,37 @@ impl Repository {
         self.files[place].lines_with(sought, most)
     }
 
+    /// Whether Git ignores the file at `path`, or `None` where that is not on the list.
+    pub fn to_git(&self, path: &FilePath) -> Option<ToGit> {
+        let is_ignored = || self.ignored.binary_search(path).is_ok();
+        match self.place_of(path) {
+            Some(_) => Some(ToGit::Kept),
+            None => is_ignored().then_some(ToGit::Ignored),
+        }
+    }
+
     /// Every row that there is of `what`, each with its place: that of its file, and its own among those of the file.
-    fn rows(&self, what: What) -> impl Iterator<Item = ((usize, usize), Row<'_>)> {
-        self.files
+    fn rows(
+        &self,
+        what: What,
+        ignored: IgnoredFiles,
+    ) -> impl Iterator<Item = ((usize, usize), Row<'_>)> {
+        let of_each_file = self
+            .files
             .iter()
             .enumerate()
             .flat_map(move |(place, file)| {
                 let of_the_file = file.rows(what).enumerate();
                 of_the_file.map(move |(own, row)| ((place, own), row))
-            })
+            });
+        let ignored: &[FilePath] = match (what, ignored) {
+            (What::Files, IgnoredFiles::Found) => &self.ignored,
+            _ => &[],
+        };
+        let places = self.files.len()..;
+        let ignored = places.zip(ignored);
+        of_each_file
+            .chain(ignored.map(|(place, path)| ((place, 0), Row::of_a_file(path, ToGit::Ignored))))
     }
 
     fn place_of(&self, path: &FilePath) -> Option<usize> {
@@ -297,6 +340,27 @@ fn the_best<R, K: Ord>(mut rows: Vec<R>, key: impl Fn(&R) -> K) -> Vec<R> {
     }
     rows.sort_unstable_by_key(key);
     rows
+}
+
+/// What was `found`, with the file at `path` for its first row, all of whose path was typed. It is there once, and there
+/// are 50 rows at most still.
+pub fn with_the_file_first(
+    path: &FilePath,
+    to_git: ToGit,
+    (rows, rest): (Vec<FoundRow>, Rest),
+) -> (Vec<FoundRow>, Rest) {
+    let first = FoundRow {
+        in_file: std::iter::once(0..path.as_str().len()).collect(),
+        ..Row::of_a_file(path, to_git).with_no_marks()
+    };
+    let others = rows.into_iter().filter(|row| row.file != *path);
+    let mut rows: Vec<FoundRow> = std::iter::once(first).chain(others).collect();
+    let rest = match rest {
+        Rest::LeftOut => Rest::LeftOut,
+        Rest::Nothing => Rest::of(rows.len(), MOST_ROWS),
+    };
+    rows.truncate(MOST_ROWS);
+    (rows, rest)
 }
 
 impl Rest {
@@ -387,10 +451,8 @@ impl ListedFile {
 
     /// The file itself, or its definitions in its order. Its lines are not among them: `lines_with` looks for those.
     fn rows(&self, what: What) -> impl Iterator<Item = Row<'_>> {
-        let the_file = matches!(what, What::Files).then_some(Row {
-            path: &self.path,
-            definition: None,
-        });
+        let the_file =
+            matches!(what, What::Files).then_some(Row::of_a_file(&self.path, ToGit::Kept));
         let read = self.read.iter().filter(move |_| what == What::Definitions);
         let definitions = read
             .flat_map(|read| &read.definitions)
@@ -398,8 +460,8 @@ impl ListedFile {
         the_file
             .into_iter()
             .chain(definitions.map(|definition| Row {
-                path: &self.path,
                 definition: Some(definition),
+                ..Row::of_a_file(&self.path, ToGit::Kept)
             }))
     }
 
@@ -414,8 +476,8 @@ impl ListedFile {
         let definitions = read.definitions_of(*version);
         let row_of = |line: FoundLine| {
             let around = Row {
-                path: &self.path,
                 definition: definitions.and_then(|known| known.around(line.number)),
+                ..Row::of_a_file(&self.path, ToGit::Kept)
             };
             FoundRow {
                 line: Some(line),
@@ -431,10 +493,19 @@ impl ListedFile {
 #[derive(Clone, Copy)]
 struct Row<'a> {
     path: &'a FilePath,
+    to_git: ToGit,
     definition: Option<&'a NamedDefinition>,
 }
 
 impl<'a> Row<'a> {
+    fn of_a_file(path: &'a FilePath, to_git: ToGit) -> Row<'a> {
+        Row {
+            path,
+            to_git,
+            definition: None,
+        }
+    }
+
     /// `FixedClock::now`, or the path of a file.
     fn long_name(&self) -> &'a str {
         match self.definition {
@@ -482,6 +553,7 @@ impl<'a> Row<'a> {
                 .definition
                 .map_or(String::new(), |one| one.word.to_string()),
             file: self.path.clone(),
+            to_git: self.to_git,
             node: self.definition.map(|definition| definition.node),
             in_name: Vec::new(),
             in_file: Vec::new(),

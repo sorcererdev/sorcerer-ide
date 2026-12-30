@@ -236,6 +236,9 @@ pub struct WireFound {
     /// The line, where `lines` were looked for.
     #[serde(default)]
     pub line: Option<WireFoundLine>,
+    /// Whether it is a file that Git ignores.
+    #[serde(default)]
+    pub ignored: bool,
 }
 
 /// A line that has what was typed. With `self.time` typed it is, on one line, `{"number":36,"at":{"version":"5613ed51…",

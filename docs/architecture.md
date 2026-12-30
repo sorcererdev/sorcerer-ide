@@ -152,9 +152,10 @@ queries, only types and functions. Its design is in
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
   checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
-  the reply (`benches/type_in_blocks.rs`), and a third a search over the repository (`benches/find.rs`). A fourth, of
+  the reply (`benches/type_in_blocks.rs`), a third a search over the repository (`benches/find.rs`), and a fourth the
+  reading of a folder and of the list of a large repository (`benches/folder.rs`). A fifth, of
   the view, holds the breaking of a block's lines into rows to one (`view/benches/row_starts.rs`). CI runs
-  all four and reports the numbers without failing on
+  all five and reports the numbers without failing on
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
@@ -377,6 +378,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   files once no command is running, so whoever was told of a change never gets the text before it. A file
   keeps its last 10,000 changes for as long as it is open. The query `files` lists the files of the
   repository, without what Git ignores and without `.git`, hidden files and new unsaved ones included.
+- **Ignored is what is there and not in the walk.** One walk with Git's rules, that of `files`, gives
+  what is kept: files, links and folders. What such a folder has beside that is ignored, so there is no second rule for
+  it. The query `folder` gives what one folder holds, each entry with whether Git ignores it (`ToGit`), folders first, and
+  at most 1,000 entries with the number of those left out. It walks from the root down to that folder and opens no folder
+  beside the way, as the rules of each folder on the way count. A link is named with where it leads and is not
+  followed. The query `every_file` gives the files that Git keeps and, apart from them, those that it ignores, but for all
+  those of an ignored folder with more than 1,000: `.env` and a small `dist/` are given, and `target/` is not. The query
+  `file_to_git` says of one path what it is to Git, if a file is there. None of them reads a file.
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -1124,6 +1133,11 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   50 ms ([the measurements](measurements/2026-12-30-find.md)). **Known limits:** a line of many words takes longer, and
   what is typed meanwhile waits for it; a pasted line may be of any length; and a name in another Unicode form than the
   typed one is not found.
+- **A file that Git ignores is found by its path and by nothing else.** Each reading takes the paths of `every_file`, and
+  keeps the ignored ones apart from the files that it reads. So no ignored file is read, and none has a definition or a
+  line. For a person `find` for `files` gives them below every other file, each row with `ignored`, and the window draws
+  them fainter. The file whose whole path is typed is always the first row, once (`file_to_git`). That is the way to a file
+  in `target/`, which is not listed. An agent's `find` is given none of them (`IgnoredFiles::LeftOut`).
 - **`find` for `lines`** gives the first 200 lines that have the typed text, by the rules of `/` and by the same code
   (`kernel/sought.rs`): in the order of the files and then of their lines (`lines_found.rs`). A row has the line's number,
   200 characters of it at most with the first match in sight, the version and the byte of that match, and the smallest

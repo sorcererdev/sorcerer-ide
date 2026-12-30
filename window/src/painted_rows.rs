@@ -230,10 +230,12 @@ fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<Pa
 }
 
 /// `> src/main.rs` for the chosen row, in the color of a key's name, and two spaces before any other: plain,
-/// or in the status row's color when it is not to be chosen. The letters that were typed are on the color of a match.
+/// or in the status row's color when it is not to be chosen or stands back. The letters that were typed are on the color of
+/// a match.
 fn choice_runs(choice: &Choice, palette: &Palette) -> Vec<PaintedRun> {
     let (before, color) = match choice.is {
         ChoiceIs::Chosen => ("> ", palette.key_name),
+        ChoiceIs::ToChoose if choice.stands_back => ("  ", palette.status),
         ChoiceIs::ToChoose => ("  ", palette.code.plain.letters),
         ChoiceIs::NotToBeChosen => ("  ", palette.status),
     };
