@@ -319,3 +319,15 @@ fn a_last_line_with_no_line_end_is_joined_to_nothing() {
 
     assert_eq!(core.text("notes.txt"), "one\nmine");
 }
+
+/// The line end that a last line gets is that of the file.
+#[test]
+fn a_last_line_gets_the_line_end_of_its_file() {
+    let core = ReviewCore::over("notes.txt", "one\r\ntwo");
+    core.replaces(FIRST, "notes.txt", "two", "2\r\nthree");
+    core.replaces(PERSON, "notes.txt", "three", "mine");
+
+    core.reject(&read_all(&core));
+
+    assert_eq!(core.text("notes.txt"), "one\r\ntwo\r\nmine");
+}
