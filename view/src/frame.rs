@@ -27,17 +27,21 @@ pub enum Row {
         /// Whether the head of the first selection is in this block.
         has_the_cursor: bool,
     },
-    /// One line of a block.
+    /// One row of a line of a block. A line that fits the window has one, and a longer one several.
     Line {
-        /// Its number in the file, from 1.
+        /// The number of its line in the file, from 1. Each row of a line has it.
         line: usize,
         /// What stands before it, in the margin.
         margin: Margin,
+        /// What is drawn, from the left edge on. A row that goes on with a line of code begins with a run of blanks,
+        /// its hang, which is no part of the text.
         runs: Vec<Run>,
         /// The columns that are selected, counted as the row is drawn. A selected line end is one
-        /// column past the last character: the whole of a line of 17 characters is `0..18`.
+        /// column past the last character: the whole of a line of 17 characters is `0..18`. Only the last row of a
+        /// line has a line end.
         selected: Vec<Range<usize>>,
-        /// The columns of each match of what is looked for, the one with the cursor too.
+        /// The columns of each match of what is looked for, the one with the cursor too. A match that goes over the
+        /// end of a row has a part on both.
         found: Vec<Range<usize>>,
         /// Those of the match that the head of the first selection is in.
         found_here: Option<Range<usize>>,

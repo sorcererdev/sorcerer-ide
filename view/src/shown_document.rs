@@ -249,27 +249,53 @@ impl ShownDocument {
         }
     }
 
-    /// The first line that is seen, and how many rows it is below the top row of the window. `None` where no text is
-    /// shown.
-    pub(crate) fn first_line_seen(&self) -> Option<(Position, usize)> {
-        let text = self.text();
-        // What stands on the top row is under the header.
-        let number = text.line_on_or_below(self.scroll.top() + 1)?;
-        let line = text.line(number)?;
-        let rows_above = text.row_of(number)?.saturating_sub(self.scroll.top());
-        Some((line.at(line.start()), rows_above))
+    /// Breaks the lines for a window of so many `columns`. The row of `cursor` stays as far below the top of the window
+    /// as it was, or with the cursor out of sight the first row that is seen, or as near to that as the rows allow.
+    /// Nobody has scrolled, so nothing is counted.
+    pub(crate) fn take_the_width(&mut self, columns: usize, cursor: Option<Position>) {
+        let held = cursor
+            .and_then(|cursor| self.seen_at(cursor))
+            .or_else(|| self.first_row_seen());
+        let layout = std::mem::take(&mut self.layout);
+        self.layout = layout.in_columns(columns, self.copy.blocks());
+        if let Some((position, rows_above)) = held {
+            self.begin_above(position, rows_above);
+        }
     }
 
-    /// Has the window begin `rows` above the line of `position`, or as near to that as the rows allow, and be scrolled
+    /// `position` and how many rows it is below the top row of the window, or `None` where it is not in the window.
+    fn seen_at(&self, position: Position) -> Option<(Position, usize)> {
+        let row = self.text().row_at(position)?;
+        let is_seen = self.shows_the_line_on(row);
+        is_seen.then(|| (position, row - self.scroll.top()))
+    }
+
+    /// The start of the first row of text that is seen, and how many rows it is below the top row of the window. `None`
+    /// where no text is shown.
+    pub(crate) fn first_row_seen(&self) -> Option<(Position, usize)> {
+        let text = self.text();
+        // What stands on the top row is under the header.
+        let number = text.row_on_or_below(self.scroll.top() + 1)?;
+        let row = text.text_row(number)?;
+        let rows_above = number.saturating_sub(self.scroll.top());
+        Some((row.at(row.start()), rows_above))
+    }
+
+    /// Has the window begin `rows` above the row of `position`, or as near to that as the rows allow, and be scrolled
     /// by as much as it was then, `scrolled`. It undoes what has moved the window since
-    /// [`ShownDocument::first_line_seen`] and [`ShownDocument::scrolled`] gave the three. So only what the person moved
+    /// [`ShownDocument::first_row_seen`] and [`ShownDocument::scrolled`] gave the three. So only what the person moved
     /// it by is taken back in the count, and not the rows that it gave way to a list by.
     pub(crate) fn go_back_above(&mut self, position: Position, rows: usize, scrolled: i64) {
-        if let Some(place) = self.text().place_of(position) {
+        self.begin_above(position, rows);
+        self.scrolled = scrolled;
+    }
+
+    /// Has the window begin `rows` above the row of `position`, or as near to that as the rows allow. A place that no
+    /// row shows moves nothing.
+    fn begin_above(&mut self, position: Position, rows: usize) {
+        if let Some(row) = self.text().row_at(position) {
             let total = self.layout.total_rows();
-            let top = place.row.saturating_sub(rows);
-            self.scroll = self.scroll.beginning_at(top, total);
-            self.scrolled = scrolled;
+            self.scroll = self.scroll.beginning_at(row.saturating_sub(rows), total);
         }
     }
 

@@ -21,6 +21,8 @@ pub enum Input {
     Wheel { rows: i32 },
     /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
+    /// So many columns fit in the window now, the margin not counted. The lines are broken into rows for it.
+    Width { columns: usize },
     /// What the clipboard holds, once the view has asked for it ([`Effect::ReadClipboard`]): `None` when
     /// that is no text.
     ///

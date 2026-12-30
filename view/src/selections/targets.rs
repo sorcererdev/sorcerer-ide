@@ -47,7 +47,8 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
     let number = text.number_of_line_at(head)?;
     let line = text.line(number)?;
     let last = text.line_count() - 1;
-    let row = text.row_of(number)?;
+    let row = text.row_at(head)?;
+    let on_row = |reached| Some(from.column_wanted(text)?.on_row(&text.text_row(reached)?));
     let on_line = |reached| at_the_wanted_column(reached, from, text);
     let on_line_of_the_file = |wanted| on_line(text.line_of_the_file(head, wanted)?);
     match target {
@@ -78,8 +79,8 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::LastLineOfTheCount => {
             on_line(number.saturating_add(times.saturating_sub(1)).min(last))
         }
-        Target::HalfWindowUp => on_line(text.line_on_or_above(row.saturating_sub(*half_window))?),
-        Target::HalfWindowDown => on_line(text.line_on_or_below(row.saturating_add(*half_window))?),
+        Target::HalfWindowUp => on_row(text.row_on_or_above(row.saturating_sub(*half_window))?),
+        Target::HalfWindowDown => on_row(text.row_on_or_below(row.saturating_add(*half_window))?),
         Target::NextWordStart => next_word_start(head, times, text),
         Target::NextWordStartOrLineEnd | Target::NextWordStartOrLinesLeftBlank => {
             next_word_start_or_line_end(head, times, text)
@@ -331,8 +332,7 @@ fn characters(start: Position, end: Position) -> Covered {
 /// The position on line `number` at the column `from` wants, or at the line's end when the line is
 /// shorter.
 fn at_the_wanted_column(number: usize, from: &Selection, text: &DocumentText) -> Option<Position> {
-    let line = text.line(number)?;
-    Some(from.column_wanted(text)?.on(&line))
+    from.column_wanted(text)?.on_line(number, text)
 }
 
 /// The column a head wants once it is at `target`: the one it wanted before when it changed lines,

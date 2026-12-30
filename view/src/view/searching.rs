@@ -139,12 +139,12 @@ impl View {
     }
 
     fn where_the_person_is(&self) -> CameFrom {
-        let seen = self.document.first_line_seen();
+        let seen = self.document.first_row_seen();
         let is_in_the_window = |head| self.document.has_in_the_window(head);
         CameFrom {
             selections: self.selections.clone(),
-            first_line_seen: seen
-                .map(|(line, _)| SelectionSet::empty_at(line))
+            first_row_seen: seen
+                .map(|(start, _)| SelectionSet::empty_at(start))
                 .unwrap_or_default(),
             rows_above_it: seen.map_or(1, |(_, rows)| rows),
             scrolled: self.document.scrolled(),
@@ -168,9 +168,9 @@ impl View {
     pub(super) fn go_back_to(&mut self, came_from: &CameFrom) {
         self.refresh_the_open_list();
         self.selections = came_from.selections.clone();
-        if let Some(line) = came_from.first_line_seen.first() {
+        if let Some(row) = came_from.first_row_seen.first() {
             self.document
-                .go_back_above(line.head(), came_from.rows_above_it, came_from.scrolled);
+                .go_back_above(row.head(), came_from.rows_above_it, came_from.scrolled);
         }
         if came_from.cursor == CursorWas::InTheWindow {
             self.keep_the_head_in_sight();

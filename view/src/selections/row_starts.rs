@@ -153,6 +153,14 @@ pub struct RowStarts {
 }
 
 impl RowStarts {
+    /// Those of a text whose lines begin at `lines`, each on one row.
+    pub(crate) fn one_for_each(lines: &[usize]) -> RowStarts {
+        RowStarts {
+            starts: lines.to_vec(),
+            room: Room::default(),
+        }
+    }
+
     /// Those of `text`, whose lines begin at `lines` and hide `hidden`, with `room` for each row. What is hidden takes
     /// no cell. The first row of a line begins where the line does in the file.
     pub fn of(text: &str, lines: &LineStarts, hidden: &HiddenIndent, room: Room) -> RowStarts {
@@ -169,5 +177,22 @@ impl RowStarts {
     /// How many rows there are.
     pub fn count(&self) -> usize {
         self.starts.len()
+    }
+
+    /// Which row `byte` is on, from 0: the one that begins with it, or the last that begins before it.
+    pub(crate) fn index_of(&self, byte: usize) -> Option<usize> {
+        self.starts
+            .partition_point(|start| *start <= byte)
+            .checked_sub(1)
+    }
+
+    /// The byte that row `index`, from 0, begins with.
+    pub(crate) fn start_of(&self, index: usize) -> Option<usize> {
+        self.starts.get(index).copied()
+    }
+
+    /// What the lines were broken for.
+    pub(crate) fn room(&self) -> Room {
+        self.room
     }
 }

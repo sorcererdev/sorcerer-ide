@@ -16,7 +16,7 @@ pub(crate) struct Search {
     marks: Marks,
     came_from: Option<CameFrom>,
     /// A cursor on the line that a person moved the choice to in the list of lines, for the reason that the first
-    /// line in the window is one. `None` while the choice was not moved, which is then the cursor's own line.
+    /// row in the window is one. `None` while the choice was not moved, which is then the cursor's own line.
     chosen_line: Option<SelectionSet>,
 }
 
@@ -33,13 +33,13 @@ enum Marks {
 /// Where a person was when they began to type a search, for `escape` to go back to, whatever has become of the
 /// text above since.
 ///
-/// The first line in the window is held as a cursor on it, so that all that keeps the selections on their text
+/// The first row in the window is held as a cursor at its start, so that all that keeps the selections on their text
 /// keeps it there too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CameFrom {
     pub(crate) selections: SelectionSet,
-    pub(crate) first_line_seen: SelectionSet,
-    /// How many rows that line was below the top row of the window: 1, or 3 with the end of a block at the top.
+    pub(crate) first_row_seen: SelectionSet,
+    /// How many rows that one was below the top row of the window: 1, or 3 with the end of a block at the top.
     pub(crate) rows_above_it: usize,
     /// How far the window was scrolled, as [`Frame::scrolled`] counts it.
     ///
@@ -141,7 +141,7 @@ impl Search {
     pub(crate) fn with_its_places(&self, moved: impl Fn(&SelectionSet) -> SelectionSet) -> Search {
         let came_from = self.came_from.as_ref().map(|came_from| CameFrom {
             selections: moved(&came_from.selections),
-            first_line_seen: moved(&came_from.first_line_seen),
+            first_row_seen: moved(&came_from.first_row_seen),
             ..came_from.clone()
         });
         Search {

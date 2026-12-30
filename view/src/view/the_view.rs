@@ -224,6 +224,7 @@ impl View {
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
+            Input::Width { columns } => self.document.take_the_width(columns, self.first_head()),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),

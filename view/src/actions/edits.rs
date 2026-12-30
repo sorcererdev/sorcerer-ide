@@ -372,7 +372,10 @@ impl Landing {
         let head = text.line_at(there).map_or(there, |line| match self.then {
             OnItsLine::Stays => there,
             OnItsLine::GoesToTheFirstNonBlank => line.at(line.first_non_blank()),
-            OnItsLine::GoesToTheColumn(wanted) => wanted.on(&line),
+            OnItsLine::GoesToTheColumn(wanted) => text
+                .number_of_line_at(there)
+                .and_then(|number| wanted.on_line(number, text))
+                .unwrap_or(there),
         });
         let cursor = Selection::empty_at(head).not_past_its_line_end(text);
         self.anchor.map_or(cursor, |anchor| {

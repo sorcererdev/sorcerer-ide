@@ -5,7 +5,8 @@ use crate::keys::mapping::{Covers, Rests};
 use crate::keys::settings_in_force::InForce;
 use crate::selections::following::{TextAtThePlace, position_after};
 use crate::selections::position::Position;
-use crate::selections::text::{DocumentText, Line};
+use crate::selections::row_of_text::RowOfText;
+use crate::selections::text::DocumentText;
 use crate::selections::through_the_list::ThroughTheList;
 use crate::selections::whole_lines::whole_lines_between;
 use sorcerer_ide::protocol::messages::WireBlockChange;
@@ -32,13 +33,25 @@ pub enum WantedColumn {
 }
 
 impl WantedColumn {
-    /// The place on `line` that a head goes to which wants it: column 16 of a line of five characters
-    /// is that line's end.
-    pub(crate) fn on(self, line: &Line) -> Position {
-        line.at(match self {
-            WantedColumn::Drawn(column) => line.byte_at(column),
-            WantedColumn::LineEnd => line.end(),
+    /// The place on `row` that a head goes to which wants it: column 16 of a row of five characters is the end of that
+    /// row, and so is the line's end, whether the line goes on or not.
+    pub(crate) fn on_row(self, row: &RowOfText) -> Position {
+        row.at(match self {
+            WantedColumn::Drawn(column) => row.byte_at(column),
+            WantedColumn::LineEnd => row.end(),
         })
+    }
+
+    /// The same on the line `number` of `text`: a column is one of the line's first row, and the line's end that of the
+    /// whole line. `None` where there is no such line.
+    pub(crate) fn on_line(self, number: usize, text: &DocumentText) -> Option<Position> {
+        match self {
+            WantedColumn::Drawn(_) => {
+                let row = text.text_row(text.first_row_of(number)?)?;
+                Some(self.on_row(&row))
+            }
+            WantedColumn::LineEnd => text.line(number).map(|line| line.at(line.end())),
+        }
     }
 }
 

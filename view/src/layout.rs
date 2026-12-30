@@ -1,4 +1,4 @@
-//! The layout of the copy's blocks into rows. Each block's line starts, color and matches are found once,
+//! The layout of the copy's blocks into rows. Each block's rows, color and matches are found once,
 //! when the block arrives, so that a frame costs the rows it shows and nothing more. The color of a long
 //! block is found elsewhere and comes later: here it is only owed, and carried over the edits until then.
 
@@ -18,10 +18,12 @@ use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::position::Position;
+use crate::selections::row_of_text::RowOfText;
+use crate::selections::row_starts::Room;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 use crate::selections::through_the_list::first_line_of;
-use crate::to_review::MarksOfABlock;
+use crate::to_review::{Margin, MarksOfABlock};
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
@@ -45,6 +47,9 @@ pub struct DocumentLayout {
     blocks: Vec<BlockLayout>,
     /// What the matches of each block were found for, or `None` where nothing is marked.
     sought: Option<Sought>,
+    /// The columns of the window that the lines are broken for. `None` until it has told them: each line then has one
+    /// row.
+    columns: Option<usize>,
 }
 
 impl DocumentLayout {
@@ -63,7 +68,7 @@ impl DocumentLayout {
             .iter()
             .map(|block| previous.still_in_force(block, blocks, arrival))
             .collect();
-        let sought = previous.sought;
+        let (sought, columns) = (previous.sought, previous.columns);
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
         let laid_out = blocks.iter().zip(still_in_force).map(|(block, still)| {
@@ -71,12 +76,14 @@ impl DocumentLayout {
             match take_the_layout_of(&mut previous, block) {
                 Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
                 old => BlockLayout::of(block, first_line, old, still, colors)
+                    .in_columns(columns, block)
                     .with_the_matches_of(sought.as_ref(), block),
             }
         });
         DocumentLayout {
             blocks: laid_out.collect(),
             sought,
+            columns,
         }
     }
 
@@ -92,6 +99,20 @@ impl DocumentLayout {
                 .map(|(layout, block)| layout.with_the_matches_of(sought.as_ref(), block))
                 .collect(),
             sought,
+            columns: self.columns,
+        }
+    }
+
+    /// This in a window of so many `columns`, with `blocks` as the copy it was made from. Only where the rows begin is
+    /// worked out again: the lines, the colors and the matches are as they were.
+    pub fn in_columns(self, columns: usize, blocks: &[WireBlock]) -> DocumentLayout {
+        let laid_out = self.blocks.into_iter().zip(blocks);
+        DocumentLayout {
+            blocks: laid_out
+                .map(|(layout, block)| layout.in_columns(Some(columns), block))
+                .collect(),
+            sought: self.sought,
+            columns: Some(columns),
         }
     }
 
@@ -140,7 +161,7 @@ impl DocumentLayout {
             .find(|old| old.from.file == block.file && has_it(old.from.lines) && !has_it_still(old))
     }
 
-    /// The number of rows of every block together: one header, and a row for each line of the
+    /// The number of rows of every block together: one header, and the rows of each line of the
     /// text that this window has of it.
     pub fn total_rows(&self) -> usize {
         let each_with_its_gap: usize = self.blocks.iter().map(BlockLayout::row_count).sum();
@@ -254,7 +275,7 @@ struct OnTheBlock<'a> {
     marks: MarksOfABlock<'a>,
 }
 
-/// The header text, where each line starts, and the color of one block.
+/// The header text, where each line and each row starts, and the color of one block.
 struct BlockLayout {
     from: LaidOutFrom,
     header: String,
@@ -341,6 +362,18 @@ impl BlockLayout {
         }
     }
 
+    /// This with the lines of `block`, whose text it lays out, broken into rows for a window of so many `columns`, or
+    /// each on one row while no width is known.
+    fn in_columns(self, columns: Option<usize>, block: &WireBlock) -> BlockLayout {
+        let room = columns.map_or(Room::default(), |columns| {
+            Room::in_a_window(columns, &block.file)
+        });
+        BlockLayout {
+            line_starts: self.line_starts.wrapped(&block.text, &self.hidden, room),
+            ..self
+        }
+    }
+
     /// This with the matches of `sought` in `block`, whose text it lays out, or with none where nothing is sought.
     fn with_the_matches_of(self, sought: Option<&Sought>, block: &WireBlock) -> BlockLayout {
         let matches = sought.map_or_else(Vec::new, |sought| self.matches_of(sought, block));
@@ -381,7 +414,7 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        rows_of_a_block(self.line_starts.count())
+        rows_of_a_block(self.line_starts.rows().count())
     }
 
     /// What is to review in `block`, whose text this lays out and which is one of `blocks`.
@@ -389,38 +422,41 @@ impl BlockLayout {
         MarksOfABlock::of(block, self.line_starts.count(), blocks)
     }
 
-    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `on_it` is what the row
+    /// Row 0 is the header, and row `n` the `n`th row of the block's text, counted from 1. `on_it` is what the row
     /// shows of the selections.
     fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
         let Some(index) = row.checked_sub(1) else {
             return self.header_row(on_it.cursor.is_some());
         };
-        let line = self
+        let row = self
             .line_starts
-            .line(block.number, &block.text, index, &self.hidden);
-        let Some(line) = line else {
+            .row(block.number, &block.text, index, &self.hidden);
+        let Some(row) = row else {
             return Row::Gap;
         };
-        let matches = self.matches_in(line.bytes());
-        // Each match is what is drawn of it, so each has its columns.
-        let found = line.columns_of(matches);
+        let matches = self.matches_in(row.bytes());
+        // Each match is what is drawn of it and touches the row, so each has its columns.
+        let found = row.columns_of(matches);
         let has_the_cursor =
             |found: &Range<usize>| on_it.cursor.is_some_and(|byte| found.contains(&byte));
         let here = matches.iter().position(has_the_cursor);
+        let line = block.lines.0 + self.line_starts.index_of(row.start()).unwrap_or(0);
         Row::Line {
-            line: block.lines.0 + index,
-            margin: on_it.marks.margin_of(block.lines.0 + index),
-            runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
-            selected: line.columns_of(&on_it.selected),
+            line,
+            margin: margin_on(&row, on_it.marks.margin_of(line)),
+            runs: runs_of(&row, &block.text, &self.colors.spans),
+            selected: row.columns_of(&on_it.selected),
             found_here: here.and_then(|index| found.get(index).cloned()),
             found,
         }
     }
 
-    /// The matches that start in `bytes`, which are those of a line: no match goes on over its end.
+    /// The matches that have some of `bytes`, which are those of a row. One that goes on in the next row is in both.
     fn matches_in(&self, bytes: Range<usize>) -> &[Range<usize>] {
-        let starting_before = |byte| self.matches.partition_point(|found| found.start < byte);
-        &self.matches[starting_before(bytes.start)..starting_before(bytes.end)]
+        let matches = &self.matches;
+        let first = matches.partition_point(|found| found.end <= bytes.start);
+        let past_the_last = matches.partition_point(|found| found.start < bytes.end);
+        &matches[first..past_the_last]
     }
 
     fn header_row(&self, has_the_cursor: bool) -> Row {
@@ -561,16 +597,30 @@ fn label_text(block: &WireBlock) -> String {
     }
 }
 
-/// The runs of the line at `range`, cut where the color changes, with tabs as spaces.
-fn runs_of(text: &str, range: Range<usize>, spans: &[Span]) -> Vec<Run> {
-    let mut column = 0;
-    pieces_of(range, spans)
-        .into_iter()
-        .map(|(piece, color)| Run {
-            text: spaced_tabs(&text[piece], &mut column),
-            color,
-        })
-        .collect()
+/// `margin`, which stands before a line, as it stands before one `row` of it. The bar is on every row, and a stroke on
+/// the row that is next to where the lines were.
+fn margin_on(row: &RowOfText, margin: Margin) -> Margin {
+    match margin {
+        Margin::TakenOutAbove if !row.is_first() => Margin::Nothing,
+        Margin::TakenOutBelow if !row.is_last() => Margin::Nothing,
+        margin => margin,
+    }
+}
+
+/// The runs of `row`, cut where the color changes, with tabs as spaces. First come the blanks it hangs by, if any,
+/// which are no text.
+fn runs_of(row: &RowOfText, text: &str, spans: &[Span]) -> Vec<Run> {
+    let mut column = row.hang();
+    let hang = (column > 0).then(|| Run {
+        text: " ".repeat(column),
+        color: Color::Plain,
+    });
+    let pieces = pieces_of(row.bytes(), spans).into_iter();
+    let of_the_text = pieces.map(|(piece, color)| Run {
+        text: spaced_tabs(&text[piece], &mut column),
+        color,
+    });
+    hang.into_iter().chain(of_the_text).collect()
 }
 
 /// `range` cut into stretches of one color: the spans that touch it, with `Plain` between them.

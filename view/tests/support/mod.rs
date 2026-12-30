@@ -18,6 +18,7 @@ pub mod found_list;
 pub mod keys;
 pub mod recording_link;
 pub mod task_agents;
+pub mod wrapped;
 
 pub use chance::Chance;
 

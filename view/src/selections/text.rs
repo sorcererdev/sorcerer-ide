@@ -1,6 +1,6 @@
 //! The text a motion moves in: the lines of every block that shows its text, and the columns their
 //! characters are drawn at. This is the one place that knows where a line starts and ends, how
-//! wide a character is drawn, and which row a line is on.
+//! wide a character is drawn, and which row a place is on.
 
 use std::ops::{Range, RangeInclusive};
 
@@ -8,6 +8,8 @@ use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::matches::{Matches, MatchesOfABlock};
 use crate::selections::position::Position;
+use crate::selections::row_of_text::RowOfText;
+use crate::selections::row_starts::{Room, RowStarts};
 use crate::to_review::MarksOfABlock;
 
 /// How many columns a tab stop is apart.
@@ -21,29 +23,50 @@ pub struct Place {
     pub column: usize,
 }
 
-/// Where each line of a block's text starts. A last line end has no empty line after it, and an
-/// empty text has one empty line, to type in: `a\nb\n` gives 0 and 2, and no text at all gives 0.
+/// Where each line of a block's text starts, and each row that the lines are drawn as. A last line end has no empty
+/// line after it, and an empty text has one empty line, to type in: `a\nb\n` gives 0 and 2, and no text at all gives 0.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LineStarts(Vec<usize>);
+pub struct LineStarts {
+    lines: Vec<usize>,
+    /// Those of the lines, and between them the places where a long line goes on.
+    rows: RowStarts,
+}
 
 impl LineStarts {
+    /// Those of `text`, each line on one row, however long it is.
     pub fn of(text: &str) -> LineStarts {
         let after_a_line_end = text.match_indices('\n').map(|(at, _)| at + 1);
-        LineStarts(
-            std::iter::once(0)
-                .chain(after_a_line_end.filter(|start| *start < text.len()))
-                .collect(),
-        )
+        let lines: Vec<usize> = std::iter::once(0)
+            .chain(after_a_line_end.filter(|start| *start < text.len()))
+            .collect();
+        LineStarts {
+            rows: RowStarts::one_for_each(&lines),
+            lines,
+        }
+    }
+
+    /// The same with the lines broken into rows for `room`, `text` being the one they were found in, which hides
+    /// `hidden`.
+    pub fn wrapped(self, text: &str, hidden: &HiddenIndent, room: Room) -> LineStarts {
+        LineStarts {
+            rows: RowStarts::of(text, &self, hidden, room),
+            ..self
+        }
     }
 
     /// How many lines there are.
     pub fn count(&self) -> usize {
-        self.0.len()
+        self.lines.len()
+    }
+
+    /// Where the rows begin.
+    pub(crate) fn rows(&self) -> &RowStarts {
+        &self.rows
     }
 
     /// Which line `byte` is on, from 0. The end of the text is on the last line.
     pub(crate) fn index_of(&self, byte: usize) -> Option<usize> {
-        self.0
+        self.lines
             .partition_point(|start| *start <= byte)
             .checked_sub(1)
     }
@@ -70,9 +93,23 @@ impl LineStarts {
         })
     }
 
+    /// Row `index`, from 0, of the same text.
+    pub(crate) fn row<'a>(
+        &self,
+        block: u64,
+        text: &'a str,
+        index: usize,
+        hidden: &HiddenIndent,
+    ) -> Option<RowOfText<'a>> {
+        let start = self.rows.start_of(index)?;
+        let next = self.rows.start_of(index + 1).unwrap_or(text.len());
+        let line = self.line(block, text, self.index_of(start)?, hidden)?;
+        Some(RowOfText::of(line, start..next, self.rows.room()))
+    }
+
     /// The byte that line `index`, from 0, starts at.
     pub(crate) fn start_of(&self, index: usize) -> Option<usize> {
-        self.0.get(index).copied()
+        self.lines.get(index).copied()
     }
 }
 
@@ -219,61 +256,13 @@ impl Line<'_> {
             .map(|(at, character)| (self.edge() + at, character))
     }
 
-    /// The column `byte` is drawn at, counted from the left edge. The line end has one column and all of it is
-    /// there: in `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the
+    /// The column of `byte` on the line as if it were one row, which the stops of an indentation go by. Where a
+    /// character is drawn is for [`RowOfText::column_of`] to say. `byte` must be at a character boundary of the
     /// block's text: inside a character, this panics.
-    pub fn column_of(&self, byte: usize) -> usize {
-        self.column_from((self.edge(), 0), byte)
-    }
-
-    /// The byte of the character drawn at `column`, or the line's end when the line is shorter.
-    pub fn byte_at(&self, column: usize) -> usize {
-        self.characters()
-            .scan(0, |end, (at, character)| {
-                *end = column_after(*end, character);
-                Some((at, *end))
-            })
-            .find(|(_, end)| *end > column)
-            .map_or(self.end(), |(at, _)| at)
-    }
-
-    /// The columns of this line that `bytes` of its block take, or `None` when they take none of what is
-    /// drawn. A line end is one column past the last character: the whole of line 36 of version A, which
-    /// has 17 characters, is `0..18`.
-    pub fn columns_in(&self, bytes: &Range<usize>) -> Option<Range<usize>> {
-        self.columns_of(std::slice::from_ref(bytes)).pop()
-    }
-
-    /// The columns that each of `stretches` takes, as [`Line::columns_in`] has them, without those that take none.
-    /// Where they are in the order of the line it is gone over once, however many there are.
-    pub(crate) fn columns_of(&self, stretches: &[Range<usize>]) -> Vec<Range<usize>> {
-        let at_the_edge = (self.edge(), 0);
-        let columns = stretches.iter().scan(at_the_edge, |reached, bytes| {
-            let from = bytes.start.max(self.edge());
-            let to = bytes.end.min(self.past_the_line_end);
-            if from >= to {
-                return Some(None);
-            }
-            let start = self.column_from(*reached, from);
-            let end = self.column_from((from, start), to);
-            *reached = (to, end);
-            let line_end = usize::from(to > self.end());
-            Some(Some(start..end + line_end))
-        });
-        columns.flatten().collect()
-    }
-
-    /// The column `byte` is drawn at, where the byte and the column of `known` are those of a place on the line. Only
-    /// what is between the two is gone over, unless `byte` is before that place.
-    fn column_from(&self, known: (usize, usize), byte: usize) -> usize {
-        let (known, column) = if known.0 <= byte {
-            known
-        } else {
-            (self.edge(), 0)
-        };
-        self.drawn_text()[self.within(known)..self.within(byte)]
+    pub(crate) fn column_of(&self, byte: usize) -> usize {
+        self.drawn_text()[..self.within(byte)]
             .chars()
-            .fold(column, column_after)
+            .fold(0, column_after)
     }
 
     /// How far into the characters that are drawn `byte` is.
@@ -367,7 +356,7 @@ impl<'a> DocumentText<'a> {
             .scan((0, 0), |above, block| {
                 let (first_row, first_line) = *above;
                 *above = (
-                    first_row + rows_of_a_block(block.line_starts.count()),
+                    first_row + rows_of_a_block(block.line_starts.rows().count()),
                     first_line + block.line_starts.count(),
                 );
                 Some(BlockInDocument {
@@ -636,51 +625,77 @@ impl<'a> DocumentText<'a> {
     /// Where `position` is drawn. In version A of `fixed_clock.rs`, alone in the document, byte
     /// 1033 is at row 36, column 13. `None` when no row shows it.
     pub fn place_of(&self, position: Position) -> Option<Place> {
-        let number = self.number_of_line_at(position)?;
+        let row = self.row_at(position)?;
         Some(Place {
-            row: self.row_of(number)?,
-            column: self.line(number)?.column_of(position.byte),
+            row,
+            column: self.text_row(row)?.column_of(position.byte),
         })
     }
 
-    /// The position drawn at `place`, or the nearest to it: on a header row or a gap that of the first line
-    /// below, past the last row that of the last line, and past a line's end that end. In version A
+    /// The position drawn at `place`, or the nearest to it: on a header row or a gap that of the first row of text
+    /// below, past the last row that of the last one, and past a row's end that end. In version A
     /// row 0, column 3 is byte 3. `None` when there is no line at all.
     pub fn nearest_to_place(&self, place: Place) -> Option<Position> {
-        let line = self.line(self.line_on_or_below(place.row)?)?;
-        Some(line.at(line.byte_at(place.column)))
+        let row = self.text_row(self.row_on_or_below(place.row)?)?;
+        Some(row.at(row.byte_at(place.column)))
     }
 
-    /// The row that line `number` is drawn on: line 0 is on row 1, below its block's header.
-    pub fn row_of(&self, number: usize) -> Option<usize> {
-        let block = self.block_of_line(number)?;
-        let index = number - block.first_line;
-        (index < block.line_starts.count()).then(|| block.first_row + 1 + index)
+    /// The row that `position` is drawn on: the start of version A is on row 1, below its header. `None` when there is
+    /// no such position, as in [`DocumentText::number_of_line_at`].
+    pub fn row_at(&self, position: Position) -> Option<usize> {
+        let block = self.block_of(position)?;
+        if !block.text.is_char_boundary(position.byte) {
+            return None;
+        }
+        let index = block.line_starts.rows().index_of(position.byte)?;
+        Some(block.first_row + 1 + index)
     }
 
-    /// The line on `row`; for a header row or a gap the first line below it, and past the last line, the
-    /// last line. `None` when there is no line at all.
-    pub fn line_on_or_below(&self, row: usize) -> Option<usize> {
-        let last = self.line_count().checked_sub(1)?;
+    /// The first row of the line `number`.
+    pub(crate) fn first_row_of(&self, number: usize) -> Option<usize> {
+        let line = self.line(number)?;
+        self.row_at(line.at(line.start()))
+    }
+
+    /// The text on `row`. `None` on a header, in a gap and past the last row.
+    pub fn text_row(&self, row: usize) -> Option<RowOfText<'a>> {
         let block = self.block_on_or_above_row(row)?;
-        let lines_above = (row - block.first_row).saturating_sub(1);
-        Some((block.first_line + lines_above).min(last))
+        let index = (row - block.first_row).checked_sub(1)?;
+        block
+            .line_starts
+            .row(block.number, block.text, index, block.hidden)
     }
 
-    /// The line on `row`; for a header row or a gap the last line above it, and above the first line, the
-    /// first line. `None` when there is no line at all.
-    pub fn line_on_or_above(&self, row: usize) -> Option<usize> {
-        let last = self.line_count().checked_sub(1)?;
-        let block = self.block_on_or_above_row(row)?;
-        // The gap below a block has no line of its own, so no more than its lines have begun.
-        let lines_begun = block.first_line + (row - block.first_row).min(block.line_starts.count());
-        Some(lines_begun.saturating_sub(1).min(last))
+    /// `row` where it has text; for a header row or a gap the first row below it that has, and past the last such row,
+    /// that one. `None` when there is no line at all.
+    pub fn row_on_or_below(&self, row: usize) -> Option<usize> {
+        let (_, last) = self.first_and_last_row()?;
+        (row.min(last)..=last).find(|row| self.text_row(*row).is_some())
+    }
+
+    /// `row` where it has text; for a header row or a gap the last row above it that has, and above the first such row,
+    /// that one. `None` when there is no line at all.
+    pub fn row_on_or_above(&self, row: usize) -> Option<usize> {
+        let (first, last) = self.first_and_last_row()?;
+        let rows_above = first..=row.clamp(first, last);
+        rows_above.rev().find(|row| self.text_row(*row).is_some())
+    }
+
+    /// The first and the last row that have text.
+    fn first_and_last_row(&self) -> Option<(usize, usize)> {
+        let has_text = |block: &&BlockInDocument| block.line_starts.count() > 0;
+        let first = self.blocks.iter().find(has_text)?;
+        let last = self.blocks.iter().rfind(has_text)?;
+        Some((
+            first.first_row + 1,
+            last.first_row + last.line_starts.rows().count(),
+        ))
     }
 
     /// The rows that show `position`: its own, and the one above it. The first row of a window is always a
-    /// header, so a line is seen only below it. In version A, byte 0 is on row 1 and gives `0..=1`.
+    /// header, so text is seen only below it. In version A, byte 0 is on row 1 and gives `0..=1`.
     pub fn rows_showing(&self, position: Position) -> Option<RangeInclusive<usize>> {
-        let row = self.place_of(position)?.row;
+        let row = self.row_at(position)?;
         // A header is above every line, so no line is on row 0.
         Some(row - 1..=row)
     }
@@ -715,8 +730,8 @@ impl<'a> DocumentText<'a> {
     }
 }
 
-/// The rows that a block of `lines` lines takes: its header, its lines, and the gap before the block below.
-/// The last block of a document has none below it, and so no gap. A block of 3 lines takes 5 rows.
-pub(crate) fn rows_of_a_block(lines: usize) -> usize {
-    1 + lines + 1
+/// The rows that a block takes whose lines take `rows`: its header, those, and the gap before the block below.
+/// The last block of a document has none below it, and so no gap. A block of 3 short lines takes 5 rows.
+pub(crate) fn rows_of_a_block(rows: usize) -> usize {
+    1 + rows + 1
 }
