@@ -16,10 +16,17 @@ use crate::tool_server::{BridgeEnd, ToolsLinkError};
 ///
 /// With a `ticket` the core started the agent, and the bridge shows it before anything of the input. No reply comes to
 /// that. A ticket that the core does not take ends the connection.
+///
+/// Such an agent has no other tools, so it is asked to end when it has lost the core, for whatever reason. When the core
+/// is killed no agent works on that nobody hears. An agent with no ticket is the person's own, and is never asked.
 pub fn bridge(
     tool_server: &ToolServer,
     ticket: Option<&Ticket>,
 ) -> Result<BridgeEnd, ToolsLinkError> {
     let first_line = ticket.map(claim_line);
-    tool_server.session_link.bridge(first_line.as_deref())
+    let ended = tool_server.session_link.bridge(first_line.as_deref());
+    if ticket.is_some() && ended != Ok(BridgeEnd::InputEnded) {
+        tool_server.parent_program.end();
+    }
+    ended
 }

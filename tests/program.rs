@@ -8,12 +8,14 @@
 
 mod support;
 
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -27,6 +29,7 @@ use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WireNode, WirePlace,
+    WireTask,
 };
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{next, summary, typed_at};
@@ -94,17 +97,25 @@ impl Repository {
 
     /// A core serving this repository, once it has printed its first line.
     fn serve(&self) -> Core {
-        let running = Running::start(&mut self.command(&["serve"]));
-        let first_line = running.output.next_line().unwrap_or_default();
-        Core {
-            running,
-            first_line,
-        }
+        Core::started(&mut self.command(&["serve"]))
     }
 
     /// The bridge an agent starts, with its input open.
     fn tools(&self) -> Running {
         Running::start(&mut self.command(&["tools"]))
+    }
+
+    /// A program that starts the bridge with `more` arguments, as an agent does, and says `it goes on` once the bridge has
+    /// ended. It is a shell, as a bridge with a ticket would end the test itself.
+    fn agent_with_a_bridge(&self, more: &[&str]) -> Running {
+        let runs_the_bridge = "\"$0\" tools \"$@\"; echo it goes on";
+        let mut agent = Command::new("/bin/sh");
+        agent
+            .args(["-c", runs_the_bridge, env!("CARGO_BIN_EXE_sorcerer-ide")])
+            .args(more)
+            .current_dir(self.folder.path())
+            .env("XDG_RUNTIME_DIR", self.folder.path().join("x"));
+        Running::start(&mut agent)
     }
 
     /// A connection that watches `main`, as a window opens it, with the reply to its `Watch` read. The
@@ -174,6 +185,16 @@ struct Core {
 }
 
 impl Core {
+    /// The core that `serve` starts, once it has printed its first line.
+    fn started(serve: &mut Command) -> Core {
+        let running = Running::start(serve);
+        let first_line = running.output.next_line().unwrap_or_default();
+        Core {
+            running,
+            first_line,
+        }
+    }
+
     /// Waits for the core to end by itself, well and without a complaint.
     fn ended_well(self) {
         let ended = self.running.ended();
@@ -201,10 +222,7 @@ struct Ended {
 
 impl Running {
     fn start(command: &mut Command) -> Running {
-        // macOS makes a pipe and marks it as not to be inherited in two steps. A program started
-        // by another test between the two would keep this one's input open, so they take turns.
-        static STARTING: Mutex<()> = Mutex::new(());
-        let _turn = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+        let _turn = one_start_at_a_time();
         let mut process = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -284,6 +302,13 @@ impl Drop for Running {
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
+}
+
+/// Held while a program is started. macOS makes a pipe and marks it as not to be inherited in two steps. A program started
+/// by another test between the two would keep this one's input open, so they take turns.
+fn one_start_at_a_time() -> MutexGuard<'static, ()> {
+    static STARTING: Mutex<()> = Mutex::new(());
+    STARTING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What a program prints on one of its two outputs, read by a thread of its own so that a wait
@@ -629,15 +654,31 @@ fn stop_ends_a_bridge_that_sits_idle() {
 }
 
 #[test]
-fn a_bridge_with_a_ticket_that_is_not_good_is_closed_by_the_core() {
+fn a_program_whose_ticket_is_not_good_is_ended_by_its_bridge() {
     let repository = Repository::with_version_a();
     let core = repository.serve();
     let made_up = "f".repeat(32);
-    let bridge = Running::start(&mut repository.command(&["tools", "--task", &made_up]));
 
-    closed_by_the_core(bridge);
+    let ended = repository
+        .agent_with_a_bridge(&["--task", &made_up])
+        .ended();
+
+    assert_eq!(ended.status.signal(), Some(15), "{ended:?}");
+    assert_eq!(ended.err, "the core closed the connection\n");
+    assert_eq!(ended.out, "");
     assert!(repository.run(&["stop"]).status.success());
     core.ended_well();
+}
+
+/// The person's own agent goes on without the core.
+#[test]
+fn a_program_without_a_ticket_is_not_ended_by_its_bridge() {
+    let repository = Repository::with_version_a();
+
+    let ended = repository.agent_with_a_bridge(&[]).ended();
+
+    assert_eq!(ended.out, "it goes on\n", "{ended:?}");
+    assert!(ended.status.success(), "{ended:?}");
 }
 
 #[test]
@@ -695,23 +736,10 @@ fn tools_with_no_core() {
 fn with_no_program_the_task_is_refused() {
     let repository = Repository::with_version_a();
     let nothing = TempDir::new().unwrap();
-    let mut serve = repository.command(&["serve"]);
-    let mut core = Running::start(serve.env("PATH", nothing.path()));
-    assert!(core.output.next_line().is_some(), "it serves");
-    now_added(&repository);
-    let watched = repository.watching_main();
-    let block = block_now(&watched, A_PATH);
-    let give = Request::GiveTask {
-        document: "main".to_string(),
-        block: block.number,
-        version: block.version,
-        last_change: block.last_change,
-        finding: block.finding,
-        range: (0, 0),
-        instruction: "make now monotonic".to_string(),
-    };
+    let core = Core::started(repository.command(&["serve"]).env("PATH", nothing.path()));
+    let watched = watching_now(&repository);
 
-    ask(&watched, &give).unwrap();
+    ask(&watched, &give_a_task(&watched)).unwrap();
     let Message::Reply(Reply::Refused(refusal)) = next(&watched) else {
         panic!("the task was not refused");
     };
@@ -719,10 +747,203 @@ fn with_no_program_the_task_is_refused() {
     assert_eq!(refusal.text, "the claude program was not found");
 
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
-    core.close_input();
-    let ended = core.ended();
-    assert!(ended.status.success(), "{ended:?}");
-    assert_eq!(ended.err, "");
+    core.ended_well();
+}
+
+/// The task is told of without asking, each time that something becomes of it.
+#[test]
+fn an_agent_gets_its_task_and_works_and_ends() {
+    let repository = Repository::with_version_a();
+    let (stand_in, core) = StandIn::and_a_core_in(&repository);
+    let watched = watching_now(&repository);
+    ask(&watched, &give_a_task(&watched)).unwrap();
+
+    let root = std::fs::canonicalize(repository.folder.path()).unwrap();
+    assert_eq!(
+        stand_in.tells(),
+        Some(format!("{}\n", root.to_str().unwrap()))
+    );
+    let input = stand_in.input();
+    assert!(input.contains(&format!("- file: {A_PATH}\n")), "{input}");
+    assert!(
+        input.ends_with("\nThe task:\nmake now monotonic\n"),
+        "{input}"
+    );
+
+    stand_in.goes_on_to("connect");
+    let working = told_until(&watched, |task| task.tool.is_some());
+    assert_eq!(working.tool.as_deref(), Some("nodes"));
+    assert_eq!(
+        (working.state.as_str(), working.session),
+        ("working", Some(1))
+    );
+
+    stand_in.goes_on_to("finish");
+    let done = told_until(&watched, |task| task.state != "working");
+    assert_eq!(
+        (done.state.as_str(), done.words.as_str()),
+        ("done", "Done.")
+    );
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    // What the agent's program says on its error stream is shown nowhere.
+    core.ended_well();
+}
+
+/// It never connected, so nothing but the stop can end it.
+#[test]
+fn a_stop_ends_the_program_of_the_task() {
+    let repository = Repository::with_version_a();
+    let (stand_in, _core) = StandIn::and_a_core_in(&repository);
+    let watched = watching_now(&repository);
+    ask(&watched, &give_a_task(&watched)).unwrap();
+    assert!(stand_in.tells().is_some(), "it runs");
+
+    ask(&watched, &Request::StopTask { task: 1 }).unwrap();
+
+    assert_eq!(stand_in.tells(), None);
+    let stopped = told_until(&watched, |task| task.state == "stopped");
+    assert_eq!(stopped.why, None);
+}
+
+/// It never connected, so it is the core that ends it, and not its bridge.
+#[test]
+fn a_core_that_stops_leaves_no_program() {
+    let repository = Repository::with_version_a();
+    let (stand_in, core) = StandIn::and_a_core_in(&repository);
+    let watched = watching_now(&repository);
+    ask(&watched, &give_a_task(&watched)).unwrap();
+    assert!(stand_in.tells().is_some(), "it runs");
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+
+    core.ended_well();
+    assert_eq!(stand_in.tells(), None);
+}
+
+/// Nothing in the core runs any more, so it is the bridge that ends the program.
+#[test]
+fn a_core_that_is_killed_leaves_no_program() {
+    let repository = Repository::with_version_a();
+    let (stand_in, core) = StandIn::and_a_core_in(&repository);
+    let watched = watching_now(&repository);
+    ask(&watched, &give_a_task(&watched)).unwrap();
+    assert!(stand_in.tells().is_some(), "it runs");
+    stand_in.goes_on_to("connect");
+    assert_eq!(stand_in.tells().as_deref(), Some("connected\n"));
+
+    core.running.kill();
+
+    assert_eq!(stand_in.tells(), None);
+}
+
+/// A window on `main`, in which the block of `now` is.
+fn watching_now(repository: &Repository) -> Watched {
+    now_added(repository);
+    repository.watching_main()
+}
+
+/// The request for a task at the start of the block of `now`.
+fn give_a_task(watched: &Watched) -> Request {
+    let block = block_now(watched, A_PATH);
+    Request::GiveTask {
+        document: "main".to_string(),
+        block: block.number,
+        version: block.version,
+        last_change: block.last_change,
+        finding: block.finding,
+        range: (0, 0),
+        instruction: "make now monotonic".to_string(),
+    }
+}
+
+/// Reads what the window is told until its only task is as `wanted` says, and gives that task.
+fn told_until(watched: &Watched, wanted: impl Fn(&WireTask) -> bool) -> WireTask {
+    let deadline = Instant::now() + LONGEST_WAIT;
+    while let Ok(Some(message)) = next_message(watched, Some(deadline)) {
+        if let Message::Push(Push::Tasks { tasks, .. }) = message
+            && let Some(task) = tasks.into_iter().find(&wanted)
+        {
+            return task;
+        }
+    }
+    panic!("the window was not told of such a task");
+}
+
+/// The script that stands in for the `claude` program, in the folder that is the whole PATH of a core. It does what the
+/// test says, and ends when the test does.
+struct StandIn {
+    folder: TempDir,
+    tells: Printed,
+    goes_on: File,
+}
+
+impl StandIn {
+    /// A core that serves `repository` and finds this script as its `claude`.
+    fn and_a_core_in(repository: &Repository) -> (StandIn, Core) {
+        let stand_in = StandIn::new();
+        let folder = stand_in.folder.path();
+        let mut serve = repository.command(&["serve"]);
+        let below_the_root = repository.folder.path().join("src");
+        serve.current_dir(below_the_root);
+        let core = Core::started(serve.env("PATH", folder).env("STAND_IN", folder));
+        (stand_in, core)
+    }
+
+    fn new() -> StandIn {
+        let folder = TempDir::new().unwrap();
+        let in_it = |name: &str| folder.path().join(name);
+        // Another test must start nothing meanwhile: it would hold the script open for writing, and Linux runs no such file.
+        let turn = one_start_at_a_time();
+        std::fs::write(in_it("claude"), include_str!("support/stand_in_claude.sh")).unwrap();
+        let may_be_run = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(in_it("claude"), may_be_run).unwrap();
+        let pipes = ["tells", "goes_on", "to_the_core", "from_the_core"].map(in_it);
+        let made = Command::new("mkfifo").args(&pipes).status().unwrap();
+        assert!(made.success());
+        drop(turn);
+        // Open for both, as the script has not opened its end yet: open for writing alone would wait for that.
+        let goes_on = File::options()
+            .read(true)
+            .write(true)
+            .open(in_it("goes_on"));
+        StandIn {
+            tells: Printed::by(OpenedWhenRead::Closed(in_it("tells"))),
+            goes_on: goes_on.unwrap(),
+            folder,
+        }
+    }
+
+    /// The next line that it tells, or `None` once it and its bridge are gone.
+    fn tells(&self) -> Option<String> {
+        self.tells.next_line()
+    }
+
+    fn goes_on_to(&self, next: &str) {
+        writeln!(&self.goes_on, "{next}").unwrap();
+    }
+
+    /// All of its standard input, once it has told its folder.
+    fn input(&self) -> String {
+        std::fs::read_to_string(self.folder.path().join("input")).unwrap()
+    }
+}
+
+/// A pipe with a name. To open one waits until the other end is open, so the thread that reads it does that.
+enum OpenedWhenRead {
+    Closed(PathBuf),
+    Open(File),
+}
+
+impl Read for OpenedWhenRead {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let OpenedWhenRead::Closed(path) = self {
+            *self = OpenedWhenRead::Open(File::open(path)?);
+        }
+        match self {
+            OpenedWhenRead::Open(pipe) => pipe.read(buffer),
+            OpenedWhenRead::Closed(_) => Ok(0),
+        }
+    }
 }
 
 #[test]

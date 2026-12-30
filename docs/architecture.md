@@ -573,11 +573,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     root twice, as `file` (node 0) and `source_file`, as `workspace` does.
   - A message may be 16 MiB, room for a whole file; a longer line is answered with one error
     and ends that session. A panic while answering a message ends that session only.
-  - Its one port, `SessionLink`, has a socket adapter and an in-memory double. `bridge` is the
+  - Its port `SessionLink` has a socket adapter and an in-memory double. `bridge` is the
     client's end, run by `sorcerer-ide tools`: it copies standard input to the socket and the
     socket to standard output, and prints anything else on standard error. It ends when its
     input ends or the core closes the connection (`the core closed the connection`; not "stopped",
-    since a line over the limit or a panic also ends one session while the core goes on).
+    since a line over the limit or a panic also ends one session while the core goes on). Its other
+    port, `ParentProgram`, ends the program that started the bridge ("What `tasks` is", below).
 - **`protocol` rests on `agents`** to answer `sessions`: the number of each session, its client
   if known, and the seconds it has been connected. `workspace` records `Author::Session(n)` on
   `file_changed` and `file_saved` without checking that the session exists, as it does for a
@@ -1043,8 +1044,13 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   the last list told is never an older one.
 - **Nothing private is told.** The ticket, the conversation and what the program says of a fault are in no message, no log and
   no file. Why a task failed is one of six texts of the core's own, such as `not logged in: run claude in a terminal`.
-- **When the core is killed** (`kill`, `kill -9`), it cannot stop a program. That one has no tools any more, and runs on until
-  its turn ends.
+- **An agent that has lost the core ends.** The core cannot stop a program when it is killed, by whatever signal. So the
+  bridge that was given the ticket asks the program that started it to end (`ParentProgram`, the end signal) whenever the
+  bridge ends for another reason than that its input was closed: the core is gone or was never there, or it closed the
+  connection, also over a ticket that was used before. If the core still runs, it hears the program end without a result,
+  and the task has failed. The bridge notes its parent as it starts, and signals it only while that is still its parent and
+  still holds the bridge's input, so never another process. A bridge without a ticket belongs to the person's own agent and
+  signals nobody. A program that ignores the end signal runs on without tools when the core is gone.
 
 ## The view and the window
 

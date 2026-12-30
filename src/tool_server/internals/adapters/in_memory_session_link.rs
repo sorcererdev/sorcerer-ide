@@ -24,8 +24,23 @@ const LONGEST_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub struct InMemorySessionLink {
     meeting_point: Arc<MeetingPoint>,
-    bridge_input: Mutex<Vec<String>>,
+    bridge_input: Mutex<BridgeInput>,
     bridge_output: Mutex<Vec<String>>,
+}
+
+#[derive(Default)]
+struct BridgeInput {
+    lines: Vec<String>,
+    then: AfterItsLines,
+}
+
+/// What the input of a bridge does once its lines are read.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum AfterItsLines {
+    #[default]
+    Ends,
+    /// Nothing more comes, and the agent has not closed it: the bridge lasts until the core ends it.
+    StaysOpen,
 }
 
 impl SessionLink for InMemorySessionLink {
@@ -43,19 +58,24 @@ impl SessionLink for InMemorySessionLink {
         }))
     }
 
-    /// Sends the test's lines and then the end of the input, and keeps every reply.
+    /// Sends the test's lines, and then the end of the input unless it stays open, and keeps every reply.
     fn bridge(&self, first_line: Option<&str>) -> Result<BridgeEnd, ToolsLinkError> {
         let session = self.meeting_point.connect().ok_or(ToolsLinkError::NoCore)?;
         let input = locked(&self.bridge_input);
         for line in first_line
             .into_iter()
-            .chain(input.iter().map(String::as_str))
+            .chain(input.lines.iter().map(String::as_str))
         {
             session.send(line);
         }
-        session.end_sending();
+        if input.then == AfterItsLines::Ends {
+            session.end_sending();
+        }
         *locked(&self.bridge_output) = std::iter::from_fn(|| session.next_reply()).collect();
-        Ok(BridgeEnd::InputEnded)
+        Ok(match input.then {
+            AfterItsLines::Ends => BridgeEnd::InputEnded,
+            AfterItsLines::StaysOpen => BridgeEnd::CoreClosed,
+        })
     }
 }
 
@@ -69,8 +89,11 @@ impl InMemorySessionLink {
     }
 
     /// Sets the lines the next `bridge` finds on its input.
-    pub fn set_bridge_input(&self, lines: &[&str]) {
-        *locked(&self.bridge_input) = lines.iter().map(ToString::to_string).collect();
+    pub fn set_bridge_input(&self, lines: &[&str], then: AfterItsLines) {
+        *locked(&self.bridge_input) = BridgeInput {
+            lines: lines.iter().map(ToString::to_string).collect(),
+            then,
+        };
     }
 
     /// The replies the last `bridge` gave.

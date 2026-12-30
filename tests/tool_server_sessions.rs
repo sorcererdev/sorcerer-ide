@@ -371,3 +371,56 @@ fn the_bridge_claims_before_its_input() {
         Some("task 2  make now monotonic")
     );
 }
+
+/// Its input is still open, so it was the core that ended the bridge.
+#[test]
+fn an_agent_whose_ticket_is_refused_is_asked_to_end() {
+    let room = room();
+    let ticket = expect_session(&room.agents, "task 1");
+    expect_no_more(&room.agents, &ticket);
+    room.clients.run_bridge_left_open_with(&[&ping(1)]);
+
+    let ended = while_serving(&room.server, |_| bridge(&room.server, Some(&ticket)));
+
+    assert_eq!(ended, Ok(BridgeEnd::CoreClosed));
+    assert_eq!(room.clients.bridge_output(), [""; 0]);
+    assert_eq!(room.clients.times_the_agent_was_asked_to_end(), 1);
+}
+
+#[test]
+fn an_agent_with_a_ticket_and_no_core_is_asked_to_end() {
+    let room = room();
+    let ticket = expect_session(&room.agents, "task 1");
+
+    let ended = bridge(&room.server, Some(&ticket));
+
+    assert_eq!(ended, Err(ToolsLinkError::NoCore));
+    assert_eq!(room.clients.times_the_agent_was_asked_to_end(), 1);
+}
+
+#[test]
+fn an_agent_that_ends_by_itself_is_not_asked_to() {
+    let room = room();
+    let ticket = expect_session(&room.agents, "task 1");
+    room.clients.run_bridge_with(&[&ping(1)]);
+
+    let ended = while_serving(&room.server, |_| bridge(&room.server, Some(&ticket)));
+
+    assert_eq!(ended, Ok(BridgeEnd::InputEnded));
+    assert_eq!(room.clients.times_the_agent_was_asked_to_end(), 0);
+}
+
+/// Without a ticket the bridge was started by the person's own `claude`, which goes on without the core.
+#[test]
+fn an_agent_of_the_person_is_never_asked_to_end() {
+    let room = room();
+    assert_eq!(bridge(&room.server, None), Err(ToolsLinkError::NoCore));
+
+    // A line that is too long ends the session.
+    let too_long = "x".repeat(16 * 1024 * 1024 + 1);
+    room.clients.run_bridge_left_open_with(&[&too_long]);
+    let ended = while_serving(&room.server, |_| bridge(&room.server, None));
+
+    assert_eq!(ended, Ok(BridgeEnd::CoreClosed));
+    assert_eq!(room.clients.times_the_agent_was_asked_to_end(), 0);
+}

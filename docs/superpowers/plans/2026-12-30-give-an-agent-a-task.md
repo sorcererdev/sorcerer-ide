@@ -25,8 +25,9 @@ need nothing of #40 that is not built; task 5 needs its task 7, and task 7 its t
 - The rules of `CLAUDE.md` hold: changes through the `mcp__sorcerer__` tools, `spellbook new` and `sync`, one signed-off
   commit for each task, each with the documents that it makes untrue; the last has `Closes #41`.
 - The lock of `tasks` is the last one taken: no other feature, no port and no `heard` is called with it held.
-- No test starts a program or sleeps. The double has the real command line and the real reader of lines, over bytes that the
-  test gives. Nobody runs `claude` before the list at the end, with the owner.
+- No test calls a model, uses the network or sleeps. The double has the real command line and the real reader of lines, over
+  bytes that the test gives. Only `tests/program.rs` starts a program for a task: a script that stands in for `claude`, in a
+  PATH that has nothing else. Nobody runs `claude` before the list at the end, with the owner.
 - The core writes nothing of a task to a log, standard error or a file, but its name in the review's store. New dependencies,
   both in `Cargo.lock` already: `getrandom`, and `rustix` (`process`) for Unix. No `unsafe`.
 ## Task 1: An agent's name outlives its session (core, `agents` and `review`; worth merging alone)
@@ -165,14 +166,15 @@ closed` and nobody types; `AsksFor::ATask { label: String, about: Covered }`; th
 - [ ] `the_header_goes_through_its_states`; `a_push_moves_no_row_and_keeps_the_cursor`; `tab_shows_all_the_words`;
   `s_stops_the_task_and_its_rows_stay`; `a_task_with_no_rows_is_forgotten`; `a_row_by_two_sessions_is_in_no_task`.
 - [ ] `docs/architecture.md` and the files in step with it get the feature, ticket, thread, lock and these limits: when the core
-  is killed, a program runs on with no tools until its turn ends; it keeps its own transcript; `s` can take 4 seconds.
+  is killed, a program that ignores the end signal of its bridge runs on with no tools until its turn ends; it keeps its own
+  transcript; `s` can take 4 seconds.
 ## What only a real run can show: once, with the owner, after their yes (each run uses their account)
 1. The ten tools are there, and no other is: ask it to list them. No hook runs. How long is it from `enter` to `working`?
 2. The bridge starts in the root and finds the socket, its ticket is taken, and the panel has the task's name.
 3. The lines have the form that task 3 reads, a long `replace_node` among them. Logged out: the header says so.
 4. `s` during an answer and during a tool call: what is printed, and after how long the program is gone.
 5. `sorcerer-ide stop`, `ctrl-c` and closing the core's terminal, and `kill -9` of the core, with a task at work: after 5
-   seconds (for the last one, after the turn) `ps` shows no `claude` and no `sorcerer-ide tools`. On Linux too.
+   seconds `ps` shows no `claude` and no `sorcerer-ide tools`. On Linux too.
 6. A core started from inside an agent's session, whose environment says so (`CLAUDECODE`): does the program start?
 7. `@src/a.rs` in an instruction: does the program add the text from the disk, without unsaved edits? Does this repository's
    `CLAUDE.md` send it after things that it cannot do?

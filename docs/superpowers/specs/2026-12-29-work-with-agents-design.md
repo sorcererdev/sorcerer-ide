@@ -290,6 +290,8 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
 8. **Windows:** the core does not serve there, so no task can start.
 9. **A new watch is told of the tasks only when there are some.** So a window drops its list of tasks when its connection
    closes, and begins the next one with none.
+10. **An agent that has lost the core ends,** also when the core is killed: its bridge sends the end signal to the program
+    that started it. A ticket stays good for one session, so an agent whose bridge died has lost the core too.
 
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,
@@ -298,4 +300,5 @@ test of edits by agents, a person and the disk, undo, redo, accept and reject in
 texts are the same outside the hunks, `u` after a reject gives the bytes and hunks from before, and with no
 person's edit, rejecting all gives the text of the same run without the agents. The view: the panel as
 frames, a key on a row that changed, keys typed ahead, the bars through typing. `tasks`: the double plays a
-run that works, asks, fails, is stopped and never ends. No test starts a program.
+run that works, asks, fails, is stopped and never ends. **As built:** the tests of the built program start a script in
+the place of `claude`, which calls no model and uses no network. No test starts the real one.

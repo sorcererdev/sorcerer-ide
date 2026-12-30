@@ -136,13 +136,16 @@ finding."""
 [[rule]]
 id = "only-a-person-gives-a-task"
 text = """
-`tasks` starts a program with the person's own login, so what it may do is fixed: the core's tools and nothing else. A
+`tasks` starts a program with the person's own login, so what it may do is fixed: the core's tools and nothing else, and
+no settings file of the repository, which could name a command to run. A
 request of a window gives a task; a tool or a command of the command line that gives one is a finding. So is an
 instruction, or a part of it, among the arguments of a program. The ticket, the conversation and the program's own text
 for a fault go in no message, log or file: the core has a text of its own for each fault. Only the end of its program ends
 a task, once. The lock of `tasks` is the last one taken: a port or another feature called while it is held is a finding.
 `src/main.rs` stops every program (`stop_every_task`) once `serve` has returned, after a panic too and before the agents'
-sessions end. Code by which a program can outlive its task, or a core that was not killed, is a finding."""
+sessions end. When the core was killed the bridge does it: one with a ticket sends the end signal to the program that
+started it, unless its input was closed. Code by which a program can outlive its task or the core, or by which a bridge
+without a ticket, or one whose parent is another process by now, signals anybody, is a finding."""
 
 [[rule]]
 id = "the-view-and-the-window"
