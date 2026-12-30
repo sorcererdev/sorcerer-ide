@@ -34,12 +34,12 @@ impl LineEdit {
             end_of_the_line_at(before, replaced.end)
         };
         let bytes_below = before.len() - end;
-        LineEdit {
-            first,
-            taken: lines_begun_before(before, end) + 1 - first,
-            put: lines_begun_before(after, after.len() - bytes_below) + 1 - first,
-        }
-        .without_equal_ends(before, after)
+        let taken = lines_begun_before(before, end) + 1 - first;
+        let put = lines_begun_before(after, after.len() - bytes_below) + 1 - first;
+        LineEdit { first, taken, put }.without_equal_ends(
+            &lines_of(before, first, taken),
+            &lines_of(after, first, put),
+        )
     }
 
     /// The line after the last that goes.
@@ -70,11 +70,10 @@ impl LineEdit {
         }
     }
 
-    /// The same without the lines at its two ends that it leaves as they were. Those above are left out first.
-    fn without_equal_ends(self, before: &Text, after: &Text) -> LineEdit {
-        let old = lines_of(before, self.first, self.taken);
-        let new = lines_of(after, self.first, self.put);
-        let (above, below) = equal_ends(&old, &new);
+    /// The same without the lines at its two ends that it leaves as they were, where `old` are its lines before and `new`
+    /// those after. Those above are left out first.
+    fn without_equal_ends(self, old: &[String], new: &[String]) -> LineEdit {
+        let (above, below) = equal_ends(old, new);
         LineEdit {
             first: self.first + above,
             taken: self.taken - above - below,
@@ -91,6 +90,17 @@ pub struct Step {
     pub begins_in: usize,
     pub before: Text,
     pub after: Text,
+}
+
+impl Step {
+    /// The lines in which something was typed. The last line of a file may have no line end, and gets one when a line is
+    /// opened below it, or loses it when that line goes. Nobody typed in it then, so it is not among them.
+    pub fn lines_typed_in(&self) -> LineEdit {
+        let LineEdit { first, taken, put } = self.lines;
+        let old = without_line_ends(lines_of(&self.before, first, taken));
+        let new = without_line_ends(lines_of(&self.after, first, put));
+        self.lines.without_equal_ends(&old, &new)
+    }
 }
 
 /// The steps of `edits`, one after another, the first of which was made to `text`.
@@ -151,6 +161,13 @@ pub fn lines_of(text: &Text, first: usize, count: usize) -> Vec<String> {
     lines
         .map(|line| text_of_lines(text, line, 1))
         .take_while(|line| !line.is_empty())
+        .collect()
+}
+
+fn without_line_ends(lines: Vec<String>) -> Vec<String> {
+    let lines = lines.iter();
+    lines
+        .map(|line| line.trim_end_matches(['\r', '\n']).to_string())
         .collect()
 }
 

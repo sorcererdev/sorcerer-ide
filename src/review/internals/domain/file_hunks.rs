@@ -292,9 +292,10 @@ fn after_one(
             with_one_among(others, one.without_equal_ends(&step.after), edit)
         }
         Whose::Persons => {
+            let typed = step.lines_typed_in();
             let left = hunks
                 .iter()
-                .flat_map(|hunk| hunk.after_typing(edit, numbers));
+                .flat_map(|hunk| hunk.after_typing(&typed, numbers));
             left.collect()
         }
         Whose::TheDisks => {

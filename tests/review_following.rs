@@ -364,6 +364,43 @@ fn a_last_line_with_no_line_end_is_told_from_one_with_it() {
     assert_eq!(core.in_short(A_PATH), [hunk(2, "b\nc", "b")]);
 }
 
+/// `o` below an agent's last line, which has no line end and gets one, and `u`.
+#[test]
+fn a_line_opened_below_an_agents_last_line_does_not_review_it() {
+    let core = ReviewCore::over(A_PATH, "a\nb");
+    core.replaces(FIRST, A_PATH, "b", "agent");
+
+    core.types(PERSON, A_PATH, 7..7, "\nmine");
+
+    assert_eq!(core.in_short(A_PATH), [hunk(2, "agent\n", "b")]);
+    core.undo();
+    assert_eq!(core.in_short(A_PATH), [hunk(2, "agent", "b")]);
+}
+
+/// `dd` of the last line, which has no line end: the one above loses its own.
+#[test]
+fn the_last_line_taken_out_does_not_review_the_one_above() {
+    let core = ReviewCore::over(A_PATH, "a\nb\nc");
+    core.replaces(FIRST, A_PATH, "b", "agent");
+
+    core.types(PERSON, A_PATH, 7..9, "");
+
+    assert_eq!(core.in_short(A_PATH), [hunk(2, "agent", "b\n")]);
+    core.undo();
+    assert_eq!(core.in_short(A_PATH), [hunk(2, "agent\n", "b\n")]);
+}
+
+/// Another program's line ends are no words of a person's, and leave a hunk in one piece.
+#[test]
+fn a_person_who_changes_only_a_line_end_reviews_nothing() {
+    let core = ReviewCore::over(A_PATH, "a\n");
+    core.types(FIRST, A_PATH, 2..2, "one\ntwo\nthree\n");
+
+    core.replaces(PERSON, A_PATH, "two\n", "two\r\n");
+
+    assert_eq!(core.in_short(A_PATH), [hunk(2, "one\ntwo\r\nthree\n", "")]);
+}
+
 #[test]
 fn a_change_is_followed_once_and_one_that_is_missing_is_asked_for() {
     let core = ReviewCore::over(A_PATH, VERSION_A);

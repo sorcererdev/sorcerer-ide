@@ -54,7 +54,8 @@ hunks. Every change to the file moves the hunks, by one of these rules:
 2. **A person's change.** A line outside the hunks is changed in both texts. A new line of a hunk that the
    change touches leaves the hunk: it is reviewed. The old lines stay with what is left of the hunk, the part
    above first. When no new line is left they go, as the person has replaced them. A hunk with no new lines
-   is touched when its place is strictly inside what the edit replaces.
+   is touched when its place is strictly inside what the edit replaces. **As built:** a line that only got or lost its
+   line end is not touched, such as the last of a file when a line is opened below it.
 3. **The disk's change** (`cargo fmt`, `git pull`, another editor). Outside the hunks it is in both texts and
    is not listed. Where it touches a hunk it becomes part of it, under the same names: only a person reviews.
    **As built:** a hunk that it makes the same in both texts is not listed and waits, so that it is there when the

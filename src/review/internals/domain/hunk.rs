@@ -108,7 +108,7 @@ impl HeldHunk {
     /// Whether `edit` takes a new line of it, or puts lines strictly inside it. One with no new lines is touched when its
     /// place is strictly inside the lines that go.
     pub fn is_touched_by(&self, edit: &LineEdit) -> bool {
-        edit.first < self.end() && self.first_line < edit.end()
+        !edit.does_nothing() && edit.first < self.end() && self.first_line < edit.end()
     }
 
     /// Whether `edit` touches it or a line next to it.
