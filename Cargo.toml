@@ -57,3 +57,6 @@ harness = false
 [[bench]]
 name = "type_in_blocks"
 harness = false
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1", default-features = false, features = ["process", "std"] }

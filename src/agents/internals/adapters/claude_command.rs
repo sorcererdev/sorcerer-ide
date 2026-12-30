@@ -1,0 +1,74 @@
+//! The command line of the `claude` program, for an agent that has the core's tools and nothing else.
+
+use serde_json::json;
+
+use crate::agents::internals::domain::program_start::ProgramStart;
+
+/// The name of the program in the person's PATH.
+pub const PROGRAM: &str = "claude";
+
+/// What the program puts before the names of the core's tools: `read_node` is its `mcp__sorcerer__read_node`.
+pub const TOOLS_OF_THE_CORE: &str = "mcp__sorcerer__";
+
+/// The arguments of the program for `start`, when the core's own program is at `core`. The instruction is not among them:
+/// it is for the program's input, so nothing in it can be taken for a flag.
+///
+/// By the documentation of version 2.1.358:
+/// - `--tools ""` takes the built-in tools away. `--strict-mcp-config` has it load no server that the person or the
+///   repository has set up. The few that come with it are turned off one by one: publishing pages, the browser and
+///   charts.
+/// - `--settings` turns off the hooks, which are commands of the person's that would run at each step.
+/// - `dontAsk` with `none` refuses every call that is not one of the ten, and waits for nobody.
+pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
+    [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        &servers(start, core),
+        "--allowedTools",
+        &tools_it_may_call(start),
+        "--disallowedTools",
+        "mcp__easel",
+        "--no-chrome",
+        "--permission-mode",
+        "dontAsk",
+        "--permission-prompts",
+        "none",
+        "--disable-slash-commands",
+        "--settings",
+        &settings(),
+        "--session-id",
+        &start.conversation.to_string(),
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
+/// The one server of tools: the bridge to this core, run from the core's own program, as another version may be in PATH.
+/// Its tools are there from the start, and not only once the agent has looked for them.
+fn servers(start: &ProgramStart, core: &str) -> String {
+    let bridge = json!({
+        "command": core,
+        "args": ["tools", "--task", start.ticket.digits()],
+        "alwaysLoad": true,
+    });
+    json!({"mcpServers": {"sorcerer": bridge}}).to_string()
+}
+
+fn tools_it_may_call(start: &ProgramStart) -> String {
+    let names: Vec<String> = start
+        .tools
+        .iter()
+        .map(|tool| format!("{TOOLS_OF_THE_CORE}{tool}"))
+        .collect();
+    names.join(",")
+}
+
+fn settings() -> String {
+    json!({"disableAllHooks": true, "enableArtifact": false}).to_string()
+}

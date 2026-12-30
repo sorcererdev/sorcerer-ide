@@ -4888,6 +4888,7 @@ dependencies = [
  "ignore",
  "notify",
  "proptest",
+ "rustix",
  "serde",
  "serde_json",
  "similar",

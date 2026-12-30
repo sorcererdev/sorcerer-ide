@@ -1,0 +1,139 @@
+//! Reads what the `claude` program prints: one JSON object for each line.
+
+use serde_json::Value;
+
+use crate::agents::internals::domain::program_said::{
+    ProgramEnd, ProgramSaid, ToolCalled, WhyFailed,
+};
+
+use super::claude_command::TOOLS_OF_THE_CORE;
+
+/// The most that a line may hold: 16 MiB, as a message to the core's tools. A longer one is dropped as it comes.
+const LONGEST_LINE: usize = 16 * 1024 * 1024;
+
+/// Tools that the program gives an agent to find and wait for the others, and to end. They reach nothing.
+const HARMLESS: [&str; 3] = ["ToolSearch", "WaitForMcpServers", "EndConversation"];
+
+/// The output of one program, read as it comes, in pieces of any size.
+///
+/// Two kinds of line count: `assistant`, with what the agent said and the tools it called, and `result`, with how it ended.
+/// Any other is skipped, also one that is no JSON. The first line of all is one of those: it names folders and the kind of
+/// the person's account.
+#[derive(Default)]
+pub struct ClaudeOutput {
+    line: Line,
+    /// The last fault that a line named, for when the end is a failure.
+    fault: Option<WhyFailed>,
+    end: Option<ProgramEnd>,
+}
+
+/// The line that has begun.
+enum Line {
+    Kept(Vec<u8>),
+    TooLong,
+}
+
+impl Default for Line {
+    fn default() -> Line {
+        Line::Kept(Vec::new())
+    }
+}
+
+impl ClaudeOutput {
+    /// Reads `bytes`, which go on where the last ones stopped, and gives what the lines that ended in them say.
+    pub fn take(&mut self, bytes: &[u8]) -> Vec<ProgramSaid> {
+        let mut pieces = bytes.split(|byte| *byte == b'\n');
+        self.line.go_on_with(pieces.next().unwrap_or_default());
+        pieces
+            .flat_map(|piece| {
+                let said = self.end_the_line();
+                self.line.go_on_with(piece);
+                said
+            })
+            .collect()
+    }
+
+    /// Whether the program has said how it ended. It has nothing more to do then.
+    pub fn has_a_result(&self) -> bool {
+        self.end.is_some()
+    }
+
+    /// How the program ended, once it prints no more. With no `result` line it gave no answer.
+    pub fn ended(mut self) -> ProgramEnd {
+        self.end_the_line();
+        self.end.unwrap_or(ProgramEnd::Failed(WhyFailed::NoAnswer))
+    }
+
+    fn end_the_line(&mut self) -> Vec<ProgramSaid> {
+        let Line::Kept(line) = std::mem::take(&mut self.line) else {
+            return Vec::new();
+        };
+        let message: Value = serde_json::from_slice(&line).unwrap_or_default();
+        match message["type"].as_str() {
+            Some("assistant") => self.said_by_the_agent(&message),
+            Some("result") => {
+                self.end = Some(self.end_in(&message));
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What an `assistant` line says. With a fault its text is the program's and not the agent's, so only the kind of the
+    /// fault is kept.
+    fn said_by_the_agent(&mut self, message: &Value) -> Vec<ProgramSaid> {
+        if let Some(fault) = message["error"].as_str() {
+            self.fault = Some(kind_of(fault));
+            return Vec::new();
+        }
+        let blocks = message["message"]["content"].as_array();
+        blocks.into_iter().flatten().filter_map(said_in).collect()
+    }
+
+    /// The end that a `result` line tells: its text is the agent's last words, unless it says that it is a fault.
+    fn end_in(&self, message: &Value) -> ProgramEnd {
+        match (message["is_error"].as_bool(), message["result"].as_str()) {
+            (Some(false), Some(words)) => ProgramEnd::Answered(words.to_string()),
+            _ => ProgramEnd::Failed(self.fault.unwrap_or(WhyFailed::ServiceFailed)),
+        }
+    }
+}
+
+impl Line {
+    fn go_on_with(&mut self, piece: &[u8]) {
+        match self {
+            Line::Kept(line) if line.len() + piece.len() <= LONGEST_LINE => {
+                line.extend_from_slice(piece);
+            }
+            _ => *self = Line::TooLong,
+        }
+    }
+}
+
+fn said_in(block: &Value) -> Option<ProgramSaid> {
+    match block["type"].as_str()? {
+        "text" => Some(ProgramSaid::Words(block["text"].as_str()?.to_string())),
+        "tool_use" => called(block["name"].as_str()?),
+        _ => None,
+    }
+}
+
+fn called(name: &str) -> Option<ProgramSaid> {
+    if HARMLESS.contains(&name) {
+        return None;
+    }
+    let tool = match name.strip_prefix(TOOLS_OF_THE_CORE) {
+        Some(tool) => ToolCalled::OfTheCore(tool.to_string()),
+        None => ToolCalled::Other(name.to_string()),
+    };
+    Some(ProgramSaid::Called(tool))
+}
+
+/// The kind of a fault that the program names in one word.
+fn kind_of(fault: &str) -> WhyFailed {
+    match fault {
+        "authentication_failed" => WhyFailed::NotLoggedIn,
+        "rate_limit" | "billing_error" => WhyFailed::LimitReached,
+        _ => WhyFailed::ServiceFailed,
+    }
+}

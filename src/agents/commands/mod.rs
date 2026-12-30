@@ -8,4 +8,6 @@ pub mod expect_no_more;
 pub mod expect_session;
 pub mod name_client;
 pub mod open_session;
+pub mod start_program;
+pub mod stop_program;
 // spellbook:end files-of-a-folder

@@ -7,6 +7,8 @@ pub mod client;
 pub mod connected_sessions;
 pub mod expected_sessions;
 pub mod grant;
+pub mod program_said;
+pub mod program_start;
 pub mod session;
 pub mod ticket;
 // spellbook:end files-of-a-folder

@@ -116,7 +116,7 @@ impl Repository {
         let (workspace, _) = Workspace::real(root);
         let workspace = Arc::new(workspace);
         let documents = Arc::new(Documents::real(Arc::clone(&workspace), self.folder.path()));
-        let agents = Arc::new(Agents::real());
+        let agents = Arc::new(Agents::real(self.folder.path()));
         let review = support::review_over(&workspace, &agents, &documents);
         let client = Protocol::real(workspace, agents, documents, review, Arc::new(sockets));
         let watched = watch(&client, "main").unwrap();

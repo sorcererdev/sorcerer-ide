@@ -180,7 +180,8 @@ new one. It has no commands or queries, only types and functions. Its design is 
 ```
 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
-the open questions below. As built, `agents` has no port of its own and uses the clock, and `documents` has
+the open questions below. As built, `agents` has one port, the programs that it starts, and uses the clock and the random
+bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
 the files; `review` rests on `workspace`, `agents` and `documents`; `protocol` rests on `agents`, `documents`,
 `review` and `workspace`, and `tool_server` on `agents` and `workspace`.
@@ -526,6 +527,21 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   withdrawn (`expect_no_more`) ends the connection with no reply, and a claim on a later line does nothing.
   `session_of_ticket` says which session it was. A ticket is in no message, log or file, and printing one for a
   developer gives `Ticket(..)`. It keeps sessions apart; it is no wall against the user's own processes, which `ps` shows it to.
+- **`AgentPrograms`** is the port of `agents` for the programs that the core starts: `start_program` gives one an
+  instruction, a ticket and the names of the tools it may call, and tells the caller what it says: the agent's words, the
+  tools it calls, and last of all, always and once, that it has ended. `stop_program` returns at once. The adapter runs the
+  person's `claude`, which it finds in the absolute folders of PATH, in the repository's root:
+  - The instruction goes to its standard input and is never an argument. Its command line (`claude_command.rs`) takes
+    away every tool but the core's, every other server and the person's hooks. Its error stream goes nowhere.
+  - Each program has one thread that starts it, hears it, signals it and takes note of its death, so no signal can go to
+    another process that got its number. Three more wait for it: one writes the input, one reads the output, one waits for
+    the death. When the first one panics the program is killed, and its end is told all the same.
+  - A person's stop is an interrupt, which ends the turn; the core's own is the end signal. The harder signal follows 2
+    seconds after each, and a kill is the last. A program that has given its result or closed its output has 10 seconds to
+    end by itself. Once it is dead its output is read for 1 second more at most, as a process that it left may hold it open.
+  - Of the output, two kinds of line are read, and a fault is told by its kind only: the program's own text for it may
+    name an account. On Windows, where the core does not serve, no program starts. The test double, `TestPrograms`,
+    has the real command line and the real reader, and starts nothing.
 - **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, read and
   written by hand with `serde_json` in `commands/answer_message.rs`, `commands/call_tool.rs` and
   `queries/tools_of_session.rs`; `messages.rs` holds only `ToolDescription` (no async runtime).

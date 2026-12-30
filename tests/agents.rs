@@ -3,6 +3,7 @@
 mod support;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -241,7 +242,7 @@ fn two_claims_at_once_give_one_session() {
 
 #[test]
 fn a_ticket_is_not_shown_to_a_developer_and_two_are_never_the_same() {
-    let agents = Agents::real();
+    let agents = Agents::real(Path::new("/r"));
     let [first, second] = [(); 2].map(|()| expect_session(&agents, "task 1"));
     assert_ne!(first, second);
     assert_eq!(first.digits().len(), 32);

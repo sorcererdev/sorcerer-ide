@@ -69,7 +69,7 @@ fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let root = dir.path();
     let (workspace, _) = Workspace::real(root.to_path_buf());
     let workspace = Arc::new(workspace);
-    let agents = Arc::new(Agents::real());
+    let agents = Arc::new(Agents::real(root));
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
     let review = support::review_over(&workspace, &agents, &documents);
     let sockets = Arc::new(UnixCoreSockets::in_folder(folder, root));
@@ -494,7 +494,7 @@ fn a_push_made_while_a_request_is_refused_comes_after_the_refusal() {
     let (workspace, disk, parses) = Workspace::in_memory_counting_parses();
     disk.write(A_PATH, VERSION_A);
     let workspace = Arc::new(workspace);
-    let agents = Arc::new(Agents::real());
+    let agents = Arc::new(Agents::real(dir.path()));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
     let protocol = Arc::new(Protocol::real(

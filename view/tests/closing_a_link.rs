@@ -61,7 +61,7 @@ fn closing_a_link_over_the_socket() {
     let (workspace, announced) = Workspace::real(dir.path().to_path_buf());
     let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-    let agents = Arc::new(Agents::real());
+    let agents = Arc::new(Agents::real(dir.path()));
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let review = Arc::new(Review::in_memory(
         Arc::clone(&workspace),
