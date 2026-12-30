@@ -6,6 +6,7 @@
 pub mod blocks;
 pub mod brackets;
 pub mod clock;
+pub mod document_core;
 pub mod file_changed;
 pub mod fixed_clock;
 pub mod four_languages;

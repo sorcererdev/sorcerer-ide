@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/documents/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod caught_up;
+pub mod definition_in_block;
 pub mod document_text;
 pub mod nodes_to_add;
 // spellbook:end files-of-a-folder

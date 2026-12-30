@@ -3,12 +3,16 @@
 use crate::agents::SessionNow;
 use crate::agents::queries::sessions::sessions;
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
+use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
 use crate::documents::commands::redo::redo;
 use crate::documents::commands::remove_block::remove_block;
 use crate::documents::commands::save_document::{SavedFile, save_document};
 use crate::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use crate::documents::commands::undo::undo;
+use crate::documents::queries::definition_in_block::{
+    DefinitionInBlockRequest, DefinitionInFile, definition_in_block,
+};
 use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::{
@@ -16,12 +20,13 @@ use crate::documents::{
     DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hex_start::{HexStart, HexStartError};
+use crate::kernel::node_id::NodeId;
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDocument,
-    WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace,
-    WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, Reply, Request, WireBeside, WireBlock, WireBlockChange, WireBlockEdit, WireDefinition,
+    WireDocument, WireEdit, WireEvent, WireMade, WireNode, WireNodeLine, WireNodeNow,
+    WireNodeToAdd, WirePlace, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -214,6 +219,29 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             edits,
             group,
         } => type_in(protocol, &document, &edits, group),
+        Request::DefinitionAt {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            byte,
+        } => {
+            let request = DefinitionInBlockRequest {
+                document: document_name(&document)?,
+                block: BlockNumber(block),
+                version: hex_start(&version)?,
+                last_change: LastChange::of_number_or_zero(last_change),
+                finding: FindingNumber(finding),
+                byte,
+            };
+            definition_around(protocol, &request)
+        }
+        Request::DeleteDefinition {
+            document,
+            file,
+            node,
+        } => delete_a_definition(protocol, &document, &file, &node),
         Request::Undo { document } => undo_in(protocol, &document),
         Request::Redo { document } => redo_in(protocol, &document),
         Request::SaveDocument { document } => save_a_document(protocol, &document),
@@ -369,6 +397,51 @@ fn remove_a_block(protocol: &Protocol, document: &str, block: u64) -> Result<Ans
     })
 }
 
+/// `DefinitionAt`: the definition around a byte of a block, or none.
+fn definition_around(
+    protocol: &Protocol,
+    request: &DefinitionInBlockRequest,
+) -> Result<Answer, Refused> {
+    let found = definition_in_block(&protocol.documents, request).map_err(documents_refusal)?;
+    Ok(Answer::Definition {
+        found: found.map(wire_definition),
+    })
+}
+
+fn wire_definition(found: DefinitionInFile) -> WireDefinition {
+    let definition = found.definition;
+    WireDefinition {
+        file: found.file.to_string(),
+        node: wire_node(definition.node),
+        name: definition.name,
+        word: definition.word,
+        lines: definition.lines,
+    }
+}
+
+/// `DeleteDefinition`: the definition deleted as the person's, and the changes that brings. Those who watch the
+/// document are told which blocks went, after the reply.
+fn delete_a_definition(
+    protocol: &Protocol,
+    document: &str,
+    file: &str,
+    node: &WireNode,
+) -> Result<Answer, Refused> {
+    let request = DeleteDefinitionRequest {
+        document: document_name(document)?,
+        file: path(file)?,
+        node: held_node(node)?,
+        author: Author::Person,
+    };
+    let deleted = delete_definition(&protocol.documents, &request).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::DefinitionDeleted {
+        group: deleted.group.0,
+        changes: wire_block_changes(deleted.changes),
+        lines: deleted.lines,
+    })
+}
+
 /// `Files`: the files of the repository.
 fn files_to_pick_from(workspace: &Workspace) -> Result<Answer, Refused> {
     let found = files(workspace).map_err(wire_refusal)?;
@@ -439,6 +512,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
         DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
         DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
+        DocumentsRefusal::NotReadYet { .. } => "not_read_yet",
         DocumentsRefusal::GroupClosed { .. } => "group_closed",
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
@@ -599,13 +673,17 @@ fn reason_of(refusal: &Refusal) -> &'static str {
     }
 }
 
+fn wire_node(id: NodeId) -> WireNode {
+    WireNode {
+        position: id.position,
+        version: id.version.to_string(),
+        hash: id.hash.to_string(),
+    }
+}
+
 fn wire_node_now(now: NodeNow) -> WireNodeNow {
     WireNodeNow {
-        node: WireNode {
-            position: now.id.position,
-            version: now.id.version.to_string(),
-            hash: now.id.hash.to_string(),
-        },
+        node: wire_node(now.id),
         text: now.text,
         lines: now.lines,
     }
@@ -613,11 +691,7 @@ fn wire_node_now(now: NodeNow) -> WireNodeNow {
 
 fn wire_node_line(line: NodeLine) -> WireNodeLine {
     WireNodeLine {
-        node: WireNode {
-            position: line.id.position,
-            version: line.id.version.to_string(),
-            hash: line.id.hash.to_string(),
-        },
+        node: wire_node(line.id),
         kind: line.kind,
         lines: line.lines,
         first_line: line.first_line,

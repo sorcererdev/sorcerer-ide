@@ -12,11 +12,12 @@ use crate::documents::internals::domain::blocks_turned::Texts;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
-use crate::documents::internals::domain::groups::{Group, GroupNumber, TypedChange, Way};
+use crate::documents::internals::domain::groups::{Group, GroupNumber, Step, TypedChange, Way};
 use crate::documents::internals::domain::held_documents::{Changed, Refused};
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
+use crate::documents::queries::document_text::with_a_file_read;
 use crate::workspace::commands::take_back::{
     TakeBackRequest, TakenBack, TypedEdit, take_back_telling_since,
 };
@@ -91,13 +92,20 @@ pub(super) fn turn_the_newest(
         |document| taken_back(documents, document, turn),
         turned,
     )?;
-    if !turned.files_with_blocks_turned.is_empty() {
-        for file in &turned.files_with_blocks_turned {
-            find_again(documents, file);
-        }
-        keep_documents(documents);
-    }
+    find_and_keep(documents, &turned.files_with_blocks_turned);
     Ok(turned.undone)
+}
+
+/// Finds the nodes of the blocks of `files` again, where blocks were shown or taken out, and keeps the documents.
+/// Without such a file it does nothing.
+pub(super) fn find_and_keep(documents: &Documents, files: &BTreeSet<FilePath>) {
+    if files.is_empty() {
+        return;
+    }
+    for file in files {
+        find_again(documents, file);
+    }
+    keep_documents(documents);
 }
 
 /// What was asked for: whose newest group is turned, which way, and by whom.
@@ -117,6 +125,9 @@ struct Turning {
     /// Each file with a block that the group shows or takes out, as it was read after the edits were taken back.
     /// One that could not be read is not here, and its blocks stay away.
     read: BTreeMap<FilePath, TextAndChanges>,
+    /// For a deleted definition, the shown blocks of its file that had a text just before. A redo takes out those of
+    /// them that it leaves blank.
+    had_text: Vec<BlockNumber>,
 }
 
 /// A group that was turned.
@@ -144,6 +155,7 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
             .collect(),
         author: turn.author,
     };
+    let had_text = blocks_with_a_text(documents, document, newest);
     let followed = last_changes_followed(document, newest);
     match take_back_telling_since(&documents.workspace, &request, &followed) {
         Ok(taken_back) => Ok(Turning {
@@ -152,6 +164,7 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
             group: Arc::clone(newest),
             taken_back,
             read: files_of_the_blocks_turned(documents, document, newest),
+            had_text,
         }),
         Err(refusal) if document.groups().refused_again(way, &refusal) => {
             let without_it = after_the_refusal(document, way, &refusal);
@@ -171,7 +184,8 @@ fn files_of_the_blocks_turned(
     document: &Document,
     group: &Group,
 ) -> BTreeMap<FilePath, TextAndChanges> {
-    let files = document.files_of(&group.away);
+    let mut files = document.files_of(&group.away);
+    files.extend(files_of_a_deletion(group).cloned());
     let read = files.into_iter().filter_map(|file| {
         let request = ChangesAfterRequest {
             after: document.last_change_followed(&file),
@@ -181,6 +195,27 @@ fn files_of_the_blocks_turned(
         Some((file, read))
     });
     read.collect()
+}
+
+/// The file that `group` deleted a definition from: a redo may leave any block of it blank.
+fn files_of_a_deletion(group: &Group) -> impl Iterator<Item = &FilePath> {
+    let changes = group.changes.iter();
+    changes
+        .filter(|_| group.step == Step::Deleted)
+        .map(|change| &change.file)
+}
+
+/// The shown blocks that have a text before `group`, a deletion, is turned.
+fn blocks_with_a_text(
+    documents: &Documents,
+    document: &Document,
+    group: &Group,
+) -> Vec<BlockNumber> {
+    let had_text = files_of_a_deletion(group).flat_map(|file| {
+        let (followed, text) = with_a_file_read(documents, document.clone(), file);
+        text.map_or(Vec::new(), |text| followed.blocks_with_a_text(file, &text))
+    });
+    had_text.collect()
 }
 
 fn typed_edit(change: &TypedChange) -> TypedEdit {
@@ -210,20 +245,21 @@ fn turned(turning: Turning) -> Changed<Turned> {
     let Turn { name, way, .. } = &turning.turn;
     let followed = turning.followed();
     let texts = turning.texts();
-    let away = &turning.group.away;
-    let blocks = followed
-        .document
-        .clone()
-        .with_blocks_turned(*way, away, &texts);
-    let away_now = blocks.away_from_now_on(*way, away);
-    let unseen = followed.changed_unseen(&blocks.shown);
+    let group = &turning.group;
+    let blocks =
+        followed
+            .document
+            .clone()
+            .with_blocks_turned(*way, group, &turning.had_text, &texts);
+    let away_now = blocks.away_from_now_on(*way, &group.away);
+    let unseen = turning.changed_unseen(&followed, &blocks.shown);
     let stayed_away: BTreeSet<_> = blocks.stayed_away.iter().copied().chain(unseen).collect();
     Changed {
         tells: blocks.told(name, &texts),
         outcome: Turned {
             files_with_blocks_turned: blocks.files(),
             undone: Undone {
-                group: turning.group.number,
+                group: group.number,
                 changes: followed.changes,
                 shown: blocks.shown,
                 stayed_away: stayed_away.into_iter().collect(),
@@ -256,6 +292,15 @@ impl Turning {
         read.map(|(file, read)| (file.clone(), read.text.clone()))
             .collect()
     }
+
+    /// The blocks whose text the turn changed where nobody sees it. A deleted definition has none: its question said
+    /// what goes, whichever part of it was shown, and all of that comes back.
+    fn changed_unseen(&self, followed: &Followed, shown: &[BlockNumber]) -> BTreeSet<BlockNumber> {
+        match self.group.step {
+            Step::Deleted => BTreeSet::new(),
+            Step::Typed | Step::TookOut => followed.changed_unseen(shown),
+        }
+    }
 }
 
 /// The changes that took `group` back, file by file. Each brings texts back to the blocks that had
@@ -272,6 +317,7 @@ fn own_changes(taken_back: &TakenBack, group: &Group) -> Vec<OwnChanges> {
         let whose = WhoseText::BackTo {
             held: of_the_group.held_before.clone(),
             typed_in: of_the_group.typed_in.clone(),
+            step: group.step,
         };
         let of_the_file = by_file.entry(&made.by.file).or_default();
         of_the_file.insert(made.by.number, whose);

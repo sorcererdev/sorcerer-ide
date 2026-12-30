@@ -438,13 +438,10 @@ fn typed_in_as_seen_by(
     if let (false, Some(where_it_lay)) = (block.is_shown(), edit.where_it_lay.get(&number)) {
         return *where_it_lay;
     }
-    match edit.block {
-        Some(typed_in) if typed_in == number => TypedIn::ThisStretch,
-        Some(typed_in) if place_of(typed_in, down_the_files) < place_of(number, down_the_files) => {
-            TypedIn::AStretchAbove
-        }
-        _ => TypedIn::Elsewhere,
-    }
+    let place = place_of(number, down_the_files);
+    edit.as_seen_by_a_shown_one(number, |typed_in| {
+        place_of(typed_in, down_the_files) < place
+    })
 }
 
 fn place_of(block: BlockNumber, down_the_files: &[BlockNumber]) -> Option<usize> {

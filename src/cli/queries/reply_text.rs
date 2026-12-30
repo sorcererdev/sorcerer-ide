@@ -1,8 +1,8 @@
 //! A reply, or a failure to get one, as the text the command line prints.
 
 use crate::protocol::messages::{
-    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireNode, WireNodeLine,
-    WireNodeNow, WireNodeToAdd, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireBlock, WireDefinition, WireDocument, WireEvent, WireNode,
+    WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
 
@@ -117,6 +117,10 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Typed { group, .. } => format!("typed, in group {group}"),
         Answer::Undone { group, .. } => format!("undone: group {group}"),
         Answer::Redone { group, .. } => format!("redone: group {group}"),
+        Answer::Definition { found } => definition_text(found.as_ref()),
+        Answer::DefinitionDeleted { group, lines, .. } => {
+            format!("deleted {}, in group {group}", lines_text(*lines))
+        }
         Answer::DocumentSaved { files } => document_saved_text(files),
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
@@ -218,13 +222,26 @@ fn created_text(file: &WireNodeLine, events: &[WireEvent]) -> String {
 /// The lines taken out and their text: `deleted line 9, not saved:` for one line,
 /// `deleted lines 45-50, not saved:` for more, then the text.
 fn deleted_text(lines: (usize, usize), text: &str) -> String {
-    let (first, last) = lines;
-    let place = if first == last {
+    format!("deleted {}, not saved:\n{text}", lines_text(lines))
+}
+
+/// `line 35`, or `lines 35-37`.
+fn lines_text((first, last): (usize, usize)) -> String {
+    if first == last {
         format!("line {first}")
     } else {
         format!("lines {first}-{last}")
-    };
-    format!("deleted {place}, not saved:\n{text}")
+    }
+}
+
+/// `fn now, lines 35-37 of src/clock.rs`.
+fn definition_text(found: Option<&WireDefinition>) -> String {
+    found.map_or("no definition".to_string(), |found| {
+        let WireDefinition {
+            word, name, file, ..
+        } = found;
+        format!("{word} {name}, {} of {file}", lines_text(found.lines))
+    })
 }
 
 /// `deleted tests/system_clock.rs`. The path is the one of the `file_deleted` event: a change

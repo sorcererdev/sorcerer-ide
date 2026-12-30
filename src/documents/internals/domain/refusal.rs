@@ -30,6 +30,9 @@ pub enum DocumentsRefusal {
     /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
     /// does in the 58 bytes of `now`.
     OutsideTheBlock { block: BlockNumber },
+    /// The file of `block` changed each time the definition in it was looked for, so nothing is known of it yet.
+    /// Asking again helps.
+    NotReadYet { block: BlockNumber },
     /// Typed edits were to go into `group`, which is not the newest group made: another was made
     /// since, or it was undone.
     GroupClosed { group: GroupNumber },
@@ -66,6 +69,9 @@ impl DocumentsRefusal {
             }
             DocumentsRefusal::OutsideTheBlock { block } => {
                 format!("the edit reaches past the end of block {block}.")
+            }
+            DocumentsRefusal::NotReadYet { block } => {
+                format!("the file of block {block} is changing: ask again.")
             }
             DocumentsRefusal::GroupClosed { group } => {
                 format!("group {group} is closed: only the newest group can be added to.")

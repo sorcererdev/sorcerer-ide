@@ -608,6 +608,63 @@ fn a_block_is_removed_with_its_edits_unsaved_and_the_next_save_names_its_file() 
     assert_eq!(files[0].refusal, None);
 }
 
+/// `now` is asked for by the byte of `self.time`, 1,030 of the file, and deleted by the node that the reply names.
+#[test]
+fn a_definition_is_asked_for_and_deleted_by_one_line_of_json_each() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    let line = format!(
+        r#"{{"ask":"definition_at","document":"main","block":1,"version":"{}","last_change":0,"byte":1030}}"#,
+        &block.version[..8]
+    );
+
+    let reply = answer(&protocol, serde_json::from_str(&line).unwrap());
+
+    let Reply::Ok(Answer::Definition { found: Some(found) }) = &reply else {
+        panic!("expected a definition, got {reply:?}");
+    };
+    assert_eq!((&*found.word, &*found.name), ("fn", "now"));
+    assert_eq!((&*found.file, found.lines), (A_PATH, (35, 37)));
+    let line = format!(
+        r#"{{"ask":"delete_definition","document":"main","file":"{A_PATH}","node":{}}}"#,
+        json(&found.node)
+    );
+    let reply = answer(&protocol, serde_json::from_str(&line).unwrap());
+    let Reply::Ok(Answer::DefinitionDeleted {
+        group,
+        changes,
+        lines,
+    }) = reply
+    else {
+        panic!("expected a deletion, got {reply:?}");
+    };
+    assert_eq!((group, lines, numbers(&changes)), (1, (35, 37), vec![1]));
+    assert!(!blocks_of_main(&protocol)[0].text.contains("fn now"));
+
+    let again = answer(&protocol, serde_json::from_str(&line).unwrap());
+    assert_eq!(refusal_of(&again).0, "node_gone");
+    undo(&protocol);
+    assert_eq!(blocks_of_main(&protocol)[0].text, VERSION_A);
+}
+
+#[test]
+fn where_no_definition_is_the_reply_says_none() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let block = block_of_version_a(&protocol);
+    let request = Request::DefinitionAt {
+        document: "main".to_string(),
+        block: 1,
+        version: block.version,
+        last_change: block.last_change,
+        finding: block.finding,
+        byte: 0,
+    };
+
+    let reply = answer(&protocol, request);
+
+    assert_eq!(json(&reply), r#"{"ok":{"definition":{"found":null}}}"#);
+}
+
 #[test]
 fn the_files_of_the_repository_are_one_line_of_json() {
     let (protocol, _disk) = protocol_with_version_a();

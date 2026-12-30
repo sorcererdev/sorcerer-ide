@@ -85,6 +85,25 @@ pub enum Request {
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },
+    /// The smallest definition around a byte of a block's text, to ask a person whether it is to go. The text is
+    /// named as `WireBlockEdit` names it. Read as JSON:
+    /// `{"ask":"definition_at","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44}`.
+    DefinitionAt {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
+        #[serde(default)]
+        finding: u64,
+        byte: usize,
+    },
+    /// Delete a definition, by the file and the node that `DefinitionAt` gave. It is one group of the document's
+    /// history, and `Undo` brings the text back with the blocks that went.
+    DeleteDefinition {
+        document: String,
+        file: String,
+        node: WireNode,
+    },
     /// The files of the repository, to pick one from.
     Files,
     /// The nodes of a file that a person may add to a document.
@@ -139,6 +158,20 @@ pub struct WireNodeToAdd {
     pub lines: (usize, usize),
     pub first_line: String,
     pub in_block: Option<u64>,
+}
+
+/// A definition that may be deleted, with all that the question about it names. The node of `now` in version A is
+/// `{"file":"src/agents/internals/adapters/system_clock.rs","node":{…},"name":"now","word":"fn","lines":[35,37]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDefinition {
+    pub file: String,
+    /// What `DeleteDefinition` is to be given.
+    pub node: WireNode,
+    pub name: String,
+    /// What it is, in the language's own word: `fn`, `impl`, `section`.
+    pub word: String,
+    /// The first and the last line that go with it, counted from 1.
+    pub lines: (usize, usize),
 }
 
 /// A file with unsaved edits, and whether the disk has moved since it was read.
@@ -388,6 +421,17 @@ pub enum Answer {
         shown: Vec<u64>,
         #[serde(default)]
         stayed_away: Vec<u64>,
+    },
+    /// The smallest definition around the byte that `DefinitionAt` asked for. `None` when there is none.
+    Definition {
+        found: Option<WireDefinition>,
+    },
+    /// The definition is deleted, as the group `group`, by these changes, as for `Undone`. `lines` are the first
+    /// and the last that went. `BlocksChanged` leaves out the blocks that went with it.
+    DefinitionDeleted {
+        group: u64,
+        changes: Vec<WireBlockChange>,
+        lines: (usize, usize),
     },
     /// Each file of the document that had unsaved edits, and what became of it.
     DocumentSaved {

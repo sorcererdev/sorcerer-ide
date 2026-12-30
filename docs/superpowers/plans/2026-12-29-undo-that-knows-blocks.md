@@ -116,8 +116,10 @@ Refusal>` with `version`, `edit: TextEdit` and `lines`. `delete_node` uses the s
   `type_in_blocks`. When the file moved on it works it out again from the node's id.
 - [ ] In the same change every shown block that lost bytes to the edit and is blank now goes into `away_made`; a redo
   of a `Deleted` group does it anew. A block of the `impl` stays, one with the definition and a blank line goes.
-- [ ] A piece that comes back and that no block had is no block's. Today the shown block that ends there takes it
-  (from the code, not run): the blank line that went with `now` would come back into the block of `at` above it.
+- [ ] A piece of a deletion that comes back goes into the blocks that had it, or into a shown block with bytes on both
+  sides of it, and else into none. A typed one still goes into the nearest shown block. By the rule for typed ones the
+  blank line that went with `now` would come back into the block of `at` above it.
+
 - [ ] Version A: delete `now` with blocks `now` and `at`; `u` gives the text byte for byte and the block in its place;
   `ctrl-r`; `u`. The same for a block that is the whole `impl`, for two method blocks when the `impl` goes, for a method
   with doc comment, attribute and trailing comment, and for the only definition of a file. `space x` on `now`, delete

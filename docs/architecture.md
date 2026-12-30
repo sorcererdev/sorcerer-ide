@@ -587,8 +587,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **Commands and queries.** `open_document` (an empty document when there is none of that name;
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
-  as `replace_node` checks one, at the `top` or `bottom`), `remove_block`, and the queries `document_text`
-  and `nodes_to_add`. The last lists the nodes of a file that a person may add, to any depth, each with the
+  as `replace_node` checks one, at the `top` or `bottom`), `remove_block`, `delete_definition`, and the queries
+  `document_text`, `definition_in_block` and `nodes_to_add`. The last lists the nodes of a file that a person may add,
+  to any depth, each with the
   block that is in its way. A block that would overlap another is refused and names it. Any other name is
   `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that a
   change of the disk to it can be told of too.
@@ -698,6 +699,16 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - The answer names it in `stayed_away`, and so it names every block whose text the turn changed where no shown
     block has that text. No turn changes a text that nobody sees without saying so.
   - After a turn that showed or hid a block, the nodes of its file are found again and the documents are kept.
+- **A definition is deleted as one step of the history.** `delete_definition` works out the lines with no lock held
+  (`deletion_of`), and takes them out as a typed edit if the file is still the same. If not, it works them out again
+  from the node's id, so a node that changed is refused and nothing goes. It is a group of its own (`Step::Deleted`).
+  - Every shown block that had a text and has none now goes away with it. A redo works that out anew.
+  - What comes back is as it was. A text goes into the blocks that had it, or into a shown block with bytes on both
+    sides of it, and else into none: the blank line that went with `now` does not come back into the block of `at`
+    above it. A typed text that comes back goes into the nearest shown block instead, so that it is seen.
+  - The question named what goes, whichever part of it was shown. So an undo names in `stayed_away` only those of its
+    own blocks that could not come back.
+
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
@@ -766,6 +777,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   whose number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one
   that added or removed the block, right after its reply. The reply to an undo or a redo names in `shown` the
   blocks it shows again, which `blocks_changed` then gives in full, and in `stayed_away` those it could not show.
+- **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
+  definition around it or `null`: `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37]}`. When the file
+  changed each of the 3 times that the core looked, it is refused as `not_read_yet`, and asking again helps.
+  `delete_definition` takes that file and that node, and its reply has the group, the changes and the lines that went.
+  The blocks that went are missing in the `order` of the `blocks_changed` after it.
+
 - **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
   from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
   under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
@@ -828,7 +845,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
   one event after another. (A connection's thread calls
-  `pass_told_on` too, after `add_block`, `remove_block`, `undo` and `redo`.) Then it calls
+  `pass_told_on` too, after `add_block`, `remove_block`, `delete_definition`, `undo` and `redo`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if

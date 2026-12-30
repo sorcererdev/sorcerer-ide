@@ -10,7 +10,7 @@ use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
-use super::groups::{BlocksAway, Way};
+use super::groups::{BlocksAway, Group, Step, Way};
 
 /// The text of each file that could be read.
 pub type Texts = BTreeMap<FilePath, FileText>;
@@ -29,31 +29,64 @@ pub struct BlocksTurned {
 }
 
 impl Document {
-    /// This document, just taken through the changes that turned a group, with the blocks turned that the group
-    /// had `away`. `texts` has the text of each of their files, to which the document was followed.
+    /// This document, just taken through the changes that turned `group`, with the blocks turned that the group
+    /// has away. `texts` has the text of each of their files, to which the document was followed.
     ///
     /// - An undo shows those again that went when the group was made.
-    /// - A redo takes those out once more, and shows again the ones that went for them when it was undone.
-    pub fn with_blocks_turned(self, way: Way, away: &BlocksAway, texts: &Texts) -> BlocksTurned {
+    /// - A redo takes those out once more, and shows again the ones that went for them when it was undone. For a
+    ///   deleted definition it takes out whatever the deletion leaves blank this time, among `had_text`, the shown
+    ///   blocks that had a text before it.
+    pub fn with_blocks_turned(
+        self,
+        way: Way,
+        group: &Group,
+        had_text: &[BlockNumber],
+        texts: &Texts,
+    ) -> BlocksTurned {
+        let away = &group.away;
         let finding = self.findings.next();
-        let start = BlocksTurned {
-            document: self,
-            shown: Vec::new(),
-            stayed_away: Vec::new(),
-            went: Vec::new(),
-        };
-        match way {
-            Way::Undo => start.with_these_back(&away.once_made, texts, finding),
-            Way::Redo => start.without_these(&away.once_made, texts).with_these_back(
-                &away.once_undone,
-                texts,
-                finding,
-            ),
+        if way == Way::Undo {
+            return BlocksTurned::of(self).with_these_back(&away.once_made, texts, finding);
         }
+        let taken_out = match group.step {
+            Step::Deleted => self.without_those_left_blank(had_text, texts),
+            Step::Typed | Step::TookOut => {
+                BlocksTurned::of(self).without_these(&away.once_made, texts)
+            }
+        };
+        taken_out.with_these_back(&away.once_undone, texts, finding)
+    }
+
+    /// The shown blocks of `file` that have more than blanks in its `text`, to which the document was followed.
+    pub fn blocks_with_a_text(&self, file: &FilePath, text: &FileText) -> Vec<BlockNumber> {
+        let blocks = self.blocks_of(file);
+        blocks
+            .filter(|block| block.is_at(text.version) && !block.is_blank_in(text))
+            .map(Block::number)
+            .collect()
+    }
+
+    /// This document, just taken through the deletion of a definition, without the blocks that it left blank: those
+    /// of `had_text` that have nothing but blanks in `texts` now. The block of a deleted `now` goes, and that of the
+    /// `impl` around it stays.
+    pub fn without_those_left_blank(self, had_text: &[BlockNumber], texts: &Texts) -> BlocksTurned {
+        let is_blank_now = |number: &&BlockNumber| {
+            let block = self.block(**number);
+            block.is_ok_and(|block| {
+                let text = texts.get(block.file());
+                text.is_some_and(|text| block.is_blank_in(text))
+            })
+        };
+        let left_blank: Vec<BlockNumber> = had_text.iter().filter(is_blank_now).copied().collect();
+        left_blank
+            .into_iter()
+            .fold(BlocksTurned::of(self), |turned, block| {
+                turned.without_one_shown(block, None)
+            })
     }
 
     /// The document with its shown block `number` away. `text` is that of its file, or `None` when it cannot be
-    /// read: the block then counts as one that had a text.
+    /// read, or the block had a text and its definition was deleted: it then counts as one that had a text.
     pub fn with_block_away(self, number: BlockNumber, text: Option<&FileText>) -> Document {
         self.with_block_changed(number, |block| {
             let is_blank = text.is_some_and(|text| block.is_blank_in(text));
@@ -112,6 +145,16 @@ impl Document {
 }
 
 impl BlocksTurned {
+    /// `document` with no block turned yet.
+    fn of(document: Document) -> BlocksTurned {
+        BlocksTurned {
+            document,
+            shown: Vec::new(),
+            stayed_away: Vec::new(),
+            went: Vec::new(),
+        }
+    }
+
     fn without_these(self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
         blocks
             .iter()
@@ -119,11 +162,16 @@ impl BlocksTurned {
     }
 
     /// This with the block `number` away, if it is shown.
-    fn without(mut self, number: BlockNumber, texts: &Texts) -> BlocksTurned {
+    fn without(self, number: BlockNumber, texts: &Texts) -> BlocksTurned {
         let Ok(block) = self.document.block(number) else {
             return self;
         };
         let text = texts.get(block.file());
+        self.without_one_shown(number, text)
+    }
+
+    /// This without the shown block `number`, whose file has `text`, or `None` as for `Document::with_block_away`.
+    fn without_one_shown(mut self, number: BlockNumber, text: Option<&FileText>) -> BlocksTurned {
         self.went.push(number);
         BlocksTurned {
             document: self.document.with_block_away(number, text),
@@ -176,19 +224,22 @@ impl BlocksTurned {
     /// What the group has away from now on, which had `before` and was turned `way`.
     ///
     /// Once undone it remembers which blocks went for those that came back, and which stayed away in the redo
-    /// before. Once made again it takes out next time whatever went now.
+    /// before. Once made again it has those away that went now, or went before and are away still.
     pub fn away_from_now_on(&self, way: Way, before: &BlocksAway) -> BlocksAway {
         let is_away = |number: &BlockNumber| self.document.block(*number).is_err();
-        let still_away = before.once_undone.iter().copied().filter(is_away);
+        let still_away = |blocks: &[BlockNumber]| -> Vec<BlockNumber> {
+            blocks.iter().copied().filter(is_away).collect()
+        };
         let went = self.went.iter().copied();
+        let once_undone = still_away(&before.once_undone).into_iter();
         match way {
             Way::Undo => BlocksAway {
                 once_made: before.once_made.clone(),
-                once_undone: once_each(still_away.chain(went)),
+                once_undone: once_each(once_undone.chain(went)),
             },
             Way::Redo => BlocksAway {
-                once_made: once_each(before.once_made.iter().copied().chain(went)),
-                once_undone: once_each(still_away),
+                once_made: once_each(still_away(&before.once_made).into_iter().chain(went)),
+                once_undone: once_each(once_undone),
             },
         }
     }

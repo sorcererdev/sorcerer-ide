@@ -7,8 +7,8 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireBlock, WireDocument, WireEvent, WireMade, WireNode, WireNodeLine,
-    WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
+    Answer, LinkError, Reply, WireBlock, WireDefinition, WireDocument, WireEvent, WireMade,
+    WireNode, WireNodeLine, WireNodeNow, WireRefusal, WireSavedFile, WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -669,6 +669,27 @@ fn typing_undo_and_redo_name_their_group() {
         texts,
         ["typed, in group 1", "undone: group 1", "redone: group 1"]
     );
+}
+
+#[test]
+fn a_definition_and_its_deletion_say_their_lines() {
+    let found = |found| reply_text(&Reply::Ok(Answer::Definition { found })).text;
+    let now = WireDefinition {
+        file: A_PATH.to_string(),
+        node: node_107(),
+        name: "now".to_string(),
+        word: "fn".to_string(),
+        lines: (35, 37),
+    };
+    let deleted = Reply::Ok(Answer::DefinitionDeleted {
+        group: 2,
+        changes: Vec::new(),
+        lines: (35, 35),
+    });
+
+    assert_eq!(found(Some(now)), format!("fn now, lines 35-37 of {A_PATH}"));
+    assert_eq!(found(None), "no definition");
+    assert_eq!(reply_text(&deleted).text, "deleted line 35, in group 2");
 }
 
 #[test]

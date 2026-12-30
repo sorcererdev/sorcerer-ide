@@ -111,7 +111,8 @@ never after, and `workspace` is asked last. Only the core that serves reads and 
 that moves or writes over a store of a later format, or one that was set aside. A block that a person takes out
 is away and stays in the document's one list: every walk that follows, finds or loses blocks takes it too, and
 nothing that is told, kept or judged between two blocks does. An undo or a redo that changes a text which no shown
-block has, and does not name its block in `stayed_away`, is a finding."""
+block has, and does not name its block in `stayed_away`, is a finding. One of a deleted definition is not: the
+question named what goes, and only its own blocks that could not come back are named."""
 
 [[rule]]
 id = "the-view-and-the-window"

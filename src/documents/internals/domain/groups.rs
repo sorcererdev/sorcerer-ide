@@ -71,15 +71,27 @@ pub struct TypedChange {
     pub typed_in: BTreeSet<BlockNumber>,
 }
 
-/// What is undone and redone together: typed edits, or a block that a person took out.
+/// What is undone and redone together: typed edits, a block that a person took out, or a definition that went.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub number: GroupNumber,
+    pub step: Step,
     /// In the order they were made. They are shared between copies of a document, as a long stretch
     /// of typing has thousands.
     pub changes: Vec<Arc<TypedChange>>,
     /// The blocks that it shows and takes out as it is turned. None for a group of typed edits.
     pub away: BlocksAway,
+}
+
+/// What a person did to make a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// They typed. Only such a group is added to.
+    Typed,
+    /// They took a block out with `space x`.
+    TookOut,
+    /// They deleted a definition with `space d`, and the blocks that this left blank went with it.
+    Deleted,
 }
 
 /// The groups of a document.
@@ -108,10 +120,6 @@ pub struct BlocksAway {
 }
 
 impl BlocksAway {
-    fn is_empty(&self) -> bool {
-        self.once_made.is_empty() && self.once_undone.is_empty()
-    }
-
     fn names(&self, block: BlockNumber) -> bool {
         self.once_made.contains(&block) || self.once_undone.contains(&block)
     }
@@ -145,7 +153,7 @@ impl Groups {
 
     fn can_be_added_to(&self, number: GroupNumber) -> bool {
         let newest = self.made.last();
-        newest.is_some_and(|newest| newest.number == number && newest.away.is_empty())
+        newest.is_some_and(|newest| newest.number == number && newest.step == Step::Typed)
     }
 
     fn newest_made(&self) -> Option<GroupNumber> {
@@ -167,6 +175,7 @@ impl Groups {
         }
         self.with_one_more(Group {
             number,
+            step: Step::Typed,
             changes: changes.collect(),
             away: BlocksAway::default(),
         })
@@ -178,12 +187,26 @@ impl Groups {
         let number = self.next_number();
         self.with_one_more(Group {
             number,
+            step: Step::TookOut,
             changes: Vec::new(),
             away: BlocksAway {
                 once_made: vec![block],
                 once_undone: Vec::new(),
             },
         })
+    }
+
+    /// The groups once a person deleted a definition by `changes`, and the number of the new group. The blocks `away`
+    /// went with it. That is a group of its own, as `took_out` makes one.
+    pub fn deleted(self, changes: Vec<TypedChange>, away: BlocksAway) -> (Groups, GroupNumber) {
+        let number = self.next_number();
+        let deleted = self.with_one_more(Group {
+            number,
+            step: Step::Deleted,
+            changes: changes.into_iter().map(Arc::new).collect(),
+            away,
+        });
+        (deleted, number)
     }
 
     fn with_one_more(mut self, group: Group) -> Groups {
@@ -243,6 +266,7 @@ impl Groups {
         if let Some(turned) = from.pop() {
             to.push(Arc::new(Group {
                 number: turned.number,
+                step: turned.step,
                 changes: changes.into_iter().map(Arc::new).collect(),
                 away,
             }));

@@ -103,6 +103,7 @@ impl Followed {
     /// is in no block at all is named by the blocks it was typed in at first. A block that is lost does not show its
     /// text, so it is named too.
     pub fn changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<BlockNumber> {
+        let is_away = |block: BlockNumber| self.document.block(block).is_err();
         let is_in_the_text = |block: BlockNumber| {
             let shown = self.document.block(block);
             shown.is_ok_and(|block| block.bytes().is_some())
@@ -113,7 +114,7 @@ impl Followed {
             .flat_map(|(change, edits)| {
                 let texts = edits
                     .iter()
-                    .map(|edit| edit.blocks_with_its_text(&change.held_before));
+                    .map(|edit| edit.blocks_with_its_text(&change.held_before, is_away));
                 let unseen = texts.filter(|text| !text.is_seen(is_seen));
                 unseen
                     .flat_map(|text| text.whose(&change.typed_in, is_seen))
@@ -168,12 +169,18 @@ impl TextInBlocks {
 
 impl EditOfABlock {
     /// The text that this edit took out of `held`, the bytes of the blocks just before it, or brought back. One that
-    /// comes back is all in each block that it goes into.
-    fn blocks_with_its_text(&self, held: &[BlockBytes]) -> TextInBlocks {
+    /// comes back is all in each block that it goes into: the shown one, and those away that had it. A shown block that
+    /// had it before does not have it now when the place is no longer in it.
+    fn blocks_with_its_text(
+        &self,
+        held: &[BlockBytes],
+        is_away: impl Fn(BlockNumber) -> bool,
+    ) -> TextInBlocks {
         if let Edit::Moved { bytes, .. } = &self.edit {
             let had_it = self.where_it_lay.iter();
-            let had_it = had_it.filter(|(_, lay)| **lay == TypedIn::ThisStretch);
-            let goes_into = had_it.map(|(block, _)| *block).chain(self.block);
+            let away =
+                had_it.filter(|(block, lay)| **lay == TypedIn::ThisStretch && is_away(**block));
+            let goes_into = away.map(|(block, _)| *block).chain(self.block);
             let blocks = goes_into.map(|block| BlockBytes {
                 block,
                 bytes: bytes.clone(),
