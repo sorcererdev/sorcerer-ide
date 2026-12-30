@@ -1,6 +1,8 @@
 //! Following a place in the text through a change of which blocks there are: a block is divided, two are made
 //! one, or a block goes or is found again.
 
+use std::ops::Range;
+
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::out_of_date::is_up_to_date;
@@ -86,24 +88,71 @@ impl<'a> ThroughTheList<'a> {
         is_the_same.then_some(now)
     }
 
+    /// Where `bytes` of the block with this `number` are now, with the number of the one block that has them all. `None`
+    /// where they are not known to have the same text, or are in two blocks.
+    ///
+    /// Where a block ends the next one begins, and the bytes are in the one that has their text. A cursor has no bytes
+    /// and goes with the character it is on.
+    pub(crate) fn in_one_block(
+        &self,
+        number: u64,
+        bytes: &Range<usize>,
+    ) -> Option<(u64, Range<usize>)> {
+        let was = self.before.iter().find(|one| one.number == number)?;
+        let text = was.text.get(bytes.clone())?;
+        let at_the_cursor = was.text[bytes.start..].chars().next();
+        let with_the_cursor = bytes.start + at_the_cursor.map_or(0, char::len_utf8);
+        let sought = was.text.get(bytes.start..bytes.end.max(with_the_cursor))?;
+        let start = self
+            .start_of_the_text(sought, was, bytes.start)
+            .or_else(|| self.start_of_the_text(text, was, bytes.start))?;
+        Some((start.block, start.byte..start.byte + bytes.len()))
+    }
+
+    /// Where `text` begins now, all of it in one block. It was at `byte` of `was`.
+    fn start_of_the_text(&self, text: &str, was: &WireBlock, byte: usize) -> Option<Position> {
+        let is_there = |at: &Position| {
+            let mut blocks = self.after.iter();
+            let block = blocks.find(|one| one.number == at.block);
+            let from_there = block.and_then(|block| block.text.get(at.byte..));
+            from_there.is_some_and(|from_there| from_there.starts_with(text))
+        };
+        let at = Position {
+            block: was.number,
+            byte,
+        };
+        let on_its_line = self.on_its_line_in_each(was, at).find(is_there);
+        on_its_line.or_else(|| self.in_its_unchanged_block(was, at).filter(is_there))
+    }
+
     fn known_place(&self, at: Position) -> Option<Position> {
-        let was = self.before.iter().find(|one| one.number == at.block)?;
-        self.on_its_line(was, at).or_else(|| {
-            let is = self.after.iter().find(|one| one.number == at.block)?;
-            let is_as_it_was = is.text.get(..at.byte)? == was.text.get(..at.byte)?;
-            is_as_it_was.then_some(at)
-        })
+        let was = self.block_before(at)?;
+        self.on_its_line(was, at)
+            .or_else(|| self.in_its_unchanged_block(was, at))
+    }
+
+    /// The same byte of its own block, where all of the block up to it is as it was.
+    fn in_its_unchanged_block(&self, was: &WireBlock, at: Position) -> Option<Position> {
+        let is = self.after.iter().find(|one| one.number == at.block)?;
+        let is_as_it_was = is.text.get(..at.byte)? == was.text.get(..at.byte)?;
+        is_as_it_was.then_some(at)
     }
 
     /// The same line in a block that shows it at the same version of the file: in its own block, where that
     /// still has it, and otherwise in the first that does.
     fn on_its_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
-        let place = PlaceInFile::of(was, at.byte, self.before)?;
+        self.on_its_line_in_each(was, at).next()
+    }
+
+    /// The same in each block that has the line, in that order. The end of a block that is divided is on the first line
+    /// of the next one too.
+    fn on_its_line_in_each(&self, was: &WireBlock, at: Position) -> impl Iterator<Item = Position> {
+        let place = PlaceInFile::of(was, at.byte, self.before);
         let its_own = self.after.iter().filter(|one| one.number == was.number);
         its_own
             .chain(self.after)
             .filter(|one| are_of_one_text(one, was))
-            .find_map(|one| place.in_block(one, self.after))
+            .filter_map(move |one| place.as_ref()?.in_block(one, self.after))
     }
 
     /// The same byte of the block with the same number, or the end of its text where that is nearer. A block

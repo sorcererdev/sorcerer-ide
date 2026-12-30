@@ -4,19 +4,17 @@ use sorcerer_ide::protocol::messages::{
     WireDefinition, WireNode, WireReviewRow, WireRowIs, WireRowSeen,
 };
 
+use crate::columns::cut_in_the_middle;
 use crate::review_rows::count_text;
 use crate::review_step::Decision;
 
-/// The most characters of a name that the question has, and of the name of a file. A window of the size it opens with
+/// The most columns of a name that the question has, and of the name of a file. A window of the size it opens with
 /// has about 120 columns, and the lines and `y/n` stand behind the names.
 const MOST_OF_A_NAME: usize = 40;
 const MOST_OF_A_FILE: usize = 30;
 
 /// The same for the path of a file, and for the agents of a group: they stand alone.
 const MOST_OF_A_PATH: usize = 60;
-
-/// What stands for the middle of a name that is cut.
-const THE_MIDDLE: &str = "...";
 
 /// A question that is open: what the status row says, and what a yes does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +32,8 @@ pub(crate) enum AfterAYes {
         decision: Decision,
         rows: Vec<WireRowSeen>,
     },
+    /// The core forgets the task of this number.
+    ForgetTask(u64),
 }
 
 /// `node` of `file` is a definition, as the core gave it: deleting it is refused when it has changed since, or when the
@@ -95,6 +95,15 @@ impl Question {
             },
         }
     }
+
+    /// Whether to have the core forget the task `number`, which is over. The last words of its agent go with it:
+    /// `forget task 1? y/n`.
+    pub(crate) fn about_forgetting(number: u64) -> Question {
+        Question {
+            text: format!("forget task {number}? y/n"),
+            after_a_yes: AfterAYes::ForgetTask(number),
+        }
+    }
 }
 
 /// `, deleting 2 new files` where a reject of `rows` does that, and else nothing.
@@ -128,21 +137,4 @@ pub(crate) fn lines_text((first, last): (usize, usize)) -> String {
 pub(crate) fn file_name_text(file: &str) -> String {
     let last_part = file.rsplit('/').next().unwrap_or(file);
     cut_in_the_middle(last_part, MOST_OF_A_FILE)
-}
-
-/// `name`, or where it has more than `most` characters its beginning and its end: `abc...xyz` with 9 at most.
-pub(crate) fn cut_in_the_middle(name: &str, most: usize) -> String {
-    let characters: Vec<char> = name.chars().collect();
-    if characters.len() <= most {
-        return name.to_string();
-    }
-    let kept = most - THE_MIDDLE.len();
-    let at_the_end = kept / 2;
-    let beginning = characters[..kept - at_the_end].iter();
-    let end = characters[characters.len() - at_the_end..].iter();
-    beginning
-        .copied()
-        .chain(THE_MIDDLE.chars())
-        .chain(end.copied())
-        .collect()
 }

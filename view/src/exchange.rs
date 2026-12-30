@@ -45,9 +45,11 @@ pub(crate) enum Asked {
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
     Definition { look: usize },
     /// Something about the task whose instruction is in the prompt.
-    AboutATask(AskedAboutATask),
-    /// Something that nobody waits for any more.
-    ForNobody,
+    AboutATask {
+        asked: AskedAboutATask,
+        /// The request that went out. The code of the task may have changed since.
+        sent: Request,
+    },
     /// A definition, to be deleted.
     Deleted,
     /// Something about what is to review.
@@ -272,7 +274,8 @@ impl Exchange {
                 Some((request, Asked::Definition { look }))
             }
             Some(Wanted::AboutATask { asked, request }) => {
-                Some((request, Asked::AboutATask(asked)))
+                let sent = request.clone();
+                Some((request, Asked::AboutATask { asked, sent }))
             }
             Some(Wanted::Delete(definition)) => {
                 Some((request_to_delete(document, definition), Asked::Deleted))
@@ -418,15 +421,6 @@ impl Exchange {
         }
     }
 
-    /// The prompt has closed that the core was asked about, and another one is open.
-    pub(crate) fn the_definition_awaited_is_for_nobody(&mut self) {
-        if let Some(Asked::AboutATask(asked)) = self.awaited
-            && asked.what == AboutATask::WhichDefinition
-        {
-            self.awaited = Some(Asked::ForNobody);
-        }
-    }
-
     /// Whether a task is being given, so that what is in line was pressed for the code, with the prompt closed.
     pub(crate) fn is_giving_a_task(&self) -> bool {
         let is_given = |asked: AskedAboutATask| asked.what == AboutATask::Give;
@@ -434,7 +428,7 @@ impl Exchange {
     }
 
     fn awaits_a_task(&self) -> bool {
-        matches!(self.awaited, Some(Asked::AboutATask(asked)) if asked.what == AboutATask::Give)
+        matches!(&self.awaited, Some(Asked::AboutATask { asked, .. }) if asked.what == AboutATask::Give)
     }
 
     /// Whether something is still to be sent, but for a reading of the document.

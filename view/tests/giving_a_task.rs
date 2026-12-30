@@ -7,14 +7,17 @@ mod support;
 
 use sorcerer_ide::agents::NotStarted;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Request, WireBlock, WireDefinition, WireNode,
+    Answer, Message, Push, Request, WireBlock, WireDefinition, WireNode, WireTask,
 };
 use sorcerer_ide_view::frame::ChoiceIs;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, list_changed, lost, pushed, refused, replacing, version};
+use support::by_hand::{
+    answered, block_after, list_changed, lost, pushed, refused, replacing, text_of_main, version,
+};
 use support::{
-    A_PATH, Desk, SYSTEM_CLOCK_PATH, VERSION_A, block, press, view_of_blocks_with_mapping,
+    A_PATH, Chance, Clipboard, Desk, SYSTEM_CLOCK_PATH, VERSION_A, block, document, press,
+    view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -133,6 +136,18 @@ fn a_selection_that_no_definition_holds_has_the_file() {
     );
 }
 
+/// The core is asked about the first byte. The definition there may end before the selection does.
+#[test]
+fn a_definition_that_holds_only_the_first_selected_line_is_not_named() {
+    let mut view = view_of("fn now() {}\nfn b() {}\n");
+    press(&mut view, "V j space t");
+    view.next_request().unwrap();
+
+    view.take(found(now_here((1, 1))));
+
+    assert_eq!(prompt(&view), "task for lines 1-2 of a.rs: ");
+}
+
 #[test]
 fn where_there_is_no_definition_it_is_the_line() {
     let mut desk = Desk::on_version_a();
@@ -178,6 +193,22 @@ fn long_names_are_cut() {
     assert!(said.starts_with("task for fn the_first"), "{said}");
     assert!(said.ends_with("the_last: "), "{said}");
     assert!(said.chars().count() <= 60, "{said}");
+}
+
+/// Each of these characters takes two columns.
+#[test]
+fn a_long_name_of_wide_characters_is_cut_to_the_same_width() {
+    let mut view = view_of("fn a() {}\n");
+    press(&mut view, "space t");
+    view.next_request().unwrap();
+    view.take(found(WireDefinition {
+        name: "時計".repeat(20),
+        ..now_here((1, 1))
+    }));
+
+    // 19 columns of the beginning hold 9 of them, and 18 of the end hold 9 too.
+    let expected = "task for fn 時計時計時計時計時...計時計時計時計時計: ";
+    assert_eq!(prompt(&view), expected);
 }
 
 /// A file that does not parse has no definitions, and a task may be to mend it.
@@ -243,6 +274,26 @@ fn an_answer_for_a_prompt_that_was_closed_is_not_said_of_the_next() {
     assert_eq!(prompt(&desk.view), "task for line 3 of fixed_clock.rs: ");
 }
 
+/// The same where the definition of the first answer holds the new place too: it may hold a smaller one that does.
+#[test]
+fn an_answer_for_a_prompt_that_was_closed_names_nothing_in_the_next() {
+    let mut view = view_of("impl A {\n    fn now() {}\n}\n");
+    press(&mut view, "space t");
+    view.next_request().unwrap();
+    press(&mut view, "escape j space t");
+
+    view.take(found(WireDefinition {
+        word: "impl".to_string(),
+        name: "A".to_string(),
+        ..now_here((1, 3))
+    }));
+
+    assert_eq!(prompt(&view), "task for line 2 of a.rs: ");
+    view.next_request().unwrap();
+    view.take(found(now_here((2, 2))));
+    assert_eq!(prompt(&view), "task for fn now: ");
+}
+
 #[test]
 fn quotes_and_a_dash_are_sent_as_typed() {
     let mut desk = Desk::on_version_a().at(IN_NOW);
@@ -304,6 +355,36 @@ fn what_is_selected_stays_so() {
 
     assert_eq!(desk.view.covered(), before);
     assert_eq!(desk.view.context("mode"), Some("visual_line"));
+}
+
+/// Bound where a person types. The indent that `o` gave goes out first, so the task is for the text that is there then.
+#[test]
+fn a_task_from_an_indent_that_nobody_typed_after() {
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == insert and prompt == closed\"\nkeys.\"ctrl-x\" = \"give_task\"\n";
+    let mut desk = Desk::with_mapping(own, "  one\nend\n");
+    desk.press("o");
+    assert_eq!(desk.text(), "  one\n  \nend\n");
+
+    desk.press("ctrl-x a enter");
+
+    assert_eq!(desk.text(), "  one\n\nend\n");
+    let told = told(&desk, 0);
+    assert!(told.contains("- lines: 2-2\n"), "{told}");
+}
+
+/// An instruction is one line, so the lines of a text that is pasted are joined by blanks.
+#[test]
+fn all_the_lines_of_a_pasted_text_are_the_instruction() {
+    let held = "\n- add a test\r\n\n\t- name it well\n";
+    let mut desk = Desk::on_version_a().at(IN_NOW);
+    desk.clipboard = Clipboard::holding(held);
+
+    desk.press("space t cmd-v");
+
+    assert_eq!(
+        prompt(&desk.view),
+        "task for fn now: - add a test - name it well"
+    );
 }
 
 // --- The code meanwhile ----------------------------------------------------------------------------
@@ -412,6 +493,260 @@ fn the_place_is_that_of_the_moment_it_is_sent() {
     assert_eq!((range, last_change), ((9, 13), 1));
 }
 
+/// The block is divided, and the line of the task is in the new one.
+#[test]
+fn the_code_goes_along_when_its_block_is_divided() {
+    let mut view = view_of("one\ntwo\n");
+    open_where_no_definition_is(&mut view, "j V space t");
+    press(&mut view, "a");
+
+    let first = WireBlock {
+        finding: 1,
+        ..block(1, "one\n")
+    };
+    let second = WireBlock {
+        finding: 1,
+        lines: (2, 2),
+        ..block(2, "two\n")
+    };
+    view.take(list_changed(1, &[1, 2], vec![first, second]));
+    press(&mut view, "enter");
+
+    assert_eq!(place_given(&mut view), (2, (0, 4)));
+}
+
+/// The same for a definition between two others: where a block ends the next one begins, and the task stays with the
+/// block that has its text.
+#[test]
+fn a_definition_between_two_others_gets_a_block_of_its_own() {
+    for (keys, range) in [("j space t", (0, 0)), ("j V space t", (0, 4))] {
+        let mut view = view_of("one\ntwo\nsix\n");
+        press(&mut view, keys);
+        assert!(is_for_a_definition(&view.next_request().unwrap()));
+        view.take(found(now_here((2, 2))));
+        press(&mut view, "a");
+
+        let divided = |number, line, text: &str| WireBlock {
+            finding: 1,
+            lines: (line, line),
+            ..block(number, text)
+        };
+        let blocks = vec![
+            divided(1, 1, "one\n"),
+            divided(2, 2, "two\n"),
+            divided(3, 3, "six\n"),
+        ];
+        view.take(list_changed(1, &[1, 2, 3], blocks));
+        press(&mut view, "enter");
+
+        assert_eq!(place_given(&mut view), (2, range), "{keys}");
+    }
+}
+
+/// An agent writes the selected line anew: the task is for what stands there now.
+#[test]
+fn what_has_come_in_the_place_of_the_selected_line() {
+    let mut view = view_of("one\ntwo\nthree\n");
+    open_where_no_definition_is(&mut view, "j V space t");
+
+    view.take(pushed(replacing(1, (4, 8), "another\n")));
+    press(&mut view, "a enter");
+
+    assert_eq!(place_given(&mut view), (1, (4, 12)));
+}
+
+// --- The name of the definition --------------------------------------------------------------------
+
+/// Whatever the prompt names is what the agent is told of.
+#[test]
+fn a_definition_that_gets_another_name_meanwhile() {
+    let mut desk = Desk::on_version_a().at(IN_NOW);
+    desk.press("space t a");
+
+    let later = "fn later(&self) -> u8 {\n        7\n    }";
+    desk.core.agent_replaces(A_PATH, NOW, later);
+    desk.take_all_that_is_told();
+    desk.let_the_reply_come();
+    assert_eq!(prompt(&desk.view), "task for fn later: a");
+    desk.press("enter");
+
+    let told = told(&desk, 0);
+    assert!(told.contains("- definition: fn later, "), "{told}");
+}
+
+/// The name is shown for the text that the core was asked about, and goes at once with that. A change beside the
+/// definition leaves it.
+#[test]
+fn a_name_is_only_shown_for_the_text_it_was_asked_for() {
+    let mut view = view_of("fn now() {}\n\nfn b() {}\n");
+    press(&mut view, "space t");
+    view.next_request().unwrap();
+    view.take(found(now_here((1, 1))));
+    assert_eq!(prompt(&view), "task for fn now: ");
+
+    view.take(pushed(replacing(1, (16, 17), "c")));
+    assert_eq!(prompt(&view), "task for fn now: ");
+    assert_eq!(view.next_request(), None);
+
+    view.take(pushed(replacing(2, (3, 6), "at")));
+    assert_eq!(prompt(&view), "task for line 1 of a.rs: ");
+    assert!(is_for_a_definition(&view.next_request().unwrap()));
+    view.take(found(WireDefinition {
+        name: "at".to_string(),
+        ..now_here((1, 1))
+    }));
+    assert_eq!(prompt(&view), "task for fn at: ");
+}
+
+/// The answer is about the text from before the change, so it names nothing, and the core is asked again.
+#[test]
+fn an_answer_about_the_text_from_before_a_change() {
+    let mut view = view_of("fn now() {}\n");
+    press(&mut view, "space t");
+    view.next_request().unwrap();
+    view.take(pushed(replacing(1, (3, 6), "at")));
+
+    view.take(found(now_here((1, 1))));
+
+    assert_eq!(prompt(&view), "task for line 1 of a.rs: ");
+    assert!(is_for_a_definition(&view.next_request().unwrap()));
+}
+
+/// The file did not parse when the prompt opened. An agent mends it, and the whole of `now` is what is sent then.
+#[test]
+fn a_file_that_is_mended_meanwhile() {
+    let broken = "fn now() {\n    one(;\n}\n";
+    let mut view = view_of(broken);
+    press(&mut view, "j space t");
+    while let Some(request) = view.next_request() {
+        view.take(if is_for_a_definition(&request) {
+            refused("not_parsing")
+        } else {
+            document(vec![block(1, broken)])
+        });
+    }
+    assert_eq!(prompt(&view), "task for line 2 of a.rs: ");
+
+    view.take(pushed(replacing(1, (19, 20), ")")));
+
+    assert!(is_for_a_definition(&view.next_request().unwrap()));
+    view.take(found(now_here((1, 3))));
+    assert_eq!(prompt(&view), "task for fn now: ");
+}
+
+/// Whatever agents do around the function while the instruction is typed, the task goes to that function, and the prompt
+/// names it. What they do comes from fixed seeds.
+#[test]
+fn the_task_goes_to_its_function_whatever_is_done_around_it() {
+    for seed in 0..40 {
+        let mut chance = Chance(seed);
+        let own = chance.below(FUNCTIONS);
+        let mut desk = desk_with_the_cursor_in(own, &mut chance);
+        let selects = chance.is_one_in(2);
+        press(
+            &mut desk.view,
+            if selects { "V space t g" } else { "space t g" },
+        );
+        let mut so_far = format!("seed {seed}, f{own}, selects {selects}:");
+        let mut others: Vec<usize> = (0..FUNCTIONS).filter(|it| *it != own).collect();
+        for step in 0..5 {
+            so_far += &an_agent_acts_around(&desk, own, &mut others, step, &mut chance);
+            if chance.is_one_in(2) {
+                desk.let_the_reply_come();
+            }
+        }
+        desk.take_all_that_is_told();
+        desk.let_the_reply_come();
+        let label = prompt(&desk.view);
+        assert!(
+            label.ends_with(&format!("fn f{own}: g")),
+            "{so_far} {label}"
+        );
+
+        press(&mut desk.view, "enter");
+        desk.let_the_reply_come();
+
+        assert_closed(&desk.view);
+        let told = told(&desk, 0);
+        assert!(
+            told.contains(&format!("definition: fn f{own},")),
+            "{so_far} {told}"
+        );
+        assert_eq!(
+            told.contains("which the person selected"),
+            selects,
+            "{so_far}"
+        );
+    }
+}
+
+const FUNCTIONS: usize = 6;
+
+fn head_of_function(which: usize) -> String {
+    format!("fn f{which}() {{")
+}
+
+fn function(which: usize, lines: usize) -> String {
+    let body = (0..lines).map(|line| format!("    mark{which}_{line}();\n"));
+    format!(
+        "{}\n{}}}",
+        head_of_function(which),
+        body.collect::<String>()
+    )
+}
+
+/// A desk with [`FUNCTIONS`] functions, in one block or each in its own, and the cursor on a line of the function `own`.
+fn desk_with_the_cursor_in(own: usize, chance: &mut Chance) -> Desk {
+    let functions: Vec<String> = (0..FUNCTIONS).map(|which| function(which, 2)).collect();
+    let text = format!("use std;\n\n{}\n", functions.join("\n\n"));
+    let (mut desk, line) = if chance.is_one_in(2) {
+        (Desk::on_the_file(&text), own * 5 + 3)
+    } else {
+        let heads: Vec<String> = (0..FUNCTIONS).map(head_of_function).collect();
+        let heads: Vec<&str> = heads.iter().map(String::as_str).collect();
+        (Desk::on_nodes_of(&text, &heads), own * 4 + 1)
+    };
+    (0..line).for_each(|_| desk.press("j"));
+    desk
+}
+
+/// An agent takes out one of the `others`, writes it anew, or puts something above it or above the function `own`.
+fn an_agent_acts_around(
+    desk: &Desk,
+    own: usize,
+    others: &mut Vec<usize>,
+    step: usize,
+    chance: &mut Chance,
+) -> String {
+    let at = chance.below(others.len());
+    let other = others[at];
+    let head = head_of_function(other);
+    match chance.below(4) {
+        0 => {
+            others.remove(at);
+            desk.core.agent_takes_out(A_PATH, &head);
+            format!(" {other} goes")
+        }
+        1 => {
+            let lines = 1 + chance.below(4);
+            desk.core
+                .agent_replaces(A_PATH, &head, &function(other, lines));
+            format!(" {other} anew")
+        }
+        2 => {
+            let text = format!("struct S{step};");
+            desk.core
+                .agent_puts_above(A_PATH, &head_of_function(own), &text);
+            " above its own".to_string()
+        }
+        _ => {
+            let text = format!("fn g{step}() {{}}");
+            desk.core.agent_puts_above(A_PATH, &head, &text);
+            format!(" above {other}")
+        }
+    }
+}
+
 // --- What the core says ----------------------------------------------------------------------------
 
 #[test]
@@ -495,6 +830,43 @@ fn a_file_that_is_still_being_read() {
     assert_eq!(prompt(&view), "task for line 1 of a.rs: a");
 }
 
+/// The refusal is of a text that is not there any more, so the next look is at the document that is read before it.
+#[test]
+fn the_document_is_read_before_the_next_look() {
+    let mut view = view_of("one\n");
+    open_where_no_definition_is(&mut view, "space t");
+    press(&mut view, "a enter");
+    assert_eq!(place_given(&mut view), (1, (0, 0)));
+
+    view.take(refused("text_changed"));
+
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document(vec![block_after(1, "zero\none\n")]));
+    let Some(Request::GiveTask { last_change, .. }) = view.next_request() else {
+        panic!("the task is not given");
+    };
+    assert_eq!(last_change, 1);
+}
+
+/// The `x` behind the `enter` was for the block that went before the core had answered.
+#[test]
+fn a_key_behind_a_given_task_is_for_the_block_it_was_typed_in() {
+    let below = WireBlock {
+        lines: (5, 5),
+        ..block(2, "two\n")
+    };
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n"), below]);
+    open_where_no_definition_is(&mut view, "space t");
+    press(&mut view, "a enter x");
+    assert_eq!(place_given(&mut view), (1, (0, 0)));
+
+    view.take(list_changed(1, &[2], vec![]));
+    view.take(given());
+
+    assert_eq!(view.next_request(), None);
+    assert_closed(&view);
+}
+
 // --- The connection --------------------------------------------------------------------------------
 
 #[test]
@@ -534,6 +906,40 @@ fn a_core_that_goes_before_it_has_answered() {
     assert_eq!(started(&desk), 1);
     desk.press("escape");
     wait_for_the_status(&mut desk, "1 task working");
+}
+
+/// Another core may give the blocks other numbers. Block 1 is the code of the task only where it has the text that the
+/// person saw, in the same file.
+#[test]
+fn a_new_core_whose_block_1_is_another_one() {
+    let was = block(1, "fn now() {\n    one();\n}\n");
+    let after_the_new_connection = |blocks: Vec<WireBlock>| {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![was.clone()]);
+        press(&mut view, "space t");
+        view.next_request().unwrap();
+        view.take(found(now_here((1, 3))));
+        press(&mut view, "g o");
+        assert_eq!(prompt(&view), "task for fn now: go");
+        view.take(Input::LinkClosed);
+        view.take(Input::LinkOpened);
+        view.take(document(blocks));
+        prompt(&view)
+    };
+    let another_function = WireBlock {
+        version: version(9),
+        lines: (10, 12),
+        ..block(1, "fn b() {\n    two();\n}\n")
+    };
+    let of_another_file = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..was.clone()
+    };
+
+    let gone = "task for code that is gone: go";
+    assert_eq!(after_the_new_connection(vec![another_function]), gone);
+    assert_eq!(after_the_new_connection(vec![of_another_file]), gone);
+    let the_same = after_the_new_connection(vec![was.clone()]);
+    assert_eq!(the_same, "task for fn now: go");
 }
 
 // --- The status row --------------------------------------------------------------------------------
@@ -591,6 +997,44 @@ fn the_tasks_are_heard_of_while_a_definition_is_deleted() {
 /// Block 1 with `text`, of the file `a.rs`, on lines that are counted from 1.
 fn view_of(text: &str) -> View {
     view_of_blocks_with_mapping(BUILT_IN, vec![block(1, text)])
+}
+
+/// Opens the prompt with `keys`, and has the core say that the cursor is in no definition.
+fn open_where_no_definition_is(view: &mut View, keys: &str) {
+    press(view, keys);
+    assert!(is_for_a_definition(&view.next_request().unwrap()));
+    view.take(answered(Answer::Definition { found: None }));
+}
+
+fn is_for_a_definition(request: &Request) -> bool {
+    matches!(request, Request::DefinitionAt { .. })
+}
+
+/// The block and the bytes that the task is given for, which is sent now.
+fn place_given(view: &mut View) -> (u64, (usize, usize)) {
+    match view.next_request() {
+        Some(Request::GiveTask { block, range, .. }) => (block, range),
+        other => panic!("not given: {other:?}, {}", view.status()),
+    }
+}
+
+/// The core has started task 1.
+fn given() -> Input {
+    answered(Answer::TaskGiven {
+        task: WireTask {
+            number: 1,
+            title: "a".to_string(),
+            file: "src/a.rs".to_string(),
+            lines: (1, 1),
+            instruction: "a".to_string(),
+            given_at: 0,
+            state: "starting".to_string(),
+            tool: None,
+            why: None,
+            words: String::new(),
+            session: None,
+        },
+    })
 }
 
 /// The function `now` on `lines`.

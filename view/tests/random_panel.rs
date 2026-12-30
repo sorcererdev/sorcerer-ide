@@ -7,11 +7,13 @@
 
 mod support;
 
+use std::fmt::Debug;
+
 use sorcerer_ide::agents::main::TestPrograms;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
-use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request};
-use sorcerer_ide_view::frame::{Frame, Panel};
+use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request};
+use sorcerer_ide_view::frame::Panel;
 use sorcerer_ide_view::input::Input;
 use support::{A_PATH, Chance, Desk};
 
@@ -43,9 +45,9 @@ const FUNCTIONS: usize = 4;
 const CHANGED_SINCE: &str = "the code changed since";
 
 /// The keys to press, those more often that do more.
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 26] = [
     "j", "j", "j", "k", "k", "k", "tab", "ctrl-d", "ctrl-u", "a", "a", "a", "x", "x", "x", "y",
-    "y", "n", "g", "u", "ctrl-r", "enter", "s", "s",
+    "y", "n", "g", "u", "ctrl-r", "enter", "s", "s", "q", "space t",
 ];
 
 /// One thing that a person does with the panel open.
@@ -185,14 +187,16 @@ fn another_window_gives_a_task(desk: &Desk) {
     answer(&desk.core.protocol, request);
 }
 
-/// Up to 6 keys and turns of the wheel. Behind an `enter` there is only the wheel, as a key would be for the code. No `g`
+/// Up to 6 keys and turns of the wheel. Behind an `enter` or a `q` there is only the wheel, as a key would be for the
+/// code. Behind a `space t` the keys are an instruction, and an `enter` gives it. No `g`
 /// comes at once behind a `y`: the core may list a file for a moment longer that the `y` has deleted.
 fn some_done_by(chance: &mut Chance) -> Vec<Done> {
     let mut some = Vec::new();
     for _ in 0..1 + chance.below(6) {
         let key = Done::Key(KEYS[chance.below(KEYS.len())]);
         let turned = i32::try_from(chance.below(9)).unwrap() - 4;
-        let is_the_wheel = chance.is_one_in(4) || some.contains(&Done::Key("enter"));
+        let is_over = some.contains(&Done::Key("enter")) || some.contains(&Done::Key("q"));
+        let is_the_wheel = chance.is_one_in(4) || is_over;
         let reads_too_soon = key == Done::Key("g") && some.contains(&Done::Key("y"));
         some.push(if is_the_wheel || reads_too_soon {
             Done::Wheel(turned)
@@ -238,21 +242,17 @@ fn do_one_by_one(desk: &mut Desk, some: &[Done], so_far: &str) {
 
 fn press_and_see_what_is_let_go(desk: &mut Desk, key: &str, so_far: &str) -> LetGo {
     let before = desk.view.frame().panel;
-    let was_on_a_task = is_on_a_task(desk);
-    let heard = desk.link.messages_given().len();
+    let heard = desk.link.messages_given();
     desk.press(key);
     take_all_that_is_told(desk);
-    if key == "g" {
+    if key == "g" && !has_lost_a_task(&heard) {
         assert_nothing_new_was_read(before, desk.view.frame().panel, so_far);
     }
     let messages = desk.link.messages_given();
-    let answers = || messages[heard..].iter();
-    // The last row went: what was pressed for a row is not for a task.
-    let is_on_another = !was_on_a_task && is_on_a_task(desk);
-    if is_asking(desk) || answers().any(is_a_list_to_show) && key == "g" {
+    let mut answers = messages[heard.len()..].iter();
+    if is_asking(desk) || answers.clone().any(is_a_list_to_show) && key == "g" {
         LetGo::All
-    } else if answers().any(is_of_a_row_that_stays) || answers().any(is_a_decision) && is_on_another
-    {
+    } else if answers.any(is_of_a_row_that_stays) {
         LetGo::TheKeys
     } else {
         LetGo::Nothing
@@ -268,6 +268,23 @@ fn assert_nothing_new_was_read(before: Option<Panel>, after: Option<Panel>, so_f
     if !before.title.contains(CHANGED_SINCE) {
         assert_eq!(in_words(&after), in_words(&before), "{so_far}");
     }
+}
+
+/// Whether a task was there when the panel read its list, of which `messages` tell, or came since, and is not there now.
+/// Its header stays until the list is read again.
+fn has_lost_a_task(messages: &[Message]) -> bool {
+    let numbers = |message: &Message| match message {
+        Message::Push(Push::Tasks { tasks, .. }) => {
+            Some(tasks.iter().map(|task| task.number).collect::<Vec<_>>())
+        }
+        _ => None,
+    };
+    let read = messages.iter().rposition(is_a_list_to_show).unwrap_or(0);
+    let told_before = messages[..read].iter().rev().find_map(numbers);
+    let told_since = messages[read..].iter().filter_map(numbers);
+    let now = messages.iter().rev().find_map(numbers).unwrap_or_default();
+    let mut told = told_before.into_iter().chain(told_since).flatten();
+    told.any(|task| !now.contains(&task))
 }
 
 fn in_words(panel: &Panel) -> (String, Vec<String>, Option<usize>) {
@@ -289,22 +306,6 @@ fn is_of_a_row_that_stays(message: &Message) -> bool {
         })) => !changed.is_empty() || !refused.is_empty(),
         _ => false,
     }
-}
-
-fn is_a_decision(message: &Message) -> bool {
-    matches!(
-        message,
-        Message::Reply(Reply::Ok(Answer::Accepted { .. } | Answer::Rejected { .. }))
-    )
-}
-
-/// Whether the cursor of the panel is on the header of a task.
-fn is_on_a_task(desk: &Desk) -> bool {
-    let on_it = desk.view.frame().panel.and_then(|panel| {
-        let row = panel.rows.get(panel.cursor?)?;
-        Some(row.text.starts_with("▸ task") || row.text.starts_with("▾ task"))
-    });
-    on_it.unwrap_or(false)
 }
 
 fn is_asking(desk: &Desk) -> bool {
@@ -329,19 +330,21 @@ fn decided(desk: &Desk) -> Vec<Request> {
     asked
 }
 
-/// The frame without its status: a key takes a notice away, and one from the line does not.
-fn shown(desk: &Desk) -> Frame {
+/// What a person sees and where the cursor is, without the notices: a key takes one away, and one from the line does not.
+/// Nor are the rows of the code compared: a notice above a prompt takes one of them.
+fn shown(desk: &Desk) -> impl PartialEq + Debug {
     let frame = desk.view.frame();
-    let status = if is_asking(desk) {
-        frame.status
-    } else {
-        String::new()
-    };
-    Frame { status, ..frame }
+    let question = is_asking(desk).then_some(frame.status);
+    let label = frame.choices.map(|choices| choices.label);
+    let selected = desk.view.covered();
+    (frame.panel, question, label, frame.prompt, selected)
 }
 
-/// An `enter` has closed the panel.
+/// An `enter`, a `q` or a `space t` has closed the panel, and the last has left a prompt open.
 fn open_the_panel_again(desk: &mut Desk) {
+    if desk.view.frame().prompt.is_some() {
+        desk.press("escape");
+    }
     if desk.view.frame().panel.is_none() {
         desk.press("space r");
         take_all_that_is_told(desk);

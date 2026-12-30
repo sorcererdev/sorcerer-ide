@@ -171,7 +171,8 @@ it is `insert_text` with the prompt open or with the setting `typed = "into_the_
 so an unbound typed character goes into its line. While a question is open (`prompt == question`) every
 key and click that is not bound to `answer_yes` is `cancel`, whatever it is bound to; that is no finding.
 Code that has a definition deleted without that answer is one, and so is code that rejects a file which an agent
-made, or decides a whole group of the review panel, without it. While a panel is open over the document (`panel` is
+made, decides a whole group of the review panel, or has the core forget a task, without it. While a panel is open over
+the document (`panel` is
 not `closed`) only the layers whose condition names `panel` are in force, and a click or a drag is `cancel`; that is no
 finding either. A key of the document that reaches the code behind an open panel is one. The editor's code names no mode
 (`normal`, `visual`, `insert`): a mode is a context a mapping declares, and what it changes is a

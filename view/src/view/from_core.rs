@@ -162,10 +162,9 @@ impl View {
                 self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
             }
             (Some(Asked::Definition { look }), reply) => self.take_the_definition(look, reply),
-            (Some(Asked::AboutATask(asked)), reply) => {
-                self.take_the_answer_about_the_task(asked, reply);
+            (Some(Asked::AboutATask { asked, sent }), reply) => {
+                self.take_the_answer_about_the_task(asked, &sent, reply);
             }
-            (Some(Asked::ForNobody), _) => {}
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::Review(step)), reply) => {
                 self.take_the_answer_about_the_review(step, reply);

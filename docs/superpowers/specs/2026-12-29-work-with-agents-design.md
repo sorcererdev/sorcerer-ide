@@ -204,7 +204,7 @@ A new feature `review`, above `documents` and `agents`, below `protocol`. Its st
 
 - The header says `starting`, `working` with the tool it last called, `done`, `stopped` or `failed` with
   why. `tab` on it shows the instruction and the last words in full. `s` stops it, and its changes stay.
-- The status row says `1 task working` while one does. A header with no rows under it goes with `a` or `x`.
+- The status row says `1 task working` while one does. A header with no rows under it goes with `a` or `x`, after a yes.
 
 ### The model
 **A task is an instruction, the place it was given at, and one agent that the core started for it. The agent
@@ -285,15 +285,16 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
 5. **The end of the core:** the workspace is closed first, which can be refused for unsaved edits, then every agent is
    stopped, and then the core ends. So a refused `stop` stops no agent.
 6. **The header says `working since 14:05: replace_node`,** as `working 14 s` needs a clock that ticks, and the view has none.
-7. **Messages:** there is `ForgetTask { task }` too, for `a` on a header with no rows, and the push carries the tasks, not
-   only their count.
+7. **Messages:** there is `ForgetTask { task }` too, for `a` or `x` on a header with no rows, which asks first:
+   `forget task 1? y/n`. The push carries the tasks, not only their count.
 8. **Windows:** the core does not serve there, so no task can start.
 9. **A new watch is told of the tasks only when there are some.** So a window drops its list of tasks when its connection
    closes, and begins the next one with none.
 10. **An agent that has lost the core ends,** also when the core is killed: its bridge sends the end signal to the program
     that started it. A ticket stays good for one session, so an agent whose bridge died has lost the core too.
 11. **The prompt opens before the core has named the definition,** as what is typed at once is part of the instruction. Until
-    then the label names the lines: `task for line 36 of fixed_clock.rs: `. It closes only when the task has begun.
+    then the label names the lines: `task for line 36 of fixed_clock.rs: `. It does so again when the text of the
+    definition changes, until the core has named it anew. The prompt closes only when the task has begun.
 12. **`tab` on the header of a task shows and hides the instruction and the words.** The rows below it are always shown, so
     they need no key of their own, and the mark is `▸` until the words are shown.
 13. **The environment is the person's, but for four variables.** `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` is set, so an `@path`
@@ -305,6 +306,9 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
     own settings may allow one, and the core learns of it by the call.
 16. **Known limit: a bridge that is killed tells nobody.** If its agent answers all the same, the task is `done`. One that its
     bridge has ended gives no result, by the documentation, so it is `failed`.
+17. **Known limit: code that is gone stays gone.** When the code of a task is taken out while the instruction is typed, the
+    line can only be thrown away, also after an undo that brings the code back.
+18. **Known limit: a long instruction hides the start of its label.** The window shows the end of a line that is too long.
 
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,

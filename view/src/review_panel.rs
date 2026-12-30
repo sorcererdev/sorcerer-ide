@@ -128,8 +128,6 @@ pub(crate) enum ToDecide {
     Ask(Question),
     /// There is nothing to decide, for this reason.
     Nothing(&'static str),
-    /// The core is to forget this task, which is over and has no row.
-    Forget(u64),
     /// The task is forgotten already, and only its header is to go.
     TakeOut,
 }
@@ -424,7 +422,7 @@ impl ReviewPanel {
             EntryIs::Change { row, .. } => ToDecide::Now(vec![row.as_seen()]),
             EntryIs::Task { task, .. } if !self.has_a_row_behind(self.cursor) => match task.state {
                 State::AtWork | State::Stopping => ToDecide::Nothing(STILL_WORKING),
-                State::Over => ToDecide::Forget(task.number),
+                State::Over => ToDecide::Ask(Question::about_forgetting(task.number)),
                 State::Forgotten => ToDecide::TakeOut,
             },
             EntryIs::Task { task, .. } => self.to_decide_below(&task.name(), decision),
@@ -512,8 +510,22 @@ impl ReviewPanel {
 
     /// Takes out the header with the cursor, of a task that is forgotten. It stays where it has rows.
     pub(crate) fn take_out_the_task_at_the_cursor(&mut self) {
-        let at_the_cursor = self.entries.get(self.cursor).and_then(Entry::task);
-        let is_it = |entry: &Entry| match (entry.task(), at_the_cursor) {
+        self.take_out_the_header(self.cursor);
+    }
+
+    /// The same for the task `number` of the core there is now, wherever the cursor is: the wheel may have taken it along
+    /// while the question was open. A task of an earlier core with that number stands further down.
+    pub(crate) fn take_out_the_task(&mut self, number: u64) {
+        let mut tasks = self.entries.iter().map(Entry::task);
+        let header = tasks.position(|task| task.is_some_and(|task| task.number == number));
+        if let Some(header) = header {
+            self.take_out_the_header(header);
+        }
+    }
+
+    fn take_out_the_header(&mut self, header: usize) {
+        let header = self.entries.get(header).and_then(Entry::task);
+        let is_it = |entry: &Entry| match (entry.task(), header) {
             (Some(task), Some(sought)) => std::ptr::eq(task, sought),
             _ => false,
         };
@@ -592,12 +604,6 @@ impl ReviewPanel {
         entry.map_or(0, |entry| {
             stays[..*entry].iter().filter(|stays| **stays).count()
         })
-    }
-
-    /// Whether the cursor is on the header of a task.
-    pub(crate) fn is_on_a_task(&self) -> bool {
-        let entry = self.entries.get(self.cursor);
-        entry.is_some_and(|entry| entry.task().is_some())
     }
 
     /// Marks `rows`, which the core has not any more as they were read.

@@ -96,11 +96,6 @@ impl View {
                 self.give_notice(why.to_string());
                 Ran::GivesUp
             }
-            ToDecide::Forget(task) => {
-                self.exchange
-                    .ask_about_the_review(ReviewStep::ForgetTask(task));
-                Ran::Pauses
-            }
             ToDecide::TakeOut => {
                 self.in_the_panel(ReviewPanel::take_out_the_task_at_the_cursor);
                 Ran::GoesOn
@@ -224,7 +219,6 @@ impl View {
 
     /// The rows `done` leave the panel, and those that `changed` since they were read are marked. Then the cursor is not
     /// where the person who typed on expects it, so the keys in line are let go. Gives the files of the rows that went.
-    /// So they are where the last row went and the cursor is on the header of a task now, which they were not pressed for.
     fn take_the_rows_out(
         &mut self,
         decision: Decision,
@@ -234,20 +228,18 @@ impl View {
         let Some(panel) = self.keys.panel_mut() else {
             return Vec::new();
         };
-        let was_on_a_task = panel.is_on_a_task();
         panel.mark_as_changed(changed);
         let files = panel.take_out(decision, done);
-        let is_on_another = !was_on_a_task && panel.is_on_a_task();
-        if !changed.is_empty() || is_on_another {
+        if !changed.is_empty() {
             self.exchange.let_go_of_the_keys_in_line();
         }
         files
     }
 
-    /// Has the task at the cursor go from the panel, which the core does not have any more.
+    /// Has the task go from the panel, which the core does not have any more.
     fn take_the_task_out(&mut self, task: u64) {
         self.tasks.forget(task);
-        self.in_the_panel(ReviewPanel::take_out_the_task_at_the_cursor);
+        self.in_the_panel(|panel| panel.take_out_the_task(task));
     }
 
     fn say_why_they_stay(&mut self, refused: &[WireRowRefused]) {

@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use sorcerer_ide::protocol::messages::{WireAgent, WireReviewRow, WireRowIs};
 
 use crate::choosing::last_part;
+use crate::columns::cut_in_the_middle;
 use crate::local_time::LocalTime;
-use crate::question::cut_in_the_middle;
 
-/// The most characters of the name of a change and of its file. A window of the size it opens with has about 120
+/// The most columns of the name of a change and of its file. A window of the size it opens with has about 120
 /// columns, and the lines and the counts stand behind the two.
 const MOST_OF_A_NAME: usize = 32;
 const MOST_OF_A_FILE: usize = 36;

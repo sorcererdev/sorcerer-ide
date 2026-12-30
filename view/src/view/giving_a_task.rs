@@ -1,7 +1,7 @@
 //! Giving an agent a task: the prompt for the instruction, the code that it is about, and what the core answers.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireBlockChange, WireRefusal,
+    Answer, Reply, Request, WireBlock, WireBlockChange, WireDefinition, WireRefusal,
 };
 
 use crate::actions::action::Action;
@@ -88,8 +88,6 @@ impl View {
             return Ran::GivesUp;
         };
         self.set_prompt(Some(Prompt::for_a_task(code)));
-        self.exchange.the_definition_awaited_is_for_nobody();
-        self.ask_if_there_is_code(AboutATask::WhichDefinition.at_first());
         Ran::GoesOn
     }
 
@@ -148,7 +146,12 @@ impl View {
 
     /// The blocks are others than those of `before`.
     pub(super) fn carry_the_code_of_the_task(&mut self, before: &DocumentCopy) {
-        self.change_the_code_of_the_task(|code, blocks| code.carried(before.blocks(), blocks));
+        let before = before.blocks();
+        if self.opening.awaits_the_document() {
+            self.change_the_code_of_the_task(|code, now| code.carried_to_another_core(before, now));
+        } else {
+            self.change_the_code_of_the_task(|code, now| code.carried(before, now));
+        }
     }
 
     fn change_the_code_of_the_task(
@@ -218,11 +221,22 @@ impl View {
     }
 
     /// While the core is still to be asked, the code may move, or go, and the prompt may close. The core is asked about
-    /// the code as it is by then.
+    /// the code as it is by then. It is asked anew for the definition once the text has changed that it named.
     pub(super) fn ask_about_the_task_as_it_is_now(&mut self) {
-        if let Some(asked) = self.exchange.question_about_a_task() {
-            self.ask_if_there_is_code(asked);
+        match self.exchange.question_about_a_task() {
+            Some(asked) => self.ask_if_there_is_code(asked),
+            None if self.is_to_ask_for_the_definition() => {
+                self.ask_if_there_is_code(AboutATask::WhichDefinition.at_first());
+            }
+            None => {}
         }
+    }
+
+    /// Whether the core has not named the definition of the code there is now, and nothing else is to be done first.
+    fn is_to_ask_for_the_definition(&self) -> bool {
+        let code = self.prompt().and_then(Prompt::code_of_the_task);
+        let is_free = self.settled() && !self.core_is_gone() && !self.exchange.has_a_line();
+        is_free && code.is_some_and(CodeOfATask::is_to_be_asked_about)
     }
 
     /// Asks for `asked`. Where there is no code to ask about, a task is not given, which is said, and a definition is not
@@ -237,19 +251,19 @@ impl View {
 
     /// Takes the answer to `asked`. A refusal may be of a text that is not there any more, so the document is read before
     /// the next look, but where the core only has not read the file yet.
-    pub(super) fn take_the_answer_about_the_task(&mut self, asked: AskedAboutATask, reply: &Reply) {
+    pub(super) fn take_the_answer_about_the_task(
+        &mut self,
+        asked: AskedAboutATask,
+        sent: &Request,
+        reply: &Reply,
+    ) {
         match (asked.what, reply) {
+            (AboutATask::WhichDefinition, _) if !self.would_ask_the_same(sent) => {}
             (_, Reply::Refused(refusal)) => self.take_a_refusal_about_the_task(asked, refusal),
-            (
-                AboutATask::WhichDefinition,
-                Reply::Ok(Answer::Definition {
-                    found: Some(definition),
-                }),
-            ) => self.change_the_code_of_the_task(|code, blocks| {
-                let block = blocks.iter().find(|block| block.number == code.block)?;
-                Some(code.in_the_definition(definition, block))
-            }),
-            (AboutATask::WhichDefinition, Reply::Ok(_)) => {}
+            (AboutATask::WhichDefinition, Reply::Ok(Answer::Definition { found })) => {
+                self.name_the_definition(found.as_ref());
+            }
+            (AboutATask::WhichDefinition, Reply::Ok(_)) => self.name_the_definition(None),
             (AboutATask::Give, Reply::Ok(Answer::TaskGiven { .. })) => self.set_prompt(None),
             (AboutATask::Give, Reply::Ok(_)) => {
                 self.not_given_saying(NO_ANSWER_ABOUT_THE_TASK.to_string());
@@ -257,7 +271,14 @@ impl View {
         }
     }
 
-    /// Looks again, unless a person has asked for something else meanwhile: then the prompt goes on naming the lines.
+    /// Whether `sent`, which asked for a definition, is what the core would be asked now. Otherwise the code has changed
+    /// since, or it is that of another prompt, and the answer would name something else.
+    fn would_ask_the_same(&self, sent: &Request) -> bool {
+        let now = self.request_about_the_task(AboutATask::WhichDefinition);
+        now.is_ok_and(|now| now == *sent)
+    }
+
+    /// Looks again, unless a person has asked for something else meanwhile: then the core is asked anew after that.
     fn take_a_refusal_about_the_task(&mut self, asked: AskedAboutATask, refusal: &WireRefusal) {
         match asked.once_more(refusal) {
             Some(AskedAboutATask {
@@ -271,16 +292,22 @@ impl View {
                 self.ask_if_there_is_code(once_more);
             }
             None if asked.what == AboutATask::Give => self.not_given_saying(refusal.text.clone()),
-            None => {}
+            None => self.name_the_definition(None),
         }
     }
 
+    /// Has the prompt name `found`, the definition that the code is in, or none.
+    fn name_the_definition(&mut self, found: Option<&WireDefinition>) {
+        self.change_the_code_of_the_task(|code, blocks| {
+            let block = blocks.iter().find(|block| block.number == code.block)?;
+            Some(code.in_the_definition(found, block))
+        });
+    }
+
     /// The task is not given: says `why`, with the line still there. The keys in line were pressed for the code, once the
-    /// prompt had closed, and are let go: they would go into the line. An instruction that was typed at once came before
-    /// the core was asked for the definition, so that is asked now.
+    /// prompt had closed, and are let go: they would go into the line.
     fn not_given_saying(&mut self, why: String) {
         self.exchange.let_go_of_the_keys_in_line();
         self.end_the_row_saying(why);
-        self.ask_if_there_is_code(AboutATask::WhichDefinition.at_first());
     }
 }

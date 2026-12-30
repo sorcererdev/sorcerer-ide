@@ -315,11 +315,14 @@ keys."u" = { do = "undo", name = "undo" }
 keys."ctrl-r" = { do = "redo", name = "redo" }
 keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
 keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
-# These are for the code: they add and remove a block, and list the lines. Where they are pressed here, their last key
-# accepts, rejects and stops nothing.
-keys."space a" = { do = "cancel", name = "nothing: it is for the code" }
+# What begins a line to type closes the panel first. The line would else be typed into the panel, where an `a` accepts.
+keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
+keys."space a" = { do = ["close_panel", "add_to_document"], name = "close, and add a block" }
+keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
+keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
+keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
+# This is for the code, and takes a block out. Its last key rejects nothing here.
 keys."space x" = { do = "cancel", name = "nothing: it is for the code" }
-keys."space s s" = { do = "cancel", name = "nothing: it is for the code" }
 wheel = "scroll_with_wheel"
 
 [[layer]]

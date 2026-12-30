@@ -3,15 +3,16 @@
 
 use sorcerer_ide::protocol::messages::WireTask;
 
+use crate::columns::{cut_at_the_end, cut_in_the_middle, length_within};
 use crate::local_time::LocalTime;
-use crate::question::{cut_in_the_middle, lines_text};
+use crate::question::lines_text;
 
-/// The most characters of the title and of the words in a header. A window of the size it opens with has about 120
+/// The most columns of the title and of the words in a header. A window of the size it opens with has about 120
 /// columns.
 const MOST_OF_A_TITLE: usize = 40;
 const MOST_OF_THE_WORDS: usize = 50;
 
-/// The most characters of a line below the header, and of the path in the first of them. Longer lines go on in the next.
+/// The most columns of a line below the header, and of the path in the first of them. Longer lines go on in the next.
 const MOST_OF_A_LINE: usize = 100;
 const MOST_OF_A_PATH: usize = 50;
 
@@ -140,7 +141,11 @@ fn wrapped(text: &str) -> Vec<String> {
 fn pieces(line: &str) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut left = line;
-    while let Some((most, _)) = left.char_indices().nth(MOST_OF_A_LINE) {
+    loop {
+        let most = length_within(left, MOST_OF_A_LINE);
+        if most == left.len() {
+            break;
+        }
         let blank = left[..most].rfind(' ').map(|blank| blank + 1);
         // A blank among those that a line begins with would leave an empty piece.
         let fits = blank.filter(|end| !left[..*end].trim().is_empty());
@@ -156,11 +161,4 @@ fn pieces(line: &str) -> Vec<String> {
 fn on_one_line(line: &str) -> String {
     let line = line.replace('\t', TAB);
     line.chars().filter(|it| !it.is_control()).collect()
-}
-
-fn cut_at_the_end(text: &str, most: usize) -> String {
-    match text.char_indices().nth(most) {
-        Some((end, _)) => format!("{}...", text[..end].trim_end()),
-        None => text.to_string(),
-    }
 }

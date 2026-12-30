@@ -1210,16 +1210,23 @@ names them.
 
   **An instruction to an agent is typed in the prompt, at once.** `give_task` opens the prompt with no word from the
   core (`view/giving_a_task.rs`), so what is typed ahead goes into its line. What the task is about is one value
-  (`code_of_a_task.rs`): the bytes that were selected, or the cursor, in one block, and the definition around them once
-  the core has named it, which is asked in the background. The bytes are moved by each edit and carried through each
-  reading of the document as the selections are, and the label before the line is worked out from them for each frame:
-  `task for lines 36-37 of fn now: `. An agent that writes the code anew leaves the task on what came in its place, and
-  code that is gone is said to be gone. `prompt_accept` sends the place as it is at that moment. The prompt closes when
+  (`code_of_a_task.rs`): the bytes that were selected, or the cursor, in one block, and the definition around them. The
+  bytes are moved by each edit and carried through each reading of the document as the selections are, and the label
+  before the line is worked out from them for each frame: `task for lines 36-37 of fn now: `. **A definition is named only
+  for the text that the core was asked about.** When that text changes, the name goes, the label says the lines, and the
+  core is asked again once it has nothing else to do. An answer to a question that would not be asked now is not used. An
+  agent that writes the code anew leaves the task on what came in its place, and code that is gone is said to be gone.
+  After a new connection the code is gone too, but where all the text of its block is still there, as another core may
+  give the block's number to other code. `prompt_accept` sends the place as it is at that moment. The prompt closes when
   the core says that the task began and not before: after a refusal, or a link that closed, the line is still there, with
   why on the row above it. A refusal lets go of the keys in line, which were for the code behind the prompt. Nothing is
-  sent a second time by itself but after `not_read_yet` and the like, 3 times in all. The window shows the end of a line
-  that is longer than it is wide. How many tasks are at work comes from the core's push, taken even while a definition is
-  being deleted, and is the last thing in the status row.
+  sent a second time by itself but after `not_read_yet` and the like, 3 times in all. An instruction is one line: the
+  lines of a text that is pasted are joined by blanks. How many tasks are at work comes from the core's push, taken even
+  while a definition is being deleted, and is the last thing in the status row.
+
+  Two limits are known. The window shows the end of a line that is longer than it is wide, so with a long instruction the
+  start of the label is out of sight. And code that is gone stays gone, also after an undo that brings it back: the line
+  that was typed can then only be thrown away.
 
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
@@ -1275,16 +1282,20 @@ names them.
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,
   `working since 14:05: replace_node`, `stopping`, `done: ` or `stopped: ` with the first line of the agent's words, or
-  `failed: ` with why. `open_row` shows the instruction and all the words above the rows, wrapped at 100 characters. A push
+  `failed: ` with why. `open_row` shows the instruction and all the words above the rows, wrapped at 100 columns; a wide
+  character takes two of them (`columns.rs`). A push
   of the tasks says each header anew and puts a new one on top. It takes no header and no row away, and the window moves
   along, so the row with the cursor stays where the person sees it: a key is never for another one than was read. A task
   that the core does not have any more, as when it ended or another window had the task forgotten, stays as `forgotten`
   until the list is read again. A task is known by its number, its time and its instruction, so task 1 of another core is
   another one, and the same core has the same after a lost connection. `stop_task` runs on a header that is `starting` or
   `working` and does nothing elsewhere. The program may take up to 4 seconds to end, and the header says `stopping` until
-  then. `accept` and `reject` on a header with rows are for those; with none they have the core forget a task that is over.
-  The header stays when its last row goes, and the keys in line behind that row are let go, as they were not meant for the
-  task.
+  then. `accept` and `reject` on a header with rows are for those. With none, on a task that is over, they ask
+  `forget task 1? y/n`, and a yes has the core forget it. So a key that was meant for the last row and comes to the header
+  forgets nothing by itself.
+
+  What begins a line to type (`give_task`, `add_block`, `search_lines`, a search, a command) closes the panel first. The
+  built-in mapping says so, as two actions of one key: else what is typed next would be keys of the panel.
 
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the

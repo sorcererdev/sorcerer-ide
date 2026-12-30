@@ -126,7 +126,8 @@ Copy and paste go through the system's clipboard. What `y`, `d`, `c` and `x` tak
 program, and `p` pastes what is on it, whoever copied it. `P` over a selection does not copy what it replaces, so
 one text can be pasted over several. `cmd-c` copies the selection, or the whole line with nothing selected, and
 `cmd-x` takes it out too. `cmd-v` puts the text in at the cursor, or in place of the selection, as if you had
-typed it. All three work while you type, and `cmd-v` in the prompt puts in the first line of the text.
+typed it. All three work while you type. `cmd-v` in the prompt puts in the first line of the text, and all its lines as
+one where you type a task for an agent.
 
 A new line begins as deep as the line above it, and one level deeper after an opening bracket (in YAML also after a
 `:`). A closing bracket typed first on a line gives the line the depth of the one that opened it. While you type,
@@ -155,7 +156,8 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   clipboard.
 - `space t` gives an agent a task: about the selection, or the definition that the cursor is in, or its line where there
   is none. The prompt says which, `task for fn now: `. Type what the agent is to do and press `enter`; `escape` gives
-  nothing. The core then starts your own `claude` program, which has to be installed and logged in, with the tools of the
+  nothing. A text of several lines that you paste there becomes one line. The core then starts your own `claude` program,
+  which has to be installed and logged in, with the tools of the
   core and no others. At most 4 tasks are at work at once, and the status row says how many are. A refusal says why above
   the prompt, and what you typed stays there. The agents end with the core. The program keeps its own record of the
   conversation, as it does for any other.
@@ -166,7 +168,8 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   margin, and `] c` and `[ c` go to the next ones and to those before.
 - The tasks stand first in that list, each with what its agent changed, and say how they go. On such a line `s` stops the
   agent, which can take 4 seconds, and what it changed stays; `tab` shows all that you asked and all that it said; and `a`
-  or `x` takes a task out that is over and has no changes left. The core keeps the last 20 tasks, until it ends.
+  or `x` takes a task out that is over and has no changes left, after `forget task 1? y/n`. The core keeps the last 20
+  tasks, until it ends. `space t`, `space a`, `space s s`, `/` and `:` close the list and then do what they always do.
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back. A block that is not found in
 its file says `lost` in its header and keeps the last

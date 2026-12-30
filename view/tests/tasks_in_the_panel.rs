@@ -299,6 +299,20 @@ fn long_titles_and_words_are_cut_and_wrapped() {
     assert_eq!(shown.matches('x').count(), 250);
 }
 
+/// Each of these characters takes two columns, so half as many fit.
+#[test]
+fn wide_characters_are_cut_and_wrapped_at_the_same_width() {
+    let words = "時計".repeat(60);
+    let mut view = view_with(&[done(1, &words, &words)], vec![]);
+    press(&mut view, "tab");
+
+    let wide = |row: &String| row.matches(['時', '計']).count();
+    let shown: Vec<usize> = read(&view)[1..].iter().map(wide).collect();
+
+    // The header has 18 of the title and 25 of the words. The lines below it have 50 each: the instruction and the words.
+    assert_eq!(shown, [18 + 25, 0, 50, 50, 20, 0, 50, 50, 20]);
+}
+
 #[test]
 fn a_row_by_two_sessions_is_in_no_task() {
     let both = WireReviewGroup {
@@ -438,7 +452,7 @@ fn s_elsewhere_does_nothing() {
     let mut view = view_with_one_task_at_work();
     let before = view.frame();
 
-    for keys in ["s", "j s", "j s", "k k k space s s", "space s"] {
+    for keys in ["s", "j s", "j s", "space s"] {
         press(&mut view, keys);
         assert_eq!(view.next_request(), None, "{keys}");
     }
@@ -468,13 +482,17 @@ fn a_stop_that_is_refused_says_why() {
 // --- Forgetting ------------------------------------------------------------------------------------
 
 #[test]
-fn a_task_with_no_rows_is_forgotten() {
+fn a_task_with_no_rows_is_forgotten_after_a_yes() {
     for key in ["a", "x"] {
         let tasks = [done(1, "one", ""), done(2, "two", "")];
         let mut view = view_with(&tasks, vec![]);
 
         press(&mut view, key);
-        assert!(!is_asking(&view));
+        assert_eq!(view.frame().status, "forget task 2? y/n");
+        press(&mut view, "n");
+        assert_eq!(view.next_request(), None);
+        press(&mut view, key);
+        press(&mut view, "y");
         assert_eq!(view.next_request(), Some(Request::ForgetTask { task: 2 }));
         view.take(answered(Answer::TaskForgotten));
         assert_eq!(read(&view), ["nothing to review", "▸ task 1  one  done"]);
@@ -485,10 +503,31 @@ fn a_task_with_no_rows_is_forgotten() {
         assert_eq!(read(&view).len(), 2);
 
         press(&mut view, key);
+        press(&mut view, "y");
         assert_eq!(view.next_request(), Some(Request::ForgetTask { task: 1 }));
         view.take(refused("no_such_task"));
         assert_eq!(read(&view), ["nothing here"]);
     }
+}
+
+/// The wheel scrolls while the question is open, and takes the cursor along to another task. That one stays.
+#[test]
+fn the_wheel_behind_the_question_changes_nothing_of_what_is_forgotten() {
+    let tasks: Vec<WireTask> = (1..=20).map(|number| done(number, "go", "")).collect();
+    let mut view = view_with(&tasks, vec![]);
+    view.take(Input::Resize { rows: 8 });
+    press(&mut view, "a");
+    assert_eq!(view.frame().status, "forget task 20? y/n");
+
+    view.take(Input::Wheel { rows: 5 });
+    assert_eq!(at_the_cursor(&view), "▸ task 15  go  done");
+    press(&mut view, "y");
+    assert_eq!(view.next_request(), Some(Request::ForgetTask { task: 20 }));
+    view.take(answered(Answer::TaskForgotten));
+
+    assert_eq!(at_the_cursor(&view), "▸ task 15  go  done");
+    press(&mut view, "k k k k k k");
+    assert_eq!(at_the_cursor(&view), "▸ task 19  go  done");
 }
 
 #[test]
@@ -525,9 +564,10 @@ fn a_key_on_the_header_of_a_task_with_rows_asks_about_them() {
     assert_eq!(read(&view)[0], "to review: 1 change by 1 agent");
 }
 
-/// The first `a` is for the last row. What was typed behind it was for a row too, and not for the task.
+/// Each `a` is pressed before the one in front of it was answered. The last words of the task are lost with it, so that is
+/// asked first.
 #[test]
-fn an_a_typed_ahead_forgets_no_task() {
+fn an_a_held_down_ends_at_a_question() {
     let groups = vec![of_the_task(1, vec![a_function("a", 1)])];
     let mut view = view_with(&[done(2, "two", ""), done(1, "one", "")], groups);
     press(&mut view, "a a a");
@@ -536,8 +576,51 @@ fn an_a_typed_ahead_forgets_no_task() {
     view.take(accepted(vec![seen("a", 1)]));
 
     assert_eq!(view.next_request(), None);
+    assert_eq!(view.frame().status, "forget task 1? y/n");
     assert_eq!(at_the_cursor(&view), "▸ task 1  one  done");
     assert_eq!(read(&view).len(), 3);
+}
+
+/// The person has pressed `q`, so the next key is for the code. The `s` would stop the task.
+#[test]
+fn a_q_behind_the_last_a_closes_the_panel() {
+    let groups = vec![of_the_task(1, vec![a_function("a", 1)])];
+    let mut view = view_with(&[working(1, "one")], groups);
+    press(&mut view, "a q");
+    view.next_request().unwrap();
+    view.take(accepted(vec![seen("a", 1)]));
+
+    press(&mut view, "s");
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.frame().panel, None);
+}
+
+// --- Beginning a line to type ----------------------------------------------------------------------
+
+/// A line that is typed is never taken for keys of the panel: the `a` of `make` accepts nothing, the `u` of `use` takes
+/// nothing back, and the `s` stops no task.
+#[test]
+fn what_begins_a_line_closes_the_panel_first() {
+    for keys in ["space t", "space a", "space s s", "/", ":"] {
+        for (letters, line) in [("m a k e", "make"), ("u s e", "use")] {
+            let mut view = view_with_one_task_at_work();
+
+            press(&mut view, "k");
+            press(&mut view, keys);
+            press(&mut view, letters);
+
+            let asked = view.next_request();
+            let is_harmless = matches!(
+                asked,
+                None | Some(Request::DefinitionAt { .. } | Request::Files)
+            );
+            assert!(is_harmless, "{keys} {letters}: {asked:?}");
+            view.take(answered(Answer::Files(Vec::new())));
+            assert_eq!(view.frame().panel, None, "{keys}");
+            assert_eq!(view.frame().prompt.as_deref(), Some(line), "{keys}");
+        }
+    }
 }
 
 // --- With a core -----------------------------------------------------------------------------------
@@ -575,7 +658,7 @@ fn a_task_from_its_instruction_to_its_end() {
     desk.press("j a");
     assert_eq!(desk.view.frame().panel.unwrap().title, "nothing to review");
     assert!(shows(&desk.view, "task 1"));
-    desk.press("a");
+    desk.press("a y");
     assert_eq!(read(&desk.view), ["nothing here"]);
 }
 

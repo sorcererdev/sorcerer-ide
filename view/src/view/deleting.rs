@@ -9,6 +9,7 @@ use crate::actions::row::Ran;
 use crate::actions::run::cannot_run_text;
 use crate::out_of_date::why_out_of_date;
 use crate::question::{AfterAYes, Question};
+use crate::review_step::ReviewStep;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -151,7 +152,7 @@ impl View {
 
     // --- The answer ---
 
-    /// Closes the question, and has the core delete what it is about. What is pressed from now on is for where the
+    /// Closes the question, and has the core do what it is about. What is pressed from now on is for where the
     /// cursor is after that.
     pub(crate) fn do_what_was_asked_about(&mut self) -> Ran {
         let Some(question) = self.question().cloned() else {
@@ -164,6 +165,11 @@ impl View {
                 Ran::Pauses
             }
             AfterAYes::Decide { decision, rows } => self.have_the_rows_decided(decision, rows),
+            AfterAYes::ForgetTask(task) => {
+                let step = ReviewStep::ForgetTask(task);
+                self.exchange.ask_about_the_review(step);
+                Ran::Pauses
+            }
         }
     }
 

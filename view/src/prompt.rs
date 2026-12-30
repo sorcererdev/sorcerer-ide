@@ -133,8 +133,21 @@ impl Prompt {
 
     /// The prompt with `text` added at the end of its line: `mo` with `v` is `mov`.
     pub fn with(self, text: &str) -> Prompt {
-        let line = format!("{}{text}", self.line);
+        let line = format!("{}{}", self.line, self.on_one_line(text));
         self.with_the_line(line)
+    }
+
+    /// `text` as the line takes it, which has no line end: `one` of `one\ntwo`. An instruction for an agent is all that was
+    /// written, so there it is `one two`.
+    fn on_one_line(&self, text: &str) -> String {
+        let mut lines = text.split(['\r', '\n']);
+        match self.asks_for {
+            AsksFor::ATask(_) if text.contains(['\r', '\n']) => {
+                let lines = lines.map(str::trim).filter(|line| !line.is_empty());
+                lines.collect::<Vec<_>>().join(" ")
+            }
+            _ => lines.next().unwrap_or_default().to_string(),
+        }
     }
 
     /// The prompt without its last character: `mo` becomes `m`. With an empty line it is

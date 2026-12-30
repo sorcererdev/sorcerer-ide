@@ -43,10 +43,9 @@ impl View {
     }
 
     /// Has the row go on with an `insert_text` of the clipboard's text, which is then typed text like any
-    /// other. The prompt holds one line, and gets the first of the text without its line end.
+    /// other. The prompt holds one line, and [`Prompt::with`] says what of the text goes into it.
     pub(crate) fn insert_the_clipboard(&mut self) -> Ran {
         match self.text_of_the_clipboard() {
-            Ok(text) if self.prompt().is_some() => insert_of(first_line_of(&text)),
             Ok(text) => insert_of(&text),
             Err(ran) => ran,
         }
@@ -120,9 +119,4 @@ impl View {
 
 fn insert_of(text: &str) -> Ran {
     Ran::GoesOnWith(Action::InsertText(Some(text.to_string())))
-}
-
-/// `a` of `a\r\nb`, and nothing of `\nb`.
-fn first_line_of(text: &str) -> &str {
-    text.split(['\r', '\n']).next().unwrap_or_default()
 }
