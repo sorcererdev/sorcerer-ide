@@ -524,6 +524,32 @@ fn a_text_that_comes_back_goes_into_the_away_block_that_had_it_too() {
     assert_eq!(core.shows(), [(around, "## T\n\n### B\n\nb\n".to_string())]);
 }
 
+/// `b` was emptied, and the blank line typed in its block is gone again. As that is all made once more, the first
+/// redo leaves `b` empty right above `c`, and a finding gives its place to `c`. With `c` out no block is there any
+/// more, so the line that comes and goes is in none. It is still said whose it was.
+#[test]
+fn a_text_that_is_in_no_block_any_more_is_named_by_the_block_it_was_typed_in() {
+    let core = Core::over(A_PATH, SCENE);
+    core.add(A_PATH, "fn b() {");
+    core.add(A_PATH, "fn c() {}");
+    core.empty(1);
+    core.take_out(2);
+    core.type_in(1, 0..0, "\n");
+    core.type_in(1, 0..1, "");
+    for _ in 0..4 {
+        core.undo();
+    }
+
+    core.redo();
+    core.settle(A_PATH);
+    assert_eq!(core.order(), [2]);
+    assert_turned(&core.redo(), &[], &[]);
+
+    assert_turned(&core.redo(), &[], &[1]);
+    assert_turned(&core.redo(), &[], &[1]);
+    assert_turned(&core.undo(), &[], &[1]);
+}
+
 // Other blocks over it
 
 #[test]

@@ -1,6 +1,7 @@
 //! The groups of a document: which typed edits are one undo, which blocks went by one, and in what order they are
 //! undone.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -65,6 +66,9 @@ pub struct TypedChange {
     /// The bytes that each block of the file had just before the change. When the change is taken back,
     /// they say which block a text that comes back belongs to, while that block is there.
     pub held_before: Vec<BlockBytes>,
+    /// The blocks that a person typed it in. An undo and a redo of it keep them, also once a finding took such a
+    /// block out: they name the text where no block has it.
+    pub typed_in: BTreeSet<BlockNumber>,
 }
 
 /// What is undone and redone together: typed edits, or a block that a person took out.

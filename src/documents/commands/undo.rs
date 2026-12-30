@@ -269,7 +269,10 @@ fn own_changes(taken_back: &TakenBack, group: &Group) -> Vec<OwnChanges> {
     let mut by_file: BTreeMap<&FilePath, BTreeMap<ChangeNumber, WhoseText>> = BTreeMap::new();
     for made in &taken_back.made {
         let of_the_group = held_before[&(&made.taken_back.file, made.taken_back.number)];
-        let whose = WhoseText::BackTo(of_the_group.held_before.clone());
+        let whose = WhoseText::BackTo {
+            held: of_the_group.held_before.clone(),
+            typed_in: of_the_group.typed_in.clone(),
+        };
         let of_the_file = by_file.entry(&made.by.file).or_default();
         of_the_file.insert(made.by.number, whose);
     }

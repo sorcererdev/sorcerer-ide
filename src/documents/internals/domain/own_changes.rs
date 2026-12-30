@@ -28,7 +28,11 @@ pub enum WhoseText {
     /// The change took another one back, and these are the bytes that the blocks of the file had before
     /// that one. What comes back goes into each block that had it: the one of them that is shown, and those
     /// that are away. When none is shown it goes into the shown block that is there now.
-    BackTo(Vec<BlockBytes>),
+    BackTo {
+        held: Vec<BlockBytes>,
+        /// The blocks that the text was typed in at first.
+        typed_in: BTreeSet<BlockNumber>,
+    },
 }
 
 /// The bytes a block had in a text of its file.
@@ -79,7 +83,16 @@ impl WhoseText {
                     })
                     .collect()
             }
-            WhoseText::BackTo(held) => back_in_blocks(held, edits, blocks),
+            WhoseText::BackTo { held, .. } => back_in_blocks(held, edits, blocks),
+        }
+    }
+
+    /// The blocks that a person typed the change in, or the first of the changes that this one takes back or makes
+    /// again.
+    pub fn typed_in(&self) -> BTreeSet<BlockNumber> {
+        match self {
+            WhoseText::TypedIn(typed_in) => typed_in.iter().copied().collect(),
+            WhoseText::BackTo { typed_in, .. } => typed_in.clone(),
         }
     }
 }

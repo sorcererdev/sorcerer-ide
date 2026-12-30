@@ -74,6 +74,7 @@ impl Followed {
             file: own.file.clone(),
             number: change.number,
             held_before: self.document.bytes_of_shown_and_away(&own.file, change.old),
+            typed_in: whose.typed_in(),
         });
         self.edits_typed.push(edits.clone());
         let cut = ChangeMade {
@@ -98,20 +99,22 @@ impl Followed {
     /// block had. `shown_next` are blocks that were away during the changes and are shown after them.
     ///
     /// Block 2 stayed away in the undo before, as it was blank. This undo changes its text, which nobody
-    /// sees, so it is named. With the `impl` shown around it nothing is named: the change is seen there.
+    /// sees, so it is named. With the `impl` shown around it nothing is named: the change is seen there. A text that
+    /// is in no block at all is named by the blocks it was typed in at first.
     pub fn changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<BlockNumber> {
         let is_seen =
             |block: BlockNumber| self.document.block(block).is_ok() || shown_next.contains(&block);
         let typed = self.typed.iter().zip(&self.edits_typed);
         typed
             .flat_map(|(change, edits)| {
-                let with_the_text = edits
+                let texts = edits
                     .iter()
                     .map(|edit| edit.blocks_with_its_text(&change.held_before));
-                with_the_text.collect::<Vec<_>>()
+                let unseen = texts.filter(|text| !text.is_seen(is_seen));
+                unseen
+                    .flat_map(|text| text.whose(&change.typed_in))
+                    .collect::<Vec<_>>()
             })
-            .filter(|text| !text.is_seen(is_seen))
-            .flat_map(|text| text.blocks.into_iter().map(|held| held.block))
             .collect()
     }
 }
@@ -140,6 +143,14 @@ impl TextInBlocks {
             }
         });
         up_to >= self.bytes.end
+    }
+
+    /// The blocks that have some of the text, or those it was `typed_in` when none has.
+    fn whose(self, typed_in: &BTreeSet<BlockNumber>) -> BTreeSet<BlockNumber> {
+        if self.blocks.is_empty() {
+            return typed_in.clone();
+        }
+        self.blocks.into_iter().map(|held| held.block).collect()
     }
 }
 
