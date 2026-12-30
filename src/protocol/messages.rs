@@ -90,6 +90,9 @@ pub enum Request {
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },
+    /// Take every block out of a document at once, which one `Undo` takes back. Read as JSON:
+    /// `{"ask":"remove_all_blocks","document":"main"}`.
+    RemoveAllBlocks { document: String },
     /// The smallest definition around a byte of a block's text, to ask a person whether it is to go. The text is
     /// named as `WireBlockEdit` names it. Read as JSON:
     /// `{"ask":"definition_at","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44}`.
@@ -602,6 +605,10 @@ pub enum Answer {
         document: String,
         block: u64,
     },
+    /// `RemoveAllBlocks` took every block out of `document`, or there was none.
+    AllBlocksRemoved {
+        document: String,
+    },
     /// The files of the repository, in path order.
     Files(Vec<String>),
     /// The file's own node, and then every node that fills whole lines, in the order of the file.
@@ -626,7 +633,7 @@ pub enum Answer {
     Undone {
         group: u64,
         changes: Vec<WireBlockChange>,
-        /// The blocks that it shows again, from the top of their file down. `BlocksChanged` gives each in full,
+        /// The blocks that it shows again, in the order of the document, top first. `BlocksChanged` gives each in full,
         /// and `changes` has nothing of them.
         #[serde(default)]
         shown: Vec<u64>,

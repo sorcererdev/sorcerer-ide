@@ -271,6 +271,8 @@ pub enum Action {
     NewFile,
     /// Takes the block with the first head out of the document. Its file stays as it is.
     RemoveFromDocument,
+    /// Takes every block out of the document at once. One `Undo` brings them all back.
+    RemoveAllFromDocument,
     /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
     /// answered every key but one bound to `AnswerYes`, and a click, is a `Cancel`, which closes the question.
     DeleteDefinition,
@@ -334,6 +336,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("find_file", Action::Find(WireWhat::Files)),
     ("new_file", Action::NewFile),
     ("remove_from_document", Action::RemoveFromDocument),
+    ("remove_all_from_document", Action::RemoveAllFromDocument),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
     ("answer_yes", Action::AnswerYes),
@@ -627,6 +630,7 @@ impl Action {
             | Action::Find(_)
             | Action::NewFile
             | Action::RemoveFromDocument
+            | Action::RemoveAllFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask
             | Action::AnswerYes

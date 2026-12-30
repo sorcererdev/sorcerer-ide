@@ -801,6 +801,150 @@ fn a_block_taken_out_while_typing_leaves_no_blanks_and_ends_the_change() {
     assert_eq!((range, text.as_str(), group), ((0, 0), "b", None));
 }
 
+// --- Taking all blocks out -------------------------------------------------------------------------
+
+/// The start page shows then, whatever was selected, and one `u` brings all back. The cursor is at the top, in `now`,
+/// though `at` is higher up in their file.
+#[test]
+fn space_x_with_shift_takes_all_blocks_out_and_one_undo_brings_them_back() {
+    for keys in ["space X", "v l space X", "V space X"] {
+        let mut desk = Desk::on_nodes(&[NOW, AT]);
+        desk.press(&adding("s y s t e m _ c l o c k enter enter"));
+        desk.press("G i x escape");
+        let (blocks, before) = (numbers(&desk.view), desk.text());
+        assert_eq!(blocks.len(), 3);
+
+        desk.press(keys);
+        assert!(desk.view.shows_the_start_page(), "{keys}");
+        assert!(desk.view.selections().is_empty(), "{keys}");
+        assert_eq!(desk.view.context("mode"), Some("normal"), "{keys}");
+
+        desk.press("u");
+        desk.take_pushes_until_blocks(3);
+        assert_eq!(numbers(&desk.view), blocks, "{keys}");
+        assert_eq!(desk.text(), before, "{keys}");
+        assert_eq!(first_head(&desk.view), (blocks[0], THE_LEFT_EDGE), "{keys}");
+    }
+}
+
+#[test]
+fn what_is_unsaved_is_saved_after_all_blocks_were_taken_out() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    desk.press("j i x escape space X");
+
+    desk.press("space w");
+
+    assert_eq!(desk.view.status(), format!("{A_PATH} saved"));
+    let written = desk.core.disk.read(A_PATH).unwrap();
+    assert!(written.contains("    xpub fn at"), "{written}");
+}
+
+/// The operator gives up, as before `space x`, and nothing goes. The next `space X` takes all out.
+#[test]
+fn an_operator_that_waits_gives_up_and_the_blocks_stay() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    let text = desk.text();
+
+    desk.press("d space X");
+    assert_eq!((numbers(&desk.view).len(), desk.text()), (2, text));
+
+    desk.press("space X");
+    assert!(desk.view.shows_the_start_page());
+}
+
+#[test]
+fn space_x_with_shift_in_an_empty_document_says_it_cannot_run() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, Vec::new());
+
+    press(&mut view, "space X");
+
+    assert_eq!(view.status(), "remove_all_from_document cannot run now");
+    assert_eq!(view.next_request(), None);
+}
+
+/// Neither has a line to put the cursor on.
+#[test]
+fn blocks_that_never_had_a_text_here_go_with_all() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![lost_block(1), lost_block(2)]);
+    assert!(view.selections().is_empty());
+
+    press(&mut view, "space X");
+
+    assert_eq!(view.next_request(), Some(request_to_remove_all()));
+}
+
+/// An `u` pressed at once is for the blocks that went, and an `x` has no text to take a character out of. The list of
+/// the blocks may be told of before the reply or not.
+#[test]
+fn keys_typed_behind_space_x_with_shift_find_an_empty_document() {
+    for the_list_is_first in [true, false] {
+        let mut view = view_that_takes_all_out("x u");
+        if the_list_is_first {
+            view.take(list_changed(1, &[], Vec::new()));
+        }
+
+        view.take(all_are_removed());
+        assert_eq!(view.next_request(), Some(text_of_main()));
+        view.take(document_at(1, Vec::new()));
+
+        let undo = Request::Undo {
+            document: "main".to_string(),
+        };
+        assert_eq!(view.next_request(), Some(undo), "{the_list_is_first}");
+    }
+}
+
+/// The keys were meant for an empty document, so they edit nothing in the blocks that stay.
+#[test]
+fn all_blocks_stay_when_the_core_refuses() {
+    let mut view = view_that_takes_all_out("d d");
+
+    view.take(refused("no_such_document"));
+
+    assert_eq!(edits_asked(&mut view), []);
+    assert_eq!(view.status(), "no.");
+    assert_eq!(numbers(&view), [1, 2, 3]);
+    assert_eq!(first_head(&view), (1, 0));
+}
+
+/// What the core did is seen once there is a connection again.
+#[test]
+fn a_link_that_closes_behind_space_x_with_shift_leaves_the_blocks_until_the_next() {
+    let mut view = view_that_takes_all_out("j");
+
+    view.take(Input::LinkClosed);
+    assert_eq!(numbers(&view), [1, 2, 3]);
+    press(&mut view, "space X");
+    assert_eq!(view.next_request(), None);
+
+    view.take(Input::LinkOpened);
+    view.take(document_at(1, Vec::new()));
+    assert!(view.shows_the_start_page());
+    assert_eq!(view.next_request(), None);
+}
+
+/// A view of blocks 1, 2 and 3 that has just asked for all of them to be taken out, with `keys` pressed behind that.
+fn view_that_takes_all_out(keys: &str) -> View {
+    let blocks = vec![block(1, "one\n"), two(), three()];
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, blocks);
+    press(&mut view, "space X");
+    press(&mut view, keys);
+    assert_eq!(view.next_request(), Some(request_to_remove_all()));
+    view
+}
+
+fn request_to_remove_all() -> Request {
+    Request::RemoveAllBlocks {
+        document: "main".to_string(),
+    }
+}
+
+fn all_are_removed() -> Input {
+    answered(Answer::AllBlocksRemoved {
+        document: "main".to_string(),
+    })
+}
+
 /// A view of blocks 1, 2 and 3, each of a file of its own, that has just asked for block 1 to be taken out, with
 /// `keys` pressed behind that.
 fn view_that_takes_the_first_of_three_out(keys: &str) -> View {

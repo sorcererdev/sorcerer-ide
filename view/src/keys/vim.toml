@@ -54,6 +54,7 @@ keys."k" = "move up"
 keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
+keys."space X" = { do = "remove_all_from_document", name = "remove all blocks" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
 keys."space t" = { do = "give_task", name = "give an agent a task" }
 keys."space r" = { do = "review", name = "review what agents changed" }
@@ -216,6 +217,8 @@ keys."space > >" = { do = "shift_right", name = "shift right" }
 keys."space < <" = { do = "shift_left", name = "shift left" }
 # Nothing stays selected: the cursor goes to another file.
 keys."space n" = { do = ["new_file", "set mode normal"], name = "make a new file" }
+# Nor here, and the `u` that brings the blocks back is a key of the normal mode.
+keys."space X" = { do = ["remove_all_from_document", "set mode normal"], name = "remove all blocks" }
 click = ["place_cursor", "cancel", "set mode normal"]
 
 [[layer]]

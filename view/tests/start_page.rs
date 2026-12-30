@@ -189,10 +189,10 @@ fn the_page_does_not_move_under_a_list() {
     let mut view = empty_view(BUILT_IN, 20);
     let at_first = page(&view);
 
-    // The menu takes 10 rows of the 20 here, and the list of keys 17.
+    // The menu takes 11 rows of the 20 here, and the list of keys 17.
 
     for (keys, lines_left) in [
-        ("space", 6),
+        ("space", 5),
         ("escape", 12),
         ("space ?", 0),
         ("space ?", 12),

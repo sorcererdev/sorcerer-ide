@@ -115,6 +115,7 @@ fn answer_text(answer: &Answer) -> String {
             block, was_there, ..
         } => block_added_text(block, *was_there),
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
+        Answer::AllBlocksRemoved { document } => format!("removed every block of {document}"),
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
         Answer::Found { rows, .. } => found_text(rows),

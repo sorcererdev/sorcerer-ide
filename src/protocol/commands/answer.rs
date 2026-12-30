@@ -13,6 +13,7 @@ use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
 use crate::documents::commands::redo::redo;
+use crate::documents::commands::remove_all_blocks::remove_all_blocks;
 use crate::documents::commands::remove_block::remove_block;
 use crate::documents::commands::save_document::{SavedFile, save_document};
 use crate::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
@@ -235,6 +236,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             place,
         } => add_a_block(protocol, &document, &file, node.as_ref(), place),
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
+        Request::RemoveAllBlocks { document } => remove_every_block(protocol, &document),
         Request::Files => files_to_pick_from(workspace),
         Request::NodesToAdd { document, file } => {
             nodes_of_a_file_to_add(protocol, &document, &file)
@@ -468,6 +470,16 @@ fn remove_a_block(protocol: &Protocol, document: &str, block: u64) -> Result<Ans
     Ok(Answer::BlockRemoved {
         document: name.to_string(),
         block,
+    })
+}
+
+/// `RemoveAllBlocks`: every block taken out of the document, which is told of as in `remove_a_block`.
+fn remove_every_block(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    remove_all_blocks(&protocol.documents, &name).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::AllBlocksRemoved {
+        document: name.to_string(),
     })
 }
 

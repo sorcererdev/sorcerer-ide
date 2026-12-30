@@ -31,26 +31,38 @@ pub fn remove_block(
     block: BlockNumber,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        without_the_block(documents, document, held, block)
+        without_the_blocks(documents, document, held, vec![block])
     })?;
     keep_documents(documents);
     Ok(())
 }
 
-/// The document `held`, whose name is `name`, with the block away, and what is told of that. The block is first
-/// taken to the text its file has now, to know whether it goes with a text or with none.
-fn without_the_block(
+/// The document `held`, whose name is `name`, with `blocks` away as one group of its history, and the one list that is
+/// told of that. `remove_all_blocks` calls it too.
+pub(super) fn without_the_blocks(
     documents: &Documents,
     name: &DocumentName,
     held: &Document,
-    block: BlockNumber,
+    blocks: Vec<BlockNumber>,
 ) -> Result<Changed<()>, DocumentsRefusal> {
-    let file = held.block(block)?.file().clone();
-    let (followed, text) = with_a_file_read(documents, held.clone(), &file);
-    let without = followed.with_block_away(block, text.ok().as_ref());
+    let without = blocks.iter().try_fold(held.clone(), |document, block| {
+        without_one(documents, document, *block)
+    })?;
     Ok(Changed {
         tells: vec![without.list_changed(name, Vec::new())],
-        document: without.with_groups(|groups| groups.took_out(block)),
+        document: without.with_groups(|groups| groups.took_out(blocks)),
         outcome: (),
     })
+}
+
+/// `document` with the block away. The block is first taken to the text its file has now, to know whether it goes with
+/// a text or with none.
+fn without_one(
+    documents: &Documents,
+    document: Document,
+    block: BlockNumber,
+) -> Result<Document, DocumentsRefusal> {
+    let file = document.block(block)?.file().clone();
+    let (followed, text) = with_a_file_read(documents, document, &file);
+    Ok(followed.with_block_away(block, text.ok().as_ref()))
 }

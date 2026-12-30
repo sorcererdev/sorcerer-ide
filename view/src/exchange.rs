@@ -95,6 +95,8 @@ enum Wanted {
     },
     /// The block of this number out of the document.
     Remove(u64),
+    /// Every block out of the document.
+    RemoveAll,
     /// The definition at the cursor, with `request`. It is look number `look`: the core may still be reading the
     /// file.
     Definition {
@@ -169,9 +171,9 @@ pub(crate) struct Exchange {
     to_paste_over: Vec<Option<Covered>>,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
-    /// The block that the person here had taken out last, or is having taken out. The core gives its number to no
+    /// The blocks that the person here had taken out last, or is having taken out. The core gives their numbers to no
     /// other block.
-    taken_out: Option<u64>,
+    taken_out: Vec<u64>,
     paused: Option<Row>,
     /// The oldest first.
     in_line: VecDeque<(InLine, KeyTarget)>,
@@ -298,6 +300,7 @@ impl Exchange {
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
             }
+            Some(Wanted::RemoveAll) => Some((request_to_remove_all(document), Asked::Removed)),
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
@@ -407,17 +410,23 @@ impl Exchange {
     /// Has block number `block` taken out of the document.
     pub(crate) fn ask_to_remove(&mut self, block: u64) {
         self.wanted = Some(Wanted::Remove(block));
-        self.taken_out = Some(block);
+        self.taken_out = vec![block];
+    }
+
+    /// Has every block taken out of the document. Those of `shown` are here now.
+    pub(crate) fn ask_to_remove_all(&mut self, shown: Vec<u64>) {
+        self.wanted = Some(Wanted::RemoveAll);
+        self.taken_out = shown;
     }
 
     /// The core has refused to take it out.
     pub(crate) fn nothing_is_taken_out(&mut self) {
-        self.taken_out = None;
+        self.taken_out.clear();
     }
 
     /// Whether block number `block` goes, or went, because the person here asked for it.
     pub(crate) fn has_taken_out(&self, block: u64) -> bool {
-        self.taken_out == Some(block)
+        self.taken_out.contains(&block)
     }
 
     /// Has `request` sent, which asks for the definition at the cursor. It is look number `look`.
@@ -487,7 +496,7 @@ impl Exchange {
 
     /// The person here had all the text of block number `block` deleted, or that made again, so the block goes too.
     pub(crate) fn has_gone_with_its_text(&mut self, block: u64) {
-        self.taken_out = Some(block);
+        self.taken_out = vec![block];
     }
 
     /// Whether the answer to an undo or a redo is awaited. A list that is taken then, which may take a block out, is
@@ -530,6 +539,7 @@ impl Exchange {
                 | Wanted::Create { .. }
                 | Wanted::Add { .. }
                 | Wanted::Remove(_)
+                | Wanted::RemoveAll
                 | Wanted::Definition { .. }
                 | Wanted::AboutATask { .. }
                 | Wanted::Review(_)
@@ -844,6 +854,12 @@ fn request_to_remove(document: &str, block: u64) -> Request {
     Request::RemoveBlock {
         document: document.to_string(),
         block,
+    }
+}
+
+fn request_to_remove_all(document: &str) -> Request {
+    Request::RemoveAllBlocks {
+        document: document.to_string(),
     }
 }
 

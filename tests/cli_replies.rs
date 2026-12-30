@@ -652,6 +652,15 @@ fn a_removed_block_says_its_number_and_document() {
 }
 
 #[test]
+fn all_blocks_removed_name_the_document() {
+    let shown = reply_text(&Reply::Ok(Answer::AllBlocksRemoved {
+        document: "main".to_string(),
+    }));
+
+    assert_eq!(shown.text, "removed every block of main");
+}
+
+#[test]
 fn typing_undo_and_redo_name_their_group() {
     let changes = Vec::new;
     let typed = Reply::Ok(Answer::Typed {

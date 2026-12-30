@@ -189,7 +189,10 @@ impl View {
                 let why = why_not_done(reply, NO_ANSWER_TO_ADDING);
                 self.say_that_nothing_is_searched(what, typed, why);
             }
-            (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
+            (
+                Some(Asked::Removed),
+                Reply::Ok(Answer::BlockRemoved { .. } | Answer::AllBlocksRemoved { .. }),
+            ) => {
                 self.read_again_without_the_block();
             }
             (Some(Asked::Removed), reply) => {
@@ -416,8 +419,9 @@ impl View {
 
     // --- Taking a block out ---
 
-    /// The core has taken the block out. The document is read again, and the cursor goes to what took its place as
-    /// where anybody takes a block out (see `carry_the_places`): when the list is told of, or with the document.
+    /// The core has taken the block out, or all of them. The document is read again, and the cursor goes to what took
+    /// its place as where anybody takes a block out (see `carry_the_places`): when the list is told of, or with the
+    /// document.
     fn read_again_without_the_block(&mut self) {
         self.exchange.the_paused_row_has_moved_a_head();
         self.exchange.read_again();

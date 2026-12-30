@@ -381,6 +381,22 @@ impl View {
         Ran::Pauses
     }
 
+    /// Has every block taken out of the document, those with no cursor to put in them too. An indent that nobody typed
+    /// after goes out first, as in `take_the_block_out`.
+    pub(crate) fn take_every_block_out(&mut self) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
+        self.drop_what_waits();
+        let shown: Vec<u64> = self.blocks().iter().map(|block| block.number).collect();
+        if shown.is_empty() {
+            self.give_notice(cannot_run_text(&Action::RemoveAllFromDocument));
+            return Ran::GivesUp;
+        }
+        self.exchange.ask_to_remove_all(shown);
+        Ran::Pauses
+    }
+
     /// Whether a row of actions waits for the core.
     pub(crate) fn has_a_paused_row(&self) -> bool {
         self.exchange.has_a_paused_row()

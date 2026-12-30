@@ -10,6 +10,7 @@ pub mod follow_changes;
 pub mod keep_documents;
 pub mod open_document;
 pub mod redo;
+pub mod remove_all_blocks;
 pub mod remove_block;
 pub mod restore_documents;
 pub mod save_document;

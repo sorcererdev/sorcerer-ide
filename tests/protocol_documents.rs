@@ -578,6 +578,9 @@ fn typing_undo_redo_and_save_need_a_document() {
         Request::SaveDocument {
             document: document(),
         },
+        Request::RemoveAllBlocks {
+            document: document(),
+        },
     ];
 
     for request in requests {
@@ -640,6 +643,29 @@ fn a_block_is_removed_with_its_edits_unsaved_and_the_next_save_names_its_file() 
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].file, A_PATH);
     assert_eq!(files[0].refusal, None);
+}
+
+#[test]
+fn all_blocks_are_removed_by_one_request_and_brought_back_by_one_undo() {
+    let (protocol, _disk) = protocol_with_version_a();
+    block_of_version_a(&protocol);
+    let remove = Request::RemoveAllBlocks {
+        document: "main".to_string(),
+    };
+    assert_eq!(
+        json(&remove),
+        r#"{"ask":"remove_all_blocks","document":"main"}"#
+    );
+
+    let removed = answer(&protocol, remove);
+
+    assert_eq!(
+        json(&removed),
+        r#"{"ok":{"all_blocks_removed":{"document":"main"}}}"#
+    );
+    assert!(blocks_of_main(&protocol).is_empty());
+    undo(&protocol);
+    assert_eq!(blocks_of_main(&protocol).len(), 1);
 }
 
 /// `now` is asked for by the byte of `self.time`, 1,030 of the file, and deleted by the node that the reply names.

@@ -131,6 +131,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Quit,
     ];
     actions.push(Action::NewFile);
+    actions.push(Action::RemoveAllFromDocument);
     actions.extend([Place::After, Place::Before].map(Action::Paste));
     actions.extend([WireWhat::Definitions, WireWhat::Files].map(Action::Find));
     actions.extend(every_target().into_iter().map(Action::Move));

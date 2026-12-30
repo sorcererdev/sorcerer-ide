@@ -194,7 +194,7 @@ fn a_block_added_after_the_undo_goes_with_the_redo() {
     core.redo();
 
     assert!(core.order().is_empty());
-    assert_turned(&core.undo(), &[2, 1], &[]);
+    assert_turned(&core.undo(), &[1, 2], &[]);
     assert_eq!((core.text(A_PATH), core.shows()), before);
 }
 

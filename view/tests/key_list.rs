@@ -81,14 +81,15 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
         ("space f", Action::Find(WireWhat::Files)),
         ("space n", Action::NewFile),
         ("space x", Action::RemoveFromDocument),
+        ("space X", Action::RemoveAllFromDocument),
         ("space d", Action::DeleteDefinition),
         ("space t", Action::GiveTask),
     ] {
         for keys in ["space ?", "space ? v", "space ? V"] {
             let lines = listed(BUILT_IN, keys);
             let line = lines.iter().find(|line| line.keys == added).unwrap();
-            // Out of a visual mode `space n` leaves that too.
-            let leaves_the_mode = added == "space n" && keys != "space ?";
+            // Out of a visual mode `space n` and `space X` leave that too.
+            let leaves_the_mode = ["space n", "space X"].contains(&added) && keys != "space ?";
             let set = Action::of_text("set mode normal").unwrap();
             let then = leaves_the_mode.then_some(&set);
             let actions: Vec<&Action> = std::iter::once(&action).chain(then).collect();

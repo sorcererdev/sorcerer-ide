@@ -648,7 +648,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, or a whole file as it is now, at the `top`, at the `bottom` or `below` a block),
-  `remove_block`, `delete_definition`, and the queries `document_text`, `definition_in_block` and `nodes_to_add`. The
+  `remove_block`, `remove_all_blocks`, `delete_definition`, and the queries `document_text`, `definition_in_block` and
+  `nodes_to_add`. The
   last lists the nodes of a file that a person may add, to any depth, each with the block that shows some of it. Any
   other name is `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that
   a change of the disk to it can be told of too.
@@ -664,6 +665,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   which keeps all its bytes, and is divided once it is shown again. Nobody is told of an away block, and the store
   does not keep it. The removal is a step of the history, and the edits of the file may be unsaved (both below).
   The file stays held.
+- **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too. It is one
+  change of the list, told of once, and one group of the history, so one undo shows them all again, each at its place.
+  In a document with no shown block it does nothing. All that is said below of `remove_block`, its request, its push and
+  what the view does after it, holds for this one. A block that is lost at the undo stays away, as any other.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -1243,7 +1248,8 @@ names them.
   added below the block with the first head, or at the bottom where there is no cursor. The document is read once, and
   the cursor is where the reply says that the text begins, in the new block or in the one that showed it. This is a
   jump, so nothing slides. `remove_from_document` takes out the block that the cursor is in, and the document is read once
-  again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
+  again. `remove_all_from_document` takes out all of them, and the undo of it puts the cursor at the top. Keys pressed
+  while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
 
   **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the

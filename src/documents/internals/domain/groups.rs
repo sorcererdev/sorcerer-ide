@@ -92,7 +92,7 @@ impl TypedChange {
     }
 }
 
-/// What is undone and redone together: typed edits, a block that a person took out, or a definition that went.
+/// What is undone and redone together: typed edits, the blocks that a person took out at once, or a definition that went.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub number: GroupNumber,
@@ -109,7 +109,7 @@ pub struct Group {
 pub enum Step {
     /// They typed. Only such a group is added to.
     Typed,
-    /// They took a block out with `space x`.
+    /// They took a block out with `space x`, or all of them with `space X`.
     TookOut,
     /// They deleted a definition with `space d`, and the blocks that this left blank went with it.
     Deleted,
@@ -220,16 +220,16 @@ impl Groups {
         })
     }
 
-    /// The groups once a person took `block` out. That is a group of its own, with no change to a file, and nothing is
+    /// The groups once a person took `blocks` out. That is a group of its own, with no change to a file, and nothing is
     /// added to it. Those undone are forgotten, as by typing.
-    pub fn took_out(self, block: BlockNumber) -> Groups {
+    pub fn took_out(self, blocks: Vec<BlockNumber>) -> Groups {
         let number = self.next_number();
         self.with_one_more(Group {
             number,
             step: Step::TookOut,
             changes: Vec::new(),
             away: BlocksAway {
-                once_made: vec![block],
+                once_made: blocks,
                 once_undone: Vec::new(),
             },
         })

@@ -16,6 +16,7 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
+use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::commands::save_document::save_document;
@@ -538,6 +539,8 @@ fn no_command_leaves_a_change_out_of_the_store() {
     kept_by("follow_changes of a rename");
     core.remove(1);
     kept_by("remove_block");
+    remove_all_blocks(&core.documents, &main).unwrap();
+    kept_by("remove_all_blocks");
     open_document(&core.documents, &DocumentName::new("notes").unwrap()).unwrap();
     kept_by("open_document");
 }

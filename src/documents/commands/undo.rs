@@ -34,7 +34,7 @@ pub struct Undone {
     /// no version, so a caller that finds numbers missing before the first waits for what
     /// `follow_changes` tells. A block that is shown again has none here: it is told in full.
     pub changes: Vec<BlockChange>,
-    /// The blocks that are shown again, from the top of their file down.
+    /// The blocks that are shown again, in the order of the document, top first.
     pub shown: Vec<BlockNumber>,
     /// The blocks whose text the person does not see: those that were to be shown again and stayed away, as
     /// their text is not there on its own, and those that had a text which this call changed and no shown block has.
@@ -265,7 +265,7 @@ fn turned(turning: Turning) -> Changed<Turned> {
             undone: Undone {
                 group: group.number,
                 changes: followed.changes,
-                shown: blocks.shown,
+                shown: blocks.shown_top_first(),
                 stayed_away: stayed_away.into_iter().collect(),
                 files_unseen: files_unseen.into_iter().collect(),
             },

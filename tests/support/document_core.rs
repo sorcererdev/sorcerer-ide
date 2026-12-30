@@ -10,6 +10,7 @@ use sorcerer_ide::documents::commands::delete_definition::{
 };
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::redo::redo;
+use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
@@ -178,6 +179,10 @@ impl Core {
 
     pub fn try_to_take_out(&self, number: u64) -> Result<(), DocumentsRefusal> {
         remove_block(&self.documents, &DocumentName::main(), BlockNumber(number))
+    }
+
+    pub fn take_all_out(&self) {
+        remove_all_blocks(&self.documents, &DocumentName::main()).unwrap();
     }
 
     /// The definition around `byte` of the text of `block`, as `space d` asks for it.

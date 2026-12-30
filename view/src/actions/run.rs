@@ -85,6 +85,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Find(_)
         | Action::NewFile
         | Action::RemoveFromDocument
+        | Action::RemoveAllFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -145,6 +146,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Repeat
         | Action::Save
         | Action::RemoveFromDocument
+        | Action::RemoveAllFromDocument
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
@@ -219,6 +221,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Find(_)
         | Action::NewFile
         | Action::RemoveFromDocument
+        | Action::RemoveAllFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes => true,
@@ -457,6 +460,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::Find(_)
         | Action::NewFile
         | Action::RemoveFromDocument
+        | Action::RemoveAllFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -521,6 +525,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Find(_)
         | Action::NewFile
         | Action::RemoveFromDocument
+        | Action::RemoveAllFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -653,6 +658,7 @@ impl ToAnOperator<'_> {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::RemoveFromDocument
+            | Action::RemoveAllFromDocument
             | Action::DeleteDefinition
             | Action::AnswerYes
             | Action::ChooseNext
@@ -719,6 +725,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Find(what) => return view.open_the_list_to_find(*what),
         Action::NewFile => return view.ask_for_a_new_file(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
+        Action::RemoveAllFromDocument => return view.take_every_block_out(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(),
         Action::AnswerYes => return view.do_what_was_asked_about(),

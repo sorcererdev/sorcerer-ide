@@ -239,6 +239,13 @@ impl BlocksTurned {
         }
     }
 
+    /// The blocks that are shown again, in the order of the document, top first.
+    pub fn shown_top_first(&self) -> Vec<BlockNumber> {
+        let mut order = self.document.order();
+        order.retain(|number| self.shown.contains(number));
+        order
+    }
+
     /// The files of the blocks that are shown again or went.
     pub fn files(&self) -> BTreeSet<FilePath> {
         let turned = self.shown.iter().chain(&self.went);

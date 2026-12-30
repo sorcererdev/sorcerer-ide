@@ -87,6 +87,104 @@ fn the_last_block_goes_out_and_comes_back() {
     assert_eq!(core.shows(), before);
 }
 
+// All of them at once
+
+/// The blocks of `at` and `now`, with an unsaved `(` in `now`, and below them all of [`NOTES`], whose path comes first.
+fn with_three_blocks_of_two_files() -> Core {
+    let core = Core::with_at_and_now();
+    core.disk.write(NOTES, "one\n");
+    core.add(NOTES, "file");
+    core.type_in(2, 51..51, "(");
+    told(&core.documents);
+    core
+}
+
+/// It is one step: one list is told each way, and one undo is enough.
+#[test]
+fn all_blocks_go_at_once_and_come_back_in_their_order() {
+    let core = with_three_blocks_of_two_files();
+    let before = core.shows();
+    let text = core.text(A_PATH);
+
+    core.take_all_out();
+    assert!(core.blocks().is_empty());
+    assert_eq!(core.text(A_PATH), text);
+    let [DocumentEvent::BlocksChanged { order, blocks, .. }] = &told(&core.documents)[..] else {
+        panic!("one list is told");
+    };
+    assert!(order.is_empty() && blocks.is_empty());
+
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[1, 2, 3], &[]);
+        assert_eq!(core.shows(), before);
+        assert!(matches!(
+            &told(&core.documents)[..],
+            [DocumentEvent::BlocksChanged { order, .. }] if *order == block_numbers(&[1, 2, 3])
+        ));
+        assert_turned(&core.redo(), &[], &[]);
+        assert!(core.blocks().is_empty());
+        told(&core.documents);
+    }
+}
+
+#[test]
+fn the_edits_of_all_blocks_taken_out_are_saved() {
+    let core = with_three_blocks_of_two_files();
+    core.type_in(3, 0..0, "no ");
+    core.take_all_out();
+
+    assert_eq!(core.space_w(), [A_PATH, NOTES]);
+
+    assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
+    assert_eq!(core.disk.read(NOTES).unwrap(), "no one\n");
+}
+
+/// The undo before it is still there to be redone.
+#[test]
+fn taking_all_out_of_an_empty_document_is_no_step() {
+    let core = Core::with_at_and_now();
+    core.take_out(1);
+    core.take_all_out();
+    told(&core.documents);
+
+    core.take_all_out();
+
+    assert_eq!(told(&core.documents), []);
+    assert_turned(&core.undo(), &[2], &[]);
+    assert_turned(&core.undo(), &[1], &[]);
+    assert_eq!(core.order(), [1, 2]);
+}
+
+#[test]
+fn an_agent_may_change_a_file_while_all_blocks_are_out() {
+    let core = Core::with_at_and_now();
+    let now = core.block(2).text;
+    core.take_all_out();
+    core.agent_types(A_PATH, 0..0, "// Above.\n");
+    core.settle(A_PATH);
+
+    assert_turned(&core.undo(), &[1, 2], &[]);
+
+    assert_eq!(core.block(2).text, now);
+    assert!(core.text(A_PATH).starts_with("// Above.\n"));
+}
+
+/// A lost block has nothing to show, so it stays away and is named, as after `space x`. The others come.
+#[test]
+fn a_lost_block_goes_with_the_others_and_stays_away() {
+    let core = Core::with_at_and_now();
+    core.disk.write(NOTES, "one\n");
+    core.add(NOTES, "file");
+    core.agent_replaces(A_PATH, IMPL_CLOCK, "struct Other;");
+    core.settle(A_PATH);
+    assert_eq!(core.block(2).state, BlockState::Lost);
+
+    core.take_all_out();
+    assert!(core.blocks().is_empty());
+
+    assert_turned(&core.undo(), &[1, 3], &[2]);
+}
+
 /// What was typed is seen again before it is undone.
 #[test]
 fn an_emptied_block_comes_back_empty_and_then_has_its_text() {

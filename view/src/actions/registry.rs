@@ -202,6 +202,11 @@ static REGISTRY: &[Entry] = &[
         "Takes the block with the cursor out of the document, and leaves its file as it is.",
     ),
     entry(
+        "remove_all_from_document",
+        "",
+        "Takes every block out of the document at once, and leaves the files as they are. One undo brings all back.",
+    ),
+    entry(
         "delete_definition",
         "",
         "Asks whether to delete the function, or other definition, at the cursor from its file.",
