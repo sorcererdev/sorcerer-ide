@@ -10,6 +10,7 @@ use super::agent::{AgentNow, AgentSeen};
 use super::file_hunks::FileHunks;
 use super::file_mark::{DeletedFile, FileMarks, ItsPath};
 use super::hunk::{Hunk, HunkNumber};
+use super::kept_review::KeptPath;
 use super::row::{Row, RowIs, RowSeen};
 
 /// The state of the feature. Its lock is taken before that of `documents` and of `workspace`, never after, and no file is
@@ -21,12 +22,15 @@ pub struct HeldReview(Mutex<Reviewed>);
 #[derive(Clone, Debug)]
 pub struct Reviewed {
     /// Which run of the core this is.
-    run: u64,
-    agents: BTreeMap<AgentSeen, AgentNow>,
-    files: BTreeMap<FilePath, FileHunks>,
-    marks: BTreeMap<FilePath, FileMarks>,
+    pub(super) run: u64,
+    pub(super) agents: BTreeMap<AgentSeen, AgentNow>,
+    pub(super) files: BTreeMap<FilePath, FileHunks>,
+    pub(super) marks: BTreeMap<FilePath, FileMarks>,
     /// In the order they were deleted. A path may be here twice: another file was renamed to it and deleted too.
-    deleted: Vec<DeletedFile>,
+    pub(super) deleted: Vec<DeletedFile>,
+    /// What was to review at each path when it last had no unsaved edits. The next core gets this, and so does a file
+    /// whose edits are discarded. The paths where nothing was are left out.
+    pub(super) kept: BTreeMap<FilePath, KeptPath>,
 }
 
 /// What turns a row of a whole file back.
@@ -43,13 +47,7 @@ pub enum TurnedBackBy {
 impl HeldReview {
     /// Nothing to review, in the run `run` of the core.
     pub fn of_the_run(run: u64) -> HeldReview {
-        HeldReview(Mutex::new(Reviewed {
-            run,
-            agents: BTreeMap::new(),
-            files: BTreeMap::new(),
-            marks: BTreeMap::new(),
-            deleted: Vec::new(),
-        }))
+        HeldReview(Mutex::new(Reviewed::of_the_run(run)))
     }
 
     /// The state, for as long as the guard is held. A poisoned lock is taken over: each change puts one whole
@@ -60,6 +58,17 @@ impl HeldReview {
 }
 
 impl Reviewed {
+    pub fn of_the_run(run: u64) -> Reviewed {
+        Reviewed {
+            run,
+            agents: BTreeMap::new(),
+            files: BTreeMap::new(),
+            marks: BTreeMap::new(),
+            deleted: Vec::new(),
+            kept: BTreeMap::new(),
+        }
+    }
+
     /// The last change to `file` that its hunks went through.
     pub fn followed(&self, file: &FilePath) -> LastChange {
         let deleted = || self.last_deleted_at(file).map(|at| &self.deleted[at].hunks);
@@ -139,7 +148,8 @@ impl Reviewed {
                     &nothing_yet
                 }
             };
-            let after = hunks.after(change, self.run);
+            let kept = self.kept.get(file).and_then(|kept| kept.hunks.as_ref());
+            let after = hunks.after(change, self.run, kept);
             self.files.insert(file.clone(), after);
         }
     }
@@ -181,7 +191,7 @@ impl Reviewed {
     /// `author` deleted `file`, which had `text`.
     ///
     /// Of a file that an agent made and nobody looked at nothing is left. When the disk took the file, its hunks wait:
-    /// it may be there again, as after `git stash pop`.
+    /// it may be there again, as after `git stash pop`. A delete is on the disk at once, so this is kept.
     pub fn deleted(
         &mut self,
         file: &FilePath,
@@ -211,6 +221,7 @@ impl Reviewed {
                 }
             }
         }
+        self.keep([file.clone()]);
     }
 
     /// `author` gave the file at `from` the path `to`, where no file was.
@@ -222,6 +233,11 @@ impl Reviewed {
         about: impl Fn(AgentSeen) -> AgentNow,
     ) {
         self.note_the_agent(author, about);
+        self.rename_what_is_kept(from, to, author);
+        self.rename(from, to, author);
+    }
+
+    pub(super) fn rename(&mut self, from: &FilePath, to: &FilePath, author: Author) {
         let went = self.files.remove(to);
         if let Some(hunks) = self.files.remove(from) {
             let hunks = match &went {
@@ -273,7 +289,12 @@ impl Reviewed {
 
     /// Takes what a person accepted in `row` out of what is to review.
     pub fn accept(&mut self, row: &RowSeen) {
-        match self.what_is(row) {
+        self.accept_as(row, self.what_is(row));
+        self.accept_in_what_is_kept(row);
+    }
+
+    pub(super) fn accept_as(&mut self, row: &RowSeen, what: Option<RowIs>) {
+        match what {
             Some(RowIs::DeletedFile) => {
                 if let Some(at) = self.deleted_as(row) {
                     let deleted = self.deleted.remove(at);
@@ -311,7 +332,7 @@ impl Reviewed {
     /// Whether `file`, which nobody has now, was deleted by an agent and is there again from now on, with what was to
     /// review in it. With a `text` it is the last one deleted there that had that very text, if there is one: a person
     /// who takes the row of an older one back gets that one.
-    fn have_it_again(&mut self, file: &FilePath, text: Option<&Text>) -> bool {
+    pub(super) fn have_it_again(&mut self, file: &FilePath, text: Option<&Text>) -> bool {
         let had_the_text = |deleted: &DeletedFile| {
             deleted.file == *file && text.is_some_and(|text| deleted.hunks.text() == text)
         };

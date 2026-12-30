@@ -77,6 +77,8 @@ hunks. Every change to the file moves the hunks, by one of these rules:
    **As built:** the last line of a file may have no line end. When it comes back above another line it gets one, and so
    does the line above it when that has none, so that no two lines are joined.
 7. **A file that has its saved text again**, by a discard or the disk, has the hunks the store has for it.
+   **As built:** whoever brings that text back, also a person who types it. Only an undo that puts its place back
+   exactly comes before this.
 
 **Limits, as built.** Both come from a change of the disk, of which nobody tells what was meant.
 - A person types a letter in an agent's long line, which reviews it. The formatter divides the line in three, and `u`
@@ -151,7 +153,9 @@ A new feature `review`, above `documents` and `agents`, below `protocol`. Its st
   file its marks and the hunks of its saved text. Beside it is a copy of that saved text, written at a save
   while the file has hunks: only the copy lets a start take in what happened to the file meanwhile. It is
   as large as the file, some 2.4 MB for 60,000 lines. An accept is written at once. Who reads and writes
-  the store, its lock and its faults are as for `documents.json`.
+  the store, its lock and its faults are as for `documents.json`. **As built:** an accept beside unsaved edits takes a
+  row out of the store only if the saved text has the very same row. If it has not, the person has not read what the
+  disk has, and a discard or a new core lists that.
 
 ### Messages
 - `ToReview` gives the groups and rows: file, word and name, lines, counts, hunks, `seen`.

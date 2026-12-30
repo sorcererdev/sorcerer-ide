@@ -31,7 +31,7 @@
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
 #   uses `blake3`, `crop` and `similar`, and no domain uses a crate; `tree-sitter` stays in
 #   `workspace`'s adapters, `serde` in `protocol/messages.rs` and `tool_server/messages.rs` (and in
-#   the files that read and write them) and in `documents`' store adapter, and `clap` in `cli`. A list of
+#   the files that read and write them) and in the store adapters of `documents`, `review` and `platform`, and `clap` in `cli`. A list of
 #   the crates allowed in each layer is a rule spellbook does not have yet.
 # - A `HashMap`'s iteration order, which is random from run to run, in `kernel/`.
 # - How changes are made and told of (scry's `changes-in-one-place-and-in-order`): that a command
@@ -50,7 +50,8 @@
 #   list and is left out of what is told, and that no undo changes a text unseen without saying so. The
 #   reason is the same.
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
-#   out of a hunk, and that the review's lock is taken before `documents`' and `workspace`'s.
+#   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
+#   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).

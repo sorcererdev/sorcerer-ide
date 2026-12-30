@@ -32,6 +32,13 @@ pub struct FileHunks {
     taken: BTreeMap<ChangeNumber, Taken>,
 }
 
+impl PartialEq for FileHunks {
+    /// Two are equal that say the same of the same text, whatever changes led there.
+    fn eq(&self, other: &FileHunks) -> bool {
+        self.hunks == other.hunks && self.text == other.text
+    }
+}
+
 /// Whose a change is, which says what becomes of the hunks it touches.
 enum Whose {
     /// Made by these agents: all its lines are to review.
@@ -54,6 +61,40 @@ impl FileHunks {
             text,
             hunks: Vec::new(),
             numbers: HunkNumbers::default(),
+            taken: BTreeMap::new(),
+        }
+    }
+
+    /// The hunks that were kept with their text `text`. One that is not in the lines of the text is moved to where the text
+    /// has lines, below the one before it: none is left out, whatever text was given.
+    pub fn kept(text: Text, hunks: Vec<HeldHunk>) -> FileHunks {
+        let below_the_text = count_of_lines(&text) + 1;
+        let start = (1, Vec::new());
+        let (_, hunks) = hunks.into_iter().fold(start, |(line, mut above), hunk| {
+            let first_line = hunk.first_line.clamp(line, below_the_text);
+            let hunk = HeldHunk {
+                first_line,
+                new_lines: hunk.new_lines.min(below_the_text - first_line),
+                ..hunk
+            };
+            let below = hunk.end();
+            above.push(hunk);
+            (below, above)
+        });
+        FileHunks {
+            numbers: HunkNumbers::after(&hunks),
+            hunks,
+            ..FileHunks::of_a_reviewed_text(text)
+        }
+    }
+
+    /// This without what an undo needs, which goes with the core.
+    pub fn to_be_kept(&self) -> FileHunks {
+        FileHunks {
+            followed: LastChange::NoneYet,
+            text: self.text.clone(),
+            hunks: self.hunks.clone(),
+            numbers: self.numbers,
             taken: BTreeMap::new(),
         }
     }
@@ -110,6 +151,16 @@ impl FileHunks {
         count_of_lines(&self.text)
     }
 
+    /// All of them, also those that wait.
+    pub fn held(&self) -> &[HeldHunk] {
+        &self.hunks
+    }
+
+    pub fn agents(&self) -> BTreeSet<AgentSeen> {
+        let agents = self.hunks.iter().flat_map(|hunk| &hunk.by);
+        agents.copied().collect()
+    }
+
     /// The hunks in which something differs from what is reviewed, down the file.
     pub fn to_review(&self) -> Vec<Hunk> {
         let hunks = self.hunks.iter();
@@ -128,17 +179,30 @@ impl FileHunks {
     /// - A change that takes another back puts the hunks of its place back as they were before that one. Where something
     ///   else has changed the place since, what comes back is to review, under the names that the hunks there had. An
     ///   undo reviews nothing, and a line that lay in no hunk is in none when it comes back.
-    pub fn after(&self, change: &ChangeMade, run: u64) -> FileHunks {
+    /// - A change that leaves the file with the text of `kept`, which is what is kept of it with its saved text, gives it
+    ///   those hunks, as after a discard. Only what an undo puts back exactly comes before that.
+    pub fn after(&self, change: &ChangeMade, run: u64, kept: Option<&FileHunks>) -> FileHunks {
         if self.followed.holds(change.number) {
             return self.clone();
         }
+        if self.is_found_anew_by(change) {
+            let followed = LastChange::Numbered(change.number);
+            return self.found_with(&change.text, followed, Author::Disk, run);
+        }
+        let kept = kept.filter(|kept| kept.text.version() == change.new);
         let before = self.at_the_text_before(change, run);
-        let mut numbers = before.numbers;
-        let hunks = before.hunks_after(change, run, &mut numbers);
+        let mut numbers = kept.map_or(before.numbers, |kept| kept.numbers.max(before.numbers));
+        let hunks = before.hunks_after(change, run, kept, &mut numbers);
         FileHunks {
             numbers,
             ..before.with_the_hunks_after(change, hunks)
         }
+    }
+
+    /// Whether `change` is the disk's, and was made to another text than this one. A file that was gone when the core
+    /// started comes back so, from the empty text: what differs from the text that was kept is all one change of the disk.
+    fn is_found_anew_by(&self, change: &ChangeMade) -> bool {
+        change.author == Author::Disk && self.text.version() != change.old
     }
 
     /// This at the text that `change` was made to. It is another one than this has only when changes were lost, and
@@ -175,12 +239,14 @@ impl FileHunks {
         &self,
         change: &ChangeMade,
         run: u64,
+        kept: Option<&FileHunks>,
         numbers: &mut HunkNumbers,
     ) -> Vec<HeldHunk> {
         let taken_back = change.takes_back.and_then(|number| self.taken.get(&number));
         let put_back = taken_back.and_then(|taken| taken.put_back(&self.hunks, change));
+        let as_kept = || kept.map(|kept| kept.hunks.clone());
         let that_reviewed = taken_back.filter(|taken| !taken.agents().is_empty());
-        match (put_back, that_reviewed) {
+        match (put_back.or_else(as_kept), that_reviewed) {
             (Some(hunks), _) => hunks,
             (None, Some(taken)) => self.with_what_comes_back(change, taken, numbers),
             (None, None) => {

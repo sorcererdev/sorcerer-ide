@@ -19,6 +19,11 @@ impl SessionNumber {
     /// The number of the first session.
     pub const FIRST: SessionNumber = SessionNumber(1);
 
+    /// The session of this number, or `None` for 0, which no session has. It is for one that was written down.
+    pub fn of(number: u64) -> Option<SessionNumber> {
+        (number > 0).then_some(SessionNumber(number))
+    }
+
     /// The number of the session after this one.
     pub fn next(self) -> SessionNumber {
         SessionNumber(self.0 + 1)

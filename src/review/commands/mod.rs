@@ -4,5 +4,7 @@
 // spellbook:region files-of-a-folder (from src/review/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod accept;
 pub mod follow_changes;
+pub mod keep_review;
 pub mod reject;
+pub mod restore_review;
 // spellbook:end files-of-a-folder

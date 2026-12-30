@@ -1349,6 +1349,41 @@ fn a_store_that_cannot_be_written_is_said_once() {
     assert!(ended.err.starts_with(said), "{ended:?}");
 }
 
+/// An agent puts the test in and saves, and the core is stopped at once.
+#[test]
+fn what_an_agent_changed_is_still_to_review_after_a_restart() {
+    let repository = Repository::with_clock_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+    let inserted =
+        json!({"file": CLOCK_PATH, "after": "113@f5742195.5ba67b5e", "text": AGREE_TEST});
+    bridge.call(1, "insert_node", inserted);
+    bridge.call(2, "save_file", json!({"file": CLOCK_PATH}));
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+    let of_run_1 = kept_review(&repository);
+    assert_eq!(of_run_1["run"], 1);
+    assert_eq!(of_run_1["files"][0]["file"], CLOCK_PATH);
+
+    let next = repository.serve();
+    repository.run(&["stop"]);
+    next.ended_well();
+
+    let of_run_2 = kept_review(&repository);
+    assert_eq!(of_run_2["run"], 2);
+    assert_eq!(of_run_2["agents"], of_run_1["agents"]);
+    assert_eq!(of_run_2["files"], of_run_1["files"]);
+}
+
+fn kept_review(repository: &Repository) -> Value {
+    let folder = repository.folder.path().join(".git/sorcerer-ide");
+    let bytes = std::fs::read(folder.join("review.json")).unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
 /// The sockets of a core are in the runtime folder, so a program that has another one does not find it and
 /// can start a second core.
 #[test]
@@ -1374,7 +1409,9 @@ fn a_core_beside_another_says_that_it_does_not_keep_its_documents() {
     assert_eq!(
         second.ended().err,
         "the documents are kept by another core that serves this repository, so this one does not keep \
-         its own.\n"
+         its own.\n\
+         the changes to review are kept by another core that serves this repository, so this one does not \
+         keep its own.\n"
     );
     repository.run(&["stop"]);
     first.ended_well();
@@ -1402,8 +1439,9 @@ fn a_git_file_that_leads_nowhere_is_said_once() {
     assert_eq!(
         ended.err,
         format!(
-            "the documents are not kept: {} leads to no Git folder: `gone` is not a folder.\n",
-            dot_git.display()
+            "the documents are not kept: {git} leads to no Git folder: `gone` is not a folder.\n\
+             the changes to review are not kept: {git} leads to no Git folder: `gone` is not a folder.\n",
+            git = dot_git.display()
         )
     );
 }

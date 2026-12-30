@@ -2,6 +2,7 @@
 //! to review.
 
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client};
@@ -9,12 +10,16 @@ use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_sess
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::documents::commands::type_in_files::{TypeInFilesRequest, type_in_files};
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{DocumentName, commands::follow_changes as documents_follow};
 use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::platform::ports::clock::Clock;
 use sorcerer_ide::review::commands::accept::accept;
 use sorcerer_ide::review::commands::follow_changes::follow_changes;
+use sorcerer_ide::review::commands::keep_review::keep_review;
 use sorcerer_ide::review::commands::reject::{RejectRequest, Rejected, reject};
-use sorcerer_ide::review::main::Review;
+use sorcerer_ide::review::commands::restore_review::restore_review;
+use sorcerer_ide::review::main::{Review, TestStore};
 use sorcerer_ide::review::queries::hunks_of_file::hunks_of_file;
 use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
 use sorcerer_ide::review::queries::to_review::to_review;
@@ -25,6 +30,7 @@ use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, disc
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, LastChanges, SessionNumber, TextEdit, TimeOfTheVersion};
 
@@ -57,7 +63,53 @@ pub struct ReviewCore {
 impl ReviewCore {
     /// A core with one file, and two agents: session 1, which said that it is `claude-code 2.1`, and session 2.
     pub fn over(path: &str, text: &str) -> ReviewCore {
-        let core = Core::over(path, text);
+        ReviewCore::with(Core::over(path, text), |core, agents, clock| {
+            let (workspace, documents) = (Arc::clone(&core.workspace), Arc::clone(&core.documents));
+            Review::in_memory(workspace, agents, documents, clock)
+        })
+    }
+
+    /// A core that has read `store` and serves a disk in memory that holds `files`. Its agents are as in `over`.
+    pub fn started(store: &TestStore, files: &[(&str, &str)]) -> ReviewCore {
+        let started = ReviewCore::not_started(store, files);
+        restore_review(&started.review).unwrap();
+        started
+    }
+
+    /// The same before it has read the store.
+    pub fn not_started(store: &TestStore, files: &[(&str, &str)]) -> ReviewCore {
+        let core = Core::over("README", "");
+        for (path, text) in files {
+            core.disk.write(path, text);
+        }
+        ReviewCore::with(core, |core, agents, clock| {
+            let (workspace, documents) = (Arc::clone(&core.workspace), Arc::clone(&core.documents));
+            Review::in_memory_with(workspace, agents, documents, clock, store)
+        })
+    }
+
+    /// A core that serves the repository at `root` on the real disk, and has read its store. Its `core.disk` is of no
+    /// use.
+    pub fn serving(root: &Path) -> ReviewCore {
+        let (workspace, announced) = Workspace::real(root.to_path_buf());
+        let core = Core {
+            workspace: Arc::new(workspace),
+            announced,
+            ..Core::over("README", "")
+        };
+        let documents = Arc::new(Documents::in_memory(Arc::clone(&core.workspace)));
+        let serving = ReviewCore::with(Core { documents, ..core }, |core, agents, _| {
+            let (workspace, documents) = (Arc::clone(&core.workspace), Arc::clone(&core.documents));
+            Review::real(workspace, agents, documents, root)
+        });
+        restore_review(&serving.review).unwrap();
+        serving
+    }
+
+    fn with(
+        core: Core,
+        review: impl FnOnce(&Core, Arc<Agents>, Arc<dyn Clock>) -> Review,
+    ) -> ReviewCore {
         let clock = Arc::new(MovedClock::at_seconds(1_000));
         let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
         for _ in 0..2 {
@@ -69,12 +121,7 @@ impl ReviewCore {
             client: Client::cleaned("claude-code", "2.1"),
         };
         name_client(&agents, &named);
-        let review = Review::in_memory(
-            Arc::clone(&core.workspace),
-            Arc::clone(&agents),
-            Arc::clone(&core.documents),
-            Arc::clone(&clock) as Arc<_>,
-        );
+        let review = review(&core, Arc::clone(&agents), Arc::clone(&clock) as Arc<_>);
         ReviewCore {
             core,
             review,
@@ -88,6 +135,7 @@ impl ReviewCore {
         let events = self.core.announced.take();
         documents_follow::follow_changes(&self.core.documents, &events);
         follow_changes(&self.review, &events);
+        keep_review(&self.review);
     }
 
     /// `author` puts `text` in place of the bytes `range`, and it is not followed yet. A person's edit is a step of the

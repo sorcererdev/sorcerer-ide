@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::review::commands::keep_review::keep_review;
 use crate::review::internals::domain::held_review::Reviewed;
 use crate::review::internals::domain::row::{Decided, RowSeen};
 use crate::review::main::Review;
@@ -13,7 +14,15 @@ use crate::workspace::FilePath;
 /// No text changes, so it is no step of the history and an undo does not take it back. A row that is not what the person
 /// has read any more is left as it is and named in `changed`: an agent has changed one of its hunks since, or somebody
 /// has accepted it. Another hunk that came into the same definition since is no part of the row, and stays to review.
+///
+/// It is kept at once, so the next core does not list the rows again.
 pub fn accept(review: &Review, rows: &[RowSeen]) -> Decided {
+    let decided = take_out(review, rows);
+    keep_review(review);
+    decided
+}
+
+fn take_out(review: &Review, rows: &[RowSeen]) -> Decided {
     let mut reviewed = review.held.locked();
     let decided = still_as_seen(review, &mut reviewed, rows);
     for row in &decided.done {

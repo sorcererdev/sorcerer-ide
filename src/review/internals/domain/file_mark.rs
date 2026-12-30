@@ -24,7 +24,7 @@ pub struct Renamed {
 }
 
 /// A file that an agent deleted, with all that is needed to have it again.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeletedFile {
     pub file: FilePath,
     pub by: AgentSeen,

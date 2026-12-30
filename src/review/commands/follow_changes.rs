@@ -12,6 +12,9 @@ use crate::workspace::{ChangeMade, Event, FilePath};
 /// A change that a file's hunks went through before is passed over, as a command may have caught them up. Where one
 /// before it is missing, the workspace is asked for all that came since. A file that somebody made, deleted or renamed
 /// is as the event says, whatever it was caught up to: what came after that comes in the events after it.
+///
+/// What is to review in a file that was saved is noted here, to be kept: by the time `keep_review` runs the workspace may
+/// be closed, as when a person saves and stops the core, and then it does not say any more what is saved.
 pub fn follow_changes(review: &Review, events: &[Event]) {
     let mut reviewed = review.held.locked();
     for event in events {
@@ -38,7 +41,8 @@ fn follow_one(review: &Review, reviewed: &mut Reviewed, event: &Event) {
             file, text, author, ..
         } => reviewed.deleted(file, text, *author, about),
         Event::FileRenamed { from, to, author } => reviewed.renamed(from, to, *author, about),
-        Event::FileUnreadable { .. } | Event::FileSaved { .. } | Event::FileSettled { .. } => {}
+        Event::FileSaved { file, .. } => reviewed.keep([file.clone()]),
+        Event::FileUnreadable { .. } | Event::FileSettled { .. } => {}
     }
 }
 

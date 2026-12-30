@@ -32,6 +32,13 @@ impl Default for HunkNumbers {
 }
 
 impl HunkNumbers {
+    /// Those after the highest number in `hunks`.
+    pub fn after(hunks: &[HeldHunk]) -> HunkNumbers {
+        let last = hunks.iter().map(|hunk| hunk.number.0).max().unwrap_or(0);
+        HunkNumbers {
+            next: HunkNumber(last + 1),
+        }
+    }
     fn take(&mut self) -> HunkNumber {
         let number = self.next;
         self.next = HunkNumber(number.0 + 1);

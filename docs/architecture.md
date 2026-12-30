@@ -864,14 +864,16 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
-  `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
+  `follow_changes`, which follows it, finds the nodes again and keeps the documents, then `pass_told_on`, and then
+  `review`'s `follow_changes` and `keep_review`,
   one event after another. (A connection's thread calls
   `pass_told_on` too, after `add_block`, `remove_block`, `delete_definition`, `undo` and `redo`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
   more may wait. So what one file's look announced is passed on before the next file is looked at, and a
-  checkout of many files does not hold up the pushes of a key. After each look it calls `keep_documents`, also when
+  checkout of many files does not hold up the pushes of a key. After each look it calls `keep_documents` and
+  `keep_review`, also when
   the look announced nothing (see "When" above). A panic ends the work on that one
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
   means for an open window, and goes on with the next. A guard ends the announcements once the core serves
@@ -887,7 +889,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 ## What `review` is, as built
 
 `review` knows what agents changed and no person has looked at. It rests on `workspace`, `agents` and `documents`.
-The program does not start it yet: its store, its messages and its panel come next. The design is section 1 of
+The program follows and keeps it; its messages and its panel come next. The design is section 1 of
 [Work with agents](superpowers/specs/2026-12-29-work-with-agents-design.md).
 
 - **A hunk is a run of whole lines that agents wrote**, maybe none, with the reviewed lines that they stand for, maybe
@@ -924,6 +926,24 @@ The program does not start it yet: its store, its messages and its panel come ne
 - **A reject of such a row acts at once and is no step of the history.** It deletes the file, makes it again
   (`bring_file_back`, which takes a text that does not parse) or renames it back, with the review's lock free, as those
   parse. A refusal, as when the old path is taken, is told, and the row stays.
+- **What is to review is kept between two runs of the core**, in `sorcerer-ide/review.json` in the Git folder: the
+  number of the run, the agents, and for each path the hunks and marks, and the files deleted there. Hunks are lines of
+  one text, so that text is kept beside it, as `review.<its version>.text`. It is written before the JSON names it, and
+  removed once the JSON names it no more.
+  - **What.** What is to review in the saved text. `keep_review` notes it for each file with nothing unsaved, and
+    `follow_changes` for each file that was saved, renamed or deleted. An agent's edit that nobody saved goes with
+    the core, and so does its hunk. What was noted before it stays, and a change that leaves the file with that text
+    again, as a discard does, gives it those hunks again.
+  - **When.** After each event that was followed, after each look at the disk, and at the end of `accept`. An accept takes
+    a row out of what was noted only if it is the same there: a person who accepted an unsaved line has not read the
+    saved one. Nothing is written when it says what was written last.
+  - **Who.** Only the core that serves. It calls `restore_review` once, after `restore_documents`. The run gets the next
+    number, so its session 1 is another agent. The difference between the kept text and the one on the disk is
+    followed as a change of the disk, so no hunk goes by it unless its lines and its old lines are both gone. The hunks
+    of a file that is not there wait.
+  - **Its lock and its faults** are those of `documents.json`: both are a `StoreFile` of `platform`. When a kept text is
+    missing or was changed, that is said, and the hunks are listed at the lines where they were, as far as the file has
+    them. Only a deleted file whose text is gone is left out, and that is said too.
 
 
 ## The view and the window

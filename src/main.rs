@@ -36,6 +36,10 @@ use sorcerer_ide::protocol::commands::{
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
+use sorcerer_ide::review::commands::keep_review::keep_review;
+use sorcerer_ide::review::commands::restore_review::restore_review;
+use sorcerer_ide::review::main::Review;
 use sorcerer_ide::tool_server::commands::{
     bridge::bridge, listen_for_sessions::listen_for_sessions, serve_tools::serve_tools,
     stop_serving::stop_serving,
@@ -106,13 +110,14 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// tells late.
 /// "Serving" is printed once both sockets are bound, so a client or an agent started on seeing
 /// that line finds the core; a core that cannot serve prints no such line.
-/// The documents that the last core kept are put back between the two: a second `serve` in the same place
+/// The documents and the changes to review that the last core kept are put back between the two: a second `serve` in the same place
 /// ends before that when it finds the sockets taken, and nobody can ask this one anything yet.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
         listen_for_sessions(&ways_in.tool_server).map_err(|error| bridge_error_text(&error))?;
     put_the_documents_back(&ways_in.documents);
+    put_the_review_back(&ways_in.review);
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
@@ -135,6 +140,12 @@ fn put_the_documents_back(documents: &Documents) {
     // It is refused only by a closed workspace, and nobody could ask for that yet.
     let restore = || drop(restore_documents(documents));
     going_on_after_a_panic(restore, documents_not_put_back_text);
+}
+
+/// Puts back what was to review when the last core ended, in the same way.
+fn put_the_review_back(review: &Review) {
+    let restore = || drop(restore_review(review));
+    going_on_after_a_panic(restore, review_not_put_back_text);
 }
 
 /// Watches the repository's folder for changes made by other programs, until what this gives is dropped.
@@ -193,7 +204,8 @@ impl Drop for EndsEventsWhenDropped<'_> {
 /// told of it, and then the file is settled if it parses. The windows are told of all the events
 /// before any file is settled, since that parses. The look at a file comes last: what it
 /// announces is passed on in the next turn, before the next file is looked at. So with ten files open
-/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two. After each look the
+/// a checkout takes ten looks, and a key typed meanwhile has a chance to go between two. What is to review is kept
+/// after each event, once the windows were told of it, and after each look. After each look the
 /// documents are kept.
 fn pass_events_on(ways_in: &WaysIn) {
     while let Some(heard) = ways_in.announced.wait() {
@@ -209,12 +221,13 @@ fn pass_events_on(ways_in: &WaysIn) {
 }
 
 /// Has the documents and the windows follow `event`. A panic in that leaves some of them without the
-/// change, so then the windows start again.
+/// change, so then the windows start again. The review follows it after that.
 fn pass_on(ways_in: &WaysIn, event: &Event) {
     let ended = going_on_after_a_panic(|| tell_of(ways_in, event), change_not_passed_on_text);
     if ended == Ended::InAPanic {
         start_the_windows_again(ways_in);
     }
+    note_what_is_to_review(ways_in, event);
 }
 
 /// Does `work`. A panic ends that work only, as it ends only one request: `report_text` is reported,
@@ -241,6 +254,16 @@ enum Ended {
 fn tell_of(ways_in: &WaysIn, event: &Event) {
     follow_changes(&ways_in.documents, std::slice::from_ref(event));
     pass_told_on(&ways_in.protocol);
+}
+
+/// Has the review follow `event`, and keeps what is to review then. After a panic in that no window starts again: what
+/// they show is right, and the hunks go through the missing change before the next one.
+fn note_what_is_to_review(ways_in: &WaysIn, event: &Event) {
+    going_on_after_a_panic(
+        || review_the_changes(&ways_in.review, std::slice::from_ref(event)),
+        change_not_reviewed_text,
+    );
+    keep_what_is_to_review(ways_in);
 }
 
 /// Has the documents follow what they missed, and then every window connect again and read its document.
@@ -284,7 +307,7 @@ fn look_at_one_held_file(ways_in: &WaysIn) {
     }
 }
 
-/// Keeps the documents after a look at the disk, also one that announced nothing. When another program writes
+/// Keeps the documents and what is to review after a look at the disk, also one that announced nothing. When another program writes
 /// the very text that is held, the file is saved from then on, and no event says so. The hash of what was typed
 /// is worth a write now. A look that changed nothing of that writes nothing.
 fn keep_what_a_look_found_saved(ways_in: &WaysIn) {
@@ -292,6 +315,13 @@ fn keep_what_a_look_found_saved(ways_in: &WaysIn) {
         || keep_documents(&ways_in.documents),
         documents_not_kept_text,
     );
+    keep_what_is_to_review(ways_in);
+}
+
+/// Keeps what is to review for the next core. It is written after the windows were told, so none of them waits for the
+/// disk.
+fn keep_what_is_to_review(ways_in: &WaysIn) {
+    going_on_after_a_panic(|| keep_review(&ways_in.review), review_not_kept_text);
 }
 
 fn change_not_passed_on_text() -> String {
@@ -345,15 +375,33 @@ fn documents_not_kept_text() -> String {
         .to_string()
 }
 
+fn review_not_put_back_text() -> String {
+    "the core failed while it put back what is to review, so changes by agents may be missing from that list. \
+     The store is as it was, and nothing is kept of it until the core is started again."
+        .to_string()
+}
+
+fn change_not_reviewed_text() -> String {
+    "the core failed while it noted a change as one to review. No edit is lost, and it catches up with the next \
+     change to that file. Until then the list of changes to review may be wrong."
+        .to_string()
+}
+
+fn review_not_kept_text() -> String {
+    "the core failed while it kept what is to review. No edit is lost, and it tries again after the next change."
+        .to_string()
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
 struct WaysIn {
     protocol: Protocol,
     tool_server: ToolServer,
-    // What the core passes on, from the workspace to the documents and out through `protocol`.
+    // What the core passes on, from the workspace to the documents and the review, and out through `protocol`.
     workspace: Arc<Workspace>,
     documents: Arc<Documents>,
+    review: Arc<Review>,
     announced: Announced,
     // What changes the open files from outside. Only a core that serves watches it.
     disk: RealDisk,
@@ -368,6 +416,12 @@ impl WaysIn {
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real());
         let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
+        let review = Arc::new(Review::real(
+            Arc::clone(&workspace),
+            Arc::clone(&agents),
+            Arc::clone(&documents),
+            root,
+        ));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
             protocol: Protocol::real(
@@ -379,6 +433,7 @@ impl WaysIn {
             tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),
             workspace,
             documents,
+            review,
             announced,
             disk,
         }

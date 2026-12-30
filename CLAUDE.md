@@ -42,9 +42,10 @@ short form.
   be told in one line under that lock; whoever called it then calls `pass_told_on`, which is `tell` with
   `push`. `tell`'s own lock and the store's are taken before both, so no command of `documents` calls `tell`.
   One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
-  again and keep themselves (`follow_changes`), pushes what is told to those who watch, then settles the
+  again and keep themselves (`follow_changes`), pushes what is told to those who watch, has `review` follow the
+  event and keep itself (`keep_review`), then settles the
   files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
-  have changed, and has the documents keep themselves after that look too (`keep_documents`). After a panic
+  have changed, and has both keep themselves after that look too (`keep_documents`, `keep_review`). After a panic
   in the first two it calls `catch_up` and then `close_watching`, in that
   order. A change on the disk comes in through that command too: the watcher of the folder only gives a
   hint, which names no file, and only the core that serves starts it.
@@ -56,7 +57,9 @@ short form.
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
-  `documents`' and `workspace`'s, never after, no file is parsed under it, and no key in the code takes it.
+  `documents`' and `workspace`'s, never after, no file is parsed under it, and no key in the code takes it. Its store has
+  the hunks of the saved text, and only the core that serves reads and writes it (`restore_review`, once, before it
+  serves; `keep_review` after each event and look). The store's lock is taken before the review's.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
