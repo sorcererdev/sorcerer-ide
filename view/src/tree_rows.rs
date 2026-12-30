@@ -26,6 +26,10 @@ pub(crate) enum RowName {
         word: String,
         name: String,
         which: usize,
+        /// The hash of its text.
+        hash: String,
+        /// Its number, counted from 0, among those of its word and name that have this hash too.
+        which_with_the_hash: usize,
     },
     /// What is said below the folder or the file with this path.
     SaidBelow(String),
@@ -78,6 +82,54 @@ impl InTheDocument {
             InTheDocument::Nothing => None,
             InTheDocument::Part => Some('◦'),
             InTheDocument::All => Some('●'),
+        }
+    }
+}
+
+impl RowName {
+    /// Whether both are of one folder or file, or of one definition with the same text. The second of two with one text
+    /// is still the second, as nothing else tells them apart.
+    pub(crate) fn is_the_node_of(&self, other: &RowName) -> bool {
+        match (self.without_its_rank(), other.without_its_rank()) {
+            (Some(one), Some(other)) => one == other,
+            _ => self == other,
+        }
+    }
+
+    /// The file, the word, the name, the hash and the number with that hash.
+    fn without_its_rank(&self) -> Option<(&str, &str, &str, &str, usize)> {
+        match self {
+            RowName::Definition {
+                file,
+                word,
+                name,
+                hash,
+                which_with_the_hash,
+                ..
+            } => Some((file, word, name, hash, *which_with_the_hash)),
+            RowName::Path(_) | RowName::SaidBelow(_) => None,
+        }
+    }
+
+    /// Whether both are of one folder or file, or of the definition at one place among those of its name, whatever its text.
+    pub(crate) fn has_the_name_of(&self, other: &RowName) -> bool {
+        match (self.without_its_text(), other.without_its_text()) {
+            (Some(one), Some(other)) => one == other,
+            _ => self == other,
+        }
+    }
+
+    /// The file, the word, the name and the number with that name.
+    fn without_its_text(&self) -> Option<(&str, &str, &str, usize)> {
+        match self {
+            RowName::Definition {
+                file,
+                word,
+                name,
+                which,
+                ..
+            } => Some((file, word, name, *which)),
+            RowName::Path(_) | RowName::SaidBelow(_) => None,
         }
     }
 }
@@ -233,7 +285,8 @@ pub(crate) fn rows_of_the_definitions(
     stands_back: bool,
 ) -> Vec<TreeRow> {
     let mut around: Vec<(usize, usize)> = Vec::new();
-    let mut counts: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    let mut of_the_name = BTreeMap::new();
+    let mut of_the_text = BTreeMap::new();
     let mut rows = Vec::with_capacity(definitions.len());
     for definition in definitions {
         while around
@@ -242,27 +295,35 @@ pub(crate) fn rows_of_the_definitions(
         {
             around.pop();
         }
-        let count = counts
-            .entry((&definition.word, &definition.name))
-            .or_default();
+        let WireDefinitionInside {
+            node, word, name, ..
+        } = definition;
         rows.push(TreeRow {
             name: RowName::Definition {
                 file: file.to_string(),
-                word: definition.word.clone(),
-                name: definition.name.clone(),
-                which: *count,
+                word: word.clone(),
+                name: name.clone(),
+                which: number_of_the_next(&mut of_the_name, (word, name)),
+                hash: node.hash.clone(),
+                which_with_the_hash: number_of_the_next(&mut of_the_text, (word, name, &node.hash)),
             },
             depth: depth + around.len(),
             is: TreeRowIs::Definition {
-                node: definition.node.clone(),
+                node: node.clone(),
                 lines: definition.lines,
             },
             stands_back,
         });
-        *count += 1;
         around.push(definition.lines);
     }
     rows
+}
+
+/// How many there were of `kind` before this one, which `counts` keeps.
+fn number_of_the_next<Kind: Ord>(counts: &mut BTreeMap<Kind, usize>, kind: Kind) -> usize {
+    let count = counts.entry(kind).or_default();
+    *count += 1;
+    *count - 1
 }
 
 /// Whether the lines `outer` have those of `inner` among them, and more. Two definitions on one line hold neither the

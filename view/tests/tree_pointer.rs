@@ -139,6 +139,31 @@ fn a_click_on_a_row_that_is_gone_since_does_nothing() {
     assert!(rows(&view)[1].ends_with(" fn new"));
 }
 
+#[test]
+fn a_click_in_line_is_on_its_definition_also_when_one_of_its_name_came_above() {
+    let new = |hash: &str, line| {
+        let mut new = definition("new", (line, line));
+        new.node.hash = hash.to_string();
+        new
+    };
+    let has = |definitions| inside(vec![], vec![file("a.rs", "listed", definitions)]);
+    let mut view = view_with_the_tree();
+    the_root_has(&mut view, vec![entry("a.rs", "file"), entry("z", "folder")]);
+    press(&mut view, "l");
+    asked(&mut view);
+    view.take(has(vec![new("one", 1)]));
+    press(&mut view, "r");
+    asked(&mut view);
+
+    press(&mut view, "G l");
+    view.take(Input::ClickBeside { row: 1 });
+    view.take(has(vec![new("above", 1), new("one", 2)]));
+    asked(&mut view);
+    view.take(inside(vec![folder("z", vec![])], vec![]));
+
+    assert_eq!(view.status(), "a.rs  fn new  line 2");
+}
+
 /// The mouse needs no keys pressed first, and a sequence of keys that has begun is given up for it.
 #[test]
 fn a_click_ends_the_keys_that_have_begun() {

@@ -5,8 +5,8 @@
 mod support;
 
 use gpui::{
-    Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, point, px, size,
+    Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::frame::Row;
@@ -246,6 +246,44 @@ fn a_press_on_the_text_beside_the_tree_goes_to_the_character_under_it(cx: &mut T
     let elsewhere = at + point(column * 3., LINE_HEIGHT * 2.);
     cx.simulate_mouse_move(elsewhere, MouseButton::Left, Modifiers::default());
     assert_eq!(last_painted(&window, cx), painted);
+}
+
+/// The first press closed the tree, and the text went to the left under the hand. A hand that was still means one place.
+#[gpui::test]
+fn a_double_click_on_the_text_beside_the_tree_is_one_click(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let column = character_width(&window, cx);
+    cx.simulate_keystrokes("space e");
+    let width = side(&last_painted(&window, cx)).width;
+    let at = point(width + MARGIN + column * 4.5, LINE_HEIGHT * 5.5);
+
+    click_number(1, at, cx);
+    let once = last_painted(&window, cx);
+    for count in [2, 3] {
+        click_number(count, at, cx);
+        assert_eq!(last_painted(&window, cx), once, "{count}");
+    }
+
+    let place = |painted: &Painted| painted.frame.cursor.as_ref().map(|at| (at.row, at.column));
+    assert_eq!(place(&once), Some((5, 4)));
+    let elsewhere = point(MARGIN + column * 6.5, LINE_HEIGHT * 5.5);
+    click_number(1, elsewhere, cx);
+    assert_eq!(place(&last_painted(&window, cx)), Some((5, 6)));
+    click_number(2, at, cx);
+    assert_ne!(place(&last_painted(&window, cx)), Some((5, 6)), "as ever");
+}
+
+/// Presses the left button and lets it go, as the click of this number at one place.
+fn click_number(count: usize, position: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        click_count: count,
+        ..MouseDownEvent::default()
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
 }
 
 #[gpui::test]

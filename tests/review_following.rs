@@ -420,6 +420,30 @@ fn a_change_is_followed_once_and_one_that_is_missing_is_asked_for() {
     assert_eq!(core.marked(A_PATH).change, LastChange::of_number_or_zero(2));
 }
 
+/// A window that shows the old folder is told of nothing else there: the row to review is at the new path.
+#[test]
+fn an_agents_rename_tells_of_the_path_it_left_and_a_persons_does_not() {
+    for (author, told) in [
+        (FIRST, vec![A_PATH, "src/moved.rs"]),
+        (Author::Person, vec![]),
+    ] {
+        let core = ReviewCore::over(A_PATH, VERSION_A);
+        let request = sorcerer_ide::workspace::commands::rename_file::RenameFileRequest {
+            file: file(A_PATH),
+            to: file("src/moved.rs"),
+            author,
+        };
+        let rename = sorcerer_ide::workspace::commands::rename_file::rename_file;
+        rename(&core.core.workspace, &request).unwrap();
+
+        let events = core.core.announced.take();
+        let follow = sorcerer_ide::review::commands::follow_changes::follow_changes;
+        let files: BTreeSet<_> = told.into_iter().map(file).collect();
+        assert_eq!(follow(&core.review, &events), files, "{author}");
+        assert!(core.hunks(A_PATH).is_empty());
+    }
+}
+
 /// One step of a random run. A place is a number that is taken as a part of what there is.
 #[derive(Clone, Debug)]
 enum Step {

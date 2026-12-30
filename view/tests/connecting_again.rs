@@ -269,6 +269,19 @@ fn nothing_is_in_doubt_when_nothing_was_typed() {
     assert_eq!(desk.view.status(), "main  1 block");
 }
 
+/// They were for its rows, and would have typed nothing.
+#[test]
+fn keys_that_wait_for_the_tree_are_no_typing_in_doubt() {
+    let mut desk = Desk::on_text("one\n");
+    desk.press_with_the_reply_held("space e j l");
+
+    desk.lose_the_connection();
+
+    assert_eq!(desk.view.status(), GONE);
+    desk.connect_again();
+    assert_ne!(desk.view.status(), OPEN_WITH_AN_EDIT);
+}
+
 /// The text it took out is in the register only once the core has said that it made the edit.
 #[test]
 fn a_paste_in_flight_leaves_the_clipboard() {

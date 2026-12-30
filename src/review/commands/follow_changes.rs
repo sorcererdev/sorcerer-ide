@@ -6,14 +6,15 @@ use crate::review::internals::domain::held_review::Reviewed;
 use crate::review::main::Review;
 use crate::review::queries::to_review::about;
 use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
-use crate::workspace::{ChangeMade, Event, FilePath};
+use crate::workspace::{Author, ChangeMade, Event, FilePath};
 
 /// The `follow_changes` command: takes the hunks of each file through `events`, in order, as `workspace` announced
 /// them, and notes the files that agents made, deleted and renamed.
 ///
 /// It gives the files whose lines to review are to be told anew: each one that changed, was made, deleted or renamed,
 /// and had something to review before that or has it now. A key in a file that no agent changed gives none, and one that
-/// reviews the last line of a file gives that file.
+/// reviews the last line of a file gives that file. Where an agent renamed a file the path that it left is among them,
+/// with nothing to review: whoever shows its folder is to know that it went.
 ///
 /// A change that a file's hunks went through before is passed over, as a command may have caught them up. Where one
 /// before it is missing, the workspace is asked for all that came since. A file that somebody made, deleted or renamed
@@ -31,8 +32,21 @@ pub fn follow_changes(review: &Review, events: &[Event]) -> BTreeSet<FilePath> {
         follow_one(review, &mut reviewed, event);
         let has_a_row = |file: &&FilePath| reviewed.has_a_row_for(file);
         to_be_told.extend(files.iter().copied().filter(has_a_row).cloned());
+        to_be_told.extend(path_left_by_an_agent(event).cloned());
     }
     to_be_told
+}
+
+/// The path that a file had before an agent renamed it.
+fn path_left_by_an_agent(event: &Event) -> Option<&FilePath> {
+    match event {
+        Event::FileRenamed {
+            from,
+            author: Author::Session(_),
+            ..
+        } => Some(from),
+        _ => None,
+    }
 }
 
 /// The files whose lines to review may be others after `event`.

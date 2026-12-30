@@ -3,14 +3,15 @@
 
 mod support;
 
+use sorcerer_ide::protocol::messages::{Request, WireBlock};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::by_hand::refused;
+use support::by_hand::{list_changed, refused};
 use support::tree::{
     TO_THE_FILE, asked, definition, entry, file, folder, inside, row_at_the_cursor, rows,
     the_root_has, view_with_the_tree,
 };
-use support::{Desk, press};
+use support::{Desk, block, press, run, view_of_blocks_with_mapping};
 
 /// The tree is open on `src`, of which the core has said nothing yet, and the open `zz.rs` is below that.
 fn desk() -> Desk {
@@ -167,4 +168,180 @@ fn without_a_core_no_key_of_the_tree_waits() {
     desk.press("l l j");
 
     assert_eq!(row_at_the_cursor(&desk.view), " ▾ zz.rs ●");
+}
+
+// --- Behind the key that opens the tree ----------------------------------------------------------------
+
+const BEHIND_THE_OPENING: [&str; 8] = [
+    "space e enter",
+    "space e o",
+    "space e l",
+    "space e h",
+    "space e tab",
+    "space e j enter",
+    "space e k enter",
+    "space e G enter",
+];
+
+/// What is seen of a tree that may be closed again, as `o` does.
+fn seen_or_closed(view: &View) -> (Option<(Vec<String>, String)>, Vec<String>) {
+    let blocks = view.blocks().iter();
+    let blocks = blocks.map(|block| format!("{} {:?}", block.file, block.lines));
+    let is_open = view.frame().side.is_some();
+    let tree = is_open.then(|| (rows(view), row_at_the_cursor(view)));
+    (tree, blocks.collect())
+}
+
+fn assert_typed_at_once_does_the_same(new: impl Fn() -> Desk) {
+    for keys in BEHIND_THE_OPENING {
+        let mut slowly = new();
+        slowly.press(keys);
+        let mut at_once = new();
+        at_once.press_with_the_reply_held(keys);
+        at_once.let_the_reply_come();
+
+        let (at_once, slowly) = (seen_or_closed(&at_once.view), seen_or_closed(&slowly.view));
+        assert_eq!(at_once, slowly, "{keys}");
+    }
+}
+
+fn desk_on_now() -> Desk {
+    let desk = Desk::on_nodes(&["fn now(&self) -> SystemTime {"]);
+    desk.core.disk.write("docs/a.md", "# One\n");
+    desk.core.disk.write("zz.rs", "fn z() {}\n");
+    desk
+}
+
+#[test]
+fn keys_behind_the_first_opening_act_on_the_rows_that_come() {
+    assert_typed_at_once_does_the_same(desk_on_now);
+}
+
+#[test]
+fn keys_behind_an_opening_in_a_folder_never_read_act_on_the_rows_that_come() {
+    assert_typed_at_once_does_the_same(|| {
+        let mut desk = desk_on_now();
+        desk.core.disk.write("docs/deep/b.md", "# One\n\n## Two\n");
+        desk.press("space e q space f");
+        "docs/deep/b.md"
+            .chars()
+            .for_each(|typed| desk.press(&typed.to_string()));
+        desk.press("enter");
+        desk
+    });
+}
+
+/// `docs` is open too and due, and is not on the way to `src/deep/a.rs`.
+#[test]
+fn the_way_to_the_code_is_asked_for_in_one_request_and_nothing_with_it() {
+    let mut view = view_on("src/deep/a.rs");
+    run(&mut view, "tree");
+    let (folders, files) = asked(&mut view);
+    assert_eq!(folders, ["", "src", "src/deep"]);
+    assert_eq!(files, ["src/deep/a.rs"]);
+
+    let root = folder("", vec![entry("docs", "folder"), entry("src", "folder")]);
+    view.take(inside(vec![root], vec![]));
+    let (folders, _) = asked(&mut view);
+    assert_eq!(folders, ["src", "src/deep"], "the rest of it");
+    let src = folder("src", vec![entry("deep", "folder")]);
+    let deep = folder("src/deep", vec![entry("a.rs", "file")]);
+    let one = vec![definition("one", (1, 1))];
+    view.take(inside(
+        vec![src, deep],
+        vec![file("src/deep/a.rs", "listed", one)],
+    ));
+    press(&mut view, "g g l");
+    let (folders, _) = asked(&mut view);
+    assert_eq!(folders, ["docs"]);
+    view.take(inside(vec![folder("docs", vec![])], vec![]));
+    press(&mut view, "q");
+
+    view.take(list_changed(1, &[2], vec![shown(2, "lib/b.rs")]));
+    run(&mut view, "tree");
+
+    let (folders, files) = asked(&mut view);
+    assert_eq!(folders, ["", "lib"]);
+    assert_eq!(files, ["lib/b.rs"]);
+}
+
+/// The way is not read to its end, and never will be. The line goes on from the row that is nearest to the code.
+#[test]
+fn a_way_that_ends_early_never_holds_the_keys() {
+    let root = || folder("", vec![entry("a", "file"), entry("src", "folder")]);
+    let mut beyond_the_first_1000 = folder("src", vec![entry("b", "file")]);
+    beyond_the_first_1000.more = 5000;
+    let mut gone = folder("src/deep", vec![]);
+    gone.is = "gone".to_string();
+    let mut unreadable = folder("src/deep", vec![]);
+    unreadable.is = "refused".to_string();
+    let src = || folder("src", vec![entry("deep", "folder")]);
+    let no_file = || vec![file("src/deep/a.rs", "gone", vec![])];
+    for (says, answer) in [
+        (
+            "beyond",
+            inside(vec![root(), beyond_the_first_1000], no_file()),
+        ),
+        ("gone", inside(vec![root(), src(), gone], no_file())),
+        (
+            "unreadable",
+            inside(vec![root(), src(), unreadable], no_file()),
+        ),
+        ("nothing", inside(vec![], vec![])),
+        ("refused", refused("refused")),
+    ] {
+        let mut view = view_on("src/deep/a.rs");
+        run(&mut view, "tree");
+        asked(&mut view);
+        press(&mut view, "g g q");
+        assert!(view.frame().side.is_some(), "the keys wait");
+
+        view.take(answer);
+        // What showed a file or a folder that is gone is read once more, and then nothing is to come.
+        if let Some(Request::Inside { folders, .. }) = view.next_request() {
+            let empty = folders.iter().map(|path| folder(path, vec![]));
+            view.take(inside(empty.collect(), vec![]));
+        }
+
+        assert!(view.frame().side.is_none(), "{says}: the keys have acted");
+    }
+}
+
+#[test]
+fn a_lost_connection_lets_go_of_the_keys_behind_the_opening() {
+    let mut view = view_on("src/deep/a.rs");
+    run(&mut view, "tree");
+    asked(&mut view);
+    press(&mut view, "q");
+
+    view.take(Input::LinkClosed);
+    assert!(view.frame().side.is_some());
+
+    press(&mut view, "q");
+    assert!(view.frame().side.is_none(), "the next acts");
+}
+
+/// With no cursor in the text there is no way to go but the root, which was never read.
+#[test]
+fn with_no_cursor_the_keys_wait_for_the_root() {
+    let mut view = view_with_the_tree();
+
+    press(&mut view, "j l");
+    the_root_has(&mut view, vec![entry("a", "file"), entry("b", "folder")]);
+
+    assert_eq!(row_at_the_cursor(&view), " ▾ b");
+    assert_eq!(asked(&mut view), (vec!["b".to_string()], vec![]));
+}
+
+/// The cursor is on the first line of a block of `file`.
+fn view_on(file: &str) -> View {
+    let mapping = "name = \"test\"\nparent = \"vim\"\n";
+    view_of_blocks_with_mapping(mapping, vec![shown(1, file)])
+}
+
+fn shown(number: u64, file: &str) -> WireBlock {
+    WireBlock {
+        file: file.to_string(),
+        ..block(number, "one\n")
+    }
 }

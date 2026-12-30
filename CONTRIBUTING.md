@@ -149,12 +149,13 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 
 - `space e` opens the tree of the files at the left on the code under the cursor, and gives it the keys. `j` and `k` go
   over it, `l` opens a folder, or a file into its definitions, and `h` closes it. `enter` puts the definition or the whole
-  file in the document and stays in the tree; `o` does the same and takes you there. A `●` says that all of a row is in
-  the document, a `◦` that a part is. What Git ignores is fainter. What an agent makes, changes or deletes comes into the
-  tree by itself, and what another program did once you come back to the window or press `r`. `q`, `escape` or `space e`
-  closes the tree, and what you opened stays open for the next time. The status row has the whole path of the row you are
-  on. A click on a row does what `enter` does, and a click on the code closes the tree and puts the cursor there. The
-  wheel moves what the pointer is over.
+  file in the document and stays in the tree; `o` does the same and takes you there. What you type behind `space e` or `l`
+  acts on the rows that come. A `●` says that all of a row is in the document, a `◦` that a part is. What Git ignores is
+  fainter. What an agent makes, changes, moves or deletes comes into the tree by itself, and what another program did once
+  you come back to the window or press `r`. `q`, `escape` or `space e` closes the tree, and what you opened stays open for
+  the next time. The status row has the whole path of the row you are on. A click on a row does what `enter` does, and a
+  click on the code, or a double click, closes the tree and puts the cursor there. The wheel moves what the pointer is
+  over.
 - `space a` finds a definition anywhere in the repository by a few of its letters: `n o w` lists `FixedClock::now`. A
   space begins another word, which can also be of the file's path: `now clock`. The best 50 are listed, 10 at a time.
   `ctrl-n` or the down arrow and `ctrl-p` or the up arrow choose a row, and `enter` shows it below the block that the

@@ -1052,7 +1052,9 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
   whichever document it watches. The lines are those of the text after that change of the file. `tell_to_review` sends
   it: after each event for each of its files that has a row or just lost its last one, which `follow_changes` gives,
   and after an `accept` or a `reject` for the files of the rows, as those may have caught up with a change that then
-  has nothing more to tell. A block has the same two lists, `to_review` and `taken_out`, for the whole of its file. They
+  has nothing more to tell. After an agent's rename it goes out for the path that the file left too, with nothing in it,
+  so that a tree which shows the old folder reads it again. A block has the same two lists, `to_review` and `taken_out`,
+  for the whole of its file. They
   are empty where the review stands at another change than the block, as they would be the lines of another text, and
   what is left to review is pushed after the change. Whoever reads the lines and pushes them holds one lock of
   `protocol` meanwhile, so the last push about a file is never an older reading. It is taken after `tell`'s own lock and
@@ -1485,12 +1487,18 @@ for the view's tests); the core never names them.
   refused does the same. What is due is asked for in one request (`inside`, 256 paths at most), behind all else and only
   while the tree is open. A path that the reply leaves out is due again. Where a reply has nothing at all, or is a
   refusal, each path that was asked for says why, and is asked for no more.
-  **A key waits only for rows that were never here.** `go_in`, `open_row` or `take_row` on a path of which the core has
-  said nothing yet pauses its row of actions until it has, as `take_row` does for its block, and what is pressed meanwhile
-  is in line: `l j enter` typed at once does what it does typed slowly. That path is asked for alone, which is about 1 ms
-  for a folder. Where it is gone or cannot be read, what is in line is let go. A path that was read once has its rows at
-  once, also after it was closed (`Tree::closed`), and is read again behind them, as is all that is open when the tree
-  opens: nothing waits for that. `take_row` on a folder opens or closes it and ends its row of actions.
+  **A key waits only for rows that were never here** (`RowsAwaited`). `go_in`, `open_row` or `take_row` on a path of which
+  the core has said nothing yet pauses its row of actions until it has, as `take_row` does for its block, and what is
+  pressed meanwhile is in line: `l j enter` typed at once does what it does typed slowly. `tree` does the same for the way
+  to the code, from the root down to the file, where the core never said what is in some of it: so does `space e j enter`.
+  With no cursor in the text that way is the root alone. The tree is on the screen meanwhile. What is waited for is asked
+  for in one request and nothing else with it, which is about 1 ms for a folder. Where a folder or a file that was opened
+  is gone or cannot be read, what is in line is let go, as it was for the rows in there. Where the way to the code ends
+  early, also at a folder with more than 1,000 entries, the line goes on from the row that is nearest. When the connection
+  closes the line is let go, and is no typing in doubt.
+  A path that was read once has its rows at once, also after it was closed (`Tree::closed`), and is read again behind
+  them, as is all that is open when the tree opens: nothing waits for that. `take_row` on a folder opens or closes it and
+  ends its row of actions.
   The mark at the right of a row, `●` for all of it and `◦` for a part, comes from the blocks of the copy each time it is
   drawn: the tree keeps no list of what is in the document. It is apart from the text of the row (`SideRow::mark`), and
   the window paints it in its column.
@@ -1502,6 +1510,11 @@ for the view's tests); the core never names them.
   is gone. A click on the text cannot run `row_at_pointer`, and falls to the layer above in the file: it puts the cursor
   there and closes the tree. What a click opens is not scrolled into sight, as it is for a key (`Hand`), so a second
   click is on the same row. A drag is not bound: it would select in a text that has no cursor.
+
+  **A row is found again by its name** (`Tree::row_of`), for the cursor and for a click. The name of a definition has the
+  hash of its node, and that is asked first: with the cursor on the second `fn new` of a file, it stays there when an
+  agent writes another `fn new` above. Only where nothing in the file has that text any more is it the one of the same word,
+  name and number among those.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,
@@ -1641,7 +1654,7 @@ for the view's tests); the core never names them.
     lists, with the stronger band behind the row with its cursor, and a row that stands back has the color of the status
     row. It opens, closes and scrolls in place. A press left of the margin is on a row of the tree (`row_beside_at`), and
     any other is as ever. After a press on the text beside the tree nothing is dragged: the tree has closed, and other text
-    is under the hand.
+    is under the hand. For the same reason the second press of a double click there is not told to the view.
   - **What moves is a distance that goes to 0** (`moving.rs`, `away.rs`; the numbers are in `timings.rs`). The window
     keeps how far the text and each corner of the cursor are drawn from where the frame has them. When a frame moves
     their places the distance takes up the difference, so nothing on the screen jumps, and a spring then closes it.

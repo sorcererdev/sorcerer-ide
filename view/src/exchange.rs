@@ -20,7 +20,7 @@ use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
-use crate::tree::PathsDue;
+use crate::tree::{PathsDue, RowsAwaited};
 use crate::view::giving_a_task::{AboutATask, AskedAboutATask};
 
 /// What the answer awaited is to.
@@ -180,8 +180,8 @@ pub(crate) struct Exchange {
     /// other block.
     taken_out: Vec<u64>,
     paused: Option<Row>,
-    /// The folder or the file that was opened in the tree and whose rows the paused row waits for.
-    path_awaited: Option<String>,
+    /// The rows of the tree that the paused row waits for.
+    rows_awaited: Option<RowsAwaited>,
     /// The oldest first.
     in_line: VecDeque<(InLine, KeyTarget)>,
 }
@@ -347,7 +347,7 @@ impl Exchange {
     pub(crate) fn is_settled(&self) -> bool {
         self.awaited.is_none()
             && self.wanted.is_none()
-            && self.path_awaited.is_none()
+            && self.rows_awaited.is_none()
             && self.look == Look::NotWanted
             && self.reading != Reading::Needed
     }
@@ -359,7 +359,7 @@ impl Exchange {
 
     /// Whether an edit, a deletion, an undo or a redo was asked for and no answer has come, so that nobody here can say
     /// whether it was made, or a key is in line, which would be lost now. The blanks of an indent that nobody
-    /// typed after do not count, nor does a click.
+    /// typed after do not count, nor does a click, nor a key that waits for rows of the tree.
     pub(crate) fn has_typing_in_doubt(&self) -> bool {
         let is_awaited = match &self.awaited {
             Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted) => true,
@@ -371,11 +371,13 @@ impl Exchange {
             Some(Wanted::Review(step)) => step.changes_the_text(),
             _ => false,
         };
+        let is_for_the_tree = self.rows_awaited.is_some();
         let mut in_line = self.in_line.iter();
         is_awaited
             || is_wanted
-            || in_line
-                .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
+            || !is_for_the_tree
+                && in_line
+                    .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
     }
 
     /// The connection has closed, and all of this is over: what was wanted, awaited and in line. The row
@@ -627,24 +629,24 @@ impl Exchange {
     /// of the core is not asked for.
     pub(crate) fn end_the_row(&mut self) -> Option<Row> {
         self.wanted = None;
-        self.path_awaited = None;
+        self.rows_awaited = None;
         self.lists.clear();
         self.paused.take()
     }
 
-    /// Has the row that is to be paused wait until the core has said what is in `path`, which was opened in the tree.
-    pub(crate) fn wait_for_a_path(&mut self, path: String) {
-        self.path_awaited = Some(path);
+    /// Has the row that is to be paused wait until the core has said which `rows` the tree has there.
+    pub(crate) fn wait_for_rows(&mut self, rows: RowsAwaited) {
+        self.rows_awaited = Some(rows);
     }
 
-    /// The path that the paused row waits for, if it waits for one.
-    pub(crate) fn path_awaited(&self) -> Option<&str> {
-        self.path_awaited.as_deref()
+    /// The rows of the tree that the paused row waits for, if it waits for any.
+    pub(crate) fn rows_awaited(&self) -> Option<&RowsAwaited> {
+        self.rows_awaited.as_ref()
     }
 
-    /// The core has said what is in that path, so the row waits for it no more.
-    pub(crate) fn the_path_is_read(&mut self) {
-        self.path_awaited = None;
+    /// The core has said all that there is to wait for, so the row goes on.
+    pub(crate) fn no_rows_are_awaited(&mut self) {
+        self.rows_awaited = None;
     }
 
     /// Puts `next` behind all that is in line.

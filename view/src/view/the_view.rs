@@ -199,8 +199,8 @@ impl View {
     /// waits for the window, which reads the clipboard, in the same way.
     ///
     /// The wheel over the text is taken at once, as it changes only what is shown. Over the tree, and over the panel that
-    /// covers the text, it takes the cursor of those rows
-    /// along, which says what the next key is for: so it has its turn like a key.
+    /// covers the text, it takes the cursor of those rows along, which says what the next key is for: so it has its turn like a
+    /// key.
     ///
     /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
     /// person can go on moving in the copy. With another connection the document is read as at the start,

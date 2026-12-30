@@ -97,7 +97,7 @@ fn listen_to_the_button_going_down(
             let text = text_now(&document, bounds, window, cx);
             let on = what_is_at(event.position, &text);
             document.update(cx, |document, cx| {
-                document.button_pressed(event.position, on, window, cx)
+                document.button_pressed(event, on, window, cx)
             });
         }
     });

@@ -8,6 +8,8 @@ mod support;
 use sorcerer_ide::protocol::messages::{
     Message, Push, WireBlock, WireDefinitionInside, WireFileInside, WireWhat,
 };
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
+use sorcerer_ide::workspace::{Author, FilePath, SessionNumber};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{change, list_changed, lost, pushed, refused};
@@ -164,29 +166,41 @@ fn a_file_that_no_folder_has_leaves_the_cursor_on_the_deepest_folder_there_is() 
 
 #[test]
 fn a_key_that_moves_the_cursor_ends_the_wish() {
-    for (key, stays_on) in [("k", " ▾ src ◦"), ("j", "   ▸ b.rs"), ("g g", " ▸ docs")] {
+    for (key, stays_on) in [
+        ("k", "       fn outer ◦"),
+        ("j", "       fn other"),
+        ("g g", " ▸ docs"),
+    ] {
         let mut view = view_with_the_tree_on_line_12();
         view.take(the_folders());
+        asked(&mut view);
+        view.take(inside(vec![], vec![the_file()]));
+        press(&mut view, "q");
+        run(&mut view, "tree");
+        asked(&mut view);
 
         press(&mut view, key);
-        assert_eq!(row_at_the_cursor(&view), stays_on);
+        assert_eq!(row_at_the_cursor(&view), stays_on, "all is known here");
+        view.take(the_folders());
         asked(&mut view);
         view.take(inside(vec![], vec![the_file()]));
 
         assert_eq!(row_at_the_cursor(&view), stays_on);
-        assert_eq!(rows(&view).len(), 7);
     }
 }
 
-/// `space e j` typed at once: there is no row yet that the `j` could be for.
+/// `space e j` typed at once: the `j` goes on from the row that the tree opens on.
 #[test]
-fn a_key_before_there_is_any_row_ends_nothing() {
+fn a_key_behind_the_first_opening_acts_once_the_code_is_there() {
     let mut view = view_with_the_tree_on_line_12();
 
     press(&mut view, "j");
     view.take(the_folders());
+    assert_eq!(row_at_the_cursor(&view), "   ▾ a.rs ◦", "it waits still");
+    asked(&mut view);
+    view.take(inside(vec![], vec![the_file()]));
 
-    assert_eq!(row_at_the_cursor(&view), "   ▾ a.rs ◦");
+    assert_eq!(row_at_the_cursor(&view), "       fn other");
 }
 
 /// The lines of the code are those of the moment when the tree opened. What comes later may have moved them.
@@ -314,6 +328,65 @@ fn a_file_that_goes_takes_its_rows_along_and_the_cursor_keeps_its_place() {
 
     assert_eq!(rows(&view), [" ▸ a", " ▸ c", " ▸ d", " ▸ e"]);
     assert_eq!(side(&view).cursor, Some(2));
+}
+
+/// The cursor stays with the text it is on, and not with the number that this has among those of its name. Once that text is
+/// another it is on the one at its place.
+#[test]
+fn a_definition_of_the_same_name_that_comes_above_takes_no_cursor() {
+    let mut view = view_with_the_tree();
+    the_root_has(&mut view, vec![entry("a.rs", "file")]);
+    press(&mut view, "l");
+    asked(&mut view);
+    view.take(news(&["one", "two"]));
+    press(&mut view, "j j");
+    assert_eq!(view.status(), "a.rs  fn new  line 2");
+
+    for (texts, is_on) in [
+        (&["above", "one", "two"][..], 3),
+        (&["above", "two"], 2),
+        (&["above", "changed", "below"], 2),
+    ] {
+        press(&mut view, "r");
+        asked(&mut view);
+        view.take(news(texts));
+        assert_eq!(view.status(), format!("a.rs  fn new  line {is_on}"));
+    }
+}
+
+/// `a.rs` has a `fn new` on each line, with these texts.
+fn news(texts: &[&str]) -> Input {
+    let with_a_text = |(number, text): (usize, &&str)| {
+        let mut new = definition("new", (number + 1, number + 1));
+        new.node.hash = text.to_string();
+        new
+    };
+    let definitions = texts.iter().enumerate().map(with_a_text).collect();
+    let root = folder("", vec![entry("a.rs", "file")]);
+    inside(vec![root], vec![file("a.rs", "listed", definitions)])
+}
+
+#[test]
+fn a_file_that_an_agent_moves_leaves_its_old_folder() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    for path in ["docs/x.md", "lib/a.rs", "lib/b.rs"] {
+        desk.core.disk.write(path, "");
+    }
+    open_the_tree_at_the_cursor(&mut desk);
+    desk.press("g g l j j l");
+    let before = [" ▾ docs", "   ▸ x.md", " ▾ lib", "   ▸ a.rs", "   ▸ b.rs"];
+    assert_eq!(rows(&desk.view)[..5], before);
+
+    let request = RenameFileRequest {
+        file: FilePath::new("lib/a.rs").unwrap(),
+        to: FilePath::new("docs/a.rs").unwrap(),
+        author: Author::Session(SessionNumber::FIRST),
+    };
+    rename_file(&desk.core.workspace, &request).unwrap();
+    desk.take_all_that_is_told();
+
+    let after = [" ▾ docs", "   ▸ a.rs", "   ▸ x.md", " ▾ lib", "   ▸ b.rs"];
+    assert_eq!(rows(&desk.view)[..5], after);
 }
 
 #[test]

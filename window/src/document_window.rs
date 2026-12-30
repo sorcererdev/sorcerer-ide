@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui::{
-    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Point,
-    Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
+    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, MouseDownEvent,
+    Pixels, Point, Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
 };
 use sorcerer_ide_view::effect::{ColorsOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
@@ -67,6 +67,8 @@ pub struct DocumentWindow {
     /// The left button, while it is held and went down on the text. `None` when it went down off the text, or
     /// was let go.
     held: Option<HeldButton>,
+    /// Whether the last click was on the text beside the tree, which closed then. A double click is one click here.
+    the_click_moved_the_text: bool,
     focus: FocusHandle,
     last_key: Option<KeyPress>,
     theme: Theme,
@@ -136,6 +138,7 @@ impl DocumentWindow {
             columns_told: None,
             wheel: Wheel::default(),
             held: None,
+            the_click_moved_the_text: false,
             focus,
             last_key: None,
             theme: flatwhite::theme(),
@@ -297,23 +300,28 @@ impl DocumentWindow {
         side.is_some_and(|side| from_the_left < side.width)
     }
 
-    /// The left button went down at `position`, which is `on` a row of the tree, the text or neither. On the text it is a click,
+    /// The left button went down with `event`, `on` a row of the tree, the text or neither. On the text it is a click,
     /// and a drag may follow, but not where the tree was beside it: that closes then, and other text comes under the
-    /// hand.
+    /// hand. So the second press of a double click there is told to nobody: the hand was still for it, and not the text.
     pub(crate) fn button_pressed(
         &mut self,
-        position: Point<Pixels>,
+        event: &MouseDownEvent,
         on: PressedOn,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
         self.held = None;
+        let is_a_new_click = event.click_count <= 1;
+        if !is_a_new_click && self.the_click_moved_the_text {
+            return;
+        }
+        let is_on_the_text = matches!(on, PressedOn::TheText(_));
+        self.the_click_moved_the_text = is_on_the_text && self.view.frame().side.is_some();
         match on {
             PressedOn::TheText(pointer) => {
-                let moves_the_text = self.view.frame().side.is_some();
-                self.held = (!moves_the_text).then_some(HeldButton {
+                self.held = (!self.the_click_moved_the_text).then_some(HeldButton {
                     told: pointer,
-                    still_at: Some(position),
+                    still_at: Some(event.position),
                 });
                 self.take(Input::Click(pointer), window, cx);
             }

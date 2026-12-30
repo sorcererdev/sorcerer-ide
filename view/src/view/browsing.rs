@@ -7,7 +7,7 @@ use crate::actions::row::Ran;
 use crate::frame::Side;
 use crate::keys::built_in::TREE_PANEL;
 use crate::keys::key_state::OpenPanel;
-use crate::tree::{Hand, PathAwaited, PlaceInTheTree, Taken};
+use crate::tree::{BecameOfTheRows, Hand, PlaceInTheTree, RowsAwaited, Taken};
 use crate::tree_rows::RowName;
 use crate::view::View;
 use crate::view::finding::why_it_is_not_shown;
@@ -20,8 +20,8 @@ const NO_ANSWER_ABOUT_WHAT_IS_INSIDE: &str = "the core did not say what is in it
 impl View {
     // --- What the keys do ---
 
-    /// Opens the tree on the code under the cursor, and has all that is open in it read again. Nothing waits for that: the
-    /// keys go over the rows that are there.
+    /// Opens the tree on the code under the cursor, and has all that is open in it read again. What is known of it is shown
+    /// it at once. Where the core never said what is on the way to that code, what is pressed next waits until it has.
     ///
     /// An indent that nobody typed after goes out first, and then this runs again.
     pub(super) fn open_the_tree(&mut self) -> Ran {
@@ -34,8 +34,9 @@ impl View {
         self.drop_what_waits();
         let place = self.place_in_the_code();
         self.open_a_panel(OpenPanel::Tree);
-        self.tree.opened_on(place);
-        Ran::GoesOn
+        let never_read = self.tree.opened_on(place);
+        self.waiting_for(never_read, Ran::Pauses)
+            .unwrap_or(Ran::GoesOn)
     }
 
     /// The file and the line of the cursor. `None` where the document has no block to put one in.
@@ -107,8 +108,8 @@ impl View {
 
     /// Goes to the first row in what is open, which may still be on its way, or opens what is closed.
     fn go_in(&mut self) -> Ran {
-        let open = self.tree.path_not_read_at_the_cursor();
-        if let Some(waits) = self.waiting_for(open, Ran::PausesAndRunsAgain) {
+        let not_read = self.tree.rows_not_read_at_the_cursor();
+        if let Some(waits) = self.waiting_for(not_read, Ran::PausesAndRunsAgain) {
             return waits;
         }
         let opened = self.tree.go_in();
@@ -120,11 +121,11 @@ impl View {
         self.waiting_for(opened, Ran::Pauses).unwrap_or(Ran::GoesOn)
     }
 
-    /// Has the row of actions wait for the rows in `path` as `pauses` says, so that `l j enter` typed at once does what it
-    /// does typed slowly. `None` where there is no path to wait for, or no core that could answer.
-    fn waiting_for(&mut self, path: Option<String>, pauses: Ran) -> Option<Ran> {
-        let path = path.filter(|_| self.has_opened())?;
-        self.exchange.wait_for_a_path(path);
+    /// Has the row of actions wait for `rows` of the tree as `pauses` says, so that `l j enter` and `space e j enter`
+    /// typed at once do what they do typed slowly. `None` where there is nothing to wait for, or no core that could answer.
+    fn waiting_for(&mut self, rows: Option<RowsAwaited>, pauses: Ran) -> Option<Ran> {
+        let rows = rows.filter(|_| self.has_opened())?;
+        self.exchange.wait_for_rows(rows);
         Some(pauses)
     }
 
@@ -172,10 +173,10 @@ impl View {
         if !self.has_paths_due() {
             return None;
         }
-        let alone = self.exchange.path_awaited().map(str::to_string);
+        let alone = self.exchange.rows_awaited().cloned();
         let tree = &mut self.tree;
         self.exchange
-            .next_look_inside(|| tree.take_what_is_due(alone.as_deref()))
+            .next_look_inside(|| tree.take_what_is_due(alone.as_ref()))
     }
 
     /// Shows what the core says is in the paths that it was asked for. They stay in the tree also where that was closed
@@ -190,19 +191,19 @@ impl View {
                 self.tree.take_a_refusal(&why);
             }
         }
-        self.see_to_the_path_awaited();
+        self.see_to_the_rows_awaited();
     }
 
-    /// Has the row that waits for a path go on once that is read. Where the path is gone or cannot be read the row ends, and
-    /// what was typed behind it is let go, as it was for the rows in there.
-    fn see_to_the_path_awaited(&mut self) {
-        let Some(path) = self.exchange.path_awaited() else {
+    /// Has the row that waits for rows go on once they are read. Where the folder or the file that it opened is gone or cannot
+    /// be read the row ends, and what was typed behind it is let go, as it was for the rows in there.
+    fn see_to_the_rows_awaited(&mut self) {
+        let Some(rows) = self.exchange.rows_awaited() else {
             return;
         };
-        match self.tree.what_became_of(path) {
-            PathAwaited::IsToCome => {}
-            PathAwaited::IsRead => self.exchange.the_path_is_read(),
-            PathAwaited::HasNoRows => {
+        match self.tree.what_became_of(rows) {
+            BecameOfTheRows::ToCome => {}
+            BecameOfTheRows::There => self.exchange.no_rows_are_awaited(),
+            BecameOfTheRows::Missing => {
                 self.exchange.let_go_of_the_keys_in_line();
                 if let Some(row) = self.exchange.end_the_row() {
                     self.take_the_end_of(row);

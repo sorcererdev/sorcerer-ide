@@ -76,6 +76,8 @@ fn closing_it_gives_the_columns_back_and_the_same_rows() {
     for close in ["q", "escape", "space e"] {
         let before = view.frame();
         run(&mut view, "tree");
+        asked(&mut view);
+        view.take(refused("refused"));
         assert_ne!(view.frame().rows, before.rows);
 
         press(&mut view, close.split(' ').next().unwrap());

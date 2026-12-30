@@ -19,6 +19,11 @@ const KEYS: [&str; 24] = [
     "ctrl-d", "ctrl-u", "r", "x", "i", "space j", "u",
 ];
 
+const KEYS_TYPED_AHEAD: [&str; 15] = [
+    "j", "j", "k", "l", "l", "l", "h", "tab", "enter", "G", "g g", "ctrl-d", "ctrl-u", "space e",
+    "space e",
+];
+
 #[test]
 fn whatever_is_pressed_in_the_tree_the_code_is_as_before() {
     for seed in SEEDS {
@@ -51,6 +56,38 @@ fn whatever_is_pressed_in_the_tree_the_code_is_as_before() {
         if desk.view.blocks() == blocks_before && !so_far.contains("enter") {
             assert_eq!(without_the_status(&desk), said_nothing(before), "{so_far}");
         }
+    }
+}
+
+/// All the keys are pressed before the core says anything, from the one that opens a tree of which nothing was read. A
+/// `space e` among them closes the tree and opens it again.
+#[test]
+fn keys_typed_ahead_of_every_answer_do_what_they_do_typed_slowly() {
+    for seed in SEEDS {
+        let mut chance = Chance(seed);
+        let rows = 5 + chance.below(12);
+        let mut keys = vec!["space e"];
+        let count = 1 + chance.below(14);
+        keys.extend((0..count).map(|_| KEYS_TYPED_AHEAD[chance.below(KEYS_TYPED_AHEAD.len())]));
+        let keys = keys.join(" ");
+        let new = || {
+            let mut desk = desk_with_folders();
+            desk.view.take(Input::Resize { rows });
+            desk
+        };
+
+        let mut slowly = new();
+        slowly.press(&keys);
+        let mut at_once = new();
+        at_once.press_with_the_reply_held(&keys);
+        at_once.let_the_reply_come();
+
+        assert_eq!(
+            at_once.view.frame().side,
+            slowly.view.frame().side,
+            "{keys}"
+        );
+        assert_eq!(at_once.view.blocks(), slowly.view.blocks(), "{keys}");
     }
 }
 
