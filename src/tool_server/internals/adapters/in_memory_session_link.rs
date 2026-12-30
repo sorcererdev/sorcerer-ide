@@ -44,9 +44,13 @@ impl SessionLink for InMemorySessionLink {
     }
 
     /// Sends the test's lines and then the end of the input, and keeps every reply.
-    fn bridge(&self) -> Result<BridgeEnd, ToolsLinkError> {
+    fn bridge(&self, first_line: Option<&str>) -> Result<BridgeEnd, ToolsLinkError> {
         let session = self.meeting_point.connect().ok_or(ToolsLinkError::NoCore)?;
-        for line in locked(&self.bridge_input).iter() {
+        let input = locked(&self.bridge_input);
+        for line in first_line
+            .into_iter()
+            .chain(input.iter().map(String::as_str))
+        {
             session.send(line);
         }
         session.end_sending();

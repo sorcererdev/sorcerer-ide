@@ -46,11 +46,15 @@ impl SessionLink for SocketSessionLink {
     /// It returns when the connection ends, also while the other thread still waits for input: a
     /// read of standard input cannot be woken, so that thread is not waited for. The process is
     /// expected to exit then, which ends the thread.
-    fn bridge(&self) -> Result<BridgeEnd, ToolsLinkError> {
+    fn bridge(&self, first_line: Option<&str>) -> Result<BridgeEnd, ToolsLinkError> {
         let connection = self
             .sockets
             .connect(CoreSocket::Tools)
             .map_err(tools_link_error)?;
+        if let Some(line) = first_line {
+            // A core that takes no more has closed the connection, which the first read says.
+            let _ = connection.write_all(format!("{line}\n").as_bytes());
+        }
         let input_ended = Arc::new(AtomicBool::new(false));
         std::thread::spawn({
             let connection = Arc::clone(&connection);

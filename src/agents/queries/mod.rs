@@ -4,5 +4,6 @@
 // spellbook:region files-of-a-folder (from src/agents/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod may_call;
 pub mod name_of_session;
+pub mod session_of_ticket;
 pub mod sessions;
 // spellbook:end files-of-a-folder

@@ -267,6 +267,24 @@ claude -p --output-format stream-json --verbose --tools "" --strict-mcp-config
 **The buffer with blocks** needs tasks as values with an instruction, a place, a state and words, read by
 a query and changed by commands. That is what `tasks` has, and the panel is only one reader of it.
 
+### As built: where it differs from the above
+1. **Told apart by a ticket, not by a number.** Any process of the user could say `--task 2` in time. The bridge says a
+   ticket: 32 random hex digits, good for one session. `ps` shows it to the same user, who can reach the core's socket
+   anyway: it keeps sessions apart, and is no wall against that user.
+2. **Only the core's tools needs more flags.** By the documentation, `--strict-mcp-config` still loads the program's own
+   server for publishing pages, and hooks run. So `--settings '{"disableAllHooks":true,"enableArtifact":false}'` is given
+   too. Hooks that an organization manages still run. A call of a tool that is not the core's stops the task: that tells of
+   a leak, and does not prevent it.
+3. **The command of the tool server is the running core's own path,** as `sorcerer-ide` in PATH may be another version.
+4. **The core reads PATH,** and nothing else of the environment, to find `claude`. Only absolute entries count, as a
+   relative one would run a file of the repository.
+5. **The end of the core:** the workspace is closed first, which can be refused for unsaved edits, then every agent is
+   stopped, and then the core ends. So a refused `stop` stops no agent.
+6. **The header says `working since 14:05: replace_node`,** as `working 14 s` needs a clock that ticks, and the view has none.
+7. **Messages:** there is `ForgetTask { task }` too, for `a` on a header with no rows, and the push carries the tasks, not
+   only their count.
+8. **Windows:** the core does not serve there, so no task can start.
+
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,
 with exact hunks; the three file marks; a start with the same and with another text on the disk; and a random

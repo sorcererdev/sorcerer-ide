@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use sorcerer_ide::agents::Ticket;
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::cli::queries::reply_text::{
     ReplyText, bridge_error_text, core_closed_text, link_error_text, reply_text,
@@ -73,7 +74,7 @@ fn standing_here() -> Option<Standing> {
 fn run(arguments: &[String], standing: &Standing) -> ExitCode {
     match request_of_arguments(arguments, standing) {
         Ok(Invocation::Serve { folder }) => serve_repository(folder.as_deref(), standing),
-        Ok(Invocation::Tools) => connect_an_agent(&standing.root),
+        Ok(Invocation::Tools { ticket }) => connect_an_agent(&standing.root, ticket.as_ref()),
         Ok(Invocation::Send {
             request,
             stdin_needed,
@@ -457,8 +458,8 @@ fn root_to_serve(folder: Option<&Path>, standing: &Standing) -> Option<PathBuf> 
 
 /// Carries an agent's messages to the core that serves `root` until either side ends. Standard
 /// output carries the core's replies and nothing else; anything said here goes to standard error.
-fn connect_an_agent(root: &Path) -> ExitCode {
-    match bridge(&WaysIn::to_the_core_at(root).tool_server) {
+fn connect_an_agent(root: &Path, ticket: Option<&Ticket>) -> ExitCode {
+    match bridge(&WaysIn::to_the_core_at(root).tool_server, ticket) {
         Ok(BridgeEnd::InputEnded) => ExitCode::SUCCESS,
         Ok(BridgeEnd::CoreClosed) => {
             report(core_closed_text());

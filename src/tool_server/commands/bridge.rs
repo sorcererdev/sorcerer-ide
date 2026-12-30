@@ -1,7 +1,9 @@
 //! The `bridge` command of the tool server feature: carries an agent's lines to the running core
 //! and the replies back.
 
+use crate::agents::Ticket;
 use crate::tool_server::main::ToolServer;
+use crate::tool_server::queries::claim_line::claim_line;
 use crate::tool_server::{BridgeEnd, ToolsLinkError};
 
 /// The `bridge` command: the agent's end of a session. It connects to the running core, and
@@ -11,6 +13,13 @@ use crate::tool_server::{BridgeEnd, ToolsLinkError};
 /// An agent that sends three `ping`s and closes its end gets three replies, and the answer is
 /// `BridgeEnd::InputEnded`. When the core stops first it is `BridgeEnd::CoreClosed`, and with no
 /// core serving the repository, `ToolsLinkError::NoCore`.
-pub fn bridge(tool_server: &ToolServer) -> Result<BridgeEnd, ToolsLinkError> {
-    tool_server.session_link.bridge()
+///
+/// With a `ticket` the core started the agent, and the bridge shows it before anything of the input. No reply comes to
+/// that. A ticket that the core does not take ends the connection.
+pub fn bridge(
+    tool_server: &ToolServer,
+    ticket: Option<&Ticket>,
+) -> Result<BridgeEnd, ToolsLinkError> {
+    let first_line = ticket.map(claim_line);
+    tool_server.session_link.bridge(first_line.as_deref())
 }

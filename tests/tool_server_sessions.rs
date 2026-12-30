@@ -8,7 +8,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sorcerer_ide::agents::commands::expect_no_more::expect_no_more;
+use sorcerer_ide::agents::commands::expect_session::expect_session;
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::queries::name_of_session::name_of_session;
+use sorcerer_ide::agents::queries::session_of_ticket::session_of_ticket;
 use sorcerer_ide::agents::queries::sessions::sessions;
 use sorcerer_ide::platform::adapters::refused_core_sockets::RefusedCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocketsError;
@@ -18,6 +22,7 @@ use sorcerer_ide::tool_server::commands::serve_tools::serve_tools;
 use sorcerer_ide::tool_server::commands::stop_serving::stop_serving;
 use sorcerer_ide::tool_server::main::{TestSession, TestSessions, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
+use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide::workspace::main::Workspace;
 use support::{MovedClock, while_serving};
 
@@ -93,6 +98,11 @@ fn call_nodes(file: &str) -> String {
     json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
         "params": {"name": "nodes", "arguments": {"file": file}}})
     .to_string()
+}
+
+/// The line by which a program that the core started shows its ticket.
+fn claim(ticket: &str) -> String {
+    json!({"jsonrpc": "2.0", "method": "sorcerer/claim", "params": {"ticket": ticket}}).to_string()
 }
 
 #[test]
@@ -250,7 +260,7 @@ fn the_bridge_gives_every_reply_before_it_ends() {
     room.clients
         .run_bridge_with(&[&ping(1), &ping(2), &ping(3)]);
 
-    let ended = while_serving(&room.server, |_| bridge(&room.server));
+    let ended = while_serving(&room.server, |_| bridge(&room.server, None));
 
     assert_eq!(ended, Ok(BridgeEnd::InputEnded));
     assert_eq!(room.clients.bridge_output(), [pong(1), pong(2), pong(3)]);
@@ -259,7 +269,7 @@ fn the_bridge_gives_every_reply_before_it_ends() {
 #[test]
 fn a_core_listens_once_at_a_time_in_memory() {
     let room = room();
-    assert_eq!(bridge(&room.server), Err(ToolsLinkError::NoCore));
+    assert_eq!(bridge(&room.server, None), Err(ToolsLinkError::NoCore));
 
     let listening = listen_for_sessions(&room.server).unwrap();
     assert_eq!(
@@ -268,7 +278,7 @@ fn a_core_listens_once_at_a_time_in_memory() {
     );
 
     drop(listening);
-    assert_eq!(bridge(&room.server), Err(ToolsLinkError::NoCore));
+    assert_eq!(bridge(&room.server, None), Err(ToolsLinkError::NoCore));
     assert!(listen_for_sessions(&room.server).is_ok());
 }
 
@@ -295,6 +305,69 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
         let server = ToolServer::real(Arc::new(workspace), agents(), sockets);
 
         assert_eq!(listen_for_sessions(&server).err(), Some(expected.clone()));
-        assert_eq!(bridge(&server), Err(expected));
+        assert_eq!(bridge(&server, None), Err(expected));
     }
+}
+
+#[test]
+fn a_wrong_ticket_ends_the_connection() {
+    let room = room();
+    let used = expect_session(&room.agents, "task 1");
+    let withdrawn = expect_session(&room.agents, "task 2");
+    expect_no_more(&room.agents, &withdrawn);
+
+    while_serving(&room.server, |_| {
+        let of_the_task = room.clients.connect();
+        of_the_task.send(&claim(used.digits()));
+        of_the_task.send(&ping(1));
+        assert_eq!(of_the_task.next_reply(), Some(pong(1)));
+
+        let made_up = "f".repeat(32);
+        for shown in [used.digits(), withdrawn.digits(), &made_up, "2", ""] {
+            let client = room.clients.connect();
+            client.send(&claim(shown));
+            client.send(&ping(1));
+            assert_eq!(client.next_reply(), None, "after showing {shown:?}");
+        }
+        room.wait_until_connected(&[1]);
+    });
+}
+
+#[test]
+fn a_claim_on_the_second_line_does_nothing() {
+    let room = room();
+    let ticket = expect_session(&room.agents, "task 1");
+
+    while_serving(&room.server, |_| {
+        let client = room.connected_client();
+        client.send(&claim(ticket.digits()));
+        client.send(&ping(2));
+        assert_eq!(client.next_reply(), Some(pong(2)));
+        assert_eq!(session_of_ticket(&room.agents, &ticket), None);
+        assert_eq!(name_of_session(&room.agents, SessionNumber::FIRST), None);
+    });
+}
+
+#[test]
+fn the_bridge_claims_before_its_input() {
+    let room = room();
+    let ticket = expect_session(&room.agents, "task 2  make now monotonic");
+    let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "claude-code", "version": "2.1"}}})
+    .to_string();
+    room.clients
+        .run_bridge_with(&[&initialize, &ping(1), &ping(2), &ping(3)]);
+
+    let ended = while_serving(&room.server, |_| bridge(&room.server, Some(&ticket)));
+
+    assert_eq!(ended, Ok(BridgeEnd::InputEnded));
+    let replies = room.clients.bridge_output();
+    assert!(replies[0].contains("protocolVersion"), "{replies:?}");
+    assert_eq!(replies[1..], [pong(1), pong(2), pong(3)]);
+    let session = session_of_ticket(&room.agents, &ticket).unwrap();
+    assert_eq!(
+        name_of_session(&room.agents, session).as_deref(),
+        Some("task 2  make now monotonic")
+    );
 }

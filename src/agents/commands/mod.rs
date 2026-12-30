@@ -2,7 +2,10 @@
 //! takes the feature and a request, and returns its outcome.
 
 // spellbook:region files-of-a-folder (from src/agents/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod claim_session;
 pub mod close_session;
+pub mod expect_no_more;
+pub mod expect_session;
 pub mod name_client;
 pub mod open_session;
 // spellbook:end files-of-a-folder

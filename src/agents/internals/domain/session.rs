@@ -7,12 +7,21 @@ use crate::workspace::SessionNumber;
 use super::client::Client;
 use super::grant::Grant;
 
-/// A coding agent's session as the core holds it: when it connected, and what it may call. What its client said it is
-/// is kept beside it, as that outlives the session.
+/// A coding agent's session as the core holds it: when it connected, what it may call and who says its name. The name is
+/// kept beside it, as that outlives the session.
 #[derive(Clone, Debug)]
 pub struct Session {
     pub connected_at: SystemTime,
     pub may_call: Grant,
+    pub named_by: NamedBy,
+}
+
+/// Who says what a session is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NamedBy {
+    ItsClient,
+    /// It showed a ticket, and the core had a name for whoever would.
+    TheCore,
 }
 
 /// A session as `sessions` reports it.
@@ -30,6 +39,7 @@ impl Session {
         Session {
             connected_at,
             may_call,
+            named_by: NamedBy::ItsClient,
         }
     }
 

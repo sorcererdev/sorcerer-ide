@@ -4,7 +4,7 @@
 /// `2.1.337`.
 ///
 /// The text comes from outside and `sessions` prints it in a terminal, so [`Client::cleaned`]
-/// is the way to make one.
+/// is the way to make one. The core itself names the session of a program that it started.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Client {
     name: String,
@@ -30,6 +30,15 @@ impl Client {
         Client {
             name: cleaned_part(name),
             version: cleaned_part(version),
+        }
+    }
+
+    /// A session that the core has its own name for, such as `task 2  make now monotonic`. The words of a person stay as
+    /// they typed them, but for control characters, which a terminal would obey.
+    pub(in crate::agents) fn named_by_the_core(name: &str) -> Client {
+        Client {
+            name: name.chars().filter(|letter| !letter.is_control()).collect(),
+            version: String::new(),
         }
     }
 

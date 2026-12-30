@@ -10,5 +10,7 @@ pub mod main;
 pub mod queries;
 
 pub use internals::domain::client::Client;
+pub use internals::domain::connected_sessions::Claimed;
 pub use internals::domain::grant::{Grant, Permission};
 pub use internals::domain::session::SessionNow;
+pub use internals::domain::ticket::Ticket;

@@ -1,4 +1,4 @@
-//! The sessions connected now, behind one lock, and the names of all there were.
+//! The sessions connected now and those that are expected, behind one lock, and the names of all there were.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -7,8 +7,10 @@ use std::time::SystemTime;
 use crate::workspace::SessionNumber;
 
 use super::client::Client;
+use super::expected_sessions::ExpectedSessions;
 use super::grant::{Grant, Permission};
-use super::session::{Session, SessionNow};
+use super::session::{NamedBy, Session, SessionNow};
+use super::ticket::Ticket;
 
 /// The sessions connected, by number, and the number the next session gets. A number is never
 /// given twice in one run, so closing the last session does not free its number.
@@ -20,10 +22,20 @@ pub struct ConnectedSessions {
 #[derive(Debug)]
 struct Held {
     sessions: BTreeMap<SessionNumber, Session>,
-    /// What each session said it is, also of those that are closed: what an agent changed is listed under its name
+    expected: ExpectedSessions,
+    /// What each session is called, also of those that are closed: what an agent changed is listed under its name
     /// later too.
     clients: BTreeMap<SessionNumber, Client>,
     next_number: SessionNumber,
+}
+
+/// What became of a session that showed a ticket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Claimed {
+    /// It is the session that the ticket was given out for.
+    Yes,
+    /// The ticket is not one that is given out now, or another session showed it before.
+    No,
 }
 
 impl Default for ConnectedSessions {
@@ -31,6 +43,7 @@ impl Default for ConnectedSessions {
         ConnectedSessions {
             held: Mutex::new(Held {
                 sessions: BTreeMap::new(),
+                expected: ExpectedSessions::default(),
                 clients: BTreeMap::new(),
                 next_number: SessionNumber::FIRST,
             }),
@@ -50,15 +63,16 @@ impl ConnectedSessions {
     }
 
     /// Records what the client of session `number` says it is. Does nothing when that session
-    /// is not connected.
+    /// is not connected, or has its name from the core.
     pub fn name(&self, number: SessionNumber, client: Client) {
         let mut held = self.locked();
-        if held.sessions.contains_key(&number) {
+        let session = held.sessions.get(&number);
+        if session.is_some_and(|session| session.named_by == NamedBy::ItsClient) {
             held.clients.insert(number, client);
         }
     }
 
-    /// What the client of session `number` said it is, connected or not. `None` when it never did.
+    /// What session `number` is called, connected or not. `None` when nobody ever said.
     pub fn client_of(&self, number: SessionNumber) -> Option<Client> {
         self.locked().clients.get(&number).cloned()
     }
@@ -88,8 +102,37 @@ impl ConnectedSessions {
         }
     }
 
-    /// A poisoned lock is taken over: a panic while holding it leaves the sessions whole, as
-    /// each change is one map operation.
+    /// From now on one session may show `ticket`, and is called `name` then.
+    pub fn expect(&self, ticket: Ticket, name: Client) {
+        self.locked().expected.expect(ticket, name);
+    }
+
+    /// Session `number` shows `ticket`. Its name is that of the ticket from then on, whatever its client says.
+    pub fn claim(&self, number: SessionNumber, ticket: &Ticket) -> Claimed {
+        let mut held = self.locked();
+        let held = &mut *held;
+        let Some(session) = held.sessions.get_mut(&number) else {
+            return Claimed::No;
+        };
+        let Some(name) = held.expected.claim(ticket, number) else {
+            return Claimed::No;
+        };
+        session.named_by = NamedBy::TheCore;
+        held.clients.insert(number, name);
+        Claimed::Yes
+    }
+
+    /// The session that showed `ticket`, for as long as the ticket is given out.
+    pub fn session_of(&self, ticket: &Ticket) -> Option<SessionNumber> {
+        self.locked().expected.session_of(ticket)
+    }
+
+    /// No session may show `ticket` any more. One that did stays connected, and keeps its name.
+    pub fn expect_no_more(&self, ticket: &Ticket) {
+        self.locked().expected.expect_no_more(ticket);
+    }
+
+    /// A poisoned lock is taken over: nothing that is done while holding it can panic halfway.
     fn locked(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }

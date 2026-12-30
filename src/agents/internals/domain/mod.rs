@@ -5,6 +5,8 @@
 // spellbook:region files-of-a-folder (from src/agents/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod client;
 pub mod connected_sessions;
+pub mod expected_sessions;
 pub mod grant;
 pub mod session;
+pub mod ticket;
 // spellbook:end files-of-a-folder

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use sorcerer_ide::agents::Ticket;
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, new_text_of_standard_input, request_of_arguments, request_with_input,
 };
@@ -252,8 +253,23 @@ fn sessions_asks_for_the_sessions() {
 
 #[test]
 fn tools_is_not_a_request() {
-    assert_eq!(invoke(&["tools"], "/r"), Ok(Invocation::Tools));
+    let ticket = None;
+    assert_eq!(invoke(&["tools"], "/r"), Ok(Invocation::Tools { ticket }));
     assert!(invoke(&["tools", "nodes"], "/r").is_err());
+}
+
+#[test]
+fn tools_with_the_ticket_of_a_task() {
+    let digits = "9f0c4e00000000000000000000000001";
+    let ticket = Ticket::read(digits);
+    assert_eq!(
+        invoke(&["tools", "--task", digits], "/r"),
+        Ok(Invocation::Tools { ticket })
+    );
+    assert!(invoke(&["tools", "--task"], "/r").is_err());
+    let almost = &digits[1..];
+    let refused = invoke(&["tools", "--task", almost], "/r").unwrap_err();
+    assert!(!refused.contains(almost), "{refused}");
 }
 
 fn needs_input(request: Request) -> Invocation {

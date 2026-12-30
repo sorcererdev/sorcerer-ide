@@ -12,7 +12,8 @@ pub struct NameClientRequest {
 }
 
 /// The `name_client` command: the session now has this client, in place of any before. A session
-/// that is not connected is left alone, and nothing is said.
+/// that is not connected is left alone, and nothing is said. So is one that has shown a ticket: it is called as the core
+/// named it.
 ///
 /// Naming session 1 `claude-code` `2.1.337` makes `sessions` give that client for number 1.
 pub fn name_client(agents: &Agents, request: &NameClientRequest) {

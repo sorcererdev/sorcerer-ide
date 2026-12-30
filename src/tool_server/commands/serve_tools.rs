@@ -4,13 +4,15 @@
 use std::ops::ControlFlow;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use crate::agents::Grant;
+use crate::agents::commands::claim_session::{ClaimSessionRequest, claim_session};
 use crate::agents::commands::close_session::{CloseSessionRequest, close_session};
 use crate::agents::commands::open_session::{OpenSessionRequest, open_session};
+use crate::agents::{Claimed, Grant};
 use crate::tool_server::commands::answer_message::{answer_message, too_long_reply};
 use crate::tool_server::internals::domain::session_line::{Reached, SessionLine};
 use crate::tool_server::internals::ports::session_link::SessionLines;
 use crate::tool_server::main::{SessionListening, ToolServer};
+use crate::tool_server::queries::claim_line::{Shown, shown_in};
 use crate::tool_server::{Tool, ToolsLinkError};
 use crate::workspace::SessionNumber;
 
@@ -38,10 +40,18 @@ pub fn serve_tools(
 
 fn hold_a_session(tool_server: &ToolServer, lines: &mut dyn SessionLines) {
     let session = OpenSession::with_every_tool(tool_server);
-    while let Some(line) = lines.next() {
+    let mut next = lines.next();
+    if next
+        .as_ref()
+        .is_some_and(|first| session.fails_to_claim(first))
+    {
+        return;
+    }
+    while let Some(line) = next {
         if session.answer(line, lines).is_break() {
-            break;
+            return;
         }
+        next = lines.next();
     }
 }
 
@@ -61,6 +71,23 @@ impl OpenSession<'_> {
             tool_server,
             number: open_session(&tool_server.agents, &request),
         }
+    }
+
+    /// Whether `first`, the first line of the connection, shows a ticket that is not good. One that is good makes this
+    /// the session of the program that it was given to. The line is a notification, so nothing answers it either way,
+    /// and on a later line it does nothing.
+    fn fails_to_claim(&self, first: &SessionLine) -> bool {
+        let SessionLine::Whole(line) = first else {
+            return false;
+        };
+        let ticket = match shown_in(line) {
+            Shown::Nothing => return false,
+            Shown::NoTicket => return true,
+            Shown::Ticket(ticket) => ticket,
+        };
+        let session = self.number;
+        let request = ClaimSessionRequest { session, ticket };
+        claim_session(&self.tool_server.agents, &request) == Claimed::No
     }
 
     /// Answers one line, and says whether the session goes on.

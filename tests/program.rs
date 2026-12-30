@@ -621,6 +621,18 @@ fn stop_ends_a_bridge_that_sits_idle() {
 }
 
 #[test]
+fn a_bridge_with_a_ticket_that_is_not_good_is_closed_by_the_core() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let made_up = "f".repeat(32);
+    let bridge = Running::start(&mut repository.command(&["tools", "--task", &made_up]));
+
+    closed_by_the_core(bridge);
+    assert!(repository.run(&["stop"]).status.success());
+    core.ended_well();
+}
+
+#[test]
 fn stop_ends_the_core_when_the_file_of_the_agents_socket_is_gone() {
     let repository = Repository::with_version_a();
     let core = repository.serve();

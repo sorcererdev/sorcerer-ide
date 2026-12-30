@@ -518,6 +518,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   name and version are text from outside: `Client::cleaned` is the only way to make one, and it
   keeps 64 characters each and drops anything that is not a letter, a digit, a dot, a dash or a
   space. What the client says decides nothing; the session is the connection.
+- **A ticket** tells the core which session is that of a program that it started itself. `expect_session` gives
+  one out, with the name that the session is to have: 32 hex digits from the `RandomBytes` port of `platform/`.
+  The program's bridge gets it on its command line (`sorcerer-ide tools --task 9f0c4e…`) and sends it as the first line
+  of the connection, a notification of our own, `sorcerer/claim`, which nothing answers. `claim_session` takes it
+  once; from then on `name_client` changes nothing in that session's name. A ticket that is wrong, used or
+  withdrawn (`expect_no_more`) ends the connection with no reply, and a claim on a later line does nothing.
+  `session_of_ticket` says which session it was. A ticket is in no message, log or file, and printing one for a
+  developer gives `Ticket(..)`. It keeps sessions apart; it is no wall against the user's own processes, which `ps` shows it to.
 - **`tool_server`** speaks the Model Context Protocol (MCP), one JSON object per line, read and
   written by hand with `serde_json` in `commands/answer_message.rs`, `commands/call_tool.rs` and
   `queries/tools_of_session.rs`; `messages.rs` holds only `ToolDescription` (no async runtime).

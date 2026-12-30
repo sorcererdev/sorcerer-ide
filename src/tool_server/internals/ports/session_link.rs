@@ -21,7 +21,9 @@ pub trait SessionLink: Send + Sync {
     ///
     /// When the input ends, every reply still due is given before it returns: three lines and
     /// then the end of the input give three replies and `InputEnded`.
-    fn bridge(&self) -> Result<BridgeEnd, ToolsLinkError>;
+    ///
+    /// `first_line`, which holds no line end, is sent as a line of its own before anything of the input.
+    fn bridge(&self, first_line: Option<&str>) -> Result<BridgeEnd, ToolsLinkError>;
 }
 
 /// The core's end of the link while it listens. Dropping it ends the listening.

@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 use clap::{ArgGroup, Parser, Subcommand, error::ErrorKind};
 
+use crate::agents::Ticket;
 use crate::protocol::messages::{Request, WireBeside, WireNode, WirePlace};
 use crate::workspace::ShortForm;
 
@@ -26,7 +27,9 @@ pub enum Invocation {
     /// Run the core, for the repository holding `folder` (or the current folder).
     Serve { folder: Option<PathBuf> },
     /// Connect an agent to the running core, over standard input and output.
-    Tools,
+    ///
+    /// With a `ticket` the core itself started that agent, and knows its session by it.
+    Tools { ticket: Option<Ticket> },
     /// Send one request. When `stdin_needed` is true the request's `text` is empty and the caller
     /// fills it with [`request_with_input`].
     Send {
@@ -137,7 +140,11 @@ enum Command {
     Serve { folder: Option<PathBuf> },
     /// Connect an agent to the running core over standard input and output (an agent starts
     /// this; see .mcp.json).
-    Tools,
+    Tools {
+        /// The ticket that the core gave to a program that it started itself; nobody types it.
+        #[arg(long)]
+        task: Option<String>,
+    },
     /// Stop the core; refused while anything is unsaved unless --discard.
     Stop {
         #[arg(long)]
@@ -225,7 +232,9 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
     };
     match command {
         Command::Serve { folder } => Ok(Invocation::Serve { folder }),
-        Command::Tools => Ok(Invocation::Tools),
+        Command::Tools { task } => Ok(Invocation::Tools {
+            ticket: task.as_deref().map(ticket_of_text).transpose()?,
+        }),
         Command::Stop { discard } => Ok(sends(Request::Stop { discard })),
         Command::Status => Ok(sends(Request::UnsavedFiles)),
         Command::Nodes {
@@ -329,6 +338,11 @@ fn lines_of_text(text: &str) -> Result<(usize, usize), String> {
         from.parse().map_err(|_| bad())?,
         to.parse().map_err(|_| bad())?,
     ))
+}
+
+/// The ticket of 32 hex digits. The answer does not repeat what is wrong, as it may be most of a ticket.
+fn ticket_of_text(text: &str) -> Result<Ticket, String> {
+    Ticket::read(text).ok_or_else(|| "--task takes 32 hex digits".to_string())
 }
 
 /// `106@5613ed51.76887934` as a node. The digits themselves are for the workspace to judge.

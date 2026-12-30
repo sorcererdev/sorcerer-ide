@@ -6,14 +6,18 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sorcerer_ide::agents::commands::claim_session::{ClaimSessionRequest, claim_session};
 use sorcerer_ide::agents::commands::close_session::{CloseSessionRequest, close_session};
+use sorcerer_ide::agents::commands::expect_no_more::expect_no_more;
+use sorcerer_ide::agents::commands::expect_session::expect_session;
 use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client};
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
 use sorcerer_ide::agents::queries::name_of_session::name_of_session;
+use sorcerer_ide::agents::queries::session_of_ticket::session_of_ticket;
 use sorcerer_ide::agents::queries::sessions::sessions;
-use sorcerer_ide::agents::{Client, Grant, Permission};
+use sorcerer_ide::agents::{Claimed, Client, Grant, Permission, Ticket};
 use sorcerer_ide::workspace::SessionNumber;
 use support::MovedClock;
 
@@ -39,6 +43,11 @@ fn numbers(agents: &Agents) -> Vec<u64> {
 
 fn may(agents: &Agents, session: SessionNumber, tool: &str) -> Permission {
     may_call(agents, &MayCallRequest { session, tool })
+}
+
+fn claims(agents: &Agents, session: SessionNumber, ticket: &Ticket) -> Claimed {
+    let ticket = ticket.clone();
+    claim_session(agents, &ClaimSessionRequest { session, ticket })
 }
 
 #[test]
@@ -172,6 +181,72 @@ fn a_closed_session_keeps_its_name() {
     assert_eq!(name_of_session(&agents, never_named), None);
     assert!(sessions(&agents).is_empty());
     assert_eq!(may(&agents, named, "nodes"), Permission::Refused);
+}
+
+#[test]
+fn a_ticket_is_good_for_one_session() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let ticket = expect_session(&agents, "task 2  don't touch `now`");
+    let [of_the_task, other] = [open_any(&agents), open_any(&agents)];
+
+    assert_eq!(session_of_ticket(&agents, &ticket), None);
+    assert_eq!(claims(&agents, of_the_task, &ticket), Claimed::Yes);
+    assert_eq!(claims(&agents, other, &ticket), Claimed::No);
+    assert_eq!(session_of_ticket(&agents, &ticket), Some(of_the_task));
+    assert_eq!(name_of_session(&agents, other), None);
+
+    // Its client says what it is only later, and the name stays that of the task.
+    let client = Client::cleaned("claude-code", "2.1");
+    let session = of_the_task;
+    name_client(&agents, &NameClientRequest { session, client });
+    let name = name_of_session(&agents, of_the_task);
+    assert_eq!(name.as_deref(), Some("task 2  don't touch `now`"));
+}
+
+#[test]
+fn a_ticket_that_is_not_given_out_is_good_for_nothing() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let session = open_any(&agents);
+    let withdrawn = expect_session(&agents, "task 1");
+    expect_no_more(&agents, &withdrawn);
+    let made_up = Ticket::read(&"f".repeat(32)).unwrap();
+    for ticket in [withdrawn, made_up] {
+        assert_eq!(claims(&agents, session, &ticket), Claimed::No);
+    }
+
+    let good = expect_session(&agents, "task 2");
+    let gone = open_any(&agents);
+    close_session(&agents, &CloseSessionRequest { session: gone });
+    assert_eq!(claims(&agents, gone, &good), Claimed::No);
+    assert_eq!(claims(&agents, session, &good), Claimed::Yes);
+    expect_no_more(&agents, &good);
+    assert_eq!(session_of_ticket(&agents, &good), None);
+    assert_eq!(name_of_session(&agents, session).as_deref(), Some("task 2"));
+}
+
+#[test]
+fn two_claims_at_once_give_one_session() {
+    let agents = &agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    for _ in 0..50 {
+        let ticket = &expect_session(agents, "task 1");
+        let both = [open_any(agents), open_any(agents)];
+        let claimed = std::thread::scope(|scope| {
+            both.map(|session| scope.spawn(move || claims(agents, session, ticket)))
+                .map(|claim| claim.join().unwrap())
+        });
+        let taken = claimed.iter().filter(|claim| **claim == Claimed::Yes);
+        assert_eq!(taken.count(), 1);
+    }
+}
+
+#[test]
+fn a_ticket_is_not_shown_to_a_developer_and_two_are_never_the_same() {
+    let agents = Agents::real();
+    let [first, second] = [(); 2].map(|()| expect_session(&agents, "task 1"));
+    assert_ne!(first, second);
+    assert_eq!(first.digits().len(), 32);
+    assert_eq!(format!("{first:?}"), "Ticket(..)");
+    assert_eq!(Ticket::read(first.digits()), Some(first));
 }
 
 #[test]
