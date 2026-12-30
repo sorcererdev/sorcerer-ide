@@ -124,6 +124,8 @@ fn column_at(line: &ShapedLine, x: Pixels) -> usize {
 pub(crate) struct ShownText {
     /// The top left corner of the first row.
     origin: Point<Pixels>,
+    /// How far below their places the rows but the first are drawn.
+    text_away: Pixels,
     /// The rows that can be seen, top first.
     lines: Vec<ShapedLine>,
     /// The rows there are for text, down to the open list or the status row. A short document
@@ -132,18 +134,20 @@ pub(crate) struct ShownText {
 }
 
 impl ShownText {
-    /// The rows of text of `frame` in an element at `bounds`. The colors of `palette` do not matter
-    /// here; shaping a row takes them.
+    /// The rows of text of `frame` in an element at `bounds`, drawn `text_away` below their places. The colors of
+    /// `palette` do not matter here; shaping a row takes them.
     pub(crate) fn of(
         frame: &Frame,
         palette: &Palette,
+        places: &Places,
         bounds: Bounds<Pixels>,
+        text_away: Pixels,
         window: &Window,
     ) -> ShownText {
-        let places = Places::of(frame, rows_that_fit(bounds.size.height));
         ShownText {
             origin: past_the_margin(bounds).origin,
-            lines: placed_rows(frame, palette, &places)[places.text.clone()]
+            text_away,
+            lines: placed_rows(frame, palette, places)[places.text.clone()]
                 .iter()
                 .map(|placed| shaped(&placed.runs, window))
                 .collect(),
@@ -159,14 +163,25 @@ impl ShownText {
     }
 
     /// The same for a `position` anywhere: above the first row it is on that row, and below the
-    /// last on that one. `None` when no row is shown.
+    /// last on that one. On a line that is sliding out of the window it is the nearest that stays. `None` when no
+    /// row is shown.
     pub(crate) fn pointer_nearest_to(&self, position: Point<Pixels>) -> Option<Pointer> {
         let last = self.lines.len().checked_sub(1)?;
-        let row = (self.rows_down_to(position).max(0.) as usize).min(last);
+        let row = self.row_seen_at(position).min(last);
         Some(Pointer {
             row,
             column: column_at(&self.lines[row], position.x - self.origin.x),
         })
+    }
+
+    /// The row whose place in the frame is drawn at `position`. The first one does not slide, and the others are not
+    /// seen on it.
+    fn row_seen_at(&self, position: Point<Pixels>) -> usize {
+        let rows_down = self.rows_down_to(position);
+        if rows_down < 1. {
+            return 0;
+        }
+        (rows_down - self.text_away / LINE_HEIGHT).max(1.) as usize
     }
 
     /// How many rows `position` is below the top of the first: 5.5 half way down row 5, and less

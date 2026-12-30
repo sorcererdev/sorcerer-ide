@@ -5,9 +5,11 @@
 use std::iter;
 use std::ops::Range;
 
-use gpui::Hsla;
+use gpui::{Bounds, Hsla, Pixels, point, px, size};
 use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, PanelRow, PanelRowIs, Row};
 
+use crate::moving::CursorIsOn;
+use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::{CodeStyle, Palette};
 
 /// Which rows of the window hold what, counted from 0 at the top.
@@ -51,6 +53,21 @@ impl Places {
     /// The number of rows above the open list, or above the status row: those the text can be on.
     pub(crate) fn rows_for_the_text(&self) -> usize {
         self.keys.start
+    }
+
+    /// What a cursor on row `row` is on.
+    pub(crate) fn what_is_on(&self, row: usize) -> CursorIsOn {
+        match self.status == Some(row) {
+            true => CursorIsOn::TheStatusRow,
+            false => CursorIsOn::TheText,
+        }
+    }
+
+    /// The part of an element at `bounds` that the text slides in: the rows for it, below the first one.
+    pub(crate) fn where_the_text_slides(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let top = bounds.origin + point(px(0.), LINE_HEIGHT);
+        let rows = self.rows_for_the_text().saturating_sub(1);
+        Bounds::new(top, size(bounds.size.width, LINE_HEIGHT * rows as f32))
     }
 }
 

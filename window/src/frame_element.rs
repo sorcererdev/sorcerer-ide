@@ -6,16 +6,19 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, Element, ElementId, Entity, GlobalElementId, Hsla, InspectorElementId, LayoutId,
-    Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point, px, size,
+    App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hsla,
+    InspectorElementId, LayoutId, Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point,
+    px, size,
 };
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::to_review::Margin;
 
 use crate::document_window::DocumentWindow;
+use crate::kept_rows::{DrawnRow, RowAt, RowBeside, SlidingRows, Stretch};
 use crate::listeners::{
     listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
 };
+use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
 use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows};
 use crate::shaped_rows::{
     LINE_HEIGHT, MARGIN, past_the_margin, rows_that_fit, shaped, shaped_open_text,
@@ -64,12 +67,44 @@ pub struct Painted {
     /// apart from `composition`, as the system has not marked it and is told nothing of it.
     pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+    /// How far below its place the text was painted, while it slides there. It is 0 at rest. Every `row` here counts as
+    /// if it were. The first row and those of a list or a panel are always in their places.
+    pub text_away: Pixels,
+    /// The rows painted beside those of the frame, top first: they are still in sight, or so near that one more pixel
+    /// shows them. At rest there are none.
+    pub rows_beside: Vec<RowBeside>,
 }
 
 impl Painted {
     /// What was painted at the cursor and is not in the text yet. It is one of the two at most.
     fn open_text(&self) -> Option<&PaintedOpenText> {
         self.composition.as_ref().or(self.typed_so_far.as_ref())
+    }
+
+    /// The color of the band behind row `row`.
+    fn band_on(&self, row: usize) -> Option<Hsla> {
+        let band = self.bands.iter().find(|band| band.span.row == row)?;
+        Some(band.color)
+    }
+
+    /// The colors behind the text of row `row`, those on top last. What is selected has the color `selection`.
+    fn stretches_on(&self, row: usize, selection: Hsla) -> Vec<Stretch> {
+        let tints = self.tints.iter().chain(&self.found);
+        let selected = self.selected.iter().map(|span| (span, selection));
+        tints
+            .map(|tint| (&tint.span, tint.color))
+            .chain(selected)
+            .filter(|(span, _)| span.row == row)
+            .map(|(span, color)| Stretch {
+                across: span.from_x..span.to_x,
+                color,
+            })
+            .collect()
+    }
+
+    fn margin_of(&self, row: usize) -> Margin {
+        let mark = self.margin.iter().find(|mark| mark.row == row);
+        mark.map_or(Margin::Nothing, |mark| mark.margin)
     }
 }
 
@@ -139,14 +174,26 @@ impl FrameElement {
 }
 
 /// What prepainting worked out for paint: what is to be painted, the palette, which rows hold what,
-/// each row shaped, in place, and shaped too what is open at the cursor.
+/// how far on its way each thing is, each row shaped, and shaped too what is open at the cursor.
 pub struct Prepainted {
     painted: Painted,
     palette: Palette,
     places: Places,
-    lines: Vec<PlacedLine>,
-    /// Where the status row starts: see [`x_of_the_status_row`].
-    status_row_x: Pixels,
+    moving: Moving,
+    /// The rows of text below the first one, and those beside them that are still in sight.
+    sliding: Vec<RowAt>,
+    /// All other rows.
+    in_place: Vec<RowAt>,
+    open_text_line: Option<ShapedLine>,
+}
+
+/// A frame with everything in its place, and where that is for what moves.
+struct StillFrame {
+    painted: Painted,
+    palette: Palette,
+    places: Places,
+    homes: Homes,
+    rows: Vec<RowAt>,
     open_text_line: Option<ShapedLine>,
 }
 
@@ -183,7 +230,7 @@ impl Element for FrameElement {
     }
 
     /// Holds the focus, works out the rows from the element's height, tells the window, and shapes
-    /// what it gives.
+    /// what it gives. The window then says how far on its way the text is.
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
@@ -199,7 +246,8 @@ impl Element for FrameElement {
         let (frame, palette) = self.window.update(cx, |document, cx| {
             document.frame_of_rows(rows.saturating_sub(1), window, cx)
         });
-        prepainted_of(frame, palette, rows, bounds.size.width, window)
+        let still = still_frame_of(frame, palette, rows, bounds.size.width, window);
+        on_its_way(still, &self.window, window, cx)
     }
 
     /// Paints what is behind the rows, the rows and the open text, listens to the wheel, the keys, the
@@ -214,15 +262,16 @@ impl Element for FrameElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let text = past_the_margin(bounds);
-        paint_behind_the_rows(prepainted, bounds, window);
-        paint_the_margin(prepainted, bounds, window);
-        paint_lines(prepainted, text, window, cx);
-        paint_the_open_text(prepainted, text, window, cx);
+        paint_behind_the_letters(prepainted, bounds, window);
+        paint_the_letters(prepainted, bounds, window, cx);
+        paint_the_open_text(prepainted, bounds, window, cx);
         listen_to_the_wheel(&self.window, bounds, window);
         listen_to_the_keys(&self.window, window);
         listen_to_the_pointer(&self.window, bounds, window);
         listen_to_the_input_method(&self.window, bounds, window, cx);
+        if !prepainted.moving.is_at_rest() {
+            window.request_animation_frame();
+        }
         let painted = prepainted.painted.clone();
         self.window
             .update(cx, |document, _| document.has_painted(painted));
@@ -230,13 +279,13 @@ impl Element for FrameElement {
 }
 
 /// Everything `frame` needs to be painted in `palette` where `rows` rows fit.
-fn prepainted_of(
+fn still_frame_of(
     frame: Frame,
     palette: Palette,
     rows: usize,
     width: Pixels,
     window: &Window,
-) -> Prepainted {
+) -> StillFrame {
     let places = Places::of(&frame, rows);
     let placed = placed_rows(&frame, &palette, &places);
     let lines: Vec<PlacedLine> = placed
@@ -257,25 +306,76 @@ fn prepainted_of(
         Some(_) => (open_text, None),
         None => (None, open_text),
     };
-    Prepainted {
-        painted: Painted {
-            background: palette.background,
-            bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
-            margin: painted_margin(&frame, &lines[places.text.clone()]),
-            tints: painted_tints(&placed, &lines),
-            found: painted_matches(&frame, &lines[places.text.clone()], &palette, space),
-            selected: painted_spans(&frame, &lines[places.text.clone()], space),
-            cursor,
-            composition,
-            typed_so_far,
-            rows: placed.into_iter().map(|placed| placed.runs).collect(),
-            frame,
-        },
+    let painted = Painted {
+        background: palette.background,
+        bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
+        margin: painted_margin(&frame, &lines[places.text.clone()]),
+        tints: painted_tints(&placed, &lines),
+        found: painted_matches(&frame, &lines[places.text.clone()], &palette, space),
+        selected: painted_spans(&frame, &lines[places.text.clone()], space),
+        cursor,
+        composition,
+        typed_so_far,
+        rows: placed.into_iter().map(|placed| placed.runs).collect(),
+        text_away: px(0.),
+        rows_beside: Vec::new(),
+        frame,
+    };
+    StillFrame {
+        homes: homes_of(&painted, &places, space),
+        rows: rows_in_their_places(lines, &painted, &palette, &places, status_row_x),
+        painted,
         palette,
         places,
-        lines,
-        status_row_x,
         open_text_line,
+    }
+}
+
+/// `still` as it is painted now, with its text on the way to its place. The first row, which has the header of the
+/// block that is seen, the rows of a list or a panel, and the status row are in their places.
+fn on_its_way(
+    still: StillFrame,
+    document: &Entity<DocumentWindow>,
+    window: &Window,
+    cx: &mut App,
+) -> Prepainted {
+    let StillFrame {
+        mut painted,
+        palette,
+        places,
+        homes,
+        rows: mut in_place,
+        open_text_line,
+    } = still;
+    let that_slide = in_place.drain(rows_that_slide(&homes, &places));
+    let of_the_frame = SlidingRows {
+        scrolled: painted.frame.scrolled,
+        rows: that_slide.map(|at| at.drawn).collect(),
+        room: places.rows_for_the_text(),
+    };
+    let (moving, in_sight) = document.update(cx, |document, cx| {
+        let moving = document.moved_on(homes, cx);
+        let text_away = in_pixels_of_the_display(moving.text_away(), window);
+        (moving, document.rows_in_sight(of_the_frame, text_away))
+    });
+    painted.text_away = in_sight.text_away;
+    painted.rows_beside = in_sight.beside;
+    Prepainted {
+        sliding: in_sight.rows,
+        in_place,
+        painted,
+        palette,
+        places,
+        moving,
+        open_text_line,
+    }
+}
+
+/// Which rows of the frame slide: all rows of text but the first, and none of a panel.
+fn rows_that_slide(homes: &Homes, places: &Places) -> Range<usize> {
+    match homes.scrolled {
+        Some(_) => places.text.end.min(1)..places.text.end,
+        None => 0..0,
     }
 }
 
@@ -530,57 +630,135 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
     })
 }
 
-/// Paints the background, then the bands of the headers and the colors behind code, then what is selected,
-/// then the cursor, then the ground of the list of keys or of the list to add from. All of it goes before
-/// the rows, so that every character is read on top.
-fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
+/// The rows of the frame in their places. `lines` are their texts, and `painted` says what goes with each.
+fn rows_in_their_places(
+    lines: Vec<PlacedLine>,
+    painted: &Painted,
+    palette: &Palette,
+    places: &Places,
+    status_row_x: Pixels,
+) -> Vec<RowAt> {
+    let x_of = |row| match places.what_is_on(row) {
+        CursorIsOn::TheText => px(0.),
+        CursorIsOn::TheStatusRow => status_row_x,
+    };
+    let row_at = |PlacedLine { row, line }: PlacedLine| RowAt {
+        top: top_of(row),
+        drawn: DrawnRow {
+            line,
+            x: x_of(row),
+            band: painted.band_on(row),
+            behind: painted.stretches_on(row, palette.selection),
+            margin: painted.margin_of(row),
+        },
+    };
+    lines.into_iter().map(row_at).collect()
+}
+
+/// Where what moves belongs in the frame of `painted`. `column` is the width of one column.
+fn homes_of(painted: &Painted, places: &Places, column: Pixels) -> Homes {
+    let cursor = painted.cursor.as_ref().map(|cursor| CursorHome {
+        bounds: on_row(cursor.row, cursor.x, cursor.width, Bounds::default()),
+        on: places.what_is_on(cursor.row),
+    });
+    Homes {
+        cursor,
+        column,
+        ..homes_of_the_text(&painted.frame, places)
+    }
+}
+
+/// Where the text of `frame` belongs, and no cursor. There is none behind a panel and in a document with no block.
+pub(crate) fn homes_of_the_text(frame: &Frame, places: &Places) -> Homes {
+    Homes {
+        scrolled: (!frame.rows.is_empty()).then_some(frame.scrolled),
+        rows: places.rows_for_the_text(),
+        ..Homes::default()
+    }
+}
+
+/// `distance` in whole pixels of the display. A letter goes on a whole one, so what is behind it does too.
+fn in_pixels_of_the_display(distance: Pixels, window: &Window) -> Pixels {
+    let scale = window.scale_factor();
+    (distance * scale).round() / scale
+}
+
+/// Paints the background, then what is behind the rows, then the ground of the list of keys or of the list to add
+/// from, then the cursor. All of it goes before the letters, so that every character is read on top.
+fn paint_behind_the_letters(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
     let Prepainted {
         painted,
         palette,
         places,
         ..
     } = prepainted;
-    let text = past_the_margin(bounds);
     window.paint_quad(fill(bounds, painted.background));
-    for band in &painted.bands {
-        window.paint_quad(fill(covered_by(&band.span, bounds), band.color));
-    }
-    for stretch in painted.tints.iter().chain(&painted.found) {
-        window.paint_quad(fill(covered_by(&stretch.span, text), stretch.color));
-    }
-    for span in &painted.selected {
-        window.paint_quad(fill(covered_by(span, text), palette.selection));
-    }
-    if let Some(cursor) = &painted.cursor {
-        let covered = on_row(cursor.row, cursor.x, cursor.width, text);
-        window.paint_quad(fill(covered, palette.cursor(cursor.shape)));
-    }
+    within(places.where_the_text_slides(bounds), window, |window| {
+        paint_behind(&prepainted.sliding, palette, bounds, window);
+    });
+    paint_behind(&prepainted.in_place, palette, bounds, window);
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, palette.key_list));
     }
+    paint_the_cursor(prepainted, past_the_margin(bounds), window);
 }
 
-/// Paints in the margin which lines are to review: a bar as high as the row before each line that an agent wrote, and
-/// a short stroke at the top of the row below lines that were only taken out, or at the bottom of the row above them.
-fn paint_the_margin(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
-    let bar = size(MARK_WIDTH, LINE_HEIGHT);
-    let stroke = size(MARGIN - px(2.), MARK_WIDTH);
-    for mark in &prepainted.painted.margin {
-        let (down, covered) = match mark.margin {
-            Margin::Nothing => continue,
-            Margin::ToReview => (px(0.), bar),
-            Margin::TakenOutAbove => (px(0.), stroke),
-            Margin::TakenOutBelow => (LINE_HEIGHT - MARK_WIDTH, stroke),
-        };
-        let row = on_row(mark.row, px(0.), MARGIN, bounds);
-        let covered = Bounds::new(row.origin + point(px(0.), down), covered);
-        window.paint_quad(fill(covered, prepainted.palette.to_review));
+/// Paints the band of each header, the colors behind code and over them what is selected, and the marks in the margin.
+fn paint_behind(rows: &[RowAt], palette: &Palette, bounds: Bounds<Pixels>, window: &mut Window) {
+    let text = past_the_margin(bounds);
+    for at in rows {
+        if let Some(color) = at.drawn.band {
+            let covered = at_height(at.top, px(0.), bounds.size.width, bounds);
+            window.paint_quad(fill(covered, color));
+        }
+        for Stretch { across, color } in &at.drawn.behind {
+            let covered = at_height(at.top, across.start, across.end - across.start, text);
+            window.paint_quad(fill(covered, *color));
+        }
+        paint_the_mark(at, palette, bounds, window);
     }
 }
 
-fn covered_by(span: &PaintedSpan, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
-    on_row(span.row, span.from_x, span.to_x - span.from_x, bounds)
+/// Paints in the margin whether the line is to review: a bar as high as the row before a line that an agent wrote, and
+/// a short stroke at the top of the row below lines that were only taken out, or at the bottom of the row above them.
+fn paint_the_mark(at: &RowAt, palette: &Palette, bounds: Bounds<Pixels>, window: &mut Window) {
+    let bar = size(MARK_WIDTH, LINE_HEIGHT);
+    let stroke = size(MARGIN - px(2.), MARK_WIDTH);
+    let (down, covered) = match at.drawn.margin {
+        Margin::Nothing => return,
+        Margin::ToReview => (px(0.), bar),
+        Margin::TakenOutAbove => (px(0.), stroke),
+        Margin::TakenOutBelow => (LINE_HEIGHT - MARK_WIDTH, stroke),
+    };
+    let row = at_height(at.top, px(0.), MARGIN, bounds);
+    let covered = Bounds::new(row.origin + point(px(0.), down), covered);
+    window.paint_quad(fill(covered, palette.to_review));
+}
+
+fn paint_the_cursor(prepainted: &Prepainted, text: Bounds<Pixels>, window: &mut Window) {
+    let Some(cursor) = &prepainted.painted.cursor else {
+        return;
+    };
+    let color = prepainted.palette.cursor(cursor.shape);
+    if let Some(place) = prepainted.moving.cursor_bounds() {
+        let covered = Bounds::new(text.origin + place.origin, place.size);
+        window.paint_quad(fill(covered, color));
+    }
+}
+
+fn paint_the_letters(
+    prepainted: &Prepainted,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let text = past_the_margin(bounds);
+    let slides_in = prepainted.places.where_the_text_slides(bounds);
+    within(slides_in, window, |window| {
+        paint_letters(&prepainted.sliding, text, window, cx);
+    });
+    paint_letters(&prepainted.in_place, text, window, cx);
 }
 
 /// The part of row `row` from `x` on, `width` wide, in an element at `bounds`.
@@ -590,49 +768,60 @@ pub(crate) fn on_row(
     width: Pixels,
     bounds: Bounds<Pixels>,
 ) -> Bounds<Pixels> {
-    let origin = point(
-        bounds.origin.x + x,
-        bounds.origin.y + LINE_HEIGHT * row as f32,
-    );
-    Bounds::new(origin, size(width, LINE_HEIGHT))
+    at_height(top_of(row), x, width, bounds)
+}
+
+/// How far row `row` belongs below the top of the window.
+fn top_of(row: usize) -> Pixels {
+    LINE_HEIGHT * row as f32
+}
+
+/// The same part of a row whose top is `top` below that of the element, wherever that is.
+fn at_height(top: Pixels, x: Pixels, width: Pixels, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(bounds.origin + point(x, top), size(width, LINE_HEIGHT))
 }
 
 /// Paints the open text over the text after the cursor. That is hidden and not moved, as the
 /// open text is not in the document yet.
 fn paint_the_open_text(
     prepainted: &Prepainted,
-    text: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    if let (Some(open), Some(line)) = (prepainted.painted.open_text(), &prepainted.open_text_line) {
-        let covered = on_row(open.row, open.x, open.width, text);
-        window.paint_quad(fill(covered, prepainted.painted.background));
-        paint_line(line, open.row, covered, window, cx);
+    let painted = &prepainted.painted;
+    let (Some(open), Some(line)) = (painted.open_text(), &prepainted.open_text_line) else {
+        return;
+    };
+    let (seen_in, away) = match prepainted.places.what_is_on(open.row) {
+        CursorIsOn::TheText => (
+            prepainted.places.where_the_text_slides(bounds),
+            painted.text_away,
+        ),
+        CursorIsOn::TheStatusRow => (bounds, px(0.)),
+    };
+    within(seen_in, window, |window| {
+        let text = past_the_margin(bounds);
+        let covered = at_height(top_of(open.row) + away, open.x, open.width, text);
+        window.paint_quad(fill(covered, painted.background));
+        paint_line(line, covered, window, cx);
+    });
+}
+
+/// Paints with `paint`, and nothing of it outside `seen_in`.
+fn within(seen_in: Bounds<Pixels>, window: &mut Window, paint: impl FnOnce(&mut Window)) {
+    window.with_content_mask(Some(ContentMask { bounds: seen_in }), paint);
+}
+
+fn paint_letters(rows: &[RowAt], text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    for RowAt { top, drawn } in rows {
+        let covered = at_height(*top, drawn.x, text.size.width, text);
+        paint_line(&drawn.line, covered, window, cx);
     }
 }
 
-fn paint_lines(prepainted: &Prepainted, text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-    for placed in &prepainted.lines {
-        let is_the_status_row = Some(placed.row) == prepainted.places.status;
-        let x = if is_the_status_row {
-            prepainted.status_row_x
-        } else {
-            px(0.)
-        };
-        let covered = on_row(placed.row, x, text.size.width, text);
-        paint_line(&placed.line, placed.row, covered, window, cx);
-    }
-}
-
-/// Paints `line`, which goes on row `row`, from the left edge of `covered` on.
-fn paint_line(
-    line: &ShapedLine,
-    row: usize,
-    covered: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+/// Paints `line` from the left edge of `covered` on.
+fn paint_line(line: &ShapedLine, covered: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     let painted = line.paint(
         covered.origin,
         LINE_HEIGHT,
@@ -642,10 +831,10 @@ fn paint_line(
         cx,
     );
     if let Err(error) = painted {
-        log::warn!("{}", unpainted_row_text(row, &error));
+        log::warn!("{}", unpainted_row_text(&error));
     }
 }
 
-fn unpainted_row_text(row: usize, error: &dyn std::fmt::Display) -> String {
-    format!("row {row} was not painted: {error}")
+fn unpainted_row_text(error: &dyn std::fmt::Display) -> String {
+    format!("a row was not painted: {error}")
 }

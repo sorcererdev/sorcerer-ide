@@ -2,12 +2,14 @@
 //! The window of one document: it holds the view, passes it what the window sees, tells it when a person
 //! comes back to it, and follows the system's light or dark setting.
 
+use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui::{
-    Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
+    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
     ScrollDelta, Subscription, Task, Window, WindowAppearance,
 };
 use sorcerer_ide_view::effect::{ColorsOwed, Effect};
@@ -22,8 +24,10 @@ use sorcerer_ide_view::view::View;
 use crate::built_in_themes::flatwhite;
 use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
+use crate::kept_rows::{InSight, KeptRows, SlidingRows};
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Arrivals, Asked};
+use crate::moving::{Homes, Moving};
 use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::{Palette, Theme};
 
@@ -66,6 +70,11 @@ pub struct DocumentWindow {
     /// The system's light or dark setting, which says which palette of the theme is painted in.
     appearance: WindowAppearance,
     painted: Option<Painted>,
+    /// What moves, as it was painted last, and when that was.
+    moving: Moving,
+    moved_at: Option<Instant>,
+    /// The rows painted last, for those that slide out of the window.
+    kept: KeptRows,
     /// Who is told of each paint, while typing is measured. `None` in ordinary use.
     pub(crate) tells_of_paints: Option<Sender<Paint>>,
     _follows_the_system: Subscription,
@@ -125,6 +134,9 @@ impl DocumentWindow {
             theme: flatwhite::theme(),
             appearance: window.appearance(),
             painted: None,
+            moving: Moving::default(),
+            moved_at: None,
+            kept: KeptRows::default(),
             tells_of_paints: None,
             _follows_the_system: follows_the_system,
             _hears_of_the_activation: hears_of_the_activation,
@@ -198,6 +210,31 @@ impl DocumentWindow {
             tell_of_the_paint(told, &painted);
         }
         self.painted = Some(painted);
+    }
+
+    /// What moves, as it is painted now that things belong at `homes`.
+    pub(crate) fn moved_on(&mut self, homes: Homes, cx: &App) -> Moving {
+        let now = cx.background_executor().now();
+        let elapsed = self.moved_at.map_or(Duration::ZERO, |before| now - before);
+        self.moved_at = Some(now);
+        self.moving = self.moving_to(homes, elapsed, cx);
+        self.moving.clone()
+    }
+
+    /// What moves, `elapsed` after it was painted last, if things now belong at `homes`. With no time in between it is
+    /// where the person sees it. With the movement off everything is in its place.
+    pub(crate) fn moving_to(&self, homes: Homes, elapsed: Duration, cx: &App) -> Moving {
+        match cx.reduce_motion() {
+            true => Moving::at_rest(homes),
+            false => self.moving.clone().after(homes, elapsed),
+        }
+    }
+
+    /// The rows that slide, now that those of the frame are `rows`: with them the ones of before that are still in
+    /// sight, as the text is painted `text_away` from its place.
+    pub(crate) fn rows_in_sight(&mut self, rows: SlidingRows, text_away: Pixels) -> InSight {
+        self.kept = mem::take(&mut self.kept).with(rows, text_away);
+        self.kept.in_sight(text_away)
     }
 
     /// A key was pressed, or is held down and repeats: the view takes it, and the window paints

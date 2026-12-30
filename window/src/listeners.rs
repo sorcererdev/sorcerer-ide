@@ -3,13 +3,17 @@
 //! system's input method. Each event of the wheel, a key or the pointer goes to the window once, as it
 //! bubbles up.
 
+use std::time::Duration;
+
 use gpui::{
     App, Bounds, DispatchPhase, ElementInputHandler, Entity, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, Window,
 };
 
 use crate::document_window::DocumentWindow;
-use crate::shaped_rows::ShownText;
+use crate::frame_element::homes_of_the_text;
+use crate::painted_rows::Places;
+use crate::shaped_rows::{ShownText, rows_that_fit};
 
 /// Passes on each turn of the wheel over the element.
 pub(crate) fn listen_to_the_wheel(
@@ -114,15 +118,20 @@ fn listen_to_the_pointer_moving(
 }
 
 /// The rows of text the view shows now. They are not always those painted last: GPUI paints before
-/// it passes on a key, but not before a mouse event, so the wheel can have turned since.
+/// it passes on a key, but not before a mouse event, so the wheel can have turned since. Each row is where it is
+/// drawn until the next paint, which is where the person sees it.
 fn text_now(
     document: &Entity<DocumentWindow>,
     bounds: Bounds<Pixels>,
     window: &Window,
     cx: &App,
 ) -> ShownText {
-    let (frame, palette) = document.read(cx).frame_now();
-    ShownText::of(&frame, &palette, bounds, window)
+    let document = document.read(cx);
+    let (frame, palette) = document.frame_now();
+    let places = Places::of(&frame, rows_that_fit(bounds.size.height));
+    let homes = homes_of_the_text(&frame, &places);
+    let text_away = document.moving_to(homes, Duration::ZERO, cx).text_away();
+    ShownText::of(&frame, &palette, &places, bounds, text_away, window)
 }
 
 /// Any button counts: GPUI reports the left one as the right one while Control is held.

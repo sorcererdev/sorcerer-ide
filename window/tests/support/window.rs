@@ -2,6 +2,8 @@
 
 use std::sync::{Arc, mpsc};
 
+use std::time::Duration;
+
 use async_channel::Receiver;
 use gpui::{Entity, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 use sorcerer_ide_view::input::Colored;
@@ -63,6 +65,8 @@ fn window_of(
 ) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
     // The wait for the echo looks once at what has come, and takes no time.
     cx.executor().set_block_on_ticks(1..=1);
+    // Nothing moves but in the tests of that.
+    cx.update(|cx| cx.set_reduce_motion(true));
     cx.add_window_view(|window, cx| {
         DocumentWindow::new(view, link, messages, coloring, "sorcerer-ide", window, cx)
     })
@@ -92,6 +96,33 @@ pub fn window_of_20_rows(
     cx.simulate_resize(size(px(800.), LINE_HEIGHT * 20.));
     cx.run_until_parked();
     (window, cx)
+}
+
+/// The same with the movement on. Everything is at rest at first.
+pub fn moving_window_of_20_rows(
+    settled: Settled,
+    cx: &mut TestAppContext,
+) -> (Entity<DocumentWindow>, &mut VisualTestContext) {
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.update(|_, cx| cx.set_reduce_motion(false));
+    cx.run_until_parked();
+    (window, cx)
+}
+
+/// The next frame of the display, `elapsed` later, if the window has asked for one. Says whether it has.
+pub fn next_frame(elapsed: Duration, cx: &mut VisualTestContext) -> bool {
+    cx.executor().advance_clock(elapsed);
+    let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    asked > 0
+}
+
+/// Lets the frames of a display with 120 a second come until the window asks for no more, and says how many came.
+/// More than 500 are a movement that never ends.
+pub fn frames_until_it_rests(cx: &mut VisualTestContext) -> usize {
+    (0..500)
+        .find(|_| !next_frame(Duration::from_micros(8_333), cx))
+        .expect("the movement comes to rest")
 }
 
 pub fn last_painted(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Painted {
