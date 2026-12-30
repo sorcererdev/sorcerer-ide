@@ -18,6 +18,7 @@ use sorcerer_ide_view::sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide_view::sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{Reply, Request};
 use sorcerer_ide_view::sorcerer_ide::review::main::Review;
+use sorcerer_ide_view::sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide_view::sorcerer_ide::workspace::commands::replace_node::{
     ReplaceNodeRequest, replace_node,
 };
@@ -78,6 +79,11 @@ impl TestCore {
             Arc::clone(&workspace),
             Arc::clone(&agents),
             Arc::clone(&documents),
+            Arc::clone(&clock) as Arc<_>,
+        ));
+        let tasks = Arc::new(Tasks::in_memory(
+            Arc::clone(&documents),
+            Arc::clone(&agents),
             clock,
         ));
         let protocol = Arc::new(Protocol::in_memory(
@@ -85,12 +91,14 @@ impl TestCore {
             agents,
             Arc::clone(&documents),
             Arc::clone(&review),
+            Arc::clone(&tasks),
         ));
         let core = InProcessCore::serving(InProcessParts {
             protocol: Arc::clone(&protocol),
             workspace: Arc::clone(&workspace),
             documents,
             review,
+            tasks,
             announced,
         })
         .unwrap();

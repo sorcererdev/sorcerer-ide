@@ -63,6 +63,12 @@ short form.
   `documents`' and `workspace`'s, never after, no file is parsed under it, and no key in the code takes it. Its store has
   the hunks of the saved text, and only the core that serves reads and writes it (`restore_review`, once, before it
   serves; `keep_review` after each event and look). The store's lock is taken before the review's.
+- **Only a person gives a task, and no program outlives it.** `tasks` starts an agent's program with the core's tools and
+  nothing else; no tool and no command of the command line gives one. The instruction goes in by the program's input, never as
+  an argument. The ticket and the program's own text for a fault go in no message, log or file. Only the end of its
+  program ends a task. The lock of `tasks` is taken last, and no port or feature is called under it. In `src/main.rs`
+  one thread tells the windows of the tasks (`wait_for_news`, then `push_tasks`), and a guard stops every program
+  (`stop_every_task`) before the sessions end, after a panic too.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.

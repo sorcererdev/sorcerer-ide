@@ -126,6 +126,9 @@ fn answer_text(answer: &Answer) -> String {
         Answer::ToReview { groups } => to_review_text(groups),
         Answer::Accepted { done, .. } => format!("accepted {}", rows_text(done.len())),
         Answer::Rejected { done, .. } => format!("rejected {}", rows_text(done.len())),
+        Answer::TaskGiven { task } => format!("task {}: {}", task.number, task.title),
+        Answer::TaskStopping => "the task is stopping".to_string(),
+        Answer::TaskForgotten => "the task is forgotten".to_string(),
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }

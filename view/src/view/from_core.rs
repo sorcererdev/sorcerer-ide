@@ -577,6 +577,8 @@ impl View {
                 change: *change,
                 marks: Marks { lines, taken_out },
             }),
+            // No part of the window shows the tasks yet.
+            Push::Tasks { .. } => {}
         }
         self.judge_the_reply_that_was_kept();
     }

@@ -52,6 +52,7 @@ fn closing_a_link_over_the_socket() {
     use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
     use sorcerer_ide::protocol::main::Protocol;
     use sorcerer_ide::review::main::Review;
+    use sorcerer_ide::tasks::main::Tasks;
     use sorcerer_ide::workspace::main::Workspace;
     use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
     use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
@@ -69,11 +70,17 @@ fn closing_a_link_over_the_socket() {
         Arc::clone(&documents),
         Arc::new(clock),
     ));
+    let tasks = Arc::new(Tasks::real(
+        Arc::clone(&documents),
+        Arc::clone(&agents),
+        Vec::new(),
+    ));
     let protocol = Arc::new(Protocol::real(
         Arc::clone(&workspace),
         agents,
         Arc::clone(&documents),
         Arc::clone(&review),
+        Arc::clone(&tasks),
         Arc::new(UnixCoreSockets::in_folder(&sockets, dir.path())),
     ));
     let _core = InProcessCore::serving(InProcessParts {
@@ -81,6 +88,7 @@ fn closing_a_link_over_the_socket() {
         workspace,
         documents,
         review,
+        tasks,
         announced,
     })
     .unwrap();

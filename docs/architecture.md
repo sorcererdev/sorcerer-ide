@@ -596,6 +596,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   not refused because a session is connected, only for unsaved edits. A client that does not read
   its replies holds each of the two sockets up for 2 seconds at most: then the listener closes
   every connection that is left.
+- **The tasks end before the sessions do.** Another guard in `src/main.rs` calls `stop_every_task` and then `end_news` once
+  `protocol`'s `serve` has returned, also when it panics. It is dropped first, so no program that the core started is left
+  when the bridges end. A program that does not end when it is told to holds the core up for some seconds at most, and is
+  killed then. A `stop` that is refused for unsaved edits stops no task.
 - **Subagents share their parent's session.** A subagent Claude Code starts sees the tools, and
   its calls arrive on the same pipe with nothing to tell them from the parent's, so there is one
   session for each Claude Code process (found by an experiment, 2026-12-23). Whether a subagent
@@ -1023,6 +1027,19 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   is for the one thread that tells the windows. `end_news` has it return.
 - **`stop_every_task`** stops all of them at once, has `give_task` refused as `Closing` from then on, and returns when the
   last program is gone.
+- **On the wire.** `give_task {document, block, version, last_change, range, instruction}`, `stop_task {task}` and
+  `forget_task {task}` are requests. The first is answered with the task, the second with `task_stopping`, as the end comes
+  later. No tool and no command of the command line gives a task: only a person does, in a window. A group of `to_review`
+  has the number of its task, if its one agent is a task's session of this run.
+- **Every window is told of the tasks.** The push `{"push":"tasks","working":1,"tasks":[…]}` has the whole list and goes to
+  every connection that watches, whichever document it watches. The thread `pass_tasks_on` of `src/main.rs` calls
+  `push_tasks` after each news. A new `watch` has the list pushed only when there are tasks, so a window begins each
+  connection with none. Whoever reads the list and pushes it holds the lock of `protocol` that `tell_to_review` takes, so
+  the last list told is never an older one.
+- **Nothing private is told.** The ticket, the conversation and what the program says of a fault are in no message, no log and
+  no file. Why a task failed is one of six texts of the core's own, such as `not logged in: run claude in a terminal`.
+- **When the core is killed** (`kill`, `kill -9`), it cannot stop a program. That one has no tools any more, and runs on until
+  its turn ends.
 
 ## The view and the window
 

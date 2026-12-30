@@ -32,7 +32,8 @@ fn protocol_with_version_a() -> Protocol {
     let agents = Arc::new(Agents::in_memory(Arc::new(clock)));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
-    Protocol::in_memory(workspace, agents, documents, review)
+    let tasks = support::tasks_over(&agents, &documents);
+    Protocol::in_memory(workspace, agents, documents, review, tasks)
 }
 
 /// Runs `test` while a core serves `protocol` on another thread, and gives what `test` gave with

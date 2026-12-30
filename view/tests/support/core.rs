@@ -15,6 +15,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
@@ -333,6 +334,11 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
         Arc::clone(&workspace),
         Arc::clone(&agents),
         Arc::clone(&documents),
+        Arc::clone(&clock) as Arc<_>,
+    ));
+    let tasks = Arc::new(Tasks::in_memory(
+        Arc::clone(&documents),
+        Arc::clone(&agents),
         clock,
     ));
     let protocol = Arc::new(Protocol::in_memory(
@@ -340,12 +346,14 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
         agents,
         Arc::clone(&documents),
         Arc::clone(&review),
+        Arc::clone(&tasks),
     ));
     let parts = InProcessParts {
         protocol,
         workspace,
         documents,
         review,
+        tasks,
         announced,
     };
     (parts, disk)

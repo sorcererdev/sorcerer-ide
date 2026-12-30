@@ -2,7 +2,7 @@
 //! doubles for tests.
 //!
 //! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace,
-//! the agents, the documents and the review that requests are answered from, and the link that carries
+//! the agents, the documents, the review and the tasks that requests are answered from, and the link that carries
 //! requests and replies. The two ways of building it say which adapter fills the link: the
 //! program's `main.rs` calls [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is
 //! the only file of the feature that names an adapter.
@@ -15,6 +15,7 @@ use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
 use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
 use crate::review::main::Review;
+use crate::tasks::main::Tasks;
 use crate::workspace::main::Workspace;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -27,6 +28,8 @@ pub struct Protocol {
     pub(super) documents: Arc<Documents>,
     /// What is to review, built over the same three.
     pub(super) review: Arc<Review>,
+    /// The tasks that agents were given, built over the same documents and agents.
+    pub(super) tasks: Arc<Tasks>,
     telling: Mutex<()>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
@@ -50,6 +53,7 @@ impl Protocol {
         agents: Arc<Agents>,
         documents: Arc<Documents>,
         review: Arc<Review>,
+        tasks: Arc<Tasks>,
         sockets: Arc<dyn CoreSockets>,
     ) -> Self {
         Self {
@@ -57,6 +61,7 @@ impl Protocol {
             agents,
             documents,
             review,
+            tasks,
             telling: Mutex::default(),
             // Each port's real adapter.
             link: Arc::new(SocketLink::over(sockets)),
@@ -71,23 +76,25 @@ impl Protocol {
         agents: Arc<Agents>,
         documents: Arc<Documents>,
         review: Arc<Review>,
+        tasks: Arc<Tasks>,
     ) -> Self {
         Self {
             workspace,
             agents,
             documents,
             review,
+            tasks,
             telling: Mutex::default(),
             // Each port's in-memory double.
             link: Arc::new(InMemoryLink::default()),
         }
     }
 
-    /// Held by whoever reads what is to review and pushes it, from the reading to the last push. Otherwise another
+    /// Held by whoever reads what is to review, or the tasks, and pushes it, from the reading to the last push. Otherwise another
     /// thread could push something newer in between, and the older one would be the last that a window is told.
     ///
-    /// It is taken before the review's lock and after that of `tell`.
-    pub(super) fn telling_what_is_to_review(&self) -> MutexGuard<'_, ()> {
+    /// It is taken before the review's lock and the tasks', and after that of `tell`.
+    pub(super) fn one_telling_at_a_time(&self) -> MutexGuard<'_, ()> {
         self.telling.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

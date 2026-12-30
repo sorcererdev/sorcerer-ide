@@ -64,19 +64,12 @@ impl TaskCore {
 
     /// The session of `program` connects and shows its ticket, as its bridge does. `None` when the ticket is not good.
     pub fn connects(&self, program: usize) -> Option<SessionNumber> {
-        let may_call = Grant::default();
-        let session = open_session(&self.agents, &OpenSessionRequest { may_call });
-        let ticket = self.ticket_of(program);
-        let claimed = claim_session(&self.agents, &ClaimSessionRequest { session, ticket });
-        (claimed == Claimed::Yes).then_some(session)
+        connects(&self.agents, self.ticket_of(program))
     }
 
     /// The ticket on the command line of `program`.
     pub fn ticket_of(&self, program: usize) -> Ticket {
-        let started = &self.programs.started()[program];
-        let servers = started.arguments.iter().find(|it| it.contains("--task"));
-        let (_, rest) = servers.unwrap().split_once(r#""--task",""#).unwrap();
-        Ticket::read(&rest[..32]).unwrap()
+        ticket_of(&self.programs, program)
     }
 
     pub fn stops(&self, task: u64) -> Result<(), TasksRefusal> {
@@ -91,6 +84,22 @@ impl TaskCore {
         let mut tasks = self.now().into_iter();
         tasks.find(|task| task.number.0 == number).unwrap()
     }
+}
+
+/// A new session that shows `ticket`, as the bridge of a program does. `None` when the ticket is not good.
+pub fn connects(agents: &Agents, ticket: Ticket) -> Option<SessionNumber> {
+    let may_call = Grant::default();
+    let session = open_session(agents, &OpenSessionRequest { may_call });
+    let claimed = claim_session(agents, &ClaimSessionRequest { session, ticket });
+    (claimed == Claimed::Yes).then_some(session)
+}
+
+/// The ticket on the command line of `program`.
+pub fn ticket_of(programs: &TestPrograms, program: usize) -> Ticket {
+    let started = &programs.started()[program];
+    let servers = started.arguments.iter().find(|it| it.contains("--task"));
+    let (_, rest) = servers.unwrap().split_once(r#""--task",""#).unwrap();
+    Ticket::read(&rest[..32]).unwrap()
 }
 
 /// `instruction`, given at the bytes `range` of the block of `now`.

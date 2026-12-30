@@ -32,8 +32,8 @@ use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
-    close_watching::close_watching, listen::listen, pass_told_on::pass_told_on, send::send,
-    serve::serve, tell_to_review::tell_to_review,
+    close_watching::close_watching, listen::listen, pass_told_on::pass_told_on,
+    push_tasks::push_tasks, send::send, serve::serve, tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -41,12 +41,16 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the
 use sorcerer_ide::review::commands::keep_review::keep_review;
 use sorcerer_ide::review::commands::restore_review::restore_review;
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::commands::{
+    end_news::end_news, stop_every_task::stop_every_task, wait_for_news::wait_for_news,
+};
+use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::tool_server::commands::{
     bridge::bridge, listen_for_sessions::listen_for_sessions, serve_tools::serve_tools,
     stop_serving::stop_serving,
 };
 use sorcerer_ide::tool_server::main::{SessionListening, ToolServer};
-use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
+use sorcerer_ide::tool_server::{BridgeEnd, Tool, ToolsLinkError};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, DiskWatch, RealDisk, Workspace, repository_root};
@@ -129,8 +133,11 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
             sessions: &sessions,
         };
         let _events_end_too = EndsEventsWhenDropped(&ways_in.announced);
+        // It is dropped before the others: no agent is left without the core that it works with.
+        let _tasks_end_first = EndsTasksWhenDropped(&ways_in.tasks);
         scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
         scope.spawn(|| pass_events_on(ways_in));
+        scope.spawn(|| pass_tasks_on(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
 }
@@ -194,6 +201,25 @@ struct EndsEventsWhenDropped<'a>(&'a Announced);
 impl Drop for EndsEventsWhenDropped<'_> {
     fn drop(&mut self) {
         self.0.end();
+    }
+}
+
+/// Stops the program of every task when it is dropped, and waits until the last one is gone, which takes 2 seconds at
+/// most for each that does not end when it is told to. Then nothing more is told of the tasks.
+struct EndsTasksWhenDropped<'a>(&'a Tasks);
+
+impl Drop for EndsTasksWhenDropped<'_> {
+    fn drop(&mut self) {
+        stop_every_task(self.0);
+        end_news(self.0);
+    }
+}
+
+/// Tells the windows of the tasks each time that something became of one, until the news ends. A panic ends that push only,
+/// and the next one has every task again.
+fn pass_tasks_on(ways_in: &WaysIn) {
+    while wait_for_news(&ways_in.tasks).is_some() {
+        going_on_after_a_panic(|| push_tasks(&ways_in.protocol), tasks_not_told_text);
     }
 }
 
@@ -395,6 +421,12 @@ fn review_not_kept_text() -> String {
         .to_string()
 }
 
+fn tasks_not_told_text() -> String {
+    "the core failed while it told the open windows of the tasks. No edit is lost, and it tells them again after \
+     the next change to a task."
+        .to_string()
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
@@ -405,6 +437,8 @@ struct WaysIn {
     workspace: Arc<Workspace>,
     documents: Arc<Documents>,
     review: Arc<Review>,
+    // The tasks of this run, which end before the core does.
+    tasks: Arc<Tasks>,
     announced: Announced,
     // What changes the open files from outside. Only a core that serves watches it.
     disk: RealDisk,
@@ -425,6 +459,11 @@ impl WaysIn {
             Arc::clone(&documents),
             root,
         ));
+        let tasks = Arc::new(Tasks::real(
+            Arc::clone(&documents),
+            Arc::clone(&agents),
+            Tool::ALL.map(|tool| tool.name().to_string()).to_vec(),
+        ));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
             protocol: Protocol::real(
@@ -432,12 +471,14 @@ impl WaysIn {
                 Arc::clone(&agents),
                 Arc::clone(&documents),
                 Arc::clone(&review),
+                Arc::clone(&tasks),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
             ),
             tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),
             workspace,
             documents,
             review,
+            tasks,
             announced,
             disk,
         }

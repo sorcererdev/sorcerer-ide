@@ -102,7 +102,7 @@ fn the_command_line_is_this() {
 
     let arguments = &room.programs.started()[0].arguments;
     // The counted random bytes were asked for the ticket first, and then for the conversation.
-    let servers = r#"{"mcpServers":{"sorcerer":{"alwaysLoad":true,"args":["tools","--task","00000000000000000000000000000001"],"command":"/a b/sorcerer-ide"}}}"#;
+    let servers = arguments[8].as_str();
     assert_eq!(
         arguments,
         &[
@@ -132,8 +132,9 @@ fn the_command_line_is_this() {
         ]
     );
     let servers: Value = serde_json::from_str(servers).unwrap();
-    let bridge = &servers["mcpServers"]["sorcerer"];
-    assert_eq!(bridge["command"], "/a b/sorcerer-ide");
+    let bridge = json!({"alwaysLoad": true, "command": "/a b/sorcerer-ide",
+        "args": ["tools", "--task", "00000000000000000000000000000001"]});
+    assert_eq!(servers, json!({"mcpServers": {"sorcerer": bridge}}));
 }
 
 #[test]

@@ -122,6 +122,26 @@ pub enum Request {
         document: String,
         rows: Vec<WireRowSeen>,
     },
+    /// Start an agent on `instruction`, 1 to 4,096 bytes that are not only blanks, at `range` of a block's text: what is
+    /// selected, or an empty range for the cursor alone. The text is named as `WireBlockEdit` names it. Read as JSON:
+    /// `{"ask":"give_task","document":"main","block":1,"version":"5613ed51","last_change":0,"finding":0,
+    /// "range":[44,44],"instruction":"make now monotonic"}`, on one line.
+    ///
+    /// Only a window asks for this: the command line and the agents' tools have no way to.
+    GiveTask {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
+        #[serde(default)]
+        finding: u64,
+        range: (usize, usize),
+        instruction: String,
+    },
+    /// Have the agent of a task stop. What it changed stays. Read as JSON: `{"ask":"stop_task","task":2}`.
+    StopTask { task: u64 },
+    /// Take a task that is over out of the list. What its agent changed stays to review.
+    ForgetTask { task: u64 },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
 }
@@ -341,6 +361,38 @@ pub struct WireReviewGroup {
     pub by: Vec<WireAgent>,
     /// By file, and down each file.
     pub rows: Vec<WireReviewRow>,
+    /// The number of the task that these rows are of: they were all changed by its agent and no other. `None` for an agent
+    /// that has no task, or whose task was forgotten.
+    #[serde(default)]
+    pub task: Option<u64>,
+}
+
+/// A task that a person gave to an agent, as it is now.
+///
+/// The first task of a core, given with the cursor in `now`, is `{"number":1,"title":"make now monotonic",
+/// "file":"src/platform/adapters/fixed_clock.rs","lines":[35,37],"instruction":"make now monotonic",
+/// "given_at":1798571100,"state":"working","tool":"nodes","why":null,"words":"","session":3}`, on one line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireTask {
+    pub number: u64,
+    /// The first line of the instruction, 64 characters of it at most.
+    pub title: String,
+    pub file: String,
+    /// The first and the last line that it was given for, as the file was then.
+    pub lines: (usize, usize),
+    pub instruction: String,
+    /// In whole seconds since the start of 1970, UTC.
+    pub given_at: u64,
+    /// `starting`, `working`, `stopping`, `done`, `stopped` or `failed`.
+    pub state: String,
+    /// The tool that the agent called last, such as `replace_node`, while the state is `working`.
+    pub tool: Option<String>,
+    /// Why it failed, in words for the person, such as `not logged in: run claude in a terminal`.
+    pub why: Option<String>,
+    /// The last that the agent said, 8 KiB of it at most. It is empty until it said something.
+    pub words: String,
+    /// The agent's session, once it is known.
+    pub session: Option<u64>,
 }
 
 /// An agent that changed something. The numbers of the sessions begin again with each run of the core, so session 1 of
@@ -583,6 +635,13 @@ pub enum Answer {
     },
     /// The files the core holds are about to be looked at.
     Looking,
+    /// The task was given, and its program was started.
+    TaskGiven {
+        task: WireTask,
+    },
+    /// The task was told to stop, or was over already. A push tells when it is.
+    TaskStopping,
+    TaskForgotten,
     Stopped,
 }
 
@@ -696,18 +755,25 @@ pub enum Push {
         lines: Vec<(usize, usize)>,
         taken_out: Vec<usize>,
     },
+    /// Every task there is now, the oldest first, and how many of them are at work. It goes to every connection that
+    /// watches, whichever document it watches: after a change to the tasks, and again after a `Watch` when there are any.
+    /// A connection that was told of no tasks has none: what a client knew from another connection is of a core before.
+    Tasks {
+        working: usize,
+        tasks: Vec<WireTask>,
+    },
 }
 
 impl Push {
     /// Whether a connection that watches `document` is told of it: only of that document, and of what is to review
-    /// whatever it watches.
+    /// and of the tasks whatever it watches.
     pub fn is_for_a_watcher_of(&self, document: &str) -> bool {
         match self {
             Push::BlockChanged { document: of, .. }
             | Push::FileSaved { document: of, .. }
             | Push::BlockLost { document: of, .. }
             | Push::BlocksChanged { document: of, .. } => of == document,
-            Push::ToReview { .. } => true,
+            Push::ToReview { .. } | Push::Tasks { .. } => true,
         }
     }
 }

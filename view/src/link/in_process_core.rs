@@ -9,7 +9,7 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::protocol::commands::{
-    listen::listen, pass_told_on::pass_told_on, send::send, serve::serve,
+    listen::listen, pass_told_on::pass_told_on, push_tasks::push_tasks, send::send, serve::serve,
     tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
@@ -17,26 +17,31 @@ use sorcerer_ide::protocol::messages::{LinkError, Request};
 use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
 use sorcerer_ide::review::commands::keep_review::keep_review;
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::commands::{
+    end_news::end_news, stop_every_task::stop_every_task, wait_for_news::wait_for_news,
+};
+use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, Workspace};
 use sorcerer_ide::workspace::{Event, FilePath};
 
-/// What a core is served from. The `protocol` is built over the same `workspace`, `documents` and `review`,
+/// What a core is served from. The `protocol` is built over the same `workspace`, `documents`, `review` and `tasks`,
 /// and `announced` is what that workspace announces.
 pub struct InProcessParts {
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
     pub documents: Arc<Documents>,
     pub review: Arc<Review>,
+    pub tasks: Arc<Tasks>,
     pub announced: Announced,
 }
 
-/// A core that serves its parts on two threads of its own, from [`InProcessCore::serving`] until it
-/// is dropped: one answers requests, and one passes on what changes to the links that watch. Any
+/// A core that serves its parts on three threads of its own, from [`InProcessCore::serving`] until it
+/// is dropped: one answers requests, one passes on what changes to the links that watch, and one tells them of the tasks. Any
 /// number of links may watch it, one after another or at once.
 ///
-/// Dropping it stops the core, dropping any unsaved edits, and waits for both threads to end. A link
+/// Dropping it stops the core, dropping any unsaved edits, and every task, and waits for the threads to end. A link
 /// still watching it then gives `LinkError::NoCore`.
 pub struct InProcessCore {
     parts: Arc<InProcessParts>,
@@ -61,9 +66,13 @@ impl InProcessCore {
             let parts = Arc::clone(&parts);
             std::thread::spawn(move || pass_events_on(&parts))
         };
+        let telling_of_tasks = {
+            let parts = Arc::clone(&parts);
+            std::thread::spawn(move || pass_tasks_on(&parts))
+        };
         Ok(InProcessCore {
             parts,
-            threads: vec![answering, passing_on],
+            threads: vec![answering, passing_on, telling_of_tasks],
         })
     }
 
@@ -77,7 +86,9 @@ impl Drop for InProcessCore {
     fn drop(&mut self) {
         // A core that has stopped already refuses nothing worth reporting.
         let _ = send(&self.parts.protocol, &Request::Stop { discard: true });
-        // Nothing else wakes the thread that passes events on.
+        // Nothing else wakes the two threads that pass on.
+        stop_every_task(&self.parts.tasks);
+        end_news(&self.parts.tasks);
         self.parts.announced.end();
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -129,5 +140,12 @@ fn settle_the_files_of(parts: &InProcessParts, events: &[Event]) {
 fn look_at_one_held_file(parts: &InProcessParts) {
     if take_in_from_disk(&parts.workspace) == Ok(MoreWaits::Yes) {
         parts.announced.nudge();
+    }
+}
+
+/// Tells the links that watch of the tasks, each time that something became of one, until the news ends.
+fn pass_tasks_on(parts: &InProcessParts) {
+    while wait_for_news(&parts.tasks).is_some() {
+        push_tasks(&parts.protocol);
     }
 }

@@ -162,6 +162,7 @@ fn the_list_names_the_agent_the_definition_and_the_lines() {
     let row = &listed[0].rows[0];
     assert_eq!(row.seen.len(), 32);
     let expected = WireReviewGroup {
+        task: None,
         by: vec![WireAgent {
             session: 1,
             client: None,
@@ -244,9 +245,10 @@ fn protocol_with(
         clock,
         store,
     ));
+    let tasks = support::tasks_over(&agents, &documents);
     restore_review(&review).unwrap();
     first(&workspace);
-    let protocol = Protocol::in_memory(workspace, agents, documents, Arc::clone(&review));
+    let protocol = Protocol::in_memory(workspace, agents, documents, Arc::clone(&review), tasks);
     (protocol, review)
 }
 

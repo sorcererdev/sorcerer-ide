@@ -15,7 +15,7 @@ use crate::protocol::messages::Push;
 /// nothing happens.
 pub fn push(protocol: &Protocol, events: Vec<DocumentEvent>) {
     // A block that is told in full says what is to review in its file, which `tell_to_review` may tell too.
-    let _one_at_a_time = protocol.telling_what_is_to_review();
+    let _one_at_a_time = protocol.one_telling_at_a_time();
     for event in events {
         protocol.link.push(&push_of(protocol, event));
     }

@@ -284,6 +284,8 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
 7. **Messages:** there is `ForgetTask { task }` too, for `a` on a header with no rows, and the push carries the tasks, not
    only their count.
 8. **Windows:** the core does not serve there, so no task can start.
+9. **A new watch is told of the tasks only when there are some.** So a window drops its list of tasks when its connection
+   closes, and begins the next one with none.
 
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,

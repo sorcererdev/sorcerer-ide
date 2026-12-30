@@ -82,7 +82,11 @@ fn a_function(name: &str, line: usize) -> WireReviewRow {
 }
 
 fn group(by: Vec<WireAgent>, rows: Vec<WireReviewRow>) -> WireReviewGroup {
-    WireReviewGroup { by, rows }
+    WireReviewGroup {
+        by,
+        rows,
+        task: None,
+    }
 }
 
 /// The list of the design.

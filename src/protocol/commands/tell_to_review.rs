@@ -19,7 +19,7 @@ use crate::workspace::FilePath;
 /// The last one told of a file is right, whichever thread tells it: what is to review is read and put in line in one
 /// go. It never waits for a client to read.
 pub fn tell_to_review(protocol: &Protocol, files: &BTreeSet<FilePath>) {
-    let _one_at_a_time = protocol.telling_what_is_to_review();
+    let _one_at_a_time = protocol.one_telling_at_a_time();
     for file in files {
         protocol.link.push(&push_of(protocol, file));
     }

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::main::{Agents, TestPrograms};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
@@ -28,16 +28,22 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
 
 use super::review_over::review_over;
+use super::tasks_over::tasks_over;
 use super::{A_PATH, VERSION_A};
 
 /// A core over version A of `fixed_clock.rs`, and what its workspace announces.
 pub struct WatchedCore {
     pub protocol: Protocol,
     pub workspace: Arc<Workspace>,
+    pub agents: Arc<Agents>,
+    /// The programs of the tasks. None is started: a test writes what they print.
+    pub programs: TestPrograms,
+    pub tasks: Arc<Tasks>,
     documents: Arc<Documents>,
     review: Arc<Review>,
     announced: Announced,
@@ -59,21 +65,33 @@ impl WatchedCore {
     pub fn over(
         workspace: Workspace,
         announced: Announced,
-        protocol_over: impl FnOnce(Arc<Workspace>, Arc<Agents>, Arc<Documents>, Arc<Review>) -> Protocol,
+        protocol_over: impl FnOnce(
+            Arc<Workspace>,
+            Arc<Agents>,
+            Arc<Documents>,
+            Arc<Review>,
+            Arc<Tasks>,
+        ) -> Protocol,
     ) -> WatchedCore {
         let workspace = Arc::new(workspace);
         let clock = Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH));
-        let agents = Arc::new(Agents::in_memory(clock));
+        let (agents, programs) = Agents::in_memory_with_programs(clock);
+        let agents = Arc::new(agents);
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
         let review = review_over(&workspace, &agents, &documents);
+        let tasks = tasks_over(&agents, &documents);
         WatchedCore {
             protocol: protocol_over(
                 Arc::clone(&workspace),
-                agents,
+                Arc::clone(&agents),
                 Arc::clone(&documents),
                 Arc::clone(&review),
+                Arc::clone(&tasks),
             ),
             workspace,
+            agents,
+            programs,
+            tasks,
             documents,
             review,
             announced,

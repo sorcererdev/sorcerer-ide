@@ -49,7 +49,8 @@ fn protocol_over(workspace: Workspace, agents: Arc<Agents>) -> Protocol {
     let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
-    Protocol::in_memory(workspace, agents, documents, review)
+    let tasks = support::tasks_over(&agents, &documents);
+    Protocol::in_memory(workspace, agents, documents, review, tasks)
 }
 
 fn now_node() -> WireNode {

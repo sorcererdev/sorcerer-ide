@@ -118,7 +118,15 @@ impl Repository {
         let documents = Arc::new(Documents::real(Arc::clone(&workspace), self.folder.path()));
         let agents = Arc::new(Agents::real(self.folder.path()));
         let review = support::review_over(&workspace, &agents, &documents);
-        let client = Protocol::real(workspace, agents, documents, review, Arc::new(sockets));
+        let tasks = support::tasks_over(&agents, &documents);
+        let client = Protocol::real(
+            workspace,
+            agents,
+            documents,
+            review,
+            tasks,
+            Arc::new(sockets),
+        );
         let watched = watch(&client, "main").unwrap();
         next(&watched);
         watched
@@ -680,6 +688,41 @@ fn tools_with_no_core() {
         "no core is serving this repository; start one with `sorcerer-ide serve`\n"
     );
     assert_eq!(ended.out, "");
+}
+
+/// The core finds nothing in its `PATH`, so nothing can be started, whatever is installed here.
+#[test]
+fn with_no_program_the_task_is_refused() {
+    let repository = Repository::with_version_a();
+    let nothing = TempDir::new().unwrap();
+    let mut serve = repository.command(&["serve"]);
+    let mut core = Running::start(serve.env("PATH", nothing.path()));
+    assert!(core.output.next_line().is_some(), "it serves");
+    now_added(&repository);
+    let watched = repository.watching_main();
+    let block = block_now(&watched, A_PATH);
+    let give = Request::GiveTask {
+        document: "main".to_string(),
+        block: block.number,
+        version: block.version,
+        last_change: block.last_change,
+        finding: block.finding,
+        range: (0, 0),
+        instruction: "make now monotonic".to_string(),
+    };
+
+    ask(&watched, &give).unwrap();
+    let Message::Reply(Reply::Refused(refusal)) = next(&watched) else {
+        panic!("the task was not refused");
+    };
+    assert_eq!(refusal.reason, "program_not_found");
+    assert_eq!(refusal.text, "the claude program was not found");
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.close_input();
+    let ended = core.ended();
+    assert!(ended.status.success(), "{ended:?}");
+    assert_eq!(ended.err, "");
 }
 
 #[test]

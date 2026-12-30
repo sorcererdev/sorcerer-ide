@@ -766,6 +766,7 @@ fn what_is_to_review_has_a_line_for_each_group_and_each_row() {
     };
     let groups = vec![
         WireReviewGroup {
+            task: Some(1),
             by: vec![agent(1, Some("claude-code 2.1.337"), true)],
             rows: vec![
                 row_to_review(A_PATH, now, (35, 38), (2, 1)),
@@ -775,6 +776,7 @@ fn what_is_to_review_has_a_line_for_each_group_and_each_row() {
             ],
         },
         WireReviewGroup {
+            task: None,
             by: vec![agent(1, None, false), agent(2, Some("cursor 1"), true)],
             rows: vec![row_to_review(
                 "Cargo.toml",

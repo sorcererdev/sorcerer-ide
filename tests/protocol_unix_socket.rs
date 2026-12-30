@@ -72,8 +72,9 @@ fn protocol_with_sockets_in(dir: &TempDir, folder: &Path) -> Protocol {
     let agents = Arc::new(Agents::real(root));
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
     let review = support::review_over(&workspace, &agents, &documents);
+    let tasks = support::tasks_over(&agents, &documents);
     let sockets = Arc::new(UnixCoreSockets::in_folder(folder, root));
-    Protocol::real(workspace, agents, documents, review, sockets)
+    Protocol::real(workspace, agents, documents, review, tasks, sockets)
 }
 
 fn socket_of(dir: &TempDir) -> PathBuf {
@@ -446,8 +447,8 @@ fn watched_core_on(dir: &TempDir) -> WatchedCore {
     WatchedCore::over(
         workspace,
         announced,
-        |workspace, agents, documents, review| {
-            Protocol::real(workspace, agents, documents, review, sockets)
+        |workspace, agents, documents, review, tasks| {
+            Protocol::real(workspace, agents, documents, review, tasks, sockets)
         },
     )
 }
@@ -497,11 +498,13 @@ fn a_push_made_while_a_request_is_refused_comes_after_the_refusal() {
     let agents = Arc::new(Agents::real(dir.path()));
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
+    let tasks = support::tasks_over(&agents, &documents);
     let protocol = Arc::new(Protocol::real(
         workspace,
         agents,
         documents,
         review,
+        tasks,
         Arc::new(UnixCoreSockets::in_folder(&sockets(&dir), dir.path())),
     ));
 

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::UNIX_EPOCH;
 
-use crate::agents::SessionNow;
 use crate::agents::queries::sessions::sessions;
+use crate::agents::{NotStarted, SessionNow};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
@@ -18,6 +18,7 @@ use crate::documents::queries::definition_in_block::{
 };
 use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
+use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
     DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
@@ -26,6 +27,7 @@ use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
 use crate::protocol::commands::pass_told_on::pass_told_on;
+use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
@@ -41,6 +43,11 @@ use crate::review::queries::to_review::to_review;
 use crate::review::{
     AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
+use crate::tasks::commands::forget_task::forget_task;
+use crate::tasks::commands::give_task::{GiveTaskRequest, give_task};
+use crate::tasks::commands::stop_task::stop_task;
+use crate::tasks::queries::tasks_now::tasks_now;
+use crate::tasks::{Task, TaskNumber, TasksRefusal};
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
@@ -271,6 +278,33 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::ToReview => Ok(what_is_to_review(protocol)),
         Request::Accept { rows } => accept_rows(protocol, &rows),
         Request::Reject { document, rows } => reject_rows(protocol, &document, &rows),
+        Request::GiveTask {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            range: (start, end),
+            instruction,
+        } => {
+            let place = PlaceInBlockRequest {
+                document: document_name(&document)?,
+                block: BlockNumber(block),
+                version: hex_start(&version)?,
+                last_change: LastChange::of_number_or_zero(last_change),
+                finding: FindingNumber(finding),
+                range: start..end,
+            };
+            give_a_task(protocol, &GiveTaskRequest { place, instruction })
+        }
+        Request::StopTask { task } => {
+            stop_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
+            Ok(Answer::TaskStopping)
+        }
+        Request::ForgetTask { task } => {
+            forget_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
+            Ok(Answer::TaskForgotten)
+        }
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             Ok(Answer::Looking)
@@ -287,10 +321,14 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
     }
 }
 
-/// `Watch`: the document opened, made empty when it was not there.
+/// `Watch`: the document opened, made empty when it was not there. After the reply the connection is told of the tasks
+/// that there are.
 fn watch(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let now = open_document(&protocol.documents, &name).map_err(documents_refusal)?;
+    if !tasks_now(&protocol.tasks).is_empty() {
+        push_tasks(protocol);
+    }
     Ok(Answer::Document(wire_document(protocol, now)))
 }
 
@@ -434,6 +472,15 @@ fn definition_around(
     })
 }
 
+/// `GiveTask`: an agent started on what the person asks for. Those who watch are told of the task, and of all that
+/// becomes of it, by the thread that waits for the news of the tasks.
+fn give_a_task(protocol: &Protocol, request: &GiveTaskRequest) -> Result<Answer, Refused> {
+    let task = give_task(&protocol.tasks, request).map_err(tasks_refusal)?;
+    Ok(Answer::TaskGiven {
+        task: wire_task(task),
+    })
+}
+
 fn wire_definition(found: DefinitionInFile) -> WireDefinition {
     let definition = found.definition;
     WireDefinition {
@@ -512,17 +559,30 @@ fn what_is_to_review(protocol: &Protocol) -> Answer {
         groups,
         followed,
     } = to_review(&protocol.review);
+    let tasks = tasks_now(&protocol.tasks);
     let wire_row = |row: Row| {
         let last = followed.get(&row.file).copied();
         wire_review_row(row, last.unwrap_or(LastChange::NoneYet))
     };
     let groups = groups.into_iter().map(|group| WireReviewGroup {
+        task: task_of(&group.by, run, &tasks),
         by: group.by.into_iter().map(|by| wire_agent(by, run)).collect(),
         rows: group.rows.into_iter().map(wire_row).collect(),
     });
     Answer::ToReview {
         groups: groups.collect(),
     }
+}
+
+/// The number of the task whose agent is all of `by`, if it is one. The number of a session of an earlier run of the core
+/// says nothing about the tasks of this one.
+fn task_of(by: &[AgentNow], run_now: u64, tasks: &[Task]) -> Option<u64> {
+    let [only] = by else {
+        return None;
+    };
+    let is_its_agent = |task: &&Task| task.session == Some(only.agent.session);
+    let task = tasks.iter().find(is_its_agent)?;
+    (only.agent.run == run_now).then_some(task.number.0)
 }
 
 /// `Accept`: the rows reviewed, but for those that changed since they were read. Every connection that watches is told
@@ -660,13 +720,34 @@ fn wire_hunk(hunk: Hunk) -> WireHunk {
 fn review_refusal(refusal: ReviewRefusal) -> Refused {
     match refusal {
         ReviewRefusal::Documents(refusal) => documents_refusal(refusal),
-        ReviewRefusal::NotNow => Box::new(WireRefusal {
-            reason: "not_now".to_string(),
-            text: refusal.text(),
-            now: None,
-            files: Vec::new(),
-        }),
+        ReviewRefusal::NotNow => refusal_of("not_now", refusal.text()),
     }
+}
+
+/// A refusal of the tasks feature, as the reply carries it: its own reason, or that of the documents.
+fn tasks_refusal(refusal: TasksRefusal) -> Refused {
+    let reason = match refusal {
+        TasksRefusal::Documents(refusal) => return documents_refusal(refusal),
+        TasksRefusal::TooMany => "too_many_tasks",
+        TasksRefusal::BadInstruction => "bad_instruction",
+        TasksRefusal::NoSuchTask { .. } => "no_such_task",
+        TasksRefusal::StillWorking { .. } => "task_still_working",
+        TasksRefusal::NotStarted(NotStarted::NotFound) => "program_not_found",
+        TasksRefusal::NotStarted(NotStarted::NotOnThisSystem) => "not_on_this_system",
+        TasksRefusal::NotStarted(NotStarted::Failed) => "program_not_started",
+        TasksRefusal::Closing => "closing",
+    };
+    refusal_of(reason, refusal.text())
+}
+
+/// A refusal that is all said by its reason and its text.
+fn refusal_of(reason: &str, text: String) -> Refused {
+    Box::new(WireRefusal {
+        reason: reason.to_string(),
+        text,
+        now: None,
+        files: Vec::new(),
+    })
 }
 
 fn document_name(name: &str) -> Result<DocumentName, Refused> {
