@@ -328,6 +328,10 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
                 row.put_next(action);
                 return RowIs::Paused;
             }
+            Some(Ran::PausesAtItsEnd) => {
+                row.take_all();
+                return RowIs::Paused;
+            }
             Some(Ran::GoesOnFromALanding | Ran::GoesOnFromAMatch) => {
                 row.has_run(step);
                 row.has_moved_a_head();

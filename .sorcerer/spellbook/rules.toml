@@ -87,7 +87,7 @@
 #   the list of blocks changes (scry's `the-view-and-the-window`): any code may build a place from a block's
 #   number and a byte, so a match cannot tell one that does this from another.
 # - That only `view/src/selections/row_starts.rs` breaks a line into rows (scry's `a-line-becomes-rows-in-one-place`).
-# - That the tree is never seen without the keys, and that no key waits for what is inside a folder (scry's
+# - That the tree is never seen without the keys, and that a key waits only for a folder never read (scry's
 #   `the-tree-has-the-keys-while-it-is-seen`).
 #
 # No rule skips `#[cfg(test)]` code: tests live in `tests/`, at the service level, and the few

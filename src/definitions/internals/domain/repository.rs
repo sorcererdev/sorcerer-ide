@@ -192,6 +192,12 @@ impl Repository {
         (&file.path, file.read.as_ref().map(|read| &read.mark))
     }
 
+    /// The file at `path` as it was read, if it had `mark` then: with the mark it has now, nothing in it is another since.
+    pub fn read_with(&self, path: &FilePath, mark: &FileMark) -> Option<&ReadFile> {
+        let read = self.files[self.place_of(path)?].read.as_deref()?;
+        (read.mark == *mark).then_some(read)
+    }
+
     /// The files whose last reading failed, in path order. What is known of one is what was read before, or nothing.
     pub fn not_read(&self) -> Vec<FilePath> {
         let failed = self.files.iter().filter(|file| file.last_reading_failed);
@@ -389,6 +395,24 @@ impl ReadFile {
         let known = self.definitions.as_deref();
         known.filter(|known| known.version == version)
     }
+
+    /// The definitions of a text that is known to be this one's.
+    fn definitions_of_its_text(&self) -> Option<&DefinitionsOfAText> {
+        self.definitions_of(self.text.as_ref()?.version)
+    }
+
+    /// Whether the text parsed. One that was not even parsed, as it is too long, did not fail to.
+    pub fn did_parse(&self) -> bool {
+        self.text.is_none() || self.definitions_of_its_text().is_some()
+    }
+
+    /// What is defined in the text, in its order.
+    pub fn definitions_listed(&self) -> impl Iterator<Item = ListedDefinition> {
+        let known = self.definitions_of_its_text().into_iter();
+        known
+            .flat_map(|known| &known.each)
+            .map(NamedDefinition::listed)
+    }
 }
 
 impl DefinitionsOfAText {
@@ -424,6 +448,18 @@ impl NamedDefinition {
     fn has_line(&self, number: usize) -> bool {
         let (first, last) = self.lines;
         (first..=last).contains(&number)
+    }
+
+    /// The definition as it was before it had its long name.
+    fn listed(&self) -> ListedDefinition {
+        let (around, name) = self.long_name.split_at(self.name_starts_at);
+        ListedDefinition {
+            node: self.node,
+            name: name.to_string(),
+            inside: around.strip_suffix("::").map(str::to_string),
+            word: self.word.clone(),
+            lines: self.lines,
+        }
     }
 }
 

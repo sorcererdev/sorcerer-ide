@@ -4,6 +4,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
+use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{
@@ -252,6 +253,53 @@ fn long_files_that_have_no_definitions_are_no_work() {
     let (_, files) = inside(&core, &[], &["a.json", "b.json", A_PATH]);
 
     assert_eq!(files.len(), 3);
+}
+
+/// A tree that opens again asks for each of its open files again, and one of 2 MB takes 150 ms to parse.
+#[test]
+fn a_file_that_did_not_change_since_the_repository_was_read_is_not_read_again() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    disk.write("broken.rs", "fn a( {}\n");
+    let files = [A_PATH, "broken.rs"];
+    let before = inside(&core, &[], &files).1;
+    read_the_repository(&core.definitions, |_| {}).unwrap();
+    let reads = files.map(|file| disk.reads_of(file));
+
+    assert_eq!(inside(&core, &[], &files).1, before);
+    assert_eq!(files.map(|file| disk.reads_of(file)), reads);
+}
+
+#[test]
+fn a_file_that_changed_since_the_repository_was_read_is_given_as_it_is_now() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    disk.write("a.rs", "fn a() {}\n");
+    disk.write("b.rs", "fn b() {}\n");
+    disk.write("c.rs", "fn c() {}\n");
+    read_the_repository(&core.definitions, |_| {}).unwrap();
+
+    disk.write("a.rs", "\nfn other() {}\n");
+    type_at_the_start(&core.workspace, "b.rs", "fn typed() {}\n");
+    disk.delete("c.rs");
+
+    let files = inside(&core, &[], &["a.rs", "b.rs", "c.rs"]).1;
+    assert_eq!(definitions(&files[0]), ["fn other 2-2"]);
+    assert_eq!(definitions(&files[1]), ["fn typed 1-1", "fn b 2-2"]);
+    assert_eq!(files[2].is, "gone");
+}
+
+/// Then nothing is parsed, but the definitions are still to be written and read.
+#[test]
+fn many_definitions_are_work_also_where_nothing_is_parsed() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    let files = ["a.rs", "b.rs", "c.rs"];
+    for file in files {
+        disk.write(file, &"fn a() {}\n".repeat(12_000));
+    }
+    read_the_repository(&core.definitions, |_| {}).unwrap();
+
+    let given = inside(&core, &[], &files).1;
+
+    assert_eq!(given.len(), 2);
 }
 
 #[test]

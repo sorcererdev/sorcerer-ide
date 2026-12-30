@@ -19,7 +19,9 @@ use crate::listeners::{
     listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
 };
 use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
-use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows, rows_of_the_side};
+use crate::painted_rows::{
+    PaintedRun, PlacedRow, Places, marks_of_the_side, placed_rows, rows_of_the_side,
+};
 use crate::shaped_rows::{
     LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, past_the_margin, rows_that_fit, shaped,
     shaped_open_text, width_of_a_space, width_of_the_side, x_of_column,
@@ -179,8 +181,18 @@ pub struct PaintedSide {
     pub width: Pixels,
     /// Top first, from row 0 on. It is never on its way to somewhere.
     pub rows: Vec<PaintedRun>,
+    /// Each in the column before the last of the tree, whatever its row's text takes.
+    pub marks: Vec<PaintedSideMark>,
     /// Behind the row with its cursor, counted from the left edge of the window.
     pub band: Option<PaintedTint>,
+}
+
+/// The `●` or `◦` of row `row` of the tree, `x` from the left edge of the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedSideMark {
+    pub row: usize,
+    pub x: Pixels,
+    pub run: PaintedRun,
 }
 
 /// The element that paints the frame of `window`'s view, and nothing else. It fills the window.
@@ -208,8 +220,8 @@ pub struct Prepainted {
     in_place: Vec<RowAt>,
     /// The rows of an open list and the status row. They have the whole width, also beside an open tree.
     below: Vec<RowAt>,
-    /// The rows of the tree beside the text, top first.
-    side_lines: Vec<ShapedLine>,
+    /// The texts and the marks of the tree beside the text.
+    side_lines: Vec<SideLine>,
     open_text_line: Option<ShapedLine>,
 }
 
@@ -240,13 +252,20 @@ struct StillFrame {
     places: Places,
     homes: Homes,
     rows: Vec<RowAt>,
-    side_lines: Vec<ShapedLine>,
+    side_lines: Vec<SideLine>,
     open_text_line: Option<ShapedLine>,
 }
 
 /// A shaped row and the number of the row it is painted on, from 0 at the top.
 struct PlacedLine {
     row: usize,
+    line: ShapedLine,
+}
+
+/// Something shaped of the tree beside the text, and where that is painted: a text at the left edge, or a mark.
+struct SideLine {
+    row: usize,
+    x: Pixels,
     line: ShapedLine,
 }
 
@@ -344,13 +363,10 @@ fn still_frame_of(
         })
         .collect();
     let space = width_of_a_space(window);
-    let side_width = width_of_the_side(&frame, space);
-    let side_rows = rows_of_the_side(&frame, &palette, &places);
-    let side_lines = side_rows
-        .iter()
-        .map(|row| shaped(std::slice::from_ref(row), window))
-        .collect();
-    let width_for_the_text = width - side_width;
+    let side = painted_side(&frame, &places, &palette, space);
+    let side_lines = side.iter().flat_map(|side| lines_of_the_side(side, window));
+    let side_lines = side_lines.collect();
+    let width_for_the_text = width - width_of_the_side(&frame, space);
     let open_text_line = line_of_the_open_text(&frame, &palette, window);
     let room = width - MARGIN;
     let status_row_x = x_of_the_status_row(&frame, &lines, open_text_line.as_ref(), room);
@@ -373,7 +389,7 @@ fn still_frame_of(
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
-        side: painted_side(&frame, side_rows, &palette, side_width),
+        side,
         start_page_x: painted_start_page_x(&frame, space, width_for_the_text),
         cursor_corners: None,
         text_away: px(0.),
@@ -706,14 +722,17 @@ fn painted_start_page_x(frame: &Frame, space: Pixels, width: Pixels) -> Option<P
     Some(left_of_the_page(page, space, width))
 }
 
-/// The tree of `frame` beside the text with these `rows`, `width` wide. `None` while it is closed.
+/// The tree of `frame` beside the text, where a space is `space` wide. `None` while it is closed.
 fn painted_side(
     frame: &Frame,
-    rows: Vec<PaintedRun>,
+    places: &Places,
     palette: &Palette,
-    width: Pixels,
+    space: Pixels,
 ) -> Option<PaintedSide> {
-    let with_the_cursor = frame.side.as_ref()?.cursor.filter(|row| *row < rows.len());
+    let side = frame.side.as_ref()?;
+    let width = width_of_the_side(frame, space);
+    let rows = rows_of_the_side(frame, palette, places);
+    let with_the_cursor = side.cursor.filter(|row| *row < rows.len());
     let band = with_the_cursor.map(|row| PaintedTint {
         color: palette.header_band_here,
         span: PaintedSpan {
@@ -722,7 +741,35 @@ fn painted_side(
             to_x: width,
         },
     });
-    Some(PaintedSide { width, rows, band })
+    let x_of_the_marks = width - space * 2.;
+    let marks = marks_of_the_side(frame, palette, places).into_iter();
+    Some(PaintedSide {
+        width,
+        rows,
+        marks: marks
+            .map(|(row, run)| PaintedSideMark {
+                row,
+                x: x_of_the_marks,
+                run,
+            })
+            .collect(),
+        band,
+    })
+}
+
+/// The texts of the rows of the tree and its marks, shaped.
+fn lines_of_the_side(side: &PaintedSide, window: &Window) -> Vec<SideLine> {
+    let texts = side.rows.iter().enumerate();
+    let texts = texts.map(|(row, run)| (row, px(0.), run));
+    let marks = side.marks.iter().map(|mark| (mark.row, mark.x, &mark.run));
+    texts
+        .chain(marks)
+        .map(|(row, x, run)| SideLine {
+            row,
+            x,
+            line: shaped(std::slice::from_ref(run), window),
+        })
+        .collect()
 }
 
 /// The rows of the frame in their places. `lines` are their texts, and `painted` says what goes with each.
@@ -892,8 +939,8 @@ fn paint_the_letters(
     paint_letters(&prepainted.below, past_the_margin(bounds), window, cx);
     let side = prepainted.part_of_the_side(bounds);
     within(side, window, |window| {
-        for (row, line) in prepainted.side_lines.iter().enumerate() {
-            paint_line(line, on_row(row, px(0.), side.size.width, side), window, cx);
+        for SideLine { row, x, line } in &prepainted.side_lines {
+            paint_line(line, on_row(*row, *x, side.size.width, side), window, cx);
         }
     });
 }

@@ -144,12 +144,15 @@ pub struct Side {
     pub cursor: Option<usize>,
 }
 
-/// One row beside the document as it is drawn, `columns` wide: its indentation, `▸` or `▾` where it is closed or open,
-/// its name, and in the column before the last `●` or `◦` where all of it or a part of it is in the document.
+/// One row beside the document: its text, which is its indentation, `▸` or `▾` where it is closed or open, and its name,
+/// and its mark apart from that. The text takes `columns` less 3 at most.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SideRow {
     pub text: String,
     pub is: SideRowIs,
+    /// `●` where all of it is in the document, and `◦` where a part is. It stands in the column before the last, however
+    /// wide the letters of the text turn out to be.
+    pub mark: Option<char>,
 }
 
 /// What a row beside the document is, for the window to color it.

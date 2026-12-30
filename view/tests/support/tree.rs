@@ -4,7 +4,7 @@
 use sorcerer_ide::protocol::messages::{
     Answer, Request, WireDefinitionInside, WireEntry, WireFileInside, WireFolder, WireNode,
 };
-use sorcerer_ide_view::frame::Side;
+use sorcerer_ide_view::frame::{Side, SideRow};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 
@@ -24,16 +24,15 @@ pub fn side(view: &View) -> Side {
     view.frame().side.expect("the tree is open")
 }
 
-/// The rows without the blanks before a mark and at the end: ` ▾ src ◦`.
+/// The rows, each with its mark behind it: ` ▾ src ◦`.
 pub fn rows(view: &View) -> Vec<String> {
-    side(view).rows.iter().map(|row| short(&row.text)).collect()
+    side(view).rows.iter().map(with_its_mark).collect()
 }
 
-fn short(text: &str) -> String {
-    let text = text.trim_end();
-    match text.strip_suffix(['●', '◦']) {
-        Some(before) => format!("{} {}", before.trim_end(), &text[before.len()..]),
-        None => text.to_string(),
+fn with_its_mark(row: &SideRow) -> String {
+    match row.mark {
+        Some(mark) => format!("{} {mark}", row.text),
+        None => row.text.clone(),
     }
 }
 
@@ -41,7 +40,7 @@ fn short(text: &str) -> String {
 pub fn row_at_the_cursor(view: &View) -> String {
     let side = side(view);
     let cursor = side.cursor.expect("the cursor is on a row");
-    short(&side.rows[cursor].text)
+    with_its_mark(&side.rows[cursor])
 }
 
 /// How many times the core was asked what is inside something.

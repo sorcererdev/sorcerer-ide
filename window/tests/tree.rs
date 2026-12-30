@@ -23,10 +23,10 @@ fn side(painted: &Painted) -> &PaintedSide {
     painted.side.as_ref().expect("the tree is painted")
 }
 
-/// The texts of the tree's rows, without the blanks at their ends.
+/// The texts of the tree's rows, without their marks.
 fn rows(painted: &Painted) -> Vec<&str> {
     let rows = side(painted).rows.iter();
-    rows.map(|run| run.text.trim_end()).collect()
+    rows.map(|run| run.text.as_str()).collect()
 }
 
 fn palette_of(painted: &Painted) -> Palette {
@@ -63,7 +63,7 @@ fn the_tree_is_painted_at_the_left_and_the_text_has_what_it_leaves(cx: &mut Test
 
     let painted = last_painted(&window, cx);
     assert!(is_near(side(&painted).width, column * 32.));
-    assert_eq!(rows(&painted)[1], "   ▾ platform                 ◦");
+    assert_eq!(rows(&painted)[1], "   ▾ platform");
     assert_eq!(text_of_the_last_row(&painted), A_PATH);
     let band = &painted.bands[0].span;
     assert!(is_near(band.to_x, px(800.) - side(&painted).width));
@@ -154,10 +154,28 @@ fn the_tree_is_in_the_first_paint_after_its_key(cx: &mut TestAppContext) {
 
     link.bring_the_reply();
     cx.run_until_parked();
-    assert_eq!(
-        rows(&last_painted(&window, cx))[0],
-        " ▾ src                        ◦"
-    );
+    assert_eq!(rows(&last_painted(&window, cx))[0], " ▾ src");
+}
+
+/// The letters of a Chinese name are not exactly two spaces wide, so blanks behind it would not lead to a column.
+#[gpui::test]
+fn the_marks_stand_in_one_column_whatever_the_names_are(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.disk.write("漢字の名前.rs", "fn one() {}\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let column = character_width(&window, cx);
+
+    cx.simulate_keystrokes("space e G enter");
+
+    let painted = last_painted(&window, cx);
+    let named = rows(&painted);
+    let row = named.iter().position(|row| row.contains("漢字"));
+    let marks = &side(&painted).marks;
+    assert!(marks.iter().any(|mark| Some(mark.row) == row));
+    assert!(marks.len() > 1, "of the folders too");
+    for mark in marks {
+        assert!(is_near(mark.x, column * 30.), "{mark:?}");
+    }
 }
 
 #[gpui::test]

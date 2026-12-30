@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use sorcerer_ide::protocol::messages::{WireBlock, WireDefinitionInside, WireEntry, WireNode};
 
-use crate::columns::{cut_to_fit, filled_up_to};
+use crate::columns::cut_to_fit;
 use crate::frame::{SideRow, SideRowIs};
 use crate::out_of_date::is_up_to_date;
 
@@ -72,6 +72,16 @@ enum InTheDocument {
     All,
 }
 
+impl InTheDocument {
+    fn mark(self) -> Option<char> {
+        match self {
+            InTheDocument::Nothing => None,
+            InTheDocument::Part => Some('◦'),
+            InTheDocument::All => Some('●'),
+        }
+    }
+}
+
 impl TreeRow {
     /// The row of `entry`, whose path is `path`.
     pub(crate) fn of_an_entry(
@@ -105,7 +115,7 @@ impl TreeRow {
         }
     }
 
-    /// The row as it is drawn, `columns` wide: ` ▾ src/`, blanks, and `●` or `◦` in the column before the last.
+    /// The row as it is drawn in a tree of so many `columns`: ` ▾ src`, and `●` or `◦` apart from that.
     pub(crate) fn drawn(&self, blocks: &[WireBlock], columns: usize) -> SideRow {
         let is = if self.stands_back {
             SideRowIs::StandsBack
@@ -113,20 +123,13 @@ impl TreeRow {
             SideRowIs::Plain
         };
         let Some(room) = columns.checked_sub(COLUMNS_FOR_THE_MARK) else {
-            return SideRow {
-                text: " ".repeat(columns),
-                is,
-            };
+            let (text, mark) = (String::new(), None);
+            return SideRow { text, is, mark };
         };
-        let mark = match self.in_the_document(blocks) {
-            InTheDocument::Nothing => ' ',
-            InTheDocument::Part => '◦',
-            InTheDocument::All => '●',
-        };
-        let text = filled_up_to(&cut_to_fit(&self.indented(room), room), room);
         SideRow {
-            text: format!("{text} {mark} "),
+            text: cut_to_fit(&self.indented(room), room),
             is,
+            mark: self.in_the_document(blocks).mark(),
         }
     }
 

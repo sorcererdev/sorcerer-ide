@@ -8,6 +8,7 @@ use crate::agents::queries::sessions::sessions;
 use crate::agents::{NotStarted, SessionNow};
 use crate::definitions::commands::ask_for_a_reading::ask_for_a_reading;
 use crate::definitions::commands::read_the_repository::LONGEST_FILE_PARSED;
+use crate::definitions::queries::definitions_as_read::definitions_as_read;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
@@ -256,7 +257,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             nodes_of_a_file_to_add(protocol, &document, &file)
         }
         Request::Find { what, typed } => what_is_found(protocol, what, typed),
-        Request::Inside { folders, files } => what_is_inside(workspace, &folders, &files),
+        Request::Inside { folders, files } => what_is_inside(protocol, &folders, &files),
         Request::TypeInBlocks {
             document,
             edits,
@@ -638,7 +639,8 @@ fn wire_marks(marks: Vec<Range<usize>>) -> Vec<(usize, usize)> {
 /// The work of one reply to an `Inside`, in bytes that are parsed: about 20 ms, once the last path has gone over it.
 const WORK_OF_A_REPLY: u64 = 200_000;
 
-/// Reading a folder takes as long as parsing so many bytes, and so many more for each entry in it.
+/// Reading a folder takes as long as parsing so many bytes. Each entry in it takes so many more, and so does each
+/// definition of a file.
 const WORK_OF_A_FOLDER: u64 = 5_000;
 const WORK_OF_AN_ENTRY: u64 = 10;
 
@@ -649,7 +651,7 @@ const MOST_PATHS: usize = 256;
 /// the others are given. The next request of the connection waits for this one, so it does a moment's work and leaves out
 /// what it has not come to.
 fn what_is_inside(
-    workspace: &Workspace,
+    protocol: &Protocol,
     folders: &[String],
     files: &[String],
 ) -> Result<Answer, Refused> {
@@ -662,12 +664,12 @@ fn what_is_inside(
     }
     let mut work_done = 0;
     let folders = until_it_is_enough(folders, &mut work_done, |path| {
-        let folder = wire_folder(workspace, path);
+        let folder = wire_folder(&protocol.workspace, path);
         let work = work_of(&folder);
         (folder, work)
     });
     let files = until_it_is_enough(files, &mut work_done, |file| {
-        wire_file_inside(workspace, file)
+        wire_file_inside(protocol, file)
     });
     Ok(Answer::Inside { folders, files })
 }
@@ -731,8 +733,8 @@ fn work_of(folder: &WireFolder) -> u64 {
     WORK_OF_A_FOLDER + WORK_OF_AN_ENTRY * entries as u64
 }
 
-/// What `inside` says of the file, and how many bytes were parsed for that.
-fn wire_file_inside(workspace: &Workspace, file: &str) -> (WireFileInside, u64) {
+/// What `inside` says of the file, and how much work that was.
+fn wire_file_inside(protocol: &Protocol, file: &str) -> (WireFileInside, u64) {
     let with_nothing = |is: &str, reason: Option<String>| WireFileInside {
         file: file.to_string(),
         is: is.to_string(),
@@ -743,24 +745,37 @@ fn wire_file_inside(workspace: &Workspace, file: &str) -> (WireFileInside, u64) 
         Ok(path) => path,
         Err(refusal) => return (with_nothing("refused", Some(refusal.text())), 0),
     };
-    let length = || match file_mark(workspace, &path) {
-        Ok(Some(mark)) => mark.length(),
-        Ok(None) | Err(_) => 0,
-    };
-    match definitions_in(workspace, &path, LONGEST_FILE_PARSED) {
+    let (defined, parsed) = defined_in(protocol, &path);
+    match defined {
         Ok(DefinitionsIn::Listed(definitions)) => {
+            let work = parsed + WORK_OF_AN_ENTRY * definitions.len() as u64;
             let definitions = definitions.into_iter().map(wire_definition_inside);
             let inside = WireFileInside {
                 definitions: definitions.collect(),
                 ..with_nothing("listed", None)
             };
-            (inside, length())
+            (inside, work)
         }
-        Ok(DefinitionsIn::DoesNotParse) => (with_nothing("does_not_parse", None), length()),
+        Ok(DefinitionsIn::DoesNotParse) => (with_nothing("does_not_parse", None), parsed),
         Ok(DefinitionsIn::HasNone) => (with_nothing("has_none", None), 0),
         Err(Refusal::NoSuchFile { .. }) => (with_nothing("gone", None), 0),
         Err(refusal) => (with_nothing("refused", Some(refusal.text())), 0),
     }
+}
+
+/// What is defined in `file`, and how many bytes were parsed to know it: none where the file is as the list of the
+/// repository has read it.
+fn defined_in(protocol: &Protocol, file: &FilePath) -> (Result<DefinitionsIn, Refusal>, u64) {
+    if let Some(as_read) = definitions_as_read(&protocol.definitions, file) {
+        return (Ok(as_read), 0);
+    }
+    let workspace = &protocol.workspace;
+    let defined = definitions_in(workspace, file, LONGEST_FILE_PARSED);
+    let length = match file_mark(workspace, file) {
+        Ok(Some(mark)) => mark.length(),
+        Ok(None) | Err(_) => 0,
+    };
+    (defined, length)
 }
 
 fn wire_definition_inside(definition: ListedDefinition) -> WireDefinitionInside {

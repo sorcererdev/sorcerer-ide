@@ -389,7 +389,6 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   counted too, gives none, and so do the ignored files straight in one kept folder when there are more than 1,000 (a rule
   `data/*`). A file made here that is not saved counts as kept, as there is nothing on the disk yet to ask the rules
   about. The query `file_to_git` says of one path what it is to Git, if a file is there. None of them reads a file.
-
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -1170,14 +1169,15 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   search says why. No command of the command line searches.
 - **What is inside a folder or a file, on the wire.** `{"ask":"inside","folders":["","src"],"files":["src/lib.rs"]}` is
   asked by a window that shows a tree. It gives what is in each folder and no deeper (`folder` of `workspace`), and what
-  is defined in each file with the node that `add_block` takes (`definitions_in`). A file of a language without
+  is defined in each file with the node that `add_block` takes. A file whose mark is that of the last reading is answered
+  from the list of the repository (`definitions_as_read`), so nothing is read or parsed again for a tree that opens again.
+  Any other is parsed for the reply (`definitions_in`), and no reply waits for a reading. A file of a language without
   definitions and one over 2 MB say `has_none`, and no byte of them is read. A path that is gone or refused says so for
   itself, so one that went does not hide the others. Only more than 256 paths are refused as a whole. **One reply is a
   moment's work.** The core answers the folders and then the files until it has parsed 200,000 bytes, which is about
-  20 ms, and always one path at least. What it has not come to is not in the reply: it is still due, and is asked for
-  again. One file of nearly 2 MB takes its 155 ms. It is answered with no command lock and changes nothing, and it does
-  not ask the list of the repository, so it needs no reading.
-
+  20 ms, and always one path at least. Each entry and each definition counts as 10 bytes. What it has not come to is not
+  in the reply: it is still due, and is asked for again. One file of nearly 2 MB takes its 155 ms where it changed since
+  the reading. It is answered with no command lock and changes nothing.
 
 ## The view and the window
 
@@ -1483,10 +1483,16 @@ for the view's tests); the core never names them.
   due and the nearest open folder above it, unless that shows the file's folder as a closed one already. A row that was
   refused does the same. What is due is asked for in one request (`inside`, 256 paths at most), behind all else and only
   while the tree is open. A path that the reply leaves out is due again. Where a reply has nothing at all, or is a
-  refusal, each path that was asked for says why, and is asked for no more. No key waits for any of this, but for
-  `take_row`, which is an `add_block` and waits for its block. On a folder it opens or closes that and ends its row of
-  actions. The mark at the right of a row, `●` for all of it and `◦` for a part, comes from the blocks of the copy each
-  time it is drawn: the tree keeps no list of what is in the document.
+  refusal, each path that was asked for says why, and is asked for no more.
+  **A key waits only for rows that were never here.** `go_in`, `open_row` or `take_row` on a path of which the core has
+  said nothing yet pauses its row of actions until it has, as `take_row` does for its block, and what is pressed meanwhile
+  is in line: `l j enter` typed at once does what it does typed slowly. That path is asked for alone, which is about 1 ms
+  for a folder. Where it is gone or cannot be read, what is in line is let go. A path that was read once has its rows at
+  once, also after it was closed (`Tree::closed`), and is read again behind them, as is all that is open when the tree
+  opens: nothing waits for that. `take_row` on a folder opens or closes it and ends its row of actions.
+  The mark at the right of a row, `●` for all of it and `◦` for a part, comes from the blocks of the copy each time it is
+  drawn: the tree keeps no list of what is in the document. It is apart from the text of the row (`SideRow::mark`), and
+  the window paints it in its column.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,

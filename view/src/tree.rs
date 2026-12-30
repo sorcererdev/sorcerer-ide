@@ -32,6 +32,8 @@ const NOTHING_TO_SHOW: &str = "this row is no code: there is nothing to show";
 pub(crate) struct Tree {
     /// What is open, by its path. A path in here is seen only while each folder that it is in is open too.
     open: BTreeMap<String, OpenPath>,
+    /// What the core said last is in the paths that were open once. One that opens again has its rows at once.
+    closed: BTreeMap<String, OpenPath>,
     /// They are worked out when what is open changes, and not for each key.
     rows: Vec<TreeRow>,
     /// The row that a key acts on.
@@ -74,6 +76,8 @@ enum Inside {
     Definitions(Vec<WireDefinitionInside>),
     /// Why there is nothing to show.
     Nothing(String),
+    /// The core could not say what is in it, and this is why.
+    Unreadable(String),
 }
 
 /// The paths that the core is asked for in one request.
@@ -101,11 +105,23 @@ pub(crate) enum Taken {
     Nothing(String),
 }
 
+/// What has become of a path that a person opened, and whose rows they wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathAwaited {
+    /// The core is still to say what is in it.
+    IsToCome,
+    /// Its rows are there, or the row that says that it has none.
+    IsRead,
+    /// It is gone, or cannot be read.
+    HasNoRows,
+}
+
 impl Default for Tree {
     fn default() -> Tree {
         let root = OpenPath::just_opened(PathIs::Folder);
         Tree {
             open: BTreeMap::from([(ROOT.to_string(), root)]),
+            closed: BTreeMap::new(),
             rows: Vec::new(),
             cursor: 0,
             wanted: None,
@@ -121,6 +137,13 @@ impl OpenPath {
             reading: Reading::Due,
             inside: Inside::NotRead,
         }
+    }
+}
+
+impl Inside {
+    /// Whether the core has said what is in the path, if only that it is empty.
+    fn is_read(&self) -> bool {
+        !matches!(self, Inside::NotRead | Inside::Unreadable(_))
     }
 }
 
@@ -150,8 +173,7 @@ impl Tree {
         for (path, is) in folders.chain([(file, PathIs::File)]) {
             let is_open = self.open.get(path).is_some_and(|open| open.is == is);
             if !is_open {
-                self.open
-                    .insert(path.to_string(), OpenPath::just_opened(is));
+                self.put_among_the_open(path, is);
             }
         }
         self.make_the_rows();
@@ -207,9 +229,10 @@ impl Tree {
         self.paths_due().next().is_some()
     }
 
-    /// The paths that are due, 256 at most. They are awaited with this.
-    pub(crate) fn take_what_is_due(&mut self) -> Option<PathsDue> {
-        let due = self.paths_due().take(MOST_PATHS);
+    /// The paths that are due, 256 at most, or only the one that is to be asked for `alone`. They are awaited with this.
+    pub(crate) fn take_what_is_due(&mut self, alone: Option<&str>) -> Option<PathsDue> {
+        let is_to_be_asked = |path: &&str| alone.is_none_or(|alone| *path == alone);
+        let due = self.paths_due().filter(is_to_be_asked).take(MOST_PATHS);
         let paths: Vec<String> = due.map(str::to_string).collect();
         if paths.is_empty() {
             return None;
@@ -251,7 +274,6 @@ impl Tree {
 
     /// Takes what is in these `folders` and `files`. The cursor goes nearer to the place that the tree opened on, until it
     /// is there or a person moves it. After that it stays on its row.
-    /// cursor's row went, the cursor is on the row that is at its place now.
     ///
     /// The core answers as much at once as it can in a moment. What it was asked for and has not come to is due again.
     /// Where it has come to nothing at all, asking again would never end, and each path says that it cannot be read.
@@ -278,12 +300,22 @@ impl Tree {
     pub(crate) fn take_a_refusal(&mut self, why: &str) {
         for open in self.open.values_mut() {
             if open.reading == Reading::Awaited {
-                open.inside = nothing_as(Some(why));
+                open.inside = unreadable(Some(why));
             }
         }
         self.have_what_is_awaited(Reading::Done);
         self.make_the_rows();
         self.go_to_the_place_wanted();
+    }
+
+    /// What has become of the open `path` whose rows a person waits for.
+    pub(crate) fn what_became_of(&self, path: &str) -> PathAwaited {
+        let open = self.open.get(path);
+        match open.filter(|_| self.is_in_open_folders(path)) {
+            Some(open) if open.inside.is_read() => PathAwaited::IsRead,
+            Some(open) if matches!(open.inside, Inside::NotRead) => PathAwaited::IsToCome,
+            Some(_) | None => PathAwaited::HasNoRows,
+        }
     }
 
     fn have_what_is_awaited(&mut self, reading: Reading) {
@@ -298,11 +330,15 @@ impl Tree {
         match folder.is.as_str() {
             "there" => {
                 self.close_what_is_not_in(&folder.path, &folder.entries);
-                let inside = Inside::Entries(folder.entries.clone(), folder.more);
+                let inside = if folder.entries.is_empty() && folder.more == 0 {
+                    Inside::Nothing("empty".to_string())
+                } else {
+                    Inside::Entries(folder.entries.clone(), folder.more)
+                };
                 self.put_inside(&folder.path, inside);
             }
             "gone" => self.take_the_end_of(&folder.path),
-            _ => self.put_inside(&folder.path, nothing_as(folder.reason.as_deref())),
+            _ => self.put_inside(&folder.path, unreadable(folder.reason.as_deref())),
         }
     }
 
@@ -311,10 +347,10 @@ impl Tree {
             "listed" if !file.definitions.is_empty() => {
                 Inside::Definitions(file.definitions.clone())
             }
-            "listed" | "has_none" => nothing_as(Some("no definitions")),
-            "does_not_parse" => nothing_as(Some("it does not parse")),
+            "listed" | "has_none" => Inside::Nothing("no definitions".to_string()),
+            "does_not_parse" => Inside::Nothing("it does not parse".to_string()),
             "gone" => return self.take_the_end_of(&file.file),
-            _ => nothing_as(file.reason.as_deref()),
+            _ => unreadable(file.reason.as_deref()),
         };
         self.put_inside(&file.file, inside);
     }
@@ -332,7 +368,7 @@ impl Tree {
     /// Nothing is at `path` any more: it closes, and the open folder that showed it is read again.
     fn take_the_end_of(&mut self, path: &str) {
         if path == ROOT {
-            return self.put_inside(ROOT, nothing_as(Some("the folder is gone")));
+            return self.put_inside(ROOT, unreadable(Some("the folder is gone")));
         }
         self.open.remove(path);
         self.hear_of_a_file(path);
@@ -377,7 +413,7 @@ impl Tree {
     fn add_the_rows_in(&self, folder: &str, depth: usize, rows: &mut Vec<TreeRow>) {
         let (entries, more) = match self.open.get(folder).map(|open| &open.inside) {
             Some(Inside::Entries(entries, more)) => (entries, *more),
-            Some(Inside::Nothing(why)) => {
+            Some(Inside::Nothing(why) | Inside::Unreadable(why)) => {
                 return rows.push(TreeRow::saying(why.clone(), folder, depth));
             }
             Some(Inside::NotRead | Inside::Definitions(_)) | None => return,
@@ -404,7 +440,9 @@ impl Tree {
             Some(Inside::Definitions(definitions)) => {
                 rows_of_the_definitions(file, definitions, depth, stands_back)
             }
-            Some(Inside::Nothing(why)) => vec![TreeRow::saying(why.clone(), file, depth)],
+            Some(Inside::Nothing(why) | Inside::Unreadable(why)) => {
+                vec![TreeRow::saying(why.clone(), file, depth)]
+            }
             Some(Inside::NotRead | Inside::Entries(..)) | None => Vec::new(),
         }
     }
@@ -419,14 +457,17 @@ impl Tree {
     // --- Opening and closing ---
 
     /// Opens the folder or the file with the cursor. On an open one the cursor goes to the first row in it.
-    pub(crate) fn go_in(&mut self) {
-        match self.at_the_cursor() {
-            Some((path, is, Fold::Closed)) => self.open(path, is),
-            Some((_, _, Fold::Open)) if self.rows_below_the_cursor() > 0 => {
-                self.go_to(self.cursor + 1);
-            }
-            Some((_, _, Fold::Open)) | None => {}
+    ///
+    /// Where the core never said what is in the path that opens, that path is given: what is pressed next is for its rows.
+    pub(crate) fn go_in(&mut self) -> Option<String> {
+        let (path, is, fold) = self.at_the_cursor()?;
+        if fold == Fold::Closed {
+            return self.open(path, is);
         }
+        if self.rows_below_the_cursor() > 0 {
+            self.go_to(self.cursor + 1);
+        }
+        None
     }
 
     /// Closes the folder or the file with the cursor. On any other row the cursor goes to the row that this one is in.
@@ -443,11 +484,15 @@ impl Tree {
         }
     }
 
-    pub(crate) fn open_or_close(&mut self) {
-        match self.at_the_cursor() {
-            Some((path, is, Fold::Closed)) => self.open(path, is),
-            Some((path, _, Fold::Open)) => self.close(&path),
-            None => {}
+    /// Opens the folder or the file with the cursor, or closes it where it is open. It gives the path that is to be waited
+    /// for, as [`Tree::go_in`] does.
+    pub(crate) fn open_or_close(&mut self) -> Option<String> {
+        match self.at_the_cursor()? {
+            (path, is, Fold::Closed) => self.open(path, is),
+            (path, _, Fold::Open) => {
+                self.close(&path);
+                None
+            }
         }
     }
 
@@ -466,25 +511,49 @@ impl Tree {
     }
 
     /// Opens `path`. What was open in it when it closed is open again, and is to be read as well.
-    fn open(&mut self, path: String, is: PathIs) {
+    fn open(&mut self, path: String, is: PathIs) -> Option<String> {
         for (below, open) in &mut self.open {
             if is_below(below, &path) {
                 open.reading = Reading::Due;
             }
         }
-        self.open.insert(path, OpenPath::just_opened(is));
+        self.put_among_the_open(&path, is);
         self.make_the_rows();
+        let to_wait_for = self.path_not_read_at_the_cursor();
+        if to_wait_for.is_none() {
+            self.show_what_is_below_the_cursor();
+        }
+        to_wait_for
+    }
+
+    /// `path` is open, and is to be read. What the core said of it before it was closed is shown until then.
+    fn put_among_the_open(&mut self, path: &str, is: PathIs) {
+        let known = self.closed.remove(path).filter(|known| known.is == is);
+        let open = OpenPath {
+            reading: Reading::Due,
+            ..known.unwrap_or_else(|| OpenPath::just_opened(is))
+        };
+        self.open.insert(path.to_string(), open);
     }
 
     fn close(&mut self, path: &str) {
-        self.open.remove(path);
+        if let Some(closed) = self.open.remove(path)
+            && closed.inside.is_read()
+        {
+            self.closed.insert(path.to_string(), closed);
+        }
         self.make_the_rows();
     }
 
     fn the_cursors_path_is_not_read(&self) -> bool {
-        let path = self.at_the_cursor().map(|(path, ..)| path);
-        let open = path.and_then(|path| self.open.get(&path));
-        open.is_some_and(|open| matches!(open.inside, Inside::NotRead))
+        self.path_not_read_at_the_cursor().is_some()
+    }
+
+    /// The path of the row with the cursor, where it is open and the core has not said yet what is in it.
+    pub(crate) fn path_not_read_at_the_cursor(&self) -> Option<String> {
+        let (path, ..) = self.at_the_cursor()?;
+        let open = self.open.get(&path)?;
+        matches!(open.inside, Inside::NotRead).then_some(path)
     }
 
     // --- Going over the rows ---
@@ -647,8 +716,8 @@ impl Tree {
     }
 }
 
-fn nothing_as(reason: Option<&str>) -> Inside {
-    Inside::Nothing(reason.unwrap_or(CANNOT_BE_READ).to_string())
+fn unreadable(reason: Option<&str>) -> Inside {
+    Inside::Unreadable(reason.unwrap_or(CANNOT_BE_READ).to_string())
 }
 
 /// What `entry` is, where it is something that opens. A link does not.

@@ -58,6 +58,7 @@ fn main() {
         one_folder(&workspace, LARGE, 25),
         what_is_inside_20_folders(&workspace),
         one_reply_for_many_files(),
+        one_reply_for_a_large_file(),
         the_list_of_files(&workspace),
         a_later_reading(&workspace),
     ];
@@ -140,8 +141,35 @@ fn one_reply_for_many_files() -> Result {
     measure(&name, budget, RUNS_OF_A_FOLDER, || (), |()| ask())
 }
 
+/// A reply for one file that is as the repository was read, with as many definitions as a file of 2 MB can have. An edit
+/// after `space e q` waits for this one.
+fn one_reply_for_a_large_file() -> Result {
+    let repository = TempDir::new().expect("a temporary folder");
+    let tables = (0..60_000).map(|number| format!("[table_{number}]\nname = \"a\"\n\n"));
+    let text: String = tables.collect();
+    std::fs::write(repository.path().join("large.toml"), &text).expect("the file is written");
+    let (workspace, _) = Workspace::real(repository.path().to_path_buf());
+    let workspace = Arc::new(workspace);
+    let definitions = Definitions::real(Arc::clone(&workspace));
+    read_the_repository(&definitions, |_| {}).expect("the files are listed");
+    let protocol = protocol_with(&workspace, definitions);
+    let request = Request::Inside {
+        folders: Vec::new(),
+        files: vec!["large.toml".to_string()],
+    };
+    let ask = || serde_json::to_string(&answer(&protocol, request.clone()));
+    let length = text.len();
+    let name = format!("one reply of `inside` for 60,000 tables in {length} bytes, not changed");
+    let budget = Duration::from_millis(100);
+    measure(&name, budget, RUNS_OF_A_READING, || (), |()| ask())
+}
+
 /// The protocol over the workspace on the disk. No other feature is asked anything.
 fn protocol_over(workspace: &Arc<Workspace>) -> Protocol {
+    protocol_with(workspace, Definitions::in_memory(Arc::clone(workspace)))
+}
+
+fn protocol_with(workspace: &Arc<Workspace>, definitions: Definitions) -> Protocol {
     let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
     let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
     let documents = Arc::new(Documents::in_memory(Arc::clone(workspace)));
@@ -156,7 +184,7 @@ fn protocol_over(workspace: &Arc<Workspace>) -> Protocol {
         Arc::clone(workspace),
         agents,
         documents,
-        Arc::new(Definitions::in_memory(Arc::clone(workspace))),
+        Arc::new(definitions),
         Arc::new(review),
         Arc::new(tasks),
     )

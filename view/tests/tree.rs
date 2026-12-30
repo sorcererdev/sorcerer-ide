@@ -288,18 +288,11 @@ fn a_file_opens_into_its_definitions_each_under_the_one_around_it() {
 fn a_file_with_nothing_in_it_to_list_says_why() {
     let mut view = view_with_the_tree();
     the_root_has(&mut view, vec![entry("a", "file"), entry("b", "file")]);
-    press(&mut view, "l");
-    press(&mut view, "j");
-    press(&mut view, "l");
-    asked(&mut view);
-
-    view.take(inside(
-        vec![],
-        vec![
-            file("a", "has_none", vec![]),
-            file("b", "does_not_parse", vec![]),
-        ],
-    ));
+    for (keys, name, is) in [("l", "a", "has_none"), ("G l", "b", "does_not_parse")] {
+        press(&mut view, keys);
+        asked(&mut view);
+        view.take(inside(vec![], vec![file(name, is, vec![])]));
+    }
 
     assert_eq!(
         rows(&view),
@@ -567,7 +560,7 @@ fn a_long_name_is_cut_and_the_status_row_has_all_of_it() {
     let name = "a_file_with_a_name_that_is_longer_than_the_tree.rs";
     the_root_has(&mut view, vec![entry(name, "file")]);
 
-    assert_eq!(side(&view).rows[0].text, " ▸ a_file_with_a_name_that_i…   ");
+    assert_eq!(side(&view).rows[0].text, " ▸ a_file_with_a_name_that_i…");
     assert_eq!(view.status(), name);
     press(&mut view, "l");
     asked(&mut view);
@@ -577,9 +570,9 @@ fn a_long_name_is_cut_and_the_status_row_has_all_of_it() {
     assert_eq!(view.status(), format!("{name}  fn now  lines 3-5"));
 }
 
-/// Each row is as wide as the tree, whatever is in the name.
+/// The mark is in the column before the last, with a blank before it.
 #[test]
-fn every_row_has_the_columns_of_the_tree() {
+fn no_text_of_a_row_reaches_the_column_of_the_marks() {
     let mut view = view_with_the_tree();
     let names = [
         "a",
@@ -593,7 +586,8 @@ fn every_row_has_the_columns_of_the_tree() {
         view.take(Input::Width { columns });
         for row in side(&view).rows {
             let width: usize = row.text.chars().map(cells).sum();
-            assert_eq!(width, side(&view).columns, "{:?}", row.text);
+            let room = side(&view).columns.saturating_sub(3);
+            assert!(width <= room, "{columns}: {:?}", row.text);
         }
     }
 }
@@ -625,19 +619,17 @@ fn a_folder_of_more_than_1000_says_how_many_more() {
 // --- What the core is asked ----------------------------------------------------------------------------
 
 #[test]
-fn a_key_pressed_while_a_folder_is_read_does_not_wait() {
+fn an_open_folder_with_nothing_in_it_says_so() {
     let mut view = view_with_the_tree();
     the_root_has(&mut view, vec![entry("a", "folder"), entry("b", "file")]);
     press(&mut view, "l");
-    assert_eq!(asked(&mut view), (vec!["a".to_string()], vec![]));
+    asked(&mut view);
+    view.take(inside(vec![folder("a", vec![])], vec![]));
 
-    press(&mut view, "j");
-    assert_eq!(row_at_the_cursor(&view), " ▸ b");
-
-    let entries = vec![entry("c", "file")];
-    view.take(inside(vec![folder("a", entries)], vec![]));
-    assert_eq!(rows(&view), [" ▾ a", "   ▸ c", " ▸ b"]);
-    assert_eq!(row_at_the_cursor(&view), " ▸ b", "it stays on its row");
+    assert_eq!(rows(&view), [" ▾ a", "     empty", " ▸ b"]);
+    assert_eq!(side(&view).rows[1].is, SideRowIs::StandsBack);
+    press(&mut view, "l enter");
+    assert_eq!(view.status(), NO_CODE);
 }
 
 /// The core answers as much as it can in a moment. What is left out is still due.
@@ -645,24 +637,29 @@ fn a_key_pressed_while_a_folder_is_read_does_not_wait() {
 fn a_path_that_is_left_out_of_the_reply_is_asked_for_again() {
     let mut view = view_with_the_tree();
     the_root_has(&mut view, vec![entry("a", "file"), entry("b", "file")]);
-    press(&mut view, "l");
-    press(&mut view, "j");
-    press(&mut view, "l");
+    let one = || file("a", "listed", vec![definition("one", (1, 1))]);
+    for (keys, read) in [("l", one()), ("G l", file("b", "has_none", vec![]))] {
+        press(&mut view, keys);
+        asked(&mut view);
+        view.take(inside(vec![], vec![read]));
+    }
+
+    press(&mut view, "r");
     let (_, files) = asked(&mut view);
     assert_eq!(files, ["a", "b"]);
 
-    let one = vec![definition("one", (1, 1))];
-    view.take(inside(vec![], vec![file("a", "listed", one)]));
-    assert_eq!(rows(&view), [" ▾ a", "     fn one", " ▾ b"]);
+    view.take(inside(
+        vec![folder("", vec![entry("a", "file"), entry("b", "file")])],
+        vec![one()],
+    ));
     assert!(!view.settled());
     let (_, files) = asked(&mut view);
     assert_eq!(files, ["b"]);
 
-    let two = vec![definition("two", (1, 1))];
-    view.take(inside(vec![], vec![file("b", "listed", two)]));
-    assert_eq!(rows(&view)[2..], [" ▾ b", "     fn two"]);
-    assert_eq!(view.next_request(), None);
+    view.take(inside(vec![], vec![file("b", "has_none", vec![])]));
     assert!(view.settled());
+    let shown = [" ▾ a", "     fn one", " ▾ b", "     no definitions"];
+    assert_eq!(rows(&view), shown);
 }
 
 /// Else it would be asked without end.
@@ -698,8 +695,8 @@ fn a_folder_that_is_gone_goes_from_the_tree_and_what_it_was_in_is_read_again() {
     view.take(inside(vec![gone], vec![]));
 
     assert_eq!(asked(&mut view), (vec!["".to_string()], vec![]));
-    the_root_has(&mut view, vec![]);
-    assert_eq!(rows(&view), [""; 0]);
+    the_root_has(&mut view, vec![entry("b", "file")]);
+    assert_eq!(rows(&view), [" ▸ b"]);
     assert_eq!(view.next_request(), None);
 }
 

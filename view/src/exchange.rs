@@ -180,6 +180,8 @@ pub(crate) struct Exchange {
     /// other block.
     taken_out: Vec<u64>,
     paused: Option<Row>,
+    /// The folder or the file that was opened in the tree and whose rows the paused row waits for.
+    path_awaited: Option<String>,
     /// The oldest first.
     in_line: VecDeque<(InLine, KeyTarget)>,
 }
@@ -345,6 +347,7 @@ impl Exchange {
     pub(crate) fn is_settled(&self) -> bool {
         self.awaited.is_none()
             && self.wanted.is_none()
+            && self.path_awaited.is_none()
             && self.look == Look::NotWanted
             && self.reading != Reading::Needed
     }
@@ -624,8 +627,24 @@ impl Exchange {
     /// of the core is not asked for.
     pub(crate) fn end_the_row(&mut self) -> Option<Row> {
         self.wanted = None;
+        self.path_awaited = None;
         self.lists.clear();
         self.paused.take()
+    }
+
+    /// Has the row that is to be paused wait until the core has said what is in `path`, which was opened in the tree.
+    pub(crate) fn wait_for_a_path(&mut self, path: String) {
+        self.path_awaited = Some(path);
+    }
+
+    /// The path that the paused row waits for, if it waits for one.
+    pub(crate) fn path_awaited(&self) -> Option<&str> {
+        self.path_awaited.as_deref()
+    }
+
+    /// The core has said what is in that path, so the row waits for it no more.
+    pub(crate) fn the_path_is_read(&mut self) {
+        self.path_awaited = None;
     }
 
     /// Puts `next` behind all that is in line.

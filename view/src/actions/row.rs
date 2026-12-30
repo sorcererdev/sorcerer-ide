@@ -29,6 +29,8 @@ pub(crate) enum Ran {
     /// It waits for an answer first, and then runs this action again: before an undo, an indent that
     /// nobody typed after goes out.
     PausesAndRunsAgain,
+    /// It waits for an answer first, and nothing more of it runs then: after `o` on a folder the tree is still open.
+    PausesAtItsEnd,
     /// The action could not do what it is there for, and has said why. Nothing more of the row runs.
     GivesUp,
 }

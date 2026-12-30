@@ -179,16 +179,30 @@ pub(crate) fn rows_of_the_side(
 ) -> Vec<PaintedRun> {
     let rows = frame.side.iter().flat_map(|side| &side.rows);
     rows.take(places.rows_for_the_text())
-        .map(|row| side_run(row, palette))
+        .map(|row| run(&row.text, side_color(row, palette)))
         .collect()
 }
 
-fn side_run(row: &SideRow, palette: &Palette) -> PaintedRun {
-    let color = match row.is {
+/// The marks of those rows, each with the row that it is on.
+pub(crate) fn marks_of_the_side(
+    frame: &Frame,
+    palette: &Palette,
+    places: &Places,
+) -> Vec<(usize, PaintedRun)> {
+    let rows = frame.side.iter().flat_map(|side| &side.rows);
+    let shown = rows.take(places.rows_for_the_text()).enumerate();
+    let mark_of = |(number, row): (usize, &SideRow)| {
+        let mark = row.mark?.to_string();
+        Some((number, run(&mark, side_color(row, palette))))
+    };
+    shown.filter_map(mark_of).collect()
+}
+
+fn side_color(row: &SideRow, palette: &Palette) -> Hsla {
+    match row.is {
         SideRowIs::Plain => palette.header,
         SideRowIs::StandsBack => palette.status,
-    };
-    run(&row.text, color)
+    }
 }
 
 fn code_run(text: &str, style: CodeStyle) -> PaintedRun {

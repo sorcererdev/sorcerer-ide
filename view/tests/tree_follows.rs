@@ -234,14 +234,18 @@ fn rows_that_come_above_leave_the_cursor_where_it_is_on_the_screen() {
     let mut view = view_with_the_tree();
     let mut entries = vec![entry("a", "folder")];
     entries.extend(fifty_files());
-    the_root_has(&mut view, entries);
+    the_root_has(&mut view, entries.clone());
     press(&mut view, "l");
     asked(&mut view);
-    press(&mut view, "j j j");
+    let has = |names: &[&str]| folder("a", names.iter().map(|name| entry(name, "file")).collect());
+    view.take(inside(vec![has(&["one"])], vec![]));
+    press(&mut view, "r");
+    asked(&mut view);
+    press(&mut view, "j j j j");
     let before = side(&view).cursor;
 
-    let names = vec![entry("one", "file"), entry("two", "file")];
-    view.take(inside(vec![folder("a", names)], vec![]));
+    let root = folder("", entries);
+    view.take(inside(vec![root, has(&["more", "one", "two"])], vec![]));
 
     assert_eq!(row_at_the_cursor(&view), " ▸ f02");
     assert_eq!(side(&view).cursor, before);

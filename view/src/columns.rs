@@ -45,12 +45,6 @@ pub(crate) fn cut_to_fit(text: &str, most: usize) -> String {
     format!("{}{mark}", &text[..within])
 }
 
-/// `text` with blanks behind it, so that it takes `columns` columns. One that takes more is given as it is.
-pub(crate) fn filled_up_to(text: &str, columns: usize) -> String {
-    let blanks = columns.saturating_sub(text.width());
-    format!("{text}{}", " ".repeat(blanks))
-}
-
 /// A text whose end may be cut out: `one...` of `one two`, of which 3 bytes are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cut {
