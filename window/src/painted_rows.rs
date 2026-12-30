@@ -7,7 +7,9 @@ use std::iter;
 use std::ops::Range;
 
 use gpui::{Bounds, Hsla, Pixels, point, px, size};
-use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, PanelRow, PanelRowIs, Row};
+use sorcerer_ide_view::frame::{
+    Choice, ChoiceIs, Frame, KeyHint, PanelRow, PanelRowIs, Row, SideRow, SideRowIs,
+};
 
 use crate::moving::CursorIsOn;
 use crate::shaped_rows::LINE_HEIGHT;
@@ -166,6 +168,27 @@ fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
             .map(|shown| code_run(&shown.text, palette.style(shown.color)))
             .collect(),
     }
+}
+
+/// The rows of the tree beside the text, those that there is room for above an open list. There are none while it is
+/// closed.
+pub(crate) fn rows_of_the_side(
+    frame: &Frame,
+    palette: &Palette,
+    places: &Places,
+) -> Vec<PaintedRun> {
+    let rows = frame.side.iter().flat_map(|side| &side.rows);
+    rows.take(places.rows_for_the_text())
+        .map(|row| side_run(row, palette))
+        .collect()
+}
+
+fn side_run(row: &SideRow, palette: &Palette) -> PaintedRun {
+    let color = match row.is {
+        SideRowIs::Plain => palette.header,
+        SideRowIs::StandsBack => palette.status,
+    };
+    run(&row.text, color)
 }
 
 fn code_run(text: &str, style: CodeStyle) -> PaintedRun {

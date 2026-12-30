@@ -1613,6 +1613,12 @@ for the view's tests); the core never names them.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
     is, and the reply is painted when it comes.
+  - **The tree is painted beside the text.** `Frame::side` has as many columns as the text's rows were broken for less, so
+    it takes that many widths of a space at the left edge (`width_of_the_side`), and the margin comes after it.
+    `beside_the_side` gives what is left, and the rows of the text and all that is drawn with them, the start page and the
+    way from a pixel to a column go by that. The lists and the status row have the whole width. The tree has the ground of the
+    lists, with the stronger band behind the row with its cursor, and a row that stands back has the color of the status
+    row. It opens, closes and scrolls in place.
   - **What moves is a distance that goes to 0** (`moving.rs`, `away.rs`; the numbers are in `timings.rs`). The window
     keeps how far the text and each corner of the cursor are drawn from where the frame has them. When a frame moves
     their places the distance takes up the difference, so nothing on the screen jumps, and a spring then closes it.

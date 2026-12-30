@@ -147,6 +147,11 @@ that have every word of it, in any order. `ctrl-n` and `ctrl-p` or the arrows ch
 
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
+- `space e` opens the tree of the files at the left, and gives it the keys. `j` and `k` go over it, `l` opens a folder, or a
+  file into its definitions, and `h` closes it. `enter` puts the definition or the whole file in the document and stays
+  in the tree; `o` does the same and takes you there. A `●` says that all of a row is in the document, a `◦` that a part
+  is. What Git ignores is fainter. `r` reads the disk again, and `q`, `escape` or `space e` closes the tree, which opens
+  again as you left it. The status row has the whole path of the row you are on.
 - `space a` finds a definition anywhere in the repository by a few of its letters: `n o w` lists `FixedClock::now`. A
   space begins another word, which can also be of the file's path: `now clock`. The best 50 are listed, 10 at a time.
   `ctrl-n` or the down arrow and `ctrl-p` or the up arrow choose a row, and `enter` shows it below the block that the

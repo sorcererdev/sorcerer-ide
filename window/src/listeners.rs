@@ -13,7 +13,9 @@ use gpui::{
 use crate::document_window::DocumentWindow;
 use crate::frame_element::homes_of_the_text;
 use crate::painted_rows::Places;
-use crate::shaped_rows::{ShownText, rows_that_fit};
+use crate::shaped_rows::{
+    ShownText, beside_the_side, rows_that_fit, width_of_a_space, width_of_the_side,
+};
 
 /// Passes on each turn of the wheel over the element.
 pub(crate) fn listen_to_the_wheel(
@@ -131,6 +133,8 @@ fn text_now(
     let places = Places::of(&frame, rows_that_fit(bounds.size.height));
     let homes = homes_of_the_text(&frame, &places);
     let text_away = document.moving_to(homes, Duration::ZERO, cx).text_away();
+    let side = width_of_the_side(&frame, width_of_a_space(window));
+    let bounds = beside_the_side(bounds, side);
     ShownText::of(&frame, &palette, &places, bounds, text_away, window)
 }
 

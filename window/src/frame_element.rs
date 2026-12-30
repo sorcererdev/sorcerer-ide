@@ -19,10 +19,10 @@ use crate::listeners::{
     listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
 };
 use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
-use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows};
+use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows, rows_of_the_side};
 use crate::shaped_rows::{
-    LINE_HEIGHT, MARGIN, columns_that_fit, past_the_margin, rows_that_fit, shaped,
-    shaped_open_text, width_of_a_space, x_of_column,
+    LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, past_the_margin, rows_that_fit, shaped,
+    shaped_open_text, width_of_a_space, width_of_the_side, x_of_column,
 };
 use crate::start_page::left_of_the_page;
 use crate::theme::Palette;
@@ -47,8 +47,8 @@ const MARK_WIDTH: Pixels = px(3.);
 pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
-    /// The band behind each header, over the whole width. That of the block with the cursor is stronger. A panel has the
-    /// stronger one behind the row with its cursor, and no other.
+    /// The band behind each header, over all the width there is for the text. That of the block with the cursor is stronger. A
+    /// panel has the stronger one behind the row with its cursor, and no other.
     pub bands: Vec<PaintedTint>,
     /// The marks of the lines to review. They stand in the margin; every `x` here is counted from its right edge, where
     /// the text begins, but for those of `bands`.
@@ -71,6 +71,9 @@ pub struct Painted {
     /// apart from `composition`, as the system has not marked it and is told nothing of it.
     pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+    /// The tree of the files beside the text, while it is open. The text and what is drawn with it have the width that
+    /// it leaves.
+    pub side: Option<PaintedSide>,
     /// How far from where the text begins every line of the start page starts. `None` while there is no such page.
     pub start_page_x: Option<Pixels>,
     /// How far below its place the text was painted, while it slides there. It is 0 at rest. Every `row` here counts as
@@ -168,6 +171,18 @@ pub struct PaintedOpenText {
     pub text: String,
 }
 
+/// The tree of the files as it was painted, at the left edge of the window. The text begins past it and the margin.
+///
+/// In a window of 101 columns it is 32 of them wide, which are 251 pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintedSide {
+    pub width: Pixels,
+    /// Top first, from row 0 on. It is never on its way to somewhere.
+    pub rows: Vec<PaintedRun>,
+    /// Behind the row with its cursor, counted from the left edge of the window.
+    pub band: Option<PaintedTint>,
+}
+
 /// The element that paints the frame of `window`'s view, and nothing else. It fills the window.
 pub struct FrameElement {
     window: Entity<DocumentWindow>,
@@ -188,9 +203,34 @@ pub struct Prepainted {
     moving: Moving,
     /// The rows of text below the first one, and those beside them that are still in sight.
     sliding: Vec<RowAt>,
-    /// All other rows.
+    /// The other rows above an open list and the status row: the first one of the text, or those of a panel or of the
+    /// start page.
     in_place: Vec<RowAt>,
+    /// The rows of an open list and the status row. They have the whole width, also beside an open tree.
+    below: Vec<RowAt>,
+    /// The rows of the tree beside the text, top first.
+    side_lines: Vec<ShapedLine>,
     open_text_line: Option<ShapedLine>,
+}
+
+impl Prepainted {
+    /// The part of an element at `bounds` for the text and what is drawn with it, past the tree beside it.
+    ///
+    /// The cursor and the open text do not ask for it. While the tree is open they can only be in the prompt, which is on
+    /// the status row, and else this is all of `bounds`.
+    fn part_of_the_text(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        beside_the_side(bounds, self.width_of_the_side())
+    }
+
+    /// The part of the tree beside the text, down to an open list or the status row.
+    fn part_of_the_side(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let height = top_of(self.places.rows_for_the_text());
+        Bounds::new(bounds.origin, size(self.width_of_the_side(), height))
+    }
+
+    fn width_of_the_side(&self) -> Pixels {
+        self.painted.side.as_ref().map_or(px(0.), |side| side.width)
+    }
 }
 
 /// A frame with everything in its place, and where that is for what moves.
@@ -200,6 +240,7 @@ struct StillFrame {
     places: Places,
     homes: Homes,
     rows: Vec<RowAt>,
+    side_lines: Vec<ShapedLine>,
     open_text_line: Option<ShapedLine>,
 }
 
@@ -303,6 +344,13 @@ fn still_frame_of(
         })
         .collect();
     let space = width_of_a_space(window);
+    let side_width = width_of_the_side(&frame, space);
+    let side_rows = rows_of_the_side(&frame, &palette, &places);
+    let side_lines = side_rows
+        .iter()
+        .map(|row| shaped(std::slice::from_ref(row), window))
+        .collect();
+    let width_for_the_text = width - side_width;
     let open_text_line = line_of_the_open_text(&frame, &palette, window);
     let room = width - MARGIN;
     let status_row_x = x_of_the_status_row(&frame, &lines, open_text_line.as_ref(), room);
@@ -313,18 +361,20 @@ fn still_frame_of(
         Some(_) => (open_text, None),
         None => (None, open_text),
     };
+    let text = &lines[places.text.clone()];
     let painted = Painted {
         background: palette.background,
-        bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
-        margin: painted_margin(&frame, &lines[places.text.clone()]),
+        bands: painted_bands(&frame, text, &palette, width_for_the_text),
+        margin: painted_margin(&frame, text),
         tints: painted_tints(&placed, &lines),
-        found: painted_matches(&frame, &lines[places.text.clone()], &palette, space),
-        selected: painted_spans(&frame, &lines[places.text.clone()], space),
+        found: painted_matches(&frame, text, &palette, space),
+        selected: painted_spans(&frame, text, space),
         cursor,
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
-        start_page_x: painted_start_page_x(&frame, space, width),
+        side: painted_side(&frame, side_rows, &palette, side_width),
+        start_page_x: painted_start_page_x(&frame, space, width_for_the_text),
         cursor_corners: None,
         text_away: px(0.),
         rows_beside: Vec::new(),
@@ -333,6 +383,7 @@ fn still_frame_of(
     StillFrame {
         homes: homes_of(&painted, &places, space),
         rows: rows_in_their_places(lines, &painted, &palette, &places, status_row_x),
+        side_lines,
         painted,
         palette,
         places,
@@ -354,8 +405,11 @@ fn on_its_way(
         places,
         homes,
         rows: mut in_place,
+        side_lines,
         open_text_line,
     } = still;
+    let first_below = top_of(places.rows_for_the_text());
+    let below = in_place.split_off(in_place.partition_point(|at| at.top < first_below));
     let that_slide = in_place.drain(rows_that_slide(&homes, &places));
     let of_the_frame = SlidingRows {
         scrolled: painted.frame.scrolled,
@@ -373,6 +427,8 @@ fn on_its_way(
     Prepainted {
         sliding: in_sight.rows,
         in_place,
+        below,
+        side_lines,
         painted,
         palette,
         places,
@@ -650,6 +706,25 @@ fn painted_start_page_x(frame: &Frame, space: Pixels, width: Pixels) -> Option<P
     Some(left_of_the_page(page, space, width))
 }
 
+/// The tree of `frame` beside the text with these `rows`, `width` wide. `None` while it is closed.
+fn painted_side(
+    frame: &Frame,
+    rows: Vec<PaintedRun>,
+    palette: &Palette,
+    width: Pixels,
+) -> Option<PaintedSide> {
+    let with_the_cursor = frame.side.as_ref()?.cursor.filter(|row| *row < rows.len());
+    let band = with_the_cursor.map(|row| PaintedTint {
+        color: palette.header_band_here,
+        span: PaintedSpan {
+            row,
+            from_x: px(0.),
+            to_x: width,
+        },
+    });
+    Some(PaintedSide { width, rows, band })
+}
+
 /// The rows of the frame in their places. `lines` are their texts, and `painted` says what goes with each.
 fn rows_in_their_places(
     lines: Vec<PlacedLine>,
@@ -715,16 +790,34 @@ fn paint_behind_the_letters(prepainted: &Prepainted, bounds: Bounds<Pixels>, win
         places,
         ..
     } = prepainted;
+    let part_of_the_text = prepainted.part_of_the_text(bounds);
     window.paint_quad(fill(bounds, painted.background));
-    within(places.where_the_text_slides(bounds), window, |window| {
-        paint_behind(&prepainted.sliding, palette, bounds, window);
-    });
+    within(
+        places.where_the_text_slides(part_of_the_text),
+        window,
+        |window| paint_behind(&prepainted.sliding, palette, part_of_the_text, window),
+    );
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, palette.key_list));
     }
-    paint_behind(&prepainted.in_place, palette, bounds, window);
+    paint_behind(&prepainted.in_place, palette, part_of_the_text, window);
+    paint_behind(&prepainted.below, palette, bounds, window);
+    paint_behind_the_side(prepainted, bounds, window);
     paint_the_cursor(prepainted, past_the_margin(bounds), window);
+}
+
+/// Paints the ground of the tree beside the text, which is that of the lists, and the band of the row with its cursor.
+fn paint_behind_the_side(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
+    let Some(side) = &prepainted.painted.side else {
+        return;
+    };
+    let ground = prepainted.part_of_the_side(bounds);
+    window.paint_quad(fill(ground, prepainted.palette.key_list));
+    if let Some(PaintedTint { span, color }) = &side.band {
+        let covered = on_row(span.row, span.from_x, span.to_x - span.from_x, bounds);
+        window.paint_quad(fill(covered, *color));
+    }
 }
 
 /// Paints the band of each header, the colors behind code and over them what is selected, and the marks in the margin.
@@ -789,12 +882,20 @@ fn paint_the_letters(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let text = past_the_margin(bounds);
-    let slides_in = prepainted.places.where_the_text_slides(bounds);
+    let part_of_the_text = prepainted.part_of_the_text(bounds);
+    let text = past_the_margin(part_of_the_text);
+    let slides_in = prepainted.places.where_the_text_slides(part_of_the_text);
     within(slides_in, window, |window| {
         paint_letters(&prepainted.sliding, text, window, cx);
     });
     paint_letters(&prepainted.in_place, text, window, cx);
+    paint_letters(&prepainted.below, past_the_margin(bounds), window, cx);
+    let side = prepainted.part_of_the_side(bounds);
+    within(side, window, |window| {
+        for (row, line) in prepainted.side_lines.iter().enumerate() {
+            paint_line(line, on_row(row, px(0.), side.size.width, side), window, cx);
+        }
+    });
 }
 
 /// The part of row `row` from `x` on, `width` wide, in an element at `bounds`.

@@ -32,6 +32,20 @@ pub(crate) fn past_the_margin(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     Bounds::new(origin, size(bounds.size.width - MARGIN, bounds.size.height))
 }
 
+/// How wide the tree beside the text is, where a space is `space` wide: 251 pixels for 32 columns of 7.83, and 0 while it
+/// is closed.
+pub(crate) fn width_of_the_side(frame: &Frame, space: Pixels) -> Pixels {
+    let side = frame.side.as_ref();
+    side.map_or(px(0.), |side| space * side.columns as f32)
+}
+
+/// What a tree that is `side` wide leaves of an element at `bounds` for the text, with the margin before that. The rows of
+/// the text and all that is drawn with them go here, and nowhere else. The lists and the status row keep the whole width.
+pub(crate) fn beside_the_side(bounds: Bounds<Pixels>, side: Pixels) -> Bounds<Pixels> {
+    let origin = point(bounds.origin.x + side, bounds.origin.y);
+    Bounds::new(origin, size(bounds.size.width - side, bounds.size.height))
+}
+
 /// The whole rows a height holds, the status row among them: 400 pixels hold 20, and 19 pixels
 /// none.
 pub(crate) fn rows_that_fit(height: Pixels) -> usize {

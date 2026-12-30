@@ -47,6 +47,7 @@ when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
 keys."space a" = { do = "find_definition", name = "find a definition" }
 keys."space f" = { do = "find_file", name = "open a file" }
+keys."space e" = { do = "tree", name = "the files and their definitions" }
 keys."space n" = { do = "new_file", name = "make a new file" }
 keys."h" = "move left"
 keys."j" = "move down"
