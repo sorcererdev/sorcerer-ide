@@ -23,7 +23,7 @@ const PICTURE: [&str; 12] = [
     ".     /  \\      *",
     "     /____\\          .",
     "    ( o  o )",
-    "         the page is blank. begin a spell:",
+    "         welcome to the sorcerer's abode",
     "",
     "         space a    find a definition",
     "         space f    open a file",
@@ -73,7 +73,7 @@ fn an_empty_document_shows_the_page() {
     assert_only_the_page(&view.frame());
     assert_eq!(texts(&page(&view)), PICTURE);
     assert_eq!(page(&view).first_row, 4);
-    assert_eq!(page(&view).width, 42);
+    assert_eq!(page(&view).width, 40);
     assert_eq!(view.frame().status, "main  no blocks");
 }
 
@@ -206,7 +206,7 @@ fn the_page_does_not_move_under_a_list() {
         let now = page(&view);
         assert_eq!(
             (now.first_row, now.width),
-            (at_first.first_row, 42),
+            (at_first.first_row, 40),
             "{keys}"
         );
         assert_eq!(now.lines, at_first.lines[..lines_left], "{keys}");
@@ -224,7 +224,7 @@ fn a_list_does_not_take_the_drawing_away() {
     let choices = desk.view.frame().choices.expect("the list is open");
     assert!(!choices.rows.is_empty());
     let now = page(&desk.view);
-    assert_eq!((now.first_row, now.width), (at_first.first_row, 42));
+    assert_eq!((now.first_row, now.width), (at_first.first_row, 40));
     assert!(at_first.lines.starts_with(&now.lines));
 }
 

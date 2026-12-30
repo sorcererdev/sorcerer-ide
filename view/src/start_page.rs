@@ -17,7 +17,7 @@ const BRIGHT_STARS: u32 = 3;
 /// How many stars there are.
 const STARS: u32 = 8;
 
-const GREETING: &str = "the page is blank. begin a spell:";
+const GREETING: &str = "welcome to the sorcerer's abode";
 
 /// The blanks before the greeting and the keys, which stand to the right below the drawing.
 const BESIDE_THE_DRAWING: usize = 9;

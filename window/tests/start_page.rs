@@ -21,7 +21,7 @@ use support::{
     moving_window_of_20_rows, text_of, window_of_20_rows,
 };
 
-const GREETING: &str = "         the page is blank. begin a spell:";
+const GREETING: &str = "         welcome to the sorcerer's abode";
 
 /// A view of an empty document that has settled.
 fn on_the_page(core: &TestCore) -> Settled {
@@ -71,7 +71,7 @@ fn the_page_is_painted_in_the_middle(cx: &mut TestAppContext) {
 
     let letter = letter_width(&window, cx);
     let left = left_edge(&window, cx);
-    let right = px(800.) - left - letter * 42.;
+    let right = px(800.) - left - letter * 40.;
     assert!((left - right).abs() < letter, "{left} {right}");
 }
 
