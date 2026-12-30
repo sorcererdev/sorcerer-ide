@@ -40,7 +40,16 @@ pub(crate) struct Tree {
     cursor: usize,
     /// Where the cursor is to go, while the core has not said all that is on the way there and no person has moved it.
     wanted: Option<PlaceInTheTree>,
+    hand: Hand,
     scroll: Scroll,
+}
+
+/// Where the hand is of the person who went over the rows last. What a key opens is brought into sight. Under a pointer the
+/// rows stay where they are, so that a second click is on the same row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hand {
+    OnTheKeys,
+    OnThePointer,
 }
 
 /// A folder or a file that is open.
@@ -125,6 +134,7 @@ impl Default for Tree {
             rows: Vec::new(),
             cursor: 0,
             wanted: None,
+            hand: Hand::OnTheKeys,
             scroll: Scroll::default(),
         }
     }
@@ -162,6 +172,7 @@ impl Tree {
             self.open_down_to(&place.file);
         }
         self.wanted = place;
+        self.hand = Hand::OnTheKeys;
         self.have_all_read();
         self.go_to_the_place_wanted();
     }
@@ -573,10 +584,23 @@ impl Tree {
 
     /// A person goes over the rows or takes one. From now on the cursor goes where they send it, and not to the place that
     /// the tree opened on. With no row there yet nobody could, and the place stays wanted.
-    pub(crate) fn a_person_goes_over_it(&mut self) {
+    pub(crate) fn a_person_goes_over_it(&mut self, hand: Hand) {
+        self.hand = hand;
         if !self.rows.is_empty() {
             self.wanted = None;
         }
+    }
+
+    /// What the row `row` of the window is of. `None` below the last one.
+    pub(crate) fn name_of_the_row_at(&self, row: usize) -> Option<RowName> {
+        let is_seen = row < self.scroll.rows_shown();
+        let row = self.rows.get(self.scroll.top() + row);
+        row.filter(|_| is_seen).map(|row| row.name.clone())
+    }
+
+    /// Where the row of `name` is now, if it is there.
+    pub(crate) fn row_of(&self, name: &RowName) -> Option<usize> {
+        self.rows.iter().position(|row| row.name == *name)
     }
 
     /// Puts the cursor on the row nearest to the place wanted: the smallest definition around the line, else the file, else
@@ -604,7 +628,7 @@ impl Tree {
         way.all(|(_, open)| open.reading == Reading::Done)
     }
 
-    fn go_to(&mut self, row: usize) {
+    pub(crate) fn go_to(&mut self, row: usize) {
         self.cursor = row.min(self.rows.len().saturating_sub(1));
         self.show_the_cursor();
     }
@@ -659,6 +683,9 @@ impl Tree {
 
     /// Moves the window by as little as shows the rows in the one with the cursor, as many as there is room for.
     fn show_what_is_below_the_cursor(&mut self) {
+        if self.hand == Hand::OnThePointer {
+            return;
+        }
         let room = self.scroll.rows_shown().saturating_sub(1);
         let below = self.rows_below_the_cursor().min(room);
         self.scroll = self.scroll.showing(self.cursor..=self.cursor + below);

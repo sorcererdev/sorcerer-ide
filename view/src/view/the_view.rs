@@ -198,7 +198,8 @@ impl View {
     /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
     /// waits for the window, which reads the clipboard, in the same way.
     ///
-    /// The wheel over the text is taken at once, as it changes only what is shown. While a panel is open it takes the cursor
+    /// The wheel over the text is taken at once, as it changes only what is shown. Over the tree, and over the panel that
+    /// covers the text, it takes the cursor of those rows
     /// along, which says what the next key is for: so it has its turn like a key.
     ///
     /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
@@ -212,8 +213,8 @@ impl View {
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),
-            // The panel covers the text that they would be in, or has the keys in its place.
-            Input::Click(_) | Input::Drag(_) if self.has_a_panel_open() => {
+            // The panel covers the text that they would be in.
+            Input::Click(_) | Input::Drag(_) if self.has_the_review_open() => {
                 self.take_in_turn(InLine::Action(Action::Cancel));
             }
             Input::Click(pointer) => {
@@ -226,8 +227,16 @@ impl View {
                 let place = self.document.position_nearest_to(pointer);
                 self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
             }
-            Input::Wheel { rows } if self.has_a_panel_open() => {
+            Input::ClickBeside { row } => {
+                self.give_up_the_composition();
+                let row = self.row_of_the_tree_at(row);
+                self.take_in_turn(InLine::Pointed(Pointed::ClickBeside(row)));
+            }
+            Input::Wheel { rows } if self.has_the_review_open() => {
                 self.take_in_turn(InLine::Pointed(Pointed::Wheel { rows }));
+            }
+            Input::WheelBeside { rows } => {
+                self.take_in_turn(InLine::Pointed(Pointed::WheelBeside { rows }));
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
@@ -631,10 +640,10 @@ impl View {
     /// or the prompt first, where characters do. One that is not bound does nothing. While the question is open a
     /// click or a drag closes it, bound or not.
     fn take_pointed(&mut self, pointed: Pointed) {
-        self.pointed = Some(pointed);
+        self.pointed = Some(pointed.clone());
         if self.question().is_some() && pointed.ends_a_sequence() {
             self.run_a_row_of(vec![Action::Cancel]);
-        } else if let Some(actions) = self.actions_for_the_pointer(pointed) {
+        } else if let Some(actions) = self.actions_for_the_pointer(&pointed) {
             self.run_for_the_pointer(pointed, actions);
         }
         self.pointed = None;
@@ -704,7 +713,7 @@ impl View {
         }
     }
 
-    fn actions_for_the_pointer(&self, pointed: Pointed) -> Option<Vec<Action>> {
+    fn actions_for_the_pointer(&self, pointed: &Pointed) -> Option<Vec<Action>> {
         let layers = active_layers(self.keys.mapping(), self.keys.context());
         match look_up(&layers, &[pointed.pressed()], &|action| {
             could_run_with_a_core(action, self)

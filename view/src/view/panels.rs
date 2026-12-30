@@ -20,7 +20,7 @@ impl View {
     }
 
     /// Whether the tree of the files is open, beside the document.
-    pub(super) fn has_the_tree_open(&self) -> bool {
+    pub(crate) fn has_the_tree_open(&self) -> bool {
         matches!(self.keys.panel(), Some(OpenPanel::Tree))
     }
 
@@ -36,9 +36,10 @@ impl View {
             | PanelAction::Reject
             | PanelAction::GoToCode
             | PanelAction::StopTask => self.has_the_review_open(),
-            PanelAction::GoIn | PanelAction::GoOut | PanelAction::TakeRow => {
-                self.has_the_tree_open()
-            }
+            PanelAction::GoIn
+            | PanelAction::GoOut
+            | PanelAction::TakeRow
+            | PanelAction::RowAtPointer => self.has_the_tree_open(),
         }
     }
 

@@ -13,6 +13,7 @@ use crate::exchange::Way;
 use crate::key_target::KeyTarget;
 use crate::keys::mapping::{Moves, Typed};
 use crate::keys::settings_in_force::InForce;
+use crate::pointed::Pointed;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
@@ -65,12 +66,12 @@ impl View {
     /// The place in the text nearest to the pointer, while an action bound to a click or a drag
     /// runs. `None` otherwise, and where no text is shown.
     pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {
-        self.pointed?.position()
+        self.pointed.as_ref()?.position()
     }
 
     /// The rows the wheel turned, while an action bound to it runs.
     pub(crate) fn rows_turned(&self) -> Option<i32> {
-        self.pointed?.rows_turned()
+        self.pointed.as_ref()?.rows_turned()
     }
 
     /// Leaves one selection, empty, at the pointer.
@@ -87,12 +88,12 @@ impl View {
         }
     }
 
-    /// Moves the window by the rows the wheel turned, and no head. While a panel is open it is the panel that moves.
+    /// Moves the rows that the wheel turned over, and no head of the text: those of the tree, of the panel that covers the
+    /// document, or of the text.
     pub(crate) fn scroll_with_the_wheel(&mut self) {
         let rows = self.rows_turned().unwrap_or(0);
-        if self.has_the_tree_open() {
-            self.tree.a_person_goes_over_it();
-            self.tree.scrolled(rows);
+        if matches!(self.pointed, Some(Pointed::WheelBeside { .. })) {
+            self.scroll_the_tree(rows);
         } else if self.has_the_review_open() {
             self.in_the_panel(|panel| panel.scrolled(rows));
         } else {

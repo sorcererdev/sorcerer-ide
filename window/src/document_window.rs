@@ -269,10 +269,11 @@ impl DocumentWindow {
     }
 
     /// The wheel turned by `delta`. The view moves by the whole rows turned, and the part of a row
-    /// left over waits for the next turn.
+    /// left over waits for the next turn. The pointer is `from_the_left` edge of the window, over the tree or not.
     pub(crate) fn wheel_turned(
         &mut self,
         delta: ScrollDelta,
+        from_the_left: Pixels,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
@@ -280,25 +281,44 @@ impl DocumentWindow {
         let (wheel, rows) = self.wheel.turned(-delta.pixel_delta(LINE_HEIGHT).y);
         self.wheel = wheel;
         if rows != 0 {
-            self.take(Input::Wheel { rows }, window, cx);
+            let input = match self.is_over_the_tree(from_the_left) {
+                true => Input::WheelBeside { rows },
+                false => Input::Wheel { rows },
+            };
+            self.take(input, window, cx);
         }
     }
 
-    /// The left button went down at `position`, which is on `pointer` in the text, or `None` when that is off
-    /// the text. On the text it is a click, and a drag may follow.
+    fn is_over_the_tree(&self, from_the_left: Pixels) -> bool {
+        let side = self
+            .painted
+            .as_ref()
+            .and_then(|painted| painted.side.as_ref());
+        side.is_some_and(|side| from_the_left < side.width)
+    }
+
+    /// The left button went down at `position`, which is `on` a row of the tree, the text or neither. On the text it is a click,
+    /// and a drag may follow, but not where the tree was beside it: that closes then, and other text comes under the
+    /// hand.
     pub(crate) fn button_pressed(
         &mut self,
         position: Point<Pixels>,
-        pointer: Option<Pointer>,
+        on: PressedOn,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        self.held = pointer.map(|told| HeldButton {
-            told,
-            still_at: Some(position),
-        });
-        if let Some(pointer) = pointer {
-            self.take(Input::Click(pointer), window, cx);
+        self.held = None;
+        match on {
+            PressedOn::TheText(pointer) => {
+                let moves_the_text = self.view.frame().side.is_some();
+                self.held = (!moves_the_text).then_some(HeldButton {
+                    told: pointer,
+                    still_at: Some(position),
+                });
+                self.take(Input::Click(pointer), window, cx);
+            }
+            PressedOn::TheTree { row } => self.take(Input::ClickBeside { row }, window, cx),
+            PressedOn::NoRow => {}
         }
     }
 
@@ -470,6 +490,18 @@ impl Wheel {
 
 /// How far a hand can shake after a click before it drags: less than half a column, which is 7.8 pixels wide.
 const A_SHAKE: Pixels = px(3.);
+
+/// What the left button went down on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PressedOn {
+    TheText(Pointer),
+    /// This row beside the text, counted from the top of the window. The tree may have none there.
+    TheTree {
+        row: usize,
+    },
+    /// A list, the status row, or a window that shows no text.
+    NoRow,
+}
 
 /// The left button, held since it went down on the text.
 #[derive(Clone, Copy, Debug)]

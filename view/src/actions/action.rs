@@ -193,6 +193,8 @@ pub enum PanelAction {
     /// In the tree, has the document show the definition or the whole file with the cursor, below the block that the text's
     /// cursor is in, and puts that cursor there. A folder it opens or closes, and no more of its row of actions runs.
     TakeRow,
+    /// In the tree, puts the cursor on the row that was clicked. Elsewhere, and where that row is gone, it cannot run.
+    RowAtPointer,
     /// Closes the panel that is open.
     Close,
 }
@@ -372,6 +374,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("go_in", Action::Panel(PanelAction::GoIn)),
     ("go_out", Action::Panel(PanelAction::GoOut)),
     ("take_row", Action::Panel(PanelAction::TakeRow)),
+    ("row_at_pointer", Action::Panel(PanelAction::RowAtPointer)),
     ("close_panel", Action::Panel(PanelAction::Close)),
     ("quit", Action::Quit),
 ];

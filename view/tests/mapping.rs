@@ -495,6 +495,7 @@ fn each_panel_has_its_own_keys() {
     assert_eq!(actions_in_the_panel("review"), of_the_review);
 
     let of_the_tree = [
+        "place_cursor close_panel set mode normal",
         "row down",
         "row up",
         "go_in",
@@ -519,6 +520,7 @@ fn each_panel_has_its_own_keys() {
         "close_panel find_text",
         "close_panel search",
         "close_panel ask_action",
+        "row_at_pointer take_row",
         "scroll_with_wheel",
     ];
     assert_eq!(actions_in_the_panel("tree"), of_the_tree);

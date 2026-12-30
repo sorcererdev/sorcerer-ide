@@ -7,7 +7,8 @@ use crate::actions::row::Ran;
 use crate::frame::Side;
 use crate::keys::built_in::TREE_PANEL;
 use crate::keys::key_state::OpenPanel;
-use crate::tree::{PathAwaited, PlaceInTheTree, Taken};
+use crate::tree::{Hand, PathAwaited, PlaceInTheTree, Taken};
+use crate::tree_rows::RowName;
 use crate::view::View;
 use crate::view::finding::why_it_is_not_shown;
 use crate::view::from_core::why_not_done;
@@ -50,10 +51,11 @@ impl View {
 
     pub(super) fn run_in_the_tree(&mut self, action: PanelAction) -> Ran {
         if action != PanelAction::ReadAgain {
-            self.tree.a_person_goes_over_it();
+            self.tree.a_person_goes_over_it(self.hand());
         }
         match action {
             PanelAction::Row(step) => self.tree.go(step),
+            PanelAction::RowAtPointer => self.go_to_the_row_at_the_pointer(),
             PanelAction::OpenRow => return self.open_or_close_the_row(),
             PanelAction::GoIn => return self.go_in(),
             PanelAction::GoOut => self.tree.go_out(),
@@ -68,6 +70,14 @@ impl View {
             | PanelAction::Close => {}
         }
         Ran::GoesOn
+    }
+
+    /// What the action that runs now was asked for with.
+    fn hand(&self) -> Hand {
+        match self.pointed {
+            Some(_) => Hand::OnThePointer,
+            None => Hand::OnTheKeys,
+        }
     }
 
     /// Has the definition or the file of the row shown below the block with the first head, or at the bottom where there is
@@ -116,6 +126,38 @@ impl View {
         let path = path.filter(|_| self.has_opened())?;
         self.exchange.wait_for_a_path(path);
         Some(pauses)
+    }
+
+    // --- What the pointer and the wheel do ---
+
+    /// What the row `row` of the window is of, for a click on it. `None` below the last one, and with the tree closed.
+    pub(super) fn row_of_the_tree_at(&self, row: usize) -> Option<RowName> {
+        let is_open = self.has_the_tree_open();
+        is_open.then(|| self.tree.name_of_the_row_at(row))?
+    }
+
+    /// Whether a click runs this action, and the row that it was on is there still.
+    pub(crate) fn has_the_row_at_the_pointer(&self) -> bool {
+        self.row_at_the_pointer().is_some()
+    }
+
+    fn row_at_the_pointer(&self) -> Option<usize> {
+        let name = self.pointed.as_ref()?.row_of_the_tree()?;
+        self.tree.row_of(name)
+    }
+
+    fn go_to_the_row_at_the_pointer(&mut self) {
+        if let Some(row) = self.row_at_the_pointer() {
+            self.tree.go_to(row);
+        }
+    }
+
+    /// The tree may have closed since the wheel turned over it. It then stays as it was.
+    pub(super) fn scroll_the_tree(&mut self, rows: i32) {
+        if self.has_the_tree_open() {
+            self.tree.a_person_goes_over_it(Hand::OnThePointer);
+            self.tree.scrolled(rows);
+        }
     }
 
     // --- What the core is asked, and what it says ---

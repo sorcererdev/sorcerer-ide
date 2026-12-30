@@ -725,7 +725,7 @@ impl Exchange {
     pub(crate) fn move_the_places_in_line(&mut self, moved: impl Fn(Position) -> Option<Position>) {
         for (next, _) in &mut self.in_line {
             if let InLine::Pointed(pointed) = next {
-                *pointed = pointed.with_its_place(&moved);
+                *pointed = pointed.clone().with_its_place(&moved);
             }
         }
     }

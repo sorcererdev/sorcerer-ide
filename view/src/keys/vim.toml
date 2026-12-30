@@ -341,6 +341,12 @@ wheel = "scroll_with_wheel"
 when = "panel == review and prompt == question"
 keys."y" = "answer_yes"
 
+# A click on the code beside the tree puts the cursor there, and closes the tree. The layer below has the clicks on the
+# tree's rows, and this one what that cannot run. A drag does nothing.
+[[layer]]
+when = "panel == tree"
+click = { do = ["place_cursor", "close_panel", "set mode normal"], name = "close, and go there" }
+
 # The tree of the files, beside the code. It has all the keys while it is seen: to go back to the code is to close it.
 [[layer]]
 when = "panel == tree"
@@ -369,4 +375,5 @@ keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and se
 keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
+click = { do = ["row_at_pointer", "take_row"], name = "put the row in the buffer, or open it" }
 wheel = "scroll_with_wheel"

@@ -1461,9 +1461,10 @@ for the view's tests); the core never names them.
   layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
   With a mapping that has no layer for that panel, `review` and `tree` open nothing, and the status row says that no key
   would close it.
-  What the cursor and the selections are is still said by the layers of the document. A click and a drag are `cancel`.
-  The wheel takes the cursor of the panel along, so it has its turn in line behind the keys pressed before it. Over the
-  text it changes only what is shown and never waits.
+  What the cursor and the selections are is still said by the layers of the document. In the review, which covers the
+  text, a click and a drag are `cancel`.
+  The wheel takes the cursor of the review or of the tree along, so it has its turn in line behind the keys pressed before
+  it. Over the text, also beside the tree, it changes only what is shown and never waits.
   `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection closes, and
   says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
@@ -1493,6 +1494,14 @@ for the view's tests); the core never names them.
   The mark at the right of a row, `●` for all of it and `◦` for a part, comes from the blocks of the copy each time it is
   drawn: the tree keeps no list of what is in the document. It is apart from the text of the row (`SideRow::mark`), and
   the window paints it in its column.
+
+  **The mouse goes to what is under it, the tree or the text.** The window says which (`Input::ClickBeside`,
+  `Input::WheelBeside`, or the click, the drag and the wheel over the text), and the mapping says what each does. A click
+  on a row is `row_at_pointer` and `take_row`, so it does what `enter` does there. It is on the row that was seen under
+  the pointer (`pointed.rs` keeps its name), wherever that is when the click has its turn, and does nothing where the row
+  is gone. A click on the text cannot run `row_at_pointer`, and falls to the layer above in the file: it puts the cursor
+  there and closes the tree. What a click opens is not scrolled into sight, as it is for a key (`Hand`), so a second
+  click is on the same row. A drag is not bound: it would select in a text that has no cursor.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,
@@ -1630,7 +1639,9 @@ for the view's tests); the core never names them.
     `beside_the_side` gives what is left, and the rows of the text and all that is drawn with them, the start page and the
     way from a pixel to a column go by that. The lists and the status row have the whole width. The tree has the ground of the
     lists, with the stronger band behind the row with its cursor, and a row that stands back has the color of the status
-    row. It opens, closes and scrolls in place.
+    row. It opens, closes and scrolls in place. A press left of the margin is on a row of the tree (`row_beside_at`), and
+    any other is as ever. After a press on the text beside the tree nothing is dragged: the tree has closed, and other text
+    is under the hand.
   - **What moves is a distance that goes to 0** (`moving.rs`, `away.rs`; the numbers are in `timings.rs`). The window
     keeps how far the text and each corner of the cursor are drawn from where the frame has them. When a frame moves
     their places the distance takes up the difference, so nothing on the screen jumps, and a spring then closes it.

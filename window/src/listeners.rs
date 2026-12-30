@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use gpui::{
     App, Bounds, DispatchPhase, ElementInputHandler, Entity, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, Window,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, Window,
 };
 
-use crate::document_window::DocumentWindow;
+use crate::document_window::{DocumentWindow, PressedOn};
 use crate::frame_element::homes_of_the_text;
 use crate::painted_rows::Places;
 use crate::shaped_rows::{
@@ -26,8 +26,9 @@ pub(crate) fn listen_to_the_wheel(
     let document = document.clone();
     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && bounds.contains(&event.position) {
+            let from_the_left = event.position.x - bounds.origin.x;
             document.update(cx, |document, cx| {
-                document.wheel_turned(event.delta, window, cx)
+                document.wheel_turned(event.delta, from_the_left, window, cx)
             });
         }
     });
@@ -93,12 +94,21 @@ fn listen_to_the_button_going_down(
 ) {
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
-            let pointer = text_now(&document, bounds, window, cx).pointer_at(event.position);
+            let text = text_now(&document, bounds, window, cx);
+            let on = what_is_at(event.position, &text);
             document.update(cx, |document, cx| {
-                document.button_pressed(event.position, pointer, window, cx)
+                document.button_pressed(event.position, on, window, cx)
             });
         }
     });
+}
+
+fn what_is_at(position: Point<Pixels>, text: &ShownText) -> PressedOn {
+    if let Some(row) = text.row_beside_at(position) {
+        return PressedOn::TheTree { row };
+    }
+    let pointer = text.pointer_at(position);
+    pointer.map_or(PressedOn::NoRow, PressedOn::TheText)
 }
 
 fn listen_to_the_pointer_moving(

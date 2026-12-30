@@ -4,7 +4,10 @@
 
 mod support;
 
-use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{
+    Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
+    VisualTestContext, point, px, size,
+};
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::keys::built_in::default_mapping;
@@ -199,16 +202,82 @@ fn the_list_of_keys_has_the_whole_width_below_the_tree(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_click_on_the_tree_or_beside_it_does_nothing(cx: &mut TestAppContext) {
+fn a_press_left_of_the_text_is_a_click_beside_on_that_row(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.disk.write("docs/a.md", "# One\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("space e");
+    let width = side(&last_painted(&window, cx)).width;
+    assert_eq!(rows(&last_painted(&window, cx))[..2], [" ▸ docs", " ▾ src"]);
+
+    click(cx, point(px(3.), LINE_HEIGHT * 0.5));
+    assert_eq!(
+        rows(&last_painted(&window, cx))[..2],
+        [" ▾ docs", "   ▸ a.md"]
+    );
+
+    click(cx, point(width - px(1.), LINE_HEIGHT * 0.5));
+    let closed = last_painted(&window, cx);
+    assert_eq!(rows(&closed)[0], " ▸ docs");
+
+    for row in [18.5, 19.5] {
+        click(cx, point(px(3.), LINE_HEIGHT * row));
+        assert_eq!(last_painted(&window, cx), closed, "{row}");
+    }
+}
+
+/// The text takes the whole width again, so the hand that is still down selects nothing.
+#[gpui::test]
+fn a_press_on_the_text_beside_the_tree_goes_to_the_character_under_it(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
-    cx.simulate_keystrokes("space e l");
-    let before = last_painted(&window, cx);
+    let column = character_width(&window, cx);
+    cx.simulate_keystrokes("space e");
+    let width = side(&last_painted(&window, cx)).width;
 
-    for x in [3., 100., 400.] {
-        click(cx, point(px(x), LINE_HEIGHT * 1.5));
-        assert_eq!(last_painted(&window, cx), before, "{x}");
+    let at = point(width + MARGIN + column * 4.5, LINE_HEIGHT * 5.5);
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+
+    let painted = last_painted(&window, cx);
+    assert_eq!(painted.side, None);
+    let cursor = painted.frame.cursor.as_ref().expect("the text has it");
+    assert_eq!((cursor.row, cursor.column), (5, 4));
+
+    let elsewhere = at + point(column * 3., LINE_HEIGHT * 2.);
+    cx.simulate_mouse_move(elsewhere, MouseButton::Left, Modifiers::default());
+    assert_eq!(last_painted(&window, cx), painted);
+}
+
+#[gpui::test]
+fn the_wheel_moves_what_the_pointer_is_over(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    for name in 'a'..='z' {
+        core.disk.write(&format!("{name}.txt"), "one\n");
     }
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("space e g g");
+    let before = last_painted(&window, cx);
+    let width = side(&before).width;
+
+    turn_the_wheel(width - px(1.), cx);
+    let tree_moved = last_painted(&window, cx);
+    assert_eq!(rows(&tree_moved)[..10], rows(&before)[2..12]);
+    assert_eq!(tree_moved.frame.rows, before.frame.rows);
+
+    turn_the_wheel(width + px(1.), cx);
+    let text_moved = last_painted(&window, cx);
+    assert_eq!(rows(&text_moved), rows(&tree_moved));
+    assert_ne!(text_moved.frame.rows, before.frame.rows);
+}
+
+/// Two rows down, with the pointer so far from the left.
+fn turn_the_wheel(from_the_left: Pixels, cx: &mut VisualTestContext) {
+    cx.simulate_event(ScrollEvent {
+        position: point(from_the_left, LINE_HEIGHT * 1.5),
+        delta: ScrollDelta::Pixels(point(px(0.), -LINE_HEIGHT * 2.)),
+        ..ScrollEvent::default()
+    });
+    cx.run_until_parked();
 }
 
 #[gpui::test]

@@ -19,6 +19,11 @@ pub enum Input {
     Drag(Pointer),
     /// The wheel turned by `rows`: down when positive, up when negative.
     Wheel { rows: i32 },
+    /// A click on this row beside the text, counted from 0 at the top of the window. Below the last row it is a click on
+    /// none.
+    ClickBeside { row: usize },
+    /// The wheel turned by `rows` over the rows beside the text: down when positive.
+    WheelBeside { rows: i32 },
     /// The window now has `rows` rows for the text and the open list of keys together.
     Resize { rows: usize },
     /// So many columns fit in the window now, the margin not counted. The lines are broken into rows for it.

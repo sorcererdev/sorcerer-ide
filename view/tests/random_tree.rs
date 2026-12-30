@@ -1,4 +1,4 @@
-//! Any keys and turns of the wheel in the tree, ahead of the core's answers or behind them: the tree's cursor is always on a
+//! Any keys, clicks and turns of the wheel in the tree, ahead of the core's answers or behind them: its cursor is always on a
 //! row, no text changes, and once the tree closes the window is as before, but for the blocks that were added. The keys
 //! come from fixed seeds.
 
@@ -72,13 +72,22 @@ fn desk_with_folders() -> Desk {
     desk
 }
 
-/// Presses a key or turns the wheel, and has the core answer or not. Gives what was done.
+/// Presses a key, clicks on a row or turns the wheel, and has the core answer or not. Gives what was done. A click does
+/// what `enter` does, and is named so.
 fn do_something(desk: &mut Desk, chance: &mut Chance) -> String {
     let is_held = chance.is_one_in(3);
     if chance.is_one_in(6) {
         let rows = i32::try_from(chance.below(9)).unwrap() - 4;
-        desk.view.take(Input::Wheel { rows });
+        desk.view.take(Input::WheelBeside { rows });
         return format!(" wheel {rows}");
+    }
+    if chance.is_one_in(6) {
+        let row = chance.below(16);
+        desk.view.take(Input::ClickBeside { row });
+        if !is_held {
+            desk.let_the_reply_come();
+        }
+        return format!(" enter by a click on {row}");
     }
     let key = KEYS[chance.below(KEYS.len())];
     if is_held {

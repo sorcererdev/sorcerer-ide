@@ -194,6 +194,15 @@ impl ShownText {
         })
     }
 
+    /// The row of the tree at `position`, counted from the top of the window, whether the tree has one there or not. `None`
+    /// from the text's margin on, and on the open list and the status row. The tree does not slide.
+    pub(crate) fn row_beside_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let is_beside = position.x < self.origin.x - MARGIN;
+        let rows_down = self.rows_down_to(position);
+        let is_in_the_room = (0. ..self.room as f32).contains(&rows_down);
+        (is_beside && is_in_the_room).then_some(rows_down as usize)
+    }
+
     /// The row whose place in the frame is drawn at `position`. The first one does not slide, and the others are not
     /// seen on it.
     fn row_seen_at(&self, position: Point<Pixels>) -> usize {

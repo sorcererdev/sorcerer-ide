@@ -48,6 +48,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
     match action {
         Action::PlaceCursor | Action::DragSelection => view.position_at_the_pointer().is_some(),
         Action::ScrollWithWheel => view.rows_turned().is_some(),
+        Action::Panel(PanelAction::RowAtPointer) => view.has_the_row_at_the_pointer(),
         Action::Move(_)
         | Action::Extend(_)
         | Action::Select(_)
@@ -116,7 +117,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     if view.question().is_some() && !may_run_beside_a_question(action) {
         return false;
     }
-    if view.has_a_panel_open() && !may_run_over_the_text(action) {
+    if view.has_a_panel_open() && !may_run_beside_a_panel(action, view) {
         return false;
     }
     let has_a_cursor = !view.selections().is_empty();
@@ -184,6 +185,13 @@ fn may_run_beside_a_question(action: &Action) -> bool {
     )
 }
 
+/// Whether `action` can run while a panel is open. Over the tree the code can be seen, and a click on it puts the cursor
+/// there: `place_cursor` runs also then, and only a click can ask for it.
+fn may_run_beside_a_panel(action: &Action, view: &View) -> bool {
+    let is_at_the_pointer = *action == Action::PlaceCursor && view.has_the_tree_open();
+    is_at_the_pointer || may_run_over_the_text(action)
+}
+
 /// Whether `action` can run while a panel is open, which has the keys: it is of the panel, or takes a change back
 /// or makes it again, or changes nothing but what is shown and what is on the disk. Whatever else a mapping binds then,
 /// nothing of it is done to the code, which nobody sees or which has no cursor.
@@ -248,6 +256,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
             | PanelAction::OpenRow
             | PanelAction::GoIn
             | PanelAction::GoOut
+            | PanelAction::RowAtPointer
             | PanelAction::Close => false,
         },
         Action::Collapse(_)

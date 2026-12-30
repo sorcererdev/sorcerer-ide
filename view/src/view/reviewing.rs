@@ -52,6 +52,7 @@ impl View {
             | PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow
+            | PanelAction::RowAtPointer
             | PanelAction::Close => {}
         }
         Ran::GoesOn

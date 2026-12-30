@@ -299,6 +299,11 @@ static REGISTRY: &[Entry] = &[
         "",
         "Shows the definition or the file of the row in the document, or opens or closes a folder.",
     ),
+    entry(
+        "row_at_pointer",
+        "",
+        "Goes to the row of the tree that was clicked.",
+    ),
     entry("close_panel", "", "Closes the panel."),
     entry("quit", "", "Closes the window."),
 ];

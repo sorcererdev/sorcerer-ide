@@ -7,7 +7,7 @@ mod support;
 
 use sorcerer_ide::protocol::messages::{Request, WireEntry, WireFolder};
 use sorcerer_ide_view::frame::SideRowIs;
-use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use support::by_hand::refused;
 use support::tree::{
@@ -173,8 +173,6 @@ fn no_key_of_the_code_does_anything_while_the_tree_is_open() {
     desk.link.forget_the_requests_seen();
 
     desk.press("x d d i a u p > > v D ctrl-r space x cmd-v cmd-x .");
-    desk.view.take(Input::Click(Pointer { row: 3, column: 3 }));
-    desk.view.take(Input::Drag(Pointer { row: 5, column: 3 }));
 
     assert_eq!(desk.link.requests_seen(), []);
     assert_eq!(desk.view.selections(), selections);
@@ -188,7 +186,7 @@ fn the_wheel_moves_the_tree_and_takes_its_cursor_along() {
     the_root_has(&mut view, fifty_files());
     let text = view.frame().rows;
 
-    view.take(Input::Wheel { rows: 5 });
+    view.take(Input::WheelBeside { rows: 5 });
 
     assert_eq!(rows(&view)[0], " ▸ f05");
     assert_eq!(row_at_the_cursor(&view), " ▸ f05");
