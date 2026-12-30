@@ -165,11 +165,11 @@ impl Files for InMemoryFiles {
 
     fn read(&self, file: &FilePath) -> Result<Found, String> {
         let path = file.as_str();
+        self.count_a_read(path);
         assert!(
             !self.reading_panics(path),
             "a read of {path} was set to panic"
         );
-        self.count_a_read(path);
         let found = match self.bytes(path) {
             Some(bytes) => Found::File(bytes),
             None if self.is_a_folder(path) => Found::Folder,

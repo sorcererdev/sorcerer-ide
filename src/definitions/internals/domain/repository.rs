@@ -1,0 +1,323 @@
+//! The files of the repository with their definitions, as they were last read, and what is found in them.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::kernel::node_id::NodeId;
+use crate::workspace::{FileMark, FilePath, ListedDefinition};
+
+use super::fit::{Fitted, TypedWord, joined};
+
+/// The most rows that a search gives.
+pub const MOST_ROWS: usize = 50;
+
+/// What a person looks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Definitions,
+    Files,
+}
+
+/// Every file of the repository in path order, each with its definitions once it was read. A value: a reading makes a new
+/// one for each part that it has read, and those who search go on with the one they have.
+#[derive(Clone, Debug, Default)]
+pub struct Repository {
+    files: Vec<Arc<ListedFile>>,
+    known: Known,
+}
+
+/// How much of the repository is known.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Known {
+    #[default]
+    Nothing,
+    /// Which files there are.
+    Files,
+    /// Their definitions too: a first reading has ended.
+    Definitions,
+}
+
+#[derive(Debug)]
+struct ListedFile {
+    path: FilePath,
+    /// `None` until it is read.
+    read: Option<ReadFile>,
+}
+
+/// A file as it was read.
+#[derive(Debug)]
+pub struct ReadFile {
+    /// The mark that it had just before it was read.
+    mark: FileMark,
+    definitions: Vec<NamedDefinition>,
+}
+
+/// A definition with its long name.
+#[derive(Debug)]
+struct NamedDefinition {
+    node: NodeId,
+    word: String,
+    /// `FixedClock::now`, or the name alone where nothing is around it.
+    long_name: Box<str>,
+    /// Where `now` begins in it.
+    name_starts_at: usize,
+}
+
+/// One row of what was found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundRow {
+    /// `FixedClock::now`. Empty for a file.
+    pub name: String,
+    /// `fn`. Empty for a file.
+    pub word: String,
+    pub file: FilePath,
+    /// The node of the definition. `None` for a file.
+    pub node: Option<NodeId>,
+    /// The bytes of `name` that are what was typed.
+    pub in_name: Vec<Range<usize>>,
+    /// The bytes of the path that are.
+    pub in_file: Vec<Range<usize>>,
+}
+
+impl Repository {
+    /// The repository with the files at `paths`, which are in path order. Those that were there keep what was read of them.
+    pub fn with_files(&self, paths: Vec<FilePath>) -> Repository {
+        let as_it_was = |path: FilePath| match self.place_of(&path) {
+            Some(place) => Arc::clone(&self.files[place]),
+            None => Arc::new(ListedFile { path, read: None }),
+        };
+        Repository {
+            files: paths.into_iter().map(as_it_was).collect(),
+            known: self.known.max(Known::Files),
+        }
+    }
+
+    /// The repository with a file read anew, for each place in `read`.
+    pub fn with_read(&self, read: Vec<(usize, ReadFile)>) -> Repository {
+        let mut files = self.files.clone();
+        for (place, read) in read {
+            files[place] = Arc::new(ListedFile {
+                path: files[place].path.clone(),
+                read: Some(read),
+            });
+        }
+        Repository { files, ..*self }
+    }
+
+    /// The same, once every file was read.
+    pub fn all_read(&self) -> Repository {
+        Repository {
+            known: Known::Definitions,
+            ..self.clone()
+        }
+    }
+
+    pub fn number_of_files(&self) -> usize {
+        self.files.len()
+    }
+
+    /// The path of the file at `place`, and the mark that it had when it was read.
+    pub fn file_at(&self, place: usize) -> (&FilePath, Option<&FileMark>) {
+        let file = &self.files[place];
+        (&file.path, file.read.as_ref().map(|read| &read.mark))
+    }
+
+    /// Whether all that there is of `what` is known. Until then a search may miss some.
+    pub fn is_complete(&self, what: What) -> bool {
+        match what {
+            What::Definitions => self.known >= Known::Definitions,
+            What::Files => self.known >= Known::Files,
+        }
+    }
+
+    /// Whether `other` has the same files, whatever is in them.
+    pub fn has_the_files_of(&self, other: &Repository) -> bool {
+        self.files.len() == other.files.len() && self.has_every_file_of(other)
+    }
+
+    /// Whether each file that `other` has is here too.
+    pub fn has_every_file_of(&self, other: &Repository) -> bool {
+        let is_here = |file: &Arc<ListedFile>| self.place_of(&file.path).is_some();
+        other.files.iter().all(is_here)
+    }
+
+    /// The best rows of `what` for `typed`, at most 50, the best first.
+    ///
+    /// The first word that is typed says how good a row is. It is looked for in the short name and in the long one, and the
+    /// better counts: `now` is the whole of `FixedClock::now` in short, and `fixedclock` is its start in long. Of two that
+    /// are as good, the one found in the shorter text comes first, and then the order of the repository. Each other word
+    /// only has to be there, in any of the five ways: in the long name or in the path.
+    ///
+    /// With nothing typed they are the first 50 in the order of the repository.
+    pub fn found(&self, what: What, typed: &str) -> Vec<FoundRow> {
+        let mut words = typed.split_whitespace().map(TypedWord::new);
+        let Some(first) = words.next() else {
+            let rows = self.rows(what).take(MOST_ROWS);
+            return rows.map(|(_, row)| row.with_no_marks()).collect();
+        };
+        let others: Vec<TypedWord> = words.collect();
+        let fitting = self.rows(what).filter_map(|(place, row)| {
+            let fitted = row.best_fit(&first)?;
+            let has_all = others.iter().all(|word| row.has(word));
+            has_all.then_some((fitted, place, row))
+        });
+        let best = the_best(fitting.collect(), |(fitted, place, _)| (*fitted, *place));
+        best.into_iter()
+            .map(|(_, _, row)| row.with_marks(&first, &others))
+            .collect()
+    }
+
+    /// Every row that there is of `what`, each with its place: that of its file, and its own among those of the file.
+    fn rows(&self, what: What) -> impl Iterator<Item = ((usize, usize), Row<'_>)> {
+        self.files
+            .iter()
+            .enumerate()
+            .flat_map(move |(place, file)| {
+                let of_the_file = file.rows(what).enumerate();
+                of_the_file.map(move |(own, row)| ((place, own), row))
+            })
+    }
+
+    fn place_of(&self, path: &FilePath) -> Option<usize> {
+        self.files.binary_search_by(|file| file.path.cmp(path)).ok()
+    }
+}
+
+/// The first 50 of `rows` in the order of `key`, which no two of them share. All others are never sorted.
+fn the_best<R, K: Ord>(mut rows: Vec<R>, key: impl Fn(&R) -> K) -> Vec<R> {
+    if rows.len() > MOST_ROWS {
+        rows.select_nth_unstable_by_key(MOST_ROWS, &key);
+        rows.truncate(MOST_ROWS);
+    }
+    rows.sort_unstable_by_key(key);
+    rows
+}
+
+impl ReadFile {
+    /// A file with these definitions, which had `mark` just before they were read.
+    pub fn of(mark: FileMark, definitions: Vec<ListedDefinition>) -> ReadFile {
+        ReadFile {
+            mark,
+            definitions: definitions.into_iter().map(NamedDefinition::of).collect(),
+        }
+    }
+}
+
+impl NamedDefinition {
+    fn of(definition: ListedDefinition) -> NamedDefinition {
+        let around = match definition.inside {
+            Some(around) => format!("{around}::"),
+            None => String::new(),
+        };
+        NamedDefinition {
+            node: definition.node,
+            word: definition.word,
+            long_name: format!("{around}{}", definition.name).into(),
+            name_starts_at: around.len(),
+        }
+    }
+}
+
+impl ListedFile {
+    /// The file itself, or its definitions in its order.
+    fn rows(&self, what: What) -> impl Iterator<Item = Row<'_>> {
+        let the_file = matches!(what, What::Files).then_some(Row {
+            path: &self.path,
+            definition: None,
+        });
+        let read = self.read.iter().filter(move |_| what == What::Definitions);
+        let definitions = read.flat_map(|read| &read.definitions);
+        the_file
+            .into_iter()
+            .chain(definitions.map(|definition| Row {
+                path: &self.path,
+                definition: Some(definition),
+            }))
+    }
+}
+
+/// A file, or a definition of it.
+#[derive(Clone, Copy)]
+struct Row<'a> {
+    path: &'a FilePath,
+    definition: Option<&'a NamedDefinition>,
+}
+
+impl<'a> Row<'a> {
+    /// `FixedClock::now`, or the path of a file.
+    fn long_name(&self) -> &'a str {
+        match self.definition {
+            Some(definition) => &definition.long_name,
+            None => self.path.as_str(),
+        }
+    }
+
+    /// Where the short name begins in the long one: `now`, or `clock.rs` in `src/platform/ports/clock.rs`.
+    fn short_name_starts_at(&self) -> usize {
+        match self.definition {
+            Some(definition) => definition.name_starts_at,
+            None => self.path.as_str().rfind('/').map_or(0, |slash| slash + 1),
+        }
+    }
+
+    fn best_fit(&self, word: &TypedWord) -> Option<Fitted> {
+        self.where_it_fits_best(word).map(|(fitted, _)| fitted)
+    }
+
+    /// How well `word` fits the short name or the long one, whichever is better, and where that one begins in the long one.
+    fn where_it_fits_best(&self, word: &TypedWord) -> Option<(Fitted, usize)> {
+        let long = self.long_name();
+        // Letters that are not in the long name are not in the short one either, which is its end.
+        let in_long = word.fitted_in(long)?;
+        let short_at = self.short_name_starts_at();
+        let in_short = match short_at {
+            0 => None,
+            _ => word.fitted_in(&long[short_at..]),
+        };
+        let as_short = in_short.map(|fitted| (fitted, short_at));
+        as_short.into_iter().chain([(in_long, 0)]).min()
+    }
+
+    fn has(&self, word: &TypedWord) -> bool {
+        word.is_in(self.long_name()) || self.definition.is_some() && word.is_in(self.path.as_str())
+    }
+
+    fn with_no_marks(&self) -> FoundRow {
+        FoundRow {
+            name: self
+                .definition
+                .map_or(String::new(), |one| one.long_name.to_string()),
+            word: self
+                .definition
+                .map_or(String::new(), |one| one.word.to_string()),
+            file: self.path.clone(),
+            node: self.definition.map(|definition| definition.node),
+            in_name: Vec::new(),
+            in_file: Vec::new(),
+        }
+    }
+
+    /// The row with the letters marked that were typed: those of the first word where it fits best, and those of each other
+    /// one in the long name, or in the path where the name does not have it.
+    fn with_marks(&self, first: &TypedWord, others: &[TypedWord]) -> FoundRow {
+        let long = self.long_name();
+        let starts_at = self.where_it_fits_best(first).map_or(0, |(_, at)| at);
+        let of_the_first = first.marks_in(&long[starts_at..]).into_iter();
+        let of_the_first = of_the_first.map(|mark| starts_at + mark.start..starts_at + mark.end);
+        let (in_long, in_path): (Vec<&TypedWord>, Vec<&TypedWord>) =
+            others.iter().partition(|word| word.is_in(long));
+        let of_the_others = in_long.into_iter().flat_map(|word| word.marks_in(long));
+        let in_long_name = joined(of_the_first.chain(of_the_others));
+        let path = self.path.as_str();
+        let in_the_path = joined(in_path.into_iter().flat_map(|word| word.marks_in(path)));
+        let (in_name, in_file) = match self.definition {
+            Some(_) => (in_long_name, in_the_path),
+            None => (Vec::new(), in_long_name),
+        };
+        FoundRow {
+            in_name,
+            in_file,
+            ..self.with_no_marks()
+        }
+    }
+}

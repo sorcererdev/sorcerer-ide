@@ -90,7 +90,8 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
   `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
   `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
-  block is a node of one of its files, follows its changes and is found again in it; `review`'s names its `Author`,
+  block is a node of one of its files, follows its changes and is found again in it; `definitions`' names its `FileMark`,
+  `FilePath`, `ListedDefinition` and `Refusal`, since its list is made of them; `review`'s names its `Author`,
   `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its
   hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject may be
   refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
@@ -172,22 +173,27 @@ new one. It has no commands or queries, only types and functions. Its design is 
                   |       |          |
                   +--- agents -------+         sessions, and the programs of agents
                           |
+     definitions          |                    what can be found in the repository
+               \          |
              history   workspace               what the code was / the code as it is now
                           |
                         kernel                 plain types, no I/O
 
   Built: all but history. Both ways in rest on workspace and agents; neither calls the other.
   protocol also rests on documents, for every request about a document and for the pushes, and on
-  review. agents rests on workspace for one type only (the session's number), and documents rests
-  on workspace for the files its blocks are taken from. documents and agents do not know each other.
+  review and tasks. agents rests on workspace for one type only (the session's number), and documents rests
+  on workspace for the files its blocks are taken from. documents and agents do not know each other, and
+  definitions and documents do not either.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
+
 The place of `history` is a first cut. As built, `agents` has one port, the programs that it starts, and uses the clock
 and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
+the files; `definitions` rests on `workspace` alone, for the files it lists, and has one port, the threads it reads
+them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
 and has no port of its own but the clock; `protocol` rests on `agents`, `documents`,
 `review` and `workspace`, and `tool_server` on `agents` and `workspace`.
@@ -1065,6 +1071,29 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   belongs to the person's own agent and signals nobody. Nor does one that is ended by a signal itself, as when its program
   ends in the usual way. A program that ignores the end signal runs on without tools when the core is gone.
 
+
+
+## What `definitions` is, as built
+
+The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-29-find-and-open-anything-design.md).
+
+- **`definitions`** holds the list of the repository that a person searches: each file in path order, and for each its
+  definitions with their long names (`FixedClock::now`) and the mark that it had just before it was read. It is a value
+  behind one lock (`SharedList`), which is held to take that value or to swap another in, and for nothing else: a search
+  goes on with the value it took. The list is in memory alone.
+- **`read_the_repository`** brings it up to date. It lists the files and swaps their paths in, asks each for its mark
+  (`file_mark` of `workspace`) and reads those that have another one (`definitions_of`), 256 files at a time, and swaps
+  each part in. So only what changed is read, whatever changed it, and nobody has to say what that was: a key, an agent or
+  another program. The mark is asked for before the file is read, so a file that changes meanwhile is read again by the
+  next reading. It tells its caller of other files and of other definitions, and with nothing new it tells nothing. The
+  port `Workers` does many files at once, on half of the machine's threads. A file whose reading panics ends alone.
+- **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
+  word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
+  and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
+  only to have one of them.
+- **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
+  one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both.
+
 ## The view and the window
 
 Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
@@ -1470,8 +1499,8 @@ names them.
 
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `protocol`, `review` and
-`tool_server` (built, as above) and `platform` (the clock and the core's sockets).
+None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `definitions`, `protocol`, `review`,
+`tasks` and `tool_server` (built, as above) and `platform` (the clock and the core's sockets).
 They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved

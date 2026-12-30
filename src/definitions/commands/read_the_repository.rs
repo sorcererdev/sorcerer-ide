@@ -1,0 +1,116 @@
+//! The `read_the_repository` command of the definitions feature: brings its list up to date.
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::definitions::internals::domain::repository::{ReadFile, Repository, What};
+use crate::definitions::main::Definitions;
+use crate::workspace::Refusal;
+use crate::workspace::queries::definitions_of::definitions_of;
+use crate::workspace::queries::file_mark::file_mark;
+use crate::workspace::queries::files::files;
+
+/// How many files are read before those who search see them.
+const FILES_IN_A_PART: usize = 256;
+
+/// The `read_the_repository` command: lists the files of the repository, and reads the definitions of each that is other
+/// than it was read last. Every other file is only asked for its mark, so the second reading of a repository where one
+/// file was saved reads one file.
+///
+/// Those who search find what is read so far. `tell` is called with `Files` when other files are there than before, with
+/// `Definitions` when any was read or is gone, and with both by the first reading: from then on a search misses nothing.
+/// No lock is held that a search needs while it is called.
+///
+/// Refused when the files cannot be listed; the list stays as it was. It ends early, at the next 256 files, once
+/// `end_readings` was called. Two readings never run at once: the second waits.
+pub fn read_the_repository(definitions: &Definitions, tell: impl Fn(What)) -> Result<(), Refusal> {
+    let _reading = definitions.one_reading_at_a_time.lock();
+    let before = definitions.list.now().unwrap_or_default();
+    let listed = with_the_files_there_are(definitions, &before)?;
+    if !before.is_complete(What::Files) || !listed.has_the_files_of(&before) {
+        tell(What::Files);
+    }
+    let Some(read) = with_every_file_read(definitions, &listed) else {
+        return Ok(());
+    };
+    let nothing_new = Arc::ptr_eq(&read, &listed) && listed.has_every_file_of(&before);
+    if !before.is_complete(What::Definitions) || !nothing_new {
+        definitions.list.swap_in(Arc::new(read.all_read()));
+        tell(What::Definitions);
+    }
+    Ok(())
+}
+
+/// The repository with the files that are there now, which those who search see from here on.
+fn with_the_files_there_are(
+    definitions: &Definitions,
+    before: &Repository,
+) -> Result<Arc<Repository>, Refusal> {
+    let paths = files(&definitions.workspace);
+    let paths = paths.inspect_err(|refusal| definitions.list.not_listed(refusal.clone()))?;
+    let listed = Arc::new(before.with_files(paths));
+    definitions.list.swap_in(Arc::clone(&listed));
+    Ok(listed)
+}
+
+/// The repository once every file was read that is other than before: `listed` itself when none is. `None` when readings
+/// ended meanwhile.
+fn with_every_file_read(
+    definitions: &Definitions,
+    listed: &Arc<Repository>,
+) -> Option<Arc<Repository>> {
+    let count = listed.number_of_files();
+    let mut parts = (0..count)
+        .step_by(FILES_IN_A_PART)
+        .map(|first| first..count.min(first + FILES_IN_A_PART));
+    parts.try_fold(Arc::clone(listed), |so_far, part| {
+        if definitions.list.have_ended() {
+            return None;
+        }
+        let read = files_read(definitions, &so_far, part);
+        if read.is_empty() {
+            return Some(so_far);
+        }
+        let with_the_part = Arc::new(so_far.with_read(read));
+        definitions.list.swap_in(Arc::clone(&with_the_part));
+        Some(with_the_part)
+    })
+}
+
+/// The files of `part` that are other than they were read last, each with its place. A file whose reading panics is not
+/// among them, and is tried again by the next reading.
+fn files_read(
+    definitions: &Definitions,
+    repository: &Repository,
+    part: Range<usize>,
+) -> Vec<(usize, ReadFile)> {
+    let read = Mutex::new(Vec::new());
+    definitions.workers.do_each(part.len(), &|number| {
+        let place = part.start + number;
+        if let Some(file) = read_if_it_is_another(definitions, repository, place) {
+            let mut read = read.lock().unwrap_or_else(PoisonError::into_inner);
+            read.push((place, file));
+        }
+    });
+    read.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The file at `place`, read anew. `None` when it is as it was read last, and when it cannot be read or is gone: then the
+/// next reading has it right.
+fn read_if_it_is_another(
+    definitions: &Definitions,
+    repository: &Repository,
+    place: usize,
+) -> Option<ReadFile> {
+    let (path, last_mark) = repository.file_at(place);
+    // The mark comes first: a file that changes while it is read then has another one next time, and is read again.
+    let mark = file_mark(&definitions.workspace, path).ok()??;
+    if last_mark == Some(&mark) {
+        return None;
+    }
+    match definitions_of(&definitions.workspace, path) {
+        Ok(found) => Some(ReadFile::of(mark, found)),
+        Err(Refusal::NotUtf8 { .. }) => Some(ReadFile::of(mark, Vec::new())),
+        Err(_) => None,
+    }
+}

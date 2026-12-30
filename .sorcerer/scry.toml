@@ -40,7 +40,8 @@ A feature's `internals/domain/` uses the kernel and the standard library only, a
 vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
-`WholeLines`; `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
+`WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition` and `Refusal`;
+`review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`). It
