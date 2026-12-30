@@ -77,6 +77,42 @@ pub struct Frame {
     /// where a person types. The next key says whether it goes into the text. The system's input method
     /// knows nothing of it, so it is no composition, and with one open this is `None`.
     pub typed_so_far: Option<String>,
+    /// The panel that is open over the document. There are no `rows` and no `cursor` then: it has the whole window,
+    /// but for the list of keys and the status row.
+    pub panel: Option<Panel>,
+}
+
+/// The panel over the document: a list to read row by row, such as what agents changed.
+///
+/// `title` stands above `rows`, of which there are as many as the window has room for: 19 in one of 20 rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Panel {
+    /// `to review: 5 changes by 2 agents`, and what a person is to know of the whole list.
+    pub title: String,
+    pub rows: Vec<PanelRow>,
+    /// The row that a key acts on, counted from 0. `None` where there is none.
+    pub cursor: Option<usize>,
+}
+
+/// One row of a panel, as it is drawn, its indentation too: `    ▸ fn now  fixed_clock.rs  35-38  +2 -1`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelRow {
+    pub text: String,
+    pub is: PanelRowIs,
+}
+
+/// What a row of a panel is, for the window to color it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelRowIs {
+    /// It names who made the changes below it.
+    Header,
+    Change,
+    /// A change that is not in the core any more as it stands here.
+    ChangedSince,
+    /// A line that the change took out.
+    OldLine,
+    /// A line that it put in.
+    NewLine,
 }
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,

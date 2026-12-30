@@ -160,6 +160,36 @@ pub enum Place {
     Before,
 }
 
+/// What a key does about the panel of what agents changed. All but `Review` can run only while it is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelAction {
+    /// Opens it, over the whole window.
+    Review,
+    /// Goes to another row.
+    Row(RowStep),
+    /// Shows the lines of the row with the cursor below it, or hides them. On a header it is the rows below that.
+    OpenRow,
+    /// Accepts the row as it was read: its lines are reviewed. On a header it is asked first, for all rows below.
+    Accept,
+    /// Puts back what was there before the agents changed it, in the same way. It is asked first where a file goes.
+    Reject,
+    /// Closes the panel and goes to the row's first line, in a block that is added if no other shows it.
+    GoToCode,
+    /// Shows what is to review now.
+    ReadAgain,
+    Close,
+}
+
+/// How the cursor of the panel goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowStep {
+    Down,
+    Up,
+    /// Moves the window by half of it, and the cursor only where it would be left behind.
+    HalfWindowDown,
+    HalfWindowUp,
+}
+
 /// One thing the editor can be asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -243,6 +273,8 @@ pub enum Action {
     PlaceCursor,
     DragSelection,
     ScrollWithWheel,
+    /// Opens the panel of what agents changed, or does something in it.
+    Panel(PanelAction),
     Quit,
 }
 
@@ -257,6 +289,7 @@ const REGISTER: &str = "register";
 const COUNT_DIGIT: &str = "count_digit";
 const SET: &str = "set";
 const INSERT_TEXT: &str = "insert_text";
+const ROW: &str = "row";
 
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
@@ -292,6 +325,13 @@ static PLAIN: &[(&str, Action)] = &[
     ("place_cursor", Action::PlaceCursor),
     ("drag_selection", Action::DragSelection),
     ("scroll_with_wheel", Action::ScrollWithWheel),
+    ("review", Action::Panel(PanelAction::Review)),
+    ("open_row", Action::Panel(PanelAction::OpenRow)),
+    ("accept", Action::Panel(PanelAction::Accept)),
+    ("reject", Action::Panel(PanelAction::Reject)),
+    ("go_to_code", Action::Panel(PanelAction::GoToCode)),
+    ("read_again", Action::Panel(PanelAction::ReadAgain)),
+    ("close_panel", Action::Panel(PanelAction::Close)),
     ("quit", Action::Quit),
 ];
 
@@ -413,6 +453,13 @@ const SIDES: &[(&str, Side)] = &[("below", Side::Below), ("above", Side::Above)]
 
 const PLACES: &[(&str, Place)] = &[("after", Place::After), ("before", Place::Before)];
 
+const ROW_STEPS: &[(&str, RowStep)] = &[
+    ("down", RowStep::Down),
+    ("up", RowStep::Up),
+    ("half_window_down", RowStep::HalfWindowDown),
+    ("half_window_up", RowStep::HalfWindowUp),
+];
+
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[
     ("copy", OperatorName::Copy),
@@ -466,6 +513,9 @@ impl Action {
             COUNT_DIGIT => one_word(name, "a digit", &words)
                 .and_then(digit)
                 .map(Action::CountDigit),
+            ROW => one_word(name, "a step", &words)
+                .and_then(|word| value_of(ROW_STEPS, "step", word))
+                .map(|step| Action::Panel(PanelAction::Row(step))),
             SET => set_of_words(&words),
             INSERT_TEXT => Ok(Action::InsertText(
                 (!rest.is_empty()).then(|| rest.to_string()),
@@ -492,6 +542,7 @@ impl Action {
                 )
             }
             Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
+            Action::Panel(PanelAction::Row(step)) => format!("{ROW} {}", word_of(ROW_STEPS, step)),
             Action::Set { context, value } => format!("{SET} {context} {value}"),
             Action::InsertText(text) => {
                 format!(
@@ -563,6 +614,7 @@ impl Action {
             | Action::PlaceCursor
             | Action::DragSelection
             | Action::ScrollWithWheel
+            | Action::Panel(_)
             | Action::Quit => self,
         }
     }

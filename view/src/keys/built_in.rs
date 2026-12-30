@@ -7,6 +7,10 @@ use crate::keys::read_mapping::read_mapping;
 
 const VIM: &str = include_str!("vim.toml");
 
+/// The context that says which panel is open over the document, and its value while there is none.
+pub(crate) const PANEL: &str = "panel";
+pub(crate) const NO_PANEL: &str = "closed";
+
 /// The mapping built into the program of that name, or `None`. Only `vim` is.
 pub fn built_in(name: &str) -> Option<Mapping> {
     (name == "vim")
@@ -19,7 +23,7 @@ pub fn default_mapping() -> Mapping {
 }
 
 /// The contexts the editor has of its own, which every mapping may test: `waiting`, `count`,
-/// `register`, `prompt` and `list`, each with its first value as the start.
+/// `register`, `prompt`, `list` and `panel`, each with its first value as the start.
 pub fn editor_contexts() -> Vec<DeclaredContext> {
     let what_waits = std::iter::once("nothing").chain(OperatorName::words());
     vec![
@@ -28,6 +32,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("register", ["none", "named"].into_iter()),
         declared("prompt", ["closed", "open", "question"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
+        declared(PANEL, [NO_PANEL, "review"].into_iter()),
     ]
 }
 

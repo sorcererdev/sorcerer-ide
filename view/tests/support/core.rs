@@ -12,7 +12,7 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Reply, Request, WireNode, WirePlace, WireRefusal,
+    Answer, Message, Push, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
 use sorcerer_ide::review::main::Review;
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
@@ -40,6 +40,11 @@ pub const SYSTEM_CLOCK_PATH: &str = "src/platform/adapters/system_clock.rs";
 /// A document that no test watches, and its one file: see [`TestCore::wait_until_all_is_told_of`].
 const MARKS: &str = "marks";
 const MARKS_PATH: &str = "marks.txt";
+/// Whether `message` tells what is to review in the file of the marks, which is every link's to hear. No test has an
+/// agent in that file.
+pub fn is_of_the_marks(message: &Message) -> bool {
+    matches!(message, Message::Push(Push::ToReview { file, .. }) if file == MARKS_PATH)
+}
 
 /// A core serving in memory, with what a test needs beside it: the protocol, to ask the core's
 /// own answer to a request, the workspace, to change files as an agent does, and the disk, to put

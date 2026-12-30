@@ -153,6 +153,11 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   Markdown file, a table of a TOML file. It asks first, `delete fn now from fixed_clock.rs, lines 35-37? y/n`. Only
   `y` deletes. Any other key, or a click, closes the question and does nothing else. The text is not put on the
   clipboard.
+- `space r` opens the list of what agents changed and nobody has reviewed. `j` and `k` go over it, and `tab` shows or
+  hides the lines of a change. `a` accepts it. `x` rejects it, which puts the old lines back. On the line that names an
+  agent both are for all its changes, and ask first; so does `x` on a new file, which deletes it. `enter` goes to the
+  code, `g` reads the list again, `u` takes back a reject and `q` closes the list. The same lines have a bar in the
+  margin, and `] c` and `[ c` go to the next ones and to those before.
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back. A block that is not found in
 its file says `lost` in its header and keeps the last

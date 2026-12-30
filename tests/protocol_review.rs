@@ -170,6 +170,7 @@ fn the_list_names_the_agent_the_definition_and_the_lines() {
         }],
         rows: vec![WireReviewRow {
             file: A_PATH.to_string(),
+            change: 1,
             what: WireRowIs::Definition {
                 word: "fn".to_string(),
                 name: "now".to_string(),

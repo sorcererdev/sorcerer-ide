@@ -21,6 +21,7 @@ use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root
 use sorcerer_ide_view::link::own_mapping::own_mapping_text;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
+use sorcerer_ide_view::link::time_zone::local_time;
 use sorcerer_ide_view::sorcerer_ide::cli::queries::reply_text::link_error_text;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
 use sorcerer_ide_view::view::View;
@@ -141,6 +142,7 @@ pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, St
         Err(why) => (default_mapping(), Some(why)),
     };
     let view = View::opening(show, Box::new(GrammarColors::new()), mapping);
+    let view = view.with_local_time(local_time());
     match notice {
         Some(text) => view.with_notice(text),
         None => view,

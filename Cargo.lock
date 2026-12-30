@@ -4904,6 +4904,7 @@ dependencies = [
 name = "sorcerer-ide-view"
 version = "0.0.0"
 dependencies = [
+ "jiff",
  "serde_json",
  "sorcerer-ide",
  "tempfile",

@@ -10,7 +10,7 @@ use sorcerer_ide::protocol::messages::{
 use crate::actions::edits::{Landing, PlannedEdits, place_after};
 use crate::actions::lists_in_flight::{ListInFlight, turn_landed};
 use crate::copy::{Applied, DocumentCopy, Left, Told};
-use crate::exchange::{AfterRefusal, Asked};
+use crate::exchange::{AfterRefusal, Asked, Way};
 use crate::keys::lookup::PendingKeys;
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
@@ -61,6 +61,7 @@ impl View {
         }
         self.close_the_list();
         self.close_the_question();
+        self.keep_the_panel_without_a_core();
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
@@ -121,30 +122,17 @@ impl View {
             (Some(Asked::Typed(planned)), Reply::Refused(refusal)) => {
                 self.take_a_refusal_to_type(planned, refusal);
             }
-            (
-                Some(Asked::Turned),
-                Reply::Ok(
-                    Answer::Undone {
-                        changes,
-                        shown,
-                        stayed_away,
-                        ..
-                    }
-                    | Answer::Redone {
-                        changes,
-                        shown,
-                        stayed_away,
-                        ..
-                    },
-                ),
-            ) => self.take_what_was_turned(changes, shown, stayed_away),
+            (Some(Asked::Turned), Reply::Ok(answer)) => match Turned::of(answer) {
+                Some(turned) => self.take_what_was_turned(turned),
+                None => self.end_the_row_saying(NO_ANSWER_ABOUT_THE_TEXT.to_string()),
+            },
             (Some(Asked::Saved), Reply::Ok(Answer::DocumentSaved { files })) => {
                 self.take_what_was_saved(files);
             }
             (Some(Asked::Turned | Asked::Saved), Reply::Refused(refusal)) => {
                 self.end_the_row_saying(refusal.text.clone());
             }
-            (Some(Asked::Typed(_) | Asked::Turned), Reply::Ok(_)) => {
+            (Some(Asked::Typed(_)), Reply::Ok(_)) => {
                 self.end_the_row_saying(NO_ANSWER_ABOUT_THE_TEXT.to_string());
             }
             (Some(Asked::Saved), Reply::Ok(_)) => {
@@ -171,6 +159,9 @@ impl View {
             }
             (Some(Asked::Definition { look }), reply) => self.take_the_definition(look, reply),
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
+            (Some(Asked::Review(step)), reply) => {
+                self.take_the_answer_about_the_review(step, reply);
+            }
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -185,12 +176,15 @@ impl View {
     /// Where a push was missed it does
     /// not come: the document is to be read then, and the reply is judged at once.
     fn is_ahead_of_the_list(&self, reply: &Reply) -> bool {
-        let (changes, shown): (_, &[u64]) = match reply {
-            Reply::Ok(Answer::Typed { changes, .. }) => (changes, &[]),
-            Reply::Ok(
-                Answer::Undone { changes, shown, .. } | Answer::Redone { changes, shown, .. },
-            ) => (changes, shown),
-            _ => return false,
+        let Reply::Ok(answer) = reply else {
+            return false;
+        };
+        let (changes, shown): (&[WireBlockChange], &[u64]) = match answer {
+            Answer::Typed { changes, .. } | Answer::Rejected { changes, .. } => (changes, &[]),
+            _ => match Turned::of(answer) {
+                Some(turned) => (turned.changes, turned.shown),
+                None => return false,
+            },
         };
         let copy = self.document.copy();
         !self.exchange.is_to_read_again()
@@ -283,12 +277,8 @@ impl View {
     /// Where it has `shown` blocks again, the cursor goes to the first byte of the first of them, or to the text above
     /// that which came back too: a comment above a deleted function may be in the block above, and it is there or not by
     /// when the core parsed. Of a block that `stayed_away` nothing is to be seen, so that is said.
-    fn take_what_was_turned(
-        &mut self,
-        changes: &[WireBlockChange],
-        shown: &[u64],
-        stayed_away: &[u64],
-    ) {
+    fn take_what_was_turned(&mut self, turned: Turned) {
+        let Turned { changes, shown, .. } = turned;
         let lists = self.exchange.lists_since_it_was_asked();
         let where_it_was_turned = turn_landed(changes, &lists, self.document.copy());
         let left = self.take_changes(changes);
@@ -302,8 +292,10 @@ impl View {
             self.land_where_the_text_changed(landings);
             self.go_on_from_a_blank_block();
         }
-        if !stayed_away.is_empty() {
-            self.give_notice(NOT_ALL_IS_SHOWN.to_string());
+        let not_all = (!turned.stayed_away.is_empty()).then(|| NOT_ALL_IS_SHOWN.to_string());
+        let said = self.files_turned_text(turned.way, turned.group, changes);
+        if let Some(text) = said.or(not_all) {
+            self.give_notice(text);
         }
     }
 
@@ -580,7 +572,7 @@ impl View {
                 change,
                 lines,
                 taken_out,
-            } => self.document.take_what_is_to_review(&SaidToReview {
+            } => self.hear_what_is_to_review(&SaidToReview {
                 file,
                 change: *change,
                 marks: Marks { lines, taken_out },
@@ -722,8 +714,8 @@ impl View {
             self.drop_what_waits();
             self.give_notice(OPERATOR_WAS_LET_GO.to_string());
         }
-        // While the prompt is open, what waits in line was typed for its line.
-        if self.prompt().is_none() {
+        // While the prompt is open, what waits in line was typed for its line, and with the panel for its rows.
+        if self.prompt().is_none() && !self.has_the_panel_open() {
             self.exchange.what_waits_was_typed_for_what_is_gone();
             let begun = self.keys.take_the_pending_keys();
             self.keys
@@ -850,6 +842,46 @@ impl View {
         if self.has_opened() {
             self.exchange.have_the_core_look();
         }
+    }
+}
+
+/// What the core says of an undo or a redo that it has made.
+#[derive(Clone, Copy)]
+struct Turned<'a> {
+    way: Way,
+    group: u64,
+    changes: &'a [WireBlockChange],
+    /// The blocks that are shown again.
+    shown: &'a [u64],
+    /// Those that would be, but for a text that is gone or that a larger block shows.
+    stayed_away: &'a [u64],
+}
+
+impl Turned<'_> {
+    /// `None` for any other answer.
+    fn of(answer: &Answer) -> Option<Turned<'_>> {
+        let (way, group, changes, shown, stayed_away) = match answer {
+            Answer::Undone {
+                group,
+                changes,
+                shown,
+                stayed_away,
+            } => (Way::Undo, group, changes, shown, stayed_away),
+            Answer::Redone {
+                group,
+                changes,
+                shown,
+                stayed_away,
+            } => (Way::Redo, group, changes, shown, stayed_away),
+            _ => return None,
+        };
+        Some(Turned {
+            way,
+            group: *group,
+            changes,
+            shown,
+            stayed_away,
+        })
     }
 }
 

@@ -890,7 +890,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 ## What `review` is, as built
 
 `review` knows what agents changed and no person has looked at. It rests on `workspace`, `agents` and `documents`.
-The program follows and keeps it, and it is on the wire and on the command line; its panel comes next. The design is
+The program follows and keeps it. It is on the wire, on the command line and in the window, as marks in the margin and a
+panel (below). The design is
 section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-design.md).
 
 - **A hunk is a run of whole lines that agents wrote**, maybe none, with the reviewed lines that they stand for, maybe
@@ -946,7 +947,8 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
     missing or was changed, that is said, and the hunks are listed at the lines where they were, as far as the file has
     them. Only a deleted file whose text is gone is left out, and that is said too.
 - **On the wire and on the command line.** `to_review`, `accept {rows}` and `reject {document, rows}` are requests, the
-  last two made as the person. The list has the groups with their agents, and each row with its file, what it is, its
+  last two made as the person. The list has the groups with their agents, and each row with its file, the `change` of
+  the file that it was read at, what it is, its
   lines, its hunks and `seen`, 32 digits. A row to accept or reject is its file, the numbers of its hunks and `seen`; one
   with other digits is refused as `bad_row`. The reply names the rows done, those that `changed` since they were read,
   and for a reject those `refused`, each with why, and its group and changes. `sorcerer-ide review` prints the groups
@@ -984,7 +986,8 @@ names them.
   composition, what a begun
   sequence of keys has typed, the key list and the prompt when open, the list to add from or that of the document's
   lines when one is open
-  (at most 10 rows, those around the chosen one; the key list is not shown with it), and the status row. It
+  (at most 10 rows, those around the chosen one; the key list is not shown with it), the panel in place of the rows
+  when one is open, and the status row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`: every copy, and what is taken out, goes there), to read it
@@ -1056,7 +1059,7 @@ names them.
     typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
     `delete`, `change`, `shift_right` or `shift_left`, and `count`, `register`, `prompt`, which is `closed`, `open`
-    or `question`, and `list`), `prompt.rs`, `question.rs`,
+    or `question`, `list`, and `panel`, which is `closed` or `review`), `prompt.rs`, `question.rs`,
     `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
@@ -1067,8 +1070,8 @@ names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs`, `listing_lines.rs` and `deleting.rs` (what the actions have it do), `composing.rs` and
-    `given_indents.rs`;
+    `searching.rs`, `listing_lines.rs`, `deleting.rs` and `reviewing.rs` (what the actions have it do), `composing.rs`
+    and `given_indents.rs`;
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
@@ -1101,7 +1104,8 @@ names them.
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is
   asked about 3 times in all, the second after a reading of the document. The answer opens the question
-  (`question.rs`), which stands in the status row before anything else there is to say, and the context `prompt` is
+  (`question.rs`, which also has what a yes does: the review panel asks in the same way), which stands in the status row
+  before anything else there is to say, and the context `prompt` is
   then `question`. One that shares a line with other code cannot be deleted, so the row says that and nothing is
   asked. While it is open only `answer_yes`, `cancel` and the wheel run: whatever else a key or a click is
   bound to, it is `cancel`. What was pressed before the question was there is let go. A push or a reading leaves it
@@ -1132,6 +1136,27 @@ names them.
   but when nothing is left to review it says nothing more, and so the block then has none. A block that is out of date
   has no marks. `move next_to_review` and `move previous_to_review` go over them (`] c` and `[ c`), and the status row
   ends with how many places there are in the shown blocks.
+
+  **What is to review is a panel over the document** (`review_panel.rs`, `view/reviewing.rs`). `review` asks for the
+  list, and the frame then has a `Panel` and neither rows nor a cursor: a title, and as many rows as fit, each with its
+  text and what it is (`PanelRowIs`: a header, a change, one that changed since, an old or a new line). A header and its
+  changes, and a change and its lines, open and close with `open_row`. `review_rows.rs` cuts long names and has the
+  columns under one another. The list stays as it was read. `accept` and `reject` send the row as it was read, with the
+  `seen` that the core checks, and only the rows that the reply names as done go. After a reject the rows below it in the
+  file have the lines that they are on now. One that changed or was refused stays
+  and is marked, and the keys in line behind it are let go. Each row has the change of its file that it was read at, so
+  the title says that the code changed since after any other change of those files or of one with something to review,
+  but not after the person's own accept or reject. `review_step.rs` has each request and what its answer is for.
+  `go_to_code` reads the list once more, as the lines may have moved, closes the panel and goes to the row's first line.
+  Where no block shows it, the definition or the file is added at the bottom, or the smallest node with the line where a
+  block is in the way. A header, and a new file that is rejected, are asked about first (`question.rs`).
+
+  The editor's own context `panel` is `review` while it is open and else `closed`. While it is not `closed` only the
+  layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
+  What the cursor and the selections are is still said by the layers of the document. A click and a drag are `cancel`.
+  `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection closes, and
+  says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
+  gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
 
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the
@@ -1206,7 +1231,9 @@ names them.
   the colors behind code, the selected columns, the cursor, the rows of text
   (`painted_rows.rs`), the open
   composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
-  from, just above the status row, and the prompt in the status row. `shaped_rows.rs` turns a pixel into a
+  from, just above the status row, and the prompt in the status row. An open panel is painted in place of the rows of
+  text, in the colors that the palette has for a header, for plain code and for the status row, with the stronger band
+  behind the row with its cursor. `shaped_rows.rs` turns a pixel into a
   column and back through the shaped row, so a wide character does not throw it off; a row of the list has
   no text to point at. `listeners.rs`
   turns GPUI's key, mouse and wheel events into the view's inputs: a key press becomes a `KeyPress`
@@ -1268,7 +1295,8 @@ names them.
   records `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
-  color trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `log` (MIT
+  color trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `jiff` (Unlicense or MIT),
+  behind the view's `LocalTime` and `link/time_zone.rs`; `log` (MIT
   or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`;
   `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`. The
   grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
@@ -1277,8 +1305,8 @@ names them.
 
 ## The boundaries (planned, not built)
 
-None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `protocol` and
-`tool_server` (built, as above), `review` (begun, as above) and `platform` (the clock and the core's sockets).
+None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `protocol`, `review` and
+`tool_server` (built, as above) and `platform` (the clock and the core's sockets).
 They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved

@@ -1,11 +1,12 @@
 #![cfg(target_os = "macos")]
-//! What each row of the window says and in which colors: the text, the list of keys on the last
+//! What each row of the window says and in which colors: the text or the panel over it, the list of keys on the last
 //! rows above the status row, the list to add from in the same place, and the status row.
 
+use std::iter;
 use std::ops::Range;
 
 use gpui::Hsla;
-use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, Row};
+use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, PanelRow, PanelRowIs, Row};
 
 use crate::theme::{CodeStyle, Palette};
 
@@ -15,7 +16,7 @@ use crate::theme::{CodeStyle, Palette};
 /// of keys opened by hand the text is on rows 0 to 2 and the list on rows 3 to 18.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Places {
-    /// The rows that show the text. A short document leaves rows empty below them.
+    /// The rows that show the text, or the panel over it with its title. A short one leaves rows empty below them.
     pub(crate) text: Range<usize>,
     /// The rows of the list of keys: none while it is closed.
     pub(crate) keys: Range<usize>,
@@ -35,10 +36,12 @@ impl Places {
         let above_the_status = status.unwrap_or(0);
         let of_keys = frame.key_rows;
         let of_choices = frame.choices.as_ref().map_or(0, |list| list.rows.len());
+        let of_the_panel = frame.panel.as_ref().map(|panel| 1 + panel.rows.len());
+        let of_the_text = of_the_panel.unwrap_or(frame.rows.len());
         let first_of_the_choices = above_the_status.saturating_sub(of_choices);
         let first_of_the_keys = first_of_the_choices.saturating_sub(of_keys);
         Places {
-            text: 0..frame.rows.len().min(first_of_the_keys),
+            text: 0..of_the_text.min(first_of_the_keys),
             keys: first_of_the_keys..first_of_the_choices,
             choices: first_of_the_choices..above_the_status,
             status,
@@ -69,7 +72,7 @@ pub(crate) struct PlacedRow {
 /// The rows to paint in `palette`'s colors, top first: the text from row 0 on, then the list of
 /// keys or the list to add from, then the status row.
 pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> Vec<PlacedRow> {
-    let text = frame.rows.iter().map(|row| text_row(row, palette));
+    let text = rows_of_the_text(frame, palette);
     let listed = frame.keys.as_deref().unwrap_or_default();
     let keys = key_rows(listed, places.keys.len(), palette);
     let to_add_from = frame.choices.as_ref().map_or(&[][..], |list| &list.rows);
@@ -83,6 +86,33 @@ pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> 
         .chain(status)
         .map(|(row, runs)| PlacedRow { row, runs })
         .collect()
+}
+
+/// The rows of the document, or those of the panel that is open over it, its title first.
+fn rows_of_the_text(frame: &Frame, palette: &Palette) -> Vec<Vec<PaintedRun>> {
+    match &frame.panel {
+        Some(panel) => {
+            let title = vec![run(&panel.title, palette.header)];
+            let rows = panel.rows.iter().map(|row| vec![panel_run(row, palette)]);
+            iter::once(title).chain(rows).collect()
+        }
+        None => frame
+            .rows
+            .iter()
+            .map(|row| text_row(row, palette))
+            .collect(),
+    }
+}
+
+/// What is there now is plain. What is not there any more, a line taken out or a change that is out of date, has the
+/// color of the status row.
+fn panel_run(row: &PanelRow, palette: &Palette) -> PaintedRun {
+    let color = match row.is {
+        PanelRowIs::Header => palette.header,
+        PanelRowIs::Change | PanelRowIs::NewLine => palette.code.plain.letters,
+        PanelRowIs::ChangedSince | PanelRowIs::OldLine => palette.status,
+    };
+    run(&row.text, color)
 }
 
 fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {

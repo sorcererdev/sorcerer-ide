@@ -228,7 +228,7 @@ impl SaidToReview<'_> {
     /// A block that does not have the change yet, as when a person has accepted lines before the change was told, has
     /// none until it does: these are of the lines of another text. What is left to review is said after the change.
     pub(crate) fn put_in(&self, block: &mut WireBlock) {
-        let is_to_be_said_again = block.last_change > self.change && self.marks != Marks::default();
+        let is_to_be_said_again = block.last_change > self.change && self.has_something();
         if block.file != self.file || is_to_be_said_again {
             return;
         }
@@ -239,6 +239,11 @@ impl SaidToReview<'_> {
         };
         block.to_review = marks.lines.to_vec();
         block.taken_out = marks.taken_out.to_vec();
+    }
+
+    /// Whether anything is left to review in the file.
+    pub(crate) fn has_something(&self) -> bool {
+        self.marks != Marks::default()
     }
 }
 

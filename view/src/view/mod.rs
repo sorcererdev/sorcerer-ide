@@ -9,6 +9,7 @@ pub mod given_indents;
 pub mod listing_lines;
 pub mod operators;
 pub mod pasting;
+pub mod reviewing;
 pub mod searching;
 pub mod the_view;
 // spellbook:end view-files-of-a-folder

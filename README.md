@@ -38,7 +38,8 @@ each ending with something you can run:
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` adds a piece from a list of
    files and their nodes, `space x` takes one out, and `space d` deletes the definition at the cursor from its file
    once `y` has answered; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
-   `enter` accepts and `escape` goes back. A file may be named when the window starts, or none. The core and the
+   `enter` accepts and `escape` goes back. `space r` lists what agents changed, to accept or reject. A file may be
+   named when the window starts, or none. The core and the
    window can be installed from `main`. See the reports of
    [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md),
    part 3: [the core's half](docs/reports/2026-12-26-window-3-core.md) and

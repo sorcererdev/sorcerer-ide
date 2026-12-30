@@ -10,6 +10,7 @@ repository = "https://github.com/sorcererdev/sorcerer-ide"
 publish = false
 
 [dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 sorcerer-ide = { path = ".." }
 toml = { version = "1.2", default-features = false, features = ["parse", "std"] }
 tree-sitter = "0.27"

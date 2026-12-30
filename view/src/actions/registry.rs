@@ -194,7 +194,7 @@ static REGISTRY: &[Entry] = &[
     entry(
         "answer_yes",
         "",
-        "Deletes what the question asks about. Any other key deletes nothing.",
+        "Does what the question asks about. Any other key does not.",
     ),
     entry("choose_next", "", "Chooses the next row of the list."),
     entry("choose_previous", "", "Chooses the row of the list before."),
@@ -209,6 +209,38 @@ static REGISTRY: &[Entry] = &[
         "",
         "Moves the window by the rows the wheel turned.",
     ),
+    entry(
+        "review",
+        "",
+        "Opens the panel of what agents changed and no person has reviewed.",
+    ),
+    entry(
+        "row",
+        "<step>",
+        "Goes a row down or up in the panel, or moves it by half a window.",
+    ),
+    entry(
+        "open_row",
+        "",
+        "Shows or hides the lines of the change, or the changes of the agents.",
+    ),
+    entry(
+        "accept",
+        "",
+        "Accepts the change. On a header it asks whether to accept all below it.",
+    ),
+    entry(
+        "reject",
+        "",
+        "Puts back what was there before. It asks first for a new file, and on a header.",
+    ),
+    entry(
+        "go_to_code",
+        "",
+        "Closes the panel and goes to the change in the document.",
+    ),
+    entry("read_again", "", "Shows what is to review now."),
+    entry("close_panel", "", "Closes the panel."),
     entry("quit", "", "Closes the window."),
 ];
 

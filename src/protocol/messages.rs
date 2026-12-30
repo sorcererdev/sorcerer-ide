@@ -359,6 +359,10 @@ pub struct WireAgent {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireReviewRow {
     pub file: String,
+    /// The number of the last change of the file that is in the row, 0 for none. A push `to_review` of the file with a
+    /// larger one tells that the file has changed since.
+    #[serde(default)]
+    pub change: u64,
     pub what: WireRowIs,
     /// The first and the last line of the definition or of the file, or from the first hunk to the last.
     pub lines: (usize, usize),

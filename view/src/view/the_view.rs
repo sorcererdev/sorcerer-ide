@@ -27,6 +27,7 @@ use crate::keys::lookup::{
 };
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
+use crate::local_time::LocalTime;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
@@ -38,6 +39,7 @@ use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
 use crate::view::given_indents::DoneWith;
+use crate::view::reviewing::Rejects;
 
 /// Shown when nobody can say whether what was typed last has arrived.
 const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
@@ -92,6 +94,9 @@ pub struct View {
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
     pub(super) composition: Option<Composition>,
+    /// The rejects made here, for the status row to name one that is taken back.
+    pub(super) rejects: Rejects,
+    pub(super) local_time: LocalTime,
 }
 
 /// What the keys so far ask for.
@@ -141,6 +146,8 @@ impl View {
             listed_lines: None,
             pointed: None,
             composition: None,
+            rejects: Vec::new(),
+            local_time: LocalTime::default(),
         }
     }
 
@@ -151,6 +158,11 @@ impl View {
             notice: Some(text),
             ..self
         }
+    }
+
+    /// The view with the times in it as `local_time` has them. Without this they are UTC.
+    pub fn with_local_time(self, local_time: LocalTime) -> View {
+        View { local_time, ..self }
     }
 
     /// Takes one input. A reply from the core changes the copy and the status, and moves the
@@ -173,6 +185,10 @@ impl View {
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),
+            // The panel covers the text that they would be in.
+            Input::Click(_) | Input::Drag(_) if self.has_the_panel_open() => {
+                self.take_in_turn(InLine::Action(Action::Cancel));
+            }
             Input::Click(pointer) => {
                 self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
@@ -400,8 +416,22 @@ impl View {
     /// What the window shows now: the rows from its top, as many as it has, the cursor, and the
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
-    /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have.
+    /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have. The panel is
+    /// over the whole window: nothing of the document is shown while it is open, and no cursor.
     pub fn frame(&self) -> Frame {
+        match self.frame_of_the_panel() {
+            Some(panel) => Frame {
+                rows: Vec::new(),
+                cursor: None,
+                status: self.status().into_owned(),
+                panel: Some(panel),
+                ..self.frame_of_the_document()
+            },
+            None => self.frame_of_the_document(),
+        }
+    }
+
+    fn frame_of_the_document(&self) -> Frame {
         let prompt = self.keys.prompt();
         Frame {
             rows: self
@@ -416,6 +446,7 @@ impl View {
             choices: self.choices(),
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
+            panel: None,
         }
     }
 
@@ -693,8 +724,10 @@ impl View {
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
     fn make_room_for_the_open_list(&mut self) {
         let choices = self.choices().map_or(0, |choices| choices.rows.len());
+        let (height, keys) = (self.document.window_height(), self.key_rows());
         self.document
-            .give_up_rows(self.key_rows().max(choices), self.first_head());
+            .give_up_rows(keys.max(choices), self.first_head());
+        self.in_the_panel(|panel| panel.fit(height, keys));
     }
 
     /// The rows that the list of keys takes: as many as it has lines, up to what [`KeyListState::most_rows`]

@@ -7,7 +7,7 @@
 //! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
 //! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
 
-use crate::actions::action::{Action, Object, OperatorName, Target};
+use crate::actions::action::{Action, Object, OperatorName, PanelAction, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
 use crate::changes::{EditOn, FirstEdit, Recording};
@@ -87,6 +87,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
+        | Action::Panel(_)
         | Action::Quit => !action.wants_a_character(),
     }
 }
@@ -109,6 +110,9 @@ pub(crate) fn is_of_use(actions: &[Action], view: &View) -> bool {
 /// `place_cursor`. Whether there is a core to ask is left out: [`is_of_use`] says that.
 pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     if view.question().is_some() && !may_run_beside_a_question(action) {
+        return false;
+    }
+    if view.has_the_panel_open() && !may_run_over_the_text(action) {
         return false;
     }
     let has_a_cursor = !view.selections().is_empty();
@@ -144,6 +148,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::HideKeys => view.has_the_key_list_open(),
         Action::HideMatches => view.marks_the_matches(),
         Action::AnswerYes => view.question().is_some(),
+        Action::Panel(PanelAction::Review) => view.prompt().is_none() && !view.has_the_panel_open(),
+        Action::Panel(_) => view.has_the_panel_open(),
         Action::AskAction
         | Action::Search
         | Action::SearchLines
@@ -165,6 +171,25 @@ fn may_run_beside_a_question(action: &Action) -> bool {
     matches!(
         action,
         Action::AnswerYes | Action::Cancel | Action::ScrollWithWheel
+    )
+}
+
+/// Whether `action` can run while the panel is open, which covers the text: it is of the panel, or takes a change back
+/// or makes it again, or changes nothing but what is shown and what is on the disk. Whatever else a mapping binds then,
+/// nothing of it is done to the code that nobody sees.
+fn may_run_over_the_text(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::Panel(_)
+            | Action::Undo
+            | Action::Redo
+            | Action::Save
+            | Action::AnswerYes
+            | Action::Cancel
+            | Action::ScrollWithWheel
+            | Action::ShowKeys
+            | Action::HideKeys
+            | Action::Quit
     )
 }
 
@@ -195,6 +220,14 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
             let operator = view.waiting().operator();
             operator.is_some_and(|operator| operator.name != OperatorName::Copy)
         }
+        Action::Panel(action) => match action {
+            PanelAction::Review
+            | PanelAction::Accept
+            | PanelAction::Reject
+            | PanelAction::GoToCode
+            | PanelAction::ReadAgain => true,
+            PanelAction::Row(_) | PanelAction::OpenRow | PanelAction::Close => false,
+        },
         Action::Collapse(_)
         | Action::Copy
         | Action::Register(_)
@@ -418,6 +451,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::ScrollWithWheel
+        | Action::Panel(_)
         | Action::Quit => ToTheHeads::NoMatter,
     }
 }
@@ -480,6 +514,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PlaceCursor
         | Action::DragSelection
         | Action::ScrollWithWheel
+        | Action::Panel(_)
         | Action::Quit => ToARecord::NeverInOne,
     }
 }
@@ -603,6 +638,7 @@ impl ToAnOperator<'_> {
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious
+            | Action::Panel(_)
             | Action::Quit => ToAnOperator::GiveUpInstead,
         }
     }
@@ -663,7 +699,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::AddToDocument => return view.open_the_list_to_add_from(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
-        Action::AnswerYes => return view.delete_what_was_asked_about(),
+        Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {
             choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
         }
@@ -677,6 +713,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::PlaceCursor => view.place_the_cursor(),
         Action::DragSelection => view.drag_the_selections(),
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
+        Action::Panel(action) => return view.run_in_the_panel(*action),
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
     Ran::GoesOn
@@ -694,6 +731,7 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
             | Action::Save
             | Action::AddToDocument
             | Action::PromptAccept
+            | Action::Panel(_)
     );
     asks_the_core(action, view) && !is_none_yet
 }

@@ -455,7 +455,7 @@ fn text_once_saved(mut desk: Desk) -> Option<String> {
 }
 
 /// Whatever a person and an agent do, at rest the marks are what the core has to review, and before that no line that
-/// no agent wrote has a bar. Each line of the agent's says so.
+/// no agent wrote has a bar. Each line of the agent's says so. It is so too with the panel opened and used meanwhile.
 #[test]
 fn the_marks_are_what_the_core_has_to_review_and_never_on_a_line_of_a_person() {
     thread::scope(|threads| {
@@ -471,16 +471,23 @@ fn assert_the_marks(seed: u64) {
     desk.view.take(Input::Resize { rows: 400 });
     let mut so_far = format!("seed {seed}");
     let mut turned_back = false;
+    let mut accepted = Elsewhere::Nothing;
+    // Several rows of one file from the start, so that one can be above another when it goes.
+    for step in 100..100 + chance.below(4) {
+        so_far = format!("{so_far}, {}", an_agent_acts(&desk, step, &mut chance));
+    }
     for step in 0..12 {
-        let keys = match chance.below(6) {
+        let keys = match chance.below(8) {
             0 | 1 => {
                 so_far = format!("{so_far}, {}", an_agent_acts(&desk, step, &mut chance));
                 Vec::new()
             }
             2 => {
                 so_far = format!("{so_far}, {}", a_row_is_accepted(&desk, &mut chance));
+                accepted = Elsewhere::Accepted;
                 Vec::new()
             }
+            3..=5 => keys_of_the_panel_by(&mut chance),
             _ => any_keys_by(&mut chance),
         };
         so_far = format!("{so_far}, {}", keys.join(" "));
@@ -497,12 +504,68 @@ fn assert_the_marks(seed: u64) {
             desk.clipboard.serve(&mut desk.view);
         }
         if chance.is_one_in(2) {
-            desk.take_all_that_is_told();
-            assert_the_marks_are_the_cores(&desk, &so_far);
+            assert_that_all_is_as_in_the_core(&mut desk, accepted, &so_far);
+            accepted = Elsewhere::Nothing;
         }
     }
+    assert_that_all_is_as_in_the_core(&mut desk, accepted, &so_far);
+}
+
+/// Has all told and answered, and compares the marks and the texts with the core's, and the rows of an open panel,
+/// which is closed for that.
+fn assert_that_all_is_as_in_the_core(desk: &mut Desk, accepted: Elsewhere, so_far: &str) {
     desk.take_all_that_is_told();
-    assert_the_marks_are_the_cores(&desk, &so_far);
+    if desk.view.context("panel") == Some("review") {
+        if accepted == Elsewhere::Nothing {
+            assert_the_panel_says_when_it_is_old(desk, so_far);
+        }
+        desk.press("escape q");
+    }
+    assert_the_marks_are_the_cores(desk, so_far);
+}
+
+/// Whether a row was accepted in another window since all was last compared. The code is the same after it, so an open
+/// panel does not say that its rows are old.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Elsewhere {
+    Nothing,
+    Accepted,
+}
+
+/// Another reading gives the rows that were there, unless the title has said that the code changed.
+fn assert_the_panel_says_when_it_is_old(desk: &mut Desk, so_far: &str) {
+    let read = |desk: &Desk| {
+        let panel = desk.view.frame().panel.expect("the panel is open");
+        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let rows = panel.rows.iter().map(|row| words(&row.text));
+        (panel.title.clone(), rows.collect::<Vec<String>>())
+    };
+    // A question that is open is closed by the first of the two.
+    desk.press("escape");
+    let before = read(desk);
+    desk.press("g");
+    if !before
+        .0
+        .ends_with("the code changed since: g reads it again")
+    {
+        assert_eq!(before, read(desk), "{so_far}");
+    }
+}
+
+/// Opens the panel and does something in it. Some keys of these are for the code, and do nothing there.
+fn keys_of_the_panel_by(chance: &mut Chance) -> Vec<String> {
+    let keys = [
+        "j", "j", "k", "tab", "a", "x", "x", "a y", "x y", "x y", "enter", "g", "u", "ctrl-r",
+        "ctrl-d", "z", "d d", "q",
+    ];
+    let mut pressed = vec!["space r".to_string()];
+    for _ in 0..chance.below(6) {
+        pressed.push(keys[chance.below(keys.len())].to_string());
+    }
+    if chance.is_one_in(2) {
+        pressed.push("q".to_string());
+    }
+    pressed
 }
 
 /// An agent writes a function anew, or takes out the lines in it.

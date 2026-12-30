@@ -5,6 +5,7 @@ use std::fmt;
 use crate::actions::action::Action;
 use crate::context::Context;
 use crate::key_target::KeyTarget;
+use crate::keys::built_in::PANEL;
 use crate::keys::key::{Key, KeyPress};
 use crate::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
 
@@ -189,8 +190,22 @@ fn text_typed_by(keys: &[Press]) -> Option<String> {
 }
 
 /// The layers of `mapping` whose conditions hold in `context`, the later first, which is the
-/// order they are looked at in.
+/// order they are looked at in. While a panel is open they are only those that name `panel` in their condition: so no
+/// key that a mapping has for the code does anything to it.
 pub fn active_layers<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Layer> {
+    let layers = layers_that_hold(mapping, context).into_iter();
+    let is_for_the_panel = |layer: &&Layer| {
+        let mut tests = layer.when.tests().iter();
+        tests.any(|test| test.context == PANEL)
+    };
+    layers
+        .filter(|layer| !context.has_a_panel() || is_for_the_panel(layer))
+        .collect()
+}
+
+/// The layers of `mapping` whose conditions hold in `context`, the later first, whether a panel is open or not: the
+/// cursor and the selection behind it are as they were.
+pub fn layers_that_hold<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Layer> {
     mapping
         .layers()
         .iter()

@@ -2,11 +2,12 @@
 
 use crate::actions::action::Action;
 use crate::context::Context;
-use crate::keys::lookup::{KeysWait, PendingKeys, Press, active_layers, default_action};
+use crate::keys::lookup::{KeysWait, PendingKeys, Press, default_action, layers_that_hold};
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::prompt::Prompt;
 use crate::question::Question;
+use crate::review_panel::ReviewPanel;
 use crate::waiting::Waiting;
 
 /// The mapping and all that the keys pressed so far have left. `waiting` and `prompt` are always
@@ -26,6 +27,8 @@ pub struct KeyState {
     prompt: Option<Prompt>,
     /// The question that waits for an answer. The prompt and it are never open together.
     question: Option<Question>,
+    /// The panel of what agents changed, while it is open over the document. A question may be open beside it.
+    panel: Option<ReviewPanel>,
 }
 
 impl KeyState {
@@ -39,6 +42,7 @@ impl KeyState {
             last_wait: KeysWait::default(),
             prompt: None,
             question: None,
+            panel: None,
         }
     }
 
@@ -67,14 +71,24 @@ impl KeyState {
         self.question.as_ref()
     }
 
+    /// The panel of what agents changed, while it is open.
+    pub(crate) fn panel(&self) -> Option<&ReviewPanel> {
+        self.panel.as_ref()
+    }
+
+    /// The same, for what a key does in it. Whether it is open stays as it is.
+    pub(crate) fn panel_mut(&mut self) -> Option<&mut ReviewPanel> {
+        self.panel.as_mut()
+    }
+
     /// The sequence that has begun and waits for more keys, if any.
     pub fn pending_keys(&self) -> Option<&PendingKeys> {
         self.pending_keys.as_ref()
     }
 
-    /// The settings that the active layers give, in the context as it is now.
+    /// The settings that the layers give, in the context as it is now. A panel changes none of them.
     pub fn settings_in_force(&self) -> InForce {
-        settings_in_force(&active_layers(&self.mapping, &self.context))
+        settings_in_force(&layers_that_hold(&self.mapping, &self.context))
     }
 
     /// The action for a `sequence` that no layer binds, as [`default_action`] says. A typed character is
@@ -91,7 +105,8 @@ impl KeyState {
     /// Whether a character that is typed goes somewhere: into the prompt's line, or into the text.
     pub fn accepts_text(&self) -> bool {
         let types_into_the_text = self.settings_in_force().typed == Typed::IntoTheText;
-        self.question.is_none() && (self.prompt.is_some() || types_into_the_text)
+        let is_covered = self.question.is_some() || self.panel.is_some();
+        !is_covered && (self.prompt.is_some() || types_into_the_text)
     }
 
     /// Makes `waiting` what waits, and has the contexts say so.
@@ -122,8 +137,15 @@ impl KeyState {
         }
     }
 
+    /// Opens `panel`, puts it in the place of the one that is open, or closes that, and has the context say so. The
+    /// prompt is closed then.
+    pub(crate) fn set_panel(&mut self, panel: Option<ReviewPanel>) {
+        self.context = self.context.with_the_panel(panel.as_ref());
+        self.panel = panel;
+    }
+
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as
-    /// it was. That is so for the editor's own, `waiting`, `count`, `register`, `prompt` and `list`: only
+    /// it was. That is so for the editor's own, `waiting`, `count`, `register`, `prompt`, `list` and `panel`: only
     /// what they tell of changes them, and no mapping may declare one.
     pub fn set_context(&mut self, name: &str, value: &str) {
         if let Some(context) = self.context.with(name, value) {

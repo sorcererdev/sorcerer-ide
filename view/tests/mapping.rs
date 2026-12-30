@@ -1,11 +1,13 @@
 //! Reading a mapping: the file's form, its conditions, its parent, and each fault with its line.
 
 use sorcerer_ide_view::actions::action::{Action, End, Target};
+use sorcerer_ide_view::context::Context;
 use sorcerer_ide_view::frame::CursorShape;
 use sorcerer_ide_view::keys::built_in::{built_in, default_mapping, editor_contexts};
 use sorcerer_ide_view::keys::condition::Condition;
 use sorcerer_ide_view::keys::key::Key;
-use sorcerer_ide_view::keys::mapping::{Binding, Bound, Mapping, Step};
+use sorcerer_ide_view::keys::lookup::active_layers;
+use sorcerer_ide_view::keys::mapping::{Binding, Bound, Layer, Mapping, Step};
 use sorcerer_ide_view::keys::read_mapping::{MappingFault, read_mapping};
 
 fn no_parent(_: &str) -> Option<Mapping> {
@@ -435,7 +437,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
 }
 
 #[test]
-fn the_editor_has_five_contexts_of_its_own() {
+fn the_editor_has_six_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -453,6 +455,52 @@ fn the_editor_has_five_contexts_of_its_own() {
             ("register", "none named".to_string()),
             ("prompt", "closed open question".to_string()),
             ("list", "closed open".to_string()),
+            ("panel", "closed review".to_string()),
         ]
     );
+}
+
+/// The keys of the design, and no other than these: while the panel is open only its own layers are in force.
+#[test]
+fn the_panel_has_its_own_keys() {
+    let mapping = built_in("vim").unwrap();
+    let context = Context::at_the_start(&mapping);
+    let is_for_the_panel = |layer: &&Layer| {
+        let mut tests = layer.when.tests().iter();
+        tests.any(|test| test.context == "panel")
+    };
+    assert!(
+        active_layers(&mapping, &context)
+            .iter()
+            .all(|layer| !is_for_the_panel(layer))
+    );
+
+    let layers = mapping.layers().iter().filter(is_for_the_panel);
+    let actions = |binding: &Binding| match &binding.bound {
+        Bound::Actions(actions) => actions.iter().map(Action::text).collect(),
+        Bound::Nothing => Vec::new(),
+    };
+    let bound: Vec<Vec<String>> = layers
+        .flat_map(|layer| &layer.bindings)
+        .map(actions)
+        .collect();
+    let expected = [
+        "row down",
+        "row up",
+        "open_row",
+        "accept",
+        "reject",
+        "go_to_code",
+        "read_again",
+        "close_panel",
+        "undo",
+        "redo",
+        "row half_window_down",
+        "row half_window_up",
+        "cancel",
+        "cancel",
+        "scroll_with_wheel",
+        "answer_yes",
+    ];
+    assert_eq!(bound.concat(), expected);
 }

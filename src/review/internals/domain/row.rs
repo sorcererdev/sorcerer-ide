@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::kernel::hash::Hash;
-use crate::workspace::{Definition, FilePath};
+use crate::workspace::{Definition, FilePath, LastChange};
 
 use super::agent::{AgentNow, AgentSeen};
 use super::file_hunks::FileHunks;
@@ -18,6 +18,8 @@ pub struct ToReview {
     pub run: u64,
     /// By the agents: those of session 1 alone, those of sessions 1 and 2, and then those of session 2 alone.
     pub groups: Vec<Group>,
+    /// The last change of each file with a row that is in its rows.
+    pub followed: BTreeMap<FilePath, LastChange>,
 }
 
 /// The rows whose hunks were made by the same agents.
@@ -232,12 +234,16 @@ fn with_its_own(
 }
 
 impl ToReview {
-    /// `rows` by the agents of their hunks, in the run `run` of the core. `named` says what is known of an agent.
+    /// `rows` by the agents of their hunks, in the run `run` of the core. `named` says what is known of an agent, and
+    /// `followed` the last change of a file that is in its rows.
     pub fn of(
         run: u64,
         rows: Vec<Row>,
         named: impl Fn(&AgentSeen) -> Option<AgentNow>,
+        followed: impl Fn(&FilePath) -> LastChange,
     ) -> ToReview {
+        let files = rows.iter().map(|row| &row.file);
+        let followed = files.map(|file| (file.clone(), followed(file))).collect();
         let mut by_agents: BTreeMap<BTreeSet<AgentSeen>, Vec<Row>> = BTreeMap::new();
         for row in rows {
             by_agents.entry(row.by.clone()).or_default().push(row);
@@ -249,6 +255,7 @@ impl ToReview {
         ToReview {
             run,
             groups: groups.collect(),
+            followed,
         }
     }
 }

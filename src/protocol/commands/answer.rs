@@ -507,10 +507,18 @@ fn wire_saved_file(saved: SavedFile) -> WireSavedFile {
 
 /// `ToReview`: the rows, by the agents that changed them.
 fn what_is_to_review(protocol: &Protocol) -> Answer {
-    let ToReview { run, groups } = to_review(&protocol.review);
+    let ToReview {
+        run,
+        groups,
+        followed,
+    } = to_review(&protocol.review);
+    let wire_row = |row: Row| {
+        let last = followed.get(&row.file).copied();
+        wire_review_row(row, last.unwrap_or(LastChange::NoneYet))
+    };
     let groups = groups.into_iter().map(|group| WireReviewGroup {
         by: group.by.into_iter().map(|by| wire_agent(by, run)).collect(),
-        rows: group.rows.into_iter().map(wire_review_row).collect(),
+        rows: group.rows.into_iter().map(wire_row).collect(),
     });
     Answer::ToReview {
         groups: groups.collect(),
@@ -616,9 +624,10 @@ fn wire_agent(by: AgentNow, run_now: u64) -> WireAgent {
     }
 }
 
-fn wire_review_row(row: Row) -> WireReviewRow {
+fn wire_review_row(row: Row, followed: LastChange) -> WireReviewRow {
     WireReviewRow {
         file: row.file.as_str().to_string(),
+        change: followed.number_or_zero(),
         what: wire_row_is(row.what),
         lines: row.lines,
         hunks: row.hunks.into_iter().map(wire_hunk).collect(),

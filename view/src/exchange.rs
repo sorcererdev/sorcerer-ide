@@ -13,7 +13,8 @@ use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
 use crate::opening::block_at_the_top;
 use crate::pointed::Pointed;
-use crate::question::Question;
+use crate::question::DefinitionToDelete;
+use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
@@ -44,6 +45,8 @@ pub(crate) enum Asked {
     Definition { look: usize },
     /// A definition, to be deleted.
     Deleted,
+    /// Something about what is to review.
+    Review(ReviewStep),
 }
 
 /// What the action that paused a row wants of the core.
@@ -81,7 +84,9 @@ enum Wanted {
         look: usize,
     },
     /// The definition that this question was about, which `y` has answered.
-    Delete(Question),
+    Delete(DefinitionToDelete),
+    /// Something about what is to review.
+    Review(ReviewStep),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -256,9 +261,10 @@ impl Exchange {
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
-            Some(Wanted::Delete(question)) => {
-                Some((request_to_delete(document, question), Asked::Deleted))
+            Some(Wanted::Delete(definition)) => {
+                Some((request_to_delete(document, definition), Asked::Deleted))
             }
+            Some(Wanted::Review(step)) => Some((step.request(document), Asked::Review(step))),
             None => None,
         }
     }
@@ -280,14 +286,16 @@ impl Exchange {
     /// whether it was made, or a key is in line, which would be lost now. The blanks of an indent that nobody
     /// typed after do not count, nor does a click.
     pub(crate) fn has_typing_in_doubt(&self) -> bool {
-        let is_awaited = matches!(
-            self.awaited,
-            Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted)
-        );
-        let is_wanted = matches!(
-            self.wanted,
-            Some(Wanted::Edits { .. } | Wanted::Turns(_) | Wanted::Delete { .. })
-        );
+        let is_awaited = match &self.awaited {
+            Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted) => true,
+            Some(Asked::Review(step)) => step.changes_the_text(),
+            _ => false,
+        };
+        let is_wanted = match &self.wanted {
+            Some(Wanted::Edits { .. } | Wanted::Turns(_) | Wanted::Delete { .. }) => true,
+            Some(Wanted::Review(step)) => step.changes_the_text(),
+            _ => false,
+        };
         let mut in_line = self.in_line.iter();
         is_awaited
             || is_wanted
@@ -338,8 +346,13 @@ impl Exchange {
 
     /// Whether a block is to be added, and the core has not said yet which number it has.
     pub(crate) fn is_adding_a_block(&self) -> bool {
-        matches!(self.wanted, Some(Wanted::Add { .. }))
-            || matches!(self.awaited, Some(Asked::Added))
+        matches!(
+            self.wanted,
+            Some(Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. }))
+        ) || matches!(
+            self.awaited,
+            Some(Asked::Added | Asked::Review(ReviewStep::Add { .. }))
+        )
     }
 
     /// Has block number `block` taken out of the document.
@@ -372,8 +385,13 @@ impl Exchange {
     }
 
     /// Has the definition deleted that `question` is about.
-    pub(crate) fn ask_to_delete(&mut self, question: Question) {
-        self.wanted = Some(Wanted::Delete(question));
+    pub(crate) fn ask_to_delete(&mut self, definition: DefinitionToDelete) {
+        self.wanted = Some(Wanted::Delete(definition));
+    }
+
+    /// Has `step` of the review of what agents changed done.
+    pub(crate) fn ask_about_the_review(&mut self, step: ReviewStep) {
+        self.wanted = Some(Wanted::Review(step));
     }
 
     /// Whether the answer to that is awaited. The document is read again after it, so what is told of meanwhile is
@@ -427,6 +445,7 @@ impl Exchange {
                 | Wanted::Add { .. }
                 | Wanted::Remove(_)
                 | Wanted::Definition { .. }
+                | Wanted::Review(_)
                 | Wanted::Delete { .. },
             )
             | None => false,
@@ -733,12 +752,12 @@ fn request_to_remove(document: &str, block: u64) -> Request {
     }
 }
 
-fn request_to_delete(document: &str, question: Question) -> Request {
+fn request_to_delete(document: &str, definition: DefinitionToDelete) -> Request {
     Request::DeleteDefinition {
         document: document.to_string(),
-        file: question.file,
-        node: question.node,
-        lines_hash: question.lines_hash,
+        file: definition.file,
+        node: definition.node,
+        lines_hash: definition.lines_hash,
     }
 }
 

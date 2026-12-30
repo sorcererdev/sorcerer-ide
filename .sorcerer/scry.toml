@@ -154,7 +154,10 @@ it is `insert_text` with the prompt open or with the setting `typed = "into_the_
 `cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows under it,
 so an unbound typed character goes into its line. While a question is open (`prompt == question`) every
 key and click that is not bound to `answer_yes` is `cancel`, whatever it is bound to; that is no finding.
-Code that has a definition deleted without that answer is one. The editor's code names no mode
+Code that has a definition deleted without that answer is one, and so is code that rejects a file which an agent
+made, or decides a whole group of the review panel, without it. While a panel is open over the document (`panel` is
+not `closed`) only the layers whose condition names `panel` are in force, and a click or a drag is `cancel`; that is no
+finding either. A key of the document that reaches the code behind an open panel is one. The editor's code names no mode
 (`normal`, `visual`, `insert`): a mode is a context a mapping declares, and what it changes is a
 setting of a layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only
 `view/src/keys/built_in.rs` says "Vim", to name the built-in file; `spellbook check` finds the name,

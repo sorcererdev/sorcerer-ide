@@ -15,7 +15,7 @@ use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::view::View;
 
 use super::clipboard::Clipboard;
-use super::core::{A_PATH, TestCore, VERSION_A};
+use super::core::{A_PATH, TestCore, VERSION_A, is_of_the_marks};
 use super::documents::{head, put_the_head_at};
 use super::recording_link::{RecordingLink, WAIT};
 
@@ -214,7 +214,9 @@ impl Desk {
         self.settle();
         self.core.wait_until_all_is_told_of(A_PATH);
         while let Some(message) = self.link.next(Some(Instant::now())).unwrap() {
-            self.view.take(Input::FromCore(message));
+            if !is_of_the_marks(&message) {
+                self.view.take(Input::FromCore(message));
+            }
         }
         self.settle();
     }

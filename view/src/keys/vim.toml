@@ -53,6 +53,7 @@ keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
+keys."space r" = { do = "review", name = "review what agents changed" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
 keys."b" = "move previous_word_start"
@@ -295,3 +296,28 @@ keys."y" = "answer_yes"
 [[layer]]
 when = "mode != normal and mode != insert and prompt == question"
 keys."y" = ["answer_yes", "set mode normal"]
+
+# The panel of what agents changed. While it is open only the layers that name `panel` are in force, so any other key
+# does nothing to the code behind it.
+[[layer]]
+when = "panel == review"
+keys."j" = { do = "row down", name = "next row" }
+keys."k" = { do = "row up", name = "row before" }
+keys."tab" = { do = "open_row", name = "show or hide the lines" }
+keys."a" = { do = "accept", name = "accept" }
+keys."x" = { do = "reject", name = "reject" }
+keys."enter" = { do = "go_to_code", name = "go to the code" }
+keys."g" = { do = "read_again", name = "read the list again" }
+keys."q" = { do = "close_panel", name = "close" }
+keys."u" = { do = "undo", name = "undo" }
+keys."ctrl-r" = { do = "redo", name = "redo" }
+keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
+keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
+# These two add and remove a block in the code. Where they are pressed here, their second key accepts and rejects nothing.
+keys."space a" = { do = "cancel", name = "nothing: it is for the code" }
+keys."space x" = { do = "cancel", name = "nothing: it is for the code" }
+wheel = "scroll_with_wheel"
+
+[[layer]]
+when = "panel == review and prompt == question"
+keys."y" = "answer_yes"

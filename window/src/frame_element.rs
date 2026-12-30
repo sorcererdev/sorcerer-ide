@@ -43,7 +43,8 @@ const MARK_WIDTH: Pixels = px(3.);
 pub struct Painted {
     pub frame: Frame,
     pub background: Hsla,
-    /// The band behind each header, over the whole width. That of the block with the cursor is stronger.
+    /// The band behind each header, over the whole width. That of the block with the cursor is stronger. A panel has the
+    /// stronger one behind the row with its cursor, and no other.
     pub bands: Vec<PaintedTint>,
     /// The marks of the lines to review. They stand in the margin; every `x` here is counted from its right edge, where
     /// the text begins, but for those of `bands`.
@@ -310,26 +311,34 @@ fn cursor_after(open: &PaintedOpenText) -> PaintedCursor {
 }
 
 /// The band behind each header among `text`, the rows of the frame as they are placed: from the left edge to
-/// `width`. Those that a list stands over are not among them, and have none.
+/// `width`. Those that a list stands over are not among them, and have none. In a panel the row with its cursor has one.
 fn painted_bands(
     frame: &Frame,
     text: &[PlacedLine],
     palette: &Palette,
     width: Pixels,
 ) -> Vec<PaintedTint> {
-    text.iter()
+    let across = |placed: &PlacedLine, color| PaintedTint {
+        color,
+        span: PaintedSpan {
+            row: placed.row,
+            from_x: px(0.),
+            to_x: width,
+        },
+    };
+    let of_headers = text
+        .iter()
         .zip(&frame.rows)
-        .filter_map(|(placed, shown)| {
-            Some(PaintedTint {
-                color: band_behind(shown, palette)?,
-                span: PaintedSpan {
-                    row: placed.row,
-                    from_x: px(0.),
-                    to_x: width,
-                },
-            })
-        })
+        .filter_map(|(placed, shown)| Some(across(placed, band_behind(shown, palette)?)));
+    let with_the_cursor = row_with_the_panels_cursor(frame).and_then(|row| text.get(row));
+    of_headers
+        .chain(with_the_cursor.map(|placed| across(placed, palette.header_band_here)))
         .collect()
+}
+
+/// The panel's cursor is a row and not a character. Its title is on row 0.
+fn row_with_the_panels_cursor(frame: &Frame) -> Option<usize> {
+    Some(1 + frame.panel.as_ref()?.cursor?)
 }
 
 /// The color of the band behind `shown`, which only a header has.

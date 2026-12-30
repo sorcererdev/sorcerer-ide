@@ -18,6 +18,7 @@ use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, WireBlock, WireDocument,
 };
+use sorcerer_ide_view::sorcerer_ide::workspace::{Author, SessionNumber};
 use sorcerer_ide_view::to_review::Margin;
 use sorcerer_ide_window::built_in_themes::flatwhite;
 use sorcerer_ide_window::coloring::color_on_a_thread;
@@ -687,6 +688,7 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
             "space a",
             "space x",
             "space d",
+            "space r",
             "space w",
             "space s s",
             "space > >",
@@ -878,6 +880,98 @@ fn the_list_goes_into_a_small_window(cx: &mut TestAppContext) {
 
         assert_eq!(last_painted(&window, cx).rows.len(), height);
     }
+}
+
+/// The row with the panel's cursor has the band. What was taken out has the color of the status row.
+#[gpui::test]
+fn the_review_panel_is_painted_over_the_text(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let before = last_painted(&window, cx);
+
+    cx.simulate_keystrokes("space r j tab");
+
+    let painted = last_painted(&window, cx);
+    let palette = palette_of(&painted);
+    let panel = painted.frame.panel.as_ref().expect("the panel is open");
+    let texts: Vec<String> = painted.rows.iter().map(|row| text_of(row)).collect();
+    assert_eq!(texts[0], "to review: 1 change by 1 agent");
+    let of_the_panel: Vec<&String> = panel.rows.iter().map(|row| &row.text).collect();
+    let end = of_the_panel.len() + 1;
+    assert_eq!(texts[1..end].iter().collect::<Vec<_>>(), of_the_panel);
+    assert_eq!(texts.len(), end + 1, "the status row comes last");
+
+    let color = |row: usize| painted.rows[row][0].color;
+    assert_eq!((color(0), color(1)), (palette.header, palette.header));
+    assert_eq!(color(2), palette.code.plain.letters);
+    assert_eq!(painted.bands, [band(2, palette.header_band_here)]);
+    assert_eq!((painted.cursor.as_ref(), painted.margin.len()), (None, 0));
+
+    cx.simulate_keystrokes("q");
+    assert_eq!(last_painted(&window, cx), before);
+}
+
+#[gpui::test]
+fn a_line_that_an_agent_took_out_has_the_status_color_in_the_panel(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.change_now(Author::Session(SessionNumber::FIRST), "first");
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = window_of_20_rows(settled, cx);
+    cx.simulate_keystrokes("space r j a q");
+    core.change_now(Author::Session(SessionNumber::FIRST), "second");
+    link.bring_the_next_change();
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("space r j tab");
+
+    let painted = last_painted(&window, cx);
+    let palette = palette_of(&painted);
+    let color_of = |text: &str| {
+        let is_it = |row: &&Vec<PaintedRun>| text_of(row).contains(text);
+        painted.rows.iter().find(is_it).expect("a row has it")[0].color
+    };
+    assert_eq!(color_of("// first"), palette.status);
+    assert_eq!(color_of("// second"), palette.code.plain.letters);
+}
+
+/// The panel and the list of keys share the window, and the status row stays.
+#[gpui::test]
+fn the_review_panel_goes_into_a_small_window(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("space r j tab");
+
+    for height in [5, 3, 2, 1, 0] {
+        cx.simulate_resize(size(px(800.), LINE_HEIGHT * height as f32));
+        cx.run_until_parked();
+
+        let painted = last_painted(&window, cx);
+        assert_eq!(painted.rows.len(), height);
+        if height >= 3 {
+            assert_eq!(painted.bands.len(), 1, "the row with the cursor is seen");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_click_on_the_review_panel_does_nothing_to_the_text(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let before = last_painted(&window, cx);
+    cx.simulate_keystrokes("space r");
+    let open = last_painted(&window, cx);
+
+    for row in [0, 2, 12, 19] {
+        click(cx, on_row(row, px(20.)));
+        assert_eq!(last_painted(&window, cx), open);
+    }
+
+    cx.simulate_keystrokes("q");
+    assert_eq!(last_painted(&window, cx), before);
 }
 
 #[gpui::test]

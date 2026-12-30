@@ -8,7 +8,7 @@ use crate::actions::action::{Action, End};
 use crate::actions::row::Ran;
 use crate::actions::run::cannot_run_text;
 use crate::out_of_date::why_out_of_date;
-use crate::question::Question;
+use crate::question::{AfterAYes, Question};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -146,13 +146,18 @@ impl View {
 
     /// Closes the question, and has the core delete what it is about. What is pressed from now on is for where the
     /// cursor is after that.
-    pub(crate) fn delete_what_was_asked_about(&mut self) -> Ran {
+    pub(crate) fn do_what_was_asked_about(&mut self) -> Ran {
         let Some(question) = self.question().cloned() else {
             return Ran::GivesUp;
         };
         self.close_the_question();
-        self.exchange.ask_to_delete(question);
-        Ran::Pauses
+        match question.after_a_yes {
+            AfterAYes::Delete(definition) => {
+                self.exchange.ask_to_delete(definition);
+                Ran::Pauses
+            }
+            AfterAYes::Decide { decision, rows } => self.have_the_rows_decided(decision, rows),
+        }
     }
 
     pub(super) fn take_what_became_of_the_deletion(&mut self, reply: &Reply) {

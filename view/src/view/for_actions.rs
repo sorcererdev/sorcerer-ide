@@ -84,8 +84,12 @@ impl View {
 
     /// Moves the window by the rows the wheel turned, and no head.
     pub(crate) fn scroll_with_the_wheel(&mut self) {
-        self.document
-            .move_the_window(self.rows_turned().unwrap_or(0));
+        let rows = self.rows_turned().unwrap_or(0);
+        if self.has_the_panel_open() {
+            self.in_the_panel(|panel| panel.scrolled(rows));
+        } else {
+            self.document.move_the_window(rows);
+        }
     }
 
     /// The value of every context, for an action to ask what can be set.

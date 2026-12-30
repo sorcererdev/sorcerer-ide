@@ -740,6 +740,7 @@ fn row_to_review(
 ) -> WireReviewRow {
     WireReviewRow {
         file: file.to_string(),
+        change: 1,
         what,
         lines,
         hunks: vec![WireHunk {
