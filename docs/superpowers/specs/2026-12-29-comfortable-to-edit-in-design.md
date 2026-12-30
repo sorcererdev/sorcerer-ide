@@ -151,35 +151,31 @@ other key closes the question and does nothing else.
 - **A definition** is, in Rust, a function, method, struct, enum, union, trait, impl, module, constant,
   static, type alias or macro; in Markdown a section; in TOML a table. JSON and YAML have none. The core
   has one list of these for each language, in `workspace`, and #37 uses the same.
-- Every block that lies wholly in what was deleted is taken out with it. A block that shows more stays.
 - If the definition changed while the question was open, nothing is deleted and the person is told.
 - The deleted text is not put on the clipboard.
 
-### The model: a block that is taken out is set aside
+### The model: a block that is taken out is away
 
 Today the core forgets a block that `space x` takes out, and has to forget the undo of its whole file with it,
 as an undo could change text that nobody sees. Instead:
 
-**A block that is taken out is set aside: the document keeps it in a list of its own, beside the blocks that
-are shown. A group of the undo history holds edits, blocks set aside, or both.**
+**A document has one list of blocks, and a block in it is shown or away. An away block is a block in every other
+respect: it follows its file, its node is found again, it is lost with its file, and it keeps its place in the
+list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.**
 
-- `space x` makes a group that sets one block aside. `space d` makes one with an edit and the blocks it took
-  out. `u` turns the newest group back: it takes the edits back and shows the blocks again in their places.
-  `ctrl-r` does it again. Nothing is forgotten, and no undo changes text that is not shown, as the block comes
-  back first.
-- Adding a block is not in the history.
-- A block set aside follows its file and tells nobody. The rules for shown blocks do not see it: it is in no
-  order, it is never joined to another or divided, no text that comes back is put in it, and another block may
-  be added over it. The list is separate for that reason.
-- It lives as long as a group names it. If its definition is gone from the file when it is to come back, by an
-  agent's change, it stays away and the edits are still undone.
-- When it comes back over blocks that are shown, the larger one stays: it takes the place of blocks inside it,
-  and stays away when it is itself inside one.
-- `space w` saves the files of the blocks shown, and those of blocks that were set aside since the last
-  save. The document keeps the second as a list of files, so it does not depend on the history. So the file of
-  a deleted definition reaches the disk, and `space x` need no longer be refused on a file with unsaved edits.
-  Such a file is named in the status row.
-- Neither list is kept in the store, as the history is not.
+- What holds between two blocks holds among the shown ones: the order told, that none overlaps another, that a
+  blank one joins its neighbor, that a divided one makes new blocks, whose a text is at an edge that two share. An
+  away block is alone: a block may be added over it, nobody is told of it, and divided it keeps its own part.
+- A group of the history holds edits, the blocks away while it is made, and those away while it is undone. A turn
+  takes the edits back and then swaps the two sets. `space x` makes a group with one block. `space d` makes one with
+  an edit, and each time takes out every shown block that the edit left blank. Adding a block is not in the history.
+- A text that comes back goes into each block that had it, shown or away, and what no block had is no block's.
+- A block comes back at its place in the list. It stays away, and the person is told, when it is lost, when it has
+  nothing but blanks and had more as it went, or when a shown block as large or larger shares a byte with it.
+  Smaller shown blocks that share a byte with it go away in its place, as the group's second set. So no undo
+  changes text that is not shown: the group that took a block out is turned before any older one.
+- `space w` saves the files of all blocks, shown and away, so `space x` is not refused on unsaved edits. An away
+  block is forgotten when no group names it and its file is saved. The store keeps the shown blocks, and no history.
 
 
 
@@ -199,7 +195,7 @@ are shown. A group of the undo history holds edits, blocks set aside, or both.**
 
 | | For | Against |
 |---|---|---|
-| **Set the block aside (chosen)** | The block comes back as it was, at the lines it has by then; no undo changes hidden text | A second list of blocks, with rules for coming back |
+| **One list, a block shown or away (chosen)** | The block comes back as it was, at the lines it has by then; no undo changes hidden text | What holds between two blocks must leave the away out |
 | Keep a note in the history and find the node again | Holds less | The node may have changed or moved, and saving needs its own rule |
 | Undo of code only | Least work | `u` changes code that is not on the screen |
 
