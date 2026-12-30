@@ -100,7 +100,7 @@ impl View {
         Some(CodeOfATask::of(block, start..start + selected))
     }
 
-    fn block_number(&self, number: u64) -> Option<&WireBlock> {
+    pub(super) fn block_number(&self, number: u64) -> Option<&WireBlock> {
         self.blocks().iter().find(|block| block.number == number)
     }
 

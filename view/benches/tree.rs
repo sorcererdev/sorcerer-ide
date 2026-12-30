@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Reply, Request, WireBlock, WireDocument, WireEntry, WireFolder,
+    Answer, Message, Reply, Request, WireBlock, WireDocument, WireEntry, WireFileInside, WireFolder,
 };
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::color::colors::NoColors;
@@ -73,6 +73,9 @@ fn view_with_the_folders_open() -> View {
     view.take(Input::Width { columns: 160 });
     run(&mut view, "tree");
     answer_all(&mut view);
+    // It opened on the file of the document, in the first folder. With that closed each folder is one row.
+    run(&mut view, "row first");
+    run(&mut view, "go_out");
     for folder in (0..FOLDERS).rev() {
         run(&mut view, "row first");
         (0..folder).for_each(|_| run(&mut view, "row down"));
@@ -116,7 +119,7 @@ fn answer_all(view: &mut View) {
 
 /// What a core with these folders would say.
 fn answer_to(request: &Request) -> Input {
-    let Request::Inside { folders, .. } = request else {
+    let Request::Inside { folders, files } = request else {
         panic!("the tree asks for nothing else: {request:?}");
     };
     let folders = folders.iter().map(|path| WireFolder {
@@ -126,9 +129,15 @@ fn answer_to(request: &Request) -> Input {
         more: 0,
         reason: None,
     });
+    let files = files.iter().map(|path| WireFileInside {
+        file: path.clone(),
+        is: "has_none".to_string(),
+        definitions: Vec::new(),
+        reason: None,
+    });
     reply(Answer::Inside {
         folders: folders.collect(),
-        files: Vec::new(),
+        files: files.collect(),
     })
 }
 

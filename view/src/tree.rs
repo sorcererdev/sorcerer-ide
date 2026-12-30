@@ -36,6 +36,8 @@ pub(crate) struct Tree {
     rows: Vec<TreeRow>,
     /// The row that a key acts on.
     cursor: usize,
+    /// Where the cursor is to go, while the core has not said all that is on the way there and no person has moved it.
+    wanted: Option<PlaceInTheTree>,
     scroll: Scroll,
 }
 
@@ -81,6 +83,13 @@ pub(crate) struct PathsDue {
     pub files: Vec<String>,
 }
 
+/// The line of the code that the tree opens on, counted from 1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PlaceInTheTree {
+    pub file: String,
+    pub line: usize,
+}
+
 /// What a person wants in the document who takes the row with the cursor.
 pub(crate) enum Taken {
     /// The definition at `node` of `file`, or the whole file.
@@ -99,6 +108,7 @@ impl Default for Tree {
             open: BTreeMap::from([(ROOT.to_string(), root)]),
             rows: Vec::new(),
             cursor: 0,
+            wanted: None,
             scroll: Scroll::default(),
         }
     }
@@ -122,6 +132,31 @@ impl Tree {
 
     // --- What the core is asked ---
 
+    /// The tree opens, and all that is open in it is read again. With a `place` its folders and its file are open too, and
+    /// the cursor goes there. With none the tree is as it was left.
+    pub(crate) fn opened_on(&mut self, place: Option<PlaceInTheTree>) {
+        if let Some(place) = &place {
+            self.open_down_to(&place.file);
+        }
+        self.wanted = place;
+        self.have_all_read();
+        self.go_to_the_place_wanted();
+    }
+
+    /// Opens the folders on the way to `file`, and the file. What is known of them is shown at once.
+    fn open_down_to(&mut self, file: &str) {
+        let ends = file.match_indices('/').map(|(end, _)| end);
+        let folders = ends.map(|end| (&file[..end], PathIs::Folder));
+        for (path, is) in folders.chain([(file, PathIs::File)]) {
+            let is_open = self.open.get(path).is_some_and(|open| open.is == is);
+            if !is_open {
+                self.open
+                    .insert(path.to_string(), OpenPath::just_opened(is));
+            }
+        }
+        self.make_the_rows();
+    }
+
     /// Has every open path read again. What is known of each is shown until then.
     pub(crate) fn have_all_read(&mut self) {
         for open in self.open.values_mut() {
@@ -129,12 +164,42 @@ impl Tree {
         }
     }
 
-    /// Has the file at `path` and the folder that it is in read again, where they are open.
-    pub(crate) fn have_the_file_read(&mut self, path: &str) {
-        for path in [path, folder_of(path)] {
+    /// Something became of `file`: it was changed, made, deleted or renamed, or it is not what a row says of it. It is
+    /// read again where it is open, and so is the open folder that shows it.
+    ///
+    /// A folder that is closed has nothing to read again. Where the core never spoke of that folder it may be as new as
+    /// the file: for `src/new/a.rs` the open `src` is read again, which has no `new` yet.
+    pub(crate) fn hear_of_a_file(&mut self, file: &str) {
+        let shown = self.in_the_nearest_open_folder(file);
+        let folder = folder_of(shown);
+        let is_closed_in_it = shown != file && self.has_the_folder(folder, shown);
+        let folder = (!is_closed_in_it).then_some(folder);
+        for path in folder.into_iter().chain([file]) {
             if let Some(open) = self.open.get_mut(path) {
                 open.reading = Reading::Due;
             }
+        }
+    }
+
+    /// `src/new` for `src/new/deep/a.rs`, where `src` is open and `src/new` is not: what an open folder would show of
+    /// `path`. The root is always open.
+    fn in_the_nearest_open_folder<'path>(&self, path: &'path str) -> &'path str {
+        let folder = folder_of(path);
+        if self.open.contains_key(folder) {
+            path
+        } else {
+            self.in_the_nearest_open_folder(folder)
+        }
+    }
+
+    /// Whether the core said that the folder at `path` is in `folder`.
+    fn has_the_folder(&self, folder: &str, path: &str) -> bool {
+        let is_it = |entry: &WireEntry| {
+            kind_of(entry) == Some(PathIs::Folder) && path_in(folder, &entry.name) == path
+        };
+        match self.open.get(folder).map(|open| &open.inside) {
+            Some(Inside::Entries(entries, _)) => entries.iter().any(is_it),
+            _ => false,
         }
     }
 
@@ -184,7 +249,8 @@ impl Tree {
 
     // --- What the core says ---
 
-    /// Takes what is in these `folders` and `files`. The cursor and the window stay on the rows that they are on. Where the
+    /// Takes what is in these `folders` and `files`. The cursor goes nearer to the place that the tree opened on, until it
+    /// is there or a person moves it. After that it stays on its row.
     /// cursor's row went, the cursor is on the row that is at its place now.
     ///
     /// The core answers as much at once as it can in a moment. What it was asked for and has not come to is due again.
@@ -205,6 +271,7 @@ impl Tree {
         if was_not_read && !self.the_cursors_path_is_not_read() {
             self.show_what_is_below_the_cursor();
         }
+        self.go_to_the_place_wanted();
     }
 
     /// The core answered nothing but `why`, which each path that it was asked for says.
@@ -216,6 +283,7 @@ impl Tree {
         }
         self.have_what_is_awaited(Reading::Done);
         self.make_the_rows();
+        self.go_to_the_place_wanted();
     }
 
     fn have_what_is_awaited(&mut self, reading: Reading) {
@@ -261,13 +329,13 @@ impl Tree {
         }
     }
 
-    /// Nothing is at `path` any more: it closes, and the folder that it was in is read again.
+    /// Nothing is at `path` any more: it closes, and the open folder that showed it is read again.
     fn take_the_end_of(&mut self, path: &str) {
         if path == ROOT {
             return self.put_inside(ROOT, nothing_as(Some("the folder is gone")));
         }
         self.open.remove(path);
-        self.have_the_file_read(path);
+        self.hear_of_a_file(path);
     }
 
     /// Closes what was open in `folder` and is not among its `entries` now, or is something else.
@@ -285,23 +353,20 @@ impl Tree {
 
     // --- The rows ---
 
-    /// Works out the rows. The cursor and the top of the window stay on what they are on.
+    /// Works out the rows. The cursor stays on what it is on, and that stays where it is on the screen: the rows that come
+    /// or go above it move under nobody's hand. Where its row went, the cursor is on the one that is at its place now.
     fn make_the_rows(&mut self) {
-        let name_at = |row: usize| self.rows.get(row).map(|row| row.name.clone());
-        let (cursor, top) = (name_at(self.cursor), name_at(self.scroll.top()));
+        let was_on = self.rows.get(self.cursor).map(|row| row.name.clone());
+        let above_it = self.cursor.saturating_sub(self.scroll.top());
         let was_in_sight = self.scroll.shows(self.cursor);
         let mut rows = Vec::new();
         self.add_the_rows_in(ROOT, 0, &mut rows);
         self.rows = rows;
 
-        let place_of = |name: Option<RowName>| {
-            let name = name?;
-            self.rows.iter().position(|row| row.name == name)
-        };
         let last = self.rows.len().saturating_sub(1);
-        let cursor = place_of(cursor).unwrap_or(self.cursor.min(last));
-        let top = place_of(top).unwrap_or(self.scroll.top());
-        self.cursor = cursor;
+        let its_row = was_on.and_then(|name| self.rows.iter().position(|row| row.name == name));
+        self.cursor = its_row.unwrap_or(self.cursor.min(last));
+        let top = self.cursor.saturating_sub(above_it);
         self.scroll = self.scroll.beginning_at(top, self.rows.len());
         if was_in_sight {
             self.show_the_cursor();
@@ -437,6 +502,39 @@ impl Tree {
         }
     }
 
+    /// A person goes over the rows or takes one. From now on the cursor goes where they send it, and not to the place that
+    /// the tree opened on. With no row there yet nobody could, and the place stays wanted.
+    pub(crate) fn a_person_goes_over_it(&mut self) {
+        if !self.rows.is_empty() {
+            self.wanted = None;
+        }
+    }
+
+    /// Puts the cursor on the row nearest to the place wanted: the smallest definition around the line, else the file, else
+    /// the deepest folder on the way there. Once all of that way has been read the cursor is there, and what changes later
+    /// moves it no more.
+    fn go_to_the_place_wanted(&mut self) {
+        let Some(place) = self.wanted.clone() else {
+            return;
+        };
+        let is_on_the_way = |row: &TreeRow| is_on_the_way_to(&place, row);
+        if let Some(nearest) = self.rows.iter().rposition(is_on_the_way) {
+            self.cursor = nearest;
+            if !self.scroll.shows(nearest) {
+                self.show_the_cursor_in_the_middle();
+            }
+        }
+        if self.has_read_the_way_to(&place.file) {
+            self.wanted = None;
+        }
+    }
+
+    fn has_read_the_way_to(&self, file: &str) -> bool {
+        let is_on_it = |path: &str| path == file || is_below(file, path);
+        let mut way = self.open.iter().filter(|(path, _)| is_on_it(path));
+        way.all(|(_, open)| open.reading == Reading::Done)
+    }
+
     fn go_to(&mut self, row: usize) {
         self.cursor = row.min(self.rows.len().saturating_sub(1));
         self.show_the_cursor();
@@ -474,6 +572,14 @@ impl Tree {
             let last_row = self.rows.len().saturating_sub(1);
             self.cursor = self.cursor.clamp(first, last).min(last_row);
         }
+    }
+
+    /// The window begins half its height above the cursor: a row out of sight is seen with what is around it.
+    fn show_the_cursor_in_the_middle(&mut self) {
+        let above = self.scroll.rows_shown() / 2;
+        let top = self.cursor.saturating_sub(above);
+        self.scroll = self.scroll.beginning_at(top, self.rows.len());
+        self.show_the_cursor();
     }
 
     fn show_the_cursor(&mut self) {
@@ -551,6 +657,17 @@ fn kind_of(entry: &WireEntry) -> Option<PathIs> {
         "folder" => Some(PathIs::Folder),
         "file" => Some(PathIs::File),
         _ => None,
+    }
+}
+
+/// Whether `row` is of a folder around the file of `place`, of that file, or of a definition around its line.
+fn is_on_the_way_to(place: &PlaceInTheTree, row: &TreeRow) -> bool {
+    match (&row.name, &row.is) {
+        (RowName::Path(path), _) => *path == place.file || is_below(&place.file, path),
+        (RowName::Definition { file, .. }, TreeRowIs::Definition { lines, .. }) => {
+            *file == place.file && (lines.0..=lines.1).contains(&place.line)
+        }
+        _ => false,
     }
 }
 

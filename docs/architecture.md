@@ -1474,8 +1474,14 @@ for the view's tests); the core never names them.
   told, and the text is broken anew for the rest in the same input. The place that a new width holds is held here too, so
   the same rows are there once the tree closes. The value holds the open paths, what the core said is inside each, and the
   rows, which are worked out when one of these changes and not for each key. It is kept while the tree is closed.
-  An open path is **due** when it opens, when the tree opens, at `read_again`, after a new connection, and for its file
-  after a row was refused. What is due is asked for in one request (`inside`, 256 paths at most), behind all else and only
+  It opens on the code under the cursor: the folders down to its file and the file are open, and each answer takes the
+  tree's cursor nearer, to the smallest definition around the line, else to the file, else to the deepest folder there.
+  That place is wanted until all of the way there is read or a person goes over the rows; from then on the cursor stays
+  on its row, whatever changes, and that row on its height of the screen.
+  An open path is **due** when it opens, when the tree opens, at `read_again`, when the window becomes the active one, at
+  another list of the repository, and after a new connection. A push that names a file, or a block of one, makes that file
+  due and the nearest open folder above it, unless that shows the file's folder as a closed one already. A row that was
+  refused does the same. What is due is asked for in one request (`inside`, 256 paths at most), behind all else and only
   while the tree is open. A path that the reply leaves out is due again. Where a reply has nothing at all, or is a
   refusal, each path that was asked for says why, and is asked for no more. No key waits for any of this, but for
   `take_row`, which is an `add_block` and waits for its block. On a folder it opens or closes that and ends its row of

@@ -632,6 +632,7 @@ impl View {
     /// again has its text. While a definition is being deleted all of it is passed over, as the document is read
     /// again once the core has answered.
     pub(super) fn take_push(&mut self, push: &Push) {
+        self.have_the_tree_follow(push);
         if self.exchange.is_deleting() && !matches!(push, Push::Tasks { .. }) {
             return;
         }
@@ -924,11 +925,12 @@ impl View {
 
     // --- The disk ---
 
-    /// Has the core look at the disk, once the document is there. Before that and while the core is gone
-    /// nothing is asked.
-    pub(super) fn have_the_core_look_if_it_is_there(&mut self) {
+    /// Has the core look at the disk, and then say again what is in all that is open in the tree. Before the document is
+    /// there and while the core is gone nothing is asked.
+    pub(super) fn have_the_disk_looked_at(&mut self) {
         if self.has_opened() {
             self.exchange.have_the_core_look();
+            self.tree.have_all_read();
         }
     }
 }

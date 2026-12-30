@@ -7,7 +7,7 @@ mod support;
 use sorcerer_ide::protocol::messages::WireBlock;
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Input;
-use support::{A_PATH, Chance, Desk, run};
+use support::{Chance, Desk, run};
 
 const SEEDS: std::ops::Range<u64> = 0..80;
 
@@ -45,8 +45,7 @@ fn whatever_is_pressed_in_the_tree_the_code_is_as_before() {
 
         for block in &blocks_before {
             let mut blocks = desk.view.blocks().iter();
-            let stays = blocks.any(|now| now == block || is_the_whole_file(now));
-            assert!(stays, "{so_far}");
+            assert!(blocks.any(|now| has_all_of(now, block)), "{so_far}");
         }
         assert!(desk.view.blocks().iter().all(|block| !block.unsaved));
         if desk.view.blocks() == blocks_before && !so_far.contains("enter") {
@@ -55,8 +54,9 @@ fn whatever_is_pressed_in_the_tree_the_code_is_as_before() {
     }
 }
 
-fn is_the_whole_file(block: &WireBlock) -> bool {
-    block.file == A_PATH && block.kind == "file"
+/// Whether `now` shows all that `block` did: a block may be taken in by a larger one that was added.
+fn has_all_of(now: &WireBlock, block: &WireBlock) -> bool {
+    now.file == block.file && now.lines.0 <= block.lines.0 && block.lines.1 <= now.lines.1
 }
 
 /// A desk with a block of one function, in a repository with some folders, of which Git ignores one.

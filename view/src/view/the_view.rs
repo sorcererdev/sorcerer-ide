@@ -235,7 +235,7 @@ impl View {
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
-            Input::BecameActive => self.have_the_core_look_if_it_is_there(),
+            Input::BecameActive => self.have_the_disk_looked_at(),
             Input::StarsMoveOn => self.move_the_stars_on(),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),

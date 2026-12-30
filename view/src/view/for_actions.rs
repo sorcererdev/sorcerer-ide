@@ -91,6 +91,7 @@ impl View {
     pub(crate) fn scroll_with_the_wheel(&mut self) {
         let rows = self.rows_turned().unwrap_or(0);
         if self.has_the_tree_open() {
+            self.tree.a_person_goes_over_it();
             self.tree.scrolled(rows);
         } else if self.has_the_review_open() {
             self.in_the_panel(|panel| panel.scrolled(rows));

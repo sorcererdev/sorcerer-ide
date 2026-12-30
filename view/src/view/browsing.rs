@@ -1,13 +1,13 @@
 //! What a person does in the tree of the files, and what the core says to it.
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireRefusal};
+use sorcerer_ide::protocol::messages::{Answer, Push, Reply, Request, WireRefusal};
 
 use crate::actions::action::PanelAction;
 use crate::actions::row::Ran;
 use crate::frame::Side;
 use crate::keys::built_in::TREE_PANEL;
 use crate::keys::key_state::OpenPanel;
-use crate::tree::Taken;
+use crate::tree::{PlaceInTheTree, Taken};
 use crate::view::View;
 use crate::view::finding::why_it_is_not_shown;
 use crate::view::from_core::why_not_done;
@@ -19,8 +19,8 @@ const NO_ANSWER_ABOUT_WHAT_IS_INSIDE: &str = "the core did not say what is in it
 impl View {
     // --- What the keys do ---
 
-    /// Opens the tree as it was when it closed, and has all that is open in it read again. Nothing waits for that: the keys
-    /// go over the rows that are there.
+    /// Opens the tree on the code under the cursor, and has all that is open in it read again. Nothing waits for that: the
+    /// keys go over the rows that are there.
     ///
     /// An indent that nobody typed after goes out first, and then this runs again.
     pub(super) fn open_the_tree(&mut self) -> Ran {
@@ -31,12 +31,27 @@ impl View {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
-        self.tree.have_all_read();
+        let place = self.place_in_the_code();
         self.open_a_panel(OpenPanel::Tree);
+        self.tree.opened_on(place);
         Ran::GoesOn
     }
 
+    /// The file and the line of the cursor. `None` where the document has no block to put one in.
+    fn place_in_the_code(&self) -> Option<PlaceInTheTree> {
+        let head = self.first_head()?;
+        let block = self.block_number(head.block)?;
+        let above = block.text.get(..head.byte).unwrap_or(&block.text);
+        Some(PlaceInTheTree {
+            file: block.file.clone(),
+            line: block.lines.0 + above.matches('\n').count(),
+        })
+    }
+
     pub(super) fn run_in_the_tree(&mut self, action: PanelAction) -> Ran {
+        if action != PanelAction::ReadAgain {
+            self.tree.a_person_goes_over_it();
+        }
         match action {
             PanelAction::Row(step) => self.tree.go(step),
             PanelAction::OpenRow => self.tree.open_or_close(),
@@ -112,9 +127,35 @@ impl View {
     /// The row of `file` that was taken is not shown, which is said. The row may be old, so the file is read again. What was
     /// typed behind it was for the block, and is let go.
     pub(super) fn stay_in_the_tree_after(&mut self, file: &str, refusal: &WireRefusal) {
-        self.tree.have_the_file_read(file);
+        self.tree.hear_of_a_file(file);
         self.exchange.let_go_of_the_keys_in_line();
         self.end_the_row_saying(why_it_is_not_shown(refusal));
+    }
+
+    /// What the core tells of has the open rows that it may be about read again. A closed tree asks nothing, and is read
+    /// again when it opens.
+    ///
+    /// A new list of the blocks gives in full only those that are new or are other than before. Only their files count.
+    pub(super) fn have_the_tree_follow(&mut self, push: &Push) {
+        let files = match push {
+            Push::ToReview { file, .. } => vec![file.clone()],
+            Push::BlockChanged { change, .. } => self.files_of_the_block(change.block),
+            Push::BlockLost { block, .. } => self.files_of_the_block(*block),
+            Push::BlocksChanged { blocks, .. } => {
+                blocks.iter().map(|block| block.file.clone()).collect()
+            }
+            Push::ListRead { .. } => return self.tree.have_all_read(),
+            Push::FileSaved { .. } | Push::Tasks { .. } => return,
+        };
+        for file in files {
+            self.tree.hear_of_a_file(&file);
+        }
+    }
+
+    /// The file of block `number`, and none where the document does not have it.
+    fn files_of_the_block(&self, number: u64) -> Vec<String> {
+        let block = self.block_number(number);
+        block.map(|block| block.file.clone()).into_iter().collect()
     }
 
     // --- What it shows ---

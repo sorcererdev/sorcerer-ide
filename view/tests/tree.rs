@@ -5,13 +5,15 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{
-    Answer, Request, WireDefinitionInside, WireEntry, WireFileInside, WireFolder, WireNode,
-};
-use sorcerer_ide_view::frame::{Side, SideRowIs};
+use sorcerer_ide::protocol::messages::{Request, WireEntry, WireFolder};
+use sorcerer_ide_view::frame::SideRowIs;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, refused};
+use support::by_hand::refused;
+use support::tree::{
+    TO_THE_FILE, asked, definition, entry, fifty_files, file, folder, inside, looks_inside,
+    open_the_tree_at_the_cursor, row_at_the_cursor, rows, side, the_root_has, view_with_the_tree,
+};
 use support::{
     A_PATH, Desk, SYSTEM_CLOCK_PATH, VERSION_A, block, press, run, view_of_blocks_with_mapping,
 };
@@ -21,38 +23,10 @@ const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const NOW: &str = "fn now(&self) -> SystemTime {";
 const AT: &str = "pub fn at(time: SystemTime) -> Self {";
 
-/// The keys that open the folders down to `fixed_clock.rs` and then that file, from the first row of a tree with nothing
-/// open. The cursor is on the file then.
-const TO_THE_FILE: &str = "l l l l l l l";
-
 const NO_CODE: &str = "this row is no code: there is nothing to show";
 const CHANGED_SINCE: &str = "it changed since it was listed: choose again";
 
 // --- What is shown -------------------------------------------------------------------------------------
-
-fn side(view: &View) -> Side {
-    view.frame().side.expect("the tree is open")
-}
-
-/// The rows without the blanks before a mark and at the end: ` ▾ src ◦`.
-fn rows(view: &View) -> Vec<String> {
-    side(view).rows.iter().map(|row| short(&row.text)).collect()
-}
-
-fn short(text: &str) -> String {
-    let text = text.trim_end();
-    match text.strip_suffix(['●', '◦']) {
-        Some(before) => format!("{} {}", before.trim_end(), &text[before.len()..]),
-        None => text.to_string(),
-    }
-}
-
-/// The row with the tree's cursor.
-fn row_at_the_cursor(view: &View) -> String {
-    let side = side(view);
-    let cursor = side.cursor.expect("the cursor is on a row");
-    short(&side.rows[cursor].text)
-}
 
 /// The place and the name of each block.
 fn blocks(view: &View) -> Vec<(&str, &str)> {
@@ -62,84 +36,12 @@ fn blocks(view: &View) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// How many times the core was asked what is inside something.
-fn looks_inside(desk: &Desk) -> usize {
-    let seen = desk.link.requests_seen();
-    let is_one = |request: &&Request| matches!(request, Request::Inside { .. });
-    seen.iter().filter(is_one).count()
-}
-
+/// Opens the tree and closes all that is open in it, so that the cursor is on a folder in the root.
 fn open_the_tree(desk: &mut Desk) {
-    run(&mut desk.view, "tree");
-    desk.let_the_reply_come();
-}
-
-// --- A core by hand ------------------------------------------------------------------------------------
-
-/// A view with one block, whose tree is open and has asked for the root.
-fn view_with_the_tree() -> View {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\ntwo\n")]);
-    run(&mut view, "tree");
-    assert_eq!(asked(&mut view), (vec!["".to_string()], vec![]));
-    view
-}
-
-/// The folders and the files that the view asks for now.
-fn asked(view: &mut View) -> (Vec<String>, Vec<String>) {
-    match view.next_request() {
-        Some(Request::Inside { folders, files }) => (folders, files),
-        other => panic!("it does not ask what is inside: {other:?}"),
+    open_the_tree_at_the_cursor(desk);
+    while !row_at_the_cursor(&desk.view).starts_with(" ▸") {
+        desk.press("h");
     }
-}
-
-fn entry(name: &str, is: &str) -> WireEntry {
-    WireEntry {
-        name: name.to_string(),
-        is: is.to_string(),
-        ignored: false,
-        leads_to: None,
-    }
-}
-
-fn folder(path: &str, entries: Vec<WireEntry>) -> WireFolder {
-    WireFolder {
-        path: path.to_string(),
-        is: "there".to_string(),
-        entries,
-        more: 0,
-        reason: None,
-    }
-}
-
-fn file(path: &str, is: &str, definitions: Vec<WireDefinitionInside>) -> WireFileInside {
-    WireFileInside {
-        file: path.to_string(),
-        is: is.to_string(),
-        definitions,
-        reason: None,
-    }
-}
-
-fn definition(name: &str, lines: (usize, usize)) -> WireDefinitionInside {
-    WireDefinitionInside {
-        node: WireNode {
-            position: 1,
-            version: "0".repeat(8),
-            hash: "0".repeat(8),
-        },
-        word: "fn".to_string(),
-        name: name.to_string(),
-        lines,
-    }
-}
-
-fn inside(folders: Vec<WireFolder>, files: Vec<WireFileInside>) -> Input {
-    answered(Answer::Inside { folders, files })
-}
-
-/// The core says that the root has `entries`.
-fn the_root_has(view: &mut View, entries: Vec<WireEntry>) {
-    view.take(inside(vec![folder("", entries)], vec![]));
 }
 
 // --- Opening and closing -------------------------------------------------------------------------------
@@ -242,20 +144,21 @@ fn what_begins_a_line_closes_the_tree_first() {
 }
 
 #[test]
-fn the_tree_is_as_it_was_left_when_it_opens_again() {
+fn what_was_open_is_open_when_it_opens_again() {
     let mut desk = Desk::on_version_a();
-    open_the_tree(&mut desk);
-    desk.press(TO_THE_FILE);
-    desk.press("j j");
-    let before = desk.view.frame();
+    open_the_tree_at_the_cursor(&mut desk);
+    desk.press("G l");
+    let before = side(&desk.view).rows;
+    assert!(before.len() > 10, "the other file is open too");
 
     desk.press("q");
     let looks = looks_inside(&desk);
     run(&mut desk.view, "tree");
 
-    assert_eq!(desk.view.frame(), before, "at once, and before any answer");
+    let opened = desk.view.frame();
+    assert_eq!(side(&desk.view).rows, before, "before any answer");
     desk.let_the_reply_come();
-    assert_eq!(desk.view.frame(), before);
+    assert_eq!(desk.view.frame(), opened);
     assert_eq!(looks_inside(&desk), looks + 1, "one request for all of it");
 }
 
@@ -282,11 +185,7 @@ fn no_key_of_the_code_does_anything_while_the_tree_is_open() {
 #[test]
 fn the_wheel_moves_the_tree_and_takes_its_cursor_along() {
     let mut view = view_with_the_tree();
-    let names: Vec<String> = (0..50).map(|number| format!("f{number:02}")).collect();
-    the_root_has(
-        &mut view,
-        names.iter().map(|name| entry(name, "file")).collect(),
-    );
+    the_root_has(&mut view, fifty_files());
     let text = view.frame().rows;
 
     view.take(Input::Wheel { rows: 5 });
@@ -299,11 +198,7 @@ fn the_wheel_moves_the_tree_and_takes_its_cursor_along() {
 #[test]
 fn the_list_of_keys_takes_rows_from_the_tree_and_the_text_alike() {
     let mut view = view_with_the_tree();
-    let names: Vec<String> = (0..50).map(|number| format!("f{number:02}")).collect();
-    the_root_has(
-        &mut view,
-        names.iter().map(|name| entry(name, "file")).collect(),
-    );
+    the_root_has(&mut view, fifty_files());
     press(&mut view, "G");
     assert_eq!(rows(&view).len(), 20);
 
@@ -645,7 +540,7 @@ fn the_mark_comes_with_the_block_and_goes_with_it() {
 
     desk.press("G k o space x");
     assert_eq!(desk.view.blocks().len(), 1);
-    open_the_tree(&mut desk);
+    open_the_tree_at_the_cursor(&mut desk);
 
     assert_eq!(rows(&desk.view)[8], "             fn now");
 }

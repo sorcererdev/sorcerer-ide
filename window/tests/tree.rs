@@ -59,12 +59,12 @@ fn the_tree_is_painted_at_the_left_and_the_text_has_what_it_leaves(cx: &mut Test
     let column = character_width(&window, cx);
     let alone = last_painted(&window, cx);
 
-    cx.simulate_keystrokes("space e l");
+    cx.simulate_keystrokes("space e");
 
     let painted = last_painted(&window, cx);
     assert!(is_near(side(&painted).width, column * 32.));
-    assert_eq!(rows(&painted)[1], "   ▸ platform                 ◦");
-    assert_eq!(text_of_the_last_row(&painted), "src");
+    assert_eq!(rows(&painted)[1], "   ▾ platform                 ◦");
+    assert_eq!(text_of_the_last_row(&painted), A_PATH);
     let band = &painted.bands[0].span;
     assert!(is_near(band.to_x, px(800.) - side(&painted).width));
 
@@ -97,7 +97,7 @@ fn the_row_with_the_trees_cursor_has_the_stronger_band_and_the_text_no_cursor(
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("space e l j");
+    cx.simulate_keystrokes("space e g g j");
 
     let painted = last_painted(&window, cx);
     let band = side(&painted).band.as_ref().expect("a band");
@@ -114,7 +114,7 @@ fn a_row_that_stands_back_is_in_the_color_of_the_status_row(cx: &mut TestAppCont
     core.disk.ignore("target");
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("space e");
+    cx.simulate_keystrokes("space e g g h");
 
     let painted = last_painted(&window, cx);
     let palette = palette_of(&painted);
@@ -156,7 +156,7 @@ fn the_tree_is_in_the_first_paint_after_its_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         rows(&last_painted(&window, cx))[0],
-        " ▸ src                        ◦"
+        " ▾ src                        ◦"
     );
 }
 
