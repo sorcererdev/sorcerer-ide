@@ -71,15 +71,22 @@ pub(in crate::review) fn about(review: &Review, agent: AgentSeen) -> AgentNow {
 fn rows_in(review: &Review, copy: &mut Reviewed, file: &FilePath, times: usize) -> Vec<Row> {
     // In a file that cannot be read the hunks are what they were.
     let _ = catch_up(review, copy, file);
+    let of_the_whole = copy.rows_of_the_whole(file);
+    if copy.is_new(file) {
+        return of_the_whole;
+    }
     let hunks = copy.to_review_in(file);
     let Some(held) = copy.hunks_of(file).filter(|_| !hunks.is_empty()) else {
-        return Vec::new();
+        return of_the_whole;
     };
-    match definitions_around(review, file, held, &hunks) {
-        Err(Refusal::TextChanged { .. }) if times > 1 => rows_in(review, copy, file, times - 1),
+    let of_its_lines = match definitions_around(review, file, held, &hunks) {
+        Err(Refusal::TextChanged { .. }) if times > 1 => {
+            return rows_in(review, copy, file, times - 1);
+        }
         Err(_) => rows_of(file, hunks.into_iter().map(|hunk| (hunk, None)).collect()),
         Ok(found) => rows_of(file, hunks.into_iter().zip(found).collect()),
-    }
+    };
+    of_the_whole.into_iter().chain(of_its_lines).collect()
 }
 
 /// The definition around each of `hunks`, which are all that are to review in `held`.
@@ -95,7 +102,7 @@ fn definitions_around(
         .collect();
     let request = DefinitionsHoldingRequest {
         file: file.clone(),
-        version: held.version(),
+        version: held.text().version(),
         lines: places.iter().flatten().copied().collect(),
     };
     let mut found = definitions_holding(&review.workspace, &request)?.into_iter();

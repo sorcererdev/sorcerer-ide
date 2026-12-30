@@ -753,6 +753,7 @@ fn wire_event(event: Event) -> WireEvent {
             file,
             version,
             author,
+            ..
         } => WireEvent {
             what: "file_created".to_string(),
             file: file.as_str().to_string(),
@@ -765,6 +766,7 @@ fn wire_event(event: Event) -> WireEvent {
             file,
             version,
             author,
+            ..
         } => WireEvent {
             what: "file_deleted".to_string(),
             file: file.as_str().to_string(),

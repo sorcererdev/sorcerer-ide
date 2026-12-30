@@ -914,6 +914,14 @@ The program does not start it yet: its store, its messages and its panel come ne
   the history. `reject` puts the old lines back by `documents`' `type_in_files`, as one step of a document's history,
   and holds the review's lock until the hunks are out. An undo has them again. A last line with no line end
   gets one when it comes back above another line.
+- **A file that an agent made, deleted or renamed has a mark** (`FileMarks`, `DeletedFile`), and a row by it. The events
+  of `workspace` carry what the marks need: the text a file was made with and the change that led to it, and the text it
+  had when it was deleted. A new file is one row while no line of it is reviewed, and after that its hunks have rows
+  like any other's. A deleted file is kept with its hunks. When a file is made at its path again, or the disk has one
+  there, it is that file, changed.
+- **A reject of such a row acts at once and is no step of the history.** It deletes the file, makes it again
+  (`bring_file_back`, which takes a text that does not parse) or renames it back, with the review's lock free, as those
+  parse. A refusal, as when the old path is taken, is told, and the row stays.
 
 
 ## The view and the window

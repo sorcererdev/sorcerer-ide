@@ -75,6 +75,7 @@ fn new_file_dropped(
     let event = Event::FileDeleted {
         file: request.file.clone(),
         version: new.text().version(),
+        text: new.text().clone(),
         author: request.author,
     };
     Outcome::told(open.gone(&request.file), vec![event])

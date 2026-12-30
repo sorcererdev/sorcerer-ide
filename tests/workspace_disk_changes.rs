@@ -136,6 +136,7 @@ fn gone_from_the_disk(path: &str, text: &str) -> Event {
     Event::FileDeleted {
         file: file(path),
         version: Text::new(text).version(),
+        text: Text::new(text),
         author: Author::Disk,
     }
 }

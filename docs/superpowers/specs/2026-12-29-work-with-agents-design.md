@@ -89,6 +89,10 @@ end of the file it goes with the rest.
 - Renamed: the hunks go with the file. Reject renames it back, and is refused while the old path is taken.
 - **Here the approved model does not hold:** `u` cannot undo these three rejects, as deleting and renaming
   act on the disk at once. A file made, deleted or renamed by a person or the disk is no row.
+- **As built:** a new file with a reviewed line has the rows of its hunks in place of its own. A file made where an
+  agent had deleted one is the old file, changed: an agent that rewrites a file this way hides nothing. A file that
+  an agent made and an agent deleted leaves nothing to review. Two renames are one, from the first path. The deleted
+  text is held from the event itself, broken or not, and a reject makes it again with that very text.
 
 **An agent is a session of one run of the core:** the store counts the runs. So session 1 after a restart
 is another agent than session 1 before it, which is listed as `session 1 of 12-29 14:05`. Rows are grouped

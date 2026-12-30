@@ -19,12 +19,17 @@ use sorcerer_ide::review::queries::hunks_of_file::hunks_of_file;
 use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::review::{AgentSeen, Decided, Hunk, Row, RowIs, RowSeen, ToReview};
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, LastChanges, SessionNumber, TextEdit, TimeOfTheVersion};
 
 use super::document_core::{Core, file};
+use super::fixed_clock::held;
 use super::moved_clock::MovedClock;
 
 /// The two agents of the tests, sessions 1 and 2. They are connected at 1,000 seconds.
@@ -176,12 +181,56 @@ impl ReviewCore {
         let is_it = |row: &Row| match &row.what {
             RowIs::Definition { name: its, .. } => its == name,
             RowIs::RestOfFile => name.is_empty(),
+            RowIs::NewFile | RowIs::DeletedFile | RowIs::Renamed { .. } => false,
         };
         let rows = self.rows();
         let found = rows.iter().find(|row| is_it(row));
         found
             .unwrap_or_else(|| panic!("no row {name} in {rows:?}"))
             .clone()
+    }
+
+    pub fn makes(&self, author: Author, path: &str, text: &str) {
+        let request = CreateFileRequest {
+            file: file(path),
+            text: text.to_string(),
+            author,
+        };
+        create_file(&self.core.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    pub fn deletes(&self, author: Author, path: &str) {
+        let request = DeleteFileRequest {
+            file: file(path),
+            node: held(self.core.node(path, "file").id),
+            author,
+        };
+        delete_file(&self.core.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    pub fn renames(&self, author: Author, from: &str, to: &str) {
+        let request = RenameFileRequest {
+            file: file(from),
+            to: file(to),
+            author,
+        };
+        rename_file(&self.core.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    /// Something changed on the disk, and the core looks at every file that it holds.
+    pub fn looks_at_the_disk(&self) {
+        self.core.disk.tell_something_changed();
+        while take_in_from_disk(&self.core.workspace).unwrap() == MoreWaits::Yes {}
+        self.follow();
+    }
+
+    /// The text of the file, or `None` when it is not there.
+    pub fn try_text(&self, path: &str) -> Option<String> {
+        let now = file_text(&self.core.workspace, &file(path));
+        now.ok().map(|now| now.text)
     }
 
     /// The person accepts `rows` as they read them.

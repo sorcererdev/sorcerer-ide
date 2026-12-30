@@ -367,6 +367,7 @@ pub(in crate::workspace) fn deleted_by_the_disk(path: &FilePath, held: &OpenFile
     Event::FileDeleted {
         file: path.clone(),
         version: held.text().version(),
+        text: held.text().clone(),
         author: Author::Disk,
     }
 }

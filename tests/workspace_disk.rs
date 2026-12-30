@@ -264,6 +264,7 @@ fn a_file_deleted_with_nothing_unsaved_is_announced_by_one_command_and_no_query(
     let gone = Event::FileDeleted {
         file: file(A_PATH),
         version: a_now.version,
+        text: Text::new(VERSION_A),
         author: Author::Disk,
     };
     assert_eq!(announced.take(), [gone]);

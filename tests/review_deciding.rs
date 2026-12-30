@@ -51,6 +51,7 @@ fn groups(core: &ReviewCore) -> Vec<(Vec<AgentSeen>, Vec<RowInShort>)> {
                 let what = match row.what {
                     RowIs::Definition { word, name } => format!("{word} {name}"),
                     RowIs::RestOfFile => "the rest".to_string(),
+                    of_a_whole_file => panic!("{of_a_whole_file:?}"),
                 };
                 (what, row.lines)
             });

@@ -7,15 +7,38 @@ use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_afte
 use crate::workspace::{ChangeMade, Event, FilePath};
 
 /// The `follow_changes` command: takes the hunks of each file through `events`, in order, as `workspace` announced
-/// them.
+/// them, and notes the files that agents made, deleted and renamed.
 ///
 /// A change that a file's hunks went through before is passed over, as a command may have caught them up. Where one
-/// before it is missing, the workspace is asked for all that came since. An event that changes no text does nothing.
+/// before it is missing, the workspace is asked for all that came since. A file that somebody made, deleted or renamed
+/// is as the event says, whatever it was caught up to: what came after that comes in the events after it.
 pub fn follow_changes(review: &Review, events: &[Event]) {
     let mut reviewed = review.held.locked();
-    for (file, change) in events.iter().filter_map(ChangeMade::told_by) {
-        let changes = with_those_missing(review, &reviewed, file, change);
-        reviewed.follow(file, &changes, |agent| about(review, agent));
+    for event in events {
+        follow_one(review, &mut reviewed, event);
+    }
+}
+
+fn follow_one(review: &Review, reviewed: &mut Reviewed, event: &Event) {
+    let about = |agent| about(review, agent);
+    match event {
+        Event::FileChanged { .. } => {
+            let (file, change) = ChangeMade::told_by(event).expect("it tells of a change");
+            let changes = with_those_missing(review, reviewed, file, change);
+            reviewed.follow(file, &changes, about);
+        }
+        Event::FileCreated {
+            file,
+            text,
+            last_change,
+            author,
+            ..
+        } => reviewed.made(file, text, *last_change, *author, about),
+        Event::FileDeleted {
+            file, text, author, ..
+        } => reviewed.deleted(file, text, *author, about),
+        Event::FileRenamed { from, to, author } => reviewed.renamed(from, to, *author, about),
+        Event::FileUnreadable { .. } | Event::FileSaved { .. } | Event::FileSettled { .. } => {}
     }
 }
 

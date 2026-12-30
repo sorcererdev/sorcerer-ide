@@ -12,8 +12,13 @@ use super::line_edit::{LineEdit, equal_ends, lines_of};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HunkNumber(pub u64);
 
+impl HunkNumber {
+    /// Of the one hunk that a deleted file is shown as. No hunk in a file has it.
+    pub const OF_A_DELETED_FILE: HunkNumber = HunkNumber(0);
+}
+
 /// The numbers that hunks still get.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct HunkNumbers {
     next: HunkNumber,
 }
@@ -61,6 +66,21 @@ pub struct HeldHunk {
 }
 
 impl HeldHunk {
+    /// The hunk of a new file with `count` lines, or `None` when it is empty.
+    pub fn of_all_lines(
+        count: usize,
+        agent: AgentSeen,
+        numbers: &mut HunkNumbers,
+    ) -> Option<HeldHunk> {
+        (count > 0).then(|| HeldHunk {
+            number: numbers.take(),
+            first_line: 1,
+            new_lines: count,
+            old: Arc::from([]),
+            by: BTreeSet::from([agent]),
+        })
+    }
+
     /// The hunk with its text, where `text` is the live one.
     pub fn in_full(&self, text: &Text) -> Hunk {
         Hunk {

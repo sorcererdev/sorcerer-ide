@@ -6,7 +6,7 @@ use crate::kernel::edit::Edit;
 use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
 
-use super::changes::ChangeNumber;
+use super::changes::{ChangeNumber, LastChange};
 use super::file_path::FilePath;
 
 /// The number of a coding agent's session: the first to connect is 1, the next 2, and so on.
@@ -79,6 +79,11 @@ pub enum Event {
     FileCreated {
         file: FilePath,
         version: Version,
+        /// The text it was made with, of `version`.
+        text: Text,
+        /// The last change to its path that is in the text: none yet for a path never changed, and the number of the
+        /// `FileChanged` that comes right after this where one does.
+        last_change: LastChange,
         author: Author,
     },
     /// A file was taken away; `version` is the text it held. Both a delete and the discard of a
@@ -87,6 +92,8 @@ pub enum Event {
     FileDeleted {
         file: FilePath,
         version: Version,
+        /// The text it held, of `version`, with its unsaved edits.
+        text: Text,
         author: Author,
     },
     /// The bytes at the file's path are not UTF-8 any more, found with nothing unsaved, and the file is

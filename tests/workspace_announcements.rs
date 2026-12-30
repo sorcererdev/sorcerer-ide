@@ -19,7 +19,9 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
-use sorcerer_ide::workspace::{Author, Beside, ChangeNumber, Event, FilePath, HeldNode, Refusal};
+use sorcerer_ide::workspace::{
+    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, Refusal,
+};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
@@ -613,6 +615,8 @@ fn wait_gives_the_events_of_a_command_on_another_thread() {
             events: vec![Event::FileCreated {
                 file: file(ONE),
                 version: Text::new(SMALL_TEXT).version(),
+                text: Text::new(SMALL_TEXT),
+                last_change: LastChange::NoneYet,
                 author: Author::Person,
             }],
             disk_changed: false,

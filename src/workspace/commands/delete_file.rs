@@ -82,6 +82,7 @@ fn take_away(
     let deleted = Event::FileDeleted {
         file: request.file.clone(),
         version: file.text().version(),
+        text: file.text().clone(),
         author: request.author,
     };
     Ok(now.taken_in.into_iter().chain([deleted]).collect())

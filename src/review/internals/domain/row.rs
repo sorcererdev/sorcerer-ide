@@ -6,7 +6,10 @@ use crate::kernel::hash::Hash;
 use crate::workspace::{Definition, FilePath};
 
 use super::agent::{AgentNow, AgentSeen};
+use super::file_hunks::FileHunks;
+use super::file_mark::{DeletedFile, Renamed};
 use super::hunk::{Hunk, HunkNumber};
+use super::line_edit::lines_of;
 
 /// All that is to review, by the agents that made it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,8 +31,10 @@ pub struct Group {
 pub struct Row {
     pub file: FilePath,
     pub what: RowIs,
-    /// The first and the last line of the definition, or from the first hunk to the last, counted from 1.
+    /// The first and the last line of the definition or of the file, or from the first hunk to the last, counted from 1.
     pub lines: (usize, usize),
+    /// The agents that did it.
+    pub by: BTreeSet<AgentSeen>,
     /// Down the file.
     pub hunks: Vec<Hunk>,
     /// Goes back with the answer of the person, to say what they have read.
@@ -43,6 +48,12 @@ pub enum RowIs {
     Definition { word: String, name: String },
     /// No definition, or a file that does not parse.
     RestOfFile,
+    /// A file that an agent made, while no line of it is reviewed. The row has all of it.
+    NewFile,
+    /// A file that an agent deleted. Its one hunk has the lines that it had.
+    DeletedFile,
+    /// A file that an agent renamed. It has no hunks: those in the file have their own rows.
+    Renamed { from: FilePath },
 }
 
 /// The hash of the numbers and the lines of some hunks. It tells whether they are still what a person has read. Where in
@@ -72,6 +83,12 @@ impl Seen {
         let parts: Vec<&[u8]> = of_each.iter().map(|hash| &hash.as_bytes()[..]).collect();
         Seen(Hash::of(&parts))
     }
+
+    /// The hash for the row of a whole file: what was done to it, and what tells one from another. It is never that of
+    /// some hunks.
+    fn of_the_whole(done: &str, which: &str) -> Seen {
+        Seen(Hash::of(&[done.as_bytes(), which.as_bytes()]))
+    }
 }
 
 /// How many new lines it has is in it too, so that none of them counts as an old one.
@@ -93,6 +110,57 @@ impl Row {
         }
     }
 
+    /// The row of a file that `agent` made, with all that is in it.
+    pub fn of_a_new_file(file: &FilePath, agent: AgentSeen, now: &FileHunks) -> Row {
+        let hunks = now.to_review();
+        let by_the_hunks = hunks.iter().flat_map(|hunk| &hunk.by).copied();
+        Row {
+            file: file.clone(),
+            what: RowIs::NewFile,
+            lines: (1, now.count_of_lines().max(1)),
+            by: by_the_hunks.chain([agent]).collect(),
+            seen: Seen::of_the_whole("new file", &Seen::of(&hunks).0.to_string()),
+            hunks,
+        }
+    }
+
+    /// The row of a file that was deleted: its lines are those that would come back.
+    pub fn of_a_deleted_file(deleted: &DeletedFile) -> Row {
+        let text = deleted.hunks.text();
+        let count = deleted.hunks.count_of_lines();
+        let by = BTreeSet::from([deleted.by]);
+        let went = Hunk {
+            number: HunkNumber::OF_A_DELETED_FILE,
+            first_line: 1,
+            new: Vec::new(),
+            old: lines_of(text, 1, count),
+            by: by.clone(),
+        };
+        Row {
+            file: deleted.file.clone(),
+            what: RowIs::DeletedFile,
+            lines: (1, count.max(1)),
+            by,
+            seen: Seen::of_the_whole("deleted file", &text.version().to_string()),
+            hunks: vec![went],
+        }
+    }
+
+    /// The row of a file that was renamed. What was changed in it has rows of its own.
+    pub fn of_a_renamed_file(file: &FilePath, renamed: &Renamed, now: Option<&FileHunks>) -> Row {
+        let count = now.map_or(1, FileHunks::count_of_lines);
+        Row {
+            file: file.clone(),
+            what: RowIs::Renamed {
+                from: renamed.from.clone(),
+            },
+            lines: (1, count.max(1)),
+            by: renamed.by.clone(),
+            seen: Seen::of_the_whole("renamed file", renamed.from.as_str()),
+            hunks: Vec::new(),
+        }
+    }
+
     fn of(file: &FilePath, definition: Option<&Definition>, hunks: Vec<Hunk>) -> Row {
         let (what, lines) = match definition {
             Some(definition) => (
@@ -108,14 +176,20 @@ impl Row {
             file: file.clone(),
             what,
             lines,
+            by: hunks.iter().flat_map(|hunk| &hunk.by).copied().collect(),
             seen: Seen::of(&hunks),
             hunks,
         }
     }
+}
 
-    fn by(&self) -> BTreeSet<AgentSeen> {
-        let hunks = self.hunks.iter();
-        hunks.flat_map(|hunk| &hunk.by).copied().collect()
+impl RowIs {
+    /// Whether it is of lines that are in the file now, and so depends on the last change to it.
+    pub fn is_of_the_text(&self) -> bool {
+        match self {
+            RowIs::Definition { .. } | RowIs::RestOfFile | RowIs::NewFile => true,
+            RowIs::DeletedFile | RowIs::Renamed { .. } => false,
+        }
     }
 }
 
@@ -160,7 +234,7 @@ impl ToReview {
     pub fn of(rows: Vec<Row>, named: impl Fn(&AgentSeen) -> Option<AgentNow>) -> ToReview {
         let mut by_agents: BTreeMap<BTreeSet<AgentSeen>, Vec<Row>> = BTreeMap::new();
         for row in rows {
-            by_agents.entry(row.by()).or_default().push(row);
+            by_agents.entry(row.by.clone()).or_default().push(row);
         }
         let groups = by_agents.into_iter().map(|(by, rows)| Group {
             by: by.iter().filter_map(&named).collect(),

@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use crate::kernel::diff::diff;
 use crate::kernel::edit::Edit;
-use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
 use crate::workspace::{Author, ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange};
 
@@ -57,13 +56,50 @@ impl FileHunks {
         }
     }
 
+    /// The file at the path of this one, once `agent` made it anew with `text`, which holds the changes up to `followed`:
+    /// all its lines are one hunk that stands for nothing.
+    pub fn made_anew(&self, text: Text, followed: LastChange, agent: AgentSeen) -> FileHunks {
+        let mut numbers = self.numbers;
+        let hunk = HeldHunk::of_all_lines(count_of_lines(&text), agent, &mut numbers);
+        FileHunks {
+            followed,
+            text,
+            hunks: hunk.into_iter().collect(),
+            numbers,
+            taken: BTreeMap::new(),
+        }
+    }
+
+    /// This with nothing to review. Its numbers go on.
+    pub fn all_reviewed(&self) -> FileHunks {
+        FileHunks {
+            hunks: Vec::new(),
+            taken: BTreeMap::new(),
+            ..self.clone()
+        }
+    }
+
+    /// This with its next hunks numbered after those of `other` as well.
+    pub fn numbered_after(self, other: &FileHunks) -> FileHunks {
+        FileHunks {
+            numbers: self.numbers.max(other.numbers),
+            ..self
+        }
+    }
+
+    /// Whether no line of it is reviewed and none stood there before, as in a file that an agent has just made.
+    pub fn is_all_to_review(&self) -> bool {
+        let new_lines: usize = self.hunks.iter().map(|hunk| hunk.new_lines).sum();
+        new_lines == self.count_of_lines() && self.hunks.iter().all(|hunk| hunk.old.is_empty())
+    }
+
     pub fn followed(&self) -> LastChange {
         self.followed
     }
 
-    /// The version of the live text.
-    pub fn version(&self) -> Version {
-        self.text.version()
+    /// The live text.
+    pub fn text(&self) -> &Text {
+        &self.text
     }
 
     pub fn count_of_lines(&self) -> usize {
@@ -92,8 +128,8 @@ impl FileHunks {
         if self.followed.holds(change.number) {
             return self.clone();
         }
-        let mut numbers = self.numbers;
-        let before = self.at_the_text_before(change, &mut numbers);
+        let before = self.at_the_text_before(change, run);
+        let mut numbers = before.numbers;
         let hunks = before.hunks_after(change, run, &mut numbers);
         FileHunks {
             numbers,
@@ -103,16 +139,31 @@ impl FileHunks {
 
     /// This at the text that `change` was made to. It is another one than this has only when changes were lost, and
     /// then nobody knows whose they were: the difference is followed as the disk's.
-    fn at_the_text_before(&self, change: &ChangeMade, numbers: &mut HunkNumbers) -> FileHunks {
+    fn at_the_text_before(&self, change: &ChangeMade, run: u64) -> FileHunks {
         if self.text.version() == change.old {
             return self.clone();
         }
-        let lost = diff(&self.text, &change.before);
-        let disks = Whose::TheDisks;
+        self.found_with(&change.before, self.followed, Author::Disk, run)
+    }
+
+    /// This once its text was found to be `text`, which holds the changes up to `followed`, and all that is known of what
+    /// led there is that `author` did it: what differs is worked out by a diff.
+    pub fn found_with(
+        &self,
+        text: &Text,
+        followed: LastChange,
+        author: Author,
+        run: u64,
+    ) -> FileHunks {
+        let mut numbers = self.numbers;
+        let edits = diff(&self.text, text).edits;
+        let whose = Whose::by(author, run);
         FileHunks {
-            text: change.before.clone(),
-            hunks: after_each(&self.hunks, &self.text, &lost.edits, &disks, numbers),
-            ..self.clone()
+            hunks: after_each(&self.hunks, &self.text, &edits, &whose, &mut numbers),
+            followed,
+            text: text.clone(),
+            numbers,
+            taken: self.taken.clone(),
         }
     }
 
@@ -180,14 +231,21 @@ impl Whose {
     /// anything.
     fn of(change: &ChangeMade, taken_back: Option<&Taken>, run: u64) -> Whose {
         let had_been_looked_at = taken_back.map(Taken::agents).filter(|it| !it.is_empty());
-        match (change.author, had_been_looked_at) {
-            (_, Some(agents)) => Whose::Agents(agents),
-            (Author::Session(session), None) => {
-                Whose::Agents(BTreeSet::from([AgentSeen { run, session }]))
+        match had_been_looked_at {
+            Some(agents) => Whose::Agents(agents),
+            None if change.author == Author::Person && change.takes_back.is_some() => {
+                Whose::AnUndos
             }
-            (Author::Person, None) if change.takes_back.is_some() => Whose::AnUndos,
-            (Author::Person, None) => Whose::Persons,
-            (Author::Disk, None) => Whose::TheDisks,
+            None => Whose::by(change.author, run),
+        }
+    }
+
+    /// Whose a change by `author` is, when it takes none back.
+    fn by(author: Author, run: u64) -> Whose {
+        match author {
+            Author::Session(session) => Whose::Agents(BTreeSet::from([AgentSeen { run, session }])),
+            Author::Person => Whose::Persons,
+            Author::Disk => Whose::TheDisks,
         }
     }
 }

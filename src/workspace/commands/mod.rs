@@ -2,6 +2,7 @@
 //! takes the feature and a request, and returns its outcome.
 
 // spellbook:region files-of-a-folder (from src/workspace/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod bring_file_back;
 pub mod close_workspace;
 pub mod create_file;
 pub mod delete_file;

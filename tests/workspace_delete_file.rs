@@ -93,6 +93,7 @@ fn a_file_is_deleted_at_once() {
         [Event::FileDeleted {
             file: file(CLOCK_PATH),
             version: Text::new(CLOCK_A).version(),
+            text: Text::new(CLOCK_A),
             author: Author::Person,
         }]
     );
@@ -119,6 +120,7 @@ fn unsaved_edits_do_not_stop_it() {
         [Event::FileDeleted {
             file: file(CLOCK_PATH),
             version: Text::new("fn b() {}\n").version(),
+            text: Text::new("fn b() {}\n"),
             author: Author::Person,
         }]
     );
@@ -201,6 +203,7 @@ fn a_file_never_saved_is_only_closed() {
         [Event::FileDeleted {
             file: file(SYSTEM_CLOCK_PATH),
             version: Text::new(SYSTEM_CLOCK).version(),
+            text: Text::new(SYSTEM_CLOCK),
             author: Author::Person,
         }]
     );
@@ -310,6 +313,7 @@ fn a_disk_change_comes_first_in_the_events() {
             Event::FileDeleted {
                 file: file(CLOCK_PATH),
                 version: Text::new("fn c() {}\n").version(),
+                text: Text::new("fn c() {}\n"),
                 author: Author::Person,
             },
         ]

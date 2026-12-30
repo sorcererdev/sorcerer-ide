@@ -34,8 +34,10 @@ pub(in crate::review) fn still_as_seen(
     // Every file before the first row is looked at: a file that is caught up with for its second row could bring a change
     // into the first, which has been compared by then.
     let caught_up: BTreeSet<&FilePath> = files.into_iter().filter(is_caught_up).collect();
-    let (done, changed) = rows.iter().cloned().partition(|row| {
-        caught_up.contains(&row.file) && row.is_still_in(&reviewed.to_review_in(&row.file))
-    });
+    let is_known = |row: &RowSeen| {
+        let what = reviewed.what_is(row);
+        what.is_some_and(|what| !what.is_of_the_text() || caught_up.contains(&row.file))
+    };
+    let (done, changed) = rows.iter().cloned().partition(is_known);
     Decided { done, changed }
 }

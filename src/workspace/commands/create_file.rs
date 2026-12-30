@@ -54,11 +54,28 @@ pub struct Created {
 /// `unsaved_files` lists it, `save_file` writes it with its missing folders, and `discard_edits`
 /// drops it.
 pub fn create_file(workspace: &Workspace, request: &CreateFileRequest) -> Result<Created, Refusal> {
+    file_made(workspace, request, BrokenText::IsRefused)
+}
+
+/// What becomes of a text that does not parse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum BrokenText {
+    IsRefused,
+    /// The file is made with it, as one node.
+    IsTaken,
+}
+
+/// The file made as `create_file` says, with a text that does not parse treated as `broken` says.
+pub(in crate::workspace) fn file_made(
+    workspace: &Workspace,
+    request: &CreateFileRequest,
+    broken: BrokenText,
+) -> Result<Created, Refusal> {
     workspace.change(|open| {
         let looked = look_at_the_disk(workspace, open, &request.file);
         let taken_in = looked.events_taken_in();
         let made = refuse_a_file_already_there(looked.now, &request.file)
-            .and_then(|()| made_file(workspace, &looked.open, request));
+            .and_then(|()| made_file(workspace, &looked.open, request, broken));
         Ok(match made {
             Ok(made) => {
                 let created = created(&made, taken_in, request);
@@ -82,15 +99,16 @@ fn made_file(
     workspace: &Workspace,
     open: &OpenFiles,
     request: &CreateFileRequest,
+    broken: BrokenText,
 ) -> Result<Made, Refusal> {
     let text = Text::new(&request.text);
     let made = match open.held(&request.file) {
         Some(went) => changed_from(workspace, went, &text, request),
         None => first_made(workspace, text, open.last_change(&request.file), request),
     };
-    match made.file.tree().parse() {
-        Parse::Clean => Ok(made),
-        Parse::Broken => Err(Refusal::BreaksTheParse),
+    match (made.file.tree().parse(), broken) {
+        (Parse::Clean, _) | (Parse::Broken, BrokenText::IsTaken) => Ok(made),
+        (Parse::Broken, BrokenText::IsRefused) => Err(Refusal::BreaksTheParse),
     }
 }
 
@@ -129,6 +147,8 @@ fn created(made: &Made, taken_in: Vec<Event>, request: &CreateFileRequest) -> Cr
     let created = Event::FileCreated {
         file: request.file.clone(),
         version: made.file.text().version(),
+        text: made.file.text().clone(),
+        last_change: made.file.changes.last_change(),
         author: request.author,
     };
     let of_the_create = [created].into_iter().chain(made.change.clone());

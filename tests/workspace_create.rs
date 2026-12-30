@@ -4,6 +4,7 @@
 mod support;
 
 use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::commands::bring_file_back::bring_file_back;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
@@ -13,7 +14,7 @@ use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replac
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
-use sorcerer_ide::workspace::{Author, Event, FilePath, NodeLine, Refusal};
+use sorcerer_ide::workspace::{Author, Event, FilePath, LastChange, NodeLine, Refusal};
 use support::held;
 use support::lines_of_nodes::{NodesRequest, nodes};
 
@@ -109,6 +110,8 @@ fn a_new_file_is_open_and_unsaved() {
         [Event::FileCreated {
             file: file(NEW),
             version,
+            text: Text::new(NEW_TEXT),
+            last_change: LastChange::NoneYet,
             author: Author::Person,
         }]
     );
@@ -220,6 +223,27 @@ fn a_text_that_does_not_parse_is_refused() {
     create(&workspace, "notes.txt", "fn a( {").unwrap();
 }
 
+/// A file that was there may have half a line typed in it. To bring it back is no reason to lose that.
+#[test]
+fn a_file_is_brought_back_with_a_text_that_does_not_parse() {
+    let (workspace, disk) = Workspace::in_memory();
+    let request = CreateFileRequest {
+        file: file(NEW),
+        text: "fn a( {".to_string(),
+        author: Author::Person,
+    };
+
+    bring_file_back(&workspace, &request).unwrap();
+
+    assert_eq!(unsaved_files(&workspace), Ok(vec![unsaved(NEW, false)]));
+    assert_eq!(all_nodes(&workspace, NEW).unwrap().len(), 1);
+    assert_eq!(disk.read(NEW), None);
+    assert_eq!(
+        bring_file_back(&workspace, &request),
+        Err(already_there(NEW))
+    );
+}
+
 #[test]
 fn the_text_is_taken_exactly() {
     for text in ["", "\n\n", "a\r\nb"] {
@@ -295,6 +319,7 @@ fn discard_drops_a_new_file() {
     let dropped = [Event::FileDeleted {
         file: file(NEW),
         version: Text::new(NEW_TEXT).version(),
+        text: Text::new(NEW_TEXT),
         author: Author::Person,
     }];
     let (workspace, disk) = workspace_with_a_new_file();
