@@ -22,7 +22,7 @@ pub const TOOLS_OF_THE_CORE: &str = "mcp__sorcerer__";
 ///   agent could write one with the core's tools.
 /// - `--settings` turns off the hooks, which are commands of the person's that would run at each step, and the services
 ///   that are connected to their account.
-/// - `dontAsk` with `none` refuses every call that is not one of the ten, and waits for nobody.
+/// - `dontAsk` with `none` refuses every call that is not one of the core's tools, and waits for nobody.
 pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
     [
         "-p",

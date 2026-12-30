@@ -28,7 +28,7 @@ pub use brackets::brackets;
 pub use clock::{
     AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_C, CLOCK_D, CLOCK_PATH, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH,
 };
-pub use definitions_over::definitions_over;
+pub use definitions_over::{definitions_nobody_reads, definitions_over};
 pub use file_changed::{file_changed, taking_back};
 pub use fixed_clock::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 pub use four_languages::{files_of_the_four_languages, path_in_the_repository};

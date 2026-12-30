@@ -55,7 +55,8 @@ fn schema_of(tool: Tool) -> Value {
     })
 }
 
-/// `lines` is the first and last line; every other argument is text. Each has its description.
+/// `lines` is the first and last line, and `what` one of two words; every other argument is text. Each has its
+/// description.
 fn property_of(tool: Tool, argument: &str) -> Value {
     let description = tool.argument_description(argument);
     match argument {
@@ -64,6 +65,11 @@ fn property_of(tool: Tool, argument: &str) -> Value {
             "items": {"type": "integer"},
             "minItems": 2,
             "maxItems": 2,
+            "description": description,
+        }),
+        "what" => json!({
+            "type": "string",
+            "enum": Tool::KINDS_TO_FIND,
             "description": description,
         }),
         _ => json!({"type": "string", "description": description}),

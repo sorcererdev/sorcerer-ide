@@ -4,11 +4,13 @@ mod support;
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, thread};
 
 use sorcerer_ide::definitions::commands::ask_for_a_reading::ask_for_a_reading;
 use sorcerer_ide::definitions::commands::end_readings::end_readings;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
+use sorcerer_ide::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
 use sorcerer_ide::definitions::commands::wait_for_a_reading::wait_for_a_reading;
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::definitions::queries::find::{FindRequest, find};
@@ -368,6 +370,44 @@ fn a_reading_is_due_from_the_start_and_two_asks_are_one_more() {
     });
     ask_for_a_reading(definitions);
     assert_eq!(wait_for_a_reading(definitions), None);
+}
+
+/// The reading that goes on may have passed by a file that is written now, so its end is not enough. What became of a
+/// reading does not matter: nothing was read here at all.
+#[test]
+fn who_waits_goes_on_after_a_reading_that_began_later() {
+    let repository = Repository::of(&[]);
+    let definitions = &repository.definitions;
+    let ended = AtomicUsize::new(0);
+
+    assert_eq!(wait_for_a_reading(definitions), Some(ReadingDue));
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            wait_for_a_new_reading(definitions);
+            ended.load(Ordering::SeqCst)
+        });
+        ended.store(1, Ordering::SeqCst);
+        assert_eq!(wait_for_a_reading(definitions), Some(ReadingDue));
+        ended.store(2, Ordering::SeqCst);
+        let reads_on = scope.spawn(|| wait_for_a_reading(definitions));
+
+        assert_eq!(waits.join().unwrap(), 2);
+        end_readings(definitions);
+        assert_eq!(reads_on.join().unwrap(), None);
+    });
+}
+
+#[test]
+fn nobody_waits_once_readings_have_ended() {
+    let repository = Repository::of(&[]);
+    let definitions = &repository.definitions;
+
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| wait_for_a_new_reading(definitions));
+        end_readings(definitions);
+        waits.join().unwrap();
+    });
+    wait_for_a_new_reading(definitions);
 }
 
 #[test]

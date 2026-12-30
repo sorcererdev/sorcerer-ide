@@ -1,5 +1,6 @@
-//! `tool_server`: the ten tools, each one call of the workspace, on the example of §2. A call is
-//! made as a session, and what it answers is the text an agent reads.
+//! `tool_server`: the tools, each one call of the workspace, on the example of §2. A call is
+//! made as a session, and what it answers is the text an agent reads. `find` and `search` are in
+//! `tool_server_search.rs`.
 
 mod support;
 
@@ -21,14 +22,16 @@ use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, Event, FilePath, SessionNumber, TextEdit, TimeOfTheVersion};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_B, CLOCK_D, CLOCK_PATH, MovedClock, NOW_COMMENTED,
-    SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D,
+    SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, VERSION_A, VERSION_D, definitions_nobody_reads,
 };
 
 const NOW_ID: &str = "106@5613ed51.76887934";
 /// `now` as version A has it.
 const NOW_IN_A: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
 const NOW_CHANGED_ID: &str = "106@82d8e9cc.89d5d34a";
-const ALL_TOOLS: [&str; 10] = [
+const ALL_TOOLS: [&str; 12] = [
+    "find",
+    "search",
     "nodes",
     "read_node",
     "replace_node",
@@ -43,8 +46,8 @@ const ALL_TOOLS: [&str; 10] = [
 /// The second test of the clock example, whose id is the place of step 1.
 const SECOND_TEST_ID: &str = "113@f5742195.5ba67b5e";
 
-/// A tool server on a workspace whose disk holds version A, and a session opened with all five
-/// tools.
+/// A tool server on a workspace whose disk holds version A, and a session opened with all
+/// of them.
 struct Room {
     server: ToolServer,
     workspace: Arc<Workspace>,
@@ -63,7 +66,8 @@ fn room_granting(tools: &[&str]) -> Room {
     let workspace = Arc::new(workspace);
     let clock = Arc::new(MovedClock::at_seconds(1_000));
     let agents = Arc::new(Agents::in_memory(clock as Arc<_>));
-    let server = ToolServer::in_memory(Arc::clone(&workspace), Arc::clone(&agents));
+    let definitions = definitions_nobody_reads(&workspace);
+    let server = ToolServer::in_memory(Arc::clone(&workspace), Arc::clone(&agents), definitions);
     let session = open_with(&agents, tools);
     Room {
         server,

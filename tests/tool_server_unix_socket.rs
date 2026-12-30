@@ -20,7 +20,7 @@ use sorcerer_ide::platform::ports::core_sockets::{Connection, CoreSocket, CoreSo
 use sorcerer_ide::tool_server::commands::stop_serving::stop_serving;
 use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::workspace::main::Workspace;
-use support::{A_PATH, MovedClock, VERSION_A, while_serving};
+use support::{A_PATH, MovedClock, VERSION_A, definitions_nobody_reads, while_serving};
 use tempfile::TempDir;
 
 /// The most a message may hold, without its line end: 16 MiB.
@@ -43,9 +43,12 @@ fn room() -> Room {
         &folder.path().join("s"),
         folder.path(),
     ));
+    let workspace = Arc::new(workspace);
+    let definitions = definitions_nobody_reads(&workspace);
     let server = ToolServer::real(
-        Arc::new(workspace),
+        workspace,
         Arc::clone(&agents),
+        definitions,
         Arc::clone(&sockets) as Arc<dyn CoreSockets>,
     );
     Room {

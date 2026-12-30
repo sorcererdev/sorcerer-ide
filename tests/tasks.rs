@@ -81,6 +81,8 @@ fn what_the_agent_is_told() {
     let node = short_id(&core.task(1).place.definition.unwrap().node);
     let place = format!("- file: {A_PATH}\n- lines: 35-37\n- definition: fn now, node {node}\n");
     assert!(told[0].starts_with("You work on one task"), "{}", told[0]);
+    let how_to_find = "find code with `search` and `find`";
+    assert!(told[0].contains(how_to_find), "{}", told[0]);
     let end = format!("{place}\nThe task:\n/clear \"it\"\n--now\n");
     assert!(told[0].ends_with(&end), "{}", told[0]);
     let lines = "- lines: 36-36, which the person selected\n";

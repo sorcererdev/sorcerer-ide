@@ -15,7 +15,8 @@ const LONGEST_TITLE: usize = 64;
 /// What every agent is told first.
 const HOW_TO_WORK: &str = "\
 You work on one task in a repository of code. A person gave it to you in their editor. You have the tools of the \
-`sorcerer` server and no others: find code with `nodes`, read it with `read_node`, and change files only through these \
+`sorcerer` server and no others: find code with `search` and `find`, list the nodes of a file with `nodes`, read one \
+with `read_node`, and change files only through these \
 tools. If the repository has a CLAUDE.md or an AGENTS.md at its root, read it first with these tools and follow it. \
 Read the code before you change it: the person or another agent may have edited it since, and only the tools show \
 edits that are not saved. You cannot run programs or tests. The person reviews each change that you make, so change only \

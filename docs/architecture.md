@@ -183,7 +183,7 @@ queries, only types and functions. Its design is in
                           |
                         kernel                 plain types, no I/O
 
-  Built: all but history. Both ways in rest on workspace and agents; neither calls the other.
+  Built: all but history. Both ways in rest on workspace, agents and definitions; neither calls the other.
   protocol also rests on documents, for every request about a document and for the pushes, and on
   review and tasks. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
@@ -192,15 +192,15 @@ queries, only types and functions. Its design is in
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
-
 The place of `history` is a first cut. As built, `agents` has one port, the programs that it starts, and uses the clock
 and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
 the files; `definitions` rests on `workspace` alone, for the files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
-and has no port of its own but the clock; `protocol` rests on `agents`, `documents`,
-`review` and `workspace`, and `tool_server` on `agents` and `workspace`.
+and has no port of its own but the clock; `protocol` rests on `agents`, `definitions`, `documents`,
+`review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
+
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -576,11 +576,15 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   One connection is one session: it opens the session, answers each line in order with at most one
   line back, and closes the session when the connection ends. `answer_message` takes a session and
   one line and gives a reply or nothing, so tests need no socket. A tool call goes through
-  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`. The ten
-  tools are `nodes`, `read_node`, `replace_node`, `insert_node`, `delete_node`, `create_file`,
+  `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`, or a search
+  in the list of `definitions`. The twelve
+  tools are `find`, `search`, `nodes`, `read_node`, `replace_node`, `insert_node`, `delete_node`, `create_file`,
   `delete_file`, `rename_file`, `save_file` and `unsaved_files`. It holds no
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
+  - `find` (definitions or files by a name) and `search` (lines by a text) look in the whole repository, unsaved changes
+    included, after it was read once more. They tell 50 rows at most and say when there are more. Each definition has its
+    node id, which `read_node` takes, and a line in no definition names the lines to give to `nodes`.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -1120,9 +1124,13 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   ([the measurements](measurements/2026-12-30-find-lines.md)).
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
   one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
-  thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody and nobody waits for it: "serving" is
-  printed before it. After that only a window's `look_at_the_disk` asks for one, so a build that writes many files starts
-  none. A guard calls `end_readings` once `serve` has returned, and the reading ends at its next part.
+  thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody, and "serving" is printed before it.
+  After that only two things ask for one: a window's `look_at_the_disk`, which does not wait for it, and an agent's `find`
+  and `search`. So a build that writes many files starts none. The two tools call `wait_for_a_new_reading`, which asks for
+  a reading and waits until one that began after the call has ended, done or not. The one that goes on may have passed by a
+  file that the agent has just written, so its end is not enough. A reading takes only the files whose mark is another. No
+  key and no reply to a window waits. A guard calls `end_readings` once `serve` has returned: the reading ends at its next
+  part, and nobody waits any more.
 - **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, whether there are
   `more` than those, and whether they
   are `complete`, which is false until the first reading has ended. The push `{"push":"list_read","what":"files"}` goes to

@@ -26,11 +26,13 @@ or have the right to submit it under the project's license (Apache-2.0).
 
 ## Working with an agent
 
+
 In this repository Claude Code cannot write a file with its own Edit and Write: the committed
-`.claude/settings.json` denies them. It changes files through the core's ten tools, which
-`.mcp.json` starts as `sorcerer-ide tools`. They read and change Rust, TOML, Markdown, JSON and
-YAML files, make, delete and rename files, and save. A file of another kind (a `.txt`, a
-`LICENSE`) is one node, replaced whole. To work with an agent, in this order:
+`.claude/settings.json` denies them. It changes files through the core's twelve tools, which
+`.mcp.json` starts as `sorcerer-ide tools`. They find code in the whole repository, read and change
+Rust, TOML, Markdown, JSON and YAML files, make, delete and rename files, and save. A file of another
+kind (a `.txt`, a `LICENSE`) is one node, replaced whole. To work with an agent, in this order:
+
 
 1. Install the program, so that `sorcerer-ide` is on your path: `cargo install --path .`
 2. Run the core in this folder, in its own terminal: `sorcerer-ide serve`.

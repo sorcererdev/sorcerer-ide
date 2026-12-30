@@ -513,7 +513,12 @@ impl WaysIn {
                 Arc::clone(&tasks),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
             ),
-            tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),
+            tool_server: ToolServer::real(
+                Arc::clone(&workspace),
+                agents,
+                Arc::clone(&definitions),
+                sockets,
+            ),
             workspace,
             documents,
             definitions,

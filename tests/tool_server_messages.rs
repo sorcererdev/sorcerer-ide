@@ -15,10 +15,12 @@ use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::tool_server::queries::tools_of_session::tools_of_session;
 use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide::workspace::main::Workspace;
-use support::{A_PATH, MovedClock, VERSION_A};
+use support::{A_PATH, MovedClock, VERSION_A, definitions_nobody_reads};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
-const ALL_TOOLS: [&str; 10] = [
+const ALL_TOOLS: [&str; 12] = [
+    "find",
+    "search",
     "nodes",
     "read_node",
     "replace_node",
@@ -48,7 +50,9 @@ fn room_granting(tools: &[&str]) -> Room {
     disk.write(A_PATH, VERSION_A);
     let clock = Arc::new(MovedClock::at_seconds(1_000));
     let agents = Arc::new(Agents::in_memory(clock as Arc<_>));
-    let server = ToolServer::in_memory(Arc::new(workspace), Arc::clone(&agents));
+    let workspace = Arc::new(workspace);
+    let definitions = definitions_nobody_reads(&workspace);
+    let server = ToolServer::in_memory(workspace, Arc::clone(&agents), definitions);
     let may_call = Grant::of(tools.iter().copied());
     let session = open_session(&agents, &OpenSessionRequest { may_call });
     Room {
@@ -392,7 +396,7 @@ fn arguments_that_are_not_an_object() {
 fn the_instructions_and_descriptions_are_the_briefs() {
     let room = room();
     let instructions = "These tools read and change the code held by the Sorcerer IDE core for this repository. They work on Rust, TOML, Markdown, JSON and YAML files; a file of any other kind is one node.
-Find a node with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read it with `read_node`.
+Find code anywhere with `search` (a text) or `find` (a name). List the nodes of one file with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read a node with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
 New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
 Only the first line of a new text is indented for you: give every later line the indent it is to have in the file. In YAML the indent says what a line is part of, and text that would land outside the place you gave is refused.
@@ -401,6 +405,8 @@ When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
 Paths are given from the repository's root.";
     let descriptions = [
+        "Find definitions or files anywhere in the repository by a few letters of their name. Gives the node id of each definition, for `read_node`.",
+        "Find a plain text in every file of the repository, unsaved changes included, like grep but with no patterns. Small letters match any case. Gives each line, and the node id of the definition around it, for `read_node`.",
         "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it gives a count of each kind instead, so narrow by `kind` or `lines`.",
         "The text of one node as it is now, with its id and lines.",
         "Replace the whole text of one node with `text`, exactly as given, with no line break added. Give the id you read; it is refused if the node changed since. The change is not on the disk until `save_file`. Every line stands as you give it, so a line after the first carries its own indent. In YAML the indent says what a line is part of, and text that would land outside the node's place is refused. A wrong indent inside the text is not always refused: compare the new nodes and the text as it landed, in the reply, with what you meant.",
@@ -433,7 +439,7 @@ fn the_schemas_of_insert_node_and_create_file() {
 
     let tools = listed["result"]["tools"].as_array().unwrap();
     assert_eq!(
-        tools[3]["inputSchema"],
+        tools[5]["inputSchema"],
         json!({
             "type": "object",
             "properties": {
@@ -459,7 +465,7 @@ fn the_schemas_of_insert_node_and_create_file() {
         })
     );
     assert_eq!(
-        tools[5]["inputSchema"],
+        tools[7]["inputSchema"],
         json!({
             "type": "object",
             "properties": {
@@ -477,8 +483,50 @@ fn the_schemas_of_insert_node_and_create_file() {
         })
     );
     assert_eq!(
-        tools[2]["inputSchema"]["properties"]["text"]["description"],
+        tools[4]["inputSchema"]["properties"]["text"]["description"],
         "The node's whole new text."
+    );
+}
+
+#[test]
+fn the_schemas_of_find_and_search() {
+    let room = room();
+
+    let listed = room.reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(
+        tools[0]["inputSchema"],
+        json!({
+            "type": "object",
+            "properties": {
+                "what": {
+                    "type": "string",
+                    "enum": ["definitions", "files"],
+                    "description": "What to find: `definitions` or `files`.",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "A few letters of the name, such as `now`. A space begins another word, which may also be of the path: `now clock`.",
+                },
+            },
+            "required": ["what", "name"],
+            "additionalProperties": false,
+        })
+    );
+    assert_eq!(
+        tools[1]["inputSchema"],
+        json!({
+            "type": "object",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "What to look for: a part of one line, such as `self.time`. Its blanks count.",
+                },
+            },
+            "required": ["text"],
+            "additionalProperties": false,
+        })
     );
 }
 
@@ -494,7 +542,7 @@ fn the_schemas_of_delete_node_delete_file_and_rename_file() {
 
     let tools = listed["result"]["tools"].as_array().unwrap();
     assert_eq!(
-        tools[4]["inputSchema"],
+        tools[6]["inputSchema"],
         json!({
             "type": "object",
             "properties": {
@@ -509,7 +557,7 @@ fn the_schemas_of_delete_node_delete_file_and_rename_file() {
         })
     );
     assert_eq!(
-        tools[6]["inputSchema"],
+        tools[8]["inputSchema"],
         json!({
             "type": "object",
             "properties": {
@@ -524,7 +572,7 @@ fn the_schemas_of_delete_node_delete_file_and_rename_file() {
         })
     );
     assert_eq!(
-        tools[7]["inputSchema"],
+        tools[9]["inputSchema"],
         json!({
             "type": "object",
             "properties": {

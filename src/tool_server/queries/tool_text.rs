@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::definitions::queries::find::FoundRows;
+use crate::definitions::{FoundLine, FoundRow, Rest, What};
 use crate::tool_server::Tool;
 use crate::workspace::queries::nodes::NodesFound;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
@@ -11,6 +13,12 @@ use crate::workspace::{Author, Event, FilePath, NodeLine, NodeNow, ReadAgain, Re
 /// The most nodes `nodes` lists. A longer answer is counted by kind instead, so that one call
 /// stays well under the size Claude Code cuts a tool's answer at.
 const MOST_NODES_LISTED: usize = 200;
+
+/// The most rows that `find` and `search` tell: 10 KB at most with rows of 200 characters, and mostly far less.
+const MOST_ROWS_TOLD: usize = 50;
+
+/// What is said below the rows when no reading of the repository has ended yet.
+const NOT_ALL_READ: &str = "the repository was not read to its end, so there may be more";
 
 /// What the caller asks `tool_text` for: the words of one outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +29,8 @@ pub struct ToolTextRequest<'a> {
 /// How a call to a tool ended, before it is put in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolOutcome {
+    /// What `find` found, or the lines that `search` did.
+    Found { what: What, found: FoundRows },
     /// The nodes found, and how the call narrowed them.
     Nodes {
         file: FilePath,
@@ -97,6 +107,8 @@ pub enum ArgumentFault {
     NotANodeId { given: String },
     /// `insert_node` was given both `before` and `after`, or neither.
     NotOnePlace,
+    /// `given` is nothing that `find` can look for.
+    NotAKindToFind { given: String },
 }
 
 impl ToolOutcome {
@@ -129,6 +141,7 @@ impl ToolOutcome {
 /// ```
 pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
     match request.outcome {
+        ToolOutcome::Found { what, found } => found_text(*what, found),
         ToolOutcome::Nodes { file, found, asked } => nodes_text(file, found, asked),
         ToolOutcome::Read(now) => node_now_text(now),
         ToolOutcome::Replaced { node, .. } => replaced_text(node.as_ref()),
@@ -261,6 +274,89 @@ fn with_commas(number: usize) -> String {
     grouped
 }
 
+// --- find and search ---
+
+/// The rows, 50 at most, and below them what is missing from them.
+fn found_text(what: What, found: &FoundRows) -> String {
+    let told = &found.rows[..found.rows.len().min(MOST_ROWS_TOLD)];
+    let rows = match what {
+        _ if told.is_empty() => nothing_found_text(what).to_string(),
+        What::Definitions | What::Files => each_on_a_line(told.iter().map(named_row_text)),
+        What::Lines => each_on_a_line(told.chunk_by(|a, b| a.file == b.file).map(lines_of_a_file)),
+    };
+    let are_more = found.rest == Rest::LeftOut || told.len() < found.rows.len();
+    let more = are_more.then(|| more_text(what).to_string());
+    let not_all_read = (!found.complete).then(|| NOT_ALL_READ.to_string());
+    each_on_a_line([Some(rows), more, not_all_read].into_iter().flatten())
+}
+
+fn each_on_a_line(texts: impl Iterator<Item = String>) -> String {
+    texts.collect::<Vec<String>>().join("\n")
+}
+
+fn nothing_found_text(what: What) -> &'static str {
+    match what {
+        What::Definitions => "no definition has that name.",
+        What::Files => "no file has that name.",
+        What::Lines => "no line has that text.",
+    }
+}
+
+fn more_text(what: What) -> &'static str {
+    match what {
+        What::Definitions | What::Files => "more than 50: give more of the name",
+        What::Lines => "more than 50: give a longer text",
+    }
+}
+
+/// `fn FixedClock::now  src/platform/adapters/fixed_clock.rs  106@5613ed51.76887934`, or the path alone for a file.
+fn named_row_text(row: &FoundRow) -> String {
+    match &row.node {
+        Some(node) => format!(
+            "{} {}  {}  {}",
+            row.word,
+            row.name,
+            row.file,
+            short_id(node)
+        ),
+        None => row.file.to_string(),
+    }
+}
+
+/// The path of the file that `rows` are all of, and its lines below that. What they are in stands once for lines that
+/// follow each other in the same definition:
+///
+/// ```text
+/// src/platform/adapters/fixed_clock.rs
+///   35: fn now(&self) -> SystemTime {
+///   36: self.time
+///       in fn FixedClock::now, node 106@5613ed51.76887934
+/// ```
+fn lines_of_a_file(rows: &[FoundRow]) -> String {
+    let file = rows.first().map(|row| row.file.to_string());
+    let in_one_definition = rows.chunk_by(|a, b| a.node == b.node);
+    each_on_a_line(
+        file.into_iter()
+            .chain(in_one_definition.map(lines_and_what_is_around_them)),
+    )
+}
+
+fn lines_and_what_is_around_them(rows: &[FoundRow]) -> String {
+    let lines: Vec<&FoundLine> = rows.iter().filter_map(|row| row.line.as_ref()).collect();
+    let shown = lines
+        .iter()
+        .map(|line| format!("  {}: {}", line.number, line.piece));
+    let around = rows.first().map(|row| match &row.node {
+        Some(node) => format!("in {} {}, node {}", row.word, row.name, short_id(node)),
+        None => format!(
+            "in no definition: use `nodes` with lines [{}, {}]",
+            lines.first().map_or(0, |line| line.number),
+            lines.last().map_or(0, |line| line.number)
+        ),
+    });
+    each_on_a_line(shown.chain(around.map(|around| format!("      {around}"))))
+}
+
 // --- one node ---
 
 /// The node's id and lines, then its text below.
@@ -381,6 +477,10 @@ fn fault_text(fault: &ArgumentFault) -> String {
         ArgumentFault::NotOnePlace => {
             "`insert_node` needs one place: give either `before` or `after`.".to_string()
         }
+        ArgumentFault::NotAKindToFind { given } => {
+            let kinds = Tool::KINDS_TO_FIND.map(|kind| format!("`{kind}`"));
+            format!("`what` is {}, and not `{given}`.", kinds.join(" or "))
+        }
     }
 }
 
@@ -460,7 +560,7 @@ fn refusal_text(refusal: &Refusal) -> String {
         | Refusal::EditNotKept { .. }
         | Refusal::Unsaved { .. }
         | Refusal::Disk { .. }
-        // No tool asks for the list of files.
+        // `find` and `search` give it, where the repository's files could never be listed.
         | Refusal::FilesNotListed { .. }
         | Refusal::SavedInPart { .. } => refusal.text(),
     }

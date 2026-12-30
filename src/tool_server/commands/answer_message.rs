@@ -17,7 +17,7 @@ const PROTOCOL_VERSION: &str = "2025-11-25";
 /// What the agent is told when it connects.
 const INSTRUCTIONS: &str = "\
 These tools read and change the code held by the Sorcerer IDE core for this repository. They work on Rust, TOML, Markdown, JSON and YAML files; a file of any other kind is one node.
-Find a node with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read it with `read_node`.
+Find code anywhere with `search` (a text) or `find` (a name). List the nodes of one file with `nodes`, narrowed by `kind` (such as function_item, section or pair) or by `lines`. Read a node with `read_node`.
 `replace_node` names the node by the id you read, such as 106@5613ed51.76887934, and is refused if the node changed since.
 New code goes in with `insert_node`, beside a node whose id you read, or with `create_file`.
 Only the first line of a new text is indented for you: give every later line the indent it is to have in the file. In YAML the indent says what a line is part of, and text that would land outside the place you gave is refused.

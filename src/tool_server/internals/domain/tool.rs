@@ -1,11 +1,13 @@
-//! The ten tools an agent can call.
+//! The tools an agent can call.
 
-/// One of the ten tools, each one command or query of the workspace.
+/// One of the tools, each one command or query of the workspace, or a search in the list of the repository.
 ///
 /// `Tool::named("read_node")` is `Some(Tool::ReadNode)`, and `Tool::ReadNode.name()` is
 /// `"read_node"` again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
+    Find,
+    Search,
     Nodes,
     ReadNode,
     ReplaceNode,
@@ -20,7 +22,9 @@ pub enum Tool {
 
 impl Tool {
     /// Every tool, in the order an agent is told of them.
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 12] = [
+        Tool::Find,
+        Tool::Search,
         Tool::Nodes,
         Tool::ReadNode,
         Tool::ReplaceNode,
@@ -33,9 +37,14 @@ impl Tool {
         Tool::UnsavedFiles,
     ];
 
+    /// What `find` can look for, in the words of its argument `what`.
+    pub const KINDS_TO_FIND: [&str; 2] = ["definitions", "files"];
+
     /// The name an agent calls the tool by, such as `replace_node`.
     pub fn name(self) -> &'static str {
         match self {
+            Tool::Find => "find",
+            Tool::Search => "search",
             Tool::Nodes => "nodes",
             Tool::ReadNode => "read_node",
             Tool::ReplaceNode => "replace_node",
@@ -59,6 +68,8 @@ impl Tool {
     /// `unsaved_files` takes none.
     pub fn arguments(self) -> &'static [&'static str] {
         match self {
+            Tool::Find => &["what", "name"],
+            Tool::Search => &["text"],
             Tool::Nodes => &["file", "kind", "lines"],
             Tool::ReadNode => &["file", "node"],
             Tool::ReplaceNode => &["file", "node", "text"],
@@ -76,6 +87,8 @@ impl Tool {
     /// of `insert_node`, of which one is needed.
     pub fn required_arguments(self) -> &'static [&'static str] {
         match self {
+            Tool::Find => &["what", "name"],
+            Tool::Search => &["text"],
             Tool::Nodes | Tool::SaveFile => &["file"],
             Tool::ReadNode | Tool::DeleteNode | Tool::DeleteFile => &["file", "node"],
             Tool::ReplaceNode => &["file", "node", "text"],
@@ -88,6 +101,15 @@ impl Tool {
     /// What the tool does, in the words an agent is shown beside its name.
     pub fn description(self) -> &'static str {
         match self {
+            Tool::Find => {
+                "Find definitions or files anywhere in the repository by a few letters of their name. Gives the node id \
+                 of each definition, for `read_node`."
+            }
+            Tool::Search => {
+                "Find a plain text in every file of the repository, unsaved changes included, like grep but with no \
+                 patterns. Small letters match any case. Gives each line, and the node id of the definition around it, \
+                 for `read_node`."
+            }
             Tool::Nodes => {
                 "The nodes of a file: id, kind, lines and first line of each. Over 200 nodes it \
                  gives a count of each kind instead, so narrow by `kind` or `lines`."
@@ -180,7 +202,15 @@ impl Tool {
                  the object."
             }
             (Tool::CreateFile, "text") => "The file's whole text. It may be empty.",
+            (Tool::Search, "text") => {
+                "What to look for: a part of one line, such as `self.time`. Its blanks count."
+            }
             (_, "text") => "The node's whole new text.",
+            (_, "what") => "What to find: `definitions` or `files`.",
+            (_, "name") => {
+                "A few letters of the name, such as `now`. A space begins another word, which may also be of the path: \
+                 `now clock`."
+            }
             _ => "",
         }
     }

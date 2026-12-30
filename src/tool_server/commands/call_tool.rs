@@ -1,10 +1,15 @@
 //! The `call_tool` command of the tool server feature: calls one tool on behalf of a session,
-//! as the one command or query of the workspace it stands for, with the session as the author.
+//! as the one command or query of the workspace it stands for, with the session as the author, or as a search in the
+//! list of the repository.
 
 use serde_json::{Map, Value};
 
 use crate::agents::Permission;
 use crate::agents::queries::may_call::{MayCallRequest, may_call};
+use crate::definitions::What;
+use crate::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
+use crate::definitions::main::Definitions;
+use crate::definitions::queries::find::{FindRequest, find};
 use crate::tool_server::Tool;
 use crate::tool_server::main::ToolServer;
 use crate::tool_server::queries::tool_text::{
@@ -51,7 +56,7 @@ pub struct ToolAnswer {
 /// 1. Check that the session may call the tool.
 /// 2. Check that the arguments are the tool's: no other, none missing, each of its type.
 /// 3. Call the command or query of the workspace the tool stands for, with the session as the
-///    author.
+///    author. `find` and `search` look in the list of the repository, after it was read once more.
 /// 4. Put the outcome, or the refusal, in words.
 ///
 /// Session 1 calling `replace_node` on `now` of `src/platform/adapters/fixed_clock.rs`, with
@@ -95,7 +100,8 @@ fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
         ToolOutcome::FileDeleted { events, .. } => events.clone(),
         ToolOutcome::Renamed { events, .. } => events.clone(),
         ToolOutcome::Saved { events, .. } => events.clone(),
-        ToolOutcome::Nodes { .. }
+        ToolOutcome::Found { .. }
+        | ToolOutcome::Nodes { .. }
         | ToolOutcome::Read(_)
         | ToolOutcome::Unsaved(_)
         | ToolOutcome::NotAllowed(_)
@@ -106,8 +112,10 @@ fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
 
 // --- the arguments ---
 
-/// A call whose arguments are checked: the request to make of the workspace.
+/// A call whose arguments are checked: the request to make of the workspace, or of the list of the repository.
 enum Call {
+    /// What both `find` and `search` ask for.
+    Find(FindRequest),
     Nodes(NodesRequest),
     ReadNode(ReadNodeRequest),
     ReplaceNode(ReplaceNodeRequest),
@@ -116,7 +124,10 @@ enum Call {
     CreateFile(CreateFileRequest),
     DeleteFile(DeleteFileRequest),
     RenameFile(RenameFileRequest),
-    SaveFile { file: FilePath, author: Author },
+    SaveFile {
+        file: FilePath,
+        author: Author,
+    },
     UnsavedFiles,
 }
 
@@ -130,6 +141,14 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
     let author = Author::Session(request.session);
     given.refuse_any_unknown()?;
     Ok(match request.tool {
+        Tool::Find => Call::Find(FindRequest {
+            what: given.kind_to_find()?,
+            typed: given.text("name")?,
+        }),
+        Tool::Search => Call::Find(FindRequest {
+            what: What::Lines,
+            typed: given.text("text")?,
+        }),
         Tool::Nodes => Call::Nodes(NodesRequest {
             file: given.file()?,
             kind: given.optional_text("kind")?,
@@ -213,6 +232,16 @@ impl Given<'_> {
 
     fn node(&self) -> Result<HeldNode, ToolOutcome> {
         held_node(self.text("node")?)
+    }
+
+    /// What `find` is to look for: one of `Tool::KINDS_TO_FIND`.
+    fn kind_to_find(&self) -> Result<What, ToolOutcome> {
+        let given = self.text("what")?;
+        match given.as_str() {
+            "definitions" => Ok(What::Definitions),
+            "files" => Ok(What::Files),
+            _ => Err(ToolOutcome::Faulty(ArgumentFault::NotAKindToFind { given })),
+        }
     }
 
     /// The place of an insert: `before` or `after`, one of them. Both, or neither, is not one
@@ -319,10 +348,11 @@ fn whole_float(number: f64) -> Option<u64> {
 // --- the workspace ---
 
 impl Call {
-    /// What the workspace does with the call, as the outcome: its refusal included.
+    /// What the workspace or the list of the repository does with the call, as the outcome: its refusal included.
     fn made_on(self, tool_server: &ToolServer) -> ToolOutcome {
         let workspace = &*tool_server.workspace;
         let done = match self {
+            Call::Find(request) => found_after_a_reading(&tool_server.definitions, &request),
             Call::Nodes(request) => nodes(workspace, &request).map(|found| ToolOutcome::Nodes {
                 file: request.file,
                 found,
@@ -384,4 +414,14 @@ impl Call {
         };
         done.unwrap_or_else(refused)
     }
+}
+
+/// An agent looks for what it has just written, so the repository is read once more before the search.
+fn found_after_a_reading(
+    definitions: &Definitions,
+    request: &FindRequest,
+) -> Result<ToolOutcome, Refusal> {
+    wait_for_a_new_reading(definitions);
+    let what = request.what;
+    find(definitions, request).map(|found| ToolOutcome::Found { what, found })
 }

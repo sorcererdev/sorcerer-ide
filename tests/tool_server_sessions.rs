@@ -24,7 +24,7 @@ use sorcerer_ide::tool_server::main::{TestSession, TestSessions, ToolServer};
 use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
 use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide::workspace::main::Workspace;
-use support::{MovedClock, while_serving};
+use support::{MovedClock, definitions_nobody_reads, while_serving};
 
 const BAD_PATH: &str = "bad.rs";
 
@@ -41,8 +41,10 @@ fn room() -> Room {
     disk.write(BAD_PATH, "fn bad() {}\n");
     disk.panic_when_read(BAD_PATH);
     let agents = agents();
+    let workspace = Arc::new(workspace);
+    let definitions = definitions_nobody_reads(&workspace);
     let (server, clients) =
-        ToolServer::in_memory_with_sessions(Arc::new(workspace), Arc::clone(&agents));
+        ToolServer::in_memory_with_sessions(workspace, Arc::clone(&agents), definitions);
     Room {
         server,
         agents,
@@ -152,6 +154,8 @@ fn a_session_may_call_all_ten_tools() {
     assert_eq!(
         names,
         [
+            "find",
+            "search",
             "nodes",
             "read_node",
             "replace_node",
@@ -302,7 +306,9 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
     for (refusal, expected) in refusals {
         let (workspace, _disk) = Workspace::in_memory();
         let sockets = Arc::new(RefusedCoreSockets::with(refusal));
-        let server = ToolServer::real(Arc::new(workspace), agents(), sockets);
+        let workspace = Arc::new(workspace);
+        let definitions = definitions_nobody_reads(&workspace);
+        let server = ToolServer::real(workspace, agents(), definitions, sockets);
 
         assert_eq!(listen_for_sessions(&server).err(), Some(expected.clone()));
         assert_eq!(bridge(&server, None), Err(expected));
