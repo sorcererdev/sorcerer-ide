@@ -9,7 +9,7 @@ mod support;
 
 use std::iter::repeat_n;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
@@ -17,9 +17,6 @@ use support::{A_PATH, Desk, press, run};
 
 /// Among these are some that leave another text without the rule for a cursor in a block that begins inside a line.
 const SEEDS: std::ops::Range<u64> = 60..80;
-
-/// How long the core is quiet before a pause is over. A shorter one only has fewer divisions told in it.
-const QUIET: Duration = Duration::from_millis(5);
 
 /// A file with a function at column 0, so that a block of it hides nothing, as a block of the whole file does.
 const AT_COLUMN_0: &str = "\
@@ -92,7 +89,7 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each
         let keys = keys.join(" ");
         assert_eq!(at_random, with_pauses, "seed {seed}, keys {keys}");
     };
-    // Most of the time goes by in pauses, so the seeds go side by side.
+    // Most of the time goes by in pauses, which wait for the core, so the seeds go side by side.
     thread::scope(|side_by_side| {
         for seed in SEEDS {
             side_by_side.spawn(move || is_the_same(seed));
@@ -302,12 +299,15 @@ fn send_or_take(desk: &mut Desk, chance: &mut Chance) {
     }
 }
 
-/// Every key is answered, and what the core tells by itself is taken too, until it is quiet.
+/// Every key is answered, and all that the core tells of what they did is taken, however long it needs. What the
+/// view asks because of that is answered too.
 fn pause(desk: &mut Desk) {
     desk.let_the_reply_come();
-    while let Some(message) = desk.link.next(Some(Instant::now() + QUIET)).unwrap() {
+    desk.core.wait_until_all_is_told_of(A_PATH);
+    while let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
         desk.view.take(Input::FromCore(message));
     }
+    desk.let_the_reply_come();
 }
 
 /// The file after `keys`, each done before the next. A block of a whole file is never divided meanwhile.

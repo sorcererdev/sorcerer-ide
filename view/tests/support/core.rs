@@ -15,6 +15,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, SessionNumber};
@@ -33,6 +34,10 @@ pub const SYSTEM_CLOCK: &str = include_str!("../../../tests/fixtures/system_cloc
 
 /// Where the second file stands.
 pub const SYSTEM_CLOCK_PATH: &str = "src/platform/adapters/system_clock.rs";
+
+/// A document that no test watches, and its one file: see [`TestCore::wait_until_all_is_told_of`].
+const MARKS: &str = "marks";
+const MARKS_PATH: &str = "marks.txt";
 
 /// A core serving in memory, with what a test needs beside it: the protocol, to ask the core's
 /// own answer to a request, the workspace, to change files as an agent does, and the disk, to put
@@ -75,7 +80,37 @@ impl TestCore {
     /// The core refuses an agent while the text does not parse, and that fails the test. So with `(` typed
     /// into version A, the agent has to act before the `(` is sent.
     pub fn agent_replaces(&self, file: &str, first_line: &str, text: &str) {
-        let watching = self.watching_main();
+        self.agent_replaces_in("main", file, first_line, text);
+    }
+
+    /// Waits until all is told of what was done to `file` and answered so far. Every link that watches then has
+    /// it in line: the changes, and which nodes the blocks are once the typed text was parsed.
+    ///
+    /// The file is settled here, unless the core has done it already, so nothing more is announced of it. What is
+    /// announced is told in order. So once a link was told of a change made after that, which is one to a file of
+    /// this method's own in a document of its own, all that was announced before is told too.
+    pub fn wait_until_all_is_told_of(&self, file: &str) {
+        settle(&self.workspace, &FilePath::new(file).unwrap()).unwrap();
+        self.open_the_marks();
+        // One change there and one back, so that the next wait finds the file as this one did.
+        self.agent_replaces_in(MARKS, MARKS_PATH, "a mark", "another\n");
+        self.agent_replaces_in(MARKS, MARKS_PATH, "another", "a mark\n");
+    }
+
+    /// Makes the file of the marks and shows it in their document, the first time.
+    fn open_the_marks(&self) {
+        if self.disk.read(MARKS_PATH).is_none() {
+            RecordingLink::watching(&self.core, MARKS)
+                .unwrap()
+                .next_soon();
+            self.disk.write(MARKS_PATH, "a mark\n");
+            self.add_at_the_bottom_of(MARKS, MARKS_PATH, "a mark");
+        }
+    }
+
+    /// As [`TestCore::agent_replaces`], told to those who watch `document`.
+    fn agent_replaces_in(&self, document: &str, file: &str, first_line: &str, text: &str) {
+        let watching = RecordingLink::watching(&self.core, document).unwrap();
         // The core takes one request at a time: with this reply come, it has answered all before it.
         let document = watching.next_soon();
         let number = self.replaced_by_an_agent(file, first_line, text);
@@ -120,8 +155,12 @@ impl TestCore {
     /// `first_line`: the outermost, when several do. With the file's own first line that is the whole file.
     /// Every link that watches `main` is told of it.
     pub fn add_at_the_bottom(&self, file: &str, first_line: &str) {
+        self.add_at_the_bottom_of("main", file, first_line);
+    }
+
+    fn add_at_the_bottom_of(&self, document: &str, file: &str, first_line: &str) {
         let add = Request::AddBlock {
-            document: "main".to_string(),
+            document: document.to_string(),
             file: file.to_string(),
             node: self.wire_node_starting_with(file, first_line),
             place: WirePlace::Bottom,
