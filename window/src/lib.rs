@@ -1,16 +1,19 @@
 // spellbook:region window-top-level-files (from window/src/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod away;
 pub mod coloring;
 pub mod document_window;
 pub mod frame_element;
 pub mod listeners;
 pub mod measuring;
 pub mod messages;
+pub mod moving;
 pub mod painted_rows;
 pub mod shaped_rows;
 pub mod start;
 pub mod stderr_log;
 pub mod text_input;
 pub mod theme;
+pub mod timings;
 // spellbook:end window-top-level-files
 // spellbook:region window-top-level-folders (from window/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod built_in_themes;
