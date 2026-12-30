@@ -13,6 +13,7 @@ pub mod four_languages;
 pub mod lines_of_nodes;
 pub mod money_test;
 pub mod moved_clock;
+pub mod review_core;
 pub mod serving;
 pub mod told_after;
 pub mod typescript;

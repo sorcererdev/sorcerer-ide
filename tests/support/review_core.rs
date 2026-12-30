@@ -1,0 +1,170 @@
+//! The review over a workspace in memory, and what agents, a person and the disk do to its files, for the tests of what is
+//! to review.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client};
+use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
+use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::{Client, Grant};
+use sorcerer_ide::documents::commands::type_in_files::{TypeInFilesRequest, type_in_files};
+use sorcerer_ide::documents::{DocumentName, commands::follow_changes as documents_follow};
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::review::commands::follow_changes::follow_changes;
+use sorcerer_ide::review::main::Review;
+use sorcerer_ide::review::queries::hunks_of_file::hunks_of_file;
+use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
+use sorcerer_ide::review::{AgentSeen, Hunk};
+use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::{Author, LastChanges, SessionNumber, TextEdit, TimeOfTheVersion};
+
+use super::document_core::{Core, file};
+use super::moved_clock::MovedClock;
+
+/// The two agents of the tests, sessions 1 and 2. They are connected at 1,000 seconds.
+pub const FIRST: Author = Author::Session(SessionNumber::FIRST);
+
+pub fn second() -> Author {
+    Author::Session(SessionNumber::FIRST.next())
+}
+
+/// `author`, who is an agent, as the review names it.
+pub fn seen(author: Author) -> AgentSeen {
+    let Author::Session(session) = author else {
+        panic!("{author} is no agent");
+    };
+    AgentSeen { run: 1, session }
+}
+
+pub struct ReviewCore {
+    pub core: Core,
+    pub review: Review,
+    pub agents: Arc<Agents>,
+    pub clock: Arc<MovedClock>,
+}
+
+impl ReviewCore {
+    /// A core with one file, and two agents: session 1, which said that it is `claude-code 2.1`, and session 2.
+    pub fn over(path: &str, text: &str) -> ReviewCore {
+        let core = Core::over(path, text);
+        let clock = Arc::new(MovedClock::at_seconds(1_000));
+        let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
+        for _ in 0..2 {
+            let may_call = Grant::default();
+            open_session(&agents, &OpenSessionRequest { may_call });
+        }
+        let named = NameClientRequest {
+            session: SessionNumber::FIRST,
+            client: Client::cleaned("claude-code", "2.1"),
+        };
+        name_client(&agents, &named);
+        let workspace = Arc::clone(&core.workspace);
+        let review =
+            Review::in_memory(workspace, Arc::clone(&agents), Arc::clone(&clock) as Arc<_>);
+        ReviewCore {
+            core,
+            review,
+            agents,
+            clock,
+        }
+    }
+
+    /// What the thread of the program does with the events: the documents follow them, and then the review.
+    pub fn follow(&self) {
+        let events = self.core.announced.take();
+        documents_follow::follow_changes(&self.core.documents, &events);
+        follow_changes(&self.review, &events);
+    }
+
+    /// `author` puts `text` in place of the bytes `range`, and it is not followed yet. A person's edit is a step of the
+    /// history.
+    pub fn types_unfollowed(&self, author: Author, path: &str, range: Range<usize>, text: &str) {
+        let now = file_text(&self.core.workspace, &file(path)).unwrap();
+        let edits = vec![TextEdit {
+            file: file(path),
+            version: HexStart::parse(&now.version.to_string()).unwrap(),
+            time: TimeOfTheVersion::Latest,
+            range,
+            text: text.to_string(),
+        }];
+        if author == Author::Person {
+            let request = TypeInFilesRequest {
+                document: DocumentName::main(),
+                edits,
+                seen: LastChanges::new(),
+                author,
+            };
+            type_in_files(&self.core.documents, &request).unwrap();
+        } else {
+            edit_text(&self.core.workspace, &EditTextRequest { edits, author }).unwrap();
+        }
+    }
+
+    pub fn types(&self, author: Author, path: &str, range: Range<usize>, text: &str) {
+        self.types_unfollowed(author, path, range, text);
+        self.follow();
+    }
+
+    /// `author` puts `new` in place of the first `old` of the file.
+    pub fn replaces(&self, author: Author, path: &str, old: &str, new: &str) {
+        let start = self.text(path).find(old).unwrap();
+        self.types(author, path, start..start + old.len(), new);
+    }
+
+    /// The disk has `text`, and the file is taken from it, as `author`'s change. It is worked out by a diff.
+    pub fn takes_the_disks(&self, author: Author, path: &str, text: &str) {
+        self.core.disk.write(path, text);
+        let request = DiscardEditsRequest {
+            file: file(path),
+            author,
+        };
+        discard_edits(&self.core.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    pub fn undo(&self) {
+        self.core.undo();
+        self.follow();
+    }
+
+    pub fn redo(&self) {
+        self.core.redo();
+        self.follow();
+    }
+
+    pub fn text(&self, path: &str) -> String {
+        self.core.text(path)
+    }
+
+    pub fn hunks(&self, path: &str) -> Vec<Hunk> {
+        hunks_of_file(&self.review, &file(path))
+    }
+
+    pub fn marked(&self, path: &str) -> MarkedLines {
+        lines_to_review(&self.review, &file(path))
+    }
+
+    /// The first line, the new lines and the old lines of each hunk, each text in one.
+    pub fn in_short(&self, path: &str) -> Vec<(usize, String, String)> {
+        let hunks = self.hunks(path).into_iter();
+        hunks
+            .map(|hunk| (hunk.first_line, hunk.new.concat(), hunk.old.concat()))
+            .collect()
+    }
+}
+
+/// `text` with the old lines of each of `hunks` in place of its new ones: the reviewed text.
+pub fn turned_back(text: &str, hunks: &[Hunk]) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let start = (0, String::new());
+    let (below, reviewed) = hunks.iter().fold(start, |(line, mut reviewed), hunk| {
+        let first = hunk.first_line - 1;
+        reviewed.extend(lines[line..first].iter().copied());
+        reviewed.extend(hunk.old.iter().map(String::as_str));
+        (first + hunk.new.len(), reviewed)
+    });
+    reviewed + &lines[below..].concat()
+}

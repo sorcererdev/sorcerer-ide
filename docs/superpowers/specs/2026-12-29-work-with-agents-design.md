@@ -57,9 +57,14 @@ hunks. Every change to the file moves the hunks, by one of these rules:
    is touched when its place is strictly inside what the edit replaces.
 3. **The disk's change** (`cargo fmt`, `git pull`, another editor). Outside the hunks it is in both texts and
    is not listed. Where it touches a hunk it becomes part of it, under the same names: only a person reviews.
+   **As built:** a hunk that it makes the same in both texts is not listed and waits, so that it is there when the
+   disk has the agent's lines again.
 4. **A take-back** (`u`, `ctrl-r`) puts the hunks of its place back as they were before the edit it takes
    back: each person's edit that changed a hunk keeps what it changed, for as long as `workspace` keeps the
-   edit (10,000 for a file). So `dG` and `u` leave an agent's lines to review.
+   edit (10,000 for a file). So `dG` and `u` leave an agent's lines to review. **As built:** that is exact while
+   the place has the text and the hunks that the edit left there. When somebody else changed the place since,
+   what comes back is one hunk against what is reviewed now, under the names that were there. A take-back of an
+   edit that changed no hunk goes by rule 3, but for a place with no new lines, which it leaves beside its text.
 5. **Accept** drops the hunk: its new lines are reviewed. It changes no text, so it is no step of the
    history and **`u` does not take it back**: a person who presses `u` in the code expects the last typed
    word to go, not a bar to come back. The guard is the question before a whole group.

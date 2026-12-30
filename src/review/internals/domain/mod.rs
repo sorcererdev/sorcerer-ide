@@ -1,0 +1,13 @@
+//! The domain of the review feature: its own types and pure functions. It uses
+//! the kernel and the standard library only, and the vocabulary a lower feature re-exports
+//! (`workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `KEPT_CHANGES`, `LastChange` and
+//! `SessionNumber`), and does no I/O.
+
+// spellbook:region files-of-a-folder (from src/review/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod agent;
+pub mod file_hunks;
+pub mod held_review;
+pub mod hunk;
+pub mod line_edit;
+pub mod taken;
+// spellbook:end files-of-a-folder

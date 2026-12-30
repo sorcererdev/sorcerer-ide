@@ -40,7 +40,8 @@ A feature's `internals/domain/` uses the kernel and the standard library only, a
 vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
-`WholeLines`). It
+`WholeLines`; `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `KEPT_CHANGES`,
+`LastChange` and `SessionNumber`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -113,6 +114,16 @@ is away and stays in the document's one list: every walk that follows, finds or 
 nothing that is told, kept or judged between two blocks does. An undo or a redo that changes a text which no shown
 block has, and does not name its block in `stayed_away`, is a finding. One of a deleted definition is not: the
 question named what goes, and only its own blocks that could not come back are named."""
+
+[[rule]]
+id = "only-a-person-reviews"
+text = """
+`review` keeps for each file its hunks: runs of lines that agents wrote and no person typed in or accepted, with the
+reviewed lines they stand for. Each change goes through them once, in order, by the rule of its author
+(`FileHunks::after`). An undo, a redo and a change of the disk review nothing: code by which one of them takes an agent's
+line out of a hunk is a finding, unless the line is gone from the file or was reviewed before. The review's lock is taken
+before the ones of `documents` and `workspace` and never after, and no file is parsed while it is held. A command that a
+key in the code runs (typing, undo, redo, save) never takes it."""
 
 [[rule]]
 id = "the-view-and-the-window"

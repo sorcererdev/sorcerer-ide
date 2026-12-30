@@ -24,7 +24,8 @@
 #   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 #   `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 #   `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
-#   `WholeLines`).
+#   `WholeLines`; `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`, `KEPT_CHANGES`,
+#   `LastChange` and `SessionNumber`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
 #   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
@@ -48,6 +49,8 @@
 #   before a guess is made only on a line kept whole, that a block which a person takes out stays in the
 #   list and is left out of what is told, and that no undo changes a text unseen without saying so. The
 #   reason is the same.
+# - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
+#   out of a hunk, and that the review's lock is taken before `documents`' and `workspace`'s.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).

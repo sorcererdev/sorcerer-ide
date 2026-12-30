@@ -90,8 +90,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
   `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
   `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
-  block is a node of one of its files, follows its changes and is found again in it. `spellbook check` does
-  not see this exception.) Its functions
+  block is a node of one of its files, follows its changes and is found again in it; `review`'s names its `Author`,
+  `ChangeMade`, `ChangeNumber`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its hunks
+  follow the same changes. `spellbook check` does not see this exception.) Its functions
   take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
@@ -180,8 +181,8 @@ new one. It has no commands or queries, only types and functions. Its design is 
 The stack is a first cut: the exact order, and whether `tasks` rests on `documents`, are among
 the open questions below. As built, `agents` has no port of its own and uses the clock, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files; `protocol` rests on `agents`, `documents` and `workspace`, and `tool_server` on
-`agents` and `workspace`.
+the files; `review` rests on `workspace`, `agents` and `documents`; `protocol` rests on `agents`, `documents` and
+`workspace`, and `tool_server` on `agents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -882,6 +883,29 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   nothing. A panic in the pushing itself loses what `tell` had handed over, whichever thread pushed, so
   `pass_told_on` calls `close_watching` before it lets the panic go on.
 
+## What `review` is, as built
+
+`review` knows what agents changed and no person has looked at. It rests on `workspace`, `agents` and `documents`.
+The program does not start it yet: its store, its messages and its panel come next. The design is section 1 of
+[Work with agents](superpowers/specs/2026-12-29-work-with-agents-design.md).
+
+- **A hunk is a run of whole lines that agents wrote**, maybe none, with the reviewed lines that they stand for, maybe
+  none, and the agents' names. The reviewed text of a file is its live text with the old lines of each hunk in place of
+  its new ones. A line has its line end, so the two texts are exact to the last byte.
+- **Each change goes through the hunks once**, in order (`FileHunks::after`). An event that comes before one that is
+  missing has the workspace asked for all since. What the change does is worked out as whole lines (`LineEdit`), and
+  then by whose it is:
+  - An agent's makes one hunk of its lines and of the hunks in them or next to them. Lines at its ends that are the
+    same in both texts are left out.
+  - A person's takes each line that it touches out of its hunk. The old lines stay with the first part that is left.
+  - The disk's is no hunk of its own, and is part of the hunks it touches. A hunk whose new lines are its old ones
+    again is not shown and waits, as `git checkout` may put the agent's lines back.
+- **An undo reviews nothing.** What a person's change did to the hunks is kept under its number, as they were before and
+  after it (`Taken`), for as long as the workspace keeps the change. The undo puts them back, and is kept in the same
+  way for the redo. That holds while the place has the very text and hunks that the change left there. If not, what
+  the undo brings back is one hunk against what is reviewed now, under the names of the agents that were there.
+
+
 ## The view and the window
 
 Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
@@ -1182,8 +1206,8 @@ names them.
 ## The boundaries (planned, not built)
 
 None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `protocol` and
-`tool_server` (built, as above) and `platform` (the clock and the core's sockets). They arrive one at a
-time, each made with the `feature` generator.
+`tool_server` (built, as above), `review` (begun, as above) and `platform` (the clock and the core's sockets).
+They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
   or guessed. Plain types and pure functions, used by everything above.

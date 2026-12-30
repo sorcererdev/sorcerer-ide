@@ -16,7 +16,8 @@ short form.
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
   `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
-  `TimeOfTheVersion` and `WholeLines`; `spellbook check` does not see this exception.)
+  `TimeOfTheVersion` and `WholeLines`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`,
+  `KEPT_CHANGES`, `LastChange` and `SessionNumber`; `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the
@@ -51,6 +52,10 @@ short form.
   documents' lock, as a key waits for that lock. An edit from before a guess that touched its block is made only on
   a line kept whole, and never in another block. Only the core that serves reads and writes the store of the
   documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone.
+- **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
+  or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
+  (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
+  `documents`' and `workspace`'s, never after, no file is parsed under it, and no key in the code takes it.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
