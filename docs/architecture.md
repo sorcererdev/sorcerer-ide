@@ -1170,9 +1170,11 @@ names them.
     two threads: one serves, and one follows, pushes, settles and looks at changed files as
     `src/main.rs` does), and `find_core` and `settle` find the repository's socket and make the
     opening exchange.
-    `own_mapping.rs` finds a person's mapping file (`keys.toml` in the folder `sorcerer-ide` of
-    `$XDG_CONFIG_HOME`, else `~/.config`; on Windows of `%APPDATA%`) and reads it; reading a mapping
-    from text is pure.
+    `own_files.rs` finds a file that a person wrote for the program, their mapping (`keys.toml`) or the settings of
+    the window (`window.toml`), in the folder `sorcerer-ide` of
+    `$XDG_CONFIG_HOME`, else `~/.config`, on Windows of `%APPDATA%`, and reads it; reading a mapping
+    or the settings from text is pure.
+
 
   The opening exchange is `watch`, `nodes` of the file asked for, `add_block`, `document_text`; the view waits
   for the core's document first. The document is read at the end because the reply to `add_block` has the
@@ -1403,6 +1405,19 @@ names them.
   - **The echo.** After an input that asked the core for something, the window waits up to 4 ms for the
     reply, so that the next frame has what was typed. When it is later, the frame shows the text as it
     is, and the reply is painted when it comes.
+  - **What moves is a distance that goes to 0** (`moving.rs`, `away.rs`; the numbers are in `timings.rs`). The window
+    keeps how far the text and each corner of the cursor are drawn from where the frame has them. When a frame moves
+    their places the distance takes up the difference, so nothing on the screen jumps, and a spring then closes it.
+    Nothing starts or ends, so nothing is interrupted. While a distance is left the window asks for the next frame of
+    the display, and at rest for none. The text slides only by what the view says it was scrolled
+    (`Frame::scrolled`): an edit, a push or an open list moves the rows and counts nothing. The rows that leave are
+    drawn as they were painted last (`kept_rows.rs`). The first row, the lists and the status row do not slide. The
+    cursor belongs to its line as that is drawn, so it rides with the text. What was not on the screen has no distance:
+    that is the first paint, a panel, and the text once the panel closes. A click goes to the line that is drawn under
+    the pointer. A typed letter is in the first paint; only the cursor comes after it. With `movement = "none"` in the
+    person's `window.toml` (`settings.rs`), or with macOS set to reduce motion (`system_motion.rs`, asked at the start
+    and when the window becomes the active one), every distance is 0. See
+    [the design](superpowers/specs/2026-12-30-smooth-movement-design.md).
   - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
     that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
     not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one
@@ -1434,13 +1449,15 @@ names them.
   records `expected.json`, and a test of the view plays each case and compares (see CONTRIBUTING.md).
 - **Dependencies added**, each permissive and behind one module or crate: `gpui` and
   `gpui_platform` (Apache-2.0), only in `window/`; `tree-sitter-highlight` (MIT), behind the
-  color trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader; `jiff` (Unlicense or MIT),
+  color trait; `toml` (MIT or Apache-2.0, without `serde`), behind the mapping reader and the window's `settings.rs`;
+  `objc2-app-kit` (Zlib, Apache-2.0 or MIT), behind the window's `system_motion.rs`; `jiff` (Unlicense or MIT),
   behind the view's `LocalTime` and `link/time_zone.rs`; `log` (MIT
   or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`;
   `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`. The
   grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
   CONTRIBUTING.md). `notify` stays at version 8 while the core is to build with Rust 1.90: version 9 asks
   for 1.91.
+
 
 ## The boundaries (planned, not built)
 

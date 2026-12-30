@@ -26,6 +26,7 @@ use crate::keys::mapping::{
     Binding, Bound, Covers, DeclaredContext, Layer, Mapping, Moves, OwnParts, Rests, Settings,
     Step, Typed,
 };
+use crate::own_file_fault::line_at;
 
 /// What is wrong with a mapping's text, and the line (counted from 1) it is on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,7 +417,7 @@ impl Reader<'_> {
             if let Some((first_start, _)) = first {
                 let text = format!(
                     "these keys are already bound on line {}",
-                    self.line_at(*first_start)
+                    line_at(self.text, *first_start)
                 );
                 return Err(self.fault_at(*start..*start, text));
             }
@@ -622,13 +623,7 @@ impl Reader<'_> {
     }
 
     fn fault_at(&self, span: Range<usize>, text: String) -> MappingFault {
-        self.fault_on_line(self.line_at(span.start), &text)
-    }
-
-    /// The line, counted from 1, that the byte `start` of the text is on.
-    fn line_at(&self, start: usize) -> usize {
-        let before = &self.text.as_bytes()[..start.min(self.text.len())];
-        1 + before.iter().filter(|byte| **byte == b'\n').count()
+        self.fault_on_line(line_at(self.text, span.start), &text)
     }
 
     fn fault_on_line(&self, line: usize, text: &str) -> MappingFault {

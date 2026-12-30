@@ -14,11 +14,11 @@ use gpui::{
 use gpui_platform::application;
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::keys::built_in::default_mapping;
-use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
+use sorcerer_ide_view::keys::mapping_at_start::{KEYS_FILE, mapping_at_start};
 use sorcerer_ide_view::link::asked_on_a_thread::AskedOnAThread;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
-use sorcerer_ide_view::link::own_mapping::own_mapping_text;
+use sorcerer_ide_view::link::own_files::own_file_text;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
 use sorcerer_ide_view::link::time_zone::local_time;
@@ -30,7 +30,9 @@ use crate::coloring::color_on_a_thread;
 use crate::document_window::{DocumentWindow, title_of};
 use crate::measuring::{MEASURE_TYPING, Measuring};
 use crate::messages::read_on_a_thread;
+use crate::settings::{Movement, WINDOW_FILE, movement_at_start};
 use crate::stderr_log;
+use crate::system_motion;
 
 /// The document the window shows.
 const DOCUMENT: &str = "main";
@@ -56,7 +58,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
 /// it says so, opens no window and ends with 1. A file the core refuses still opens the window,
 /// with the refusal in the status row.
 fn start(typed: Option<String>) -> ExitCode {
-    open_with(typed, own_mapping_text(), |_, _, _| {})
+    open_with(typed, own_file_text(KEYS_FILE), |_, _, _| {})
 }
 
 /// Measures typing, as `arguments` say, in the repository the program was started in. It ends with 2 where
@@ -78,7 +80,8 @@ fn measure_typing(arguments: &[String]) -> ExitCode {
     }
 }
 
-/// Opens the window with the file `typed`, and with the keys of `own`, and gives it to `once_open`.
+/// Opens the window with the file `typed`, and with the keys of `own`, and gives it to `once_open`. It moves as the
+/// person's `window.toml` says, while typing is measured too.
 fn open_with(
     typed: Option<String>,
     own: Option<Result<String, String>>,
@@ -90,9 +93,11 @@ fn open_with(
         return ExitCode::from(2);
     };
     let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
-    match settled_view(&standing, show, own) {
+    let (movement, fault) = movement_at_start(own_file_text(WINDOW_FILE));
+    let view = with_the_notice(fault, view_with_the_mapping(show, own));
+    match settled(view, &standing) {
         Ok((view, link)) => {
-            run_the_window(view, link, standing, once_open);
+            run_the_window(view, link, standing, movement, once_open);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -110,16 +115,11 @@ fn standing_here() -> Option<(Standing, PathBuf)> {
     Some((standing, here))
 }
 
-/// A view of `main` on the core serving the repository, settled: the document has come and
-/// `show`, when the document has no block of it, is added at the top or refused. The link it
+/// `view`, a view of `main`, on the core serving the repository, settled: the document has come and
+/// the file it is to show, when the document has no block of it, is added at the top or refused. The link it
 /// settled on comes with it.
-fn settled_view(
-    standing: &Standing,
-    show: Option<String>,
-    own: Option<Result<String, String>>,
-) -> Result<(View, Arc<dyn CoreLink>), LinkError> {
+fn settled(mut view: View, standing: &Standing) -> Result<(View, Arc<dyn CoreLink>), LinkError> {
     let link = watching_main(&standing.root)?;
-    let mut view = view_with_the_mapping(show, own);
     settle(&mut view, link.as_ref(), REPLY_WAIT)?;
     Ok((view, link))
 }
@@ -142,7 +142,10 @@ pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, St
         Err(why) => (default_mapping(), Some(why)),
     };
     let view = View::opening(show, Box::new(GrammarColors::new()), mapping);
-    let view = view.with_local_time(local_time());
+    with_the_notice(notice, view.with_local_time(local_time()))
+}
+
+fn with_the_notice(notice: Option<String>, view: View) -> View {
     match notice {
         Some(text) => view.with_notice(text),
         None => view,
@@ -155,6 +158,7 @@ fn run_the_window(
     view: View,
     link: Arc<dyn CoreLink>,
     standing: Standing,
+    movement: Movement,
     once_open: impl FnOnce(Entity<DocumentWindow>, &Window, &mut App) + 'static,
 ) {
     let Standing { root, repository } = standing;
@@ -163,10 +167,16 @@ fn run_the_window(
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            set_the_movement(movement, cx);
             let options = window_options(&repository, cx);
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
                 let document = cx.new(|cx| {
+                    // The person can have been in the settings of macOS meanwhile.
+                    cx.observe_window_activation(window, move |_, _, cx| {
+                        set_the_movement(movement, cx);
+                    })
+                    .detach();
                     DocumentWindow::new(view, link, messages, coloring, &repository, window, cx)
                 });
                 once_open(document.clone(), window, cx);
@@ -175,6 +185,11 @@ fn run_the_window(
             .detach_and_log_err(cx);
             cx.activate(true);
         });
+}
+
+/// Has everything move smoothly, or be in its place at once where `movement` or macOS asks for that.
+fn set_the_movement(movement: Movement, cx: &mut App) {
+    cx.set_reduce_motion(movement == Movement::None || system_motion::is_to_be_reduced());
 }
 
 /// The window: 960 by 720 pixels in the middle of the main display, titled for `repository`.

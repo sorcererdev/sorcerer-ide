@@ -160,6 +160,20 @@ read or a socket opened in `view/` outside its link, is a finding. So is code ou
 holds goes when the list of blocks changes."""
 
 [[rule]]
+id = "movement-is-a-distance"
+text = """
+What moves in the window (the text, and the four corners of the cursor) is kept as a distance from where the frame has
+it, in `window/src/moving.rs`, and a spring closes that distance. A new frame changes the places, and the distance takes
+up the difference. An animation with a start and an end, or a second place that keeps where something is drawn, is a
+finding. The text slides by the change of `Frame::scrolled` alone: code of the view that counts an edit, a push, a resize
+or an open list in it is a finding, and so is code of the window that works out from the rows how far to slide. What was
+not on the screen has no distance, so a panel, a list, the first row and the status row are drawn in place. A frame asked
+for while everything is at rest is a finding, and so is anything that keeps a typed letter out of the first paint, or a
+click that goes to another line than the one drawn under the pointer. A length or a limit of the movement outside
+`window/src/timings.rs` is one too, and so is code outside `window/src/start.rs` that sets `reduce_motion`, but for the
+tests."""
+
+[[rule]]
 id = "no-key-outside-the-mapping"
 text = """
 A key, a click, the drag and the wheel find their action in a mapping (`view/src/keys/vim.toml`

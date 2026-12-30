@@ -278,6 +278,20 @@ A key in a case is a character, or one of the names that the script knows: `back
 `ctrl-r`, `ctrl-u`, `enter`, `escape`, `space` and `tab`. Another one is added to the table `NAMED_KEYS`
 of `record.lua`. A case that types ends with `escape`.
 
+## Movement in the window
+
+The text slides when you scroll, and the cursor glides. To have both in their places at once, write this in
+`~/.config/sorcerer-ide/window.toml` (beside `keys.toml`, in the same folder):
+
+```toml
+movement = "none"
+```
+
+`"smooth"` is what you get without it. The file is read when the window starts, and one with a fault is set aside with a
+notice in the status row. With "Reduce motion" on in the accessibility settings of macOS nothing moves either, whatever
+the file says; that is read again each time you come back to the window. How long the movement takes is in
+`window/src/timings.rs`.
+
 ## Tests
 
 Tests of the core sit in `tests/` and drive a feature through its commands and queries, with the

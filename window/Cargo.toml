@@ -17,6 +17,8 @@ async-channel = "2.5"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["runtime_shaders", "font-kit"] }
 log = "0.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "std"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui = { version = "=0.3.0", features = ["test-support"] }

@@ -155,3 +155,5 @@ Files are changed through the core's tools; `spellbook sync` adds the modules. E
   So letters typed fast are short glides, and one typed while the cursor still comes from another row is none.
 - **The switch** is read in `start.rs` and not in the window's own code, so no test asks the Mac it runs on.
 - **The cursor is painted over the ground of an open list**, which it can glide across on its way to the prompt.
+- **Typing was not measured yet** with the movement on and off, as step 5 asks: the screen of the machine was locked. A
+  test of the window says that the letter is in the first paint. `--measure-typing` moves as `window.toml` says.

@@ -6,7 +6,7 @@ pub mod core_link;
 pub mod find_core;
 pub mod in_process_core;
 pub mod in_process_core_link;
-pub mod own_mapping;
+pub mod own_files;
 pub mod reading;
 pub mod settle;
 pub mod socket_core_link;

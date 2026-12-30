@@ -17,6 +17,7 @@ pub mod local_time;
 pub mod narrowed;
 pub mod opening;
 pub mod out_of_date;
+pub mod own_file_fault;
 pub mod pointed;
 pub mod prompt;
 pub mod question;

@@ -157,10 +157,14 @@ impl View {
     }
 
     /// The view with `text` shown in the status row until the first key is pressed, whatever
-    /// replies come: `keys.toml, line 3: no action named moov`.
+    /// replies come: `keys.toml, line 3: no action named moov`. It goes behind one that is there.
     pub fn with_notice(self, text: String) -> View {
+        let notice = match &self.notice {
+            Some(before) => format!("{before}; {text}"),
+            None => text,
+        };
         View {
-            notice: Some(text),
+            notice: Some(notice),
             ..self
         }
     }

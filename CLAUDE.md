@@ -114,6 +114,13 @@ The rules above are the core's. The two other crates have their own, short:
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`
   starts with `#![cfg(target_os = "macos")]`; `lib.rs` and `main.rs` do not.
+- **What moves in the window is a distance that a spring closes.** `window/src/moving.rs` keeps how far the text and the
+  cursor's four corners are drawn from where the frame has them; a new frame changes their places, and the distance
+  takes up the difference. The text slides only by `Frame::scrolled`, which the view counts when a person moves
+  the window, and never for an edit, a push or a list. What was not on the screen has no distance, so a panel, a list and
+  the first paint are in place. At rest no frame is asked for, and a typed letter is in the first paint. Every timing is
+  in `window/src/timings.rs`. The one switch is `cx.reduce_motion()`, which only `start.rs` sets, from the person's
+  `window.toml` and from macOS; the tests' windows have it on, but for the tests of movement.
 - **The core never names the view or the window.** The view's tests are in `view/tests/` and need
   no window; the window's are in `window/tests/` and run on macOS only. The two new crates declare
   `rust-version = "1.100"`; the core keeps 1.90.

@@ -12,7 +12,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::mapping::Mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
-use sorcerer_ide_view::link::own_mapping::{own_mapping_path, own_mapping_text_at};
+use sorcerer_ide_view::link::own_files::{own_file_path, own_file_text_at};
 use sorcerer_ide_view::view::View;
 use support::keys::assert_typed;
 use support::{Desk, block, document, head, press, put_the_head_at, view_with_mapping};
@@ -28,42 +28,25 @@ keys."w" = false
 #[test]
 fn the_file_is_in_the_folder_for_settings() {
     for (config_home, home, app_data, expected) in [
-        (
-            Some("/c"),
-            Some("/h"),
-            None,
-            Some("/c/sorcerer-ide/keys.toml"),
-        ),
-        (
-            None,
-            Some("/h"),
-            None,
-            Some("/h/.config/sorcerer-ide/keys.toml"),
-        ),
-        (
-            Some(""),
-            Some("/h"),
-            None,
-            Some("/h/.config/sorcerer-ide/keys.toml"),
-        ),
-        (
-            Some("/c"),
-            Some("/h"),
-            Some("/a"),
-            Some("/a/sorcerer-ide/keys.toml"),
-        ),
+        (Some("/c"), Some("/h"), None, Some("/c/sorcerer-ide")),
+        (None, Some("/h"), None, Some("/h/.config/sorcerer-ide")),
+        (Some(""), Some("/h"), None, Some("/h/.config/sorcerer-ide")),
+        (Some("/c"), Some("/h"), Some("/a"), Some("/a/sorcerer-ide")),
         (None, Some(""), None, None),
         (None, None, None, None),
     ] {
-        assert_eq!(
-            own_mapping_path(
-                config_home.map(OsStr::new),
-                home.map(OsStr::new),
-                app_data.map(OsStr::new)
-            ),
-            expected.map(PathBuf::from),
-            "{config_home:?} {home:?} {app_data:?}"
-        );
+        for file_name in ["keys.toml", "window.toml"] {
+            assert_eq!(
+                own_file_path(
+                    file_name,
+                    config_home.map(OsStr::new),
+                    home.map(OsStr::new),
+                    app_data.map(OsStr::new)
+                ),
+                expected.map(|folder| PathBuf::from(folder).join(file_name)),
+                "{config_home:?} {home:?} {app_data:?}"
+            );
+        }
     }
 }
 
@@ -74,7 +57,8 @@ fn a_folder_whose_name_is_not_utf_8_is_found() {
     use std::os::unix::ffi::OsStrExt;
     let config_home = OsStr::from_bytes(b"/c\xff");
 
-    let path = own_mapping_path(Some(config_home), Some(OsStr::new("/h")), None).unwrap();
+    let home = Some(OsStr::new("/h"));
+    let path = own_file_path("keys.toml", Some(config_home), home, None).unwrap();
 
     assert!(path.starts_with(config_home), "{path:?}");
 }
@@ -169,11 +153,11 @@ fn with_no_file_the_view_starts_with_the_built_in_mapping() {
 fn the_file_is_read_as_text() {
     let folder = tempfile::TempDir::new().unwrap();
     let path = folder.path().join("keys.toml");
-    assert_eq!(own_mapping_text_at(&path), None);
+    assert_eq!(own_file_text_at(&path), None);
 
     std::fs::write(&path, REBINDS_ONE_KEY).unwrap();
     assert_eq!(
-        own_mapping_text_at(&path),
+        own_file_text_at(&path),
         Some(Ok(REBINDS_ONE_KEY.to_string()))
     );
 }
@@ -185,11 +169,23 @@ fn a_file_that_is_no_text_gives_a_notice() {
     let path = folder.path().join("keys.toml");
     std::fs::write(&path, b"name = \"\xff\"\n").unwrap();
 
-    let notice = own_mapping_text_at(&path).unwrap().unwrap_err();
+    let notice = own_file_text_at(&path).unwrap().unwrap_err();
     assert!(notice.starts_with("keys.toml cannot be read: "), "{notice}");
 
-    let a_folder = own_mapping_text_at(folder.path()).unwrap();
+    let a_folder = own_file_text_at(folder.path()).unwrap();
     assert!(a_folder.is_err(), "{a_folder:?}");
+}
+
+/// The window has a file of its own beside this one. A fault in each is told, that of the keys first.
+#[test]
+fn two_files_with_a_fault_are_both_told() {
+    let view = View::opening(None, Box::new(NoColors), built_in("vim").unwrap());
+    let view = view.with_notice("keys.toml, line 1: a".to_string());
+    let view = view.with_notice("window.toml, line 2: b".to_string());
+    assert_eq!(
+        view.status(),
+        "keys.toml, line 1: a; window.toml, line 2: b"
+    );
 }
 
 /// The mapping is the built-in one, with none of the file's own keys, and the notice names the
