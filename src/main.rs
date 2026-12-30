@@ -459,7 +459,7 @@ fn tasks_not_told_text() -> String {
 
 fn repository_not_read_text() -> String {
     "the core failed while it read the definitions of this repository. No edit is lost, but a search may miss some. \
-     It reads them again when a window next gets the focus or opens a list."
+     It reads them again when a window next gets the focus or opens a list, or when an agent next searches."
         .to_string()
 }
 

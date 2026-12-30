@@ -20,4 +20,5 @@ pub mod save_file;
 pub mod settle;
 pub mod take_back;
 pub mod take_in_from_disk;
+pub mod wait_for_a_new_look;
 // spellbook:end files-of-a-folder

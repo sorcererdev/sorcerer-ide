@@ -46,7 +46,19 @@ enum Known {
 struct ListedFile {
     path: FilePath,
     /// `None` until it is read.
-    read: Option<ReadFile>,
+    read: Option<Arc<ReadFile>>,
+    /// Whether the last reading of it failed. Then `read` is what was read before that, and the next reading tries again.
+    last_reading_failed: bool,
+}
+
+/// What came of the reading of one file.
+#[derive(Debug)]
+pub enum HowRead {
+    /// It is as it was read last, or it is gone, which the next list of the files says.
+    AsBefore,
+    Anew(ReadFile),
+    /// The disk could not give it, or its reading panicked.
+    Failed,
 }
 
 /// A file as it was read.
@@ -119,7 +131,7 @@ impl Repository {
     pub fn with_files(&self, paths: Vec<FilePath>) -> Repository {
         let as_it_was = |path: FilePath| match self.place_of(&path) {
             Some(place) => Arc::clone(&self.files[place]),
-            None => Arc::new(ListedFile { path, read: None }),
+            None => Arc::new(ListedFile::not_read_yet(path)),
         };
         Repository {
             files: paths.into_iter().map(as_it_was).collect(),
@@ -127,16 +139,23 @@ impl Repository {
         }
     }
 
-    /// The repository with a file read anew, for each place in `read`.
-    pub fn with_read(&self, read: Vec<(usize, ReadFile)>) -> Repository {
+    /// The repository after a reading of the file at each place in `read`.
+    pub fn with_read(&self, read: Vec<(usize, HowRead)>) -> Repository {
         let mut files = self.files.clone();
-        for (place, read) in read {
-            files[place] = Arc::new(ListedFile {
-                path: files[place].path.clone(),
-                read: Some(read),
-            });
+        for (place, how) in read {
+            files[place] = Arc::new(files[place].after(how));
         }
         Repository { files, ..*self }
+    }
+
+    /// Whether the file at `place` is another once it was read like this.
+    pub fn is_news(&self, place: usize, how: &HowRead) -> bool {
+        let failed_before = self.files[place].last_reading_failed;
+        match how {
+            HowRead::AsBefore => failed_before,
+            HowRead::Anew(_) => true,
+            HowRead::Failed => !failed_before,
+        }
     }
 
     /// The same, once every file was read.
@@ -155,6 +174,12 @@ impl Repository {
     pub fn file_at(&self, place: usize) -> (&FilePath, Option<&FileMark>) {
         let file = &self.files[place];
         (&file.path, file.read.as_ref().map(|read| &read.mark))
+    }
+
+    /// The files whose last reading failed, in path order. What is known of one is what was read before, or nothing.
+    pub fn not_read(&self) -> Vec<FilePath> {
+        let failed = self.files.iter().filter(|file| file.last_reading_failed);
+        failed.map(|file| file.path.clone()).collect()
     }
 
     /// The file at `place` with what was read of it now, which had `mark` just before.
@@ -339,6 +364,27 @@ impl NamedDefinition {
 }
 
 impl ListedFile {
+    fn not_read_yet(path: FilePath) -> ListedFile {
+        ListedFile {
+            path,
+            read: None,
+            last_reading_failed: false,
+        }
+    }
+
+    /// The file once it was read like this. After a reading that failed it has what it had before.
+    fn after(&self, how: HowRead) -> ListedFile {
+        let last_reading_failed = matches!(how, HowRead::Failed);
+        ListedFile {
+            path: self.path.clone(),
+            read: match how {
+                HowRead::Anew(read) => Some(Arc::new(read)),
+                HowRead::AsBefore | HowRead::Failed => self.read.clone(),
+            },
+            last_reading_failed,
+        }
+    }
+
     /// The file itself, or its definitions in its order. Its lines are not among them: `lines_with` looks for those.
     fn rows(&self, what: What) -> impl Iterator<Item = Row<'_>> {
         let the_file = matches!(what, What::Files).then_some(Row {

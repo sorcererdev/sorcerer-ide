@@ -4,6 +4,7 @@
 mod support;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
 
 use sorcerer_ide::kernel::hash::Version;
 use sorcerer_ide::kernel::hex_start::HexStart;
@@ -22,9 +23,13 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::commands::wait_for_a_new_look::wait_for_a_new_look;
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::queries::text_and_definitions::{
+    TextAndDefinitionsRequest, text_and_definitions,
+};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use sorcerer_ide::workspace::queries::whole_lines::WholeLinesRequest;
 use sorcerer_ide::workspace::{
@@ -1028,6 +1033,72 @@ fn look_again_is_refused_once_the_workspace_is_closed() {
 
     assert_eq!(look_again(&workspace), Err(Refusal::Closed));
     assert_eq!(take_in_from_disk(&workspace), Err(Refusal::Closed));
+}
+
+/// The round that is on may have passed by a file that is written now, so its end is not enough.
+#[test]
+fn who_waits_for_a_look_goes_on_after_a_round_that_began_later() {
+    let (workspace, disk, _announced) = over_files(&["src/a.rs", "src/b.rs"]);
+    disk.tell_something_changed();
+    assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+    disk.write("src/a.rs", "fn b() {}\n");
+
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            wait_for_a_new_look(&workspace);
+            // It gives the text that is held, and does not look at the disk.
+            text_and_definitions(
+                &workspace,
+                &TextAndDefinitionsRequest {
+                    file: file("src/a.rs"),
+                    longest_parsed: 100,
+                },
+            )
+        });
+        while !waits.is_finished() {
+            take_in_from_disk(&workspace).unwrap();
+        }
+        assert_eq!(waits.join().unwrap().unwrap().text, "fn b() {}\n");
+    });
+}
+
+/// A round with no file ends as it begins.
+#[test]
+fn who_waits_for_a_look_goes_on_where_no_file_is_held() {
+    let (workspace, _disk, _announced) = over_files(&[]);
+
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| wait_for_a_new_look(&workspace));
+        while !waits.is_finished() {
+            assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::No));
+        }
+    });
+}
+
+/// Hints without pause make one round after the other, with nothing between them.
+#[test]
+fn who_waits_for_a_look_goes_on_while_the_disk_is_busy() {
+    let (workspace, disk, _announced) = over_files(&["src/a.rs", "src/b.rs"]);
+
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| wait_for_a_new_look(&workspace));
+        while !waits.is_finished() {
+            disk.tell_something_changed();
+            assert_eq!(take_in_from_disk(&workspace), Ok(MoreWaits::Yes));
+        }
+    });
+}
+
+#[test]
+fn nobody_waits_for_a_look_once_the_announcements_have_ended() {
+    let (workspace, _disk, announced) = over_files(&["src/a.rs"]);
+
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| wait_for_a_new_look(&workspace));
+        announced.end();
+        waits.join().unwrap();
+    });
+    wait_for_a_new_look(&workspace);
 }
 
 // A file held though it may not be there

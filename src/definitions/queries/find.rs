@@ -6,7 +6,7 @@ use crate::definitions::internals::domain::lines_found::{FirstRows, MOST_LINES};
 use crate::definitions::internals::domain::repository::{FoundRow, Repository, Rest, What};
 use crate::definitions::main::Definitions;
 use crate::kernel::sought::Sought;
-use crate::workspace::Refusal;
+use crate::workspace::{FilePath, Refusal};
 
 /// What a person looks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +26,9 @@ pub struct FoundRows {
     pub complete: bool,
     /// Whether more were found than `rows` has.
     pub rest: Rest,
+    /// The files whose last reading failed, in path order: what is found in them may be old or missing. None where files
+    /// were looked for, as a path is known without a reading.
+    pub not_read: Vec<FilePath>,
 }
 
 /// The `find` query: the definitions, the files or the lines of the repository that have what was typed.
@@ -52,6 +55,10 @@ pub fn find(definitions: &Definitions, request: &FindRequest) -> Result<FoundRow
         rows,
         complete: repository.is_complete(request.what),
         rest,
+        not_read: match request.what {
+            What::Definitions | What::Lines => repository.not_read(),
+            What::Files => Vec::new(),
+        },
     })
 }
 

@@ -286,6 +286,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   what is true is what the look finds. Our own save is found to be nothing new. A look reads one file: about
   30 µs with 50 files held and 65 µs with 500, so a round takes 1.6 ms and 32 ms, and a key can go between two
   looks (one Mac, in release).
+  **Who must have the disk as it is now waits for a round:** `wait_for_a_new_look` gives the hint, and blocks until a
+  round that began after it has ended, as the one that is on may have passed by the file that matters. It looks at
+  nothing itself, holds no lock meanwhile, and returns once the announcements have ended. Only an agent's `find` and
+  `search` call it.
   **A file seen half written is taken in as it is,** and again after the next hint, as two changes by `disk`.
   A block of a part of the file is lost for that moment, since its node is not there, and no key goes in at
   the cut. Once the file is whole its node is found again (see `documents`, below). A block of the whole file
@@ -580,8 +584,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - `find` (definitions or files by a name) and `search` (lines by a text) look in the whole repository, unsaved changes
-    included, after it was read once more. They tell 50 rows at most and say when there are more. Each definition has its
-    node id, which `read_node` takes, and a line in no definition names the lines to give to `nodes`.
+    included, after the held files were looked at on the disk and all was read once more. They tell 50 rows at most, or as
+    many as have 20,000 bytes, and say when there are more. A name, a path and a line have 160 characters at most, and the
+    answer says when one is cut; a node id never is. A character that would begin a new line, or another control
+    character, is shown as `�`, so no text of a file looks like a row. The files that could not be read are named, three
+    at most. Each definition has its node id, which `read_node` takes, and lines in no definition come with an example of
+    the `lines` to give to `nodes`. A text with a line end is refused.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -1106,7 +1114,8 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   of other files and of other definitions, and with nothing new it tells nothing. A text over 2 MB is not parsed, and a
   language that has no definitions never is. A file over 16 MB, by the length in its mark, is listed as a file only: no
   byte of it is read. The port `Workers` does many files at once, on half of the machine's threads. A file whose reading
-  panics ends alone.
+  panics, or that the disk cannot give, ends alone: it keeps what is known of it, `find` names it in `not_read`, and each
+  reading tries it again.
 - **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
   word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
@@ -1128,7 +1137,9 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   After that only two things ask for one: a window's `look_at_the_disk`, which does not wait for it, and an agent's `find`
   and `search`. So a build that writes many files starts none. The two tools call `wait_for_a_new_reading`, which asks for
   a reading and waits until one that began after the call has ended, done or not. The one that goes on may have passed by a
-  file that the agent has just written, so its end is not enough. A reading takes only the files whose mark is another. No
+  file that the agent has just written, so its end is not enough. A reading takes only the files whose mark is another. It
+  takes a held file as it is held, so before that the tools call `wait_for_a_new_look` of `workspace`, which has every held
+  file looked at on the disk: another program, such as `cargo fmt`, may have written one a moment ago. No
   key and no reply to a window waits. A guard calls `end_readings` once `serve` has returned: the reading ends at its next
   part, and nobody waits any more.
 - **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, whether there are

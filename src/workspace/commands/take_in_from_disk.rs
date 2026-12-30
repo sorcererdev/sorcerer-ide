@@ -57,17 +57,25 @@ pub fn take_in_from_disk(workspace: &Workspace) -> Result<MoreWaits, Refusal> {
 fn next_file_to_look_at(workspace: &Workspace) -> Result<Option<FilePath>, Refusal> {
     workspace.change(|open| {
         let (next, left) = in_a_round(workspace, open).without_the_next_to_look_at();
+        if next.is_none() {
+            // A round with no file held has begun and ended here: nobody comes back for it.
+            workspace.disk_changes.round_has_ended();
+        }
         Ok(Outcome::done(left, Vec::new(), next))
     })
 }
 
 /// The open files with the round that is on, or with a new one when none is and a hint waits. The hint is
-/// taken only then: during a round it stays for the next one.
+/// taken only then: during a round it stays for the next one. Whoever comes back with no file left has looked at the last
+/// one, so that is when the round before has ended.
 fn in_a_round(workspace: &Workspace, open: &OpenFiles) -> OpenFiles {
-    if !open.is_looking() && workspace.disk_changes.take_hint() == Hinted::Yes {
-        open.with_every_file_to_look_at()
-    } else {
-        open.clone()
+    if open.is_looking() {
+        return open.clone();
+    }
+    workspace.disk_changes.round_has_ended();
+    match workspace.disk_changes.take_hint() {
+        Hinted::Yes => open.with_every_file_to_look_at(),
+        Hinted::No => open.clone(),
     }
 }
 

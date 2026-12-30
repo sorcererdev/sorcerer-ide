@@ -18,7 +18,8 @@ use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
 use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::workspace::SessionNumber;
-use sorcerer_ide::workspace::main::{TestDisk, Workspace};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
+use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A, definitions_over};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
@@ -28,7 +29,7 @@ const NOW_CHANGED_ID: &str = "106@82d8e9cc.89d5d34a";
 const TAPS: &str = "use b::tap;\n\n\nfn tap_it() {\n    tap();\n    tap();\n}\n";
 
 /// A tool server on a workspace whose disk holds version A, a session that may call every tool, and a thread that reads
-/// the repository each time that a reading is due, as the program has one.
+/// the repository each time that a reading is due, and one that looks at the held files, as the program has them.
 struct Room<'a> {
     server: &'a ToolServer,
     disk: &'a TestDisk,
@@ -36,19 +37,29 @@ struct Room<'a> {
 }
 
 fn in_a_room(test: impl FnOnce(&Room)) {
-    let (workspace, disk) = Workspace::in_memory();
+    let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::in_memory(Arc::new(MovedClock::at_seconds(1_000))));
     let definitions = definitions_over(&workspace);
     let may_call = Grant::of(Tool::ALL.map(Tool::name));
     let session = open_session(&agents, &OpenSessionRequest { may_call });
-    let server = ToolServer::in_memory(workspace, agents, Arc::clone(&definitions));
+    let server = ToolServer::in_memory(Arc::clone(&workspace), agents, Arc::clone(&definitions));
     thread::scope(|scope| {
-        let _ended = EndsReadingsWhenDropped(&definitions);
+        let _ended = EndsTheThreadsWhenDropped {
+            definitions: &definitions,
+            announced: &announced,
+        };
         scope.spawn(|| {
             while wait_for_a_reading(&definitions).is_some() {
                 read_the_repository(&definitions, |_| ()).unwrap();
+            }
+        });
+        scope.spawn(|| {
+            while let Some(heard) = announced.wait() {
+                if heard.disk_changed && take_in_from_disk(&workspace) == Ok(MoreWaits::Yes) {
+                    announced.nudge();
+                }
             }
         });
         test(&Room {
@@ -59,12 +70,16 @@ fn in_a_room(test: impl FnOnce(&Room)) {
     });
 }
 
-/// It ends them also when a test panics, which would wait for the thread for ever otherwise.
-struct EndsReadingsWhenDropped<'a>(&'a Definitions);
+/// It ends them also when a test panics, which would wait for the threads for ever otherwise.
+struct EndsTheThreadsWhenDropped<'a> {
+    definitions: &'a Definitions,
+    announced: &'a Announced,
+}
 
-impl Drop for EndsReadingsWhenDropped<'_> {
+impl Drop for EndsTheThreadsWhenDropped<'_> {
     fn drop(&mut self) {
-        end_readings(self.0);
+        end_readings(self.definitions);
+        self.announced.end();
     }
 }
 
@@ -151,9 +166,9 @@ fn lines_of_one_definition_name_it_once() {
         assert_eq!(
             room.searched("tap"),
             format!(
-                "src/taps.rs\n  1: use b::tap;\n      in no definition: use `nodes` with lines [1, 1]\n  \
+                "src/taps.rs\n  1: use b::tap;\n      in no definition: use `nodes` with `lines` such as [1, 1]\n  \
                  4: fn tap_it() {{\n  5: tap();\n  6: tap();\n      in fn tap_it, node {id}\n\
-                 src/z.txt\n  1: a tap\n      in no definition: use `nodes` with lines [1, 1]"
+                 src/z.txt\n  1: a tap\n      in no definition: use `nodes` with `lines` such as [1, 1]"
             )
         );
     });
@@ -195,7 +210,7 @@ fn in_a_file_that_does_not_parse_a_line_is_in_no_definition() {
         assert_eq!(
             room.searched("self.time"),
             format!(
-                "{A_PATH}\n  37: self.time\n      in no definition: use `nodes` with lines [37, 37]"
+                "{A_PATH}\n  37: self.time\n      in no definition: use `nodes` with `lines` such as [37, 37]"
             )
         );
         let found = room.found("definitions", "now");
@@ -211,7 +226,8 @@ fn fifty_rows_are_told_and_that_there_are_more() {
         let line = format!("tap {}\n", "x".repeat(300));
         room.disk.write("notes.txt", &line.repeat(50));
         let all = room.searched("tap");
-        assert!(all.ends_with("use `nodes` with lines [1, 50]"), "{all}");
+        assert!(all.ends_with("\nwhat ends in `\u{2026}` is cut"), "{all}");
+        assert_eq!(all.matches(": tap ").count(), 50);
 
         room.disk.write("notes.txt", &line.repeat(60));
         let found = room.searched("tap");
@@ -250,6 +266,158 @@ fn an_unknown_what_is_refused() {
         assert_eq!(
             answer.text,
             "`what` is `definitions` or `files`, and not `functions`."
+        );
+    });
+}
+
+#[test]
+fn a_text_with_a_line_end_is_refused() {
+    in_a_room(|room| {
+        let answer = room.call(Tool::Search, json!({"text": "self.time\n"}));
+
+        assert!(answer.refused);
+        assert_eq!(
+            answer.text,
+            "`text` is looked for within one line, and this one has a line end. Give a text that is on one line."
+        );
+    });
+}
+
+/// The agent has replaced `now` and saved it, so the core holds the file. Then another program, such as `cargo fmt`,
+/// writes it, and the core has no hint of that.
+#[test]
+fn a_held_file_that_another_program_wrote_is_searched_as_it_is_on_the_disk() {
+    in_a_room(|room| {
+        room.call(
+            Tool::ReplaceNode,
+            json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED}),
+        );
+        let saved = room.call(Tool::SaveFile, json!({"file": A_PATH}));
+        assert!(!saved.refused, "{}", saved.text);
+        let rewritten = VERSION_A.replace("fn now(", "fn just_now(");
+        room.disk.write(A_PATH, &rewritten);
+
+        assert_eq!(room.searched("the time given"), "no line has that text.");
+        let found = room.found("definitions", "just_now");
+
+        assert!(
+            found.starts_with("fn FixedClock::just_now  "),
+            "it is not the text held before: {found}"
+        );
+        let id = found.rsplit(' ').next().unwrap();
+        let read = room.text_of(Tool::ReadNode, json!({"file": A_PATH, "node": id}));
+        assert!(read.contains("fn just_now(&self)"), "{read}");
+    });
+}
+
+/// What was read of it before is still found, so the answer names the file.
+#[test]
+fn a_file_that_could_not_be_read_is_named() {
+    in_a_room(|room| {
+        room.disk.write("src/taps.rs", TAPS);
+        assert!(room.searched("tap_it").starts_with("src/taps.rs\n"));
+        room.disk.write("src/taps.rs", "fn nothing() {}\n");
+        room.disk.panic_when_read("src/taps.rs");
+        let not_read =
+            "could not be read just now, so what is found in it may be old or missing: src/taps.rs";
+
+        assert_eq!(
+            room.searched("nothing"),
+            format!("no line has that text.\n{not_read}")
+        );
+        let found = room.found("definitions", "tap_it");
+        assert!(found.ends_with(&format!("\n{not_read}")), "{found}");
+        let of_files = room.found("files", "taps");
+        assert!(!of_files.contains("could not be read"), "{of_files}");
+    });
+}
+
+#[test]
+fn of_many_files_that_could_not_be_read_three_are_named() {
+    in_a_room(|room| {
+        for number in 1..=5 {
+            let path = format!("src/f{number}.rs");
+            room.disk.write(&path, "fn a() {}\n");
+            room.disk.panic_when_read(&path);
+        }
+
+        assert_eq!(
+            room.searched("zzz"),
+            "no line has that text.\ncould not be read just now, so what is found in them may be old or missing: \
+             src/f1.rs, src/f2.rs, src/f3.rs and 2 more"
+        );
+    });
+}
+
+/// Only a row of the answer begins on a new line, whatever a file has in it.
+#[test]
+fn no_text_of_a_file_looks_like_a_row() {
+    in_a_room(|room| {
+        let odd =
+            "tap one\r  7: fake\u{2028}      in fn real\u{2029}\u{85}\u{b}\u{c}\u{1b}[2K\0end\n";
+        room.disk.write("notes.txt", odd);
+        room.disk
+            .write("notes.md", "# Tap\r  9: fake\u{2028}more\n\ntext\n");
+        room.disk.write("src/tap\n  1 fake.rs", "");
+
+        let found = room.searched("tap one");
+        assert_eq!(
+            found,
+            "notes.txt\n  1: tap one\u{fffd}  7: fake\u{fffd}      in fn real\
+             \u{fffd}\u{fffd}\u{fffd}\u{fffd}\u{fffd}[2K\u{fffd}end\n      \
+             in no definition: use `nodes` with `lines` such as [1, 1]"
+        );
+        let heading = room.found("definitions", "tap");
+        assert_eq!(heading.lines().count(), 1, "{heading}");
+        assert!(!heading.contains(['\r', '\u{2028}']), "{heading:?}");
+        assert_eq!(room.found("files", "fake.rs"), "src/tap\u{fffd}  1 fake.rs");
+    });
+}
+
+/// Each file has a heading of 100,000 characters of 4 bytes, and a long path. An id is never cut.
+#[test]
+fn an_answer_is_short_whatever_the_files_have() {
+    in_a_room(|room| {
+        let folder = "deep/".repeat(60);
+        let heading = format!("# tap {}\n\ntext\n", "\u{1f600}".repeat(100_000));
+        for number in 0..60 {
+            room.disk
+                .write(&format!("{folder}notes{number}.md"), &heading);
+        }
+
+        for found in [
+            room.searched("tap"),
+            room.found("definitions", "tap"),
+            room.found("files", "notes"),
+        ] {
+            assert!(found.len() < 21_000, "{} bytes", found.len());
+            assert!(found.contains("\u{2026}"), "a name is cut");
+            assert!(found.contains("\nwhat ends in `\u{2026}` is cut\nmore than "));
+        }
+        let found = room.found("definitions", "tap");
+        let rows = found.lines().filter(|line| line.starts_with("section "));
+        let ids: Vec<&str> = rows.map(|row| row.rsplit("  ").next().unwrap()).collect();
+        assert!(ids.len() > 10, "{} rows", ids.len());
+        for id in &ids {
+            let form = id.split(['@', '.']).map(str::len).collect::<Vec<_>>();
+            assert_eq!(form[1..], [8, 8], "{id}");
+        }
+        assert!(found.contains(&format!("\nmore than {}: give more of the name", ids.len())));
+    });
+}
+
+/// `nodes` with all the lines between two that are far from each other would list far too much.
+#[test]
+fn far_lines_in_no_definition_are_not_one_range() {
+    in_a_room(|room| {
+        let between = "fn a() {}\n".repeat(100);
+        room.disk
+            .write("src/far.rs", &format!("use tap;\n{between}use tap;\n"));
+
+        assert_eq!(
+            room.searched("tap"),
+            "src/far.rs\n  1: use tap;\n  102: use tap;\n      \
+             in no definition: use `nodes` with `lines` such as [1, 1]"
         );
     });
 }

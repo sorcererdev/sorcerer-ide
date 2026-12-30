@@ -71,8 +71,11 @@ impl Workspace {
         };
         (
             workspace,
-            RealDisk { root, changes },
-            Announced(announcements),
+            RealDisk {
+                root,
+                changes: Arc::clone(&changes),
+            },
+            Announced(announcements, changes),
         )
     }
 
@@ -189,8 +192,8 @@ impl Workspace {
         };
         (
             workspace,
-            TestDisk(disk, disk_changes),
-            Announced(announcements),
+            TestDisk(disk, Arc::clone(&disk_changes)),
+            Announced(announcements, disk_changes),
         )
     }
 }
@@ -201,7 +204,7 @@ impl Workspace {
 /// After a `replace_node` of `now` in version A, `take` gives one `FileChanged` with number 1, and
 /// then nothing until the next command. Once this is dropped, the workspace goes on and keeps no
 /// events: with nobody to take them they would only pile up.
-pub struct Announced(Arc<QueuedAnnouncements>);
+pub struct Announced(Arc<QueuedAnnouncements>, Arc<NotedDiskChanges>);
 
 impl Announced {
     /// The events that wait now, oldest first. It never waits: with none it gives an empty list.
@@ -227,15 +230,17 @@ impl Announced {
     }
 
     /// Ends the announcements, from any thread. A `wait` that blocks returns. What waits already
-    /// is still given, and nothing announced later is kept.
+    /// is still given, and nothing announced later is kept. Whoever waits for a look at the held files goes on, as
+    /// nobody is left who has them looked at.
     pub fn end(&self) {
         self.0.end();
+        self.1.nobody_looks_any_more();
     }
 }
 
 impl Drop for Announced {
     fn drop(&mut self) {
-        self.0.end();
+        self.end();
         self.0.take();
     }
 }

@@ -1128,6 +1128,39 @@ fn an_agent_does_the_whole_example() {
     core.ended_well();
 }
 
+/// The core holds the file, as the agent has made it. Another program then writes it again and again, and each search finds
+/// the new text at once, whether the system has told the core of the write by then or not.
+#[test]
+fn an_agent_finds_what_another_program_has_just_written() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    bridge.write("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+    let file = "notes.txt";
+    bridge.call(
+        1,
+        "create_file",
+        json!({"file": file, "text": "made here\n"}),
+    );
+    bridge.call(2, "save_file", json!({"file": file}));
+
+    for number in 3..23 {
+        let text = format!("written by number {number}.");
+        std::fs::write(repository.folder.path().join(file), format!("{text}\n")).unwrap();
+
+        let found = bridge.call(number, "search", json!({"text": text}));
+
+        assert!(
+            found.starts_with(&format!("{file}\n  1: {text}\n")),
+            "{found}"
+        );
+    }
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+}
+
 const A_README: &str = "# Notes\n\n| name | n |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nThe end.\n";
 const A_MANIFEST: &str =
     "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\nserde_json = \"1\"\n";

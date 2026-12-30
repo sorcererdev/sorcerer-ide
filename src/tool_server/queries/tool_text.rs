@@ -14,8 +14,21 @@ use crate::workspace::{Author, Event, FilePath, NodeLine, NodeNow, ReadAgain, Re
 /// stays well under the size Claude Code cuts a tool's answer at.
 const MOST_NODES_LISTED: usize = 200;
 
-/// The most rows that `find` and `search` tell: 10 KB at most with rows of 200 characters, and mostly far less.
+/// The most rows that `find` and `search` tell.
 const MOST_ROWS_TOLD: usize = 50;
+
+/// The most bytes that those rows have together. Rows of plain text have 8 KB or less; only odd names and long paths come
+/// near this.
+const MOST_BYTES_TOLD: usize = 20_000;
+
+/// The most characters of a name, a path or a line in a row. The node ids are never cut.
+const LONGEST_TOLD: usize = 160;
+
+/// The most files that are named as not read.
+const MOST_FILES_NAMED: usize = 3;
+
+/// What is said below rows where a text was longer than that.
+const IS_CUT: &str = "what ends in `…` is cut";
 
 /// What is said below the rows when no reading of the repository has ended yet.
 const NOT_ALL_READ: &str = "the repository was not read to its end, so there may be more";
@@ -109,6 +122,8 @@ pub enum ArgumentFault {
     NotOnePlace,
     /// `given` is nothing that `find` can look for.
     NotAKindToFind { given: String },
+    /// `search` was given a text with a line end in it, which no line has.
+    MoreThanOneLine,
 }
 
 impl ToolOutcome {
@@ -276,18 +291,46 @@ fn with_commas(number: usize) -> String {
 
 // --- find and search ---
 
-/// The rows, 50 at most, and below them what is missing from them.
+/// The rows, 50 at most, and below them what is missing from them or cut.
 fn found_text(what: What, found: &FoundRows) -> String {
-    let told = &found.rows[..found.rows.len().min(MOST_ROWS_TOLD)];
-    let rows = match what {
-        _ if told.is_empty() => nothing_found_text(what).to_string(),
-        What::Definitions | What::Files => each_on_a_line(told.iter().map(named_row_text)),
-        What::Lines => each_on_a_line(told.chunk_by(|a, b| a.file == b.file).map(lines_of_a_file)),
+    let told = rows_that_fit(what, &found.rows);
+    let rows = if told.is_empty() {
+        nothing_found_text(what).to_string()
+    } else {
+        rows_text(what, told)
     };
+    let is_cut = told.iter().any(has_a_text_too_long);
     let are_more = found.rest == Rest::LeftOut || told.len() < found.rows.len();
-    let more = are_more.then(|| more_text(what).to_string());
-    let not_all_read = (!found.complete).then(|| NOT_ALL_READ.to_string());
-    each_on_a_line([Some(rows), more, not_all_read].into_iter().flatten())
+    let below = [
+        is_cut.then(|| IS_CUT.to_string()),
+        are_more.then(|| more_text(what, told.len())),
+        (!found.not_read.is_empty()).then(|| not_read_text(&found.not_read)),
+        (!found.complete).then(|| NOT_ALL_READ.to_string()),
+    ];
+    each_on_a_line([rows].into_iter().chain(below.into_iter().flatten()))
+}
+
+/// The first rows, as many as an answer may have: 50, or fewer where those would be over 20,000 bytes. One always fits.
+fn rows_that_fit(what: What, rows: &[FoundRow]) -> &[FoundRow] {
+    let most = rows.len().min(MOST_ROWS_TOLD);
+    (1..=most)
+        .rev()
+        .map(|count| &rows[..count])
+        .find(|told| rows_text(what, told).len() <= MOST_BYTES_TOLD)
+        .unwrap_or_default()
+}
+
+fn rows_text(what: What, rows: &[FoundRow]) -> String {
+    match what {
+        What::Definitions | What::Files => each_on_a_line(rows.iter().map(named_row_text)),
+        What::Lines => each_on_a_line(rows.chunk_by(|a, b| a.file == b.file).map(lines_of_a_file)),
+    }
+}
+
+fn has_a_text_too_long(row: &FoundRow) -> bool {
+    let piece = row.line.as_ref().map(|line| line.piece.as_str());
+    let texts = [row.name.as_str(), row.file.as_str()].into_iter();
+    texts.chain(piece).any(is_too_long)
 }
 
 fn each_on_a_line(texts: impl Iterator<Item = String>) -> String {
@@ -302,24 +345,42 @@ fn nothing_found_text(what: What) -> &'static str {
     }
 }
 
-fn more_text(what: What) -> &'static str {
-    match what {
-        What::Definitions | What::Files => "more than 50: give more of the name",
-        What::Lines => "more than 50: give a longer text",
-    }
+/// `more than 50: give a longer text`, where `told` is how many rows stand above it.
+fn more_text(what: What, told: usize) -> String {
+    let what_to_give = match what {
+        What::Definitions | What::Files => "more of the name",
+        What::Lines => "a longer text",
+    };
+    format!("more than {told}: give {what_to_give}")
+}
+
+/// Three of the files at most: `could not be read just now, so what is found in them may be old or missing: src/a.rs,
+/// src/b.rs, src/c.rs and 2 more`.
+fn not_read_text(files: &[FilePath]) -> String {
+    let named = files.iter().take(MOST_FILES_NAMED);
+    let named: Vec<String> = named.map(|file| shown(file.as_str())).collect();
+    let others = match files.len() - named.len() {
+        0 => String::new(),
+        others => format!(" and {others} more"),
+    };
+    let them = if files.len() == 1 { "it" } else { "them" };
+    format!(
+        "could not be read just now, so what is found in {them} may be old or missing: {}{others}",
+        named.join(", ")
+    )
 }
 
 /// `fn FixedClock::now  src/platform/adapters/fixed_clock.rs  106@5613ed51.76887934`, or the path alone for a file.
 fn named_row_text(row: &FoundRow) -> String {
+    let file = shown(row.file.as_str());
     match &row.node {
         Some(node) => format!(
-            "{} {}  {}  {}",
+            "{} {}  {file}  {}",
             row.word,
-            row.name,
-            row.file,
+            shown(&row.name),
             short_id(node)
         ),
-        None => row.file.to_string(),
+        None => file,
     }
 }
 
@@ -333,7 +394,7 @@ fn named_row_text(row: &FoundRow) -> String {
 ///       in fn FixedClock::now, node 106@5613ed51.76887934
 /// ```
 fn lines_of_a_file(rows: &[FoundRow]) -> String {
-    let file = rows.first().map(|row| row.file.to_string());
+    let file = rows.first().map(|row| shown(row.file.as_str()));
     let in_one_definition = rows.chunk_by(|a, b| a.node == b.node);
     each_on_a_line(
         file.into_iter()
@@ -343,18 +404,46 @@ fn lines_of_a_file(rows: &[FoundRow]) -> String {
 
 fn lines_and_what_is_around_them(rows: &[FoundRow]) -> String {
     let lines: Vec<&FoundLine> = rows.iter().filter_map(|row| row.line.as_ref()).collect();
-    let shown = lines
+    let told = lines
         .iter()
-        .map(|line| format!("  {}: {}", line.number, line.piece));
+        .map(|line| format!("  {}: {}", line.number, shown(&line.piece)));
     let around = rows.first().map(|row| match &row.node {
-        Some(node) => format!("in {} {}, node {}", row.word, row.name, short_id(node)),
-        None => format!(
-            "in no definition: use `nodes` with lines [{}, {}]",
-            lines.first().map_or(0, |line| line.number),
-            lines.last().map_or(0, |line| line.number)
+        Some(node) => format!(
+            "in {} {}, node {}",
+            row.word,
+            shown(&row.name),
+            short_id(node)
         ),
+        // Not all the lines as one range: two that are far from each other may have the whole file between them.
+        None => {
+            let first = lines.first().map_or(0, |line| line.number);
+            format!("in no definition: use `nodes` with `lines` such as [{first}, {first}]")
+        }
     });
-    each_on_a_line(shown.chain(around.map(|around| format!("      {around}"))))
+    each_on_a_line(told.chain(around.map(|around| format!("      {around}"))))
+}
+
+/// A name, a path or a line as an answer tells it: on one line, and with 160 characters at most and then `…` where it was
+/// longer.
+///
+/// A file may have a character in it that begins a new line without being its line end, such as a lone `\r` or U+2028.
+/// What stands behind that would look like a row of the answer. So each of those is shown as `�`, and a tab as a blank.
+fn shown(text: &str) -> String {
+    let told = text
+        .chars()
+        .take(LONGEST_TOLD)
+        .map(|character| match character {
+            '\t' => ' ',
+            '\u{2028}' | '\u{2029}' => char::REPLACEMENT_CHARACTER,
+            _ if character.is_control() => char::REPLACEMENT_CHARACTER,
+            _ => character,
+        });
+    let cut = is_too_long(text).then_some('…');
+    told.chain(cut).collect()
+}
+
+fn is_too_long(text: &str) -> bool {
+    text.chars().nth(LONGEST_TOLD).is_some()
 }
 
 // --- one node ---
@@ -474,6 +563,10 @@ fn fault_text(fault: &ArgumentFault) -> String {
         ArgumentFault::NotANodeId { given } => format!(
             "`{given}` is not a node id. Copy one from `nodes`, such as 106@5613ed51.76887934."
         ),
+        ArgumentFault::MoreThanOneLine => {
+            "`text` is looked for within one line, and this one has a line end. Give a text that is on one line."
+                .to_string()
+        }
         ArgumentFault::NotOnePlace => {
             "`insert_node` needs one place: give either `before` or `after`.".to_string()
         }

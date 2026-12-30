@@ -8,7 +8,6 @@ use crate::agents::Permission;
 use crate::agents::queries::may_call::{MayCallRequest, may_call};
 use crate::definitions::What;
 use crate::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
-use crate::definitions::main::Definitions;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::tool_server::Tool;
 use crate::tool_server::main::ToolServer;
@@ -22,6 +21,7 @@ use crate::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use crate::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
+use crate::workspace::commands::wait_for_a_new_look::wait_for_a_new_look;
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use crate::workspace::queries::unsaved_files::unsaved_files;
@@ -147,7 +147,7 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
         }),
         Tool::Search => Call::Find(FindRequest {
             what: What::Lines,
-            typed: given.text("text")?,
+            typed: given.text_on_one_line()?,
         }),
         Tool::Nodes => Call::Nodes(NodesRequest {
             file: given.file()?,
@@ -242,6 +242,15 @@ impl Given<'_> {
             "files" => Ok(What::Files),
             _ => Err(ToolOutcome::Faulty(ArgumentFault::NotAKindToFind { given })),
         }
+    }
+
+    /// The text that `search` is to look for, within one line. One with a line end in it would never be found.
+    fn text_on_one_line(&self) -> Result<String, ToolOutcome> {
+        let given = self.text("text")?;
+        if given.contains('\n') {
+            return Err(ToolOutcome::Faulty(ArgumentFault::MoreThanOneLine));
+        }
+        Ok(given)
     }
 
     /// The place of an insert: `before` or `after`, one of them. Both, or neither, is not one
@@ -352,7 +361,7 @@ impl Call {
     fn made_on(self, tool_server: &ToolServer) -> ToolOutcome {
         let workspace = &*tool_server.workspace;
         let done = match self {
-            Call::Find(request) => found_after_a_reading(&tool_server.definitions, &request),
+            Call::Find(request) => found_after_a_reading(tool_server, &request),
             Call::Nodes(request) => nodes(workspace, &request).map(|found| ToolOutcome::Nodes {
                 file: request.file,
                 found,
@@ -416,12 +425,14 @@ impl Call {
     }
 }
 
-/// An agent looks for what it has just written, so the repository is read once more before the search.
+/// An agent looks for what was written a moment ago, by itself or by another program such as `cargo fmt`. So the files
+/// that the core holds are looked at on the disk first, and then the repository is read once more, before the search.
 fn found_after_a_reading(
-    definitions: &Definitions,
+    tool_server: &ToolServer,
     request: &FindRequest,
 ) -> Result<ToolOutcome, Refusal> {
-    wait_for_a_new_reading(definitions);
+    wait_for_a_new_look(&tool_server.workspace);
+    wait_for_a_new_reading(&tool_server.definitions);
     let what = request.what;
-    find(definitions, request).map(|found| ToolOutcome::Found { what, found })
+    find(&tool_server.definitions, request).map(|found| ToolOutcome::Found { what, found })
 }

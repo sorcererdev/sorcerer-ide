@@ -14,6 +14,13 @@ pub trait DiskChanges: Send + Sync {
     fn hint(&self);
 
     /// Whether a hint came since this was last asked. Asking takes it: after three hints the first call
-    /// gives `Yes` and the second `No`.
+    /// gives `Yes` and the second `No`. With `Yes` a round of looks begins.
     fn take_hint(&self) -> Hinted;
+
+    /// Every file of the round that began last has had its look. With no round on it says nothing new.
+    fn round_has_ended(&self);
+
+    /// Gives a hint, and blocks until a round that began after it has ended. The one that is on now may have passed by the
+    /// file that matters. It returns at once when nobody looks any more.
+    fn wait_for_a_new_round(&self);
 }
