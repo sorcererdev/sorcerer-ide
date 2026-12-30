@@ -27,6 +27,7 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -265,7 +266,7 @@ fn file(path: &str) -> FilePath {
 }
 
 fn is_a_root(node: &NodeLine) -> bool {
-    ["file", "source_file"].contains(&node.kind.as_str())
+    ["file", "source_file", "document"].contains(&node.kind.as_str())
 }
 
 fn numbers(blocks: &[BlockNow]) -> Vec<u64> {
@@ -550,6 +551,21 @@ fn a_text_that_is_in_no_block_any_more_is_named_by_the_block_it_was_typed_in() {
     assert_turned(&core.undo(), &[], &[1]);
 }
 
+/// An agent put the section `## B` in the place of all that was in it, with the paragraph `beta` anew, so block 1 is
+/// lost. The line end that was typed at its end is still there, and the undo takes it out where nobody sees it.
+#[test]
+fn a_text_typed_in_a_block_that_is_lost_is_named_by_it() {
+    let core = Core::over(MARKDOWN.path, MARKDOWN.text);
+    core.add(MARKDOWN.path, "beta");
+    core.type_in(1, 5..5, "\n");
+    for (first_line, text) in &MARKDOWN.by_an_agent[2..4] {
+        core.agent_replaces(MARKDOWN.path, first_line, text);
+    }
+
+    assert_turned(&core.undo(), &[], &[1]);
+    assert_eq!(core.block(1).state, BlockState::Lost);
+}
+
 // Other blocks over it
 
 #[test]
@@ -584,6 +600,55 @@ fn a_block_that_comes_back_takes_the_place_of_those_inside_it() {
     assert_eq!(core.order(), [now]);
     core.redo();
     assert!(core.block(now).text.contains("self.time("));
+}
+
+/// The section `## B` is much larger than the paragraph `beta` at its end. Yet it does not hold the line below `beta`,
+/// which is not in it: were `beta` to go for it, that line would be shown nowhere.
+#[test]
+fn a_block_stays_away_while_a_shown_one_reaches_out_of_it() {
+    let text = "# R\n\n## B\n\nA paragraph that makes the section the larger one.\n\nbeta\n";
+    let core = Core::over("r.md", text);
+    core.add("r.md", "## B");
+    core.take_out(1);
+    core.add("r.md", "beta");
+    core.type_in(2, 5..5, "more text\n");
+    let typed_at = core.text("r.md").find("more").unwrap();
+    core.agent_types("r.md", typed_at..typed_at + 4, "less");
+
+    assert!(core.try_to_undo().is_err());
+    assert_turned(&core.undo(), &[], &[1]);
+    assert_eq!(core.shows(), [(2, "beta\nless text\n".to_string())]);
+}
+
+/// The same with nobody else: what was typed at the end of the first pair is the start of the second one.
+#[test]
+fn a_block_stays_away_while_a_shown_one_begins_in_it() {
+    let core = Core::over("a.toml", "[a]\nlonger = 1\ny = 2\n");
+    core.add("a.toml", "longer = 1");
+    core.type_in(1, 11..11, "w11");
+    core.take_out(1);
+    core.settle("a.toml");
+    core.add("a.toml", "w11y = 2");
+
+    assert_turned(&core.undo(), &[], &[1]);
+    assert_eq!(core.shows(), [(2, "w11y = 2\n".to_string())]);
+}
+
+/// The block was one as it went, and an agent made two definitions of it. They come back as two blocks, and the redo
+/// takes out both, as `space x` left nothing on the screen.
+#[test]
+fn a_block_that_is_divided_as_it_comes_back_goes_whole() {
+    let core = Core::over(A_PATH, SCENE);
+    core.add(A_PATH, "fn b() {");
+    core.take_out(1);
+    core.agent_replaces(A_PATH, "fn b() {", "fn b() {}\n\n    fn helper() {}");
+    assert_turned(&core.undo(), &[1], &[]);
+    assert_eq!(core.order(), [1, 2]);
+
+    core.redo();
+    assert!(core.order().is_empty());
+    assert_turned(&core.undo(), &[1, 2], &[]);
+    assert_eq!(core.order(), [1, 2]);
 }
 
 #[test]
@@ -757,6 +822,30 @@ fn a_block_whose_file_was_not_saved_is_not_forgotten() {
     assert_eq!(core.space_w(), [A_PATH]);
 }
 
+/// An agent changes the file and saves it, while the window shows no block of it. The window has to know which version
+/// is on the disk: the block that an undo shows again may change back to the text from before, which is not saved then.
+#[test]
+fn a_save_is_told_also_while_all_blocks_of_the_file_are_away() {
+    let core = Core::over(A_PATH, SCENE);
+    core.add(A_PATH, "fn d() {}");
+    core.take_out(1);
+    core.agent_replaces(A_PATH, "fn d() {}", "fn d() -> u8 {}");
+    core.follow();
+    told(&core.documents);
+
+    let request = SaveFileRequest {
+        file: Some(file(A_PATH)),
+        author: AGENT,
+    };
+    save_file(&core.workspace, &request).unwrap();
+    core.follow();
+    let told = told(&core.documents);
+    assert!(
+        matches!(told[..], [DocumentEvent::FileSaved { .. }]),
+        "{told:?}"
+    );
+}
+
 /// The blocks as a window has them that read the document once and was told all since.
 struct Watching(Vec<BlockNow>);
 
@@ -810,27 +899,72 @@ fn as_shown(blocks: &[BlockNow]) -> Vec<(u64, BlockState, String)> {
 const SCENE: &str = "struct S;\n\nimpl S {\n    fn a() {}\n\n    fn b() {\n        one();\n    }\n    fn c() {}\n}\n\nfn d() {}\n";
 
 /// The first lines of the nodes that are blocks at first.
-const AT_FIRST: [&str; 3] = ["fn a() {}", "fn b() {", "fn d() {}"];
+const RUST: Scene = Scene {
+    path: A_PATH,
+    text: SCENE,
+    at_first: &["fn a() {}", "fn b() {", "fn d() {}"],
+    typed: &[
+        "",
+        "\n",
+        "x",
+        "}",
+        "// why\n",
+        "    fn e() {}\n",
+        "\nfn f() {\n    1\n}\n",
+    ],
+    by_an_agent: &[
+        ("fn a() {}", "fn a() {\n        two();\n    }"),
+        ("fn b() {", "fn b() {}\n\n    fn helper() {}"),
+        ("impl S {", "impl S {}"),
+        ("fn d() {}", "// d\nfn d() {}"),
+        ("one();", "one_and_more();"),
+    ],
+};
 
-/// What a person types, or an agent.
-const TYPED: [&str; 7] = [
-    "",
-    "\n",
-    "x",
-    "}",
-    "// why\n",
-    "    fn e() {}\n",
-    "\nfn f() {\n    1\n}\n",
-];
+/// Sections in sections, and paragraphs that become one when what is between them goes.
+const MARKDOWN: Scene = Scene {
+    path: "notes.md",
+    text: "# T\n\nIt.\n\n## A\n\na\n\n## B\n\nb and\nmore of it\n\nbeta\n",
+    at_first: &["## A", "beta"],
+    typed: &["", "\n", "x", "\n\n", "# C\n", "\n## D\n\nd\n", "- one\n"],
+    by_an_agent: &[
+        ("## A", "## A\n\ntwo"),
+        ("b and", "b"),
+        ("beta", "### New\n\nbeta"),
+        ("## B", "## B\n\n### Sub\n\nbeta"),
+        ("It.", "It.\n\nAnd more."),
+    ],
+};
 
-/// The first line of a node, and what an agent puts in place of it.
-const BY_AN_AGENT: [(&str, &str); 5] = [
-    ("fn a() {}", "fn a() {\n        two();\n    }"),
-    ("fn b() {", "fn b() {}\n\n    fn helper() {}"),
-    ("impl S {", "impl S {}"),
-    ("fn d() {}", "// d\nfn d() {}"),
-    ("one();", "one_and_more();"),
-];
+/// Pairs that touch, which become one when the line end between them goes, and a table right below a comment.
+const TOML: Scene = Scene {
+    path: "a.toml",
+    text: "top = 1\n\n[a]\nlonger = 1\ny = 2\n# why\n[[b]]\nz = 3\n",
+    at_first: &["longer = 1", "y = 2", "[[b]]"],
+    typed: &["", "\n", "x", "w11", "# c\n", "k = 1\n", "\n[d]\nq = 1\n"],
+    by_an_agent: &[
+        ("longer = 1", "longer = 1\nmore = 2"),
+        ("y = 2", "y = 22222222"),
+        ("[a]", "[a]\ny = 2"),
+        ("[[b]]", "[[b]]\nz = 3\n\n[c]\nz = 3"),
+        ("top = 1", "# top\ntop = 1"),
+    ],
+};
+
+const SCENES: [&Scene; 3] = [&RUST, &MARKDOWN, &TOML];
+
+/// A file, and what is done to it.
+#[derive(Debug)]
+struct Scene {
+    path: &'static str,
+    text: &'static str,
+    /// The first lines of the nodes that are blocks at first.
+    at_first: &'static [&'static str],
+    /// What a person types, or an agent.
+    typed: &'static [&'static str],
+    /// The first line of a node, and what an agent puts in place of it.
+    by_an_agent: &'static [(&'static str, &'static str)],
+}
 
 /// Where in a text something is typed.
 #[derive(Clone, Debug)]
@@ -862,13 +996,14 @@ impl Spot {
 
 #[derive(Clone, Debug)]
 enum Step {
-    Type(Index, Spot, &'static str),
+    /// Which of the blocks, where in it, and which of the texts of the scene.
+    Type(Index, Spot, Index),
     TakeOut(Index),
     Add(Index, Place),
     /// An agent replaces a node, which is a guess.
     Replace(Index),
     /// An agent types in the file, which is exact.
-    Put(Spot, &'static str),
+    Put(Spot, Index),
     Undo,
     Redo,
     Save,
@@ -891,7 +1026,7 @@ fn spot() -> impl Strategy<Value = Spot> {
 fn by_a_person() -> impl Strategy<Value = Step> {
     let place = select(vec![Place::Top, Place::Bottom]);
     prop_oneof![
-        8 => (any::<Index>(), spot(), select(&TYPED[..]))
+        8 => (any::<Index>(), spot(), any::<Index>())
             .prop_map(|(block, at, text)| Step::Type(block, at, text)),
         6 => any::<Index>().prop_map(Step::TakeOut),
         4 => (any::<Index>(), place).prop_map(|(node, place)| Step::Add(node, place)),
@@ -906,24 +1041,35 @@ fn by_a_person() -> impl Strategy<Value = Step> {
 fn by_an_agent() -> impl Strategy<Value = Step> {
     prop_oneof![
         any::<Index>().prop_map(Step::Replace),
-        (spot(), select(&TYPED[..])).prop_map(|(at, text)| Step::Put(at, text)),
+        (spot(), any::<Index>()).prop_map(|(at, text)| Step::Put(at, text)),
     ]
 }
 
 /// The steps as they are played, and who watches.
 struct Run {
+    scene: &'static Scene,
+    /// Whether an agent changed the file. An edit of a person may then be outside the block it was typed in.
+    agent_was_here: bool,
     core: Core,
     watching: Watching,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Undo,
+    Redo,
+}
+
 impl Run {
-    fn new() -> Run {
-        let core = Core::over(A_PATH, SCENE);
-        for first_line in AT_FIRST {
-            core.add(A_PATH, first_line);
+    fn of(scene: &'static Scene) -> Run {
+        let core = Core::over(scene.path, scene.text);
+        for first_line in scene.at_first {
+            core.add(scene.path, first_line);
         }
         told(&core.documents);
         Run {
+            agent_was_here: false,
+            scene,
             watching: Watching(core.blocks()),
             core,
         }
@@ -931,8 +1077,10 @@ impl Run {
 
     /// Does `step`, and holds what comes of it against what is to be so after every step.
     fn play(&mut self, step: &Step) {
+        let Scene { path, typed, .. } = *self.scene;
+        self.agent_was_here |= matches!(step, Step::Replace(_) | Step::Put(..));
         match step {
-            Step::Type(block, at, text) => self.type_in_a_block(block, at, text),
+            Step::Type(block, at, text) => self.type_in_a_block(block, at, text.get(typed)),
             Step::TakeOut(block) => {
                 let blocks = self.core.blocks();
                 if !blocks.is_empty() {
@@ -941,21 +1089,22 @@ impl Run {
             }
             Step::Add(node, place) => self.add(node, *place),
             Step::Replace(which) => {
-                let (first_line, text) = which.get(&BY_AN_AGENT);
-                let nodes = self.core.nodes(A_PATH);
-                if nodes.iter().any(|node| node.first_line == *first_line) {
-                    self.core.agent_replaces(A_PATH, first_line, text);
+                let (first_line, text) = which.get(self.scene.by_an_agent);
+                let nodes = self.core.nodes(path);
+                let is_it = |node: &NodeLine| node.first_line == *first_line && !is_a_root(node);
+                if nodes.iter().any(is_it) {
+                    self.core.agent_replaces(path, first_line, text);
                 }
             }
             Step::Put(at, text) => {
-                let range = at.in_text(&self.core.text(A_PATH));
-                self.core.agent_types(A_PATH, range, text);
+                let range = at.in_text(&self.text());
+                self.core.agent_types(path, range, text.get(typed));
             }
-            Step::Undo => drop(self.turn(Core::try_to_undo)),
-            Step::Redo => drop(self.turn(Core::try_to_redo)),
+            Step::Undo => drop(self.turn(Way::Undo)),
+            Step::Redo => drop(self.turn(Way::Redo)),
             Step::Save => drop(self.core.space_w()),
             Step::Follow => self.core.follow(),
-            Step::Settle => self.core.settle(A_PATH),
+            Step::Settle => self.core.settle(path),
         }
         for event in told(&self.core.documents) {
             self.watching.take(event);
@@ -977,37 +1126,62 @@ impl Run {
     }
 
     fn add(&self, node: &Index, place: Place) {
-        let nodes = nodes_to_add(&self.core.documents, &DocumentName::main(), &file(A_PATH));
+        let path = self.scene.path;
+        let nodes = nodes_to_add(&self.core.documents, &DocumentName::main(), &file(path));
         let mut free = nodes.unwrap();
         free.retain(|node| node.in_block.is_none());
         if !free.is_empty() {
             let node = &node.get(&free).node;
-            self.core.try_to_add(A_PATH, node, place).unwrap();
+            self.core.try_to_add(path, node, place).unwrap();
         }
     }
 
     /// Undoes or redoes, and checks that whatever it changed is shown now, or that it says which block stayed away.
-    fn turn(
-        &self,
-        turn: fn(&Core) -> Result<Undone, DocumentsRefusal>,
-    ) -> Result<Undone, DocumentsRefusal> {
-        let before = self.core.text(A_PATH);
-        let undone = turn(&self.core)?;
-        let after = self.core.text(A_PATH);
-        let blocks = self.core.blocks();
-        let is_said = !undone.stayed_away.is_empty();
+    fn turn(&self, way: Way) -> Result<Undone, DocumentsRefusal> {
+        let (before, blocks_before) = (self.text(), self.core.blocks());
+        let undone = match way {
+            Way::Undo => self.core.try_to_undo()?,
+            Way::Redo => self.core.try_to_redo()?,
+        };
+        let (after, blocks) = (self.text(), self.core.blocks());
         assert!(
-            is_said || shows_all_that_changed(&before, &after, &blocks),
+            shows_all_that_changed(&before, &after, &blocks) || !undone.stayed_away.is_empty(),
             "a change is not shown, and nothing is said:\n{before}\n---\n{after}\n---\n{blocks:?}"
         );
-        let there = numbers(&blocks);
-        let is_there = |block: &BlockNumber| there.contains(&block.0);
-        assert!(!undone.stayed_away.iter().any(is_there));
+        let mut shown = blocks
+            .iter()
+            .filter(|block| block.state == BlockState::Shown);
+        assert!(
+            self.agent_was_here || !shown.any(|block| undone.stayed_away.contains(&block.number)),
+            "{undone:?} names a block that is shown: {blocks:?}"
+        );
+        self.assert_nothing_is_hidden(way, (&before, blocks_before), (&after, &blocks));
         Ok(undone)
     }
 
+    /// Checks that no text that is shown before a turn is still there and shown nowhere after it, but in a block that a
+    /// redo takes out.
+    fn assert_nothing_is_hidden(
+        &self,
+        way: Way,
+        (before, mut blocks_before): (&str, Vec<BlockNow>),
+        (after, blocks): (&str, &[BlockNow]),
+    ) {
+        if way == Way::Redo {
+            let there = numbers(blocks);
+            blocks_before.retain(|block| there.contains(&block.number.0));
+        }
+        // A text that is twice on its line does not say where its block is.
+        blocks_before.retain(|block| places_of(before, block).len() == 1);
+        let hidden = Seen::of(before, &blocks_before).lost_in(&Seen::of(after, blocks));
+        assert!(
+            hidden.is_empty(),
+            "{hidden:?} is shown no more:\n{before}\n---\n{after}\n---\n{blocks_before:?}\n---\n{blocks:?}"
+        );
+    }
+
     fn assert_the_blocks_are_the_file_s(&self) {
-        let text = self.core.text(A_PATH);
+        let text = self.text();
         let blocks = self.core.blocks();
         let shown: Vec<&BlockNow> = blocks
             .iter()
@@ -1029,6 +1203,10 @@ impl Run {
                 assert_eq!((&told.text, told.lines), (&read.text, read.lines));
             }
         }
+    }
+
+    fn text(&self) -> String {
+        self.core.text(self.scene.path)
     }
 }
 
@@ -1075,6 +1253,54 @@ fn is_alike_outside(before: &str, after: &str, places: &[Range<usize>]) -> bool 
     })
 }
 
+/// A text, and the bytes of it that some blocks show.
+struct Seen<'a> {
+    text: &'a str,
+    places: Vec<Range<usize>>,
+}
+
+impl<'a> Seen<'a> {
+    fn of(text: &'a str, blocks: &[BlockNow]) -> Seen<'a> {
+        let shown = blocks
+            .iter()
+            .filter(|block| block.state == BlockState::Shown);
+        Seen {
+            text,
+            places: shown.flat_map(|block| places_of(text, block)).collect(),
+        }
+    }
+
+    fn has(&self, byte: usize) -> bool {
+        self.places.iter().any(|place| place.contains(&byte))
+    }
+
+    /// The bytes that are seen here, are surely still there in `after` and are not seen in it. Blanks do not count. What
+    /// is still there is what the two texts begin and end with alike. A byte that may be of the one or the other, as the
+    /// text around the change repeats, does not count either.
+    fn lost_in(&self, after: &Seen<'_>) -> Vec<usize> {
+        let (old, new) = (self.text.as_bytes(), after.text.as_bytes());
+        let alike =
+            |one: &mut dyn Iterator<Item = (&u8, &u8)>| one.take_while(|(a, b)| a == b).count();
+        let above = alike(&mut old.iter().zip(new));
+        let below = alike(&mut old.iter().rev().zip(new.iter().rev()));
+        let shorter = old.len().min(new.len());
+        let (above, below) = (above.min(shorter - below), below.min(shorter - above));
+        let where_now = |byte: usize| {
+            if byte < above {
+                Some(byte)
+            } else if byte >= old.len() - below {
+                Some(byte + new.len() - old.len())
+            } else {
+                None
+            }
+        };
+        let seen =
+            (0..old.len()).filter(|byte| self.has(*byte) && !old[*byte].is_ascii_whitespace());
+        seen.filter(|byte| where_now(*byte).is_some_and(|now| !after.has(now)))
+            .collect()
+    }
+}
+
 fn config() -> Config {
     Config {
         rng_seed: RngSeed::Fixed(20_261_229),
@@ -1090,11 +1316,13 @@ proptest! {
     ///
     /// - No two blocks that are shown share a byte, each has the text of its file, and who watches has the same.
     /// - No undo or redo changes a byte outside the blocks that are shown after it without saying which stayed away.
+    /// - No text that was shown before one is shown nowhere after it, but in a block that a redo takes out.
     #[test]
     fn a_turn_changes_nothing_that_is_not_seen(
+        scene in select(&SCENES[..]),
         steps in prop::collection::vec(prop_oneof![5 => by_a_person(), 1 => by_an_agent()], 1..40),
     ) {
-        let mut run = Run::new();
+        let mut run = Run::of(scene);
         for step in steps.iter().chain([&Step::Settle]) {
             run.play(step);
         }
@@ -1103,30 +1331,31 @@ proptest! {
     /// Without an agent all of it can be undone, which gives the first text, and made again.
     #[test]
     fn all_that_a_person_did_is_undone_and_made_again(
+        scene in select(&SCENES[..]),
         steps in prop::collection::vec(by_a_person(), 1..40),
     ) {
-        let mut run = Run::new();
+        let mut run = Run::of(scene);
         for step in &steps {
             run.play(step);
         }
         while run.core.try_to_redo().is_ok() {}
-        let last = run.core.text(A_PATH);
+        let last = run.text();
 
-        let turn_all = |run: &mut Run, step: &Step, turn: fn(&Core) -> Result<Undone, _>| {
+        let turn_all = |run: &mut Run, step: &Step, way: Way| {
             loop {
-                match run.turn(turn) {
+                match run.turn(way) {
                     Ok(_) => run.play(step),
                     Err(refusal) => return refusal,
                 }
             }
         };
-        let refusal = turn_all(&mut run, &Step::Follow, Core::try_to_undo);
+        let refusal = turn_all(&mut run, &Step::Follow, Way::Undo);
         prop_assert_eq!(refusal, DocumentsRefusal::NothingToUndo);
-        prop_assert_eq!(run.core.text(A_PATH), SCENE);
+        prop_assert_eq!(run.text(), scene.text);
 
-        let refusal = turn_all(&mut run, &Step::Settle, Core::try_to_redo);
+        let refusal = turn_all(&mut run, &Step::Settle, Way::Redo);
         prop_assert_eq!(refusal, DocumentsRefusal::NothingToRedo);
-        prop_assert_eq!(run.core.text(A_PATH), last);
+        prop_assert_eq!(run.text(), last);
     }
 }
 
@@ -1136,15 +1365,16 @@ proptest! {
     /// While no block goes and nobody else changes the file, an undo has nothing to say of blocks.
     #[test]
     fn no_block_stays_away_that_nobody_took_out(
+        scene in select(&SCENES[..]),
         steps in prop::collection::vec(by_a_person(), 1..40),
     ) {
-        let mut run = Run::new();
+        let mut run = Run::of(scene);
         for step in &steps {
             match step {
                 Step::TakeOut(_) | Step::Add(..) => {}
                 Step::Undo | Step::Redo => {
-                    let turn = if matches!(step, Step::Undo) { Core::try_to_undo } else { Core::try_to_redo };
-                    if let Ok(undone) = run.turn(turn) {
+                    let way = if matches!(step, Step::Undo) { Way::Undo } else { Way::Redo };
+                    if let Ok(undone) = run.turn(way) {
                         assert_turned(&undone, &[], &[]);
                     }
                 }

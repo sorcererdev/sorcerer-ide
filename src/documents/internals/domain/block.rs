@@ -141,7 +141,7 @@ pub struct Block {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shown {
     Yes,
-    /// It is away: a person took it out, or a larger block came back in its place. It goes on through the changes
+    /// It is away: a person took it out, or a block around it came back in its place. It goes on through the changes
     /// to its file all the same, and an undo may bring it back.
     Away {
         /// Whether it had more than blanks as it went. One that has none now, and had some, has nothing to show.
@@ -474,13 +474,14 @@ impl Block {
         self.measured.bytes.len()
     }
 
-    /// How much of `text`, that of its file, the block has: a whole file all of it, and one that is nowhere nothing.
-    pub fn size_in(&self, text: &FileText) -> usize {
-        if self.is_a_whole_file() {
-            text.text.len()
-        } else {
-            self.bytes().map_or(0, |bytes| bytes.len())
+    /// Whether this block holds every byte of `other`, which overlaps it, and more. Both are of one file and measured in
+    /// one text of it. A whole file holds every block of less, also a lost one, and no block holds a whole file.
+    pub fn holds_more_than(&self, other: &Block) -> bool {
+        if self.is_a_whole_file() || other.is_a_whole_file() {
+            return !other.is_a_whole_file();
         }
+        let (own, its) = (&self.measured.bytes, &other.measured.bytes);
+        own.start <= its.start && its.end <= own.end && own != its
     }
 
     /// `edit`, which was typed in this block of a whole file, as an edit of the file.

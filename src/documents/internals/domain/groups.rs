@@ -111,8 +111,19 @@ impl BlocksAway {
     fn is_empty(&self) -> bool {
         self.once_made.is_empty() && self.once_undone.is_empty()
     }
+
     fn names(&self, block: BlockNumber) -> bool {
         self.once_made.contains(&block) || self.once_undone.contains(&block)
+    }
+
+    /// This with `others` beside `block`, on each side that names it.
+    fn with_beside(mut self, block: BlockNumber, others: &[BlockNumber]) -> BlocksAway {
+        for side in [&mut self.once_made, &mut self.once_undone] {
+            if side.contains(&block) {
+                side.extend(others);
+            }
+        }
+        self
     }
 }
 
@@ -203,6 +214,23 @@ impl Groups {
     pub fn names(&self, block: BlockNumber) -> bool {
         let mut groups = self.made.iter().chain(&self.undone);
         groups.any(|group| group.away.names(block))
+    }
+
+    /// The groups once a finding divided `block`, which is shown, and the parts `new` got numbers of their own. A
+    /// group that names the block names them too. So they go and come with it.
+    ///
+    /// Block 1, `b`, was taken out, an agent made `b` and `helper` of it, and the undo shows them as blocks 1 and 2.
+    /// The redo takes out both.
+    pub fn with_a_block_divided(mut self, block: BlockNumber, new: &[BlockNumber]) -> Groups {
+        if new.is_empty() {
+            return self;
+        }
+        let groups = self.made.iter_mut().chain(&mut self.undone);
+        for group in groups.filter(|group| group.away.names(block)) {
+            let group = Arc::make_mut(group);
+            group.away = std::mem::take(&mut group.away).with_beside(block, new);
+        }
+        self
     }
 
     /// The groups once the newest was turned that way, by `changes`. It is now the newest the other

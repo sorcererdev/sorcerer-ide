@@ -259,6 +259,9 @@ impl HeldDocuments {
 
     /// `file` was saved at `version`, as `author` asked: puts that in line for each document with a block
     /// of the file, in name order.
+    ///
+    /// A document whose blocks of the file are all away is told too. A window remembers which version is on the
+    /// disk, and marks by it a block that an undo shows again and that changes then.
     pub fn saved(&self, file: &FilePath, version: Version, author: Author) {
         let mut held = self.locked();
         let Held { documents, to_tell } = &mut *held;

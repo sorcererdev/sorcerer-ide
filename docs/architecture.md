@@ -691,8 +691,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   while it is undone (`BlocksAway`). A turn takes the edits back and then swaps the two (`blocks_turned.rs`). So
   `space x`, `u`, `u` shows the block again first, and only then takes out what was typed in it.
   - A block comes back at its place in the list, with the text it has by then. It **stays away** when it is lost,
-    when it has nothing but blanks and had more as it went, or when a shown block as large or larger shares a byte
-    with it. Smaller shown blocks that share a byte with it go away in its place, until the next turn of the group.
+    when it has nothing but blanks and had more as it went, or when it shares a byte with a shown block that is not
+    inside it (`holds_more_than`). Shown blocks inside it go away in its place, until the next turn of the group. So
+    no text that is shown is hidden by a block that comes back. When a finding divides a block that a group names,
+    the group names all its parts.
   - The answer names it in `stayed_away`, and so it names every block whose text the turn changed where no shown
     block has that text. No turn changes a text that nobody sees without saying so.
   - After a turn that showed or hid a block, the nodes of its file are found again and the documents are kept.

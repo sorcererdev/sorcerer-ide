@@ -100,10 +100,14 @@ impl Followed {
     ///
     /// Block 2 stayed away in the undo before, as it was blank. This undo changes its text, which nobody
     /// sees, so it is named. With the `impl` shown around it nothing is named: the change is seen there. A text that
-    /// is in no block at all is named by the blocks it was typed in at first.
+    /// is in no block at all is named by the blocks it was typed in at first. A block that is lost does not show its
+    /// text, so it is named too.
     pub fn changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<BlockNumber> {
-        let is_seen =
-            |block: BlockNumber| self.document.block(block).is_ok() || shown_next.contains(&block);
+        let is_in_the_text = |block: BlockNumber| {
+            let shown = self.document.block(block);
+            shown.is_ok_and(|block| block.bytes().is_some())
+        };
+        let is_seen = |block| is_in_the_text(block) || shown_next.contains(&block);
         let typed = self.typed.iter().zip(&self.edits_typed);
         typed
             .flat_map(|(change, edits)| {
@@ -112,7 +116,7 @@ impl Followed {
                     .map(|edit| edit.blocks_with_its_text(&change.held_before));
                 let unseen = texts.filter(|text| !text.is_seen(is_seen));
                 unseen
-                    .flat_map(|text| text.whose(&change.typed_in))
+                    .flat_map(|text| text.whose(&change.typed_in, is_seen))
                     .collect::<Vec<_>>()
             })
             .collect()
@@ -145,12 +149,20 @@ impl TextInBlocks {
         up_to >= self.bytes.end
     }
 
-    /// The blocks that have some of the text, or those it was `typed_in` when none has.
-    fn whose(self, typed_in: &BTreeSet<BlockNumber>) -> BTreeSet<BlockNumber> {
-        if self.blocks.is_empty() {
-            return typed_in.clone();
+    /// The blocks nobody sees that have some of the text, or those that it was `typed_in` when no such block
+    /// has any. A shown block may have the rest of it. One that it was typed in may be shown too, and end above it now.
+    fn whose(
+        self,
+        typed_in: &BTreeSet<BlockNumber>,
+        is_seen: impl Fn(BlockNumber) -> bool,
+    ) -> BTreeSet<BlockNumber> {
+        let have_some = self.blocks.into_iter().map(|held| held.block);
+        let unseen: BTreeSet<_> = have_some.filter(|block| !is_seen(*block)).collect();
+        if unseen.is_empty() {
+            typed_in.clone()
+        } else {
+            unseen
         }
-        self.blocks.into_iter().map(|held| held.block).collect()
     }
 }
 

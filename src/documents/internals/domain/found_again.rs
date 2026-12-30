@@ -32,7 +32,8 @@ impl Document {
     ///
     /// - A block found takes the lines and the label of its node.
     /// - A divided one keeps its number for its own part. Each other part is a new block with the next
-    ///   number, just above it or below it, as the parts lie in the file.
+    ///   number, just above it or below it, as the parts lie in the file. The groups that name the divided one
+    ///   name them too.
     /// - One that is nowhere is lost, and so is one that a guess put over another (see
     ///   `with_none_over_another`).
     /// - One that holds nothing but blanks, beside another block of the file, goes, and that one gets its
@@ -60,11 +61,16 @@ impl Document {
     ) -> Document {
         let mut found = found.into_iter();
         let mut next_number = self.next_number;
+        let mut groups = self.groups;
         let mut blocks = Vec::with_capacity(self.blocks.len());
         for block in self.blocks {
             if block.file() == file {
                 let found = found.next().expect("each block of the file has an answer");
+                let divided = block.number();
                 let (parts, next) = where_found(block, found, next_number, text);
+                let new = parts.iter().map(Block::number);
+                let new: Vec<BlockNumber> = new.filter(|part| *part != divided).collect();
+                groups = groups.with_a_block_divided(divided, &new);
                 blocks.extend(parts);
                 next_number = next;
             } else {
@@ -74,6 +80,7 @@ impl Document {
         Document {
             blocks,
             next_number,
+            groups,
             ..self
         }
     }

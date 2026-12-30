@@ -171,10 +171,11 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
   an edit, and each time takes out every shown block that the edit left blank. Adding a block is not in the history.
 - A text that comes back goes into each block that had it, shown or away, and what no block had is no block's.
 - A block comes back at its place in the list. It stays away, and the person is told, when it is lost, when it has
-  nothing but blanks and had more as it went, or when a shown block as large or larger shares a byte with it.
-  Smaller shown blocks that share a byte with it go away in its place, as the group's second set. So no undo
-  changes text that is not shown: the group that took a block out is turned before any older one. Where a block had to
-  stay away, an older one may still change its text, and the person is told each time.
+  nothing but blanks and had more as it went, or when it shares a byte with a shown block that is not inside it.
+  Shown blocks inside it go away in its place, as the group's second set. A block is inside another when that one has
+  all its bytes and more. So a turn hides no text that is shown, and no undo changes text that is not shown: the group
+  that took a block out is turned before any older one. Where a block had to stay away, an older one may still change
+  its text, and the person is told each time. A block that is divided is in its group with all its parts.
 - `space w` saves the files of all blocks, shown and away, so `space x` is not refused on unsaved edits. An away
   block is forgotten when no group names it and its file is saved. The store keeps the shown blocks, and no history.
 

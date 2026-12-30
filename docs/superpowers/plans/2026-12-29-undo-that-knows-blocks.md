@@ -52,9 +52,10 @@ also gives `Vec<DocumentEvent>`, put in line under the lock. What an undo makes 
   the new blocks of a division and the blank ones joined. An away block keeps all its bytes, and is divided once it is
   shown: else what was typed in it would be in no block.
 - [ ] An undo takes the edits back, then brings `away_made` back in the order of the file; a redo takes `away_made`
-  out and brings `away_undone` back. One comes back unless it has no bytes, or is blank with `had_text`, or a shown
-  block as large or larger shares a byte with it; it stays in its set then, and is in `stayed_away`. The whole file
-  is as large as its file. Smaller shown blocks under one that comes back go away: they are `away_undone` from then.
+  out and brings `away_undone` back. One comes back unless it has no bytes, or is blank with `had_text`, or shares a
+  byte with a shown block that is not strictly inside it; it stays in its set then, and is in `stayed_away`. Every
+  block of less is inside a whole file. Shown blocks inside one that comes back go away: they are `away_undone` from
+  then. The parts of a divided block are in the sets that it is in.
 - [ ] After a turn with blocks, `find_again`, then `keep_documents`; `undo_in` and `redo_in` call `pass_told_on`.
   `blocks_changed` gives a returned block in full, `changes` leaves it out. A turn of blocks alone is no refusal.
 - [ ] View: a block that is in `shown` is no longer `taken_out`. The cursor goes to the start of the first of `shown`,

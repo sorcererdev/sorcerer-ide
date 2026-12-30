@@ -21,7 +21,8 @@ pub struct BlocksTurned {
     pub document: Document,
     /// Those that are shown again.
     pub shown: Vec<BlockNumber>,
-    /// Those that were to be shown again and are not, as there is nothing to show or a block as large shows it.
+    /// Those that were to be shown again and are not: there is nothing to show, or a shown block has bytes of it and
+    /// is not inside it.
     pub stayed_away: Vec<BlockNumber>,
     /// Those that went.
     went: Vec<BlockNumber>,
@@ -91,23 +92,22 @@ impl Document {
     }
 
     /// The shown blocks that go when `block`, an away one, is shown again: those that share a byte with it. `None`
-    /// when it stays away, as it has nothing to show in `text`, that of its file, or as one of them is as large.
+    /// when it stays away, as it has nothing to show in `text`, that of its file, or does not hold all of one of them
+    /// and more.
     ///
     /// The `impl` around `now` takes the place of `now`. The other way round `now` stays away, as the `impl` shows
-    /// it. So the text of an away block is not hidden by a block that shows only some of it.
+    /// it. So does a section while a shown paragraph of it has gone on with a line below the section: that line would
+    /// be shown nowhere. No text that is shown is hidden by a block that comes back.
     fn that_make_way_for(&self, block: &Block, text: &FileText) -> Option<Vec<BlockNumber>> {
         if !block.has_something_to_show_in(text) {
             return None;
         }
         let shown = self.blocks_of(block.file());
-        let in_the_way: Vec<&Block> = shown
-            .filter(|shown| shown.apart_from(block).is_err())
-            .collect();
-        let is_smaller = |shown: &&Block| shown.size_in(text) < block.size_in(text);
-        in_the_way
-            .iter()
-            .all(is_smaller)
-            .then(|| in_the_way.iter().map(|shown| shown.number()).collect())
+        let mut in_the_way = shown.filter(|shown| shown.apart_from(block).is_err());
+        in_the_way.try_fold(Vec::new(), |mut inside, shown| {
+            inside.push(shown.number());
+            block.holds_more_than(shown).then_some(inside)
+        })
     }
 }
 

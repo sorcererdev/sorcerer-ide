@@ -50,8 +50,8 @@ pub struct Undone {
 ///    block went, or is not at the place any more, it is in the block above that ends there, or else in
 ///    the one that holds the place.
 /// 4. Show the blocks again that went when the group was made, each at its place in the list, but for one that
-///    has nothing to show, or whose text a shown block as large or larger shows: that one stays away. A smaller
-///    shown block that shares a byte with one that comes back goes.
+///    has nothing to show, or that shares a byte with a shown block that is not inside it: that one stays away. One
+///    inside it goes for it.
 /// 5. Move the group to those undone, holding the changes that undid it and the blocks that went for it.
 /// 6. When blocks came or went, find the nodes of their files again and keep the documents.
 ///
