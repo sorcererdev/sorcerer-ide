@@ -58,5 +58,9 @@ harness = false
 name = "type_in_blocks"
 harness = false
 
+[[bench]]
+name = "find"
+harness = false
+
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", default-features = false, features = ["event", "process", "std"] }

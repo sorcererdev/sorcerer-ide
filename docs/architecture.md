@@ -151,7 +151,8 @@ new one. It has no commands or queries, only types and functions. Its design is 
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
   checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
-  the reply (`benches/type_in_blocks.rs`). CI runs both and reports the numbers without failing on
+  the reply (`benches/type_in_blocks.rs`), and a third a search over the repository (`benches/find.rs`). CI runs
+  all three and reports the numbers without failing on
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
@@ -1090,7 +1091,8 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
 - **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
   word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
-  only to have one of them.
+  only to have one of them. Among 200,000 definitions a search takes 18 ms at most, and `benches/find.rs` holds it to
+  50 ms ([the measurements](measurements/2026-12-30-find.md)).
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
   one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
   thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody and nobody waits for it: "serving" is

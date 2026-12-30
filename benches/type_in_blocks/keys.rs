@@ -10,8 +10,9 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, LastChange, TextEdit, TimeOfTheVersion};
 
 use crate::harness::{Result, measure};
-use crate::running_core::{RunningCore, TypingWindow};
+use crate::running_core::RunningCore;
 use crate::sample::Sample;
+use crate::typing_window::TypingWindow;
 
 /// Keys timed in each row, after the warm-up.
 const KEYS: usize = 2_000;
@@ -65,7 +66,7 @@ fn rows_of(sample: &Sample, budgets: &Budgets) -> Vec<Result> {
 /// Times one key from the request written to the reply read. The next key is sent at once, so the core
 /// is still telling of the one before, and settling the file.
 fn type_in_blocks_over_the_socket(sample: &Sample, budget: Duration) -> Result {
-    let core = RunningCore::serving(sample);
+    let core = RunningCore::serving(sample.repository());
     let mut window = TypingWindow::onto(&core, sample);
     let name = format!("type_in_blocks, {}", sample.name);
     measure(&name, budget, KEYS, || (), |()| window.type_a_key())

@@ -1,5 +1,5 @@
 //! Times a function many times and reports the median, the 99th percentile and the worst time, the
-//! 99th percentile against a budget. Both benchmarks use it.
+//! 99th percentile against a budget. Every benchmark uses it.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};

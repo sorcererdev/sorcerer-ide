@@ -189,16 +189,20 @@ fn another_window_gives_a_task(desk: &Desk) {
 
 /// Up to 6 keys and turns of the wheel. Behind an `enter` or a `q` there is only the wheel, as a key would be for the
 /// code. Behind a `space t` the keys are an instruction, and an `enter` gives it. No `g`
-/// comes at once behind a `y`: the core may list a file for a moment longer that the `y` has deleted.
+/// comes at once behind a `y`: the core may list a file for a moment longer that the `y` has deleted. Nor does an `enter`
+/// behind a `space a` or a `space f`: the core reads the repository meanwhile, so there may be no row yet to take.
 fn some_done_by(chance: &mut Chance) -> Vec<Done> {
     let mut some = Vec::new();
     for _ in 0..1 + chance.below(6) {
         let key = Done::Key(KEYS[chance.below(KEYS.len())]);
         let turned = i32::try_from(chance.below(9)).unwrap() - 4;
-        let is_over = some.contains(&Done::Key("enter")) || some.contains(&Done::Key("q"));
+        let is_there = |key| some.contains(&Done::Key(key));
+        let is_over = is_there("enter") || is_there("q");
         let is_the_wheel = chance.is_one_in(4) || is_over;
-        let reads_too_soon = key == Done::Key("g") && some.contains(&Done::Key("y"));
-        some.push(if is_the_wheel || reads_too_soon {
+        let reads_too_soon = key == Done::Key("g") && is_there("y");
+        let finds = is_there("space a") || is_there("space f");
+        let takes_a_row = key == Done::Key("enter") && finds;
+        some.push(if is_the_wheel || reads_too_soon || takes_a_row {
             Done::Wheel(turned)
         } else {
             key

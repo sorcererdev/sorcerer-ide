@@ -833,28 +833,30 @@ fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
     (0..changes).flat_map(a_find_and_a_change).collect()
 }
 
-/// What is typed in the found block is taken back, and the cursor goes to the first block again. So no definition that is
-/// found is other than it was read, and none is refused: what is behind a refused one is let go, and only that.
+/// What is typed in the found block is taken back, and the cursor goes to the function `now` again. So no definition that is
+/// found is other than it was read, and none is refused: what is behind a refused one is let go, and only that. It is
+/// not the first block that the cursor goes to: which one is first follows from whether a block was divided yet when the
+/// found one was put below it.
 fn a_find_by(chance: &mut Chance) -> Vec<String> {
     let finds: [&str; 10] = [
-        "space a|s t a r t|enter|i x escape u|g g",
-        "space a|s y s|ctrl-n ctrl-p enter|g g",
-        "space a|s y s x backspace|t|enter|i j k escape u|g g",
-        "space a|n o w|escape",
-        "space a|n|backspace backspace",
-        "space a|z z z|enter ctrl-n|escape",
-        "space f|s y s|enter|i x escape u|g g",
-        "space f|c l o|ctrl-n enter|g g",
-        "space f|f i x|enter|g g",
-        "space f|a x j k|escape",
+        "s t a r t enter i x escape u",
+        "s y s ctrl-n ctrl-p enter",
+        "s y s x backspace t enter i j k escape u",
+        "n o w escape",
+        "n backspace backspace",
+        "z z z enter ctrl-n escape",
+        "s y s enter i x escape u",
+        "c l o ctrl-n enter",
+        "f i x enter",
+        "a x j k escape",
     ];
-    let find = finds[chance.below(finds.len())];
-    find.split('|')
-        .flat_map(|part| match part {
-            // One key in the mapping, though it is two presses.
-            "space a" | "space f" | "g g" => vec![part.to_string()],
-            _ => part.split(' ').map(str::to_string).collect(),
-        })
+    let which = chance.below(finds.len());
+    let opens = if which < 6 { "space a" } else { "space f" };
+    let back_to_now = "/ f n space n o w enter";
+    let behind = finds[which].split(' ').chain(back_to_now.split(' '));
+    std::iter::once(opens)
+        .chain(behind)
+        .map(str::to_string)
         .collect()
 }
 

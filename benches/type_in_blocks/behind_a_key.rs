@@ -28,8 +28,9 @@ use sorcerer_ide::workspace::{
 use crate::findings::{a_key_beside_a_finding, finding};
 use crate::harness::{Result, print_table};
 use crate::keys::{Typist, start_of};
-use crate::running_core::{RunningCore, TypingWindow};
+use crate::running_core::RunningCore;
 use crate::sample::Sample;
+use crate::typing_window::TypingWindow;
 
 /// Times each part that is quick is run.
 const RUNS: usize = 200;
@@ -219,7 +220,7 @@ pub fn wait_for(time: Duration) {
 /// push of the one before is read, just when the core starts to settle the file, so its own push has to
 /// wait for that.
 fn a_push_after_its_reply(sample: &Sample) -> Result {
-    let core = RunningCore::serving(sample);
+    let core = RunningCore::serving(sample.repository());
     let mut window = TypingWindow::onto(&core, sample);
     let times = (0..RUNS).map(|_| {
         window.type_a_key();
@@ -348,7 +349,7 @@ pub fn held(node: &NodeLine) -> HeldNode {
 
 /// How much the serving core's process grows by 10,000 keys, each a change that is kept.
 fn print_memory_of_the_changes_kept(sample: &Sample) {
-    let core = RunningCore::serving(sample);
+    let core = RunningCore::serving(sample.repository());
     let mut window = TypingWindow::onto(&core, sample);
     window.type_a_key();
     let before = core.resident_bytes();

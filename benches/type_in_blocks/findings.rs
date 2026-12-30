@@ -21,8 +21,9 @@ use sorcerer_ide::workspace::{Author, NodeLine};
 use crate::behind_a_key::{held, not_judged, time_of, wait_for, while_another_asks};
 use crate::harness::Result;
 use crate::keys::start_of;
-use crate::running_core::{RunningCore, TypingWindow};
+use crate::running_core::RunningCore;
 use crate::sample::Sample;
+use crate::typing_window::TypingWindow;
 
 /// Times each finding is run.
 const RUNS: usize = 200;
@@ -55,7 +56,7 @@ pub fn finding(sample: &Sample) -> Vec<Result> {
 /// One key over the socket, from the request written to the reply read, while the core finds nodes and
 /// writes its documents.
 pub fn a_key_beside_a_finding(sample: &Sample) -> Result {
-    let core = RunningCore::serving(sample);
+    let core = RunningCore::serving(sample.repository());
     let mut window = TypingWindow::onto_ten_functions(&core, sample);
     let times = (0..KEYS as u64).map(|key| {
         window.read_pushes_for(Duration::from_millis(key * 8 % PAUSES));

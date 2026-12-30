@@ -25,7 +25,7 @@ mod harness;
 #[path = "type_in_blocks/keys.rs"]
 mod keys;
 #[cfg(unix)]
-#[path = "type_in_blocks/running_core.rs"]
+#[path = "support/running_core.rs"]
 mod running_core;
 #[cfg(unix)]
 #[path = "kernel/rust_file.rs"]
@@ -33,6 +33,9 @@ mod rust_file;
 #[cfg(unix)]
 #[path = "type_in_blocks/sample.rs"]
 mod sample;
+#[cfg(unix)]
+#[path = "type_in_blocks/typing_window.rs"]
+mod typing_window;
 
 #[cfg(unix)]
 fn main() {

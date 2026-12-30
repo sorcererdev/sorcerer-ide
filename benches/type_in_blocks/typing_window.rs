@@ -1,83 +1,17 @@
-//! The built program serving a repository of its own, and a connection that types in it as a window
-//! does.
+//! A connection to a running core that types in it as a window does.
 
-use std::io::{BufRead, BufReader};
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tempfile::TempDir;
-
-use sorcerer_ide::agents::main::Agents;
-use sorcerer_ide::definitions::main::Definitions;
-use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
-use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message, watch::watch};
-use sorcerer_ide::protocol::main::{Protocol, Watched};
+use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message};
+use sorcerer_ide::protocol::main::Watched;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireBlockEdit, WireNodeLine, WirePlace,
+    Answer, Message, Push, Request, WireBlock, WireBlockEdit, WireNodeLine, WirePlace,
 };
-use sorcerer_ide::review::main::Review;
-use sorcerer_ide::tasks::main::Tasks;
-use sorcerer_ide::workspace::main::Workspace;
 
+use crate::running_core::{RunningCore, next_reply_on};
 use crate::sample::Sample;
 
 const MAIN: &str = "main";
-
-/// The program, serving a repository that holds one sample. It is ended when this is dropped.
-pub struct RunningCore {
-    process: Child,
-    /// The repository, and in it the folder of the core's sockets.
-    folder: TempDir,
-}
-
-impl RunningCore {
-    pub fn serving(sample: &Sample) -> RunningCore {
-        let folder = sample.repository();
-        let runtime = folder.path().join("x");
-        std::fs::create_dir(&runtime).expect("a new folder");
-        std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
-            .expect("a folder of our own");
-        let mut process = Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"))
-            .arg("serve")
-            .current_dir(folder.path())
-            .env("XDG_RUNTIME_DIR", &runtime)
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("the program starts");
-        wait_until_it_serves(&mut process);
-        RunningCore { process, folder }
-    }
-
-    /// The memory the core's process holds now, in bytes, as `ps` says.
-    pub fn resident_bytes(&self) -> usize {
-        let process = self.process.id().to_string();
-        let said = Command::new("ps")
-            .args(["-o", "rss=", "-p", &process])
-            .output()
-            .expect("ps runs");
-        let kib = String::from_utf8_lossy(&said.stdout);
-        kib.trim().parse::<usize>().expect("a number of KiB") * 1024
-    }
-}
-
-impl Drop for RunningCore {
-    fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-    }
-}
-
-/// The program prints its one line once a client can connect.
-fn wait_until_it_serves(process: &mut Child) {
-    let output = process.stdout.take().expect("the output is piped");
-    let mut line = String::new();
-    let read = BufReader::new(output).read_line(&mut line);
-    assert!(read.is_ok() && line.starts_with("serving"), "{line:?}");
-}
 
 /// A connection that watches `main`, with the sample or ten functions of it as its blocks, and types in one.
 pub struct TypingWindow {
@@ -108,8 +42,7 @@ impl TypingWindow {
         sample: &Sample,
         chosen: impl Fn(&Watched) -> Vec<WireNodeLine>,
     ) -> TypingWindow {
-        let watched = watch(&client_of(core.folder.path()), MAIN).expect("a connection");
-        next_reply_on(&watched);
+        let watched = core.connection_to(MAIN);
         let nodes = chosen(&watched);
         let blocks = nodes.iter().map(|node| added(&watched, node));
         let blocks: Vec<WireBlock> = blocks.collect();
@@ -164,37 +97,6 @@ impl TypingWindow {
     }
 }
 
-/// A client of the core that serves `folder`. Its own workspace and documents stay empty.
-fn client_of(folder: &Path) -> Protocol {
-    let root = std::fs::canonicalize(folder).expect("the folder is there");
-    let sockets = UnixCoreSockets::in_folder(&folder.join("x/sorcerer-ide"), &root);
-    let (workspace, _) = Workspace::real(root);
-    let workspace = Arc::new(workspace);
-    let agents = Arc::new(Agents::real(folder));
-    let documents = Arc::new(Documents::real(Arc::clone(&workspace), folder));
-    let definitions = Arc::new(Definitions::real(Arc::clone(&workspace)));
-    let review = Arc::new(Review::real(
-        Arc::clone(&workspace),
-        Arc::clone(&agents),
-        Arc::clone(&documents),
-        folder,
-    ));
-    let tasks = Arc::new(Tasks::real(
-        Arc::clone(&documents),
-        Arc::clone(&agents),
-        Vec::new(),
-    ));
-    Protocol::real(
-        workspace,
-        agents,
-        documents,
-        definitions,
-        review,
-        tasks,
-        Arc::new(sockets),
-    )
-}
-
 /// The nodes of one kind in the sample, as the core has them.
 fn nodes_of(watched: &Watched, kind: &str) -> Vec<WireNodeLine> {
     let request = Request::Nodes {
@@ -224,17 +126,6 @@ fn added(watched: &Watched, node: &WireNodeLine) -> WireBlock {
     let told = next_push_on(watched);
     assert!(matches!(told, Push::BlocksChanged { .. }), "{told:?}");
     block
-}
-
-/// The next reply, with the pushes before it read and dropped.
-fn next_reply_on(watched: &Watched) -> Answer {
-    loop {
-        match next_message(watched, None) {
-            Ok(Some(Message::Push(_))) => {}
-            Ok(Some(Message::Reply(Reply::Ok(answer)))) => return answer,
-            other => panic!("expected a reply, got {other:?}"),
-        }
-    }
 }
 
 /// The next push about the document. That the list of the repository was read is passed over: the core tells it of
