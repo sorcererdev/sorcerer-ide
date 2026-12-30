@@ -113,24 +113,42 @@ impl Document {
             .collect()
     }
 
-    /// The files of the blocks, shown and away, each once: those of the shown ones first, in their order, and then the
-    /// others.
-    pub fn files_shown_first(&self) -> Vec<&FilePath> {
-        let away = self.blocks.iter().filter(|block| !block.is_shown());
+    /// The files that a save of the document writes, each once: those of the shown blocks, in their order, and then of the
+    /// away ones that wait for a save.
+    pub fn files_to_save(&self) -> Vec<&FilePath> {
+        let away = self.blocks.iter().filter(|block| block.waits_for_a_save());
         let mut named = BTreeSet::new();
         let files = self.blocks().chain(away).map(Block::file);
         files.filter(|file| named.insert(*file)).collect()
     }
 
-    /// The document without each away block that no undo and no redo can show again, where `is_saved` says of its file
-    /// that nothing there is unsaved.
-    pub fn without_what_no_turn_shows(&self, is_saved: impl Fn(&FilePath) -> bool) -> Document {
-        let away = self.blocks.iter().filter(|block| !block.is_shown());
-        let shown_by_none = away
-            .filter(|block| !self.groups.names(block.number()))
-            .filter(|block| is_saved(block.file()));
-        let forgotten: Vec<BlockNumber> = shown_by_none.map(Block::number).collect();
-        self.clone().without(&forgotten)
+    /// The document after a save. An away block whose file `is_saved`, with nothing unsaved in it, waits for a save
+    /// no more. Then it is without each away block that waits for none and that no undo and no redo can show again.
+    pub fn after_a_save(&self, is_saved: impl Fn(&FilePath) -> bool) -> Document {
+        let saved = self.with_each_block(|block| {
+            let waits = block.waits_for_a_save() && !is_saved(block.file());
+            block.waiting_for_a_save(waits)
+        });
+        let away = saved.blocks.iter().filter(|block| !block.is_shown());
+        let done_with = away
+            .filter(|block| !block.waits_for_a_save())
+            .filter(|block| !saved.groups.names(block.number()));
+        let forgotten: Vec<BlockNumber> = done_with.map(Block::number).collect();
+        saved.without(&forgotten)
+    }
+
+    /// The document once a request on it changed `file`: the away blocks of that file wait for a save.
+    pub(super) fn having_changed(&self, file: &FilePath) -> Document {
+        self.with_each_block(|block| {
+            let waits = block.waits_for_a_save() || block.file() == file;
+            block.waiting_for_a_save(waits)
+        })
+    }
+
+    fn with_each_block(&self, changed: impl Fn(Block) -> Block) -> Document {
+        let mut document = self.clone();
+        document.blocks = document.blocks.into_iter().map(changed).collect();
+        document
     }
 
     /// The number of each block that is shown, top first.

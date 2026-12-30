@@ -179,8 +179,10 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
   all its bytes and more. So a turn hides no text that is shown, and no undo changes text that is not shown: the group
   that took a block out is turned before any older one. Where a block had to stay away, an older one may still change
   its text, and the person is told each time. A block that is divided is in its group with all its parts.
-- `space w` saves the files of all blocks, shown and away, so `space x` is not refused on unsaved edits. An away
-  block is forgotten when no group names it and its file is saved. The store keeps the shown blocks, and no history.
+- `space w` saves the files of the shown blocks, and those of blocks that were set aside since the last save, so
+  `space x` is not refused on unsaved edits. After that the file of an away block is left alone, until an undo or a
+  redo in this document changes it. An away block is forgotten when no group names it and its file is saved. The store
+  keeps the shown blocks, and no history.
 
 ### Messages
 

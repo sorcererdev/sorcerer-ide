@@ -146,6 +146,9 @@ enum Shown {
     Away {
         /// Whether it had more than blanks as it went. One that has none now, and had some, has nothing to show.
         had_text: bool,
+        /// Whether it went, or its file was typed in or turned in this document, since the file was saved last. If
+        /// not, a save leaves the file alone: what is unsaved there is somebody else's, and nobody sees it here.
+        waits_for_a_save: bool,
     },
 }
 
@@ -243,9 +246,36 @@ impl Block {
     /// This block once it is away. `had_text` says whether it holds more than blanks as it goes.
     pub fn away(self, had_text: bool) -> Block {
         Block {
-            shown: Shown::Away { had_text },
+            shown: Shown::Away {
+                had_text,
+                waits_for_a_save: true,
+            },
             ..self
         }
+    }
+
+    /// Whether the block is away, and something was done to its file here that no save has written since.
+    pub fn waits_for_a_save(&self) -> bool {
+        matches!(
+            self.shown,
+            Shown::Away {
+                waits_for_a_save: true,
+                ..
+            }
+        )
+    }
+
+    /// This block, which waits for a save from now on, or no more, if it is away. The file of a shown one is always
+    /// saved.
+    pub fn waiting_for_a_save(self, waits_for_a_save: bool) -> Block {
+        let shown = match self.shown {
+            Shown::Yes => Shown::Yes,
+            Shown::Away { had_text, .. } => Shown::Away {
+                had_text,
+                waits_for_a_save,
+            },
+        };
+        Block { shown, ..self }
     }
 
     /// This block, which was away, shown again with the finding number `finding`, which no text of it had yet.
@@ -272,8 +302,14 @@ impl Block {
     /// nowhere has not, nor has one with nothing but blanks that had more as it went. One that was emptied before
     /// it went has: it is shown empty.
     pub fn has_something_to_show_in(&self, text: &FileText) -> bool {
-        let had_text = self.shown != Shown::Away { had_text: false };
-        self.bytes().is_some() && self.is_at(text.version) && !(had_text && self.is_blank_in(text))
+        let was_blank = matches!(
+            self.shown,
+            Shown::Away {
+                had_text: false,
+                ..
+            }
+        );
+        self.bytes().is_some() && self.is_at(text.version) && (was_blank || !self.is_blank_in(text))
     }
 
     /// Whether this block holds nothing but blanks and line ends in `text`, or nothing at all.

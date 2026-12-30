@@ -544,11 +544,46 @@ fn a_block_that_an_undo_shows_is_kept_once_its_file_is_saved() {
     core.type_in(2, 51..51, "(");
     core.take_out(1);
     core.take_out(2);
-    core.space_w();
+    assert_eq!(core.space_w(), [A_PATH]);
 
     core.agent_types(A_PATH, 0..0, "// ");
+    let saved = core.disk.read(A_PATH);
 
+    // Nobody sees the file here, so what the agent has half made stays the agent's.
+    assert_eq!(core.space_w(), NO_FILE);
+    assert_eq!(core.disk.read(A_PATH), saved);
+    // Once a block of it is shown the file is saved as ever.
+    assert_turned(&core.undo(), &[2], &[]);
     assert_eq!(core.space_w(), [A_PATH]);
+    // It went once more since that save.
+    core.redo();
+    core.agent_types(A_PATH, 0..0, "// ");
+    assert_eq!(core.space_w(), [A_PATH]);
+    assert_eq!(core.space_w(), NO_FILE);
+}
+
+/// An agent leaves nothing of `now` but the blank line that was typed in it, so its block stays away. The next undo
+/// takes that line out: the person changed the file again, though they see no block of it.
+#[test]
+fn an_undo_that_changes_a_file_of_away_blocks_has_it_saved_once_more() {
+    let core = Core::with_at_and_now();
+    core.take_out(1);
+    let first_line = "    fn now(&self) -> SystemTime {\n";
+    core.type_in(2, first_line.len()..first_line.len(), "\n");
+    core.take_out(2);
+    assert_eq!(core.space_w(), [A_PATH]);
+    let start = core.text(A_PATH).find(first_line).unwrap();
+    let blank = start + first_line.len();
+    let rest = "        self.time\n    }\n".len();
+    core.agent_types(A_PATH, blank + 1..blank + 1 + rest, "");
+    core.agent_types(A_PATH, start..blank, "");
+
+    assert_turned(&core.undo(), &[], &[2]);
+    assert_eq!(core.space_w(), NO_FILE);
+
+    assert_turned(&core.undo(), &[], &[2]);
+    assert_eq!(core.space_w(), [A_PATH]);
+    assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
 }
 
 #[test]

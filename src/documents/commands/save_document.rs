@@ -19,8 +19,8 @@ pub struct SavedFile {
 }
 
 /// The `save_document` command: saves each file of a document's blocks that has unsaved edits, and
-/// says what became of each, in the order the blocks are shown. The files that only blocks which are away
-/// are of come after those: what was typed in a block and is not saved is saved after `space x` too.
+/// says what became of each, in the order the blocks are shown. The files that only a block which is away is
+/// of come after those, if the block went since the last save: what was typed in it is saved after `space x` too.
 ///
 /// Each file is saved on its own, once however many blocks it has, so one that is refused does not
 /// stop the others. A file with nothing to save is not listed, unless its path has come to be another
@@ -29,8 +29,10 @@ pub struct SavedFile {
 /// With `(` typed in version A, and `notes.txt` changed on the disk under unsaved edits,
 /// it gives version B, `769010e9`, for the first and `ChangedOnDisk` for the second.
 ///
-/// An away block that no undo and no redo can show again is forgotten here, once its file has nothing left to save.
-/// Until then it is what has the file saved. Nothing else forgets a block that a person took out.
+/// Once the file of an away block has nothing left to save, the block waits for no save any more: the file is saved
+/// again only once an undo or a redo in this document has changed the file. What an agent does there meanwhile is left
+/// to the agent, as nobody sees it here. An away block that waits for no save, and that no undo and no redo can show
+/// again, is forgotten. Nothing else forgets a block that a person took out.
 ///
 /// The blocks follow nothing here: a save changes no text, and it is announced. The whole request is
 /// refused only when there is no such document, or the workspace is closed. When it closes after some
@@ -41,15 +43,14 @@ pub fn save_document(
     author: Author,
 ) -> Result<Vec<SavedFile>, DocumentsRefusal> {
     documents.held.change(document, |document| {
-        let files = document.files_shown_first().into_iter();
+        let files = document.files_to_save().into_iter();
         let saved: Vec<SavedFile> = files
             .filter_map(|file| save(documents, file, author))
             .collect();
         match saved.first() {
             Some(first) if first.outcome == Err(Refusal::Closed) => Err(Refusal::Closed.into()),
             _ => Ok(Changed {
-                document: document
-                    .without_what_no_turn_shows(|file| has_nothing_to_save(documents, file)),
+                document: document.after_a_save(|file| has_nothing_to_save(documents, file)),
                 tells: Vec::new(),
                 outcome: saved,
             }),

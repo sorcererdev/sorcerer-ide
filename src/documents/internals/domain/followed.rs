@@ -70,6 +70,7 @@ impl Followed {
     ) -> Followed {
         let shown = self.document.bytes_of_blocks(&own.file, change.old);
         let edits = whose.block_by_block(&change.edits, &shown);
+        self.document = self.document.having_changed(&own.file);
         self.typed.push(TypedChange {
             file: own.file.clone(),
             number: change.number,
