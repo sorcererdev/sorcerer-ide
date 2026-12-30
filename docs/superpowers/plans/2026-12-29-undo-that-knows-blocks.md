@@ -59,8 +59,8 @@ also gives `Vec<DocumentEvent>`, put in line under the lock. What an undo makes 
 - [ ] After a turn with blocks, `find_again`, then `keep_documents`; `undo_in` and `redo_in` call `pass_told_on`.
   `blocks_changed` gives a returned block in full, `changes` leaves it out. A turn of blocks alone is no refusal.
 - [ ] View: a block that is in `shown` is no longer `taken_out`. The cursor goes to the start of the first of `shown`,
-  once the list has come; without one it lands as now. `stayed_away` says `the block stayed away: its text is not there
-  on its own`. A block taken out while lost or unreadable stays away too.
+  once the list has come; without one it lands as now. `stayed_away` says `some of what came back is not shown`. A block
+  taken out while lost or unreadable stays away too.
 - [ ] Cases, on version A of `fixed_clock.rs`: `space x` on `now`, `u`, `ctrl-r`, `u`, each back between its neighbors;
   type, `space x`, type in `at`, then `u` three times and `ctrl-r` three times, with file and list compared after each;
   the last block out and back. `now` emptied by typing, `space x`, `u`, `u`: the empty block, then its text.
@@ -147,8 +147,8 @@ every layer with `prompt == closed` is off while a question is open. `Asked::Def
   the question is let go when it opens: `space d y` typed fast deletes nothing, and a second `y` does.
 - [ ] `not_read_yet`: asked again, 3 times in all, then `the file is still being read`. No definition: `no definition
   here`. Broken: `the file does not parse, so no definition is found`. A push leaves the question open.
-- [ ] `y` when the definition changed: `the definition changed, nothing was deleted`. The document read again closes the
-  question.
+- [ ] `y` when the definition changed: `the definition changed, nothing was deleted`. The document read again leaves the
+  question open, as a push does: the core judges `y` by the node. The close of the connection closes it.
 - [ ] After the deletion the cursor is on the nearest line of the same file that is shown, else in the block that took
   the place; an empty document looks as now. The clipboard is untouched.
 - [ ] `u` puts the cursor at the start of the block that came back. `space d` `y` `u` `ctrl-r` `u`, also with `2u`. Keys

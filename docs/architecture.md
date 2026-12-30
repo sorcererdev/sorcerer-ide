@@ -955,7 +955,8 @@ names them.
     rules of `p`, and `insert_clipboard` has the row go on with an `insert_text` of it, so that `cmd-v` is
     typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
-    `delete`, `change`, `shift_right` or `shift_left`, and `count`, `register`, `prompt` and `list`), `prompt.rs`,
+    `delete`, `change`, `shift_right` or `shift_left`, and `count`, `register`, `prompt`, which is `closed`, `open`
+    or `question`, and `list`), `prompt.rs`, `question.rs`,
     `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
@@ -966,7 +967,7 @@ names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs` and `listing_lines.rs` (what the actions have it do), `composing.rs` and
+    `searching.rs`, `listing_lines.rs` and `deleting.rs` (what the actions have it do), `composing.rs` and
     `given_indents.rs`;
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
@@ -996,6 +997,18 @@ names them.
   block. `remove_from_document` takes out the block that the cursor is in, and the document is read once
   again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
+
+  **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
+  at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is
+  asked about 3 times in all, the second after a reading of the document. The answer opens the question
+  (`question.rs`), which stands in the status row before anything else there is to say, and the context `prompt` is
+  then `question`. While it is open only `answer_yes`, `cancel` and the wheel run: whatever else a key or a click is
+  bound to, it is `cancel`. What was pressed before the question was there is let go. A push or a reading leaves it
+  open, as the core refuses a node that changed; the close of the connection closes it. `answer_yes` sends the node
+  that was named. Until the answer comes what the core tells is passed over, and the document is read after it, so the
+  cursor is at one place whatever comes first: on the nearest line of the file, else in the block that took the
+  place. An undo or a redo that leaves the cursor's block blank reads the document too, and one that is answered
+  after the list lands through that list (`lists_in_flight.rs`).
 
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
@@ -1128,7 +1141,8 @@ names them.
   code: each is looked up in the layers of the mapping. The editor has one default of its own. A
   typed character that no mapping binds is `insert_text` where typed text goes somewhere: with the
   prompt open, or with the setting `typed = "into_the_text"` in force. Anywhere else it is `cancel`, as
-  any other unbound key is. Where typed text goes somewhere, a sequence that comes to nothing is not
+  any other unbound key is. An open question takes every key but one bound to `answer_yes` for `cancel`, bound or
+  not. Where typed text goes somewhere, a sequence that comes to nothing is not
   lost either: with `j k` bound, `j a` types both. There is no time limit on a sequence, so the `j`
   is drawn at the cursor while it waits (`typed_so_far` in the frame), and is text only when the next key
   makes it so. The word "Vim" is only in `view/src/keys/built_in.rs`, which names the built-in

@@ -451,7 +451,7 @@ fn the_editor_has_five_contexts_of_its_own() {
             ),
             ("count", "none begun".to_string()),
             ("register", "none named".to_string()),
-            ("prompt", "closed open".to_string()),
+            ("prompt", "closed open question".to_string()),
             ("list", "closed open".to_string()),
         ]
     );

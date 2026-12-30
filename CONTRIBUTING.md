@@ -146,10 +146,15 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   arrow and `ctrl-p` or the up arrow choose a row, and `enter` accepts it: a file shows its nodes, and a node is
   added at the top of the document, with the cursor in it. `escape`, or `backspace` on an empty line, goes back
   from the nodes to the files, then closes the list. A node marked `(in the document)` cannot be chosen.
-- `space x` takes out the block that the cursor is in. It does not take the last block of a file that has unsaved
-  edits.
+- `space x` takes out the block that the cursor is in. Its code stays in the file, and `space w` saves what you typed
+  in it.
+- `space d` deletes the definition that the cursor is in from its file: a function, a type, an `impl`, a section of a
+  Markdown file, a table of a TOML file. It asks first, `delete fn now from fixed_clock.rs, lines 35-37? y/n`. Only
+  `y` deletes. Any other key, or a click, closes the question and does nothing else. The text is not put on the
+  clipboard.
 
-Both keys work outside typing. A block that is not found in its file says `lost` in its header and keeps the last
+These keys work outside typing. `u` after `space x` or `space d` brings the block back. A block that is not found in
+its file says `lost` in its header and keeps the last
 text shown, until it is found again: the file may be gone, or be broken, as after a merge that left its marks. Mend
 the file, or take the block out. A block that was lost before the window first saw it has no line to put the cursor
 on: take it out from the command line, as below.

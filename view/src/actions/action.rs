@@ -226,6 +226,11 @@ pub enum Action {
     AddToDocument,
     /// Takes the block with the first head out of the document. Its file stays as it is.
     RemoveFromDocument,
+    /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
+    /// answered every key but one bound to `AnswerYes`, and a click, is a `Cancel`, which closes the question.
+    DeleteDefinition,
+    /// Deletes what the question is about. It cannot run while none is open.
+    AnswerYes,
     /// Chooses the next row of the list that can be chosen, or stays at the last.
     ChooseNext,
     /// Chooses the one before, or stays at the first.
@@ -275,6 +280,8 @@ static PLAIN: &[(&str, Action)] = &[
     ("prompt_delete_back", Action::PromptDeleteBack),
     ("add_to_document", Action::AddToDocument),
     ("remove_from_document", Action::RemoveFromDocument),
+    ("delete_definition", Action::DeleteDefinition),
+    ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
     ("place_cursor", Action::PlaceCursor),
@@ -542,6 +549,8 @@ impl Action {
             | Action::PromptDeleteBack
             | Action::AddToDocument
             | Action::RemoveFromDocument
+            | Action::DeleteDefinition
+            | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious
             | Action::PlaceCursor

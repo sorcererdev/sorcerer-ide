@@ -6,6 +6,7 @@ use crate::keys::lookup::{KeysWait, PendingKeys, Press, active_layers, default_a
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
 use crate::prompt::Prompt;
+use crate::question::Question;
 use crate::waiting::Waiting;
 
 /// The mapping and all that the keys pressed so far have left. `waiting` and `prompt` are always
@@ -23,6 +24,8 @@ pub struct KeyState {
     last_wait: KeysWait,
     /// The line being typed, while the prompt is open.
     prompt: Option<Prompt>,
+    /// The question that waits for an answer. The prompt and it are never open together.
+    question: Option<Question>,
 }
 
 impl KeyState {
@@ -35,6 +38,7 @@ impl KeyState {
             pending_keys: None,
             last_wait: KeysWait::default(),
             prompt: None,
+            question: None,
         }
     }
 
@@ -56,6 +60,11 @@ impl KeyState {
     /// The prompt, while it is open.
     pub fn prompt(&self) -> Option<&Prompt> {
         self.prompt.as_ref()
+    }
+
+    /// The question, while it is open.
+    pub fn question(&self) -> Option<&Question> {
+        self.question.as_ref()
     }
 
     /// The sequence that has begun and waits for more keys, if any.
@@ -81,7 +90,8 @@ impl KeyState {
 
     /// Whether a character that is typed goes somewhere: into the prompt's line, or into the text.
     pub fn accepts_text(&self) -> bool {
-        self.prompt.is_some() || self.settings_in_force().typed == Typed::IntoTheText
+        let types_into_the_text = self.settings_in_force().typed == Typed::IntoTheText;
+        self.question.is_none() && (self.prompt.is_some() || types_into_the_text)
     }
 
     /// Makes `waiting` what waits, and has the contexts say so.
@@ -102,6 +112,14 @@ impl KeyState {
         let prompt = self.prompt.take();
         self.set_prompt(None);
         prompt
+    }
+
+    /// Opens `question`, or closes the one that is open, and has the context say so. No prompt is open then.
+    pub fn set_question(&mut self, question: Option<Question>) {
+        if self.question != question {
+            self.context = self.context.with_the_question(question.as_ref());
+            self.question = question;
+        }
     }
 
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as

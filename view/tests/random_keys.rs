@@ -32,6 +32,8 @@ const FN_AT_COLUMN_0: &str = "fn now() -> SystemTime {";
 /// The function `now` of version A, which is in an `impl`. A block of it hides four blanks.
 const FN_NOW: &str = "fn now(&self) -> SystemTime {";
 
+const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
+
 /// What is typed on one line. The first two are nodes from their `}` on.
 const LINES: [&str; 4] = [
     "fn later(&self) {}",
@@ -49,6 +51,8 @@ const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 
 /// In 359 and 373 the hidden blanks of a joined line must go in the block that has the rest of the line.
 const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
+
+const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 185..225;
 
 /// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
 /// made and not at the topmost. In 1609 and 4421 an `O` comes after one, on a line that is in two blocks.
@@ -88,29 +92,43 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_pressed_one_by_one() {
 /// another thing there.
 #[test]
 fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each() {
-    assert_the_same_with_pauses(keys_by);
+    assert_the_same_with_pauses(SEEDS.chain(TURNS), &[FN_NOW], keys_by);
 }
 
 /// So do they with a search before each change, also one that is typed while the core has an edit in hand.
 #[test]
 fn searches_at_random_moments_leave_the_text_of_searches_with_a_pause_after_each_key() {
-    assert_the_same_with_pauses(keys_with_searches_by);
+    assert_the_same_with_pauses(SEEDS.chain(TURNS), &[FN_NOW], keys_with_searches_by);
 }
 
-fn assert_the_same_with_pauses(keys_by: fn(&mut Chance) -> Vec<String>) {
+/// So do they with deletions of a definition among them, in a document with a block of another function too.
+#[test]
+fn deletions_at_random_moments_leave_the_text_of_deletions_with_a_pause_after_each_key() {
+    assert_the_same_with_pauses(
+        SEEDS_WITH_DELETIONS,
+        &[FN_NOW, FN_AT],
+        keys_with_deletions_by,
+    );
+}
+
+fn assert_the_same_with_pauses(
+    seeds: impl Iterator<Item = u64>,
+    nodes: &[&str],
+    keys_by: fn(&mut Chance) -> Vec<String>,
+) {
     let is_the_same = |seed: u64| {
         let mut chance = Chance(seed);
         let keys = keys_by(&mut chance);
 
-        let at_random = text_after_keys_at_random(Desk::on_nodes(&[FN_NOW]), &keys, &mut chance);
-        let with_pauses = text_after_keys_with_pauses(Desk::on_nodes(&[FN_NOW]), &keys);
+        let at_random = text_after_keys_at_random(Desk::on_nodes(nodes), &keys, &mut chance);
+        let with_pauses = text_after_keys_with_pauses(Desk::on_nodes(nodes), &keys);
 
         let keys = keys.join(" ");
         assert_eq!(at_random, with_pauses, "seed {seed}, keys {keys}");
     };
     // Most of the time goes by in pauses, which wait for the core, so the seeds go side by side.
     thread::scope(|side_by_side| {
-        for seed in SEEDS.chain(TURNS) {
+        for seed in seeds {
             side_by_side.spawn(move || is_the_same(seed));
         }
     });
@@ -174,19 +192,29 @@ fn indented(text: &str) -> String {
 fn keys_leave_the_same_text_in_neighbors_that_are_indented_and_in_others_that_are_not() {
     thread::scope(|threads| {
         for seed in SEEDS_OF_NEIGHBORS.chain(TURNS_OF_NEIGHBORS) {
-            threads.spawn(move || assert_the_same_in_neighbors(seed));
+            threads.spawn(move || assert_the_same_in_neighbors(seed, any_keys_by));
+        }
+    });
+}
+
+/// So do they with deletions of a definition among them.
+#[test]
+fn deletions_among_the_keys_leave_the_same_text_in_neighbors_that_are_indented_and_in_others() {
+    thread::scope(|threads| {
+        for seed in SEEDS_WITH_DELETIONS {
+            threads.spawn(move || assert_the_same_in_neighbors(seed, a_deletion_or_any_keys_by));
         }
     });
 }
 
 /// Where the two lines are joined and the file does not parse, the line is in two blocks from then on.
-fn assert_the_same_in_neighbors(seed: u64) {
+fn assert_the_same_in_neighbors(seed: u64, keys_by: fn(&mut Chance) -> Vec<String>) {
     let mut chance = Chance(seed);
     let mut plain = desk_of_two(TWO_FUNCTIONS);
     let mut hiding = desk_of_two(&indented(TWO_FUNCTIONS));
     let mut so_far = String::new();
     for _ in 0..8 {
-        let keys = any_keys_by(&mut chance).join(" ");
+        let keys = keys_by(&mut chance).join(" ");
         so_far = format!("{so_far} {keys}");
         for desk in [&mut plain, &mut hiding] {
             // Where a person types, `v j j p` is four changes. Without a pause the core may parse between two or not,
@@ -226,6 +254,15 @@ fn texts_of(desk: &Desk) -> String {
 fn a_search_or_any_keys_by(chance: &mut Chance) -> Vec<String> {
     if chance.is_one_in(2) {
         a_search_by(chance)
+    } else {
+        any_keys_by(chance)
+    }
+}
+
+/// A deletion, or what [`any_keys_by`] gives, as often the one as the other.
+fn a_deletion_or_any_keys_by(chance: &mut Chance) -> Vec<String> {
+    if chance.is_one_in(2) {
+        a_deletion_by(chance)
     } else {
         any_keys_by(chance)
     }
@@ -345,7 +382,8 @@ fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -
         for _ in 0..chance.below(6) {
             send_or_take(&mut desk, chance);
         }
-        if chance.is_one_in(if is_escape { 2 } else { 24 }) {
+        // What is pressed before the question is there is no answer to it.
+        if key == "space d" || chance.is_one_in(if is_escape { 2 } else { 24 }) {
             pause(&mut desk);
         }
     }
@@ -419,6 +457,36 @@ fn keys_with_searches_by(chance: &mut Chance) -> Vec<String> {
         keys
     };
     (0..changes).flat_map(a_search_and_a_change).collect()
+}
+
+/// The same with deletions of the definition at the cursor among the changes, most of them taken back. What comes
+/// behind the `y` is pressed at once, for where the cursor is after it.
+fn keys_with_deletions_by(chance: &mut Chance) -> Vec<String> {
+    let changes = 2 + chance.below(3);
+    let a_deletion_and_a_change = |_| {
+        let mut keys = a_deletion_by(chance);
+        keys.extend(a_change_by(chance));
+        keys
+    };
+    (0..changes).flat_map(a_deletion_and_a_change).collect()
+}
+
+/// The question, an answer, and what goes back and forth over it. A `space d` is one of the keys, so that the next
+/// one comes once the question is there.
+fn a_deletion_by(chance: &mut Chance) -> Vec<String> {
+    let deletions: [&[&str]; 9] = [
+        &["space d", "y"],
+        &["space d", "n"],
+        &["space d", "x"],
+        &["space d", "y", "u"],
+        &["space d", "y", "u"],
+        &["space d", "y", "u", "ctrl-r"],
+        &["space d", "y", "u", "ctrl-r", "u"],
+        &["space d", "y", "2", "u"],
+        &["2", "space d", "y", "u", "u", "ctrl-r", "ctrl-r", "u"],
+    ];
+    let keys = deletions[chance.below(deletions.len())].iter();
+    keys.map(|key| key.to_string()).collect()
 }
 
 /// One or two lines typed and `escape`, then up to two undos, and no more redos than undos.

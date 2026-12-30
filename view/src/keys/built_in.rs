@@ -26,7 +26,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("waiting", what_waits),
         declared("count", ["none", "begun"].into_iter()),
         declared("register", ["none", "named"].into_iter()),
-        declared("prompt", ["closed", "open"].into_iter()),
+        declared("prompt", ["closed", "open", "question"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
     ]
 }

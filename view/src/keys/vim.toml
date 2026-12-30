@@ -52,6 +52,7 @@ keys."k" = "move up"
 keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
+keys."space d" = { do = "delete_definition", name = "delete this definition" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
 keys."b" = "move previous_word_start"
@@ -282,3 +283,13 @@ keys."ctrl-n" = "choose_next"
 keys."down" = "choose_next"
 keys."ctrl-p" = "choose_previous"
 keys."up" = "choose_previous"
+
+# The question whether to delete a definition. Every other key closes it and does nothing else, without a binding.
+# Nothing is selected once the definition is gone, so a visual mode is left.
+[[layer]]
+when = "prompt == question"
+keys."y" = "answer_yes"
+
+[[layer]]
+when = "mode != normal and mode != insert and prompt == question"
+keys."y" = ["answer_yes", "set mode normal"]

@@ -1453,10 +1453,7 @@ fn a_block_that_stayed_away_is_said() {
 
     view.take(answered(turned(Vec::new(), &[], &[1])));
 
-    assert_eq!(
-        view.status(),
-        "the block stayed away: its text is not there on its own"
-    );
+    assert_eq!(view.status(), "some of what came back is not shown");
     assert_eq!(head_of(&view), at(2, 1));
     assert!(view.settled());
 }

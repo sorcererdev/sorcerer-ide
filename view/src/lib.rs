@@ -16,6 +16,7 @@ pub mod opening;
 pub mod out_of_date;
 pub mod pointed;
 pub mod prompt;
+pub mod question;
 pub mod register;
 pub mod scroll;
 pub mod searching;

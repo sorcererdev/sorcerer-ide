@@ -71,7 +71,9 @@ The rules above are the core's. The two other crates have their own, short:
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
   force, and `cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows
-  under it, so an unbound typed character goes into its line. What a mode changes is a setting of a
+  under it, so an unbound typed character goes into its line. While a question is open (`prompt == question`)
+  only a key bound to `answer_yes` and the wheel keep their action: any other key or a click is `cancel`. What a
+  mode changes is a setting of a
   layer (`cursor`, `rests`, `selection`, `move`, `typed`). Only `view/src/keys/built_in.rs` may say
   "Vim"; no file of `view/src/` or `window/src/` names a mode (`normal`, `visual`, `insert`), which is a
   context the mapping declares.

@@ -3,6 +3,7 @@
 use crate::keys::built_in::editor_contexts;
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
+use crate::question::Question;
 use crate::waiting::Waiting;
 
 /// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
@@ -78,6 +79,17 @@ impl Context {
             ("prompt", open_or_closed(prompt.is_some())),
             ("list", open_or_closed(has_a_list)),
         ])
+    }
+
+    /// This context with `prompt` at `question` while there is a `question` to answer, and else at `closed`. So
+    /// every layer that asks for a closed prompt is off until it is answered.
+    pub fn with_the_question(&self, question: Option<&Question>) -> Context {
+        let value = if question.is_some() {
+            "question"
+        } else {
+            "closed"
+        };
+        self.with_the_editors(&[("prompt", value)])
     }
 
     fn with_the_editors(&self, values: &[(&str, &str)]) -> Context {

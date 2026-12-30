@@ -78,6 +78,7 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
     for (added, action) in [
         ("space a", Action::AddToDocument),
         ("space x", Action::RemoveFromDocument),
+        ("space d", Action::DeleteDefinition),
     ] {
         for keys in ["space ?", "space ? v", "space ? V"] {
             let lines = listed(BUILT_IN, keys);

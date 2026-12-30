@@ -7,8 +7,8 @@ use sorcerer_ide::protocol::messages::{
     WireSavedFile,
 };
 
-use crate::actions::edits::{Landing, PlannedEdits, landing_of_a_turn, place_after};
-use crate::actions::lists_in_flight::ListInFlight;
+use crate::actions::edits::{Landing, PlannedEdits, place_after};
+use crate::actions::lists_in_flight::{ListInFlight, turn_landed};
 use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked};
 use crate::keys::lookup::PendingKeys;
@@ -36,8 +36,8 @@ const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
 
 /// Shown after an undo or a redo of a block that cannot be shown again: its text went from the file, or a larger
-/// block shows it.
-const BLOCK_STAYED_AWAY: &str = "the block stayed away: its text is not there on its own";
+/// block shows it. And after one that changed a text of a shown block's file which no shown block has.
+const NOT_ALL_IS_SHOWN: &str = "some of what came back is not shown";
 
 /// Shown where the block with the cursor went, and an operator waited there for its motion.
 const OPERATOR_WAS_LET_GO: &str = "the block is gone, and so is what waited for a motion";
@@ -59,6 +59,7 @@ impl View {
             self.last_typed = LastTyped::IsInDoubt;
         }
         self.close_the_list();
+        self.close_the_question();
         self.end_what_waits_for_the_core();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
@@ -167,6 +168,8 @@ impl View {
             (Some(Asked::Removed), reply) => {
                 self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
             }
+            (Some(Asked::Definition { look }), reply) => self.take_the_definition(look, reply),
+            (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::DocumentAgain) | None, _) => self.take_the_document(reply),
         }
         match self.exchange.row_to_go_on_with() {
@@ -233,7 +236,7 @@ impl View {
         made: &[WireMade],
         changes: &[WireBlockChange],
     ) -> Vec<Landing> {
-        let lists = self.exchange.lists_since_the_edits();
+        let lists = self.exchange.lists_since_it_was_asked();
         let copy = self.document.copy();
         if copy.is_before_the_finding_of(changes) {
             return planned.landings_behind_their_texts(made, changes);
@@ -264,7 +267,7 @@ impl View {
 
     /// Ends the row that waits, as what it asked for was not done, and says `why`. Nothing is left
     /// waiting.
-    fn end_the_row_saying(&mut self, why: String) {
+    pub(super) fn end_the_row_saying(&mut self, why: String) {
         if let Some(row) = self.exchange.end_the_row() {
             self.take_the_end_of(row);
         }
@@ -284,19 +287,21 @@ impl View {
         shown: &[u64],
         stayed_away: &[u64],
     ) {
-        let new_here = self.document.copy().not_had(changes);
+        let lists = self.exchange.lists_since_it_was_asked();
+        let where_it_was_turned = turn_landed(changes, &lists, self.document.copy());
         let left = self.take_changes(changes);
         let landings = match shown.first() {
             Some(first) => vec![Landing::at(first_byte_of(*first))],
-            None => Vec::from_iter(landing_of_a_turn(&new_here, self.blocks())),
+            None => Vec::from_iter(where_it_was_turned),
         };
         if left == Left::ToReadAgain || !self.document.copy().has_each(shown) {
             self.exchange.read_again_and_land(landings);
         } else {
             self.land_where_the_text_changed(landings);
+            self.go_on_from_a_blank_block();
         }
         if !stayed_away.is_empty() {
-            self.give_notice(BLOCK_STAYED_AWAY.to_string());
+            self.give_notice(NOT_ALL_IS_SHOWN.to_string());
         }
     }
 
@@ -537,8 +542,12 @@ impl View {
     ///
     /// A change to a block that the copy does not have says nothing, and neither does one to a block that
     /// is lost or whose file cannot be read: it was made before that was known, and the list that gives the block
-    /// again has its text.
+    /// again has its text. While a definition is being deleted all of it is passed over, as the document is read
+    /// again once the core has answered.
     pub(super) fn take_push(&mut self, push: &Push) {
+        if self.exchange.is_deleting() {
+            return;
+        }
         match push {
             Push::BlockChanged { change, .. } => {
                 if !self.document.copy().waits_for_the_list(change.block) {
@@ -648,7 +657,7 @@ impl View {
             through.still_shows(place) || (!has_edits && through.goes_on_from_an_empty_block(place))
         };
         let is_gone = typed_for.is_some_and(|place| !goes_on(place));
-        if has_edits {
+        if has_edits || self.exchange.is_turning() {
             let list = ListInFlight::of(before, after.clone());
             self.exchange.remember_the_list(list);
         }
@@ -672,7 +681,7 @@ impl View {
     /// else where it is. While a block is being added it is in that one, and in no block that is here. Nor is it
     /// here where the person has the cursor's own block taken out: it is then in the one that takes its place.
     fn place_typed_for(&self) -> Option<Position> {
-        if self.exchange.is_adding_a_block() {
+        if self.exchange.is_adding_a_block() || self.exchange.is_turning() {
             return None;
         }
         let place = self.exchange.first_landing().or_else(|| self.first_head());
@@ -685,7 +694,7 @@ impl View {
     /// motion that comes next is for the text that is shown. That is said, as nothing else shows it.
     ///
     /// Only the first cursor is asked, as no action makes a second one yet.
-    fn let_go_of_what_was_typed_for_it(&mut self) {
+    pub(super) fn let_go_of_what_was_typed_for_it(&mut self) {
         if self.waiting().operator().is_some() {
             self.drop_what_waits();
             self.give_notice(OPERATOR_WAS_LET_GO.to_string());
@@ -709,7 +718,7 @@ impl View {
     /// The document is read again when it is not, and when the copy cannot tell whether a changed
     /// block is saved. The second can wait a moment, so that a person who types in another window does
     /// not have it read for every key.
-    fn take_changes(&mut self, changes: &[WireBlockChange]) -> Left {
+    pub(super) fn take_changes(&mut self, changes: &[WireBlockChange]) -> Left {
         let applied = self.apply(&[], changes);
         let copy = self.document.copy();
         if applied.left == Left::ToReadAgain {

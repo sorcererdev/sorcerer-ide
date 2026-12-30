@@ -186,6 +186,16 @@ static REGISTRY: &[Entry] = &[
         "",
         "Takes the block with the cursor out of the document, and leaves its file as it is.",
     ),
+    entry(
+        "delete_definition",
+        "",
+        "Asks whether to delete the function, or other definition, at the cursor from its file.",
+    ),
+    entry(
+        "answer_yes",
+        "",
+        "Deletes what the question asks about. Any other key deletes nothing.",
+    ),
     entry("choose_next", "", "Chooses the next row of the list."),
     entry("choose_previous", "", "Chooses the row of the list before."),
     entry("place_cursor", "", "Puts the cursor at the pointer."),

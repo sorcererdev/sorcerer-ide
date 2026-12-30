@@ -1,12 +1,13 @@
-//! The lists of the blocks that are taken while edits have no answer, and where the edits then leave the heads.
+//! The lists of the blocks that are taken while edits, an undo or a redo have no answer, and where those then leave
+//! the heads.
 
 use sorcerer_ide::protocol::messages::WireBlockChange;
 
-use crate::actions::edits::Landing;
+use crate::actions::edits::{Landing, landing_of_a_turn};
 use crate::copy::DocumentCopy;
 use crate::selections::through_the_list::ThroughTheList;
 
-/// A list that was taken while edits had no answer, or a document read before they were sent: the copy just
+/// A list that was taken while edits, an undo or a redo had no answer, or a document read before they were sent: the copy just
 /// before it, and just after.
 pub(crate) struct ListInFlight {
     before: DocumentCopy,
@@ -24,15 +25,18 @@ impl ListInFlight {
     }
 
     /// Those of `changes` that the text of the list has, and those that came after it. The changes of a file are
-    /// numbered in one row for all its blocks, so the last that any block of it has tells the two apart.
+    /// numbered in one row for all its blocks, so the last that any block of it has tells the two apart. Where the list
+    /// has no block of the file any more, all of them were before it.
     fn had_and_later(
         &self,
         changes: &[WireBlockChange],
     ) -> (Vec<WireBlockChange>, Vec<WireBlockChange>) {
         let has = |change: &WireBlockChange| {
             let file = self.before.file_of(change.block);
-            let last = file.and_then(|file| self.after.last_change_to(file));
-            last.is_some_and(|last| change.number <= last)
+            file.is_some_and(|file| {
+                let last = self.after.last_change_to(file);
+                last.is_none_or(|last| change.number <= last)
+            })
         };
         changes.iter().cloned().partition(has)
     }
@@ -81,4 +85,31 @@ pub(crate) fn landed(
     let (had, later) = list.had_and_later(changes);
     let in_the_list = list.carry(landing.followed(own, &had), &had, own)?;
     landed(in_the_list, own, &later, later_lists)
+}
+
+/// Where the cursor goes after an undo or a redo that brought `changes` (see [`landing_of_a_turn`]), `now` being the
+/// copy before they are taken and `lists` those that were taken since it was asked for.
+///
+/// A redo takes all of block 2 out, and the list without that block is taken before the answer. The place is then
+/// where the redo left it in block 2, and goes on from there through the list to the nearest line, as it does where
+/// the answer comes first.
+pub(crate) fn turn_landed(
+    changes: &[WireBlockChange],
+    lists: &[ListInFlight],
+    now: &DocumentCopy,
+) -> Option<Landing> {
+    let landing_in = |copy: &DocumentCopy, changes: &[WireBlockChange]| {
+        let (after, _) = copy.clone().after_changes(changes);
+        landing_of_a_turn(&copy.not_had(changes), after.blocks())
+    };
+    let Some((list, later_lists)) = lists.split_first() else {
+        return landing_in(now, changes);
+    };
+    let (had, later) = list.had_and_later(changes);
+    let Some(landing) = landing_in(&list.before, &had) else {
+        return turn_landed(&later, later_lists, now);
+    };
+    let own = had.last().map(|change| change.number);
+    let in_the_list = list.carry(landing, &had, own)?;
+    landed(in_the_list, None, &later, later_lists)
 }

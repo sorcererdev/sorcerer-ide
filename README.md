@@ -36,7 +36,8 @@ each ending with something you can run:
 5. Documents and the window, with basic keys. All four parts are built: on macOS,
    `sorcerer-ide-window` shows a document of pieces of the repository's files in color, moves, selects, copies and
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` adds a piece from a list of
-   files and their nodes, and `space x` takes one out; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
+   files and their nodes, `space x` takes one out, and `space d` deletes the definition at the cursor from its file
+   once `y` has answered; in the list `ctrl-n`, `ctrl-p` and the arrows choose,
    `enter` accepts and `escape` goes back. A file may be named when the window starts, or none. The core and the
    window can be installed from `main`. See the reports of
    [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md),

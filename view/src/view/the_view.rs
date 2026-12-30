@@ -204,6 +204,7 @@ impl View {
     fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
+            self.ask_for_the_definition_where_the_cursor_is();
             self.refresh_the_open_list();
             let Some((next, key_target)) = self.next_in_line() else {
                 break;
@@ -316,12 +317,14 @@ impl View {
     /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
     /// that could not run is named in its place until the next key, and while the core is gone it says so.
     /// After a key that went to a match it is the number of that, `3 of 17`, if there is nothing else to say.
+    /// While a question is open it is that, whatever else there is to say.
     ///
     /// Where the close of a connection left what was typed in doubt, that is said behind it:
     /// `main  1 block. Look at the last thing you typed`.
     pub fn status(&self) -> Cow<'_, str> {
-        let said = match &self.notice {
-            Some(notice) => Cow::Borrowed(notice.as_str()),
+        let first = self.question().map(|question| question.text.as_str());
+        let said = match first.or(self.notice.as_deref()) {
+            Some(text) => Cow::Borrowed(text),
             None => self
                 .which_match_text()
                 .map_or(Cow::Borrowed(self.status.as_str()), Cow::Owned),
@@ -472,9 +475,13 @@ impl View {
     /// What `keys` ask for, each action with the character it wants.
     fn outcome_of(&self, keys: &PendingKeys) -> KeyOutcome {
         let layers = keys.layers(self.keys.mapping());
-        match look_up(&layers, keys.sequence(), &|action| {
+        let found = look_up(&layers, keys.sequence(), &|action| {
             could_run_with_a_core(action, self)
-        }) {
+        });
+        if self.question().is_some() {
+            return KeyOutcome::Run(answer_to_the_question(&found));
+        }
+        match found {
             Found::Run(actions, character) => KeyOutcome::Run(with_character(actions, character)),
             Found::Prefix => KeyOutcome::WaitForNextKey,
             Found::Nothing => self.outcome_of_unbound(keys),
@@ -531,10 +538,13 @@ impl View {
 
     /// Runs what a click, a drag or the wheel is bound to, which is a sequence of its own. A click
     /// or a drag that is bound also ends a sequence that has begun: what that typed goes into the text
-    /// or the prompt first, where characters do. One that is not bound does nothing.
+    /// or the prompt first, where characters do. One that is not bound does nothing. While the question is open a
+    /// click or a drag closes it, bound or not.
     fn take_pointed(&mut self, pointed: Pointed) {
         self.pointed = Some(pointed);
-        if let Some(actions) = self.actions_for_the_pointer(pointed) {
+        if self.question().is_some() && pointed.ends_a_sequence() {
+            self.run_a_row_of(vec![Action::Cancel]);
+        } else if let Some(actions) = self.actions_for_the_pointer(pointed) {
             self.run_for_the_pointer(pointed, actions);
         }
         self.pointed = None;
@@ -717,4 +727,14 @@ impl View {
 fn with_the_doubt(said: &str) -> String {
     let sentence = said.trim_end_matches('.');
     format!("{sentence}. {LOOK_AT_WHAT_WAS_TYPED}")
+}
+
+/// What a key does that has `found` this while the question is open: what is bound with `answer_yes` first, and
+/// else `cancel` alone. No row that a mapping has for every context goes on behind the question, and no longer
+/// sequence begins.
+fn answer_to_the_question(found: &Found) -> Vec<Action> {
+    match found {
+        Found::Run(actions, _) if actions.first() == Some(&Action::AnswerYes) => actions.to_vec(),
+        _ => vec![Action::Cancel],
+    }
 }

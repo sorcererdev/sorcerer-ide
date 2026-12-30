@@ -83,6 +83,8 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::RemoveFromDocument
+        | Action::DeleteDefinition
+        | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::Quit => !action.wants_a_character(),
@@ -106,6 +108,9 @@ pub(crate) fn is_of_use(actions: &[Action], view: &View) -> bool {
 /// keys asks this: `move to_character` could run where there is a cursor, and so could
 /// `place_cursor`. Whether there is a core to ask is left out: [`is_of_use`] says that.
 pub(crate) fn could_run(action: &Action, view: &View) -> bool {
+    if view.question().is_some() && !may_run_beside_a_question(action) {
+        return false;
+    }
     let has_a_cursor = !view.selections().is_empty();
     match action {
         Action::Move(target) | Action::Extend(target) => {
@@ -138,9 +143,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Quit => true,
         Action::HideKeys => view.has_the_key_list_open(),
         Action::HideMatches => view.marks_the_matches(),
-        Action::AskAction | Action::Search | Action::SearchLines | Action::AddToDocument => {
-            view.prompt().is_none()
-        }
+        Action::AnswerYes => view.question().is_some(),
+        Action::AskAction
+        | Action::Search
+        | Action::SearchLines
+        | Action::AddToDocument
+        | Action::DeleteDefinition => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
@@ -149,6 +157,15 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
             view.prompt().is_some_and(Prompt::has_a_list)
         }
     }
+}
+
+/// Whether `action` can run while the question whether to delete is open: it answers it, or only scrolls. Whatever
+/// else a mapping binds then, nothing of it is done behind the question.
+fn may_run_beside_a_question(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::AnswerYes | Action::Cancel | Action::ScrollWithWheel
+    )
 }
 
 /// Whether `action` would have something to ask of the core, as the view is now. A motion does while a
@@ -168,7 +185,9 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Repeat
         | Action::Save
         | Action::AddToDocument
-        | Action::RemoveFromDocument => true,
+        | Action::RemoveFromDocument
+        | Action::DeleteDefinition
+        | Action::AnswerYes => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
         Action::PromptAccept => view.is_choosing(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
@@ -394,6 +413,8 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::RemoveFromDocument
+        | Action::DeleteDefinition
+        | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::ScrollWithWheel
@@ -452,6 +473,8 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PromptDeleteBack
         | Action::AddToDocument
         | Action::RemoveFromDocument
+        | Action::DeleteDefinition
+        | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::PlaceCursor
@@ -576,6 +599,8 @@ impl ToAnOperator<'_> {
             | Action::PromptDeleteBack
             | Action::AddToDocument
             | Action::RemoveFromDocument
+            | Action::DeleteDefinition
+            | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious
             | Action::Quit => ToAnOperator::GiveUpInstead,
@@ -604,6 +629,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::CountDigit(digit) => view.wait_for(view.waiting().clone().with_digit(*digit)),
         Action::Set { context, value } => view.set_context(context, value),
         Action::Cancel => {
+            view.close_the_question();
             view.drop_the_pending_keys();
             view.drop_what_waits();
         }
@@ -636,6 +662,8 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
         Action::AddToDocument => return view.open_the_list_to_add_from(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
+        Action::DeleteDefinition => return view.ask_whether_to_delete(),
+        Action::AnswerYes => return view.delete_what_was_asked_about(),
         Action::ChooseNext => {
             choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
         }

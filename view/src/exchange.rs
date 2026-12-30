@@ -39,6 +39,10 @@ pub(crate) enum Asked {
     Added,
     /// A block, to be taken out.
     Removed,
+    /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
+    Definition { look: usize },
+    /// A definition, to be deleted.
+    Deleted,
 }
 
 /// What the action that paused a row wants of the core.
@@ -69,6 +73,17 @@ enum Wanted {
     },
     /// The block of this number out of the document.
     Remove(u64),
+    /// The definition at the cursor, with `request`. It is look number `look`: the core may still be reading the
+    /// file.
+    Definition {
+        request: Request,
+        look: usize,
+    },
+    /// The definition `node` out of `file`.
+    Delete {
+        file: String,
+        node: WireNode,
+    },
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -119,7 +134,8 @@ pub(crate) struct Exchange {
     awaited: Option<Asked>,
     /// The answer to that, where it has come and the list it was made after has not.
     ahead_of_the_list: Option<Reply>,
-    /// The lists that were taken since the edits were planned that are wanted or awaited, the oldest first.
+    /// The lists that were taken since the edits were planned that are wanted or awaited, or since the undo or the
+    /// redo was asked for that is awaited. The oldest is first.
     lists: Vec<ListInFlight>,
     clipboard: Clipboard,
     /// What was selected when the clipboard was asked for, on its text as others change that. `None` for
@@ -239,6 +255,12 @@ impl Exchange {
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
             }
+            Some(Wanted::Definition { request, look }) => {
+                Some((request, Asked::Definition { look }))
+            }
+            Some(Wanted::Delete { file, node }) => {
+                Some((request_to_delete(document, file, node), Asked::Deleted))
+            }
             None => None,
         }
     }
@@ -256,14 +278,21 @@ impl Exchange {
         self.awaited.take()
     }
 
-    /// Whether an edit, an undo or a redo was asked for and no answer has come, so that nobody here can say
+    /// Whether an edit, a deletion, an undo or a redo was asked for and no answer has come, so that nobody here can say
     /// whether it was made, or a key is in line, which would be lost now. The blanks of an indent that nobody
     /// typed after do not count, nor does a click.
     pub(crate) fn has_typing_in_doubt(&self) -> bool {
-        let has_an_edit = matches!(self.awaited, Some(Asked::Typed(_) | Asked::Turned))
-            || matches!(self.wanted, Some(Wanted::Edits { .. } | Wanted::Turns(_)));
+        let is_awaited = matches!(
+            self.awaited,
+            Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted)
+        );
+        let is_wanted = matches!(
+            self.wanted,
+            Some(Wanted::Edits { .. } | Wanted::Turns(_) | Wanted::Delete { .. })
+        );
         let mut in_line = self.in_line.iter();
-        has_an_edit
+        is_awaited
+            || is_wanted
             || in_line
                 .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
     }
@@ -286,6 +315,7 @@ impl Exchange {
     /// Has as many changes as `times` says, at least 1, taken back or made again.
     pub(crate) fn ask_to_turn(&mut self, way: Way, times: usize) {
         self.wanted = Some(Wanted::Turns(Turns { way, times }));
+        self.lists.clear();
     }
 
     /// Has the files of the document saved.
@@ -330,6 +360,41 @@ impl Exchange {
         self.taken_out == Some(block)
     }
 
+    /// Has `request` sent, which asks for the definition at the cursor. It is look number `look`.
+    pub(crate) fn ask_for_the_definition(&mut self, request: Request, look: usize) {
+        self.wanted = Some(Wanted::Definition { request, look });
+    }
+
+    /// The number of the look that is to be sent, if one is.
+    pub(crate) fn look_to_be_sent(&self) -> Option<usize> {
+        match self.wanted {
+            Some(Wanted::Definition { look, .. }) => Some(look),
+            _ => None,
+        }
+    }
+
+    /// Has the definition `node` of `file` deleted.
+    pub(crate) fn ask_to_delete(&mut self, file: String, node: WireNode) {
+        self.wanted = Some(Wanted::Delete { file, node });
+    }
+
+    /// Whether the answer to that is awaited. The document is read again after it, so what is told of meanwhile is
+    /// passed over: the core tells of a block that goes at its own time, and the cursor is to go to one place.
+    pub(crate) fn is_deleting(&self) -> bool {
+        matches!(self.awaited, Some(Asked::Deleted))
+    }
+
+    /// The person here had all the text of block number `block` deleted, or that made again, so the block goes too.
+    pub(crate) fn has_gone_with_its_text(&mut self, block: u64) {
+        self.taken_out = Some(block);
+    }
+
+    /// Whether the answer to an undo or a redo is awaited. A list that is taken then, which may take a block out, is
+    /// remembered then, as the cursor may be on its way into that very block, and goes on from there.
+    pub(crate) fn is_turning(&self) -> bool {
+        matches!(self.awaited, Some(Asked::Turned))
+    }
+
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
     /// that is refused nothing is sent again.
     pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
@@ -362,7 +427,9 @@ impl Exchange {
                 | Wanted::Files
                 | Wanted::Nodes { .. }
                 | Wanted::Add { .. }
-                | Wanted::Remove(_),
+                | Wanted::Remove(_)
+                | Wanted::Definition { .. }
+                | Wanted::Delete { .. },
             )
             | None => false,
         }
@@ -515,6 +582,12 @@ impl Exchange {
             .retain(|(next, _)| matches!(next, InLine::Pointed(_)));
     }
 
+    /// A question opens that nobody had read when what is in line was pressed. All of it is let go, a click too, as
+    /// that would close the question.
+    pub(crate) fn let_go_of_all_in_line(&mut self) {
+        self.in_line.clear();
+    }
+
     /// The text of the first cursor is shown no more. The row that waits was typed for it, and so was all that is
     /// in line. A click has a place of its own.
     pub(crate) fn what_waits_was_typed_for_what_is_gone(&mut self) {
@@ -529,7 +602,7 @@ impl Exchange {
 
     // --- Lists that are taken while an answer is awaited ---
 
-    /// A list was taken while edits had no answer. They were planned before it, and land through it.
+    /// A list was taken while edits, an undo or a redo had no answer. They land through it.
     pub(crate) fn remember_the_list(&mut self, list: ListInFlight) {
         self.lists.push(list);
     }
@@ -540,8 +613,8 @@ impl Exchange {
             || matches!(self.awaited, Some(Asked::Typed(_)))
     }
 
-    /// The lists that were taken since the edits were asked for that have their answer now.
-    pub(crate) fn lists_since_the_edits(&mut self) -> Vec<ListInFlight> {
+    /// The lists that were taken since what has its answer now was asked for: edits, an undo or a redo.
+    pub(crate) fn lists_since_it_was_asked(&mut self) -> Vec<ListInFlight> {
         std::mem::take(&mut self.lists)
     }
 
@@ -659,6 +732,14 @@ fn request_to_remove(document: &str, block: u64) -> Request {
     Request::RemoveBlock {
         document: document.to_string(),
         block,
+    }
+}
+
+fn request_to_delete(document: &str, file: String, node: WireNode) -> Request {
+    Request::DeleteDefinition {
+        document: document.to_string(),
+        file,
+        node,
     }
 }
 
