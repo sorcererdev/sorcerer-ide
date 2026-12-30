@@ -473,7 +473,7 @@ fn add_puts_a_node_at_the_top_of_main() {
         Ok(sends(Request::AddBlock {
             document: "main".to_string(),
             file: "src/platform/adapters/fixed_clock.rs".to_string(),
-            node: file_node_of_version_a(),
+            node: Some(file_node_of_version_a()),
             place: WirePlace::Top,
         }))
     );
@@ -496,7 +496,7 @@ fn add_carries_bottom_and_the_document() {
         Ok(sends(Request::AddBlock {
             document: "notes".to_string(),
             file: "src/a.rs".to_string(),
-            node: file_node_of_version_a(),
+            node: Some(file_node_of_version_a()),
             place: WirePlace::Bottom,
         }))
     );

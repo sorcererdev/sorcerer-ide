@@ -75,7 +75,7 @@ fn add(protocol: &Protocol, document: &str, position: u32, place: WirePlace) -> 
     let request = Request::AddBlock {
         document: document.to_string(),
         file: A_PATH.to_string(),
-        node: node_at(protocol, position),
+        node: Some(node_at(protocol, position)),
         place,
     };
     answer(protocol, request)
@@ -145,7 +145,8 @@ fn the_text_of_main_on_a_fresh_protocol_is_a_document_with_no_blocks() {
 fn adding_the_whole_file_at_the_top_gives_a_shown_block() {
     let (protocol, _disk) = protocol_with_version_a();
 
-    let Reply::Ok(Answer::BlockAdded { block }) = add(&protocol, "main", 0, WirePlace::Top) else {
+    let Reply::Ok(Answer::BlockAdded { block, .. }) = add(&protocol, "main", 0, WirePlace::Top)
+    else {
         panic!("expected the block");
     };
 
@@ -161,15 +162,37 @@ fn adding_the_whole_file_at_the_top_gives_a_shown_block() {
 }
 
 #[test]
-fn a_node_that_overlaps_a_block_is_refused_naming_it() {
+fn a_node_that_a_block_shows_is_answered_with_that_block() {
     let (protocol, _disk) = protocol_with_version_a();
     add(&protocol, "main", 0, WirePlace::Top);
 
-    let reply = add(&protocol, "main", 106, WirePlace::Bottom);
+    let reply = add(&protocol, "main", 106, WirePlace::Below(1));
 
-    let (reason, text) = refusal_of(&reply);
-    assert_eq!(reason, "block_overlaps");
-    assert!(text.contains("block 1"), "{text}");
+    let Reply::Ok(Answer::BlockAdded {
+        block,
+        at,
+        was_there,
+    }) = reply
+    else {
+        panic!("expected the block, got {reply:?}");
+    };
+    assert_eq!((block.number, at, was_there), (1, 990, true));
+}
+
+/// A client of before says nothing of a node that is left out, and a place below a block is a number.
+#[test]
+fn an_add_of_a_whole_file_below_a_block_is_read_from_json() {
+    let line = r#"{"ask":"add_block","document":"main","file":"a.rs","place":{"below":3}}"#;
+
+    let read: Request = serde_json::from_str(line).unwrap();
+
+    let expected = Request::AddBlock {
+        document: "main".to_string(),
+        file: "a.rs".to_string(),
+        node: None,
+        place: WirePlace::Below(3),
+    };
+    assert_eq!(read, expected);
 }
 
 #[test]
@@ -178,11 +201,11 @@ fn digits_that_are_not_hex_are_a_bad_node() {
     let request = Request::AddBlock {
         document: "main".to_string(),
         file: A_PATH.to_string(),
-        node: WireNode {
+        node: Some(WireNode {
             position: 0,
             version: "zzzzzzzz".to_string(),
             hash: "76887934".to_string(),
-        },
+        }),
         place: WirePlace::Top,
     };
 
@@ -247,7 +270,7 @@ const B: &str = "769010e9";
 /// Version A as block 1 of `main`, and that block.
 fn block_of_version_a(protocol: &Protocol) -> WireBlock {
     match add(protocol, "main", 0, WirePlace::Top) {
-        Reply::Ok(Answer::BlockAdded { block }) => block,
+        Reply::Ok(Answer::BlockAdded { block, .. }) => block,
         other => panic!("expected the block, got {other:?}"),
     }
 }
@@ -330,7 +353,8 @@ fn a_key_typed_and_its_reply_are_one_line_of_json_each() {
 #[test]
 fn an_edit_without_a_finding_is_read_as_before_the_first() {
     let core = WatchedCore::in_memory();
-    let Reply::Ok(Answer::BlockAdded { block }) = add(&core.protocol, "main", 106, WirePlace::Top)
+    let Reply::Ok(Answer::BlockAdded { block, .. }) =
+        add(&core.protocol, "main", 106, WirePlace::Top)
     else {
         panic!("expected the block");
     };
@@ -490,7 +514,7 @@ fn each_refusal_of_typing_has_its_reason() {
 #[test]
 fn an_edit_past_the_end_of_a_part_of_a_file_is_outside_the_block() {
     let (protocol, _disk) = protocol_with_version_a();
-    let Reply::Ok(Answer::BlockAdded { block }) = add(&protocol, "main", 106, WirePlace::Top)
+    let Reply::Ok(Answer::BlockAdded { block, .. }) = add(&protocol, "main", 106, WirePlace::Top)
     else {
         panic!("expected the block of `now`");
     };

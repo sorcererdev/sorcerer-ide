@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added, add_block};
 use sorcerer_ide::documents::commands::delete_definition::{
     DefinitionDeleted, DeleteDefinitionRequest, delete_definition,
 };
@@ -75,22 +75,24 @@ impl Core {
 
     pub fn add(&self, path: &str, first_line: &str) -> u64 {
         let node = self.node(path, first_line);
-        self.try_to_add(path, &node, Place::Bottom)
+        self.try_to_add(path, Some(&node), Place::Bottom)
             .unwrap()
+            .block
             .number
             .0
     }
 
+    /// Adds `node` of the file, or the whole file as it is now.
     pub fn try_to_add(
         &self,
         path: &str,
-        node: &NodeLine,
+        node: Option<&NodeLine>,
         place: Place,
-    ) -> Result<BlockNow, DocumentsRefusal> {
+    ) -> Result<Added, DocumentsRefusal> {
         let request = AddBlockRequest {
             document: DocumentName::main(),
             file: file(path),
-            node: held(node.id),
+            node: node.map(|node| held(node.id)),
             place,
         };
         add_block(&self.documents, &request)

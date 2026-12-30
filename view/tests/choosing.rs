@@ -170,7 +170,7 @@ fn ten_rows_are_shown_around_the_chosen_one() {
 // --- The nodes -------------------------------------------------------------------------------------
 
 #[test]
-fn enter_on_a_file_lists_its_nodes_and_marks_those_in_the_way() {
+fn enter_on_a_file_lists_its_nodes_and_marks_those_that_are_shown() {
     let mut desk = Desk::on_nodes(&[NOW]);
 
     desk.press("space a f i x enter");
@@ -186,37 +186,34 @@ fn enter_on_a_file_lists_its_nodes_and_marks_those_in_the_way() {
         "{}",
         file.text
     );
-    assert_eq!(file.is, ChoiceIs::NotToBeChosen);
-    assert_eq!(listed.rows[1].is, ChoiceIs::Chosen);
+    assert_eq!(file.is, ChoiceIs::Chosen);
+    assert_eq!(listed.rows[1].is, ChoiceIs::ToChoose);
 
     desk.press("f n space n o w");
     let now = &choices(&desk.view).rows[0];
     let widest = "field_declaration".len();
     let kind = format!("{:widest$}", "function_item");
     assert_eq!(now.text, format!("{kind}  {NOW}{IN_THE_DOCUMENT}"));
-    assert_eq!(now.is, ChoiceIs::NotToBeChosen);
+    assert_eq!(now.is, ChoiceIs::Chosen);
 }
 
 #[test]
-fn enter_on_a_node_adds_it_at_the_top_with_the_cursor_in_it() {
+fn enter_on_a_node_adds_it_below_the_cursors_block_with_the_cursor_in_it() {
     let mut desk = Desk::on_nodes(&[NOW]);
+    let now = desk.view.blocks()[0].number;
 
     desk.press(TO_AT);
     desk.press("enter");
 
+    let below = |request: &Request| matches!(request, Request::AddBlock { place, .. } if *place == WirePlace::Below(now));
     let seen = desk.link.requests_seen();
-    assert!(
-        seen.iter().any(
-            |request| matches!(request, Request::AddBlock { place, .. } if *place == WirePlace::Top)
-        ),
-        "{seen:?}"
-    );
+    assert!(seen.iter().any(below), "{seen:?}");
     assert_eq!(desk.view.blocks().len(), 2);
-    assert_eq!(desk.view.blocks()[0].first_line, AT);
+    assert_eq!(desk.view.blocks()[1].first_line, AT);
     let at = desk.view.selections()[0].head();
     assert_eq!(
         (at.block, at.byte),
-        (desk.view.blocks()[0].number, THE_LEFT_EDGE)
+        (desk.view.blocks()[1].number, THE_LEFT_EDGE)
     );
     assert_eq!(desk.view.selections().len(), 1);
     assert_closed(&desk.view);
@@ -224,19 +221,49 @@ fn enter_on_a_node_adds_it_at_the_top_with_the_cursor_in_it() {
     assert_eq!(desk.view.context("mode"), Some("normal"));
 }
 
+/// The whole file is shown, and `now` is in it from byte 990 on.
 #[test]
-fn the_added_block_is_shown_in_the_window() {
+fn enter_on_a_node_that_is_shown_goes_to_it() {
     let mut desk = Desk::on_version_a();
-    desk.press("G");
-    desk.press("space a s y s t e m enter enter");
 
-    assert_eq!(desk.view.blocks()[0].file, SYSTEM_CLOCK_PATH);
-    let cursor = desk.view.frame().cursor.expect("the cursor is shown");
-    assert_eq!((cursor.row, cursor.column), (1, 0));
+    desk.press("space a f i x enter f n space n o w enter");
+
+    assert_eq!(desk.view.blocks().len(), 1);
+    let now = desk.view.selections()[0].head();
+    assert_eq!((now.block, now.byte), (1, 990));
+    assert_closed(&desk.view);
 }
 
 #[test]
-fn the_choice_steps_over_marked_rows_and_stops_at_the_ends() {
+fn a_whole_file_takes_the_place_of_its_nodes() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+
+    desk.press("space a f i x enter enter");
+
+    let kinds: Vec<&str> = desk
+        .view
+        .blocks()
+        .iter()
+        .map(|it| it.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["file"]);
+    let start = desk.view.selections()[0].head();
+    assert_eq!((start.block, start.byte), (desk.view.blocks()[0].number, 0));
+}
+
+#[test]
+fn the_added_block_is_shown_in_the_window() {
+    let mut desk = Desk::on_version_a();
+    desk.press("space a s y s t e m enter enter");
+
+    assert_eq!(desk.view.blocks()[1].file, SYSTEM_CLOCK_PATH);
+    let frame = desk.view.frame();
+    assert!(frame.cursor.is_some(), "the cursor is shown");
+    assert_eq!(frame.scrolled, 0, "a jump does not slide");
+}
+
+#[test]
+fn the_choice_goes_over_every_row_and_stops_at_the_ends() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
     press(&mut view, "space a");
     view.next_request().unwrap();
@@ -244,40 +271,25 @@ fn the_choice_steps_over_marked_rows_and_stops_at_the_ends() {
     press(&mut view, "enter");
     view.next_request().unwrap();
     let nodes = [
-        ("file", "", Some(1)),
         ("item", "one", None),
         ("item", "two", Some(1)),
         ("item", "three", None),
-        ("item", "four", Some(1)),
     ];
     let nodes = nodes.map(|(kind, first_line, in_block)| to_add(kind, first_line, in_block));
     view.take(answered(Answer::NodesToAdd(nodes.to_vec())));
 
+    let two = format!("item  two{IN_THE_DOCUMENT}");
     for (key, expected) in [
         ("up", "item  one"),
+        ("ctrl-n", two.as_str()),
+        ("down", "item  three"),
         ("ctrl-n", "item  three"),
-        ("down", "item  three"),
-        ("ctrl-p", "item  one"),
-        ("down", "item  three"),
+        ("ctrl-p", two.as_str()),
         ("up", "item  one"),
     ] {
         press(&mut view, key);
         assert_eq!(chosen(&view), expected, "{key}");
     }
-}
-
-#[test]
-fn where_every_row_is_marked_none_is_chosen() {
-    let mut desk = Desk::on_version_a();
-    desk.press("space a f i x enter");
-    let rows = choices(&desk.view).rows;
-    assert!(rows.iter().all(|row| row.is == ChoiceIs::NotToBeChosen));
-    let label = choices(&desk.view).label;
-
-    desk.press("ctrl-n enter");
-
-    assert_eq!(choices(&desk.view).label, label);
-    assert_eq!(desk.view.blocks().len(), 1);
 }
 
 #[test]
@@ -288,8 +300,8 @@ fn a_file_of_one_node_lists_its_own_row() {
 
     assert_eq!(texts(&desk.view), ["file  (whole file, 1 line)"]);
     desk.press("enter");
-    assert_eq!(desk.text(), "one\n");
     assert_eq!(desk.view.blocks().len(), 2);
+    assert_eq!(desk.view.blocks()[1].text, "one\n");
 }
 
 // --- Going back, and other keys --------------------------------------------------------------------
@@ -381,14 +393,18 @@ fn keys_typed_ahead_go_to_the_files_the_nodes_and_the_added_block() {
     desk.press_with_the_reply_held(&format!("{TO_AT} enter i j x escape"));
     desk.let_the_reply_come();
 
-    assert_eq!(desk.view.blocks().len(), 2);
+    let first_lines: Vec<Option<&str>> = desk
+        .view
+        .blocks()
+        .iter()
+        .map(|block| block.text.lines().next())
+        .collect();
     // The block begins at the comment above `at`, which is part of it.
-    let first = "    jx/// A clock that always says `time`.";
-    assert_eq!(desk.text().lines().next(), Some(first));
-    assert_eq!(
-        desk.view.blocks()[1].text.lines().next(),
-        Some("    fn now(&self) -> SystemTime {")
-    );
+    let expected = [
+        Some("    fn now(&self) -> SystemTime {"),
+        Some("    jx/// A clock that always says `time`."),
+    ];
+    assert_eq!(first_lines, expected);
 }
 
 /// Keys that wait while the list is open are for its line, whatever becomes of the cursor's block.
@@ -538,7 +554,11 @@ fn two() -> WireBlock {
 }
 
 fn two_is_added() -> Input {
-    answered(Answer::BlockAdded { block: two() })
+    answered(Answer::BlockAdded {
+        block: two(),
+        at: 0,
+        was_there: false,
+    })
 }
 
 /// The push number `list` of the document's list, with block 2 above block 1.
@@ -943,12 +963,12 @@ fn a_block_added_while_typing_begins_another_change() {
 
     desk.press("i a ctrl-a t w o enter enter b");
     assert_eq!(desk.view.context("mode"), Some("insert"));
-    assert_eq!(desk.text(), "btwo\n");
-    assert_eq!(desk.view.blocks()[1].text, "aone\n");
+    assert_eq!(desk.text(), "aone\n");
+    assert_eq!(desk.view.blocks()[1].text, "btwo\n");
 
     desk.press("escape u");
-    assert_eq!(desk.text(), "two\n");
-    assert_eq!(desk.view.blocks()[1].text, "aone\n");
+    assert_eq!(desk.text(), "aone\n");
+    assert_eq!(desk.view.blocks()[1].text, "two\n");
 }
 
 #[test]

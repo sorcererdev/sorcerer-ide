@@ -518,11 +518,16 @@ impl Block {
     /// Whether this block holds every byte of `other`, which overlaps it, and more. Both are of one file and measured in
     /// one text of it. A whole file holds every block of less, also a lost one, and no block holds a whole file.
     pub fn holds_more_than(&self, other: &Block) -> bool {
+        self.holds_all_of(other) && !other.holds_all_of(self)
+    }
+
+    /// Whether this block holds every byte of `other`, which overlaps it. A whole file holds all of any block.
+    pub fn holds_all_of(&self, other: &Block) -> bool {
         if self.is_a_whole_file() || other.is_a_whole_file() {
-            return !other.is_a_whole_file();
+            return self.is_a_whole_file();
         }
         let (own, its) = (&self.measured.bytes, &other.measured.bytes);
-        own.start <= its.start && its.end <= own.end && own != its
+        own.start <= its.start && its.end <= own.end
     }
 
     /// `edit`, which was typed in this block of a whole file, as an edit of the file.

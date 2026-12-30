@@ -111,7 +111,9 @@ fn answer_text(answer: &Answer) -> String {
         Answer::Discarded { events } => discarded_text(events),
         Answer::Sessions(sessions) => sessions_text(sessions),
         Answer::Document(document) => document_reply_text(document),
-        Answer::BlockAdded { block } => block_added_text(block),
+        Answer::BlockAdded {
+            block, was_there, ..
+        } => block_added_text(block, *was_there),
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
@@ -386,8 +388,11 @@ fn block_state_text(block: &WireBlock) -> String {
     }
 }
 
-/// `added block 1: src/platform/adapters/fixed_clock.rs lines 1-38`.
-fn block_added_text(block: &WireBlock) -> String {
+/// `added block 1: src/platform/adapters/fixed_clock.rs lines 1-38`, or `it is there already, in block 3`.
+fn block_added_text(block: &WireBlock, was_there: bool) -> String {
+    if was_there {
+        return format!("it is there already, in block {}", block.number);
+    }
     format!(
         "added block {}: {} lines {}-{}",
         block.number, block.file, block.lines.0, block.lines.1

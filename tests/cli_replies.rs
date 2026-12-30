@@ -625,11 +625,20 @@ fn a_block_that_cannot_be_read_gives_its_reason_and_has_no_text() {
 
 #[test]
 fn an_added_block_says_its_number_and_lines() {
-    let shown = reply_text(&Reply::Ok(Answer::BlockAdded {
-        block: block(1, "shown"),
-    }));
+    let text_where_it = |was_there| {
+        let answer = Answer::BlockAdded {
+            block: block(1, "shown"),
+            at: 0,
+            was_there,
+        };
+        reply_text(&Reply::Ok(answer)).text
+    };
 
-    assert_eq!(shown.text, format!("added block 1: {A_PATH} lines 1-38"));
+    assert_eq!(
+        text_where_it(false),
+        format!("added block 1: {A_PATH} lines 1-38")
+    );
+    assert_eq!(text_where_it(true), "it is there already, in block 1");
 }
 
 #[test]

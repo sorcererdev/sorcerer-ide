@@ -9,10 +9,8 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select};
 use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::documents::commands::undo::Undone;
-use sorcerer_ide::documents::queries::nodes_to_add::nodes_to_add;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName, DocumentsRefusal, GroupNumber,
-    InGroup, Place,
+    BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, Place,
 };
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::{LastChange, NodeLine, Refusal};
@@ -973,14 +971,18 @@ impl Run {
             .unwrap();
     }
 
+    /// Adds any node, also one that a block shows, or one that takes the place of others.
     fn add(&self, node: &Index, place: Place) {
         let path = self.scene.path;
-        let nodes = nodes_to_add(&self.core.documents, &DocumentName::main(), &file(path));
-        let mut free = nodes.unwrap();
-        free.retain(|node| node.in_block.is_none());
-        if !free.is_empty() {
-            let node = &node.get(&free).node;
-            self.core.try_to_add(path, node, place).unwrap();
+        let nodes = self.core.nodes(path);
+        if !nodes.is_empty() {
+            let added = self.core.try_to_add(path, Some(node.get(&nodes)), place);
+            let is_in_the_way = matches!(
+                added,
+                Err(DocumentsRefusal::BlockOverlaps { .. }
+                    | DocumentsRefusal::Workspace(Refusal::SharesALine { .. }))
+            );
+            assert!(added.is_ok() || is_in_the_way, "{added:?}");
         }
     }
 

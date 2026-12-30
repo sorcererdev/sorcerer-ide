@@ -84,7 +84,7 @@ fn add_whole_file(protocol: &Protocol, document: &str) -> Request {
     Request::AddBlock {
         document: document.to_string(),
         file: A_PATH.to_string(),
-        node: whole_file(protocol),
+        node: Some(whole_file(protocol)),
         place: WirePlace::Top,
     }
 }

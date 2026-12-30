@@ -117,10 +117,10 @@ impl Core {
         let request = AddBlockRequest {
             document: DocumentName::main(),
             file: file(path),
-            node,
+            node: Some(node),
             place: Place::Bottom,
         };
-        add_block(&self.documents, &request)
+        add_block(&self.documents, &request).map(|added| added.block)
     }
 
     /// The id of the outermost node whose first line is `first_line`.
@@ -1538,22 +1538,21 @@ fn a_new_first_line_is_told() {
 }
 
 #[test]
-fn a_lost_block_cannot_be_typed_in_and_is_in_the_way_of_nothing_but_the_whole_file() {
+fn a_lost_block_cannot_be_typed_in_and_goes_away_for_the_whole_file_alone() {
     let (core, now) = Core::with_now();
     core.checkout(A_PATH, &without_now());
 
     let typed = core.try_to_type(&[(&now, 0..0, "x")]);
-    let whole = core.whole_of(A_PATH);
-    let of_the_whole = core.try_to_add(A_PATH, whole);
     let at = core.add(A_PATH, FN_AT);
+    let with_at = numbers(&core.blocks());
+    let whole = core.whole_of(A_PATH);
+    core.try_to_add(A_PATH, whole).unwrap();
 
     let block = now.number;
     assert_eq!(typed, Err(DocumentsRefusal::BlockNotShown { block }));
-    assert!(matches!(
-        of_the_whole,
-        Err(DocumentsRefusal::BlockOverlaps { .. })
-    ));
     assert_eq!(at.number, BlockNumber(2));
+    assert_eq!(with_at, [1, 2]);
+    assert_eq!(numbers(&core.blocks()), [3]);
 }
 
 /// A change waits to be followed. The new block is measured after it, and the other is taken there first.
@@ -1911,19 +1910,19 @@ impl Run {
         }
     }
 
+    /// Adds any node, also one that a block shows, or one that takes the place of others.
     fn add(&mut self, node: &Index, place: Place) {
         // Refused while the file is gone, or has changed on the disk and nobody has looked.
         let nodes = nodes_to_add(&self.core.documents, &DocumentName::main(), &file(A_PATH));
-        let mut free = nodes.unwrap_or_default();
-        free.retain(|node| node.in_block.is_none());
-        if !free.is_empty() {
+        let nodes = nodes.unwrap_or_default();
+        if !nodes.is_empty() {
             let request = AddBlockRequest {
                 document: DocumentName::main(),
                 file: file(A_PATH),
-                node: held(node.get(&free).node.id),
+                node: Some(held(node.get(&nodes).node.id)),
                 place,
             };
-            // Refused when a change that waits put a block there.
+            // Refused when a block shows only a part of it.
             let _ = add_block(&self.core.documents, &request);
             self.tell();
         }

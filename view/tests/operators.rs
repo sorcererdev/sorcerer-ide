@@ -598,7 +598,7 @@ fn desk_on_two_tables(text: &str) -> Desk {
         asked(Request::AddBlock {
             document: "main".to_string(),
             file: "two.toml".to_string(),
-            node: table.node,
+            node: Some(table.node),
             place: WirePlace::Bottom,
         });
     }

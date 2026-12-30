@@ -228,7 +228,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             file,
             node,
             place,
-        } => add_a_block(protocol, &document, &file, &node, place),
+        } => add_a_block(protocol, &document, &file, node.as_ref(), place),
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
         Request::Files => files_to_pick_from(workspace),
         Request::NodesToAdd { document, file } => {
@@ -346,22 +346,25 @@ fn add_a_block(
     protocol: &Protocol,
     document: &str,
     file: &str,
-    node: &WireNode,
+    node: Option<&WireNode>,
     place: WirePlace,
 ) -> Result<Answer, Refused> {
     let request = AddBlockRequest {
         document: document_name(document)?,
         file: path(file)?,
-        node: held_node(node)?,
+        node: node.map(held_node).transpose()?,
         place: match place {
             WirePlace::Top => Place::Top,
             WirePlace::Bottom => Place::Bottom,
+            WirePlace::Below(block) => Place::Below(BlockNumber(block)),
         },
     };
-    let block = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    let added = add_block(&protocol.documents, &request).map_err(documents_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::BlockAdded {
-        block: wire_block(protocol, block),
+        block: wire_block(protocol, added.block),
+        at: added.at,
+        was_there: added.was_there,
     })
 }
 

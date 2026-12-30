@@ -133,7 +133,7 @@ impl TenFunctions {
             let add = AddBlockRequest {
                 document: DocumentName::main(),
                 file: Sample::path(),
-                node: held(&function),
+                node: Some(held(&function)),
                 place: Place::Bottom,
             };
             add_block(&documents, &add).expect("no block is in its way");

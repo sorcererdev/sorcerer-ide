@@ -2,6 +2,7 @@
 //! the kernel and the standard library only, and does no I/O.
 
 // spellbook:region files-of-a-folder (from src/documents/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod adding;
 pub mod block;
 pub mod block_change;
 pub mod block_text_edit;

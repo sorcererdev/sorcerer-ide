@@ -146,8 +146,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 
 - `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down
   arrow and `ctrl-p` or the up arrow choose a row, and `enter` accepts it: a file shows its nodes, and a node is
-  added at the top of the document, with the cursor in it. `escape`, or `backspace` on an empty line, goes back
-  from the nodes to the files, then closes the list. A node marked `(in the document)` cannot be chosen.
+  added below the block that the cursor is in, with the cursor in it. One marked `(in the document)` is shown already,
+  and the cursor goes there. One that holds blocks of the document takes their place. `escape`, or `backspace` on an
+  empty line, goes back from the nodes to the files, then closes the list.
 - `space x` takes out the block that the cursor is in. Its code stays in the file, and `space w` saves what you typed
   in it.
 - `space d` deletes the definition that the cursor is in from its file: a function, a type, an `impl`, a section of a

@@ -135,12 +135,7 @@ impl Document {
         if !block.has_something_to_show_in(text) {
             return None;
         }
-        let shown = self.blocks_of(block.file());
-        let mut in_the_way = shown.filter(|shown| shown.apart_from(block).is_err());
-        in_the_way.try_fold(Vec::new(), |mut inside, shown| {
-            inside.push(shown.number());
-            block.holds_more_than(shown).then_some(inside)
-        })
+        self.those_inside(block).ok()
     }
 }
 

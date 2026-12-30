@@ -1225,10 +1225,10 @@ fn file_added(watched: &Watched, file: &str) -> WireBlock {
     let add = Request::AddBlock {
         document: "main".to_string(),
         file: file.to_string(),
-        node: whole_file(watched, file),
+        node: Some(whole_file(watched, file)),
         place: WirePlace::Top,
     };
-    let Answer::BlockAdded { block } = answer_to(watched, &add) else {
+    let Answer::BlockAdded { block, .. } = answer_to(watched, &add) else {
         panic!("expected the block");
     };
     // The connection is told of its own block too, right after the reply.

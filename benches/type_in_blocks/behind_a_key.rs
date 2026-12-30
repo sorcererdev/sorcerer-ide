@@ -262,10 +262,12 @@ impl DocumentTypedIn {
         let add = AddBlockRequest {
             document: DocumentName::main(),
             file: Sample::path(),
-            node: held(&first_of_kind(&workspace, "file")),
+            node: Some(held(&first_of_kind(&workspace, "file"))),
             place: Place::Top,
         };
-        let block = add_block(&documents, &add).expect("the file is there");
+        let block = add_block(&documents, &add)
+            .expect("the file is there")
+            .block;
         DocumentTypedIn {
             workspace,
             documents,

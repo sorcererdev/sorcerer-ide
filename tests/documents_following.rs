@@ -83,10 +83,10 @@ impl Core {
         let request = AddBlockRequest {
             document: name(document),
             file: file(path),
-            node: self.held_at(path, position),
+            node: Some(self.held_at(path, position)),
             place: Place::Bottom,
         };
-        add_block(&self.documents, &request).unwrap()
+        add_block(&self.documents, &request).unwrap().block
     }
 
     /// The blocks of `document` as they are now.
@@ -507,11 +507,11 @@ fn an_add_that_takes_an_outside_change_in_is_done_at_once() {
     let request = AddBlockRequest {
         document: name("main"),
         file: file(A_PATH),
-        node: core.held_at(A_PATH, AT),
+        node: Some(core.held_at(A_PATH, AT)),
         place: Place::Bottom,
     };
 
-    let added = add_block(&core.documents, &request).unwrap();
+    let added = add_block(&core.documents, &request).unwrap().block;
     let changes = core.follow_in_main();
 
     assert_eq!(added.number, BlockNumber(2));

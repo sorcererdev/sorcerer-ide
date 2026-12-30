@@ -38,33 +38,36 @@ pub fn open_lines(
     workspace: &Workspace,
     request: &WholeLinesRequest,
 ) -> Result<LinesOpened, Refusal> {
-    workspace.change_worked_out_ahead(&request.file, |open| {
-        let looked = look_in_nodes(workspace, open, &request.file);
+    opened_and_measured(workspace, &request.file, |in_nodes| {
+        let named = in_nodes.unchanged_node(&request.node, &request.file)?;
+        lines_of_the_node(workspace, in_nodes.file(), &request.file, named)
+    })
+}
+
+/// Opens the file at `path`, and gives the lines that `measured` finds in it. The file stays open, but where that
+/// refuses and it was not open before.
+pub(super) fn opened_and_measured(
+    workspace: &Workspace,
+    path: &FilePath,
+    measured: impl Fn(&FileInNodes) -> Result<WholeLines, Refusal>,
+) -> Result<LinesOpened, Refusal> {
+    workspace.change_worked_out_ahead(path, |open| {
+        let looked = look_in_nodes(workspace, open, path);
         let taken_in = looked.events_taken_in();
-        let measured = looked.now.and_then(|now| {
-            let opened = lines_opened(workspace, &now.file, request)?;
+        let opened = looked.now.and_then(|now| {
+            let opened = LinesOpened {
+                lines: measured(&now.file)?,
+                text: FileText::of(now.file.file()),
+            };
             Ok((now.file, opened))
         });
-        Ok(match measured {
+        Ok(match opened {
             Ok((file, opened)) => {
-                let open = kept_open(&looked.open, &request.file, file);
+                let open = kept_open(&looked.open, path, file);
                 Outcome::done(open, taken_in, opened)
             }
             Err(refusal) => Outcome::refused(looked.open, taken_in, refusal),
         })
-    })
-}
-
-fn lines_opened(
-    workspace: &Workspace,
-    in_nodes: &FileInNodes,
-    request: &WholeLinesRequest,
-) -> Result<LinesOpened, Refusal> {
-    let named = in_nodes.unchanged_node(&request.node, &request.file)?;
-    let file = in_nodes.file();
-    Ok(LinesOpened {
-        lines: lines_of_the_node(workspace, file, &request.file, named)?,
-        text: FileText::of(file),
     })
 }
 

@@ -211,11 +211,11 @@ fn added(watched: &Watched, node: &WireNodeLine) -> WireBlock {
     let add = Request::AddBlock {
         document: MAIN.to_string(),
         file: Sample::path().as_str().to_string(),
-        node: node.node.clone(),
+        node: Some(node.node.clone()),
         place: WirePlace::Bottom,
     };
     ask(watched, &add).expect("the request is written");
-    let Answer::BlockAdded { block } = next_reply_on(watched) else {
+    let Answer::BlockAdded { block, .. } = next_reply_on(watched) else {
         panic!("expected the block");
     };
     // The core tells of the new block right after its reply. Read here, it is not taken for a key's push.

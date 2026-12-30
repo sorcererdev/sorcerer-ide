@@ -519,7 +519,7 @@ fn adding_each_function(core: &WatchedCore, file: &str) -> Vec<Request> {
     let adding = functions.into_iter().map(|function| Request::AddBlock {
         document: "main".to_string(),
         file: file.to_string(),
-        node: function.node,
+        node: Some(function.node),
         place: WirePlace::Bottom,
     });
     adding.collect()

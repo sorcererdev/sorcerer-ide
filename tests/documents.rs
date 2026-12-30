@@ -88,10 +88,10 @@ fn add(
     let request = AddBlockRequest {
         document: name(document),
         file: file(path),
-        node,
+        node: Some(node),
         place,
     };
-    add_block(documents, &request)
+    add_block(documents, &request).map(|added| added.block)
 }
 
 /// Opens `document` and adds the node at `position` of version A to it, at the bottom.
@@ -237,10 +237,11 @@ fn an_added_block_is_told_with_the_order_of_its_document() {
 
     let first = add(&documents, "main", A_PATH, now.clone(), Place::Top).unwrap();
     let elsewhere = add(&documents, "notes", A_PATH, now.clone(), Place::Top).unwrap();
-    add(&documents, "main", A_PATH, now, Place::Top).unwrap_err();
+    let again = add(&documents, "main", A_PATH, now, Place::Top).unwrap();
     let above = Place::Top;
     let second = add(&documents, "main", SYSTEM_CLOCK_PATH, system_clock, above).unwrap();
 
+    assert_eq!(again, first, "it is shown already, and nothing is told");
     let changed =
         |document: &str, list: u64, order: &[u64], block: BlockNow| DocumentEvent::BlocksChanged {
             document: name(document),
@@ -297,53 +298,38 @@ fn orders_in(events: &[DocumentEvent]) -> Vec<Vec<u64>> {
 }
 
 #[test]
-fn a_function_inside_the_files_block_overlaps_it() {
+fn a_function_inside_the_files_block_is_shown_by_it() {
     let (documents, workspace, _) = documents_over_version_a();
     opened_with(&documents, &workspace, "main", 0);
     let now = held_at(&workspace, A_PATH, NOW);
 
-    let refused = add(&documents, "main", A_PATH, now, Place::Bottom);
+    let shown = add(&documents, "main", A_PATH, now, Place::Bottom).unwrap();
 
-    let Err(DocumentsRefusal::BlockOverlaps { block, kind, .. }) = refused else {
-        panic!("expected BlockOverlaps, got {refused:?}");
-    };
-    assert_eq!(block, BlockNumber(1));
-    assert_eq!(kind, "file");
+    assert_eq!(shown.number, BlockNumber(1));
+    assert_eq!(shown.kind, "file");
 }
 
 #[test]
-fn the_whole_file_overlaps_a_function_in_it() {
+fn the_whole_file_takes_the_place_of_a_function_in_it() {
     let (documents, workspace, _) = documents_over_version_a();
-    let now = opened_with(&documents, &workspace, "main", NOW);
+    opened_with(&documents, &workspace, "main", NOW);
     let whole_file = held_at(&workspace, A_PATH, 0);
 
-    let refused = add(&documents, "main", A_PATH, whole_file, Place::Bottom);
+    add(&documents, "main", A_PATH, whole_file, Place::Bottom).unwrap();
 
-    assert_eq!(
-        refused.unwrap_err(),
-        DocumentsRefusal::BlockOverlaps {
-            block: now.number,
-            kind: "function_item".to_string(),
-            first_line: "fn now(&self) -> SystemTime {".to_string(),
-        }
-    );
+    let read = document_text(&documents, &name("main")).unwrap();
+    assert_eq!(numbers(&read), [2]);
 }
 
 #[test]
-fn a_function_added_twice_overlaps_itself() {
+fn a_function_added_twice_is_shown_once() {
     let (documents, workspace, _) = documents_over_version_a();
     opened_with(&documents, &workspace, "main", NOW);
     let now = held_at(&workspace, A_PATH, NOW);
 
-    let refused = add(&documents, "main", A_PATH, now, Place::Top);
+    let shown = add(&documents, "main", A_PATH, now, Place::Top).unwrap();
 
-    assert!(matches!(
-        refused,
-        Err(DocumentsRefusal::BlockOverlaps {
-            block: BlockNumber(1),
-            ..
-        })
-    ));
+    assert_eq!(shown.number, BlockNumber(1));
     let read = document_text(&documents, &name("main")).unwrap();
     assert_eq!(read.blocks.len(), 1);
 }

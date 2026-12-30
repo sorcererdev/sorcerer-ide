@@ -62,10 +62,13 @@ pub enum Request {
     /// until it was opened.
     DocumentText { document: String },
     /// Add the whole lines of a node to a document as a block.
+    /// With no `node` it is the whole file as it is now. Where a block shows the lines already nothing is added, and where
+    /// the lines hold blocks of the document the new one takes their place.
     AddBlock {
         document: String,
         file: String,
-        node: WireNode,
+        #[serde(default)]
+        node: Option<WireNode>,
         place: WirePlace,
     },
     /// Make edits in the blocks of a document, all of them or none, as part of one undo. `group` is
@@ -229,12 +232,14 @@ pub struct WireSession {
 }
 
 /// Where a new block goes in a document: above every block, or below. Read as JSON it is `"top"`
-/// or `"bottom"`.
+/// or `"bottom"`, or `{"below":3}` for right below block 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WirePlace {
     Top,
     Bottom,
+    /// Right below the block of this number.
+    Below(u64),
 }
 
 /// A block of a document as it is now. The whole file `fixed_clock.rs` in version A is block 1,
@@ -552,8 +557,16 @@ pub enum Answer {
     /// A document, as `Watch` and `DocumentText` answer it: each block as it is now, top first.
     Document(WireDocument),
     /// The block that `AddBlock` made, as it is now.
+    /// It is one that was there before, where that shows the lines already.
     BlockAdded {
         block: WireBlock,
+        /// The first byte of the lines that is no blank, counted in the text of `block`: 4 for a block of `now` alone, and
+        /// 990 where the whole of version A shows it.
+        #[serde(default)]
+        at: usize,
+        /// Whether the block was there before, so that nothing was added.
+        #[serde(default)]
+        was_there: bool,
     },
     /// `RemoveBlock` took the block `block` out of `document`.
     BlockRemoved {

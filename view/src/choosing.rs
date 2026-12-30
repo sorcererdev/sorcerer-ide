@@ -30,8 +30,8 @@ pub(crate) struct Choosing {
     /// line and for new rows, and not where the choice moves or a frame is made: a repository may have many
     /// thousand files.
     left: Vec<usize>,
-    /// How many rows that can be chosen are before the chosen one. Rows that cannot be are so stepped over.
-    choosable_before: usize,
+    /// Which of those is chosen, by its place among them. 0 where none is left.
+    chosen: usize,
 }
 
 /// A file with what may be added of it.
@@ -99,7 +99,7 @@ impl Choosing {
         Some((of_files, line))
     }
 
-    /// The list with the rows that `typed` leaves, and the first of them chosen that can be.
+    /// The list with the rows that `typed` leaves, and the first of them chosen.
     pub(crate) fn narrowed_by(self, typed: &str) -> Choosing {
         let left = match &self.opened {
             None => narrowed(typed, &self.files),
@@ -107,38 +107,33 @@ impl Choosing {
         };
         Choosing {
             left,
-            choosable_before: 0,
+            chosen: 0,
             ..self
         }
     }
 
-    /// The next row that can be chosen is chosen. At the last one that is the same.
+    /// The next row is chosen. At the last one that is the same.
     pub(crate) fn next(self) -> Choosing {
-        let next = Choosing {
-            choosable_before: self.choosable_before + 1,
+        let last = self.left.len().saturating_sub(1);
+        Choosing {
+            chosen: last.min(self.chosen + 1),
             ..self
-        };
-        if next.chosen().is_some() {
-            next
-        } else {
-            next.previous()
         }
     }
 
     /// The one before is chosen. At the first one that is the same.
     pub(crate) fn previous(self) -> Choosing {
         Choosing {
-            choosable_before: self.choosable_before.saturating_sub(1),
+            chosen: self.chosen.saturating_sub(1),
             ..self
         }
     }
 
     /// What is taken when the chosen row is accepted.
     pub(crate) fn accepted(&self) -> Accepted {
-        let Some(place) = self.chosen() else {
+        let Some(&index) = self.left.get(self.chosen) else {
             return Accepted::Nothing;
         };
-        let index = self.left[place];
         match &self.opened {
             None => Accepted::AFile(self.files[index].clone()),
             Some(opened) => Accepted::ANode {
@@ -148,40 +143,17 @@ impl Choosing {
         }
     }
 
-    /// What the window shows of the list: the rows around the chosen one, or the first where none is.
+    /// What the window shows of the list: the rows around the chosen one.
     pub(crate) fn choices(&self) -> Choices {
-        let chosen = self.chosen();
-        let shown = shown_around(chosen.unwrap_or(0), self.left.len());
+        let shown = shown_around(self.chosen, self.left.len());
         Choices {
             label: self.label(),
             rows: shown
                 .map(|place| Choice {
                     text: self.text_of(self.left[place]),
-                    is: self.what_is(self.left[place], chosen == Some(place)),
+                    is: what_is(place, self.chosen),
                 })
                 .collect(),
-        }
-    }
-
-    /// Which row is chosen, by its place among those that are left. `None` where none can be.
-    fn chosen(&self) -> Option<usize> {
-        let mut choosable =
-            (0..self.left.len()).filter(|place| self.can_be_chosen(self.left[*place]));
-        choosable.nth(self.choosable_before)
-    }
-
-    fn can_be_chosen(&self, index: usize) -> bool {
-        let opened = self.opened.as_ref();
-        opened.is_none_or(|opened| opened.nodes[index].in_block.is_none())
-    }
-
-    fn what_is(&self, index: usize, chosen: bool) -> ChoiceIs {
-        if chosen {
-            ChoiceIs::Chosen
-        } else if self.can_be_chosen(index) {
-            ChoiceIs::ToChoose
-        } else {
-            ChoiceIs::NotToBeChosen
         }
     }
 
@@ -216,6 +188,15 @@ impl OpenedFile {
         let width = self.widest_kind;
         let mark = node.in_block.map_or("", |_| "  (in the document)");
         format!("{:width$}  {}{mark}", node.kind, words_of(node))
+    }
+}
+
+/// How the row at `place` is drawn, with the row at `chosen` the one that is chosen.
+fn what_is(place: usize, chosen: usize) -> ChoiceIs {
+    if place == chosen {
+        ChoiceIs::Chosen
+    } else {
+        ChoiceIs::ToChoose
     }
 }
 

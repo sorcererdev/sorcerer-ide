@@ -45,11 +45,11 @@ fn add_block_of(protocol: &Protocol, file: &str) -> WireBlock {
     let add = Request::AddBlock {
         document: "main".to_string(),
         file: file.to_string(),
-        node: nodes[0].node.clone(),
+        node: Some(nodes[0].node.clone()),
         place: WirePlace::Bottom,
     };
     match answer(protocol, add) {
-        Reply::Ok(Answer::BlockAdded { block }) => block,
+        Reply::Ok(Answer::BlockAdded { block, .. }) => block,
         other => panic!("expected the block, got {other:?}"),
     }
 }

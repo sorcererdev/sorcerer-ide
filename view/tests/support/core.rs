@@ -270,7 +270,7 @@ impl TestCore {
         let add = Request::AddBlock {
             document: document.to_string(),
             file: file.to_string(),
-            node: self.wire_node_starting_with(file, first_line),
+            node: Some(self.wire_node_starting_with(file, first_line)),
             place: WirePlace::Bottom,
         };
         let added = send(&self.protocol, &add).unwrap();

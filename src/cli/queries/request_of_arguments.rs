@@ -295,7 +295,7 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
         } => Ok(sends(Request::AddBlock {
             document,
             file: file(&typed),
-            node: node_of_text(&node)?,
+            node: Some(node_of_text(&node)?),
             place: place_of_flag(bottom),
         })),
         Command::Remove { block, document } => Ok(sends(Request::RemoveBlock { document, block })),

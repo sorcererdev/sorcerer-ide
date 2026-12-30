@@ -3,7 +3,9 @@
 
 use std::collections::VecDeque;
 
-use sorcerer_ide::protocol::messages::{Reply, Request, WireBlockChange, WireNode, WireRefusal};
+use sorcerer_ide::protocol::messages::{
+    Reply, Request, WireBlockChange, WireNode, WirePlace, WireRefusal,
+};
 
 use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
@@ -11,7 +13,8 @@ use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
 use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
-use crate::opening::block_at_the_top;
+use crate::opening::request_to_add;
+
 use crate::pointed::Pointed;
 use crate::question::DefinitionToDelete;
 use crate::review_step::ReviewStep;
@@ -77,10 +80,11 @@ enum Wanted {
     Nodes {
         file: String,
     },
-    /// `node` of `file` as a block at the top.
+    /// `node` of `file` as a block at `place`.
     Add {
         file: String,
         node: WireNode,
+        place: WirePlace,
     },
     /// The block of this number out of the document.
     Remove(u64),
@@ -264,8 +268,8 @@ impl Exchange {
                 request_for_the_nodes(document, &file),
                 Asked::Nodes { file },
             )),
-            Some(Wanted::Add { file, node }) => {
-                Some((block_at_the_top(document, file, node), Asked::Added))
+            Some(Wanted::Add { file, node, place }) => {
+                Some((request_to_add(document, file, node, place), Asked::Added))
             }
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
@@ -355,9 +359,9 @@ impl Exchange {
         self.wanted = Some(Wanted::Nodes { file });
     }
 
-    /// Has `node` of `file` added as the top block.
-    pub(crate) fn ask_to_add(&mut self, file: String, node: WireNode) {
-        self.wanted = Some(Wanted::Add { file, node });
+    /// Has `node` of `file` added as a block at `place`, unless the document shows it already.
+    pub(crate) fn ask_to_add(&mut self, file: String, node: WireNode, place: WirePlace) {
+        self.wanted = Some(Wanted::Add { file, node, place });
     }
 
     /// Whether a block is to be added, and the core has not said yet which number it has.

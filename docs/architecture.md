@@ -637,12 +637,16 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **Commands and queries.** `open_document` (an empty document when there is none of that name;
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
-  as `replace_node` checks one, at the `top` or `bottom`), `remove_block`, `delete_definition`, and the queries
-  `document_text`, `definition_in_block` and `nodes_to_add`. The last lists the nodes of a file that a person may add,
-  to any depth, each with the
-  block that is in its way. A block that would overlap another is refused and names it. Any other name is
-  `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that a
-  change of the disk to it can be told of too.
+  as `replace_node` checks one, or a whole file as it is now, at the `top`, at the `bottom` or `below` a block),
+  `remove_block`, `delete_definition`, and the queries `document_text`, `definition_in_block` and `nodes_to_add`. The
+  last lists the nodes of a file that a person may add, to any depth, each with the block that shows some of it. Any
+  other name is `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that
+  a change of the disk to it can be told of too.
+- **No text is shown twice, and no add takes a shown text away** (`adding.rs`). Where a block has every byte of the lines
+  that are added, it shows them already: nothing changes, and the answer names it. Where the lines hold every block that
+  is in their way, those go away and the new one stands where the first of them stood. Only where a block has a part of
+  them and more is the add refused, and names it (`block_overlaps`). The answer has the first byte of the lines that is
+  no blank, in the block that shows them, for the cursor.
 - **`remove_block`** takes a block out of what is shown: the block is **away**. It is a block of the same list in
   every other respect. It follows its file, its node is found again, it is lost with its file, and it keeps its
   place. What holds between two blocks holds among the shown ones only: the order that is told, that none overlaps
@@ -1189,9 +1193,10 @@ names them.
   composition and a begun sequence go into the line as in any prompt, so what a person's mapping binds in
   the prompt holds in the list too. `prompt_accept` takes the chosen row, and `prompt_cancel` or
   `prompt_delete_back` on an empty line goes back from the nodes to the files and then closes. A node that a
-  block is in or around is marked and cannot be chosen. A refusal closes the list and is said. A node that
-  is chosen is added at the top, the document is read once, and the cursor is at the first byte of the new
-  block. `remove_from_document` takes out the block that the cursor is in, and the document is read once
+  block is in or around is marked `(in the document)`. A refusal closes the list and is said. A node that is chosen is
+  added below the block with the first head, or at the bottom where there is no cursor. The document is read once, and
+  the cursor is where the reply says that the text begins, in the new block or in the one that showed it. This is a
+  jump, so nothing slides. `remove_from_document` takes out the block that the cursor is in, and the document is read once
   again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
 

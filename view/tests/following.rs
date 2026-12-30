@@ -82,7 +82,7 @@ fn add_the_block_of_now(core: &TestCore) {
     let add = Request::AddBlock {
         document: "main".to_string(),
         file: A_PATH.to_string(),
-        node: node_of_now(core),
+        node: Some(node_of_now(core)),
         place: WirePlace::Bottom,
     };
     asked_elsewhere(core, &add);

@@ -74,7 +74,7 @@ fn show_the_function_at(core: &TestCore) {
     let add = Request::AddBlock {
         document: "main".to_string(),
         file: A_PATH.to_string(),
-        node: at.node.clone(),
+        node: Some(at.node.clone()),
         place: WirePlace::Bottom,
     };
     let added = answer(&core.protocol, add);

@@ -121,10 +121,10 @@ impl Core {
         let request = AddBlockRequest {
             document: DocumentName::main(),
             file: file(path),
-            node: held(alike.nth(nth - 1).unwrap().id),
+            node: Some(held(alike.nth(nth - 1).unwrap().id)),
             place: Place::Bottom,
         };
-        add_block(&self.documents, &request).unwrap()
+        add_block(&self.documents, &request).unwrap().block
     }
 
     fn remove(&self, block: u64) {

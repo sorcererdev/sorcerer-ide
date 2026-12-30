@@ -113,10 +113,10 @@ impl Core {
         let request = AddBlockRequest {
             document: name(document),
             file: file(path),
-            node: self.held_at(path, position),
+            node: Some(self.held_at(path, position)),
             place: Place::Bottom,
         };
-        add_block(&self.documents, &request).unwrap()
+        add_block(&self.documents, &request).unwrap().block
     }
 
     /// Adds the first function of the file whose first line is `first_line` to `main`.
@@ -1135,7 +1135,7 @@ fn a_block_is_not_added_over_one_that_moved_though_the_version_is_the_same() {
         let request = AddBlockRequest {
             document: name("main"),
             file: file(SAME),
-            node: held(nodes(&core.workspace, &on_the_line).unwrap()[0].id),
+            node: Some(held(nodes(&core.workspace, &on_the_line).unwrap()[0].id)),
             place: Place::Bottom,
         };
         add_block(&core.documents, &request)
@@ -1145,11 +1145,10 @@ fn a_block_is_not_added_over_one_that_moved_though_the_version_is_the_same() {
     let above_it = add_on_line(1);
     core.follow();
 
-    assert!(matches!(
-        over_it,
-        Err(DocumentsRefusal::BlockOverlaps { block, .. }) if block == first.number
-    ));
-    assert_eq!(above_it.unwrap().lines, (1, 1));
+    let over_it = over_it.unwrap();
+    assert!(over_it.was_there);
+    assert_eq!(over_it.block.number, first.number);
+    assert_eq!(above_it.unwrap().block.lines, (1, 1));
     assert_eq!(core.blocks()[0].lines, (2, 2));
 }
 

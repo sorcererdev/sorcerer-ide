@@ -2,7 +2,6 @@
 //! what was typed in it.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::iter;
 use std::sync::Arc;
 
 use crate::kernel::hash::Version;
@@ -19,14 +18,17 @@ use super::list_number::ListNumber;
 use super::own_changes::{BlockBytes, EditOfABlock};
 use super::refusal::DocumentsRefusal;
 use super::stretch::TypedIn;
+
 /// How many blocks that a finding took out a document remembers.
 pub(super) const KEPT_GONE: usize = 64;
 
-/// Where a new block goes in a document: above every block, or below.
+/// Where a new block goes in a document: above every block, below every one, or right below one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Top,
     Bottom,
+    /// Right below this block, which has to be shown.
+    Below(BlockNumber),
 }
 
 /// A document as `open_document` and `document_text` give it: its name and its blocks as they
@@ -237,23 +239,6 @@ impl Document {
         }
     }
 
-    /// The document with a block of `file` over the lines `measured` at `place`, and that
-    /// block, which takes the next number. Refused when the block would overlap one already
-    /// there (see `Block::apart_from`), which judges each by the text it has followed the file to.
-    ///
-    /// Adding `now` at the top, `at` at the bottom and then a whole file at the top gives the
-    /// blocks 3, 1 and 2, in that order.
-    pub fn with_block(
-        &self,
-        file: FilePath,
-        measured: WholeLines,
-        place: Place,
-    ) -> Result<(Document, Block), DocumentsRefusal> {
-        let block = Block::new(self.next_number, file, measured);
-        self.blocks().try_for_each(|held| held.apart_from(&block))?;
-        Ok((self.with_placed(block.clone(), place), block))
-    }
-
     /// The first block, top first, that a block over the lines `measured` of `file` would overlap, as
     /// `with_block` judges it, or `None` when such a block could be added.
     pub fn block_in_the_way_of(
@@ -457,13 +442,11 @@ impl Document {
         changes
     }
 
-    fn with_placed(&self, block: Block, place: Place) -> Document {
+    /// The document with `block`, which has the next number, before the one that is at `index` of all, shown and away.
+    pub(super) fn with_placed(&self, block: Block, index: usize) -> Document {
         let down_the_files = self.down_the_files_with(&block);
-        let held = self.blocks.iter().cloned();
-        let blocks = match place {
-            Place::Top => iter::once(block).chain(held).collect(),
-            Place::Bottom => held.chain(iter::once(block)).collect(),
-        };
+        let mut blocks = self.blocks.clone();
+        blocks.insert(index, block);
         Document {
             blocks,
             down_the_files,

@@ -189,7 +189,7 @@ impl View {
                     None => self.stop_reviewing_saying(NO_ANSWER_ABOUT_THE_REVIEW.to_string()),
                 }
             }
-            (ReviewStep::Add { place, .. }, Reply::Ok(Answer::BlockAdded { block })) => {
+            (ReviewStep::Add { place, .. }, Reply::Ok(Answer::BlockAdded { block, .. })) => {
                 self.go_to_the_place_in(&place, block);
             }
             (ReviewStep::StopTask(_), Reply::Ok(Answer::TaskStopping)) => {}

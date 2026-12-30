@@ -62,7 +62,7 @@ impl ReviewStep {
             ReviewStep::Add { place, node } => Request::AddBlock {
                 document,
                 file: place.file.clone(),
-                node: node.clone(),
+                node: Some(node.clone()),
                 place: WirePlace::Bottom,
             },
         }

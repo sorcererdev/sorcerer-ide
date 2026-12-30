@@ -149,8 +149,11 @@ impl View {
             (Some(Asked::Nodes { file }), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 self.list_the_nodes(file, nodes);
             }
-            (Some(Asked::Added), Reply::Ok(Answer::BlockAdded { block })) => {
-                self.go_to_the_added_block(block.number);
+            (Some(Asked::Added), Reply::Ok(Answer::BlockAdded { block, at, .. })) => {
+                self.go_to_what_was_added(Position {
+                    block: block.number,
+                    byte: *at,
+                });
             }
             (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
                 self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
@@ -344,12 +347,12 @@ impl View {
         self.set_prompt(prompt.map(|prompt| prompt.with_nodes(file, nodes.to_vec())));
     }
 
-    /// The core has added block number `block`. The document is read again, as the reply does not say where
-    /// the block is among the others, and the cursor then goes to its first byte. The mode stays.
-    fn go_to_the_added_block(&mut self, block: u64) {
-        let start = first_byte_of(block);
+    /// The core shows what was to be added at `at`, in a block that is new or was there. The document is read again, as the
+    /// reply does not say where
+    /// that block is among the others, and the cursor then goes to `at`. The mode stays.
+    fn go_to_what_was_added(&mut self, at: Position) {
         self.exchange.the_paused_row_has_moved_a_head();
-        self.exchange.read_again_and_land(vec![Landing::at(start)]);
+        self.exchange.read_again_and_land(vec![Landing::at(at)]);
     }
 
     /// Nothing is added: closes the list, whose line is where `why` is said, and ends the row that waits.

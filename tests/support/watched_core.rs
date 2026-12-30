@@ -152,7 +152,7 @@ impl WatchedCore {
     /// Adds the whole of version A to `document`, which must be open.
     pub fn add_version_a(&self, document: &str) -> WireBlock {
         match send(&self.protocol, &self.adding_version_a(document)) {
-            Ok(Reply::Ok(Answer::BlockAdded { block })) => block,
+            Ok(Reply::Ok(Answer::BlockAdded { block, .. })) => block,
             other => panic!("expected the block, got {other:?}"),
         }
     }
@@ -162,7 +162,7 @@ impl WatchedCore {
         Request::AddBlock {
             document: document.to_string(),
             file: A_PATH.to_string(),
-            node: self.whole_file(),
+            node: Some(self.whole_file()),
             place: WirePlace::Bottom,
         }
     }
@@ -331,7 +331,7 @@ pub fn assert_an_added_block_reaches_every_watcher(core: &WatchedCore) {
         (next(&adding), [next(&adding), next(&other)])
     });
 
-    let Message::Reply(Reply::Ok(Answer::BlockAdded { block })) = added else {
+    let Message::Reply(Reply::Ok(Answer::BlockAdded { block, .. })) = added else {
         panic!("expected the reply before the push, got {added:?}");
     };
     let changed = Message::Push(Push::BlocksChanged {

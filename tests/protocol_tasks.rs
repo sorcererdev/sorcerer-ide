@@ -38,11 +38,11 @@ fn with_version_a() -> (WatchedCore, WireBlock) {
     let add = Request::AddBlock {
         document: "main".to_string(),
         file: A_PATH.to_string(),
-        node: found[0].node.clone(),
+        node: Some(found[0].node.clone()),
         place: WirePlace::Bottom,
     };
     match answer(&core.protocol, add) {
-        Reply::Ok(Answer::BlockAdded { block }) => (core, block),
+        Reply::Ok(Answer::BlockAdded { block, .. }) => (core, block),
         other => panic!("expected the block, got {other:?}"),
     }
 }

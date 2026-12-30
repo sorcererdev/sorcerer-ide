@@ -1,6 +1,6 @@
 //! What actions ask of the view and have it do, but for the operators.
 
-use sorcerer_ide::protocol::messages::WireNode;
+use sorcerer_ide::protocol::messages::{WireNode, WirePlace};
 
 use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::edits::PlannedEdits;
@@ -342,10 +342,15 @@ impl View {
         Ran::Pauses
     }
 
-    /// Closes the list, and has `node` of `file` added as the top block, with the cursor in it.
+    /// Closes the list, and has `node` of `file` added below the block with the first head, or at the bottom where there
+    /// is no cursor. Where the document shows it already nothing is added. The cursor goes to it in either case.
     pub(crate) fn add_the_node(&mut self, file: String, node: WireNode) -> Ran {
+        let place = match self.first_head() {
+            Some(head) => WirePlace::Below(head.block),
+            None => WirePlace::Bottom,
+        };
         self.set_prompt(None);
-        self.exchange.ask_to_add(file, node);
+        self.exchange.ask_to_add(file, node, place);
         Ran::Pauses
     }
 

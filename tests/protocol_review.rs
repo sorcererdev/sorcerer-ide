@@ -430,7 +430,7 @@ fn adds_the_whole(protocol: &Protocol, file: &str) {
     let to_add = Request::AddBlock {
         document: "main".to_string(),
         file: file.to_string(),
-        node: lines[0].node.clone(),
+        node: Some(lines[0].node.clone()),
         place: WirePlace::Bottom,
     };
     let added = answer(protocol, to_add);

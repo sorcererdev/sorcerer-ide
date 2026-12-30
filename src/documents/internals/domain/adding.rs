@@ -1,0 +1,97 @@
+//! What becomes of a document when lines of a file are added to it: a new block, or none where a block shows them
+//! already.
+
+use crate::workspace::{FilePath, FileText, WholeLines};
+
+use super::block::{Block, BlockNumber};
+use super::document::{Document, Place};
+use super::refusal::DocumentsRefusal;
+
+/// What adding some lines gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Placed {
+    /// The document with this new block.
+    New(Box<Document>, BlockNumber),
+    /// This block shows all of the lines already, so the document is as it was.
+    ShownAlready(BlockNumber),
+}
+
+impl Document {
+    /// The lines `measured` of `file`, whose text is `text`, added at `place`. The blocks of the file have been followed to
+    /// that text.
+    ///
+    /// - A shown block that has every byte of the lines shows them already: nothing is added.
+    /// - Otherwise each shown block that shares a byte with them has to be all inside them. Those go away, and the new block
+    ///   stands where the first of them stood, whatever `place` says.
+    /// - Where one is only partly inside, the lines are refused as `BlockOverlaps`.
+    ///
+    /// With `at` as block 2 and `now` as block 3, the `impl` around `now` takes the place of block 3, and adding `now`
+    /// again gives that `impl`. A block that goes is away: it follows its file on, so that an older undo still finds its
+    /// text. That it went is in no group, as adding is not in the history.
+    pub fn with_block(
+        &self,
+        file: FilePath,
+        measured: WholeLines,
+        text: &FileText,
+        place: Place,
+    ) -> Result<Placed, DocumentsRefusal> {
+        let block = Block::new(self.next_number, file, measured);
+        if let Some(shows_it) = self.block_that_shows(&block) {
+            return Ok(Placed::ShownAlready(shows_it));
+        }
+        let inside = self.those_inside(&block)?;
+        let index = match inside.first() {
+            Some(first) => self.index_of(*first)?,
+            None => self.index_for(place)?,
+        };
+        let without = inside.into_iter().fold(self.clone(), |document, number| {
+            document.with_block_away(number, Some(text))
+        });
+        let number = block.number();
+        let document = without.with_placed(block, index);
+        Ok(Placed::New(Box::new(document), number))
+    }
+
+    /// The shown blocks that share a byte with `block`, top first, where each is all inside it. Refused as `BlockOverlaps`
+    /// where one is not, naming the first of those.
+    ///
+    /// The `impl` around `now` has the block of `now` inside. The other way round it is refused, as the `impl` shows more
+    /// than `now`. So is a section while a shown paragraph of it has gone on with a line below the section: that line would
+    /// be shown nowhere.
+    pub(super) fn those_inside(&self, block: &Block) -> Result<Vec<BlockNumber>, DocumentsRefusal> {
+        let mut shown = self.blocks_of(block.file());
+        shown.try_fold(Vec::new(), |mut inside, shown| {
+            if let Err(overlaps) = shown.apart_from(block) {
+                if !block.holds_more_than(shown) {
+                    return Err(overlaps);
+                }
+                inside.push(shown.number());
+            }
+            Ok(inside)
+        })
+    }
+
+    /// The first shown block that has every byte of `block`.
+    fn block_that_shows(&self, block: &Block) -> Option<BlockNumber> {
+        let mut shown = self.blocks_of(block.file());
+        let shows_it =
+            shown.find(|shown| shown.apart_from(block).is_err() && shown.holds_all_of(block));
+        shows_it.map(Block::number)
+    }
+
+    /// The index that a block at `place` gets, among those that are shown and away.
+    fn index_for(&self, place: Place) -> Result<usize, DocumentsRefusal> {
+        match place {
+            Place::Top => Ok(0),
+            Place::Bottom => Ok(self.blocks.len()),
+            Place::Below(above) => Ok(self.index_of(above)? + 1),
+        }
+    }
+
+    /// The index of a shown block. An away one is refused as `NoSuchBlock`.
+    fn index_of(&self, number: BlockNumber) -> Result<usize, DocumentsRefusal> {
+        let is_it = |block: &Block| block.is_shown() && block.number() == number;
+        let index = self.blocks.iter().position(is_it);
+        index.ok_or(DocumentsRefusal::NoSuchBlock { block: number })
+    }
+}
