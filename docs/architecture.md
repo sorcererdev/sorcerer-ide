@@ -544,6 +544,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     hooks. It has the program read the person's own settings only: a settings file of the repository can name a command
     to run, and an agent could write one. So the instruction tells the agent to read the repository's `CLAUDE.md` or
     `AGENTS.md` with its tools. Its error stream goes nowhere.
+  - It has the person's environment, with `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1`, so that an `@path` in what it is told
+    reads no file, and without three variables that would change what it may do (`NOT_PASSED_ON`). A key such as
+    `ANTHROPIC_API_KEY` is passed on, and the program uses it before the login: that is the person's own choice.
   - Each program has one thread that starts it, hears it, signals it and takes note of its death, so no signal can go to
     another process that got its number. Three more wait for it: one writes the input, one reads the output, one waits for
     the death. When the first one panics the program is killed, and its end is told all the same.
@@ -1024,7 +1027,9 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 - **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
   why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
   for is what it becomes. A tool that is not one of the core's stops it at once, and an answer of an agent whose session
-  never showed its ticket is a failure: it had no tools.
+  never showed its ticket is a failure: it had no tools. An end with no answer is that failure too when the session never
+  came or is closed by then. A program that ends by itself also closes its session, perhaps before its end is heard, so the
+  text says only that the agent lost, or never had, the tools.
 - **Only the end of its program ends a task**, once, and the ticket ends with it. Then its slot is free.
 - **Its lock is the last one taken.** Nothing calls another feature or a port while holding it: what says that a program
   is to be stopped gives it back, and the caller stops it after. So a program's thread, a person's request and the end of
@@ -1049,8 +1054,9 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   bridge ends for another reason than that its input was closed: the core is gone or was never there, or it closed the
   connection, also over a ticket that was used before. If the core still runs, it hears the program end without a result,
   and the task has failed. The bridge notes its parent as it starts, and signals it only while that is still its parent and
-  still holds the bridge's input, so never another process. A bridge without a ticket belongs to the person's own agent and
-  signals nobody. A program that ignores the end signal runs on without tools when the core is gone.
+  still holds the bridge's input, which must be a pipe or a socket, so never another process. A bridge without a ticket
+  belongs to the person's own agent and signals nobody. Nor does one that is ended by a signal itself, as when its program
+  ends in the usual way. A program that ignores the end signal runs on without tools when the core is gone.
 
 ## The view and the window
 

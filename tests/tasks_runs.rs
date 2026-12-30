@@ -230,8 +230,8 @@ impl Run {
         }
         let by_itself = match (task.answered, task.claimed) {
             (true, Some(_)) => State::Done,
-            (true, None) => State::Failed(Why::NoTools),
-            (false, _) => State::Failed(Why::TheProgram(WhyFailed::NoAnswer)),
+            (_, None) => State::Failed(Why::NoTools),
+            (false, Some(_)) => State::Failed(Why::TheProgram(WhyFailed::NoAnswer)),
         };
         task.state = task.stopped.clone().unwrap_or(by_itself);
     }

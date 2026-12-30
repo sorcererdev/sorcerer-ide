@@ -83,7 +83,9 @@ NotStarted>`, with `Heard = Box<dyn Fn(ProgramSaid) + Send>`, called in order; i
   terminal reach it too. `EndTheTurn` is an interrupt, 2 seconds later the end signal, 2 more later a kill; `AtOnce` begins
   with the end signal. After a `result`, a closed output or a panic of the reader it has 10 seconds, and then `AtOnce`. A
   signal is sent only under the lock that also reaps, so never to another process's number.
-- [ ] Its one child, the bridge, ends when its input closes, however the program ended. A grandchild that holds the output
+- [ ] Its one child, the bridge, ends with it. By the documentation the program sends it an interrupt at its end, the end
+  signal 100 ms later and then a kill, and does not close its input first; a bridge that is ended so signals nobody. When
+  the program is killed, the input closes and the bridge ends by that. A grandchild that holds the output
   open does not hold up the end: once the program is reaped, reading goes on for 1 second at most.
 - [ ] Tests: `the_command_line_is_this` (whole, for a core at `/a b/sorcerer-ide`, whose JSON reads back);
   `the_instruction_is_no_argument` (`-p "x"\n--tools Bash`: in `input` byte for byte, in no argument); `a_run_that_works`;
@@ -109,7 +111,8 @@ them: many changes between two waits are one piece of news.
   instruction. So it never begins with a `/`. Where the file does not parse there is no definition, only lines.
 - [ ] An instruction is 1 to 4,096 bytes and not only blanks. The title is its first line that has text, without control
   characters, 64 at most. The words kept are the last text, 8 KiB of it. The 20 newest tasks are kept, and all that run.
-- [ ] `Done` with a ticket that nobody claimed is `Failed(NoTools)`. `Called(Other)` stops it and ends as `OtherTool`. After
+- [ ] `Done` with a ticket that nobody claimed is `Failed(NoTools)`, and so is an end with no answer when the session is
+  closed or never came. `Called(Other)` stops it and ends as `OtherTool`. After
   `s` any end is `Stopped`. One that hangs has no time limit: its header keeps the time, and the person stops it.
 - [ ] Tests: `the_place_of_a_selection` (36-37 in `fn now`; 30-32 in `impl FixedClock`; 31-35 in none; typed edits);
   `a_task_that_works_and_is_done`; `a_question_is_the_last_words`; `a_fifth_is_refused`; `a_missing_program_leaves_no_task`
@@ -167,7 +170,7 @@ closed` and nobody types; `AsksFor::ATask { label: String, about: Covered }`; th
   `s_stops_the_task_and_its_rows_stay`; `a_task_with_no_rows_is_forgotten`; `a_row_by_two_sessions_is_in_no_task`.
 - [ ] `docs/architecture.md` and the files in step with it get the feature, ticket, thread, lock and these limits: when the core
   is killed, a program that ignores the end signal of its bridge runs on with no tools until its turn ends; it keeps its own
-  transcript; `s` can take 4 seconds.
+  transcript, with the person's words, for 30 days; `s` can take 4 seconds.
 ## What only a real run can show: once, with the owner, after their yes (each run uses their account)
 1. The ten tools are there, and no other is: ask it to list them. No hook runs. How long is it from `enter` to `working`?
 2. The bridge starts in the root and finds the socket, its ticket is taken, and the panel has the task's name.
@@ -179,3 +182,23 @@ closed` and nobody types; `AsksFor::ATask { label: String, about: Covered }`; th
 7. `@src/a.rs` in an instruction: does the program add the text from the disk, without unsaved edits? Does this repository's
    `CLAUDE.md` send it after things that it cannot do?
 8. Two tasks at once on neighboring functions, and a question answered by a second task.
+
+## The first real run, step by step
+Do these once, by hand, in a scratch repository with a core that serves it. Write down what you see.
+
+1. Run the core's own command line for `claude` in a terminal, with the prompt `say hi` on its standard input. The first line
+   it prints (`init`) must list the ten `mcp__sorcerer__` tools and one server. Besides them it may list `ToolSearch`,
+   `WaitForMcpServers` and `EndConversation`. Note any other name.
+2. Give a task, and while it works run `ps -o pid,ppid,command`. There must be one `sorcerer-ide tools --task`, and its
+   parent must be `claude` itself, not a shell. Look again after several tool calls: it must still be the same one.
+3. With a task at work, end the core with `kill -9`. Within 5 seconds no `claude` and no `sorcerer-ide tools` may be left.
+   Then start the core again, give a task, and end only the bridge with `kill`. The task should end as `failed`. If it ends
+   as `done`, that is known limit 16 of the design, seen for real: tell of it.
+4. Give a task in a Markdown section whose heading is `@README.md`, and one whose words name `@src/a.rs`. Ask the agent
+   whether it was given the text of a file before it called a tool. It must say no.
+5. Ask the agent which instructions it was given. The repository's `CLAUDE.md` must be there only after the agent read it with
+   its tools. Note whether your own `~/.claude/CLAUDE.md` and the project's memory are there.
+6. Press `s` while the agent answers, and once more, with another task, while it calls a tool. Each task must be `stopped`
+   within 4 seconds. Note the last line that the program printed.
+7. In the shell that starts the core, run `env | grep -E 'ANTHROPIC|CLAUDE'`. It must print nothing, or only what you know
+   of. A key that is set there is used before your login.

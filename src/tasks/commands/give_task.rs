@@ -8,13 +8,16 @@ use crate::agents::commands::start_program::{StartProgramRequest, start_program}
 use crate::agents::commands::stop_program::stop_program;
 use crate::agents::main::{Agents, StartedProgram};
 use crate::agents::queries::session_of_ticket::session_of_ticket;
+use crate::agents::queries::sessions::sessions;
 use crate::agents::{Heard, ProgramSaid, Ticket};
 use crate::documents::queries::place_in_block::{PlaceInBlockRequest, PlaceInFile, place_in_block};
+use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
 use crate::tasks::internals::domain::task::{State, Task, TaskNumber};
 use crate::tasks::main::Tasks;
+use crate::workspace::SessionNumber;
 
 /// What the caller asks `give_task` to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,8 +169,19 @@ impl Hearing {
             ProgramSaid::Ended(end) => {
                 expect_no_more(&self.agents, &self.ticket);
                 let end = end.clone();
-                self.shared.change(|held| held.ended(number, end, session));
+                let tools = self.tools_now(session);
+                self.shared
+                    .change(|held| held.ended(number, end, session, tools));
             }
+        }
+    }
+
+    fn tools_now(&self, session: Option<SessionNumber>) -> ToolsAtTheEnd {
+        let connected = sessions(&self.agents);
+        if connected.iter().any(|one| Some(one.number) == session) {
+            ToolsAtTheEnd::There
+        } else {
+            ToolsAtTheEnd::Gone
         }
     }
 }

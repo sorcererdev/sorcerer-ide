@@ -5,6 +5,8 @@
 exec 3>"$STAND_IN/tells"
 
 /bin/cat >"$STAND_IN/input"
+# Only what the test asks about, as the rest is the environment of whoever runs the tests.
+/usr/bin/env | /usr/bin/grep -E '^(CLAUDE_CODE_[A-Z_]*|ANTHROPIC_API_KEY)=' >"$STAND_IN/environment"
 echo "something private" >&2
 pwd -P >&3
 

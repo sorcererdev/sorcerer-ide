@@ -6,6 +6,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
+use sorcerer_ide::agents::commands::close_session::{CloseSessionRequest, close_session};
 use sorcerer_ide::agents::queries::name_of_session::name_of_session;
 use sorcerer_ide::agents::{NotStarted, StopHow, WhyFailed};
 use sorcerer_ide::documents::DocumentsRefusal;
@@ -243,6 +244,36 @@ fn it_ended_without_its_tools() {
 
     core.gives("x");
     core.programs.ends(1);
+    assert_eq!(core.task(2).state, State::Failed(Why::NoTools));
+
+    core.gives("x");
+    core.programs.prints(
+        2,
+        says("x").replace("\"message\"", "\"error\":\"rate_limit\",\"message\""),
+    );
+    core.programs
+        .prints(2, answers("x").replace("false", "true"));
+    core.programs.ends(2);
+    let of_its_own = failed(WhyFailed::LimitReached);
+    assert_eq!(core.task(3).state, of_its_own, "it said why itself");
+}
+
+/// The first lost its session while it worked, as when its bridge is gone. The second had its session to the end.
+#[test]
+fn an_end_with_no_answer_says_whether_the_tools_were_there() {
+    let core = TaskCore::new();
+    core.gives("x");
+    let session = core.connects(0).unwrap();
+    core.programs.prints(0, calls(NODES));
+    close_session(&core.agents, &CloseSessionRequest { session });
+    core.programs.ends(0);
+    core.gives("x");
+    core.connects(1).unwrap();
+    core.programs.ends(1);
+
+    let lost = core.task(1);
+    assert_eq!(lost.state, State::Failed(Why::NoTools));
+    assert_eq!(lost.session, Some(session), "its changes are found by it");
     assert_eq!(core.task(2).state, failed(WhyFailed::NoAnswer));
 }
 

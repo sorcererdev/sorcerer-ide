@@ -272,6 +272,26 @@ fn a_group_of_another_agent_has_no_task() {
     assert_eq!(groups(&core)[0].task, None);
 }
 
+/// The first never connected. The second is connected still.
+#[test]
+fn an_end_with_no_answer_says_what_is_known_of_the_tools() {
+    let (core, block) = with_version_a();
+    for _ in 0..2 {
+        given(&core, give(&block, "x"));
+    }
+    connects(&core.agents, ticket_of(&core.programs, 1)).unwrap();
+    core.programs.ends(0);
+    core.programs.ends(1);
+
+    let (_, tasks) = told(core.while_serving(|| next_after_a_watch(&core)));
+    let why = tasks.iter().map(|task| task.why.as_deref().unwrap());
+    let expected = [
+        "the agent lost, or never had, the tools of the core",
+        "claude ended with no answer",
+    ];
+    assert_eq!(why.collect::<Vec<_>>(), expected);
+}
+
 #[test]
 fn a_refused_stop_stops_no_task() {
     let (core, block) = with_version_a();

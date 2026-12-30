@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled};
+use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled, WhyFailed};
 use crate::workspace::SessionNumber;
 
 use super::refusal::TasksRefusal;
@@ -43,6 +43,15 @@ pub struct HeldTasks<Program> {
 enum Takes {
     Tasks,
     NoMore,
+}
+
+/// Whether an agent had the core's tools when its program ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolsAtTheEnd {
+    /// Its session was still connected.
+    There,
+    /// Its session was closed, or never came.
+    Gone,
 }
 
 #[derive(Debug)]
@@ -147,20 +156,30 @@ impl<Program: Clone> HeldTasks<Program> {
     }
 
     /// The program is gone. With an answer the task is done, unless no session had its tools or it was stopped.
-    pub fn ended(&mut self, number: TaskNumber, end: ProgramEnd, session: Option<SessionNumber>) {
+    ///
+    /// With no answer and the tools gone it is `NoTools`. A program that ends by itself loses them too, a moment before or
+    /// after its end is told, so `NoTools` does not say which of the two came first.
+    pub fn ended(
+        &mut self,
+        number: TaskNumber,
+        end: ProgramEnd,
+        session: Option<SessionNumber>,
+        tools: ToolsAtTheEnd,
+    ) {
         let Some(held) = self.tasks.get_mut(&number) else {
             return;
         };
         held.task.session = session.or(held.task.session);
-        let by_itself = match end {
-            ProgramEnd::Failed(why) => State::Failed(Why::TheProgram(why)),
-            ProgramEnd::Answered(words) => {
-                held.keep_words(&words);
-                match held.task.session {
-                    Some(_) => State::Done,
-                    None => State::Failed(Why::NoTools),
-                }
+        if let ProgramEnd::Answered(words) = &end {
+            held.keep_words(words);
+        }
+        let by_itself = match (end, held.task.session, tools) {
+            (ProgramEnd::Answered(_), Some(_), _) => State::Done,
+            (ProgramEnd::Answered(_), None, _)
+            | (ProgramEnd::Failed(WhyFailed::NoAnswer), _, ToolsAtTheEnd::Gone) => {
+                State::Failed(Why::NoTools)
             }
+            (ProgramEnd::Failed(why), _, _) => State::Failed(Why::TheProgram(why)),
         };
         let stopped = held.stop.as_ref().map(|stop| stop.then.clone());
         held.task.state = stopped.unwrap_or(by_itself);

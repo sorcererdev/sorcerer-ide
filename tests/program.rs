@@ -43,6 +43,21 @@ use tempfile::TempDir;
 /// all the tests of this file together were seen to take 25 seconds.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 
+/// For a shell that is started with the program and the arguments of a bridge: it runs that bridge.
+const A_BRIDGE: &str = "\"$0\" tools \"$@\"";
+
+/// What a shell does next, when its bridge has not ended it.
+const GOES_ON: &str = "echo it goes on";
+
+/// Variables that a person may have set for their own `claude`, and that the core does not pass on.
+const NOT_PASSED_ON: [&str; 3] = [
+    "CLAUDE_CODE_SHELL_PREFIX",
+    "CLAUDE_CODE_SIMPLE",
+    "CLAUDE_CODE_PLUGIN_DIRS",
+];
+
+const THE_PERSON_S_KEY: &str = "ANTHROPIC_API_KEY";
+
 /// A repository in a temporary folder, with version A in it, and a socket folder of its own so
 /// that no other test or program shares the socket.
 struct Repository {
@@ -108,10 +123,13 @@ impl Repository {
     /// A program that starts the bridge with `more` arguments, as an agent does, and says `it goes on` once the bridge has
     /// ended. It is a shell, as a bridge with a ticket would end the test itself.
     fn agent_with_a_bridge(&self, more: &[&str]) -> Running {
-        let runs_the_bridge = "\"$0\" tools \"$@\"; echo it goes on";
+        self.agent_that_runs(&format!("{A_BRIDGE}; {GOES_ON}"), more)
+    }
+
+    fn agent_that_runs(&self, script: &str, more: &[&str]) -> Running {
         let mut agent = Command::new("/bin/sh");
         agent
-            .args(["-c", runs_the_bridge, env!("CARGO_BIN_EXE_sorcerer-ide")])
+            .args(["-c", script, env!("CARGO_BIN_EXE_sorcerer-ide")])
             .args(more)
             .current_dir(self.folder.path())
             .env("XDG_RUNTIME_DIR", self.folder.path().join("x"));
@@ -681,6 +699,27 @@ fn a_program_without_a_ticket_is_not_ended_by_its_bridge() {
     assert!(ended.status.success(), "{ended:?}");
 }
 
+/// No core serves here, so each bridge has lost it. But `/dev/null` is no agent's program, and a pipe whose other end is
+/// closed has nobody behind it: the parent may be another program by now.
+#[test]
+fn a_bridge_ends_only_a_program_that_holds_its_input() {
+    let repository = Repository::with_version_a();
+    let made_up = "f".repeat(32);
+    let ticket = ["--task", &made_up];
+
+    let nobody = repository.agent_that_runs(&format!("{A_BRIDGE} </dev/null; {GOES_ON}"), &ticket);
+    let mut closed =
+        repository.agent_that_runs(&format!("read -r _; {A_BRIDGE}; {GOES_ON}"), &ticket);
+    closed.close_input();
+
+    for agent in [nobody, closed] {
+        let ended = agent.ended();
+        assert_eq!(ended.out, "it goes on\n", "{ended:?}");
+    }
+    let held_open = repository.agent_with_a_bridge(&ticket).ended();
+    assert_eq!(held_open.status.signal(), Some(15), "{held_open:?}");
+}
+
 #[test]
 fn stop_ends_the_core_when_the_file_of_the_agents_socket_is_gone() {
     let repository = Repository::with_version_a();
@@ -789,6 +828,29 @@ fn an_agent_gets_its_task_and_works_and_ends() {
     core.ended_well();
 }
 
+/// An `@path` in what it is told reads no file, and what would change the program is not passed on. The person's key is, as
+/// they chose that login.
+#[test]
+fn an_agent_gets_the_environment_of_the_person_but_for_what_changes_it() {
+    let repository = Repository::with_version_a();
+    let (stand_in, core) = StandIn::and_a_core_in(&repository);
+    let watched = watching_now(&repository);
+    ask(&watched, &give_a_task(&watched)).unwrap();
+    stand_in.tells().unwrap();
+
+    let no_file_mentions = stand_in.variable("CLAUDE_CODE_DISABLE_FILE_MENTIONS");
+    assert_eq!(no_file_mentions.as_deref(), Some("1"));
+    assert_eq!(
+        NOT_PASSED_ON.map(|name| stand_in.variable(name)),
+        [const { None }; 3]
+    );
+    let key = stand_in.variable(THE_PERSON_S_KEY);
+    assert_eq!(key.as_deref(), Some("made up"));
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+}
+
 /// It never connected, so nothing but the stop can end it.
 #[test]
 fn a_stop_ends_the_program_of_the_task() {
@@ -885,6 +947,8 @@ impl StandIn {
         let mut serve = repository.command(&["serve"]);
         let below_the_root = repository.folder.path().join("src");
         serve.current_dir(below_the_root);
+        let the_person_s_own = NOT_PASSED_ON.into_iter().chain([THE_PERSON_S_KEY]);
+        serve.envs(the_person_s_own.map(|name| (name, "made up")));
         let core = Core::started(serve.env("PATH", folder).env("STAND_IN", folder));
         (stand_in, core)
     }
@@ -925,6 +989,14 @@ impl StandIn {
     /// All of its standard input, once it has told its folder.
     fn input(&self) -> String {
         std::fs::read_to_string(self.folder.path().join("input")).unwrap()
+    }
+
+    /// The value of the variable `name` that it was started with, once it has told its folder.
+    fn variable(&self, name: &str) -> Option<String> {
+        let all = std::fs::read_to_string(self.folder.path().join("environment")).unwrap();
+        let mut variables = all.lines().filter_map(|line| line.split_once('='));
+        let (_, value) = variables.find(|(each, _)| *each == name)?;
+        Some(value.to_string())
     }
 }
 

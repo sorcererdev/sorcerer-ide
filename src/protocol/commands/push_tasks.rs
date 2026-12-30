@@ -67,7 +67,7 @@ fn why_text(state: &State) -> Option<String> {
         Why::TheProgram(WhyFailed::LimitReached) => "the usage limit of the account is reached",
         Why::TheProgram(WhyFailed::ServiceFailed) => "the service behind claude failed",
         Why::TheProgram(WhyFailed::NoAnswer) => "claude ended with no answer",
-        Why::NoTools => "the agent did not get the tools of the core",
+        Why::NoTools => "the agent lost, or never had, the tools of the core",
         Why::OtherTool(tool) => {
             return Some(format!(
                 "the agent called {tool}, which is not a tool of the core"

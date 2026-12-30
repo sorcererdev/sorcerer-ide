@@ -33,6 +33,19 @@ const TO_END_BY_ITSELF: Duration = Duration::from_secs(10);
 /// How long the output is read once the program is gone. A process that it left behind may hold it open for ever.
 const FOR_THE_REST_OF_THE_OUTPUT: Duration = Duration::from_secs(1);
 
+/// With this set to 1 an `@path` in what the agent is told is only text. Else the program itself would read that file, also
+/// one outside the repository, and the path may come from the repository: the name of a Markdown section can be one.
+const NO_FILE_MENTIONS: &str = "CLAUDE_CODE_DISABLE_FILE_MENTIONS";
+
+/// Variables of the person's own `claude` that would change what an agent of a task may do. The first puts another program
+/// between this one and its bridge, which then could not end it. The second leaves the login unread, and the third adds
+/// plugins.
+const NOT_PASSED_ON: [&str; 3] = [
+    "CLAUDE_CODE_SHELL_PREFIX",
+    "CLAUDE_CODE_SIMPLE",
+    "CLAUDE_CODE_PLUGIN_DIRS",
+];
+
 /// The person's `claude`, run in the repository's root.
 pub struct ClaudeProgram {
     root: PathBuf,
@@ -55,7 +68,8 @@ impl ClaudeProgram {
         }
     }
 
-    /// The command that starts the program. Its error stream goes nowhere, as it may say what is private.
+    /// The command that starts the program. Its error stream goes nowhere, as it may say what is private. It has the
+    /// person's environment but for the variables named above, and so their login, or their key if they have set one.
     fn command_for(&self, start: &ProgramStart) -> Result<Command, NotStarted> {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let program = program_on_the_path(&path, PROGRAM).ok_or(NotStarted::NotFound)?;
@@ -64,9 +78,13 @@ impl ClaudeProgram {
         command
             .args(arguments(start, core))
             .current_dir(&self.root)
+            .env(NO_FILE_MENTIONS, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        for name in NOT_PASSED_ON {
+            command.env_remove(name);
+        }
         Ok(command)
     }
 }

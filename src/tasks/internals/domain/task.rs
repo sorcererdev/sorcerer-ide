@@ -72,7 +72,8 @@ impl State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
     TheProgram(WhyFailed),
-    /// The agent answered, and never had the core's tools: no session has shown the ticket.
+    /// The agent never had the core's tools, as no session has shown the ticket. Or it ended with no answer, and its
+    /// session was closed: it had lost them, or its program ended by itself and closed the session on the way.
     NoTools,
     /// It called a tool that is not one of the core's, and was stopped for that.
     OtherTool(String),

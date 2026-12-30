@@ -276,9 +276,9 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
    with the program, and hooks run. So `--settings` turns off the hooks, the pages it can publish and the services connected
    to the person's account, and `--no-chrome` and `--disallowedTools mcp__easel` (its tool for charts) are given too. With
    `--setting-sources user` no settings file of the repository is read: one can name a command to run, and an agent could
-   write it with the core's tools. The program then perhaps reads no `CLAUDE.md` by itself, so the agent is told to read it
-   with its tools. Hooks that an organization manages still run. A call of a tool that is not the core's stops the task:
-   that tells of a leak, and does not prevent it.
+   write it with the core's tools. The program then does not load the repository's `CLAUDE.md` and `.claude/rules` either, so
+   the agent is told to read `CLAUDE.md` with its tools. Hooks that an organization manages still run. A call of a tool that
+   is not the core's stops the task: that tells of a leak, and does not prevent it.
 3. **The command of the tool server is the running core's own path,** as `sorcerer-ide` in PATH may be another version.
 4. **The core reads PATH,** and nothing else of the environment, to find `claude`. Only absolute entries count, as a
    relative one would run a file of the repository.
@@ -296,6 +296,15 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
     then the label names the lines: `task for line 36 of fixed_clock.rs: `. It closes only when the task has begun.
 12. **`tab` on the header of a task shows and hides the instruction and the words.** The rows below it are always shown, so
     they need no key of their own, and the mark is `▸` until the words are shown.
+13. **The environment is the person's, but for four variables.** `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` is set, so an `@path`
+    in the text of the repository or of the person reads no file. `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_CODE_SIMPLE` and
+    `CLAUDE_CODE_PLUGIN_DIRS` are not passed on. A key such as `ANTHROPIC_API_KEY` is, and is used before the login.
+14. **What the program reads and keeps by itself.** It does read the person's own `~/.claude/CLAUDE.md` and its memory of the
+    project. It keeps a transcript with the person's words under `~/.claude/projects/` for 30 days.
+15. **Known limit: another tool is seen only when it is called.** The program's permission mode refuses it, but the person's
+    own settings may allow one, and the core learns of it by the call.
+16. **Known limit: a bridge that is killed tells nobody.** If its agent answers all the same, the task is `done`. One that its
+    bridge has ended gives no result, by the documentation, so it is `failed`.
 
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,
