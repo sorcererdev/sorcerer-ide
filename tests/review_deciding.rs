@@ -5,8 +5,9 @@ mod support;
 
 use std::time::{Duration, UNIX_EPOCH};
 
+use sorcerer_ide::agents::commands::close_session::{CloseSessionRequest, close_session};
 use sorcerer_ide::review::{AgentSeen, RowIs, RowSeen};
-use sorcerer_ide::workspace::Author;
+use sorcerer_ide::workspace::{Author, SessionNumber};
 use support::review_core::{FIRST, ReviewCore, second, seen};
 use support::{A_PATH, VERSION_A};
 
@@ -131,6 +132,20 @@ fn a_change_that_nobody_followed_yet_is_in_the_list() {
     assert_eq!(rows.len(), 2);
     core.follow();
     assert_eq!(read_all(&core), rows, "with the same numbers");
+}
+
+#[test]
+fn a_change_followed_after_its_session_closed_has_the_name() {
+    let core = ReviewCore::over(A_PATH, VERSION_A);
+    let start = VERSION_A.find(LINE_36).unwrap();
+    let line_36 = start..start + LINE_36.len();
+    core.types_unfollowed(FIRST, A_PATH, line_36, TWO_LINES);
+    let session = SessionNumber::FIRST;
+    close_session(&core.agents, &CloseSessionRequest { session });
+    core.follow();
+
+    let by = &core.to_review().groups[0].by[0];
+    assert_eq!(by.client.as_deref(), Some("claude-code 2.1"));
 }
 
 // Accept

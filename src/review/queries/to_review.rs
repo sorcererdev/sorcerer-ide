@@ -1,6 +1,6 @@
 //! The `to_review` query of the review feature: what agents changed and no person has reviewed.
 
-use crate::agents::queries::sessions::sessions;
+use crate::agents::queries::name_of_session::name_of_session;
 use crate::review::internals::domain::agent::{AgentNow, AgentSeen};
 use crate::review::internals::domain::file_hunks::FileHunks;
 use crate::review::internals::domain::held_review::Reviewed;
@@ -54,15 +54,9 @@ pub(in crate::review) fn catch_up(
 
 /// What is known now of `agent`, which is of this run. The time is that of its first change when it is asked then.
 pub(in crate::review) fn about(review: &Review, agent: AgentSeen) -> AgentNow {
-    let connected = sessions(&review.agents);
-    let session = connected
-        .into_iter()
-        .find(|session| session.number == agent.session);
     AgentNow {
         agent,
-        client: session
-            .and_then(|session| session.client)
-            .and_then(|client| client.in_one_line()),
+        client: name_of_session(&review.agents, agent.session),
         first_change: review.clock.now(),
     }
 }

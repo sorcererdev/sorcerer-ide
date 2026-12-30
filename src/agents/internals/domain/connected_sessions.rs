@@ -1,4 +1,4 @@
-//! The sessions connected now, behind one lock.
+//! The sessions connected now, behind one lock, and the names of all there were.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -20,6 +20,9 @@ pub struct ConnectedSessions {
 #[derive(Debug)]
 struct Held {
     sessions: BTreeMap<SessionNumber, Session>,
+    /// What each session said it is, also of those that are closed: what an agent changed is listed under its name
+    /// later too.
+    clients: BTreeMap<SessionNumber, Client>,
     next_number: SessionNumber,
 }
 
@@ -28,6 +31,7 @@ impl Default for ConnectedSessions {
         ConnectedSessions {
             held: Mutex::new(Held {
                 sessions: BTreeMap::new(),
+                clients: BTreeMap::new(),
                 next_number: SessionNumber::FIRST,
             }),
         }
@@ -48,12 +52,18 @@ impl ConnectedSessions {
     /// Records what the client of session `number` says it is. Does nothing when that session
     /// is not connected.
     pub fn name(&self, number: SessionNumber, client: Client) {
-        if let Some(session) = self.locked().sessions.get_mut(&number) {
-            session.client = Some(client);
+        let mut held = self.locked();
+        if held.sessions.contains_key(&number) {
+            held.clients.insert(number, client);
         }
     }
 
-    /// Takes session `number` away. Does nothing when it is not connected.
+    /// What the client of session `number` said it is, connected or not. `None` when it never did.
+    pub fn client_of(&self, number: SessionNumber) -> Option<Client> {
+        self.locked().clients.get(&number).cloned()
+    }
+
+    /// Takes session `number` away, and keeps its name. Does nothing when it is not connected.
     pub fn close(&self, number: SessionNumber) {
         self.locked().sessions.remove(&number);
     }
@@ -63,7 +73,10 @@ impl ConnectedSessions {
         let held = self.locked();
         held.sessions
             .iter()
-            .map(|(number, session)| session.at(*number, now))
+            .map(|(number, session)| {
+                let client = held.clients.get(number).cloned();
+                session.at(*number, client, now)
+            })
             .collect()
     }
 

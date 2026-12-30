@@ -512,7 +512,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
 - **`agents`** holds the sessions connected now, behind a lock. A session is a number (1, 2, 3 …
   from when the core started, never used twice in one run), the time it connected (from the
   `Clock` port), what the client says it is, and the set of tools it may call. Commands:
-  `open_session`, `name_client`, `close_session`. Queries: `sessions` and `may_call`. The client's
+  `open_session`, `name_client`, `close_session`. Queries: `sessions`, `may_call` and `name_of_session`,
+  which knows the name of a closed session too, for as long as the core runs: `review` may follow the last
+  change of a session only after it has closed. The client's
   name and version are text from outside: `Client::cleaned` is the only way to make one, and it
   keeps 64 characters each and drops anything that is not a letter, a digit, a dot, a dash or a
   space. What the client says decides nothing; the session is the connection.

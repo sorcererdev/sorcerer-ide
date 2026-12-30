@@ -11,6 +11,7 @@ use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
+use sorcerer_ide::agents::queries::name_of_session::name_of_session;
 use sorcerer_ide::agents::queries::sessions::sessions;
 use sorcerer_ide::agents::{Client, Grant, Permission};
 use sorcerer_ide::workspace::SessionNumber;
@@ -144,6 +145,33 @@ fn a_closed_session_may_call_nothing() {
     assert_eq!(may(&agents, session, "nodes"), Permission::Refused);
     let never_opened = SessionNumber::FIRST.next().next();
     assert_eq!(may(&agents, never_opened, "nodes"), Permission::Refused);
+}
+
+#[test]
+fn a_closed_session_keeps_its_name() {
+    let clock = Arc::new(MovedClock::at_seconds(1_000));
+    let agents = agents_on(&clock);
+    let named = open_with(&agents, &["nodes"]);
+    let never_named = open_any(&agents);
+    let client = Client::cleaned("claude-code", "2.1");
+    name_client(
+        &agents,
+        &NameClientRequest {
+            session: named,
+            client,
+        },
+    );
+    for session in [named, never_named] {
+        close_session(&agents, &CloseSessionRequest { session });
+    }
+
+    assert_eq!(
+        name_of_session(&agents, named).as_deref(),
+        Some("claude-code 2.1")
+    );
+    assert_eq!(name_of_session(&agents, never_named), None);
+    assert!(sessions(&agents).is_empty());
+    assert_eq!(may(&agents, named, "nodes"), Permission::Refused);
 }
 
 #[test]

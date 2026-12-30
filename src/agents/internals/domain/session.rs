@@ -7,12 +7,11 @@ use crate::workspace::SessionNumber;
 use super::client::Client;
 use super::grant::Grant;
 
-/// A coding agent's session as the core holds it: when it connected, what its client said it
-/// is, once it has said so, and what it may call.
+/// A coding agent's session as the core holds it: when it connected, and what it may call. What its client said it is
+/// is kept beside it, as that outlives the session.
 #[derive(Clone, Debug)]
 pub struct Session {
     pub connected_at: SystemTime,
-    pub client: Option<Client>,
     pub may_call: Grant,
 }
 
@@ -26,23 +25,22 @@ pub struct SessionNow {
 }
 
 impl Session {
-    /// A session that connected at `connected_at`, not yet named.
+    /// A session that connected at `connected_at`.
     pub fn connected(connected_at: SystemTime, may_call: Grant) -> Session {
         Session {
             connected_at,
-            client: None,
             may_call,
         }
     }
 
-    /// This session as it looks at `now`, as number `number`.
+    /// This session as it looks at `now`, as number `number`, whose client is `client` once it has said so.
     ///
     /// Connected at second 1,000 and looked at on second 1,185, it has been connected for 185
     /// seconds; looked at on second 500, for none.
-    pub fn at(&self, number: SessionNumber, now: SystemTime) -> SessionNow {
+    pub fn at(&self, number: SessionNumber, client: Option<Client>, now: SystemTime) -> SessionNow {
         SessionNow {
             number,
-            client: self.client.clone(),
+            client,
             connected_for: now.duration_since(self.connected_at).unwrap_or_default(),
         }
     }
