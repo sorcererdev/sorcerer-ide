@@ -1,0 +1,74 @@
+//! The `text_and_definitions` query of the workspace feature: the text of one file and its definitions, to find either.
+
+use crate::kernel::hash::Version;
+use crate::kernel::text::Text;
+use crate::workspace::internals::domain::file_path::FilePath;
+use crate::workspace::internals::domain::listed_definition::ListedDefinition;
+use crate::workspace::internals::domain::open_file::OpenFile;
+use crate::workspace::internals::domain::open_files::OpenFiles;
+use crate::workspace::internals::domain::refusal::Refusal;
+use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_now::{file_first_read, in_nodes, text_of_a_file_not_open};
+
+/// Which file to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextAndDefinitionsRequest {
+    pub file: FilePath,
+    /// The most bytes of a text that is parsed for its definitions. A longer one gives its text alone.
+    pub longest_parsed: usize,
+}
+
+/// The text of a file and what is defined in it, all from one read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextAndDefinitions {
+    pub text: String,
+    /// The version of `text`, which the nodes of `definitions` name too.
+    pub version: Version,
+    pub definitions: Vec<ListedDefinition>,
+}
+
+/// The `text_and_definitions` query: the text of a file, and its definitions, in its order, that have their lines to
+/// themselves. So each of them can be added to a document.
+///
+/// Version A of `src/platform/adapters/fixed_clock.rs` gives its 1,046 bytes, and `FixedClock`, the `impl`s, `at` and
+/// `now` among others, where `now` is inside `FixedClock`. A file that does not parse, also as it was typed, gives its
+/// text and no definitions. A language that has none, such as JSON, and a text that is too long are not even parsed.
+///
+/// An open file is read as it is held, with its unsaved edits, and the disk is not looked at. Any other is read from the
+/// disk once and stays closed. Refused as `NoSuchFile` or `NotUtf8` when there is no text.
+///
+/// A query changes nothing and never calls a command, so it can run while a command is running.
+pub fn text_and_definitions(
+    workspace: &Workspace,
+    request: &TextAndDefinitionsRequest,
+) -> Result<TextAndDefinitions, Refusal> {
+    let open = workspace.open.now()?;
+    let text = match open.get(&request.file) {
+        Some(held) => held.text().clone(),
+        None => text_of_a_file_not_open(workspace, &request.file)?,
+    };
+    Ok(TextAndDefinitions {
+        text: text.to_string(),
+        version: text.version(),
+        definitions: definitions_in(workspace, &open, request, text),
+    })
+}
+
+/// The definitions in `text`, the text of the file now. A held file that was parsed already is not parsed again.
+fn definitions_in(
+    workspace: &Workspace,
+    open: &OpenFiles,
+    request: &TextAndDefinitionsRequest,
+    text: Text,
+) -> Vec<ListedDefinition> {
+    let path = &request.file;
+    let facts = workspace.parser.line_facts(path);
+    if facts.definition_kinds.is_empty() || text.len() > request.longest_parsed {
+        return Vec::new();
+    }
+    let file = match open.get(path) {
+        Some(held) => OpenFile::clone(held),
+        None => file_first_read(workspace, path, text, open.last_change(path)),
+    };
+    ListedDefinition::all_of(in_nodes(workspace, path, file).file(), &facts)
+}

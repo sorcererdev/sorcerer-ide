@@ -5,7 +5,6 @@
 pub mod changes_after;
 pub mod definition_at;
 pub mod definitions_holding;
-pub mod definitions_of;
 pub mod deletion_of;
 pub mod file_after;
 pub mod file_mark;
@@ -20,6 +19,7 @@ pub mod nodes;
 pub mod nodes_of_whole_lines;
 pub mod read_node;
 pub mod text_and_changes;
+pub mod text_and_definitions;
 pub mod unsaved_files;
 pub mod whole_lines;
 // spellbook:end files-of-a-folder

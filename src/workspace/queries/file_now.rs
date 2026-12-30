@@ -53,6 +53,18 @@ pub(in crate::workspace) enum OnDisk {
     Folder,
 }
 
+impl OnDisk {
+    /// The text of the file at `path`, or why there is none: nothing is there, a folder is, or its bytes are not UTF-8.
+    fn text_at(self, path: &FilePath) -> Result<Text, Refusal> {
+        match self {
+            OnDisk::Text(text) => Ok(text),
+            OnDisk::NotText => Err(Refusal::NotUtf8 { file: path.clone() }),
+            OnDisk::Folder => Err(Refusal::a_folder(path)),
+            OnDisk::Nothing => Err(Refusal::NoSuchFile { file: path.clone() }),
+        }
+    }
+}
+
 /// What a look at a file found, and the open files with what it took in. A command keeps
 /// `open`, even when it then refuses; a query takes only `now` and keeps nothing.
 pub(in crate::workspace) struct Looked<F = OpenFile> {
@@ -177,22 +189,29 @@ fn file_not_held_now(workspace: &Workspace, open: &OpenFiles, path: &FilePath) -
         Ok(read) => read,
         Err(refusal) => return Looked::refused(open.clone(), refusal),
     };
-    let refused = |refusal| Looked::refused(open.clone(), refusal);
-    let looked = match on_disk {
-        OnDisk::Text(text) => {
+    let looked = match on_disk.text_at(path) {
+        Ok(text) => {
             let file = file_first_read(workspace, path, text, open.last_change(path));
             Looked::kept(open.clone(), file, DiskNow::AsLastSeen)
         }
-        OnDisk::NotText => refused(Refusal::NotUtf8 { file: path.clone() }),
-        OnDisk::Folder => refused(Refusal::a_folder(path)),
-        OnDisk::Nothing => refused(Refusal::NoSuchFile { file: path.clone() }),
+        Err(refusal) => Looked::refused(open.clone(), refusal),
     };
     looked.remembering(path, last_read)
 }
 
+/// The text of a file that is not open, for a query that may do with no tree: nothing is parsed. It is refused as in
+/// every look, also where another spelling of the path is the file's own.
+pub(in crate::workspace) fn text_of_a_file_not_open(
+    workspace: &Workspace,
+    path: &FilePath,
+) -> Result<Text, Refusal> {
+    refuse_another_spelling(workspace, path)?;
+    text_on_the_disk(workspace, path)?.text_at(path)
+}
+
 /// The file at `path` with the `text` the disk holds, of which nothing is held here. `last` is the
 /// last change to its path, from a file that was renamed to it.
-fn file_first_read(
+pub(in crate::workspace) fn file_first_read(
     workspace: &Workspace,
     path: &FilePath,
     text: Text,

@@ -1,4 +1,5 @@
-//! A definition as a list has it: enough to find it by its name and to name its node, and nothing more.
+//! A definition as a list has it: enough to find it by its name or by a line in it and to name its node, and nothing
+//! more.
 
 use std::iter;
 
@@ -12,7 +13,7 @@ use super::open_file::SettledFile;
 /// A definition of a file, to find it by. `now` in version A of `src/platform/adapters/fixed_clock.rs` is the `fn`
 /// called `now` inside `FixedClock`.
 ///
-/// It is not a [`Definition`](super::definition::Definition), which also has the lines and their hash: a repository may
+/// It is not a [`Definition`](super::definition::Definition), which also has the hash of its lines: a repository may
 /// have 200,000 of these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedDefinition {
@@ -24,6 +25,9 @@ pub struct ListedDefinition {
     pub inside: Option<String>,
     /// What it is, in a word: `fn`, `impl`, `table` or `section`.
     pub word: String,
+    /// The first and last lines of its block, counted from 1: its doc comment and its attributes are on them. `now` has
+    /// the lines 35 to 37.
+    pub lines: (usize, usize),
 }
 
 impl ListedDefinition {
@@ -39,12 +43,13 @@ impl ListedDefinition {
     fn of(file: &SettledFile, node: u32, facts: &LineFacts) -> Option<ListedDefinition> {
         let kind = facts.definition_kind(file.tree().kind(node))?;
         let name = name_of(file, node, kind)?;
-        unit_that_goes(file, node, facts).ok()?;
+        let unit = unit_that_goes(file, node, facts).ok()?;
         Some(ListedDefinition {
             node: file.tree().id(node),
             name,
             inside: name_around(file, node, facts),
             word: kind.word.to_string(),
+            lines: (unit.first_line, unit.last_line),
         })
     }
 }

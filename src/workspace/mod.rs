@@ -28,3 +28,4 @@ pub use internals::domain::refusal::{NewText, ReadAgain, Refusal};
 pub use internals::domain::text_edit::TextEdit;
 pub use internals::domain::whole_lines::WholeLines;
 pub use queries::nodes_of_whole_lines::NodesOfWholeLines;
+pub use queries::text_and_definitions::TextAndDefinitions;

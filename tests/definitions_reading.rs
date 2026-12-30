@@ -281,27 +281,43 @@ fn a_file_that_is_no_text_is_read_again_only_for_another_mark() {
     assert_eq!(repository.definitions(), ["a"]);
 }
 
+/// A file of exactly the greatest length is parsed, and one of a byte more is not.
+#[test]
+fn a_very_long_file_is_read_and_not_parsed() {
+    let repository = Repository::read(&[("src/a.rs", &a_function_in(2_000_001))]);
+    let disk = &repository.disk;
+    assert_eq!(repository.files(), ["src/a.rs"]);
+    assert_eq!(repository.definitions(), [""; 0]);
+    assert_eq!(repository.reading(), []);
+    assert_eq!(disk.reads_of("src/a.rs"), 1);
+
+    disk.write("src/a.rs", &a_function_in(2_000_000));
+    assert_eq!(repository.reading(), [What::Definitions]);
+    assert_eq!(repository.definitions(), ["a"]);
+
+    disk.write("src/a.rs", &a_function_in(2_000_001));
+    assert_eq!(repository.reading(), [What::Definitions]);
+    assert_eq!(repository.definitions(), [""; 0]);
+}
+
 /// A file of exactly the greatest length is read, and one of a byte more is not.
 #[test]
-fn a_very_long_file_is_found_as_a_file_and_never_read() {
-    let of_length = |length: usize| format!("fn a() {{}}\n{}", " ".repeat(length - 10));
-    let repository = Repository::read(&[("src/a.rs", &of_length(2_000_001))]);
+fn a_file_over_16_mb_is_found_as_a_file_and_never_read() {
+    let repository = Repository::read(&[("src/a.rs", &a_function_in(16_000_001))]);
     let disk = &repository.disk;
     assert_eq!(repository.files(), ["src/a.rs"]);
     assert_eq!(repository.definitions(), [""; 0]);
     assert_eq!(repository.reading(), []);
     assert_eq!(disk.reads_of("src/a.rs"), 0);
 
-    disk.write("src/a.rs", &of_length(2_000_000));
+    disk.write("src/a.rs", &a_function_in(16_000_000));
     assert_eq!(repository.reading(), [What::Definitions]);
-    assert_eq!(repository.definitions(), ["a"]);
     assert_eq!(disk.reads_of("src/a.rs"), 1);
+}
 
-    disk.write("src/a.rs", &of_length(2_000_001));
-    assert_eq!(repository.reading(), [What::Definitions]);
-    assert_eq!(repository.definitions(), [""; 0]);
-    assert_eq!(repository.files(), ["src/a.rs"]);
-    assert_eq!(disk.reads_of("src/a.rs"), 1);
+/// A function `a` with blanks behind it, so that the text has `length` bytes.
+fn a_function_in(length: usize) -> String {
+    format!("fn a() {{}}\n{}", " ".repeat(length - 10))
 }
 
 /// The core holds it, and its length goes by its unsaved edits.

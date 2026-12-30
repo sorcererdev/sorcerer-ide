@@ -6,20 +6,28 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::definitions::internals::domain::repository::{ReadFile, Repository, What};
 use crate::definitions::main::Definitions;
 use crate::workspace::Refusal;
-use crate::workspace::queries::definitions_of::definitions_of;
 use crate::workspace::queries::file_mark::file_mark;
 use crate::workspace::queries::files::files;
+use crate::workspace::queries::text_and_definitions::{
+    TextAndDefinitionsRequest, text_and_definitions,
+};
 
 /// How many files are read before those who search see them.
 const FILES_IN_A_PART: usize = 256;
 
 /// The most bytes of a file whose definitions are looked for: 2 MB. A longer one, such as a table that a program wrote,
-/// takes too long to parse. It is listed as a file and has no definitions, and no byte of it is read.
-const LONGEST_FILE_READ: u64 = 2_000_000;
+/// takes too long to parse. It has no definitions, and its text is searched all the same.
+const LONGEST_FILE_PARSED: usize = 2_000_000;
 
-/// The `read_the_repository` command: lists the files of the repository, and reads the definitions of each that is other
-/// than it was read last. Every other file is only asked for its mark, so the second reading of a repository where one
-/// file was saved reads one file.
+/// The most bytes of a file that is read at all: 16 MB. A longer one is listed as a file and nothing more, and no byte of
+/// it is read.
+const LONGEST_FILE_READ: u64 = 16_000_000;
+
+/// The `read_the_repository` command: lists the files of the repository, and reads the text and the definitions of each
+/// that is other than it was read last. Every other file is only asked for its mark, so the second reading of a
+/// repository where one file was saved reads one file.
+/// A file of any language is read, as its text is searched. One over 2 MB is not parsed, so it has no definitions, and
+/// one over 16 MB is not read at all.
 ///
 /// Those who search find what is read so far. `tell` is called with `Files` when other files are there than before, with
 /// `Definitions` when any was read or is gone, and with both by the first reading: from then on a search misses nothing.
@@ -117,11 +125,15 @@ fn read_if_it_is_another(
         return None;
     }
     if mark.length() > LONGEST_FILE_READ {
-        return Some(ReadFile::of(mark, Vec::new()));
+        return Some(ReadFile::without_text(mark));
     }
-    match definitions_of(&definitions.workspace, path) {
-        Ok(found) => Some(ReadFile::of(mark, found)),
-        Err(Refusal::NotUtf8 { .. }) => Some(ReadFile::of(mark, Vec::new())),
+    let request = TextAndDefinitionsRequest {
+        file: path.clone(),
+        longest_parsed: LONGEST_FILE_PARSED,
+    };
+    match text_and_definitions(&definitions.workspace, &request) {
+        Ok(read) => Some(ReadFile::of(mark, read)),
+        Err(Refusal::NotUtf8 { .. }) => Some(ReadFile::without_text(mark)),
         Err(_) => None,
     }
 }

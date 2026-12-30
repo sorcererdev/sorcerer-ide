@@ -16,8 +16,8 @@ short form.
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
   `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
-  `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition` and `Refusal`,
-  and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
+  `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal` and
+  `TextAndDefinitions`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`;
@@ -71,10 +71,10 @@ short form.
   In `src/main.rs` one thread tells the windows of the tasks (`wait_for_news`, then `push_tasks`), and a guard stops every
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
-- **The list of the repository is swapped in, then told of.** `definitions` keeps each file's definitions with the mark
-  that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or to swap a
-  value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread in
-  `src/main.rs` reads (`wait_for_a_reading`, `read_the_repository`, and `push_list_read` for what is new). Only
+- **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
+  the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
+  to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
+  in `src/main.rs` reads (`wait_for_a_reading`, `read_the_repository`, and `push_list_read` for what is new). Only
   `look_at_the_disk` asks for a reading, and no reply and no key waits for one.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,

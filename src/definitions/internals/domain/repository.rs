@@ -3,8 +3,9 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::kernel::hash::Version;
 use crate::kernel::node_id::NodeId;
-use crate::workspace::{FileMark, FilePath, ListedDefinition};
+use crate::workspace::{FileMark, FilePath, ListedDefinition, TextAndDefinitions};
 
 use super::fit::{Fitted, TypedWord, joined};
 
@@ -49,7 +50,18 @@ struct ListedFile {
 pub struct ReadFile {
     /// The mark that it had just before it was read.
     mark: FileMark,
+    /// `None` when it has no text to search: its bytes are not UTF-8, or too many.
+    #[expect(dead_code, reason = "the search for lines is to read it")]
+    text: Option<ReadText>,
     definitions: Vec<NamedDefinition>,
+}
+
+/// A text as it was read. The nodes and the lines of the definitions beside it are of this version.
+#[derive(Debug)]
+#[expect(dead_code, reason = "the search for lines is to read it")]
+struct ReadText {
+    text: Box<str>,
+    version: Version,
 }
 
 /// A definition with its long name.
@@ -194,11 +206,25 @@ fn the_best<R, K: Ord>(mut rows: Vec<R>, key: impl Fn(&R) -> K) -> Vec<R> {
 }
 
 impl ReadFile {
-    /// A file with these definitions, which had `mark` just before they were read.
-    pub fn of(mark: FileMark, definitions: Vec<ListedDefinition>) -> ReadFile {
+    /// A file with what was read of it, which had `mark` just before.
+    pub fn of(mark: FileMark, read: TextAndDefinitions) -> ReadFile {
+        let definitions = read.definitions.into_iter();
         ReadFile {
             mark,
-            definitions: definitions.into_iter().map(NamedDefinition::of).collect(),
+            text: Some(ReadText {
+                text: read.text.into(),
+                version: read.version,
+            }),
+            definitions: definitions.map(NamedDefinition::of).collect(),
+        }
+    }
+
+    /// A file with no text to search: its bytes are not UTF-8, or too many to read.
+    pub fn without_text(mark: FileMark) -> ReadFile {
+        ReadFile {
+            mark,
+            text: None,
+            definitions: Vec::new(),
         }
     }
 }

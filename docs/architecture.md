@@ -91,8 +91,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
   `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
   block is a node of one of its files, follows its changes and is found again in it; `definitions`' names its `FileMark`,
-  `FilePath`, `ListedDefinition` and `Refusal`, since its list is made of them; `review`'s names its `Author`,
-  `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its
+  `FilePath`, `ListedDefinition`, `Refusal` and `TextAndDefinitions`, since its list is made of them; `review`'s names its
+  `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`,
+  since its
   hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject may be
   refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
   `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
@@ -396,10 +397,11 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   attributes above it are its own, and a blank line between two methods is the `impl`'s. The query
   `definitions_holding` gives the smallest one that has both a first and a last line, for many such pairs at once.
   The query `deletion_of` works out what `delete_node` would take out, by the same code and with the same refusals, and
-  gives it as a typed edit. All three parse what was typed in a copy, with no lock held. The query `definitions_of` lists
-  those of one file that have their lines to themselves, each with the name of the one around it, as `FixedClock` for its
-  method `now`. It keeps no file open. The query `file_mark` tells whether such a list is still right without reading the
-  file: by the version of the text that is held, or by the stamp that the disk gives.
+  gives it as a typed edit. All three parse what was typed in a copy, with no lock held. The query `text_and_definitions`
+  gives the text of one file and those of its definitions that have their lines to themselves, each with its lines and the
+  name of the one around it, as `FixedClock` for its method `now`. Both are of one read, and it keeps no file open. The
+  query `file_mark` tells whether such a list is still right without reading the file: by the version of the text that is
+  held, or by the stamp that the disk gives.
 - **A change says what it takes back.** An undo and a redo are changes too, and each has the number of the typed
   edit that it took back (`ChangeMade::takes_back`), so that whoever follows a file can tell one from a key.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
@@ -1086,16 +1088,18 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-29-find-and-open-anything-design.md).
 
 - **`definitions`** holds the list of the repository that a person searches: each file in path order, and for each its
-  definitions with their long names (`FixedClock::now`) and the mark that it had just before it was read. It is a value
-  behind one lock (`SharedList`), which is held to take that value or to swap another in, and for nothing else: a search
-  goes on with the value it took. The list is in memory alone.
+  text, its definitions with their long names (`FixedClock::now`) and the mark that it had just before it was read. It is
+  a value behind one lock (`SharedList`), which is held to take that value or to swap another in, and for nothing else: a
+  search goes on with the value it took. The list is in memory alone, so it takes as many bytes as the repository has text.
 - **`read_the_repository`** brings it up to date. It lists the files and swaps their paths in, asks each for its mark
-  (`file_mark` of `workspace`) and reads those that have another one (`definitions_of`), 256 files at a time, and swaps
-  each part in. So only what changed is read, whatever changed it, and nobody has to say what that was: a key, an agent or
-  another program. The mark is asked for before the file is read, so a file that changes meanwhile is read again by the
-  next reading. It tells its caller of other files and of other definitions, and with nothing new it tells nothing. A
-  file over 2 MB, by the length in its mark, is listed as a file only: it is never read or parsed for definitions. The
-  port `Workers` does many files at once, on half of the machine's threads. A file whose reading panics ends alone.
+  (`file_mark` of `workspace`) and reads those that have another one (`text_and_definitions`), 256 files at a time, and
+  swaps each part in. So only what changed is read, whatever changed it, and nobody has to say what that was: a key, an
+  agent or another program. The mark is asked for before the file is read, so a file that changes meanwhile is read again
+  by the next reading, and the text, its version and the definitions are all of one read. It tells its caller of other
+  files and of other definitions, and with nothing new it tells nothing. A text over 2 MB is not parsed, and a language
+  that has no definitions never is. A file over 16 MB, by the length in its mark, is listed as a file only: no byte of it
+  is read. The port `Workers` does many files at once, on half of the machine's threads. A file whose reading panics ends
+  alone.
 - **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
   word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
