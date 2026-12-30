@@ -37,6 +37,9 @@ jobs:
       - run: cargo bench -p sorcerer-ide
         env:
           SORCERER_BENCH_REPORT_ONLY: "1"
+      - run: cargo bench -p sorcerer-ide-view
+        env:
+          SORCERER_BENCH_REPORT_ONLY: "1"
   conventions:
     timeout-minutes: 30
     # The repository's own rules (.sorcerer/spellbook/rules.toml) and module lists

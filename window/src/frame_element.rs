@@ -21,8 +21,8 @@ use crate::listeners::{
 use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
 use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows};
 use crate::shaped_rows::{
-    LINE_HEIGHT, MARGIN, past_the_margin, rows_that_fit, shaped, shaped_open_text,
-    width_of_a_space, x_of_column,
+    LINE_HEIGHT, MARGIN, columns_that_fit, past_the_margin, rows_that_fit, shaped,
+    shaped_open_text, width_of_a_space, x_of_column,
 };
 use crate::start_page::left_of_the_page;
 use crate::theme::Palette;
@@ -235,7 +235,7 @@ impl Element for FrameElement {
         (window.request_layout(style, [], cx), ())
     }
 
-    /// Holds the focus, works out the rows from the element's height, tells the window, and shapes
+    /// Holds the focus, works out the rows and columns from the element's size, tells the window, and shapes
     /// what it gives. The window then says how far on its way the text is.
     fn prepaint(
         &mut self,
@@ -249,8 +249,9 @@ impl Element for FrameElement {
         let focus = self.window.read(cx).focus_handle().clone();
         window.set_focus_handle(&focus, cx);
         let rows = rows_that_fit(bounds.size.height);
+        let columns = columns_that_fit(bounds.size.width, width_of_a_space(window));
         let (frame, palette) = self.window.update(cx, |document, cx| {
-            document.frame_of_rows(rows.saturating_sub(1), window, cx)
+            document.frame_of(rows.saturating_sub(1), columns, window, cx)
         });
         let still = still_frame_of(frame, palette, rows, bounds.size.width, window);
         on_its_way(still, &self.window, window, cx)
@@ -306,7 +307,7 @@ fn still_frame_of(
     let room = width - MARGIN;
     let status_row_x = x_of_the_status_row(&frame, &lines, open_text_line.as_ref(), room);
     let cursor = painted_cursor(&frame, &places, &lines, space, status_row_x);
-    let open_text = painted_open_text(cursor.as_ref(), open_text_line.as_ref());
+    let open_text = painted_open_text(cursor.as_ref(), open_text_line.as_ref(), room);
     let cursor = open_text.as_ref().map(cursor_after).or(cursor);
     let (composition, typed_so_far) = match frame.composition {
         Some(_) => (open_text, None),
@@ -400,16 +401,21 @@ fn open_text_of(frame: &Frame) -> Option<&str> {
     composed.or(frame.typed_so_far.as_deref())
 }
 
-/// The open text goes where the cursor would be without it, and nowhere when that is not shown.
+/// The open text goes where the cursor would be without it, and nowhere when that is not shown. Where it would go past
+/// `room`, the edge of the window, it begins as much further left as shows its end and the bar behind that: `日本` at the
+/// edge begins its own width and that of the bar before it.
 fn painted_open_text(
     cursor: Option<&PaintedCursor>,
     line: Option<&ShapedLine>,
+    room: Pixels,
 ) -> Option<PaintedOpenText> {
     let (cursor, line) = (cursor?, line?);
+    let width = line.width();
+    let its_end_is_seen = room - width - BAR_WIDTH;
     Some(PaintedOpenText {
         row: cursor.row,
-        x: cursor.x,
-        width: line.width(),
+        x: cursor.x.min(its_end_is_seen).max(px(0.)),
+        width,
         text: line.text.to_string(),
     })
 }

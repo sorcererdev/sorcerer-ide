@@ -38,6 +38,12 @@ pub(crate) fn rows_that_fit(height: Pixels) -> usize {
     (height / LINE_HEIGHT).floor().max(0.) as usize
 }
 
+/// The whole columns of ordinary characters that a width holds past the margin, where a space is `space` wide: 800 pixels
+/// hold 101 of 7.83.
+pub(crate) fn columns_that_fit(width: Pixels, space: Pixels) -> usize {
+    ((width - MARGIN) / space).floor().max(0.) as usize
+}
+
 /// One row shaped in the window's font. A run's length is its text's length in bytes.
 pub(crate) fn shaped(runs: &[PaintedRun], window: &Window) -> ShapedLine {
     shaped_with(runs, None, window)

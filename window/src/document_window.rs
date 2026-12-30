@@ -38,7 +38,7 @@ pub fn title_of(repository: &str) -> String {
 }
 
 /// The root of the window: the view of the document, the link to the core and what comes from it, the
-/// input method's text, the rows the view was last told it has, the part of a row the wheel
+/// input method's text, the rows and columns the view was last told it has, the part of a row the wheel
 /// has turned, where the pointer drags, the focus its element holds, the last key pressed, the
 /// theme, and what was painted last. The last key and what was painted are kept here for the
 /// tests.
@@ -62,6 +62,7 @@ pub struct DocumentWindow {
     /// the composition of it since.
     pub(crate) marked_by_the_system: Option<String>,
     rows_told: Option<usize>,
+    columns_told: Option<usize>,
     wheel: Wheel,
     /// The left button, while it is held and went down on the text. `None` when it went down off the text, or
     /// was let go.
@@ -132,6 +133,7 @@ impl DocumentWindow {
             stars: None,
             marked_by_the_system: None,
             rows_told: None,
+            columns_told: None,
             wheel: Wheel::default(),
             held: None,
             focus,
@@ -172,6 +174,11 @@ impl DocumentWindow {
         self.rows_told.unwrap_or(0)
     }
 
+    /// The number of columns the view was last told the window has: 0 before the first frame.
+    pub fn columns_asked(&self) -> usize {
+        self.columns_told.unwrap_or(0)
+    }
+
     /// What the window painted in its last frame; `None` before the first.
     pub fn painted(&self) -> Option<&Painted> {
         self.painted.as_ref()
@@ -187,16 +194,21 @@ impl DocumentWindow {
         &self.focus
     }
 
-    /// The frame for a window of `rows` rows of text, and the palette to paint it in. The view is
-    /// told the number of rows only when it is not the one it was told last.
-    pub(crate) fn frame_of_rows(
+    /// The frame for a window of `rows` rows of text and `columns` columns, and the palette to paint it in. The view is
+    /// told how many there are of each only when that is not what it was told last.
+    pub(crate) fn frame_of(
         &mut self,
         rows: usize,
+        columns: usize,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) -> (Frame, Palette) {
+        // It is painted at once, so there is no other frame to ask for.
+        if self.columns_told != Some(columns) {
+            self.give(Input::Width { columns }, window, cx);
+            self.columns_told = Some(columns);
+        }
         if self.rows_told != Some(rows) {
-            // It is painted at once, so there is no other frame to ask for.
             self.give(Input::Resize { rows }, window, cx);
             self.rows_told = Some(rows);
         }

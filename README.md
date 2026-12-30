@@ -97,6 +97,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo bench -p sorcerer-ide
+cargo bench -p sorcerer-ide-view
 ```
 
 The layout's rules are checked by `spellbook`, one of the

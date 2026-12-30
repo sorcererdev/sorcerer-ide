@@ -152,8 +152,9 @@ queries, only types and functions. Its design is in
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
   checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
-  the reply (`benches/type_in_blocks.rs`), and a third a search over the repository (`benches/find.rs`). CI runs
-  all three and reports the numbers without failing on
+  the reply (`benches/type_in_blocks.rs`), and a third a search over the repository (`benches/find.rs`). A fourth, of
+  the view, holds the breaking of a block's lines into rows to one (`view/benches/row_starts.rs`). CI runs
+  all four and reports the numbers without failing on
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
@@ -1186,13 +1187,16 @@ for the view's tests); the core never names them.
     be an undo back to the saved text, so the document is read again once, 250 ms later
     (`Input::AMomentPassed`). The **layout** (`layout.rs`: rows from
     blocks, a header row for each block and a gap before the header of every block but the first, only the
-    visible rows made, lines not wrapped, a tab drawn
+    visible rows made, a line longer than the window on several (`selections/row_starts.rs`), broken after a blank
+    where there is one, and in code hung two columns further in than the line, a tab drawn
     as spaces up to the next multiple of 4 columns, a `\r` before a line end not drawn) and the
     **scroll** (`scroll.rs`) are held with the copy by `shown_document.rs`. The first row of the window is
     always the header of the block that the top row belongs to (a gap belongs to the block above it), and the
-    rows below it are those from the one after the top on. So a line is seen only below the top row, and a
-    header stays in sight while its block is scrolled. Each block is drawn without its **hidden
-    indentation**, the run of blanks that all its lines with text shared when it came
+    rows below it are those from the one after the top on. So text is seen only below the top row, and a
+    header stays in sight while its block is scrolled. The window tells how many columns fit (`Input::Width`). A new
+    width leaves the row of the cursor as far down the window as it was, or with the cursor out of sight the first row
+    of text, and counts as no scrolling. Until a width is told each line has one row. Each block is drawn without its
+    **hidden indentation**, the run of blanks that all its lines with text shared when it came
     (`selections/hidden_indent.rs`); what is typed here does not change it, and a text from elsewhere has it
     worked out again. The **color** (`color/`: the
     grammars' own highlight queries, with more rules for Rust in `rust_highlights.scm`, as its grammar's own
@@ -1207,7 +1211,12 @@ for the view's tests); the core never names them.
     which also say what an operator takes from them. A position is in the file's text. A line has two
     places where it begins (`text.rs`): its start, which whole lines are taken by, and its left edge behind the
     hidden indentation, which columns count from and which motions and objects do not pass. Movement is by
-    `char`, not by grapheme. `indentation.rs` has the one rule for how deep a new line begins, and how wide a
+    `char`, not by grapheme. A block keeps where each of its rows begins beside where each line does, and works both
+    out again with each change of its text. A byte is on one row, the one that begins with it, and the blanks that a row
+    hangs by are no text (`row_of_text.rs`). `up`, `down` and half a window go by rows. With a count, behind an operator
+    and with whole lines selected `up` and `down` go by lines of the file (`Steps` in `targets.rs`), as those are what is
+    acted on. All other targets are of the text, however it is broken.
+    `indentation.rs` has the one rule for how deep a new line begins, and how wide a
     level is in a block: it goes by the drawn lines above and by brackets, not by a syntax tree, as the code
     does not parse while a line is broken, and no other file knows what a language has to do with it. The layout
     keeps the level beside the hidden indentation, and as long. A
@@ -1514,12 +1523,14 @@ for the view's tests); the core never names them.
   tested), and opens one window, titled with the repository's name, with
   `inactive_frame_interval: None` (see
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
-  one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
+  one element: it asks the view for a frame of as many rows and columns as fit (a fixed 20 px for each row, and
+  the width of a space for each column),
   and paints a band behind each header over the whole width (stronger for the block with the cursor),
   the marks of the lines to review in a margin of 8 px left of the text,
   the colors behind code, the selected columns, the cursor, the rows of text
   (`painted_rows.rs`), the open
-  composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
+  composition or what a begun sequence has typed (both drawn in one way, and further left where they would go past the
+  edge), the key list or the list to add
   from, just above the status row, and the prompt in the status row. An open panel is painted in place of the rows of
   text, in the colors that the palette has for a header, for plain code and for the status row, with the stronger band
   behind the row with its cursor. `shaped_rows.rs` turns a pixel into a

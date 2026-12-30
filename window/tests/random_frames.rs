@@ -75,8 +75,8 @@ enum Step {
     /// On a row, so many pixels from where the text begins. At rest, as else the two windows have other lines there.
     ClickAtRest(usize, f32),
     AnAgentsChange,
-    /// The window is so many rows high.
-    Resize(usize),
+    /// The window is so many rows high and about so many columns wide, in which the lines can wrap.
+    Resize(usize, usize),
 }
 
 impl Step {
@@ -85,7 +85,7 @@ impl Step {
             (0..=5, _) => Step::Keys(chance.one_of(&KEYS_THAT_CHANGE_NO_TEXT)),
             (6 | 7, _) => Step::Wheel(chance.below(50) as f32 - 25.),
             (8, _) => Step::ClickAtRest(chance.below(20), chance.below(200) as f32),
-            (9, _) => Step::Resize(3 + chance.below(30)),
+            (9, _) => Step::Resize(3 + chance.below(30), 5 + chance.below(95)),
             (_, WhoEdits::ThePerson) => Step::Keys(chance.one_of(&EDITS)),
             (_, WhoEdits::AnAgent) => Step::AnAgentsChange,
         }
@@ -93,7 +93,7 @@ impl Step {
 
     /// Whether the person moves the window with it. Nothing else slides the text.
     fn can_slide_the_text(self) -> bool {
-        !matches!(self, Step::AnAgentsChange | Step::Resize(_))
+        !matches!(self, Step::AnAgentsChange | Step::Resize(..))
     }
 }
 
@@ -148,9 +148,10 @@ impl TestWindow<'_> {
                     .change_now(agent, "one line\n        // and another");
                 self.link.bring_the_next_change();
             }
-            Step::Resize(rows) => {
-                let size = size(px(800.), LINE_HEIGHT * rows as f32);
-                self.cx.simulate_resize(size);
+            Step::Resize(rows, columns) => {
+                let width = px(8. * columns as f32);
+                self.cx
+                    .simulate_resize(size(width, LINE_HEIGHT * rows as f32));
             }
         }
         self.cx.run_until_parked();
