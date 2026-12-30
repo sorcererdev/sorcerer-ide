@@ -110,7 +110,9 @@ The rules above are the core's. The two other crates have their own, short:
   context the mapping declares.
 - **The view shows the core's text and no other.** What is typed is shown once the core has made the
   edit, but for two things drawn at the cursor: a composition that is still open, and what a begun
-  sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. A
+  sequence of keys has typed (the `j` of `j k`), which is sent only when the next key makes it text. The
+  blanks that a row begins with where a line goes on are drawn and are no text: no cursor goes into them and
+  nothing copies them. A
   block is drawn without the indentation its lines share, and only `view/src/actions/in_the_file.rs` turns
   an edit of the drawn text into one of the file. A
   change of the list of blocks is taken as the core pushes it, with no reading of the document; only a
@@ -120,6 +122,11 @@ The rules above are the core's. The two other crates have their own, short:
   reads its link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
   most. A third thread works out the colors of long blocks, and the window's own thread never waits for
   it.
+- **A line becomes rows in one place.** `view/src/selections/row_starts.rs` breaks a long line into rows, and a
+  block keeps where each row begins beside where each line does. All else asks `DocumentText` for a row: nothing
+  else compares a text with the width of the window. A byte is on one row, that which begins with it. `up` and
+  `down` go by rows; with a count, behind an operator and with whole lines selected they go by lines of the file.
+  The window tells how many columns fit, and breaks nothing.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`
