@@ -130,11 +130,15 @@ impl ReviewCore {
         }
     }
 
-    /// What the thread of the program does with the events: the documents follow them, and then the review.
+    /// What the thread of the program does with the events, one after another: the documents follow each, then the review,
+    /// and that is kept. It is kept once more at the end, as after a look at the disk.
     pub fn follow(&self) {
-        let events = self.core.announced.take();
-        documents_follow::follow_changes(&self.core.documents, &events);
-        follow_changes(&self.review, &events);
+        for event in self.core.announced.take() {
+            let event = std::slice::from_ref(&event);
+            documents_follow::follow_changes(&self.core.documents, event);
+            follow_changes(&self.review, event);
+            keep_review(&self.review);
+        }
         keep_review(&self.review);
     }
 

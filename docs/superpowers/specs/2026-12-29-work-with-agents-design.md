@@ -80,12 +80,21 @@ hunks. Every change to the file moves the hunks, by one of these rules:
    **As built:** whoever brings that text back, also a person who types it. Only an undo that puts its place back
    exactly comes before this.
 
-**Limits, as built.** Both come from a change of the disk, of which nobody tells what was meant.
+**Limits, as built.** The first two come from a change of the disk, of which nobody tells what was meant. The next two
+come from the moment at which the store is written.
+
 - A person types a letter in an agent's long line, which reviews it. The formatter divides the line in three, and `u`
   takes the letter out. Only the part that had the letter is to review again. To list the other two, each edit would
   have to carry its place through all later changes, and what a person typed there since would be listed as well.
 - The formatter puts a reviewed line between an agent's lines, or takes out one right beside them. That line is part of
   the hunk then: the row shows it, a reject does with it what it does with the hunk, and `u` takes that back.
+- A person has an unsaved key in an agent's line, and a save from before that key is followed only after an accept has
+  caught the file up past it. The next core may not list that line.
+- The core dies in the milliseconds between the write of a file and that of the store. The agent's lines that were saved
+  then count as the disk's, and are not listed.
+- `to_review` carries every line of every hunk: 20 new files of 60,000 lines are 51 MB and 318 ms.
+- For later: if `workspace` named the version that is saved, one rule would do, that the hunks at the saved text are
+  what is kept. It would take the place of the kept state and its guards, and of the third of these limits.
 
 **The rows are worked out when the list is read, and not kept.** A hunk belongs to the smallest definition
 (section 4 of "Comfortable to edit in") that has all its lines, and else to the rest of its file. So a file

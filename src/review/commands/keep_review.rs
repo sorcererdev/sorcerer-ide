@@ -46,7 +46,7 @@ fn has_unsaved_edits(review: &Review, file: &FilePath) -> bool {
 /// Whether the hunks of `file` are in the text that it has now. If they are not, a change waits to be followed, and that
 /// may be the discard of the very edits that the hunks are in.
 fn is_followed_to_the_text_now(review: &Review, reviewed: &Reviewed, file: &FilePath) -> bool {
-    let Some(hunks) = reviewed.hunks_of(file).filter(|it| !it.held().is_empty()) else {
+    let Some(hunks) = reviewed.hunks_of(file) else {
         return true;
     };
     let request = ChangesAfterRequest {

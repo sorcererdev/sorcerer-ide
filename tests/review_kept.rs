@@ -187,6 +187,22 @@ fn a_discard_gives_a_file_the_hunks_of_its_saved_text() {
     assert_eq!(core.in_short(FILE), hunk(5, "FIVE\n", "5\n"));
 }
 
+/// Both changes are made before the first of them is followed. The key alone leaves no hunk in a text that is not the
+/// file's any more, and that is not what is saved.
+#[test]
+fn a_key_in_an_agents_saved_line_and_its_discard_that_wait_together_leave_it_to_review() {
+    let store = TestStore::default();
+    let core = five_is_saved(&store);
+
+    let five = text_with_five().find("FIVE").unwrap();
+    core.types_unfollowed(Author::Person, FILE, five..five, "x");
+    discard(&core, FILE);
+
+    assert_eq!(core.in_short(FILE), hunk(5, "FIVE\n", "5\n"));
+    let next = next(&store, &text_with_five());
+    assert_eq!(next.in_short(FILE), hunk(5, "FIVE\n", "5\n"));
+}
+
 #[test]
 fn a_discard_of_an_agents_unsaved_line_leaves_nothing_to_review() {
     let core = ReviewCore::started(&TestStore::default(), &[(FILE, TEN)]);
