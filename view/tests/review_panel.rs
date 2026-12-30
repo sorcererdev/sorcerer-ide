@@ -651,6 +651,76 @@ fn a_new_file_is_deleted_only_after_a_yes() {
     assert_eq!(view.next_request(), accept(vec![new().as_seen()]));
 }
 
+/// The second `x` comes to a new file and asks about it. Nobody had seen that when the `y` was pressed.
+#[test]
+fn a_y_pressed_before_its_question_is_shown_deletes_nothing() {
+    let mut desk = Desk::on_version_a();
+    desk.core.agent_replaces(A_PATH, FN_NOW, NOW_WITH_A_NOTE);
+    desk.core.agent_makes_a_file("src/z_new.rs", "fn z() {}\n");
+    desk.take_all_that_is_told();
+    desk.press("space r");
+    let rejects = |desk: &Desk| {
+        let asked = desk.link.requests_seen().into_iter();
+        let rejects = asked.filter(|request| matches!(request, Request::Reject { .. }));
+        rejects.count()
+    };
+
+    desk.press_with_the_reply_held("x x y");
+    desk.let_the_reply_come();
+
+    assert_eq!(desk.view.status(), "delete src/z_new.rs, 1 line? y/n");
+    assert_eq!(rejects(&desk), 1);
+    desk.press("y");
+    assert_eq!(rejects(&desk), 2);
+    assert_eq!(panel(&desk.view).rows, []);
+}
+
+/// After a `y` the `x y` typed on would delete the next new file with no question seen. The wheel goes with the keys.
+#[test]
+fn what_is_pressed_behind_a_yes_answers_no_other_question() {
+    let new = |file: &str| {
+        let hunks = vec![hunk(1, 1, &[], &["line"])];
+        row(file, WireRowIs::NewFile, (1, 1), hunks)
+    };
+    let (one, two) = (new("src/one.rs"), new("src/two.rs"));
+    let rows = vec![one.clone(), two.clone()];
+    let mut view = view_with(vec![group(vec![agent(1, None, true)], rows)]);
+    press(&mut view, "j x y");
+    assert_eq!(view.next_request(), reject(vec![two.as_seen()]));
+    press(&mut view, "x");
+    view.take(Input::Wheel { rows: 1 });
+    press(&mut view, "y");
+    view.take(answered(Answer::Rejected {
+        done: vec![two.as_seen()],
+        changed: vec![],
+        refused: vec![],
+        group: None,
+        changes: vec![],
+    }));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.status(), "delete src/one.rs, 1 line? y/n");
+}
+
+/// The wheel takes the cursor along. The second `a` was pressed before it, so it is for the row the cursor was to go to.
+#[test]
+fn the_wheel_takes_its_turn_behind_the_keys_pressed_before_it() {
+    let rows: Vec<_> = (1..=60)
+        .map(|line| a_function(&format!("f{line}"), line))
+        .collect();
+    let mut view = view_with(vec![group(vec![agent(1, None, true)], rows)]);
+    press(&mut view, "a a");
+    view.take(Input::Wheel { rows: 10 });
+    press(&mut view, "a");
+
+    assert_eq!(view.next_request(), accept(vec![seen("f1", 1)]));
+    view.take(accepted(vec![seen("f1", 1)], vec![]));
+    assert_eq!(view.next_request(), accept(vec![seen("f2", 2)]));
+    view.take(accepted(vec![seen("f2", 2)], vec![]));
+    // The window begins on line 10 of the list, below the header and the functions 3 to 11.
+    assert_eq!(view.next_request(), accept(vec![seen("f12", 12)]));
+}
+
 #[test]
 fn a_row_that_cannot_be_turned_back_says_why_and_stays() {
     let from = "src/old.rs".to_string();
@@ -844,13 +914,58 @@ fn g_keeps_the_place_and_what_is_open() {
     let mut view = view_with(three_functions());
     press(&mut view, "j tab g x");
     view.next_request();
-    let rows = vec![a_function("new", 1), a_function("a", 2), a_function("b", 3)];
+    let moved = |name: &str, number, line| {
+        let hunks = vec![hunk(number, line, &[], &["new"])];
+        row("src/a.rs", definition("fn", name), (line, line), hunks)
+    };
+    let rows = vec![moved("new", 4, 1), moved("a", 1, 2), moved("b", 2, 3)];
     let groups = vec![group(vec![agent(1, None, true)], rows)];
     view.take(answered(Answer::ToReview { groups }));
 
     assert!(at_the_cursor(&view).starts_with("▾ fn b"));
     assert_eq!(read(&view).len(), 6);
     assert_eq!(view.next_request(), None);
+}
+
+/// Two functions of one name in a file are two rows. Each is known again by the hunks it has, on whatever line they are.
+#[test]
+fn g_tells_two_functions_of_one_name_apart() {
+    let new_at = |line, number| {
+        let hunks = vec![hunk(number, line, &[], &["new"])];
+        row("src/a.rs", definition("fn", "new"), (line, line), hunks)
+    };
+    let of_both = |rows| vec![group(vec![agent(1, None, true)], rows)];
+    let mut view = view_with(of_both(vec![new_at(5, 1), new_at(50, 2)]));
+    press(&mut view, "j tab g");
+    view.next_request();
+    view.take(answered(Answer::ToReview {
+        groups: of_both(vec![new_at(6, 1), new_at(51, 2)]),
+    }));
+
+    let expected = [
+        "to review: 2 changes by 1 agent",
+        "▾ session 1  14:05",
+        "    ▸ fn new  a.rs  6   +1",
+        "    ▾ fn new  a.rs  51  +1",
+        "        51 + new",
+    ];
+    assert_eq!(read(&view), expected);
+    assert!(at_the_cursor(&view).starts_with("▾ fn new"));
+}
+
+/// A renamed file has no hunk to know it by. It is the same row by its path and by the one it had.
+#[test]
+fn g_keeps_the_place_on_a_renamed_file() {
+    let from = "src/old.rs".to_string();
+    let renamed = row("src/new.rs", WireRowIs::Renamed { from }, (1, 9), vec![]);
+    let with = |rows| vec![group(vec![agent(1, None, true)], rows)];
+    let mut view = view_with(with(vec![a_function("a", 1), renamed.clone()]));
+    press(&mut view, "j g");
+    view.next_request();
+    let groups = with(vec![renamed, a_function("a", 1), a_function("b", 2)]);
+    view.take(answered(Answer::ToReview { groups }));
+
+    assert!(at_the_cursor(&view).starts_with("renamed from src/old.rs"));
 }
 
 /// What the person's own keys tell of is no news to them.
@@ -867,6 +982,24 @@ fn ones_own_accept_and_reject_do_not_say_that_the_code_changed() {
     desk.take_all_that_is_told();
     assert_eq!(read(&desk.view), ["nothing here"]);
     assert_eq!(desk.text().matches("// a note").count(), 1);
+}
+
+/// The core tells once more what was in the file before it has seen that it went. An agent that makes the file again is
+/// news, though the changes to it count from the first again.
+#[test]
+fn ones_own_delete_of_a_new_file_does_not_say_that_the_code_changed() {
+    let mut desk = Desk::on_version_a();
+    desk.core.agent_makes_a_file("src/z_new.rs", "fn z() {}\n");
+    desk.take_all_that_is_told();
+    desk.press("space r x y");
+    desk.take_all_that_is_told();
+    assert_eq!(read(&desk.view), ["nothing here"]);
+
+    desk.core.agent_makes_a_file("src/z_new.rs", "fn z() {}\n");
+    desk.take_all_that_is_told();
+
+    let title = format!("nothing here    {CHANGED_SINCE}");
+    assert_eq!(read(&desk.view), [title]);
 }
 
 /// The reject of `at` puts two lines back above `now`, whose row is not read again.
@@ -1067,6 +1200,32 @@ fn enter_on_a_row_that_is_gone_marks_it_and_stays() {
         "▸ fn at   fixed_clock.rs  changed: g reads it again"
     );
     assert_eq!(desk.text().matches("// a note").count(), 1);
+}
+
+/// The wheel comes behind the `enter`, so the row that is found gone is still the one with the cursor.
+#[test]
+fn the_wheel_behind_an_enter_has_no_other_row_marked() {
+    let rows: Vec<_> = (1..=60)
+        .map(|line| a_function(&format!("f{line}"), line))
+        .collect();
+    let of_an_agent = |rows| vec![group(vec![agent(1, None, true)], rows)];
+    let mut view = view_with(of_an_agent(rows.clone()));
+    press(&mut view, "enter");
+    view.next_request().unwrap();
+    view.take(Input::Wheel { rows: 10 });
+    let groups = of_an_agent(rows[1..].to_vec());
+    view.take(answered(Answer::ToReview { groups }));
+
+    let is_marked = |view: &View| {
+        let rows = panel(view).rows.into_iter();
+        let marked = rows.filter(|row| row.is == PanelRowIs::ChangedSince);
+        marked.map(|row| row.text).collect::<Vec<_>>()
+    };
+    assert_eq!(is_marked(&view), Vec::<String>::new());
+    view.take(Input::Wheel { rows: -10 });
+    let marked = is_marked(&view);
+    assert!(marked[0].starts_with("    ▸ fn f1 "), "{marked:?}");
+    assert_eq!(marked.len(), 1);
 }
 
 #[test]

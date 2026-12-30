@@ -37,6 +37,14 @@ impl View {
         self.keys.question()
     }
 
+    /// Opens `question`. Every question opens here: what was pressed before nobody had read it is no answer to it and is
+    /// let go, a click too. With `x x y` pressed at once in the panel, the second `x` may ask whether to delete a file, and
+    /// the `y` is then for nothing.
+    pub(super) fn open_the_question(&mut self, question: Question) {
+        self.exchange.let_go_of_all_in_line();
+        self.keys.set_question(Some(question));
+    }
+
     /// Closes the question, if it is open.
     pub(crate) fn close_the_question(&mut self) {
         self.keys.set_question(None);
@@ -95,7 +103,7 @@ impl View {
         match reply {
             Reply::Ok(Answer::Definition {
                 found: Some(definition),
-            }) => self.open_the_question(definition),
+            }) => self.ask_about(definition),
             Reply::Ok(Answer::Definition { found: None }) => self.ask_nothing_saying(NO_DEFINITION),
             Reply::Ok(_) => self.ask_nothing_saying(NO_ANSWER_ABOUT_A_DEFINITION),
             Reply::Refused(refusal) => match refusal.reason.as_str() {
@@ -126,13 +134,12 @@ impl View {
         }
     }
 
-    /// Opens the question. What was pressed before nobody had read it is no answer to it and is let go, a click too.
-    fn open_the_question(&mut self, definition: &WireDefinition) {
-        let Some(question) = Question::about(definition) else {
-            return self.ask_nothing_saying(SHARES_A_LINE);
-        };
-        self.exchange.let_go_of_all_in_line();
-        self.keys.set_question(Some(question));
+    /// Asks whether to delete `definition`, if it can be.
+    fn ask_about(&mut self, definition: &WireDefinition) {
+        match Question::about(definition) {
+            Some(question) => self.open_the_question(question),
+            None => self.ask_nothing_saying(SHARES_A_LINE),
+        }
     }
 
     /// There is nothing to ask, and the row that waits ends with `why`. The keys in line were pressed for the

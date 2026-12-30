@@ -1,8 +1,8 @@
 //! What the panel asks of the core: the list, what becomes of a row, and the way from a row to its code.
 
 use sorcerer_ide::protocol::messages::{
-    Request, WireBlock, WireNode, WireNodeToAdd, WirePlace, WireReviewGroup, WireReviewRow,
-    WireRowIs, WireRowSeen,
+    Request, WireBlock, WireHunk, WireNode, WireNodeToAdd, WirePlace, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireRowSeen,
 };
 
 use crate::choosing::WHOLE_FILE;
@@ -20,7 +20,7 @@ pub(crate) enum ReviewStep {
         rows: Vec<WireRowSeen>,
     },
     /// The list once more, for where a row is now: others may have changed the file since it was read.
-    Find(SoughtRow),
+    Find(WireReviewRow),
     /// The nodes of the file, as no block shows the place.
     NodesOf(PlaceInAFile),
     /// The node that has the place, as the bottom block.
@@ -32,14 +32,6 @@ pub(crate) enum ReviewStep {
 pub enum Decision {
     Accept,
     Reject,
-}
-
-/// The row that the person goes to the code of, by what stays the same while its lines move.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SoughtRow {
-    pub file: String,
-    /// The numbers of its hunks. A renamed file has none.
-    pub hunks: Vec<u64>,
 }
 
 /// The first line to review of a row, as it is now.
@@ -99,26 +91,31 @@ impl Decision {
     }
 }
 
-impl SoughtRow {
-    /// Where the row is in the list `groups`, which was read just now. `None` where none of its hunks is to review any
-    /// more.
-    pub(crate) fn place_in(&self, groups: &[WireReviewGroup]) -> Option<PlaceInAFile> {
-        let rows = groups.iter().flat_map(|group| &group.rows);
-        let mut rows = rows.filter(|row| row.file == self.file);
-        let of = |line, definition| PlaceInAFile {
-            file: self.file.clone(),
-            line,
-            definition,
-        };
-        if self.hunks.is_empty() {
-            return rows.any(|row| row.hunks.is_empty()).then(|| of(1, None));
-        }
-        rows.find_map(|row| {
-            let mut hunks = row.hunks.iter();
-            let first = hunks.find(|hunk| self.hunks.contains(&hunk.number))?;
-            Some(of(first.first_line, lines_of_its_definition(row)))
-        })
-    }
+/// Whether `one` and `other`, of two readings, are the same row: they share a hunk, or where neither has any they are the
+/// same thing in the same file, as a renamed file is. Two functions `new` of one file have other hunks and are two rows.
+pub(crate) fn are_the_same_row(one: &WireReviewRow, other: &WireReviewRow) -> bool {
+    let share_a_hunk = || one.hunks.iter().any(|hunk| has_the_hunk(other, hunk));
+    let have_none = || one.hunks.is_empty() && other.hunks.is_empty() && one.what == other.what;
+    one.file == other.file && (share_a_hunk() || have_none())
+}
+
+fn has_the_hunk(row: &WireReviewRow, hunk: &WireHunk) -> bool {
+    row.hunks
+        .iter()
+        .any(|its_own| its_own.number == hunk.number)
+}
+
+/// Where the first line to review of `sought` is in the list `groups`, which was read just now. `None` where the row is
+/// not there any more.
+pub(crate) fn place_of(sought: &WireReviewRow, groups: &[WireReviewGroup]) -> Option<PlaceInAFile> {
+    let mut rows = groups.iter().flat_map(|group| &group.rows);
+    let row = rows.find(|row| are_the_same_row(sought, row))?;
+    let first = row.hunks.iter().find(|hunk| has_the_hunk(sought, hunk));
+    Some(PlaceInAFile {
+        file: row.file.clone(),
+        line: first.map_or(1, |hunk| hunk.first_line),
+        definition: lines_of_its_definition(row),
+    })
 }
 
 /// The lines of the definition that a row is of.

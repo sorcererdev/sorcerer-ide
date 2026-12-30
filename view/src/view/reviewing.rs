@@ -1,7 +1,8 @@
 //! What a person does in the panel of what agents changed, and what the core says to it.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireRowRefused, WireRowSeen,
+    Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireReviewRow, WireRowRefused,
+    WireRowSeen,
 };
 
 use crate::actions::action::PanelAction;
@@ -12,7 +13,7 @@ use crate::exchange::Way;
 use crate::frame::Panel;
 use crate::review_panel::{Left, ReviewPanel, ToDecide};
 use crate::review_rows::joined_text;
-use crate::review_step::{Decision, PlaceInAFile, ReviewStep, SoughtRow};
+use crate::review_step::{Decision, PlaceInAFile, ReviewStep, place_of};
 use crate::to_review::SaidToReview;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
@@ -78,7 +79,7 @@ impl View {
         match panel.to_decide(decision) {
             ToDecide::Now(rows) => self.have_the_rows_decided(decision, rows),
             ToDecide::Ask(question) => {
-                self.keys.set_question(Some(question));
+                self.open_the_question(question);
                 Ran::GoesOn
             }
             ToDecide::Nothing(why) => {
@@ -209,8 +210,8 @@ impl View {
     // --- Going to the code ---
 
     /// Goes to `row` in the block that shows it, or has a block of it added first. `groups` is the list as it is now.
-    fn go_to_where_it_is_now(&mut self, row: &SoughtRow, groups: &[WireReviewGroup]) {
-        let Some(place) = row.place_in(groups) else {
+    fn go_to_where_it_is_now(&mut self, row: &WireReviewRow, groups: &[WireReviewGroup]) {
+        let Some(place) = place_of(row, groups) else {
             self.in_the_panel(ReviewPanel::mark_the_row_at_the_cursor);
             return self.exchange.let_go_of_the_keys_in_line();
         };

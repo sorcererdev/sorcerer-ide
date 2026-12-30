@@ -14,7 +14,7 @@ use crate::question::Question;
 use crate::review_rows::{
     Columns, NamesOfSeveral, Widths, about_the_agent_text, agents_text, count_text,
 };
-use crate::review_step::{Decision, SoughtRow};
+use crate::review_step::{Decision, are_the_same_row};
 use crate::scroll::Scroll;
 
 const NOTHING_HERE: &str = "nothing here";
@@ -423,7 +423,7 @@ impl ReviewPanel {
     }
 
     /// The row whose code the person wants to see, or why there is none.
-    pub(crate) fn row_to_go_to(&self) -> Result<SoughtRow, String> {
+    pub(crate) fn row_to_go_to(&self) -> Result<WireReviewRow, String> {
         let Some(entry) = self.entries.get(self.cursor) else {
             return Err(NOTHING_HERE.to_string());
         };
@@ -432,10 +432,7 @@ impl ReviewPanel {
             Some(row) if row.what == WireRowIs::DeletedFile => {
                 Err(format!("{} is deleted", row.file))
             }
-            Some(row) => Ok(SoughtRow {
-                file: row.file.clone(),
-                hunks: row.hunks.iter().map(|hunk| hunk.number).collect(),
-            }),
+            Some(row) => Ok(row.clone()),
         }
     }
 
@@ -491,7 +488,9 @@ impl ReviewPanel {
         for (file, rejected) in by_file {
             match rejected {
                 Rejected::Lines => *self.changes.entry(file.clone()).or_default() += 1,
-                Rejected::File => {
+                // The core may say once more what was in it, and says then that nothing is left.
+                Rejected::FileThatGoes => {}
+                Rejected::FileThatComes => {
                     self.changes.remove(file);
                 }
             }
@@ -553,11 +552,14 @@ impl ReviewPanel {
     // --- What others do meanwhile ---
 
     /// The core told what is to review in `file` after its change number `change`: `what` is left there. It is no news
-    /// when that change is in the rows, as after an accept, or is the person's own reject.
+    /// when that change is in the rows, as after an accept, or is the person's own reject. Once the core has said that
+    /// nothing is left in a file with no row, all that it says of it later is news: a deleted file that is made again
+    /// counts its changes from the first.
     pub(crate) fn hear_of(&mut self, file: &str, change: u64, what: Left) {
         let has_a_row = self.changes_left().any(|row| row.file == file);
-        let is_later = self.changes.get(file).is_none_or(|last| change > *last);
-        if is_later && (has_a_row || what == Left::Something) {
+        if what == Left::Nothing && !has_a_row {
+            self.changes.remove(file);
+        } else if self.changes.get(file).is_none_or(|last| change > *last) {
             self.is_not_sure_of_the_code();
         }
     }
@@ -573,16 +575,18 @@ impl ReviewPanel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Rejected {
     Lines,
-    File,
+    /// A new file is deleted.
+    FileThatGoes,
+    /// A deleted file is there again, or a renamed one is at its old path.
+    FileThatComes,
 }
 
 impl Rejected {
     fn by_a_reject_of(row: &WireReviewRow) -> Rejected {
         match row.what {
             WireRowIs::Definition { .. } | WireRowIs::RestOfFile => Rejected::Lines,
-            WireRowIs::NewFile | WireRowIs::DeletedFile | WireRowIs::Renamed { .. } => {
-                Rejected::File
-            }
+            WireRowIs::NewFile => Rejected::FileThatGoes,
+            WireRowIs::DeletedFile | WireRowIs::Renamed { .. } => Rejected::FileThatComes,
         }
     }
 }
@@ -648,14 +652,14 @@ impl Entry {
         }
     }
 
-    /// Whether `other`, of another reading, is of the same agents, or of the same part of the same file.
+    /// Whether `other`, of another reading, is of the same agents, or is the same row.
     fn is_of_the_same(&self, other: &Entry) -> bool {
         match (&self.is, &other.is) {
             (EntryIs::Header { agents, .. }, EntryIs::Header { agents: others, .. }) => {
                 agents == others
             }
             (EntryIs::Change { row, .. }, EntryIs::Change { row: other, .. }) => {
-                (&row.file, &row.what) == (&other.file, &other.what)
+                are_the_same_row(row, other)
             }
             _ => false,
         }

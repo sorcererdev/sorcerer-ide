@@ -129,7 +129,8 @@ impl KeyState {
         prompt
     }
 
-    /// Opens `question`, or closes the one that is open, and has the context say so. No prompt is open then.
+    /// Opens `question`, or closes the one that is open, and has the context say so. No prompt is open then. The view
+    /// opens one with `open_the_question` only, which lets go of the keys in line.
     pub fn set_question(&mut self, question: Option<Question>) {
         if self.question != question {
             self.context = self.context.with_the_question(question.as_ref());

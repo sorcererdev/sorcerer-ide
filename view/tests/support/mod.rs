@@ -6,6 +6,8 @@ pub mod asked;
 
 pub mod by_hand;
 
+pub mod chance;
+
 pub mod clipboard;
 
 pub mod core;
@@ -13,6 +15,8 @@ pub mod core;
 pub mod documents;
 pub mod keys;
 pub mod recording_link;
+
+pub use chance::Chance;
 
 pub use clipboard::Clipboard;
 

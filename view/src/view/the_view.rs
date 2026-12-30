@@ -174,6 +174,9 @@ impl View {
     /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
     /// waits for the window, which reads the clipboard, in the same way.
     ///
+    /// The wheel over the text is taken at once, as it changes only what is shown. Over the panel it takes the cursor
+    /// along, which says what the next key is for: so it has its turn like a key.
+    ///
     /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
     /// person can go on moving in the copy. With another connection the document is read as at the start,
     /// and what is pressed before it has come waits for it.
@@ -198,6 +201,9 @@ impl View {
                 self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
                 self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
+            }
+            Input::Wheel { rows } if self.has_the_panel_open() => {
+                self.take_in_turn(InLine::Pointed(Pointed::Wheel { rows }));
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),

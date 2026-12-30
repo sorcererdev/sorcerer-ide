@@ -124,6 +124,11 @@ and new lines, and `a` and `x` send it. If the core's hunks give another hash th
 marked `changed`, and the person reads again. **My choice:** the list changes only by `g` and by the rows
 that the person's own key took out. An agent that works meanwhile changes the panel's first row and the
 bars, never the rows under the cursor. Two windows have two readings, and the same guard.
+**As built:** what is pressed ahead of the core's answers is done in the order it was pressed, and the wheel over the
+panel has its turn among the keys, as it takes the cursor along. A question that opens lets go of all that was pressed
+before it, so a `y` answers only a question that was shown. After `g` a row is the same one if it has a hunk of the one
+before, and so two functions `new` of a file are told apart. One with no hunk is known by its file and what it is. A `g`
+in the same moment as a `y` that deletes a file may list the file once more, and a key on that row is refused.
 
 ### The cases, on paper
 | Case | What follows |

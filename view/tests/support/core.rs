@@ -15,6 +15,8 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::delete_node::{DeleteNodeRequest, delete_node};
 use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -100,6 +102,23 @@ impl TestCore {
         });
     }
 
+    /// Has an agent take that node out, with the comments above it.
+    pub fn agent_takes_out(&self, file: &str, first_line: &str) {
+        self.told_of_in("main", file, || {
+            self.taken_out_by_an_agent(file, first_line)
+        });
+    }
+
+    /// Has an agent make `file`, which no block shows, with `text`.
+    pub fn agent_makes_a_file(&self, file: &str, text: &str) {
+        let request = CreateFileRequest {
+            file: FilePath::new(file).unwrap(),
+            text: text.to_string(),
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        create_file(&self.workspace, &request).unwrap();
+    }
+
     /// Waits until all is told of what was done to `file` and answered so far. Every link that watches then has
     /// it in line: the changes, and which nodes the blocks are once the typed text was parsed.
     ///
@@ -168,6 +187,17 @@ impl TestCore {
             author: Author::Session(SessionNumber::FIRST),
         };
         number_of_the_change(&insert_node(&self.workspace, &request).unwrap().events)
+    }
+
+    /// Makes the agent's deletion, and gives its number.
+    fn taken_out_by_an_agent(&self, file: &str, first_line: &str) -> u64 {
+        let file = FilePath::new(file).unwrap();
+        let request = DeleteNodeRequest {
+            node: held(&self.node_starting_with(&file, first_line)),
+            file,
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        number_of_the_change(&delete_node(&self.workspace, &request).unwrap().events)
     }
 
     /// Has an agent put `text` in place of the function number `which` of `file`, counted from 0 and around its end.

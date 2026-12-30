@@ -109,7 +109,7 @@ struct Turns {
 pub(crate) enum InLine {
     /// A key.
     Pressed(Press),
-    /// A click or a drag. The wheel does not wait.
+    /// A click or a drag, or the wheel over the panel. Over the text the wheel does not wait.
     Pointed(Pointed),
     /// An action asked for by name.
     Action(Action),

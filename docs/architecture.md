@@ -1108,7 +1108,8 @@ names them.
   before anything else there is to say, and the context `prompt` is
   then `question`. One that shares a line with other code cannot be deleted, so the row says that and nothing is
   asked. While it is open only `answer_yes`, `cancel` and the wheel run: whatever else a key or a click is
-  bound to, it is `cancel`. What was pressed before the question was there is let go. A push or a reading leaves it
+  bound to, it is `cancel`. Every question opens in one place, `open_the_question`, which lets go of all that was pressed
+  before the question was there. A push or a reading leaves it
   open, as the core refuses a definition that changed; the close of the connection closes it. `answer_yes` sends the
   node that was named, with the hash of its lines. Until the answer comes what the core tells is passed over, and the
   document is read after it, so the cursor is at one place whatever comes first: on the nearest line of the file, else
@@ -1141,9 +1142,10 @@ names them.
   list, and the frame then has a `Panel` and neither rows nor a cursor: a title, and as many rows as fit, each with its
   text and what it is (`PanelRowIs`: a header, a change, one that changed since, an old or a new line). A header and its
   changes, and a change and its lines, open and close with `open_row`. `review_rows.rs` cuts long names and has the
-  columns under one another. The list stays as it was read. `accept` and `reject` send the row as it was read, with the
-  `seen` that the core checks, and only the rows that the reply names as done go. After a reject the rows below it in the
-  file have the lines that they are on now. One that changed or was refused stays
+  columns under one another. The list stays as it was read. Another reading keeps the cursor and what is open on the same
+  rows, which are known again by their hunks (`are_the_same_row`). `accept` and `reject` send the row as it was read, with
+  the `seen` that the core checks, and only the rows that the reply names as done go. After a reject the rows below it in
+  the file have the lines that they are on now. One that changed or was refused stays
   and is marked, and the keys in line behind it are let go. Each row has the change of its file that it was read at, so
   the title says that the code changed since after any other change of those files or of one with something to review,
   but not after the person's own accept or reject. `review_step.rs` has each request and what its answer is for.
@@ -1154,6 +1156,8 @@ names them.
   The editor's own context `panel` is `review` while it is open and else `closed`. While it is not `closed` only the
   layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
   What the cursor and the selections are is still said by the layers of the document. A click and a drag are `cancel`.
+  The wheel takes the cursor of the panel along, so it has its turn in line behind the keys pressed before it. Over the
+  text it changes only what is shown and never waits.
   `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection closes, and
   says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.

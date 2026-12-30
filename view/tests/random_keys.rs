@@ -20,7 +20,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::to_review::Margin;
 use support::by_hand::text_of_main;
-use support::{A_PATH, Desk, press, run};
+use support::{A_PATH, Chance, Desk, press, run};
 
 /// Among these are some that leave another text without the rule for a cursor in a block that begins inside a line.
 const SEEDS: std::ops::Range<u64> = 60..80;
@@ -758,20 +758,4 @@ fn a_line_by(chance: &mut Chance) -> Vec<String> {
     typed
         .chain(repeat_n("backspace".to_string(), taken_out))
         .collect()
-}
-
-/// Numbers that look random and are the same on every run.
-struct Chance(u64);
-
-impl Chance {
-    /// A number from 0 up to `count`, but not `count`.
-    fn below(&mut self, count: usize) -> usize {
-        let next = self.0.wrapping_mul(6_364_136_223_846_793_005);
-        self.0 = next.wrapping_add(1_442_695_040_888_963_407);
-        usize::try_from(self.0 >> 33).unwrap() % count
-    }
-
-    fn is_one_in(&mut self, count: usize) -> bool {
-        self.below(count) == 0
-    }
 }
