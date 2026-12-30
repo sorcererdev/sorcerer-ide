@@ -204,6 +204,56 @@ fn more_than_256_paths_are_refused() {
     assert_eq!(refusal.reason, "too_many_paths");
 }
 
+/// Ten files of 60,000 bytes are more work than one reply may be. The window asks again for what is not in it.
+#[test]
+fn what_it_has_not_come_to_is_not_in_the_reply_and_is_when_it_is_asked_again() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    let mut left: Vec<String> = (0..10).map(|number| format!("{number}.rs")).collect();
+    for file in &left {
+        disk.write(file, &"fn a() {}\n".repeat(6_000));
+    }
+
+    let mut replies = Vec::new();
+    while !left.is_empty() {
+        let asked: Vec<&str> = left.iter().map(String::as_str).collect();
+        let (folders, files) = inside(&core, &["", "src"], &asked);
+        assert_eq!(folders.len(), 2, "the folders come first");
+        assert!(files.iter().all(|file| file.is == "listed"));
+        let given: Vec<String> = files.into_iter().map(|file| file.file).collect();
+        assert_eq!(given, left[..given.len()], "in the order that was asked");
+        replies.push(given.len());
+        left.drain(..given.len());
+    }
+
+    assert!(replies.len() > 1 && replies[0] > 1, "{replies:?}");
+}
+
+/// So a path that takes long is given at last, and none is asked for ever.
+#[test]
+fn the_first_path_is_always_in_the_reply() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    disk.write("long.rs", &"fn a() {}\n".repeat(60_000));
+    disk.write("b.rs", "fn b() {}\n");
+
+    let (_, files) = inside(&core, &[], &["long.rs", "b.rs"]);
+
+    let files: Vec<&str> = files.iter().map(|file| &*file.file).collect();
+    assert_eq!(files, ["long.rs"]);
+}
+
+/// None of them is parsed.
+#[test]
+fn long_files_that_have_no_definitions_are_no_work() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    let long = "1\n".repeat(400_000);
+    disk.write("a.json", &long);
+    disk.write("b.json", &long);
+
+    let (_, files) = inside(&core, &[], &["a.json", "b.json", A_PATH]);
+
+    assert_eq!(files.len(), 3);
+}
+
 #[test]
 fn it_is_read_and_written_as_json() {
     let request = r#"{"ask":"inside","folders":["","src"],"files":["src/lib.rs"]}"#;

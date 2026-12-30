@@ -154,8 +154,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   one. A definition that is shown already is gone to. One that holds blocks of the document takes
   their place. `escape`, or `backspace` on an empty line, closes the list.
 - `space f` opens a file in the same way, by a few letters of its path. Files that Git ignores, such as `.env`, are listed
-  below all others and fainter. Those of an ignored folder with more than 1,000 files, such as `target/`, are not: type
-  the whole path of one, and it is the first row.
+  below all others and fainter. Those of an ignored folder with more than 1,000 files and folders in it, such as
+  `target/`, are not: type the whole path of one, and it is the first row.
+
 - `space s p` finds a text in all files of the repository, with what is not saved yet. A blank is part of the text, and
   one with no capital finds both cases, as with `/`. Each line that has it is listed with its file, its number and the
   definition it is in, the first 200 of them. `enter` shows that definition, or the whole file where the line is in none,

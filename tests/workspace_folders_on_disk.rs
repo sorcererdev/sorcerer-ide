@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide::workspace::queries::definitions_in::definitions_in;
 use sorcerer_ide::workspace::queries::every_file::{MOST_IN_AN_IGNORED_FOLDER, every_file};
 use sorcerer_ide::workspace::queries::file_to_git::file_to_git;
 use sorcerer_ide::workspace::queries::folder::{FolderNow, folder};
@@ -142,20 +143,51 @@ fn the_rules_of_a_repository_inside_end_there() {
 }
 
 #[test]
-fn an_ignored_folder_of_1001_files_is_not_listed_and_one_of_1000_is() {
+fn an_ignored_folder_of_1001_entries_is_not_listed_and_one_of_1000_is() {
     let dir = repository("/dist\n/target\n", &[]);
-    for number in 0..MOST_IN_AN_IGNORED_FOLDER {
-        write(dir.path(), &format!("dist/{}/{number}.js", number % 3), "");
-        let object = format!("target/{}/{number}.o", number % 3);
-        write(dir.path(), &object, "");
+    let folders = 3;
+    for number in 0..MOST_IN_AN_IGNORED_FOLDER - folders {
+        let folder = number % folders;
+        write(dir.path(), &format!("dist/{folder}/{number}.js"), "");
+        write(dir.path(), &format!("target/{folder}/{number}.o"), "");
     }
     write(dir.path(), "target/one_more.o", "");
 
     let ignored = ignored(&dir);
 
-    assert_eq!(ignored.len(), 1_000);
+    assert_eq!(ignored.len(), 997);
     assert!(ignored.iter().all(|path| path.starts_with("dist/")));
     assert_eq!(to_git(&dir, "target/1/1.o"), Some(ToGit::Ignored));
+}
+
+/// A walk to the end of 200,000 empty folders would take each reading seconds.
+#[test]
+fn folders_with_nothing_in_them_count_too() {
+    let dir = repository("/cache\n", &["cache/a.txt"]);
+    for number in 0..MOST_IN_AN_IGNORED_FOLDER {
+        fs::create_dir(dir.path().join(format!("cache/{number}"))).unwrap();
+    }
+
+    assert_eq!(ignored(&dir), [""; 0]);
+}
+
+/// As with `data/*` and `!data/.gitkeep`, which keep the folder itself.
+#[test]
+fn the_ignored_files_straight_in_a_kept_folder_are_listed_up_to_1000() {
+    let dir = repository(
+        "/data/*\n!/data/.gitkeep\n",
+        &["data/.gitkeep", "data/in/a"],
+    );
+    let numbers = 0..MOST_IN_AN_IGNORED_FOLDER;
+    for number in numbers {
+        write(dir.path(), &format!("data/{number}"), "");
+    }
+    assert_eq!(ignored(&dir).len(), 1_001);
+
+    write(dir.path(), "data/one_more", "");
+
+    assert_eq!(ignored(&dir), ["data/in/a"]);
+    assert_eq!(kept(&dir), [".gitignore", "data/.gitkeep"]);
 }
 
 #[test]
@@ -223,6 +255,28 @@ mod links {
 
         assert_eq!(ignored(&dir), ["target/a.o"]);
         assert_eq!(kept(&dir), [".gitignore"]);
+    }
+
+    /// Not even whether a file is there is said, also of one whose text would not be read.
+    #[test]
+    fn what_is_defined_behind_a_link_to_outside_is_refused() {
+        let outside = TempDir::new().unwrap();
+        write(outside.path(), "a.json", "{}");
+        let dir = repository("", &[]);
+        symlink(outside.path(), dir.path().join("linked")).unwrap();
+        symlink(outside.path().join("a.json"), dir.path().join("a.json")).unwrap();
+        let workspace = workspace_on(&dir);
+
+        for path in [
+            "linked/a.json",
+            "linked/gone.json",
+            "linked/gone.rs",
+            "a.json",
+        ] {
+            let found = definitions_in(&workspace, &FilePath::new(path).unwrap(), 1_000);
+            let is_refused = matches!(found, Err(Refusal::PathOutsideTheRoot { .. }));
+            assert!(is_refused, "{path}: {found:?}");
+        }
     }
 
     /// Git tells them apart by their bytes, and the core has no path for them.

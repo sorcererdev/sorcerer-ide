@@ -70,6 +70,7 @@ use crate::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node}
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::definitions_in::{DefinitionsIn, definitions_in};
+use crate::workspace::queries::file_mark::file_mark;
 use crate::workspace::queries::files::files;
 use crate::workspace::queries::folder::folder;
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
@@ -634,11 +635,19 @@ fn wire_marks(marks: Vec<Range<usize>>) -> Vec<(usize, usize)> {
     marks.map(|mark| (mark.start, mark.end)).collect()
 }
 
+/// The work of one reply to an `Inside`, in bytes that are parsed: about 20 ms, once the last path has gone over it.
+const WORK_OF_A_REPLY: u64 = 200_000;
+
+/// Reading a folder takes as long as parsing so many bytes, and so many more for each entry in it.
+const WORK_OF_A_FOLDER: u64 = 5_000;
+const WORK_OF_AN_ENTRY: u64 = 10;
+
 /// The most paths that one `Inside` may name.
 const MOST_PATHS: usize = 256;
 
 /// `Inside`: what is in each folder and what is defined in each file. One that is gone or refused says so for itself, so
-/// the others are given.
+/// the others are given. The next request of the connection waits for this one, so it does a moment's work and leaves out
+/// what it has not come to.
 fn what_is_inside(
     workspace: &Workspace,
     folders: &[String],
@@ -651,12 +660,36 @@ fn what_is_inside(
             format!("{paths} paths are more than the {MOST_PATHS} that one request may name."),
         ));
     }
-    let folders = folders.iter().map(|path| wire_folder(workspace, path));
-    let files = files.iter().map(|file| wire_file_inside(workspace, file));
-    Ok(Answer::Inside {
-        folders: folders.collect(),
-        files: files.collect(),
-    })
+    let mut work_done = 0;
+    let folders = until_it_is_enough(folders, &mut work_done, |path| {
+        let folder = wire_folder(workspace, path);
+        let work = work_of(&folder);
+        (folder, work)
+    });
+    let files = until_it_is_enough(files, &mut work_done, |file| {
+        wire_file_inside(workspace, file)
+    });
+    Ok(Answer::Inside { folders, files })
+}
+
+/// The answers to `paths` in their order, up to the one with which the `work_done` for this reply is enough. `answered`
+/// gives the answer to one and the work that it was. The first path of a reply is answered however much work it is, so
+/// whoever asks again for what is left out comes to an end.
+fn until_it_is_enough<T>(
+    paths: &[String],
+    work_done: &mut u64,
+    answered: impl Fn(&str) -> (T, u64),
+) -> Vec<T> {
+    let mut answers = Vec::new();
+    for path in paths {
+        if *work_done >= WORK_OF_A_REPLY {
+            break;
+        }
+        let (answer, work) = answered(path);
+        *work_done += work;
+        answers.push(answer);
+    }
+    answers
 }
 
 fn wire_folder(workspace: &Workspace, path: &str) -> WireFolder {
@@ -692,27 +725,41 @@ fn wire_entry(entry: Entry) -> WireEntry {
     }
 }
 
-fn wire_file_inside(workspace: &Workspace, file: &str) -> WireFileInside {
+/// What reading `folder` costs, in bytes that could be parsed in the same time.
+fn work_of(folder: &WireFolder) -> u64 {
+    let entries = folder.entries.len() + folder.more;
+    WORK_OF_A_FOLDER + WORK_OF_AN_ENTRY * entries as u64
+}
+
+/// What `inside` says of the file, and how many bytes were parsed for that.
+fn wire_file_inside(workspace: &Workspace, file: &str) -> (WireFileInside, u64) {
     let with_nothing = |is: &str, reason: Option<String>| WireFileInside {
         file: file.to_string(),
         is: is.to_string(),
         definitions: Vec::new(),
         reason,
     };
-    let found =
-        FilePath::new(file).and_then(|file| definitions_in(workspace, &file, LONGEST_FILE_PARSED));
-    match found {
-        Ok(DefinitionsIn::Listed(definitions)) => WireFileInside {
-            definitions: definitions
-                .into_iter()
-                .map(wire_definition_inside)
-                .collect(),
-            ..with_nothing("listed", None)
-        },
-        Ok(DefinitionsIn::DoesNotParse) => with_nothing("does_not_parse", None),
-        Ok(DefinitionsIn::HasNone) => with_nothing("has_none", None),
-        Err(Refusal::NoSuchFile { .. }) => with_nothing("gone", None),
-        Err(refusal) => with_nothing("refused", Some(refusal.text())),
+    let path = match FilePath::new(file) {
+        Ok(path) => path,
+        Err(refusal) => return (with_nothing("refused", Some(refusal.text())), 0),
+    };
+    let length = || match file_mark(workspace, &path) {
+        Ok(Some(mark)) => mark.length(),
+        Ok(None) | Err(_) => 0,
+    };
+    match definitions_in(workspace, &path, LONGEST_FILE_PARSED) {
+        Ok(DefinitionsIn::Listed(definitions)) => {
+            let definitions = definitions.into_iter().map(wire_definition_inside);
+            let inside = WireFileInside {
+                definitions: definitions.collect(),
+                ..with_nothing("listed", None)
+            };
+            (inside, length())
+        }
+        Ok(DefinitionsIn::DoesNotParse) => (with_nothing("does_not_parse", None), length()),
+        Ok(DefinitionsIn::HasNone) => (with_nothing("has_none", None), 0),
+        Err(Refusal::NoSuchFile { .. }) => (with_nothing("gone", None), 0),
+        Err(refusal) => (with_nothing("refused", Some(refusal.text())), 0),
     }
 }
 

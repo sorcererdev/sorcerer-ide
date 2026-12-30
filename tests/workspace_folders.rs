@@ -155,6 +155,21 @@ fn every_file_has_the_ignored_ones_apart() {
     assert_eq!(files(&workspace).unwrap(), every.kept);
 }
 
+/// Another program wrote it after it was made here. Before that nobody can say what Git would do with it.
+#[test]
+fn a_file_made_here_that_is_there_and_ignored_is_listed_once() {
+    let (workspace, disk) = workspace_with(&["src/a.rs"]);
+    disk.ignore("k.sec");
+    create(&workspace, "k.sec");
+    assert_eq!(every_file(&workspace).unwrap().kept.len(), 2);
+
+    disk.write("k.sec", "theirs");
+
+    let every = every_file(&workspace).unwrap();
+    assert_eq!(every.kept, [file("src/a.rs")]);
+    assert_eq!(every.ignored, [file("k.sec")]);
+}
+
 #[test]
 fn an_ignored_folder_with_too_many_files_is_left_out_whole() {
     let (workspace, disk) = workspace_with(&["target/debug/a.o"]);

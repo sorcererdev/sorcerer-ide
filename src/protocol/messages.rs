@@ -125,7 +125,8 @@ pub enum Request {
     /// `{"ask":"find","what":"definitions","typed":"now clock"}`.
     Find { what: WireWhat, typed: String },
     /// What is in each of these folders and no deeper, and what is defined in each of these files, for a tree of them. The
-    /// root is the folder `""`. More than 256 paths are refused as `too_many_paths`. Read as JSON:
+    /// root is the folder `""`. More than 256 paths are refused as `too_many_paths`. The core answers as many as it can in a
+    /// moment, at least one, and leaves the others out, to be asked for again. Read as JSON:
     /// `{"ask":"inside","folders":["","src"],"files":["src/lib.rs"]}`.
     Inside {
         folders: Vec<String>,
@@ -722,7 +723,8 @@ pub enum Answer {
         #[serde(default)]
         more: bool,
     },
-    /// What is inside each path of an `Inside`, in its order. One that is gone or refused says so for itself.
+    /// What is inside the paths of an `Inside`, the folders first, each in its order. One that is gone or refused says so for
+    /// itself. A path that is not in it was not come to: ask for it again. There is always one, if any was named.
     Inside {
         folders: Vec<WireFolder>,
         files: Vec<WireFileInside>,

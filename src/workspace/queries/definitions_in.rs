@@ -9,7 +9,9 @@ use crate::workspace::internals::domain::open_files::OpenFiles;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_mark::file_mark;
-use crate::workspace::queries::file_now::{file_first_read, in_nodes, text_of_a_file_not_open};
+use crate::workspace::queries::file_now::{
+    file_first_read, in_nodes, refuse_another_spelling, text_of_a_file_not_open,
+};
 
 /// What is defined in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +31,7 @@ pub enum DefinitionsIn {
 ///
 /// An open file is listed as it is held, with its unsaved edits, and is not parsed again when it was parsed already. Any
 /// other is read from the disk once and stays closed. Refused as `NoSuchFile` when no file is there, and as `NotUtf8` when
-/// it has no text.
+/// it has no text. A path through a link is refused whatever is there, as in every look.
 ///
 /// A query changes nothing and never calls a command, so it can run while a command is running.
 pub fn definitions_in(
@@ -38,6 +40,10 @@ pub fn definitions_in(
     longest_parsed: usize,
 ) -> Result<DefinitionsIn, Refusal> {
     let open = workspace.open.now()?;
+    if open.get(file).is_none() {
+        // It comes before all else: a link out of the repository must not tell even whether a file is there.
+        refuse_another_spelling(workspace, file)?;
+    }
     let mark = file_mark(workspace, file)?;
     let mark = mark.ok_or_else(|| Refusal::NoSuchFile { file: file.clone() })?;
     if !has_a_language_with_definitions(workspace, file) || mark.length() > longest_parsed as u64 {

@@ -255,36 +255,45 @@ fn ignored_files_of_each(folders: &[&Path], kept: &HashSet<&Path>, most: usize) 
 }
 
 /// The plain files in `folder` that Git ignores, where `kept` has all that it does not. The files of an ignored folder in
-/// it are among them, unless there are more than `most` of those. A folder that cannot be read is passed over.
+/// it are among them, unless there is more than `most` in that. So are those straight in it, as with a rule `data/*`,
+/// unless there are more than `most` of them. A folder that cannot be read is passed over.
 fn ignored_files_of(folder: &Path, kept: &HashSet<&Path>, most: usize) -> Vec<PathBuf> {
-    let mut ignored = Vec::new();
+    let mut straight_in_it = Vec::new();
+    let mut in_its_folders = Vec::new();
     for (path, kind) in paths_in(folder) {
         if kept.contains(path.as_path()) {
             continue;
         }
-        if kind.is_file() {
-            ignored.push(path);
-        } else if kind.is_dir() {
-            ignored.extend(files_below(path, most).unwrap_or_default());
+        if kind.is_dir() {
+            in_its_folders.extend(files_below(path, most).unwrap_or_default());
+        } else if kind.is_file() && straight_in_it.len() <= most {
+            // One more than `most` is enough to say that there are too many.
+            straight_in_it.push(path);
         }
     }
-    ignored
+    if straight_in_it.len() <= most {
+        in_its_folders.extend(straight_in_it);
+    }
+    in_its_folders
 }
 
-/// The plain files in `folder` and in the folders below it, or `None` once there are more than `most`. No link is
-/// followed.
+/// The plain files in `folder` and in the folders below it, or `None` once more than `most` entries were looked at
+/// in them all. Folders and links count too, so an ignored folder of 200,000 empty folders is given up as soon as one of
+/// 200,000 files. No link is followed.
 fn files_below(folder: PathBuf, most: usize) -> Option<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut folders = vec![folder];
+    let mut looked_at = 0;
     while let Some(folder) = folders.pop() {
         for (path, kind) in paths_in(&folder) {
+            looked_at += 1;
+            if looked_at > most {
+                return None;
+            }
             if kind.is_dir() {
                 folders.push(path);
             } else if kind.is_file() {
                 files.push(path);
-            }
-            if files.len() > most {
-                return None;
             }
         }
     }

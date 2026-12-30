@@ -267,18 +267,21 @@ impl Files for InMemoryFiles {
 
     fn list_with_ignored(&self, most_in_a_folder: usize) -> Result<Listed, String> {
         let mut kept = Vec::new();
-        let mut by_rule: BTreeMap<String, Vec<FilePath>> = BTreeMap::new();
+        let mut by_folder: BTreeMap<String, Vec<FilePath>> = BTreeMap::new();
         for file in self.file_paths() {
             match self.rule_that_ignores(&file) {
-                Some(rule) => by_rule.entry(rule).or_default().push(file),
+                // It is counted with the others straight in its folder.
+                Some(rule) if rule == file.as_str() => {
+                    let folder = rule.trim_end_matches(file.name()).to_string();
+                    by_folder.entry(folder).or_default().push(file);
+                }
+                Some(rule) => by_folder.entry(rule).or_default().push(file),
                 None => kept.push(file),
             }
         }
-        let is_listed = |rule: &str, files: &[FilePath]| {
-            files.len() <= most_in_a_folder || files[0].as_str() == rule
-        };
-        let ignored = by_rule.into_iter();
-        let ignored = ignored.filter(|(rule, files)| is_listed(rule, files));
+        let ignored = by_folder
+            .into_iter()
+            .filter(|(folder, files)| entries_of(folder, files) <= most_in_a_folder);
         Ok(Listed {
             kept,
             ignored: ignored.flat_map(|(_, files)| files).collect(),
@@ -306,4 +309,20 @@ impl Files for InMemoryFiles {
         };
         Ok(Some(by_name.into_iter().filter_map(entry).collect()))
     }
+}
+
+/// How much is in the ignored `folder` that has these `files`, with the folders below it counted. A name that ends with a
+/// slash, and the empty one, is of a folder that is kept, where only the ignored files straight in it count.
+fn entries_of(folder: &str, files: &[FilePath]) -> usize {
+    if folder.is_empty() || folder.ends_with('/') {
+        return files.len();
+    }
+    let fronts_of = |file: &FilePath| {
+        let path = file.as_str();
+        let ends = path.match_indices('/').map(|(at, _)| at);
+        let below = ends.filter(|at| *at > folder.len());
+        below.map(|at| path[..at].to_string()).collect::<Vec<_>>()
+    };
+    let folders: BTreeSet<String> = files.iter().flat_map(fronts_of).collect();
+    files.len() + folders.len()
 }

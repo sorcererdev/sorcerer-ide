@@ -40,6 +40,8 @@ const FILES_IN_THE_LARGE: usize = 20_000;
 /// As many as are listed of an ignored folder, and as are given of any.
 const FULL: &str = "dist";
 const FILES_IN_THE_FULL: usize = 1_000;
+/// A long file as people write them.
+const REAL_CODE: &str = include_str!("../src/protocol/commands/answer.rs");
 
 /// So many runs that one slow one is not the 99th percentile.
 const RUNS_OF_A_FOLDER: usize = 300;
@@ -55,6 +57,7 @@ fn main() {
         one_folder(&workspace, FULL, 2),
         one_folder(&workspace, LARGE, 25),
         what_is_inside_20_folders(&workspace),
+        one_reply_for_many_files(),
         the_list_of_files(&workspace),
         a_later_reading(&workspace),
     ];
@@ -113,6 +116,28 @@ fn what_is_inside_20_folders(workspace: &Arc<Workspace>) -> Result {
     let budget = Duration::from_millis(10);
     let name = "`inside` for 20 folders of 50 entries";
     measure(name, budget, RUNS_OF_A_FOLDER, || (), |()| ask())
+}
+
+/// One reply to a window that asks for more than one reply may be: long files of real code, which are parsed each time.
+fn one_reply_for_many_files() -> Result {
+    let repository = TempDir::new().expect("a temporary folder");
+    let files: Vec<String> = (0..50).map(|number| format!("f{number}.rs")).collect();
+    for file in &files {
+        std::fs::write(repository.path().join(file), REAL_CODE).expect("the file is written");
+    }
+    let (workspace, _) = Workspace::real(repository.path().to_path_buf());
+    let protocol = protocol_over(&Arc::new(workspace));
+    let request = Request::Inside {
+        folders: Vec::new(),
+        files,
+    };
+    let ask = || serde_json::to_string(&answer(&protocol, request.clone()));
+    let name = format!(
+        "one reply of `inside` for 50 files of {} bytes",
+        REAL_CODE.len()
+    );
+    let budget = Duration::from_millis(30);
+    measure(&name, budget, RUNS_OF_A_FOLDER, || (), |()| ask())
 }
 
 /// The protocol over the workspace on the disk. No other feature is asked anything.

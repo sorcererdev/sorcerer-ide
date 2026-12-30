@@ -117,8 +117,10 @@ pub trait Files: Send + Sync {
     fn list(&self) -> Result<Vec<FilePath>, String>;
 
     /// The files that `list` gives, and apart from them the plain files that Git ignores. An ignored folder that has more
-    /// than `most_in_a_folder` files, with those of the folders in it, gives none of them, and no more of it is looked at.
-    /// So a `target/` of 200,000 files costs little. No file is read, and nothing in `.git` is given. An `Err` is as for
+    /// than `most_in_a_folder` entries at any depth, folders counted too, gives none, and no more of it is looked at.
+    /// So a `target/` of 200,000 files costs little. The ignored files straight in a folder that is kept, as with a rule
+    /// `data/*`, are given unless there are more than that of them. No file is read, and nothing in `.git` is given. An
+    /// `Err` is as for
     /// `list`.
     fn list_with_ignored(&self, most_in_a_folder: usize) -> Result<Listed, String>;
 

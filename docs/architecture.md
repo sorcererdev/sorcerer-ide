@@ -383,9 +383,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   it. The query `folder` gives what one folder holds, each entry with whether Git ignores it (`ToGit`), folders first, and
   at most 1,000 entries with the number of those left out. It walks from the root down to that folder and opens no folder
   beside the way, as the rules of each folder on the way count. A link is named with where it leads and is not
-  followed. The query `every_file` gives the files that Git keeps and, apart from them, those that it ignores, but for all
-  those of an ignored folder with more than 1,000: `.env` and a small `dist/` are given, and `target/` is not. The query
-  `file_to_git` says of one path what it is to Git, if a file is there. None of them reads a file.
+  followed. The query `every_file` gives the files that Git keeps and, apart from them, those that it ignores: `.env` and
+  a small `dist/` are given, and `target/` is not. An ignored folder with more than 1,000 entries at any depth, folders
+  counted too, gives none, and so do the ignored files straight in one kept folder when there are more than 1,000 (a rule
+  `data/*`). A file made here that is not saved counts as kept, as there is nothing on the disk yet to ask the rules
+  about. The query `file_to_git` says of one path what it is to Git, if a file is there. None of them reads a file.
+
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -1168,8 +1171,12 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   asked by a window that shows a tree. It gives what is in each folder and no deeper (`folder` of `workspace`), and what
   is defined in each file with the node that `add_block` takes (`definitions_in`). A file of a language without
   definitions and one over 2 MB say `has_none`, and no byte of them is read. A path that is gone or refused says so for
-  itself, so one that went does not hide the others. Only more than 256 paths are refused as a whole. It is answered with
-  no command lock and changes nothing, and it does not ask the list of the repository, so it needs no reading.
+  itself, so one that went does not hide the others. Only more than 256 paths are refused as a whole. **One reply is a
+  moment's work.** The core answers the folders and then the files until it has parsed 200,000 bytes, which is about
+  20 ms, and always one path at least. What it has not come to is not in the reply: it is still due, and is asked for
+  again. One file of nearly 2 MB takes its 155 ms. It is answered with no command lock and changes nothing, and it does
+  not ask the list of the repository, so it needs no reading.
+
 
 ## The view and the window
 
