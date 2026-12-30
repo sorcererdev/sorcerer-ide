@@ -88,8 +88,14 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
             let lines = listed(BUILT_IN, keys);
             let line = lines.iter().find(|line| line.keys == added).unwrap();
             // Out of a visual mode `space n` leaves that too.
-            assert!(line.actions.starts_with(&action.text()), "{keys}");
-            assert!(line.sentence.starts_with(sentence_of(&action)), "{keys}");
+            let leaves_the_mode = added == "space n" && keys != "space ?";
+            let set = Action::of_text("set mode normal").unwrap();
+            let then = leaves_the_mode.then_some(&set);
+            let actions: Vec<&Action> = std::iter::once(&action).chain(then).collect();
+            let texts: Vec<String> = actions.iter().map(|action| action.text()).collect();
+            let sentences: Vec<&str> = actions.iter().map(|action| sentence_of(action)).collect();
+            assert_eq!(line.actions, texts.join(", "), "{keys}");
+            assert_eq!(line.sentence, sentences.join(" "), "{keys}");
         }
         let typing = listed(BUILT_IN, "space ? i");
         assert!(typing.iter().all(|line| line.keys != added));

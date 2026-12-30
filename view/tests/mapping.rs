@@ -508,6 +508,7 @@ fn the_panel_has_its_own_keys() {
         "find_file",
         "close_panel",
         "new_file",
+        "set mode normal",
         "close_panel",
         "search_lines",
         "close_panel",

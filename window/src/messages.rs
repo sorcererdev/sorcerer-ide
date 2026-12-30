@@ -316,11 +316,11 @@ impl DocumentWindow {
         }
     }
 
-    /// Times the next step of the stars while they are to move: the start page shows, the window is the active one and
+    /// Times the next step of the stars while they are to move: a star is in sight, the window is the active one and
     /// the movement is on. A step that is timed already goes on, whatever comes meanwhile. Else there is no timer.
     pub(crate) fn follow_the_stars(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
         let are_to_move =
-            self.view.shows_the_start_page() && window.is_window_active() && !cx.reduce_motion();
+            self.view.shows_stars() && window.is_window_active() && !cx.reduce_motion();
         self.stars = are_to_move.then(|| {
             let timed = self.stars.take();
             timed.unwrap_or_else(|| DocumentWindow::time_the_stars(window, cx))

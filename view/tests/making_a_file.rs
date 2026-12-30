@@ -4,15 +4,17 @@
 mod support;
 
 use sorcerer_ide::protocol::commands::answer::answer;
-use sorcerer_ide::protocol::messages::{Message, Reply, Request, WirePlace};
+use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request, WirePlace};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
-use support::asked::edits_sent;
-use support::by_hand::text_of_main;
+use std::collections::VecDeque;
+use std::ops::Range;
+use support::asked::{edits_in, edits_sent};
+use support::by_hand::{answered, list_changed, refused, text_of_main};
 use support::{
-    A_PATH, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, block, document, head, press,
-    view_of_blocks_with_mapping,
+    A_PATH, Chance, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, block, document, document_at, head,
+    press, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -24,6 +26,8 @@ const FIXED_CLOCK: &str = "pub struct FixedClock {";
 const FOLDER: &str = "src/platform/adapters/";
 
 const NO_NAME: &str = "type the name of the file";
+
+const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
 fn line(view: &View) -> Option<String> {
     view.frame().prompt
@@ -143,10 +147,25 @@ fn an_operator_that_waits_is_given_up() {
     let mut desk = Desk::on_nodes(&[AT]);
     let text = desk.text();
 
-    desk.press("d space n");
+    desk.press("d space n w x");
 
     assert_eq!(desk.view.context("waiting"), Some("nothing"));
+    assert_eq!(line(&desk.view), Some(format!("{FOLDER}wx")));
     assert_eq!(desk.text(), text);
+}
+
+/// Asked for while a person types, on the blank line that `o` has begun. The blanks go out before the prompt opens.
+#[test]
+fn an_indent_that_nobody_typed_after_goes_out_first() {
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == insert and prompt == closed\"\nkeys.\"ctrl-a\" = \"new_file\"\n";
+    let mut desk = Desk::on_a_file(own, "a.rs", "fn a() {\n    one();\n}\n");
+
+    desk.press("j o");
+    assert_eq!(desk.text(), "fn a() {\n    one();\n    \n}\n");
+    desk.press("ctrl-a x");
+
+    assert_eq!(line(&desk.view).as_deref(), Some("x"));
+    assert_eq!(desk.text(), "fn a() {\n    one();\n\n}\n");
 }
 
 // --- The file --------------------------------------------------------------------------------------
@@ -215,14 +234,35 @@ fn a_visual_mode_is_left() {
 /// Nor does it stay where there was no text to select.
 #[test]
 fn a_visual_mode_is_left_in_an_empty_document_too() {
-    let mut desk = Desk::on_nodes(&[]);
+    for mode in ["v", "V"] {
+        let mut desk = Desk::on_nodes(&[]);
 
-    desk.press("v");
-    name_a_file(&mut desk, "x.rs");
-    desk.press("enter");
+        desk.press(mode);
+        desk.press("space n");
+        assert_eq!(said(&desk.view), None);
+        desk.press("x . r s enter");
 
-    assert_eq!(files(&desk), ["x.rs"]);
-    assert_eq!(desk.view.context("mode"), Some("normal"));
+        assert_eq!(files(&desk), ["x.rs"]);
+        assert_eq!(desk.view.context("mode"), Some("normal"));
+        assert_eq!(desk.view.status(), "main  1 block");
+    }
+}
+
+/// The list of what is to review keeps the mode, and what is selected behind it.
+#[test]
+fn a_visual_mode_is_left_out_of_the_panel_too() {
+    for mode in ["v", "V"] {
+        let mut desk = Desk::on_nodes(&[AT]);
+
+        desk.press(mode);
+        desk.press("l space r");
+        desk.press("space n");
+        assert_eq!(said(&desk.view), None);
+        assert!(desk.view.selections()[0].is_empty());
+        desk.press("x enter i a b");
+
+        assert_eq!(desk.view.blocks()[1].text, "ab");
+    }
 }
 
 #[test]
@@ -432,18 +472,52 @@ fn it_goes_below_the_block_that_the_cursor_is_in_by_then() {
 }
 
 #[test]
-fn the_link_closes_while_the_file_is_awaited() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-    press(&mut view, "space n x enter i x");
-    assert_eq!(view.next_request(), Some(create("src/x")));
+fn the_link_closes_while_a_person_types() {
+    let mut desk = Desk::on_nodes(&[AT]);
+    let text = desk.text();
+    name_a_file(&mut desk, "a");
 
-    view.take(Input::LinkClosed);
-    assert_closed(&view);
-    view.take(Input::LinkOpened);
-    view.take(document(vec![block(1, "one\n")]));
+    desk.lose_the_connection();
+    assert_eq!(said(&desk.view).as_deref(), Some(CORE_IS_GONE));
+    press(&mut desk.view, "x enter");
+    assert_eq!(line(&desk.view), Some(format!("{FOLDER}ax")));
+    desk.connect_again();
+    assert_eq!(said(&desk.view), None);
+    desk.press("d d");
 
-    assert_eq!(view.next_request(), None);
-    assert_eq!(view.blocks()[0].text, "one\n");
+    let new = format!("{FOLDER}axdd");
+    assert_eq!(line(&desk.view).as_ref(), Some(&new));
+    assert_eq!((edits_sent(&desk), desk.text()), (vec![], text));
+    desk.press("enter");
+    assert_eq!(files(&desk), [A_PATH, &new]);
+}
+
+/// Nothing is asked again by itself, and the `i x` was for the file. The line is there, and `enter` does it all, whether
+/// the file was made or not.
+#[test]
+fn the_link_closes_behind_enter() {
+    let the_making: fn(&mut Desk) = |_| ();
+    let the_adding: fn(&mut Desk) = have_one_answered;
+    for come_to in [the_making, the_adding] {
+        let mut desk = Desk::on_nodes(&[AT]);
+        let text = desk.text();
+        let new = format!("{FOLDER}x");
+        press(&mut desk.view, "space n x enter i x");
+        come_to(&mut desk);
+        desk.view.next_request().unwrap();
+
+        desk.lose_the_connection();
+        desk.link.forget_the_requests_seen();
+        desk.connect_again();
+        assert_eq!(line(&desk.view).as_ref(), Some(&new));
+        desk.press("i q");
+
+        assert_eq!(line(&desk.view), Some(format!("{new}iq")));
+        assert_eq!((edits_sent(&desk), desk.text()), (vec![], text));
+        desk.press("backspace backspace enter");
+        assert_eq!(files(&desk), [A_PATH, &new]);
+        assert_closed(&desk.view);
+    }
 }
 
 /// A key typed ahead opens the prompt also where the block that it was pressed in is gone: else the letters of the path
@@ -463,4 +537,196 @@ fn it_opens_behind_a_block_that_is_gone() {
 
     assert!(line(&desk.view).is_some_and(|line| line.ends_with("xdd")));
     assert_eq!(desk.view.blocks()[0].text, text);
+}
+
+// --- Keys at random moments ------------------------------------------------------------------------
+
+const SEEDS: Range<u64> = 0..400;
+
+/// More `enter`s than in life, and an `escape` now and then. After a `/` the line names no file. `i`, `x` and `d` would
+/// change the code.
+const KEYS: [&str; 11] = [
+    "enter",
+    "enter",
+    "enter",
+    "/",
+    "backspace",
+    "i",
+    "x",
+    "d",
+    "d",
+    "j",
+    "escape",
+];
+
+/// Refusals come at any moment, and the link closes and opens at any. Until the block has come, or an `escape` was
+/// handled, the prompt is open with every letter that was typed for it: so none was a command. What is typed behind the
+/// `enter` goes into the new file and never into the code.
+#[test]
+fn no_key_that_was_typed_for_the_file_reaches_the_code() {
+    for seed in SEEDS {
+        let mut naming = NamingAFile::of(seed);
+        while naming.is_open && naming.log.len() < 80 {
+            naming.goes_on();
+        }
+    }
+}
+
+/// How the link is, as far as it matters to a key that is pressed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkIs {
+    Open,
+    Closed,
+    /// There is another one, whose document has not come. Every key waits.
+    Opening,
+}
+
+/// A person who names a file, a core that answers when chance says so, and what the view has to make of it.
+struct NamingAFile {
+    view: View,
+    chance: Chance,
+    /// What the core has not answered yet.
+    asked: Option<Request>,
+    /// The line, with every letter that was typed for it and not let go.
+    line: String,
+    /// The keys that are not handled yet.
+    waiting: VecDeque<&'static str>,
+    /// The file that an `enter` has asked for.
+    making: Option<String>,
+    is_open: bool,
+    link: LinkIs,
+    log: Vec<String>,
+}
+
+impl NamingAFile {
+    fn of(seed: u64) -> NamingAFile {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
+        press(&mut view, "space n");
+        NamingAFile {
+            view,
+            chance: Chance(seed),
+            asked: None,
+            line: "src/".to_string(),
+            waiting: VecDeque::new(),
+            making: None,
+            is_open: true,
+            link: LinkIs::Open,
+            log: vec![format!("seed {seed}")],
+        }
+    }
+
+    /// One key, one answer, or a link that closes or opens. Then the view is as it has to be.
+    fn goes_on(&mut self) {
+        match self.chance.below(8) {
+            0..5 => self.a_key_is_pressed(),
+            5..7 => self.the_core_answers(),
+            _ => self.the_link_changes(),
+        }
+        if self.is_open {
+            self.asked = self.asked.take().or_else(|| self.view.next_request());
+            self.assert_the_line_has_every_key();
+        }
+    }
+
+    fn a_key_is_pressed(&mut self) {
+        let key = KEYS[self.chance.below(KEYS.len())];
+        self.log.push(key.to_string());
+        self.waiting.push_back(key);
+        press(&mut self.view, key);
+        self.handle_the_keys();
+    }
+
+    /// It closes, and all that was awaited or waited is given up. Or there is another one.
+    fn the_link_changes(&mut self) {
+        if self.link == LinkIs::Closed {
+            self.log.push("link opens".to_string());
+            self.view.take(Input::LinkOpened);
+            self.link = LinkIs::Opening;
+        } else {
+            self.log.push("link closes".to_string());
+            self.view.take(Input::LinkClosed);
+            self.link = LinkIs::Closed;
+            self.asked = None;
+            self.making = None;
+            self.waiting.clear();
+        }
+    }
+
+    fn the_core_answers(&mut self) {
+        if self.link == LinkIs::Opening {
+            self.log.push("document".to_string());
+            self.view.take(document(vec![block(1, "one\n")]));
+            self.link = LinkIs::Open;
+            return self.handle_the_keys();
+        }
+        let is_refused = self.chance.is_one_in(3);
+        match self.asked.take() {
+            None => {}
+            Some(Request::CreateFile { .. } | Request::AddBlock { .. }) if is_refused => {
+                self.log.push("refused".to_string());
+                self.view.take(refused("no_such_block"));
+                self.making = None;
+                self.waiting.clear();
+            }
+            Some(Request::CreateFile { .. }) => {
+                self.log.push("is there".to_string());
+                self.view.take(refused("already_there"));
+            }
+            Some(Request::AddBlock { .. }) => self.the_block_comes(),
+            Some(_) => self.view.take(answered(Answer::Looking)),
+        }
+    }
+
+    /// The prompt closes, and the keys that wait go into the new file.
+    fn the_block_comes(&mut self) {
+        self.log.push("added".to_string());
+        let (one, two) = (block(1, "one\n"), block(2, ""));
+        self.view.take(list_changed(1, &[1, 2], vec![two.clone()]));
+        self.view.take(answered(Answer::BlockAdded {
+            block: two.clone(),
+            at: 0,
+            was_there: false,
+        }));
+        assert_eq!(self.view.next_request(), Some(text_of_main()));
+        self.view.take(document_at(1, vec![one, two]));
+        self.is_open = false;
+        let edits = self.view.next_request().and_then(edits_in);
+        let edits = edits.unwrap_or_default();
+        assert!(edits.iter().all(|edit| edit.block == 2), "{:?}", self.log);
+    }
+
+    /// Goes through the keys that need not wait any more. Every key waits for the block.
+    fn handle_the_keys(&mut self) {
+        while self.is_open && self.making.is_none() && self.link != LinkIs::Opening {
+            let Some(key) = self.waiting.pop_front() else {
+                return;
+            };
+            match key {
+                // With no core nothing is asked, and nothing is let go.
+                "enter" if self.link == LinkIs::Closed => {}
+                "enter" if self.line.is_empty() || self.line.ends_with('/') => {
+                    self.waiting.clear();
+                }
+                "enter" => self.making = Some(self.line.clone()),
+                "backspace" => self.is_open = self.line.pop().is_some(),
+                "escape" => self.is_open = false,
+                letter => self.line.push_str(letter),
+            }
+        }
+        // What waited behind an `escape` is run by then, and a `/` opens another prompt.
+        if !self.is_open && self.waiting.is_empty() {
+            assert_closed(&self.view);
+        }
+    }
+
+    fn assert_the_line_has_every_key(&self) {
+        let log = &self.log;
+        assert_eq!(line(&self.view).as_ref(), Some(&self.line), "{log:?}");
+        let is_for_the_file = match (&self.asked, &self.making) {
+            (None, None) | (Some(Request::LookAtTheDisk), _) => true,
+            (Some(asked), Some(file)) => *asked == create(file) || *asked == add_below_1(file),
+            _ => false,
+        };
+        assert!(is_for_the_file, "{:?} after {log:?}", self.asked);
+    }
 }

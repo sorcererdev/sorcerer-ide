@@ -619,10 +619,12 @@ impl ToAnOperator<'_> {
             | Action::HideKeys
             | Action::HideMatches
             | Action::ScrollWithWheel => ToAnOperator::NoMatter,
-            // What is typed after `d /` is a text to look for. Run as commands it would change the document.
+            // What is typed after `d /` or `d space n` is for the prompt. Run as commands it would change the document.
             Action::Cancel
             | Action::Search
             | Action::SearchLines
+            | Action::Find(_)
+            | Action::NewFile
             | Action::PlaceCursor
             | Action::DragSelection => ToAnOperator::GiveUpFirst,
             Action::Collapse(_)
@@ -648,8 +650,6 @@ impl ToAnOperator<'_> {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::AddToDocument
-            | Action::Find(_)
-            | Action::NewFile
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask

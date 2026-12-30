@@ -14,7 +14,7 @@ use std::ops::Range;
 use support::asked::{edits_in, edits_sent};
 use support::by_hand::{answered, change, list_changed, refused, text_of_main, typed};
 use support::{
-    A_PATH, Chance, Desk, SYSTEM_CLOCK_PATH, block, document_at, head, press,
+    A_PATH, Chance, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, block, document_at, head, press,
     view_of_blocks_with_mapping,
 };
 
@@ -26,6 +26,8 @@ const FIXED_CLOCK: &str = "pub struct FixedClock {";
 
 /// What is said of a row that is not there any more as it is listed.
 const CHANGED_SINCE: &str = "it changed since it was listed: choose again";
+
+const CORE_IS_GONE: &str = "the core is not answering; trying again";
 
 /// Where the text of both functions begins: they are in an `impl`, and the four blanks before them are hidden.
 const THE_LEFT_EDGE: usize = 4;
@@ -263,13 +265,18 @@ fn it_closes_with_escape_and_with_a_backspace_on_the_empty_line() {
 
 #[test]
 fn an_operator_that_waits_is_given_up() {
-    let mut desk = desk_on(&[NOW]);
-    let text = desk.text();
+    for opens in ["space a", "space f"] {
+        let mut desk = desk_on(&[NOW]);
+        let text = desk.text();
 
-    desk.press("d space a");
+        desk.press("d");
+        desk.press(opens);
+        desk.press("n x");
 
-    assert_eq!(desk.view.context("waiting"), Some("nothing"));
-    assert_eq!(desk.text(), text);
+        assert_eq!(desk.view.context("waiting"), Some("nothing"));
+        assert_eq!(line(&desk.view).as_deref(), Some("nx"));
+        assert_eq!(desk.text(), text);
+    }
 }
 
 // --- What changes meanwhile ------------------------------------------------------------------------
@@ -752,12 +759,67 @@ fn the_link_closes_while_an_add_is_awaited() {
     assert_eq!(view.next_request(), Some(adding("now")));
 
     view.take(Input::LinkClosed);
-    assert_closed(&view);
+    assert_eq!(line(&view).as_deref(), Some("now"));
+    assert!(view.settled(), "nothing is asked of a core that is gone");
     view.take(Input::LinkOpened);
     view.take(document_at(0, vec![block(1, "one\n")]));
 
-    assert_eq!(edits_asked(&mut view), []);
-    assert_eq!(view.blocks()[0].text, "one\n");
+    // Another core may have another list, so the rows are asked for once more.
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("now")));
+    view.take(found(&["now"]));
+    assert_eq!(view.next_request(), None);
+    assert_eq!(line(&view).as_deref(), Some("now"));
+    press(&mut view, "enter");
+    assert_eq!(view.next_request(), Some(adding("now")));
+}
+
+/// The person types on whatever becomes of the core, and each letter is in the line.
+#[test]
+fn the_link_closes_while_a_person_types() {
+    let clock = SYSTEM_CLOCK.lines().next().unwrap();
+    for (opens, typed, shown) in [("space a", "n o w", NOW), ("space f", "s y s", clock)] {
+        let mut desk = desk_on(&[AT]);
+        let text = desk.text();
+        desk.press(opens);
+        desk.press(typed);
+        let before = line(&desk.view).unwrap();
+
+        desk.lose_the_connection();
+        assert_eq!(said(&desk.view).as_deref(), Some(CORE_IS_GONE));
+        press(&mut desk.view, "enter i x ctrl-n enter");
+        assert_eq!(line(&desk.view), Some(format!("{before}ix")));
+        desk.start_the_core_again();
+        desk.core.add_at_the_bottom(A_PATH, AT);
+        desk.connect_again();
+        desk.press("d d");
+        assert_eq!(line(&desk.view), Some(format!("{before}ixdd")));
+        assert_eq!((edits_sent(&desk), desk.text()), (vec![], text));
+
+        desk.press("backspace backspace backspace backspace enter");
+        assert_closed(&desk.view);
+        assert_eq!(first_lines(&desk), [AT, shown]);
+    }
+}
+
+/// What was typed behind the `enter` was for the block, and is let go. What is typed later is in the line.
+#[test]
+fn the_link_closes_behind_enter() {
+    let mut desk = desk_on(&[AT]);
+    let text = desk.text();
+    desk.press("space a n o w");
+    press(&mut desk.view, "enter i x");
+    desk.view.next_request().unwrap();
+
+    desk.lose_the_connection();
+    desk.connect_again();
+    desk.press("i q");
+
+    assert_eq!(line(&desk.view).as_deref(), Some("nowiq"));
+    assert_eq!((edits_sent(&desk), desk.text()), (vec![], text));
+    desk.press("backspace backspace enter");
+    assert_eq!(first_lines(&desk), [AT, NOW]);
 }
 
 /// From the first key to a letter in the added block, before the core has answered once.
@@ -786,7 +848,8 @@ const KEYS: [&str; 14] = [
 /// What the core finds some of, whatever is typed. Two look the same.
 const NAMES: [&str; 5] = ["na", "nb", "new", "new", "nd"];
 
-/// Rows that are not all there yet, rows of another repository and refusals come at any moment. Until the core has added
+/// Rows that are not all there yet, rows of another repository and refusals come at any moment, and the link closes and
+/// opens at any. Until the core has added
 /// a block, or an `escape` was handled, the list is open with every letter that was typed for it: so none was a command.
 /// And an `enter` on a row that is shown as chosen always adds that very row.
 #[test]
@@ -822,9 +885,21 @@ struct TypingInTheList {
     /// The row that an `enter` has taken.
     adding: Option<WireFound>,
     is_open: bool,
+    link: LinkIs,
     /// The core has read the repository.
     is_read: bool,
     log: Vec<String>,
+}
+
+/// How the link is, as far as it matters to a key that is pressed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkIs {
+    Open,
+    Closed,
+    /// There is another one, whose document has not come. Every key waits.
+    Opening,
+    /// The document has come, and keys wait behind the look at the disk that the list asks for then.
+    OpenAndLooking,
 }
 
 impl TypingInTheList {
@@ -844,6 +919,7 @@ impl TypingInTheList {
             waiting: VecDeque::new(),
             adding: None,
             is_open: true,
+            link: LinkIs::Open,
             is_read: false,
             log: vec![format!("seed {seed}")],
         }
@@ -851,15 +927,43 @@ impl TypingInTheList {
 
     /// One key, one answer or one push. Then the view is as it has to be.
     fn goes_on(&mut self) {
-        match self.chance.below(8) {
+        match self.chance.below(9) {
             0..5 => self.a_key_is_pressed(),
             5..7 => self.the_core_answers(),
-            _ => self.another_list_is_told_of(),
+            7 => self.another_list_is_told_of(),
+            _ => self.the_link_changes(),
         }
         if self.is_open {
             self.asked = self.asked.take().or_else(|| self.view.next_request());
             self.assert_the_list_has_every_key();
         }
+    }
+
+    /// It closes, and all that was awaited or waited is given up. Or there is another one.
+    fn the_link_changes(&mut self) {
+        if self.link == LinkIs::Closed {
+            self.log.push("link opens".to_string());
+            self.view.take(Input::LinkOpened);
+            self.link = LinkIs::Opening;
+            self.is_read = self.chance.is_one_in(2);
+        } else {
+            self.log.push("link closes".to_string());
+            self.view.take(Input::LinkClosed);
+            self.link = LinkIs::Closed;
+            self.asked = None;
+            self.adding = None;
+            self.waiting.clear();
+        }
+    }
+
+    fn the_document_comes(&mut self) {
+        self.log.push("document".to_string());
+        self.view.take(document_at(0, vec![block(1, "one\n")]));
+        self.link = if self.waiting.is_empty() {
+            LinkIs::Open
+        } else {
+            LinkIs::OpenAndLooking
+        };
     }
 
     fn a_key_is_pressed(&mut self) {
@@ -878,12 +982,19 @@ impl TypingInTheList {
     }
 
     fn the_core_answers(&mut self) {
+        if self.link == LinkIs::Opening {
+            return self.the_document_comes();
+        }
         let is_refused = self.chance.is_one_in(5);
         match self.asked.take() {
             None => {}
             Some(Request::Find { typed, .. }) => self.answer_the_search(typed, is_refused),
             Some(Request::AddBlock { .. }) => self.answer_the_add(is_refused),
-            Some(_) => self.view.take(answered(Answer::Looking)),
+            Some(_) => {
+                self.view.take(answered(Answer::Looking));
+                self.link = LinkIs::Open;
+                self.handle_the_keys();
+            }
         }
     }
 
@@ -920,7 +1031,8 @@ impl TypingInTheList {
         self.log.push(format!("added: {}", !is_refused));
         if is_refused {
             self.view.take(refused("node_changed"));
-            assert_eq!(said(&self.view).as_deref(), Some(CHANGED_SINCE));
+            // After a link that closed it may go on: what was typed last is in doubt.
+            assert!(said(&self.view).is_some_and(|said| said.starts_with(CHANGED_SINCE)));
             self.adding = None;
             self.waiting.clear();
         } else {
@@ -933,14 +1045,19 @@ impl TypingInTheList {
     /// Goes through the keys that need not wait any more. A key that takes or chooses a row waits for those of the line,
     /// and every key waits for the block.
     fn handle_the_keys(&mut self) {
-        while self.is_open && self.adding.is_none() {
+        let is_gone = self.link == LinkIs::Closed;
+        while self.is_open && self.adding.is_none() && (is_gone || self.link == LinkIs::Open) {
             let is_due = self.rows_of.as_ref() != Some(&self.line);
             let next = self.waiting.front().map(|(key, _)| *key);
-            if next.is_none_or(|key| is_due && ["enter", "ctrl-n", "ctrl-p"].contains(&key)) {
+            let waits = |key| is_due && !is_gone && ["enter", "ctrl-n", "ctrl-p"].contains(&key);
+            if next.is_none_or(waits) {
                 return;
             }
             let (key, was_chosen) = self.waiting.pop_front().unwrap();
             match key {
+                // With no core there is no block to come, and there are no rows of another line.
+                "enter" if is_gone => {}
+                "ctrl-n" | "ctrl-p" if is_gone && is_due => {}
                 "enter" => self.enter_is_handled(was_chosen),
                 "ctrl-n" | "ctrl-p" => self.chosen_by_a_key = true,
                 "escape" => {

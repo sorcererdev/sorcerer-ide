@@ -311,6 +311,31 @@ fn they_stop_with_the_first_block_and_under_the_panel(cx: &mut TestAppContext) {
     assert_nothing_is_painted(&window, cx);
 }
 
+/// The list of keys covers the drawing, and a window of 10 rows has no room for it. The rest of the page may show then.
+#[gpui::test]
+fn they_stop_while_no_star_is_in_sight(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_in_front(&core, cx);
+    let assert_they_go_on = |cx: &mut VisualTestContext| {
+        let before = page_painted(&window, cx);
+        wait(700, cx);
+        assert_ne!(page_painted(&window, cx), before);
+    };
+
+    cx.simulate_keystrokes("space ?");
+    assert!(last_painted(&window, cx).frame.keys.is_some());
+    assert_nothing_is_painted(&window, cx);
+    cx.simulate_keystrokes("space ?");
+    assert_they_go_on(cx);
+
+    cx.simulate_resize(size(px(800.), LINE_HEIGHT * 10.));
+    cx.run_until_parked();
+    assert!(page_painted(&window, cx).is_some());
+    assert_nothing_is_painted(&window, cx);
+    resize_to(800., cx);
+    assert_they_go_on(cx);
+}
+
 #[gpui::test]
 fn keys_do_not_hold_the_stars_up(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();

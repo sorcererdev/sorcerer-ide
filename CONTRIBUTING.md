@@ -156,8 +156,8 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 - `space n` makes a new file. The line begins with the folder of the file that the cursor is in; type the rest of the path
   and press `enter`. The file is shown empty below the block that the cursor is in, with the cursor in it, and is on the
   disk once you save (`space w`), with any missing folders. A file that is there already is opened. A path that cannot be
-  used is explained above the line, which stays for you to mend. `escape` makes nothing. `space x` takes only the block
-  out: `space w` still writes the file.
+  used is explained above the line, which stays for you to mend. `escape` before `enter` makes nothing. `space x` takes
+  only the block out: `space w` still writes the file.
 - `: add_to_document` lists the files, and `enter` on one lists all its nodes, for a piece that is no definition.
 - `space x` takes out the block that the cursor is in. Its code stays in the file, and `space w` saves what you typed
   in it.

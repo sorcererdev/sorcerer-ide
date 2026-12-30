@@ -397,12 +397,10 @@ impl Exchange {
     pub(crate) fn is_adding_a_block(&self) -> bool {
         matches!(
             self.wanted,
-            Some(
-                Wanted::Create { .. } | Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. })
-            )
+            Some(Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. }))
         ) || matches!(
             self.awaited,
-            Some(Asked::Created { .. } | Asked::Added | Asked::Review(ReviewStep::Add { .. }))
+            Some(Asked::Added | Asked::Review(ReviewStep::Add { .. }))
         )
     }
 

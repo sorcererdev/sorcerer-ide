@@ -338,7 +338,8 @@ impl View {
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
     /// the clipboard. It is so too while the core is gone, as nothing is asked of it then.
     pub fn settled(&self) -> bool {
-        !self.is_opening() && self.exchange.is_settled() && !self.has_rows_due()
+        self.core_is_gone()
+            || (self.has_opened() && self.exchange.is_settled() && !self.has_rows_due())
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment, as a person's change elsewhere has

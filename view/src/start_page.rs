@@ -94,6 +94,13 @@ impl StartPage {
             lines: lines.into_iter().take(lines_shown).collect(),
         }
     }
+
+    /// Whether a star is among the lines that are shown.
+    pub(crate) fn has_stars(&self) -> bool {
+        let is_a_star =
+            |run: &StartRun| matches!(run.is, StartPart::FaintStar | StartPart::BrightStar);
+        self.lines.iter().flatten().any(is_a_star)
+    }
 }
 
 fn drawing(step: u32) -> Vec<Vec<StartRun>> {

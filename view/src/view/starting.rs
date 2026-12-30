@@ -26,11 +26,15 @@ impl View {
             .then(|| StartPage::of(&self.start_keys, room, self.star_step))
     }
 
-    /// Moves the stars of the start page one step on, while it shows.
+    /// Whether a star is in sight, so that the window has something to move. The page may show without one: a list covers
+    /// the drawing, or a low window has no room for it.
+    pub fn shows_stars(&self) -> bool {
+        self.start_page().is_some_and(|page| page.has_stars())
+    }
+
+    /// Moves the stars of the start page one step on.
     pub(super) fn move_the_stars_on(&mut self) {
-        if self.shows_the_start_page() {
-            self.star_step = self.star_step.wrapping_add(1);
-        }
+        self.star_step = self.star_step.wrapping_add(1);
     }
 }
 

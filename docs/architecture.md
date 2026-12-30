@@ -1271,7 +1271,10 @@ names them.
   made, and one whose block was refused a moment ago, need no case of their own, and nobody remembers what was made. The
   prompt stays open until the block has come, as for what is found: any other refusal, of either request, is said in the
   row above the line, and the keys in line behind it are let go. So they are behind a line that names no file, for which
-  nothing is asked. The core writes the file with the next save of the document.
+  nothing is asked. The core writes the file with the next save of the document. **Known limit:** a file that was made
+  and whose block did not come, as it was refused or the link closed, stays in the core with no text until its block is
+  added or `sorcerer-ide discard` drops it: `escape` does not take it back, and a save of the document passes it over.
+
 
   **An empty document has a start page.** It is `Frame::start_page` (`start_page.rs`: a drawing with stars, a greeting
   and four keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no
@@ -1434,7 +1437,11 @@ names them.
   sends nothing again, and says in the status row that the core is not answering. An edit that was in
   flight may have landed or not, so the row also asks to look at the last thing typed, until the document
   has come again and a key is pressed after that. Until there is another connection (`Input::LinkOpened`)
-  only what needs nothing of the core runs. Then the opening exchange is made again. A core that died took
+  only what needs nothing of the core runs. **A prompt that a person types in stays open with its line**, for a new file
+  and for the lists of the repository too: closed, the letters typed next would be commands in the code. The keys in line
+  behind an `enter` are let go. With another connection an open list has its rows asked for once more, and `enter` works
+  again. Only the list of `add_to_document` closes: its rows were asked for once, by the row that opened it, and nobody
+  asks another core for them. Then the opening exchange is made again. A core that died took
   its unsaved edits with it. The one started after it counts lists and changes anew, so the view tells it by a
   lower number in the first document (`copy.rs`, `files_whose_edits_went`). Where the copy has unsaved edits
   at a version that this document does not have, the status row names the file, or says how many there are, until
@@ -1508,7 +1515,8 @@ names them.
     middle of the window. Its rows are in their places, as those of a list are: it is no text, so nothing slides as it
     comes or goes.
   - **The stars** (`messages.rs`, `follow_the_stars`) are the one thing that moves by itself. A timer gives the view one
-    input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while the start page shows, the window is the
+    input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while a star is in sight (`View::shows_stars`:
+    a list can cover the drawing, and a low window has none), the window is the
     active one and movement is on. This is looked at after each input, and when the window becomes the active one or
     stops being so. A step that is timed goes on, so a key does not hold it up; at any other time there is no timer. The
     view has no clock: it counts the steps, and the page follows from their number. Each turns one star bright and

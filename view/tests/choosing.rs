@@ -369,9 +369,10 @@ fn the_list_of_keys_is_not_shown_with_the_list() {
 /// The operator is given up, as by any action that is no motion, and the key does no more.
 #[test]
 fn an_operator_that_waits_is_given_up() {
-    let mut desk = Desk::on_version_a();
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == normal and prompt == closed\"\nkeys.\"ctrl-a\" = \"add_to_document\"\n";
+    let mut desk = Desk::with_mapping(own, "one\n");
 
-    desk.press("d space a");
+    desk.press("d ctrl-a");
 
     assert_closed(&desk.view);
     assert_eq!(desk.view.context("waiting"), Some("nothing"));

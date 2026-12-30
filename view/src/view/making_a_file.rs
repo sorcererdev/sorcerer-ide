@@ -1,5 +1,6 @@
 //! Making a new file: the prompt for its path, what the core is asked, and the block that is shown for it.
 
+use crate::actions::action::End;
 use crate::actions::row::Ran;
 use crate::frame::{Choice, Choices};
 use crate::prompt::Prompt;
@@ -14,12 +15,14 @@ impl View {
 
     /// Opens the prompt for the path of a new file. It is open at once, so that whatever is typed next is in the line.
     ///
-    /// An indent that nobody typed after goes out first, and then this runs again.
+    /// Nothing stays selected, as the cursor goes to another file. An indent that nobody typed after goes out first, and
+    /// then this runs again.
     pub(crate) fn ask_for_a_new_file(&mut self) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
+        self.collapse_selections(End::Head);
         let folder = self.folder_of_the_first_head();
         self.set_prompt(Some(Prompt::for_a_new_file(folder)));
         Ran::GoesOn

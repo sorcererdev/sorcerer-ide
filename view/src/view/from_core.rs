@@ -55,12 +55,15 @@ impl View {
     ///
     /// With the edit of an `a` in flight, or an `a` in line, the status row also asks to look at what was
     /// typed, until the first key after the document has come again. A notice that nobody has pressed a
-    /// key since is put away until then. The list to add from closes, as its line is on that row.
+    /// key since is put away until then.
+    ///
+    /// A prompt that a person types in stays, with its line: closed, the letters typed next would be commands in the code.
+    /// Only the list to add from closes, as its rows are not asked for again.
     pub(super) fn take_the_close_of_the_link(&mut self) {
         if self.exchange.has_typing_in_doubt() {
             self.last_typed = LastTyped::IsInDoubt;
         }
-        self.close_the_list();
+        self.close_the_list_to_add_from();
         self.close_the_question();
         self.keep_the_panel_without_a_core();
         self.end_what_waits_for_the_core();
@@ -77,10 +80,12 @@ impl View {
         self.notice_before_the_close = self.notice.take().or(before);
     }
 
-    /// There is another connection. The document is awaited as at the start, with the same file to show.
+    /// There is another connection. The document is awaited as at the start, with the same file to show, and an open list of
+    /// what the repository has gets its rows again behind it.
     pub(super) fn open_again(&mut self) {
         let show = self.show.clone();
         self.opening = Opening::Awaiting(Awaited::Document { show });
+        self.have_the_core_find_again();
     }
 
     /// Ends the row that waits, and closes the open change after it: what is typed next is another one. An
@@ -392,12 +397,20 @@ impl View {
         self.end_the_row_saying(why);
     }
 
-    /// Closes the list to add from, if it is open, with a `j` that has begun `j k` in its line. A prompt that asks
+    /// Closes the prompt that is open for something to show, with a `j` that has begun `j k` in its line. A prompt that asks
     /// for an action stays.
     fn close_the_list(&mut self) {
         if self.is_choosing() {
             self.drop_the_pending_keys();
             self.set_prompt(None);
+        }
+    }
+
+    /// Closes the list to add from, and no other prompt. Its rows were asked for once, by the
+    /// row that opened it or took a file, and nobody asks another core for them: a person could type on and find nothing.
+    fn close_the_list_to_add_from(&mut self) {
+        if self.has_the_list_to_add_from() {
+            self.close_the_list();
         }
     }
 

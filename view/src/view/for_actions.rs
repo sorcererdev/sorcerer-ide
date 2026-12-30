@@ -43,8 +43,11 @@ impl View {
     /// Whether the prompt is open for something to show in the document: the chosen row of the list to add from or of that
     /// of the repository, or a new file.
     pub(crate) fn is_choosing(&self) -> bool {
-        let has_a_list_to_add_from = self.prompt().and_then(Prompt::list).is_some();
-        has_a_list_to_add_from || self.is_finding() || self.is_naming_a_file()
+        self.has_the_list_to_add_from() || self.is_finding() || self.is_naming_a_file()
+    }
+
+    pub(super) fn has_the_list_to_add_from(&self) -> bool {
+        self.prompt().and_then(Prompt::list).is_some()
     }
 
     /// The action the prompt's line asks for, as [`Prompt::action`] says.

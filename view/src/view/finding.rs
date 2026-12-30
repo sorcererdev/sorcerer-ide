@@ -139,6 +139,18 @@ impl View {
     pub(super) fn stay_in_the_list_after(&mut self, refusal: &WireRefusal) {
         self.exchange.let_go_of_the_keys_in_line();
         self.end_the_row_saying(why_it_is_not_shown(refusal));
+        self.look_for_the_rows_again();
+    }
+
+    /// There is another connection, and maybe another core. Where the list is open its rows are asked for once more, and the
+    /// core is to look at the disk, as when the list opened.
+    pub(super) fn have_the_core_find_again(&mut self) {
+        if self.is_finding() {
+            self.look_for_the_rows_again();
+        }
+    }
+
+    fn look_for_the_rows_again(&mut self) {
         self.put_the_rows_in_doubt();
         self.exchange.have_the_core_look();
     }
