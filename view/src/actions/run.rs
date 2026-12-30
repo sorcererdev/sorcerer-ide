@@ -400,7 +400,7 @@ fn run_for_an_operator(
 }
 
 /// Whether an operator waits and running `actions` would do nothing but give it up. After `y` it is
-/// so for `ask_action`, and not for `cancel`, which is there to give it up.
+/// so for `set mode visual`, and not for `cancel`, which is there to give it up, or `ask_action`, which opens the prompt.
 fn only_gives_up_an_operator(actions: &[Action], view: &View) -> bool {
     let first = actions.first().map(ToAnOperator::of);
     view.waiting().operator().is_some() && matches!(first, Some(ToAnOperator::GiveUpInstead))
@@ -619,12 +619,16 @@ impl ToAnOperator<'_> {
             | Action::HideKeys
             | Action::HideMatches
             | Action::ScrollWithWheel => ToAnOperator::NoMatter,
-            // What is typed after `d /` or `d space n` is for the prompt. Run as commands it would change the document.
-            Action::Cancel
+            // Whatever opens a prompt is here: what is typed after `d /` or `d space n` is for its line. Run as commands it
+            // would change the document.
+            Action::AskAction
             | Action::Search
             | Action::SearchLines
+            | Action::AddToDocument
             | Action::Find(_)
             | Action::NewFile
+            | Action::GiveTask
+            | Action::Cancel
             | Action::PlaceCursor
             | Action::DragSelection => ToAnOperator::GiveUpFirst,
             Action::Collapse(_)
@@ -643,16 +647,13 @@ impl ToAnOperator<'_> {
             | Action::Redo
             | Action::Repeat
             | Action::Save
-            | Action::AskAction
             | Action::InsertText(_)
             | Action::InsertClipboard
             | Action::PromptAccept
             | Action::PromptCancel
             | Action::PromptDeleteBack
-            | Action::AddToDocument
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
-            | Action::GiveTask
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious

@@ -263,22 +263,6 @@ fn it_closes_with_escape_and_with_a_backspace_on_the_empty_line() {
     }
 }
 
-#[test]
-fn an_operator_that_waits_is_given_up() {
-    for opens in ["space a", "space f"] {
-        let mut desk = desk_on(&[NOW]);
-        let text = desk.text();
-
-        desk.press("d");
-        desk.press(opens);
-        desk.press("n x");
-
-        assert_eq!(desk.view.context("waiting"), Some("nothing"));
-        assert_eq!(line(&desk.view).as_deref(), Some("nx"));
-        assert_eq!(desk.text(), text);
-    }
-}
-
 // --- What changes meanwhile ------------------------------------------------------------------------
 
 #[test]

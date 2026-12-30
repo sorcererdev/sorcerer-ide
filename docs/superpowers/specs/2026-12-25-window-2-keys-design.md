@@ -380,7 +380,8 @@ from the core does not wipe it.
   - **What gives an operator up.** While one waits, a motion, an object, a digit of a count, a
     register, `show_keys` and the wheel go on with it. Any other action gives the operator up and
     is not run (`escape`, `v`, `ctrl-d`), and so does a typed character no mapping binds (`y x`).
-    A click or a drag gives it up and is run. So does a target that is not found.
+    A click or a drag gives it up and is run, and so is every action that opens a prompt (`/`, `:`,
+    `space a`): what is typed next is for its line. So does a target that is not found.
   - **An empty object is taken.** `y i (` on `()` copies nothing and the cursor goes inside, as in
     Neovim, because a later change (part 3) needs the place. The register is left as it was by a
     copy of nothing. `select` of an object that covers nothing cannot run, as there is nothing to

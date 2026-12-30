@@ -156,10 +156,10 @@ fn after_an_operator_the_list_has_the_keys_that_finish_it() {
     }
 }
 
-/// `v` and `:` could run, but a waiting operator is only given up by them.
+/// `v` could run, but a waiting operator is only given up by it. By `:` it is too, and the prompt opens.
 #[test]
 fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
-    let given_up_by = ["v", ":", "ctrl-d", "ctrl-u"];
+    let given_up_by = ["v", "ctrl-d", "ctrl-u"];
     let mut view = view_of(BUILT_IN);
     press(&mut view, "space ?");
     for keys in given_up_by {
@@ -171,7 +171,17 @@ fn after_an_operator_the_list_leaves_out_what_would_only_give_it_up() {
     for keys in given_up_by {
         assert_eq!(count_of(&view, keys), 0, "{keys}");
     }
-    for keys in ["i w", "w", "3", "\" <character>", "escape", "space ?"] {
+    for keys in [
+        "i w",
+        "w",
+        "3",
+        "\" <character>",
+        "escape",
+        "space ?",
+        "/",
+        ":",
+        "space t",
+    ] {
         assert_eq!(count_of(&view, keys), 1, "{keys}");
     }
 }

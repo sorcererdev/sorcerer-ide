@@ -142,18 +142,6 @@ fn an_open_list_of_keys_makes_room() {
     assert!(desk.view.frame().keys.is_some());
 }
 
-#[test]
-fn an_operator_that_waits_is_given_up() {
-    let mut desk = Desk::on_nodes(&[AT]);
-    let text = desk.text();
-
-    desk.press("d space n w x");
-
-    assert_eq!(desk.view.context("waiting"), Some("nothing"));
-    assert_eq!(line(&desk.view), Some(format!("{FOLDER}wx")));
-    assert_eq!(desk.text(), text);
-}
-
 /// Asked for while a person types, on the blank line that `o` has begun. The blanks go out before the prompt opens.
 #[test]
 fn an_indent_that_nobody_typed_after_goes_out_first() {

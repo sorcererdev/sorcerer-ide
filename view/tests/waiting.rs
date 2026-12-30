@@ -13,9 +13,10 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::register::RegisterKind::{self, Characters, Lines};
 use sorcerer_ide_view::selections::targets::{Reach, reach_of};
 use sorcerer_ide_view::view::View;
+use support::asked::edits_sent;
 use support::{
-    Clipboard, VERSION_A, anchor_and_head, block, head, lost_block, press, put_the_head_at, run,
-    view_of_blocks_with_mapping, view_with_mapping,
+    Clipboard, Desk, VERSION_A, anchor_and_head, block, head, lost_block, press, put_the_head_at,
+    run, view_of_blocks_with_mapping, view_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -572,13 +573,46 @@ fn a_copy_of_a_selection_drops_a_count() {
 
 #[test]
 fn an_operator_followed_by_a_key_that_is_no_motion_is_given_up() {
-    for keys in ["y :", "y v", "y V"] {
+    for keys in ["y v", "y V"] {
         let mut view = view_of_version_a();
         press(&mut view, keys);
         assert_nothing_waits(&view, keys);
-        assert_eq!(view.context("prompt"), Some("closed"), "{keys}");
         assert_eq!(view.context("mode"), Some("normal"), "{keys}");
         assert!(view.register().is_none(), "{keys}");
+    }
+}
+
+/// What is typed behind it was meant for the prompt. Were the prompt not open, an `x` would take a letter out of the
+/// code.
+#[test]
+fn an_operator_followed_by_a_key_that_opens_a_prompt_is_given_up_and_the_prompt_opens() {
+    let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == normal and prompt == closed\"\nkeys.\"ctrl-a\" = \"add_to_document\"\n";
+    for opens in [
+        "/",
+        ":",
+        "space s s",
+        "space t",
+        "space n",
+        "space a",
+        "space f",
+        "ctrl-a",
+    ] {
+        for operator in ["d", "2 d", "c", "y", ">"] {
+            let mut desk = Desk::with_mapping(own, VERSION_A);
+            desk.press(operator);
+            desk.press(opens);
+            desk.press("x d d");
+
+            let keys = format!("{operator} {opens}");
+            assert_nothing_waits(&desk.view, &keys);
+            let line = desk.view.frame().prompt.expect(&keys);
+            assert!(line.ends_with("xdd"), "{keys}: {line}");
+            assert_eq!(
+                (edits_sent(&desk), desk.text().as_str()),
+                (vec![], VERSION_A)
+            );
+            assert!(desk.view.register().is_none(), "{keys}");
+        }
     }
 }
 

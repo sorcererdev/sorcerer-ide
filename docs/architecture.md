@@ -1275,6 +1275,8 @@ names them.
   and whose block did not come, as it was refused or the link closed, stays in the core with no text until its block is
   added or `sorcerer-ide discard` drops it: `escape` does not take it back, and a save of the document passes it over.
 
+  **Whatever opens a prompt gives up an operator that waits, and then opens it** (`ToAnOperator` in `actions/run.rs`).
+  What is typed after `d /` or `d space n` is for the line. Run as commands it would change the code.
 
   **An empty document has a start page.** It is `Frame::start_page` (`start_page.rs`: a drawing with stars, a greeting
   and four keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no

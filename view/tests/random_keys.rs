@@ -318,7 +318,7 @@ fn a_search_by(chance: &mut Chance) -> Vec<String> {
         "d n",
         "d / e enter",
         "escape",
-        "space s s o enter",
+        "d space s s o enter",
         "space s s down down enter",
         "space s s n ctrl-n escape",
         "v space s s f enter escape",
@@ -810,12 +810,14 @@ fn keys_with_tasks_by(chance: &mut Chance) -> Vec<String> {
 /// No selection reaches over a line end. A task is about its first block, and where that ends follows from whether the
 /// core has parsed what was typed.
 fn a_task_by(chance: &mut Chance) -> Vec<String> {
-    let tasks: [&[&str]; 6] = [
+    let tasks: [&[&str]; 8] = [
         &["space t", "g", "o", "enter"],
+        &["d", "space t", "g", "o", "enter"],
         &["space t", "j", "k", "space", "o", "x", "backspace", "enter"],
         &["V", "space t", "g", "o", "enter", "escape"],
         &["v", "h", "space t", "u", "enter", "escape"],
         &["space t", "g", "o", "escape"],
+        &["d", "space t", "x", "d", "d", "escape"],
         &["space t", "space", "enter"],
     ];
     let keys = tasks[chance.below(tasks.len())].iter();
@@ -840,7 +842,7 @@ fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
 /// not the first block that the cursor goes to: which one is first follows from whether a block was divided yet when the
 /// found one was put below it.
 fn a_find_by(chance: &mut Chance) -> Vec<String> {
-    let finds: [(&str, &str); 12] = [
+    let finds: [(&str, &str); 14] = [
         ("space a", "s t a r t enter i x escape u"),
         ("space a", "s y s ctrl-n ctrl-p enter"),
         ("space a", "s y s x backspace t enter i j k escape u"),
@@ -853,14 +855,16 @@ fn a_find_by(chance: &mut Chance) -> Vec<String> {
         ("space f", "a x j k escape"),
         ("space n", "x d d escape"),
         ("space n", "x enter i x escape u"),
+        (":", "x d d escape"),
+        (":", "a d d _ t o _ d o c u m e n t enter x d d escape"),
     ];
     let (opens, behind) = finds[chance.below(finds.len())];
+    // An operator that waits is given up, and the prompt opens all the same.
+    let operator = chance.is_one_in(2).then_some("d");
     let back_to_now = "/ f n space n o w enter";
     let behind = behind.split(' ').chain(back_to_now.split(' '));
-    std::iter::once(opens)
-        .chain(behind)
-        .map(str::to_string)
-        .collect()
+    let keys = operator.into_iter().chain([opens]).chain(behind);
+    keys.map(str::to_string).collect()
 }
 
 /// One or two lines typed and `escape`, then up to two undos, and no more redos than undos.
