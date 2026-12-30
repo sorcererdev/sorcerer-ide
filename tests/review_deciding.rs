@@ -289,6 +289,24 @@ fn a_reject_leaves_a_line_that_the_disk_put_where_an_agent_took_one_out() {
     assert_eq!(core.text(A_PATH), "1\n2\nmine\n3\n");
 }
 
+/// The person takes out a line of their own with one of an agent, an agent adds a line beside them, and the person undoes.
+/// The agent's line is to review again, and the person's is not.
+#[test]
+fn a_reject_leaves_a_persons_line_that_an_undo_brought_back() {
+    let core = ReviewCore::over(A_PATH, "1\nmine\n2\n");
+    core.types(FIRST, A_PATH, 7..7, "x\ny\n");
+    core.replaces(PERSON, A_PATH, "mine\nx\n", "");
+    core.types(second(), A_PATH, 4..4, "z\n");
+
+    core.undo();
+
+    assert_eq!(core.text(A_PATH), "1\nmine\nx\ny\nz\n2\n");
+    let of_both = (3, "x\ny\nz\n".to_string(), String::new());
+    assert_eq!(core.in_short(A_PATH), [of_both]);
+    core.reject(&read_all(&core));
+    assert_eq!(core.text(A_PATH), "1\nmine\n2\n");
+}
+
 /// An agent has put a line below the last one, which had no line end. The person rejects it all, and then only the first
 /// of two lines, with a line of their own below it.
 #[test]

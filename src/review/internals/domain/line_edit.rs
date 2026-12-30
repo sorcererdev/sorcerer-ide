@@ -101,6 +101,25 @@ impl Step {
         let new = without_line_ends(lines_of(&self.after, first, put));
         self.lines.without_equal_ends(&old, &new)
     }
+    /// This as one step for each run of the lines it puts in that `is_so` says the same of, down the file, with what it
+    /// says. The first takes out all that goes. One that puts in no line is one step, of which it is not so.
+    ///
+    /// Of a step that puts in `mine`, `x` and `y`, where it is so of `mine` alone, the first puts in `mine` and the second
+    /// `x` and `y` below it.
+    pub fn in_runs(&self, is_so: impl Fn(&String) -> bool) -> Vec<(Step, bool)> {
+        let LineEdit { first, taken, put } = self.lines;
+        let new = lines_of(&self.after, first, put);
+        if new.is_empty() {
+            return vec![(self.clone(), false)];
+        }
+        let runs: Vec<&[String]> = new
+            .chunk_by(|above, below| is_so(above) == is_so(below))
+            .collect();
+        let goes = bytes_of_lines(&self.before, first, taken);
+        let steps = one_after_another(&self.before, &down_from(goes, &runs));
+        let is_so_of_each = runs.iter().map(|run| is_so(&run[0]));
+        steps.into_iter().zip(is_so_of_each).collect()
+    }
 }
 
 /// The steps of `edits`, one after another, the first of which was made to `text`.
@@ -109,20 +128,24 @@ impl Step {
 /// very place. Those two are one step. Taken one by one, the first would leave nothing by which the lines above the
 /// place could be told from those below it.
 pub fn steps_of(text: &Text, edits: &[Edit]) -> Vec<Step> {
+    one_after_another(text, &replacements(edits))
+}
+
+/// A step for each of `replacements`, the bytes that go and what comes there, the first of which is made to `text`.
+fn one_after_another(text: &Text, replacements: &[(Range<usize>, String)]) -> Vec<Step> {
     let start = (text.clone(), Vec::new());
-    let (_, steps) =
-        replacements(edits)
-            .iter()
-            .fold(start, |(before, mut steps), (replaced, put)| {
-                let after = text_after(&before, replaced, put);
-                steps.push(Step {
-                    lines: LineEdit::of(replaced, put, &before, &after),
-                    begins_in: line_at(&before, replaced.start),
-                    before,
-                    after: after.clone(),
-                });
-                (after, steps)
+    let (_, steps) = replacements
+        .iter()
+        .fold(start, |(before, mut steps), (replaced, put)| {
+            let after = text_after(&before, replaced, put);
+            steps.push(Step {
+                lines: LineEdit::of(replaced, put, &before, &after),
+                begins_in: line_at(&before, replaced.start),
+                before,
+                after: after.clone(),
             });
+            (after, steps)
+        });
     steps
 }
 
@@ -142,6 +165,20 @@ fn replacements(edits: &[Edit]) -> Vec<(Range<usize>, String)> {
         }
         united
     })
+}
+
+/// What puts each of `runs` in below the one before it, where the first goes in place of the bytes `goes`.
+fn down_from(goes: Range<usize>, runs: &[&[String]]) -> Vec<(Range<usize>, String)> {
+    let start = (goes, Vec::new());
+    let (_, replacements) = runs
+        .iter()
+        .fold(start, |(replaced, mut replacements), run| {
+            let put = run.concat();
+            let below = replaced.start + put.len();
+            replacements.push((replaced, put));
+            (below..below, replacements)
+        });
+    replacements
 }
 
 /// How many lines at the start of both are the same, and how many at the end, no line counted twice.

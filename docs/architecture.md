@@ -905,7 +905,8 @@ The program does not start it yet: its store, its messages and its panel come ne
 - **An undo reviews nothing.** What a person's change did to the hunks is kept under its number, as they were before and
   after it (`Taken`), for as long as the workspace keeps the change. The undo puts them back, and is kept in the same
   way for the redo. That holds while the place has the very text and hunks that the change left there. If not, what
-  the undo brings back is one hunk against what is reviewed now, under the names of the agents that were there.
+  the undo brings back is a hunk against what is reviewed now, under the names of the agents that were there, but for
+  the lines that lay in no hunk before the change.
 - **The list is worked out when it is asked for** (`to_review`), from a copy of the state, so no file is parsed under the
   lock. The copy goes through the changes that nobody has followed yet. The numbers of the hunks are counted for each
   file, so the copy gives a new hunk the number that the state gives it later. A hunk is in the smallest definition

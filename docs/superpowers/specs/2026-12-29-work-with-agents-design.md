@@ -65,8 +65,9 @@ hunks. Every change to the file moves the hunks, by one of these rules:
    back: each person's edit that changed a hunk keeps what it changed, for as long as `workspace` keeps the
    edit (10,000 for a file). So `dG` and `u` leave an agent's lines to review. **As built:** that is exact while
    the place has the text and the hunks that the edit left there. When somebody else changed the place since,
-   what comes back is one hunk against what is reviewed now, under the names that were there. A take-back of an
-   edit that changed no hunk goes by rule 3, but for a place with no new lines, which it leaves beside its text.
+   what comes back is a hunk against what is reviewed now, under the names that were there, but for each line that lay
+   in no hunk when it went: that one is reviewed still. A take-back of an edit that changed no hunk goes by rule 3, but
+   for a place with no new lines, which it leaves beside its text.
 5. **Accept** drops the hunk: its new lines are reviewed. It changes no text, so it is no step of the
    history and **`u` does not take it back**: a person who presses `u` in the code expects the last typed
    word to go, not a bar to come back. The guard is the question before a whole group.
@@ -76,6 +77,13 @@ hunks. Every change to the file moves the hunks, by one of these rules:
    **As built:** the last line of a file may have no line end. When it comes back above another line it gets one, and so
    does the line above it when that has none, so that no two lines are joined.
 7. **A file that has its saved text again**, by a discard or the disk, has the hunks the store has for it.
+
+**Limits, as built.** Both come from a change of the disk, of which nobody tells what was meant.
+- A person types a letter in an agent's long line, which reviews it. The formatter divides the line in three, and `u`
+  takes the letter out. Only the part that had the letter is to review again. To list the other two, each edit would
+  have to carry its place through all later changes, and what a person typed there since would be listed as well.
+- The formatter puts a reviewed line between an agent's lines, or takes out one right beside them. That line is part of
+  the hunk then: the row shows it, a reject does with it what it does with the hunk, and `u` takes that back.
 
 **The rows are worked out when the list is read, and not kept.** A hunk belongs to the smallest definition
 (section 4 of "Comfortable to edit in") that has all its lines, and else to the rest of its file. So a file

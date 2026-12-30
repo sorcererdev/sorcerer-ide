@@ -100,6 +100,21 @@ impl Taken {
         let hunks = self.had.iter().chain(&self.left);
         hunks.flat_map(|hunk| &hunk.by).copied().collect()
     }
+
+    /// The lines of its place that lay in no hunk before it. One that stood in a hunk as well is not among them, as nobody
+    /// could tell which of the two an undo brings back.
+    pub fn lines_reviewed_before(&self) -> BTreeSet<String> {
+        let is_to_review = |line: &usize| {
+            let mut had = self.had.iter();
+            had.any(|hunk| (hunk.first_line..hunk.end()).contains(line))
+        };
+        let place = self.place.first..self.place.end();
+        let (to_review, reviewed): (Vec<usize>, Vec<usize>) = place.partition(is_to_review);
+        let text = |line| text_of_lines(&self.before, line, 1);
+        let to_review: BTreeSet<String> = to_review.into_iter().map(text).collect();
+        let reviewed = reviewed.into_iter().map(text);
+        reviewed.filter(|line| !to_review.contains(line)).collect()
+    }
 }
 
 /// The hunks of `before` and of `after` between the first and the last that was not only moved. One is only moved when the

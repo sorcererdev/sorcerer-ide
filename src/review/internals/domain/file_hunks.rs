@@ -127,7 +127,7 @@ impl FileHunks {
     /// - A change of the disk is made in both texts too, and where it touches a hunk it becomes part of it.
     /// - A change that takes another back puts the hunks of its place back as they were before that one. Where something
     ///   else has changed the place since, what comes back is to review, under the names that the hunks there had. An
-    ///   undo reviews nothing.
+    ///   undo reviews nothing, and a line that lay in no hunk is in none when it comes back.
     pub fn after(&self, change: &ChangeMade, run: u64) -> FileHunks {
         if self.followed.holds(change.number) {
             return self.clone();
@@ -179,9 +179,39 @@ impl FileHunks {
     ) -> Vec<HeldHunk> {
         let taken_back = change.takes_back.and_then(|number| self.taken.get(&number));
         let put_back = taken_back.and_then(|taken| taken.put_back(&self.hunks, change));
-        put_back.unwrap_or_else(|| {
-            let whose = Whose::of(change, taken_back, run);
-            after_each(&self.hunks, &change.before, &change.edits, &whose, numbers)
+        let that_reviewed = taken_back.filter(|taken| !taken.agents().is_empty());
+        match (put_back, that_reviewed) {
+            (Some(hunks), _) => hunks,
+            (None, Some(taken)) => self.with_what_comes_back(change, taken, numbers),
+            (None, None) => {
+                let whose = Whose::of(change, run);
+                after_each(&self.hunks, &change.before, &change.edits, &whose, numbers)
+            }
+        }
+    }
+
+    /// The hunks after `change`, an undo of the change that did `taken`, where somebody else has changed the place since.
+    /// What it brings back is to review, but for the lines that lay outside the hunks when they went.
+    ///
+    /// A person takes out their own line together with an agent's below it, and another agent changes what is beside
+    /// them. After the undo the agent's line is in a hunk, and the person's in none, so no reject takes it out.
+    fn with_what_comes_back(
+        &self,
+        change: &ChangeMade,
+        taken: &Taken,
+        numbers: &mut HunkNumbers,
+    ) -> Vec<HeldHunk> {
+        let to_review = Whose::Agents(taken.agents());
+        let reviewed = taken.lines_reviewed_before();
+        let steps = steps_of(&change.before, &change.edits).into_iter();
+        let runs = steps.flat_map(|step| step.in_runs(|line| reviewed.contains(line)));
+        runs.fold(self.hunks.clone(), |hunks, (step, is_reviewed)| {
+            let whose = if is_reviewed {
+                &Whose::AnUndos
+            } else {
+                &to_review
+            };
+            after_one(&hunks, &step, whose, numbers)
         })
     }
 
@@ -231,16 +261,12 @@ impl FileHunks {
 }
 
 impl Whose {
-    /// Whose `change` is, where `taken_back` is what the change that it takes back did to the hunks, if it did
-    /// anything.
-    fn of(change: &ChangeMade, taken_back: Option<&Taken>, run: u64) -> Whose {
-        let had_been_looked_at = taken_back.map(Taken::agents).filter(|it| !it.is_empty());
-        match had_been_looked_at {
-            Some(agents) => Whose::Agents(agents),
-            None if change.author == Author::Person && change.takes_back.is_some() => {
-                Whose::AnUndos
-            }
-            None => Whose::by(change.author, run),
+    /// Whose `change` is, when no undo of it has anything of its own to bring back.
+    fn of(change: &ChangeMade, run: u64) -> Whose {
+        if change.author == Author::Person && change.takes_back.is_some() {
+            Whose::AnUndos
+        } else {
+            Whose::by(change.author, run)
         }
     }
 
