@@ -7,8 +7,8 @@ use crate::actions::edits::{Landing, landing_of_a_turn};
 use crate::copy::DocumentCopy;
 use crate::selections::through_the_list::ThroughTheList;
 
-/// A list that was taken while edits, an undo or a redo had no answer, or a document read before they were sent: the copy just
-/// before it, and just after.
+/// A list that was taken while edits, an undo or a redo had no answer, or a document read before they were
+/// sent: the copy just before it, and just after.
 pub(crate) struct ListInFlight {
     before: DocumentCopy,
     after: DocumentCopy,

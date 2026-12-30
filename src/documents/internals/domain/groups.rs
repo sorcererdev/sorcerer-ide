@@ -64,11 +64,32 @@ pub struct TypedChange {
     pub file: FilePath,
     pub number: ChangeNumber,
     /// The bytes that each block of the file had just before the change. When the change is taken back,
-    /// they say which block a text that comes back belongs to, while that block is there.
+    /// they say which block a text that comes back belongs to, while that block is there. Each part of a block
+    /// that was divided since is here with the bytes that the whole of it had.
     pub held_before: Vec<BlockBytes>,
     /// The blocks that a person typed it in. An undo and a redo of it keep them, also once a finding took such a
     /// block out: they name the text where no block has it.
     pub typed_in: BTreeSet<BlockNumber>,
+}
+
+impl TypedChange {
+    /// Whether `block` had bytes of the file before the change.
+    fn names(&self, block: BlockNumber) -> bool {
+        self.held_before.iter().any(|held| held.block == block)
+    }
+
+    /// Has each of `others` count as one that had the bytes which `block` had.
+    fn name_beside(&mut self, block: BlockNumber, others: &[BlockNumber]) {
+        let had = self.held_before.iter().find(|held| held.block == block);
+        let Some(bytes) = had.map(|held| held.bytes.clone()) else {
+            return;
+        };
+        let held_too = others.iter().map(|other| BlockBytes {
+            block: *other,
+            bytes: bytes.clone(),
+        });
+        self.held_before.extend(held_too);
+    }
 }
 
 /// What is undone and redone together: typed edits, a block that a person took out, or a definition that went.
@@ -117,6 +138,22 @@ pub struct BlocksAway {
     pub once_made: Vec<BlockNumber>,
     /// Those that are away while it is undone.
     pub once_undone: Vec<BlockNumber>,
+}
+
+impl Group {
+    /// Whether `block` is away on one of its sides, or had bytes before one of its changes.
+    fn names(&self, block: BlockNumber) -> bool {
+        self.away.names(block) || self.changes.iter().any(|change| change.names(block))
+    }
+
+    /// Names each of `others` wherever it names `block`.
+    fn name_beside(&mut self, block: BlockNumber, others: &[BlockNumber]) {
+        self.away = std::mem::take(&mut self.away).with_beside(block, others);
+        let changes = self.changes.iter_mut();
+        for change in changes.filter(|change| change.names(block)) {
+            Arc::make_mut(change).name_beside(block, others);
+        }
+    }
 }
 
 impl BlocksAway {
@@ -240,18 +277,20 @@ impl Groups {
     }
 
     /// The groups once a finding divided `block`, which is shown, and the parts `new` got numbers of their own. A
-    /// group that names the block names them too. So they go and come with it.
+    /// group that names the block names them too: they go and come with it, and had each text that it had.
     ///
     /// Block 1, `b`, was taken out, an agent made `b` and `helper` of it, and the undo shows them as blocks 1 and 2.
     /// The redo takes out both.
+    ///
+    /// `later` was deleted from block 1, which had `now` and `other` too, and `other` is block 2 by now. Block 1 does
+    /// not reach the place of `later` any more. Block 2 does, and `later` comes back in it.
     pub fn with_a_block_divided(mut self, block: BlockNumber, new: &[BlockNumber]) -> Groups {
         if new.is_empty() {
             return self;
         }
         let groups = self.made.iter_mut().chain(&mut self.undone);
-        for group in groups.filter(|group| group.away.names(block)) {
-            let group = Arc::make_mut(group);
-            group.away = std::mem::take(&mut group.away).with_beside(block, new);
+        for group in groups.filter(|group| group.names(block)) {
+            Arc::make_mut(group).name_beside(block, new);
         }
         self
     }

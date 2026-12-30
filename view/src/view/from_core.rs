@@ -279,8 +279,9 @@ impl View {
     /// have. The cursor goes to where the person's text changed, at once or after the document has been
     /// read, when the copy could not take a change. Where no text here changed it stays on its text.
     ///
-    /// Where it has `shown` blocks again, the cursor goes to the first byte of the first of them. Of a block that
-    /// `stayed_away` nothing is to be seen, so that is said.
+    /// Where it has `shown` blocks again, the cursor goes to the first byte of the first of them, or to the text above
+    /// that which came back too: a comment above a deleted function may be in the block above, and it is there or not by
+    /// when the core parsed. Of a block that `stayed_away` nothing is to be seen, so that is said.
     fn take_what_was_turned(
         &mut self,
         changes: &[WireBlockChange],
@@ -290,10 +291,10 @@ impl View {
         let lists = self.exchange.lists_since_it_was_asked();
         let where_it_was_turned = turn_landed(changes, &lists, self.document.copy());
         let left = self.take_changes(changes);
-        let landings = match shown.first() {
-            Some(first) => vec![Landing::at(first_byte_of(*first))],
-            None => Vec::from_iter(where_it_was_turned),
-        };
+        let first_shown = shown
+            .first()
+            .map(|first| Landing::at(first_byte_of(*first)));
+        let landings = Vec::from_iter(self.the_upper(first_shown, where_it_was_turned));
         if left == Left::ToReadAgain || !self.document.copy().has_each(shown) {
             self.exchange.read_again_and_land(landings);
         } else {
@@ -303,6 +304,17 @@ impl View {
         if !stayed_away.is_empty() {
             self.give_notice(NOT_ALL_IS_SHOWN.to_string());
         }
+    }
+
+    /// The one of the two that is higher in the document, or the only one there is. In a document that does not have
+    /// the block of `first_shown` yet it is that one.
+    fn the_upper(&self, first_shown: Option<Landing>, turned: Option<Landing>) -> Option<Landing> {
+        let place = |landing: &Landing| {
+            let mut blocks = self.blocks().iter();
+            let block = blocks.position(|block| block.number == landing.at.block);
+            (block, landing.at.byte)
+        };
+        first_shown.into_iter().chain(turned).min_by_key(place)
     }
 
     /// Says what became of each of `files`. One that was not saved ends the row, so that a window

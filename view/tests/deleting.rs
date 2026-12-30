@@ -498,6 +498,28 @@ fn undo_and_redo_go_over_it_as_one_step() {
     assert_eq!(saved(&mut desk), VERSION_A);
 }
 
+/// The comment above `now` was typed in the block of `later`, and goes and comes back with `now`. The cursor is at the
+/// top of what came back, and that is so as well where the block of `now` has the comment.
+#[test]
+fn an_undo_goes_to_the_top_of_what_came_back_whichever_block_has_it() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    desk.press("O f n space l a t e r ( ) space { } escape");
+    desk.core.wait_until_all_is_told_of(A_PATH);
+    desk.take_pushes_until_blocks(2);
+    desk.press("o / / space a escape");
+    desk.core.wait_until_all_is_told_of(A_PATH);
+
+    desk.press("space d y u");
+
+    let later = "    fn later() {}\n";
+    assert_eq!(desk.view.blocks()[0].text, format!("{later}    // a\n"));
+    let its_block = desk.view.blocks()[0].number;
+    assert_eq!(
+        first_head(&desk.view),
+        (its_block, later.len() + THE_LEFT_EDGE)
+    );
+}
+
 /// In a block of the whole file: on the line that comes in the place of the first that went, or on the last.
 #[test]
 fn in_a_larger_block_the_cursor_stays_where_the_definition_was() {

@@ -635,7 +635,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     function, every function between the first and the last line that it kept is then in the document.
   - **A block with nothing but blanks that borders another block of its file goes**, and its bytes go to that
     one, the one above first. So `u` after `later` was typed takes its block away, and `Ctrl-r` brings one back
-    with a new number. An emptied block that borders none stays.
+    with a new number. An emptied block that borders none stays. Before that, a line that two blocks share goes
+    whole to the one that has something on it (`on_whole_lines`); where both have, each keeps its part.
   - **What is told of a finding.** A `BlockLost` for each block that was lost by it, and one `BlocksChanged`
     with the numbers of the document's blocks in their order, and in full each block that is new, found again,
     elsewhere or labeled otherwise. When an edge moved, or a block is new or went, it has every block of the
@@ -695,7 +696,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     when it has nothing but blanks and had more as it went, or when it shares a byte with a shown block that is not
     inside it (`holds_more_than`). Shown blocks inside it go away in its place, until the next turn of the group. So
     no text that is shown is hidden by a block that comes back. When a finding divides a block that a group names,
-    the group names all its parts.
+    the group names all its parts, and each part counts as having had the bytes that the whole of it had before each
+    change. So a deleted text comes back in the part that is at its place by then.
   - The answer names it in `stayed_away`, and so it names every block whose text the turn changed where no shown
     block has that text. No turn changes a text that nobody sees without saying so.
   - After a turn that showed or hid a block, the nodes of its file are found again and the documents are kept.
@@ -788,8 +790,6 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   that went. When the lines that would go have another text by then, it is refused as `node_changed`. The id of the
   node does not say that: a doc comment that an agent puts above `now` is not in its node, and would go with it.
   The blocks that went are missing in the `order` of the `blocks_changed` after it.
-
-
 - **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
   from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
   under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
@@ -869,7 +869,6 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   client that watches again gets the document as it is. In that order a connection made between the two misses
   nothing. A panic in the pushing itself loses what `tell` had handed over, whichever thread pushed, so
   `pass_told_on` calls `close_watching` before it lets the panic go on.
-
 
 ## The view and the window
 
@@ -1018,7 +1017,6 @@ names them.
   in the block that took the place. An undo or a redo that leaves the cursor's block blank reads the document too, and
   one that is answered after the list lands through that list (`lists_in_flight.rs`).
 
-
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
   place that the person came from. The matches of a block (`selections/matches.rs`) are kept beside its layout, so
@@ -1034,7 +1032,6 @@ names them.
   rows of the window are full. What the view holds is a place on the chosen line, which follows changes as a
   selection does, so the rows are always of the text now and `prompt_accept` goes to the line that is shown as
   chosen (`view/listing_lines.rs`). The core is asked nothing. The context `list` is `open` here too.
-
 
   **The menu of keys is the list of keys, shown because the keys that have begun have waited.** The view reads no
   clock: it numbers each wait, says which one it wants, and marks the keys when the window gives that number back

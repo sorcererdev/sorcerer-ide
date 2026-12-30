@@ -198,6 +198,68 @@ fn a_block_added_after_the_undo_goes_with_the_redo() {
     assert_eq!((core.text(A_PATH), core.shows()), before);
 }
 
+/// `later` is typed below `now` and deleted, and both are undone. The redo of both comes before the core has parsed, so
+/// `later` goes from the one block that has it with `now`. That block is divided by then, or is not.
+#[test]
+fn a_definition_that_went_before_its_block_was_divided_comes_back_in_a_part_of_it() {
+    let core = Core::with_at_and_now();
+    let now = "    fn now(&self) -> SystemTime {\n        self.time\n    }\n";
+    let two = "    fn other(&self) {}\n    fn later(&self) {}\n";
+    core.type_in(2, now.len()..now.len(), two);
+    core.settle(A_PATH);
+    delete(&core, A_PATH, "fn later(&self) {}");
+    core.undo();
+    core.undo();
+    core.settle(A_PATH);
+    core.redo();
+    core.redo();
+    core.settle(A_PATH);
+
+    core.undo();
+
+    let shown: String = core.shows().into_iter().map(|(_, text)| text).collect();
+    assert!(shown.ends_with(&format!("{now}{two}")), "{shown}");
+}
+
+/// A method is typed at the `f` of `b` and undone, with the block of `a` right above. The four blanks that were before
+/// the `f` begin its line again, so they are in its block and not in that of `a`.
+#[test]
+fn the_blanks_that_begin_a_line_are_in_the_block_that_has_the_rest_of_it() {
+    let core = Core::over(
+        A_PATH,
+        "struct S;\n\nimpl S {\n    fn a() {}\n    fn b() {}\n}\n",
+    );
+    core.add(A_PATH, "fn a() {}");
+    core.add(A_PATH, "fn b() {}");
+    let before = core.shows();
+    core.type_in(2, 4..4, "fn c() {}\n    ");
+    core.settle(A_PATH);
+
+    core.undo();
+    core.settle(A_PATH);
+
+    assert_eq!(core.shows(), before);
+}
+
+/// `later` is typed behind the `}` of `now` and undone, which leaves the line end that `now` had in the block of
+/// `later`. What is typed there before the core has parsed is a block of whole lines all the same.
+#[test]
+fn a_line_end_is_in_the_block_that_has_the_rest_of_its_line() {
+    let core = Core::with_at_and_now();
+    let now = "    fn now(&self) -> SystemTime {\n        self.time\n    }";
+    core.type_in(2, now.len()..now.len(), "\n    fn later(&self) {}");
+    core.settle(A_PATH);
+    core.undo();
+
+    core.type_in(3, 0..0, "\n    fn just(&self) {}");
+    core.settle(A_PATH);
+
+    let shown = core.shows();
+    let of_now = (2, format!("{now}\n"));
+    let of_just = (3, "    fn just(&self) {}\n".to_string());
+    assert_eq!(shown[1..], [of_now, of_just]);
+}
+
 #[test]
 fn a_deletion_is_a_group_of_its_own_and_forgets_what_was_undone() {
     let core = Core::with_at_and_now();

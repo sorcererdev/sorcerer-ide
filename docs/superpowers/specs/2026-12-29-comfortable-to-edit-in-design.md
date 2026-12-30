@@ -181,7 +181,12 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
   Shown blocks inside it go away in its place, as the group's second set. A block is inside another when that one has
   all its bytes and more. So a turn hides no text that is shown, and no undo changes text that is not shown: the group
   that took a block out is turned before any older one. Where a block had to stay away, an older one may still change
-  its text, and the person is told each time. A block that is divided is in its group with all its parts.
+  its text, and the person is told each time. A block that is divided is in its group with all its parts, and each
+  part counts as having had the texts that the whole of it had. So a deleted text comes back in the part at its place.
+- A line that two blocks share goes whole to the one that has something on it, when a finding ends. Where both have
+  something on it, each keeps its part.
+- After `u` the cursor goes to the top of what came back: the first block that is shown again, or the text above it
+  that came back too.
 - `space w` saves the files of the shown blocks, and those of blocks that were set aside since the last save, so
   `space x` is not refused on unsaved edits. After that the file of an away block is left alone, until an undo or a
   redo in this document changes it. An away block is forgotten when no group names it and its file is saved. The store

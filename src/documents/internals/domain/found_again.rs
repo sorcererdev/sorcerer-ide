@@ -111,13 +111,16 @@ impl Document {
 
     /// The document without the blocks of `file` that hold nothing but blanks, or nothing at all, and
     /// border another block of it. Their bytes go to the block they border, the one above first, so no line
-    /// leaves the document. Of several that border each other and no other block the highest stays.
+    /// leaves the document. Of several that border each other and no other block the highest stays. Before that each
+    /// line is made one block's where it can be (see `on_whole_lines`).
     ///
     /// `later` is typed below `now` from the end of its last line, as `o` does it, and undone. All that is
     /// left in the block of `later` is the line end that `now` had, and `now` gets it back.
     fn without_blank_blocks_beside_others(self, file: &FilePath, text: &str) -> Document {
         let bytes_now: BTreeMap<BlockNumber, Range<usize>> = self
             .placed_down(file, text)
+            .into_iter()
+            .fold(Vec::new(), |above, next| on_whole_lines(above, next, text))
             .into_iter()
             .fold(Vec::new(), joined_down_the_file)
             .into_iter()
@@ -368,6 +371,46 @@ impl Placed {
             self
         };
         Placed { bytes, ..stays }
+    }
+}
+
+/// `above`, blocks of `text` from the top of their file down, and `next`, the one below them. Where the last of them
+/// ends inside a line that `next` goes on with, the line goes whole to the one that has something on it. Where both have
+/// something on it, each keeps its part.
+///
+/// `fn later` was typed at the `f` of `    fn now` and undone. The four blanks are then in the block that `later` had,
+/// and go to that of `now`. A line end that is left in a block below a `}` goes to the block of the `}`.
+fn on_whole_lines(mut above: Vec<Placed>, next: Placed, text: &str) -> Vec<Placed> {
+    let next = match above.last_mut() {
+        Some(last) if last.bytes.end == next.bytes.start => {
+            let edge = edge_between(&last.bytes, &next.bytes, text);
+            last.bytes.end = edge;
+            Placed {
+                bytes: edge..next.bytes.end,
+                ..next
+            }
+        }
+        _ => next,
+    };
+    above.push(next);
+    above
+}
+
+/// Where `upper` is to end and `lower`, which begins where that ends now, is to begin.
+fn edge_between(upper: &Range<usize>, lower: &Range<usize>, text: &str) -> usize {
+    let edge = upper.end;
+    let begun = &text[upper.start..edge];
+    let begun_at = begun
+        .rfind('\n')
+        .map_or(upper.start, |end| upper.start + end + 1);
+    let goes_on = &text[lower.clone()];
+    let ends_at = goes_on.find('\n').map_or(lower.end, |end| edge + end + 1);
+    if is_blank(text, &(begun_at..edge)) {
+        begun_at
+    } else if is_blank(text, &(edge..ends_at)) {
+        ends_at
+    } else {
+        edge
     }
 }
 
