@@ -19,7 +19,8 @@ use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::{edit_and_group_asked, edit_asked};
 use support::by_hand::{
-    answered, change, list_changed, pushed, refused, replacing, text_of_main, typed, version,
+    answered, change, list_changed, pushed, refused, replacing, text_of_main, turned, typed,
+    version,
 };
 use support::{
     A_PATH, Clipboard, Desk, VERSION_A, anchor_and_head, block, document, head, lost_block, press,
@@ -655,10 +656,11 @@ fn an_undo_in_the_lost_file_moves_the_cursor_only_once_the_file_is_back() {
         view.take(lost(2));
 
         if is_back {
-            view.take(answered(Answer::Undone {
-                group: 1,
-                changes: vec![back_with_the_same_text(), in_the_second(change(2, 0, "x"))],
-            }));
+            view.take(answered(turned(
+                vec![back_with_the_same_text(), in_the_second(change(2, 0, "x"))],
+                &[],
+                &[],
+            )));
             assert_eq!(view.blocks()[1].text, format!("x{SECOND_TEXT}"));
         } else {
             view.take(refused("no_such_file"));

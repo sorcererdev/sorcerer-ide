@@ -42,7 +42,7 @@ struct Held {
 /// gives.
 pub struct Changed<T> {
     pub document: Document,
-    pub tells: DocumentEvent,
+    pub tells: Vec<DocumentEvent>,
     pub outcome: T,
 }
 
@@ -121,12 +121,13 @@ impl HeldDocuments {
             .ok_or_else(|| no_such_document(name))?;
         let changed = change(document)?;
         *document = changed.document;
-        put_in_line(document, vec![changed.tells], to_tell);
+        put_in_line(document, changed.tells, to_tell);
         Ok(changed.outcome)
     }
 
     /// Has `make` change files for the document `name`, which it does whole or refuses to do, and then
-    /// puts the document that `follow` makes of that in its place, the lock held all the while.
+    /// puts the document that `follow` makes of that in its place, and what that tells in line, the lock held all
+    /// the while.
     ///
     /// Once `make` gave `Ok` the files are changed, and then nothing may be refused, or the reply would
     /// not be true and the change would be in no group. So `follow` works from what `make` gave and from
@@ -136,16 +137,19 @@ impl HeldDocuments {
         &self,
         name: &DocumentName,
         make: impl FnOnce(&Document) -> Result<Made, Refused>,
-        follow: fn(Made) -> (Document, T),
+        follow: fn(Made) -> Changed<T>,
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let document = held.documents.get_mut(name);
-        let document = document.ok_or_else(|| no_such_document(name))?;
+        let Held { documents, to_tell } = &mut *held;
+        let document = documents
+            .get_mut(name)
+            .ok_or_else(|| no_such_document(name))?;
         match make(document) {
             Ok(made) => {
-                let (changed, outcome) = follow(made);
-                *document = changed;
-                Ok(outcome)
+                let followed = follow(made);
+                *document = followed.document;
+                put_in_line(document, followed.tells, to_tell);
+                Ok(followed.outcome)
             }
             Err(refused) => {
                 *document = *refused.document;
@@ -228,8 +232,8 @@ impl HeldDocuments {
     /// The files that the documents have blocks of.
     pub fn files(&self) -> BTreeSet<FilePath> {
         let held = self.locked();
-        let blocks = held.documents.values().flat_map(Document::blocks);
-        blocks.map(|block| block.file().clone()).collect()
+        let files = held.documents.values().flat_map(Document::files);
+        files.cloned().collect()
     }
 
     /// Puts what `change` makes of each document with a block of `file` in its place, and what is told of

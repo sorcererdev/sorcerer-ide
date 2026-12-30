@@ -53,7 +53,7 @@ pub fn save_document(
 /// The files of the document's blocks, each once, in the order the blocks are shown.
 fn files_of(document: &Document) -> Vec<&FilePath> {
     let mut named = BTreeSet::new();
-    let files = document.blocks().iter().map(Block::file);
+    let files = document.blocks().map(Block::file);
     files.filter(|file| named.insert(*file)).collect()
 }
 

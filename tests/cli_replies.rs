@@ -653,10 +653,14 @@ fn typing_undo_and_redo_name_their_group() {
     let undone = Reply::Ok(Answer::Undone {
         group: 1,
         changes: changes(),
+        shown: Vec::new(),
+        stayed_away: Vec::new(),
     });
     let redone = Reply::Ok(Answer::Redone {
         group: 1,
         changes: changes(),
+        shown: Vec::new(),
+        stayed_away: Vec::new(),
     });
 
     let texts = [typed, undone, redone].map(|reply| reply_text(&reply).text);

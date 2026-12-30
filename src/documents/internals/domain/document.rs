@@ -1,7 +1,7 @@
 //! A document: a named, ordered list of blocks, where a new block goes in it, and the groups of
 //! what was typed in it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::iter;
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use super::block_change::BlockChange;
 use super::block_text_edit::BlockTextEdit;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
-use super::groups::Groups;
+use super::groups::{BlocksAway, Groups};
 use super::list_number::ListNumber;
 use super::own_changes::{BlockBytes, EditOfABlock};
 use super::refusal::DocumentsRefusal;
@@ -39,7 +39,8 @@ pub struct DocumentNow {
     pub blocks: Vec<BlockNow>,
 }
 
-/// A document's blocks in order, top first, the number its next block gets, and the groups of what
+/// A document's blocks in order, top first, those that are away among them, each at its place in the list. Then the
+/// number its next block gets, and the groups of what
 /// was typed in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
@@ -54,6 +55,9 @@ pub struct Document {
     /// are found. Until the next finding it holds: blocks never overlap, and following a change moves none
     /// past another. The bytes would not do meanwhile, as two blocks that touch and were emptied are both
     /// at the one byte.
+    ///
+    /// All that holds of the blocks that are shown. An away block may share bytes with any other, so it is put in its
+    /// place among them, by its first byte, when it comes back.
     pub(super) down_the_files: Vec<BlockNumber>,
     pub(super) groups: Groups,
     pub(super) next_number: BlockNumber,
@@ -88,22 +92,42 @@ impl Default for Document {
 }
 
 impl Document {
-    /// The blocks, top first.
-    pub fn blocks(&self) -> &[Block] {
-        &self.blocks
+    /// The blocks that are shown, top first. Whatever holds between two blocks holds among these: an away one is
+    /// in the way of none.
+    pub fn blocks(&self) -> impl Iterator<Item = &Block> {
+        self.blocks.iter().filter(|block| block.is_shown())
     }
 
-    /// The number of each block, top first.
+    /// The files of the blocks, shown and away, each once.
+    pub fn files(&self) -> BTreeSet<&FilePath> {
+        self.blocks.iter().map(Block::file).collect()
+    }
+
+    /// The files of the blocks that are `away` on either side of a group, each once. A block that is not in the
+    /// document any more has none.
+    pub fn files_of(&self, away: &BlocksAway) -> BTreeSet<FilePath> {
+        let turned = away.once_made.iter().chain(&away.once_undone);
+        turned
+            .filter_map(|number| self.shown_or_away(*number))
+            .map(|block| block.file().clone())
+            .collect()
+    }
+
+    /// The number of each block that is shown, top first.
     pub fn order(&self) -> Vec<BlockNumber> {
-        self.blocks.iter().map(Block::number).collect()
+        self.blocks().map(Block::number).collect()
     }
 
-    /// The block of that number, or the refusal `NoSuchBlock`.
+    /// The block of that number, or the refusal `NoSuchBlock`. An away one is refused so too.
     pub fn block(&self, number: BlockNumber) -> Result<&Block, DocumentsRefusal> {
-        self.blocks
-            .iter()
+        self.blocks()
             .find(|block| block.number() == number)
             .ok_or(DocumentsRefusal::NoSuchBlock { block: number })
+    }
+
+    /// The block of that number, shown or away.
+    pub(super) fn shown_or_away(&self, number: BlockNumber) -> Option<&Block> {
+        self.blocks.iter().find(|block| block.number() == number)
     }
 
     /// The same, or the one of that number that a finding took out, as it was then. Only the last
@@ -145,9 +169,7 @@ impl Document {
         place: Place,
     ) -> Result<(Document, Block), DocumentsRefusal> {
         let block = Block::new(self.next_number, file, measured);
-        self.blocks
-            .iter()
-            .try_for_each(|held| held.apart_from(&block))?;
+        self.blocks().try_for_each(|held| held.apart_from(&block))?;
         Ok((self.with_placed(block.clone(), place), block))
     }
 
@@ -159,37 +181,40 @@ impl Document {
         measured: &WholeLines,
     ) -> Option<BlockNumber> {
         let new = Block::new(self.next_number, file.clone(), measured.clone());
-        let mut held = self.blocks.iter();
-        let in_the_way = held.find(|held| held.apart_from(&new).is_err());
+        let in_the_way = self.blocks().find(|held| held.apart_from(&new).is_err());
         in_the_way.map(Block::number)
     }
 
-    /// The document without the block `number`, which a person took out. Unlike one that a finding took
-    /// out it is not remembered, so a key that names it is refused. Its number is not used again.
-    pub fn without_block(&self, number: BlockNumber) -> Document {
-        let mut without = self.clone();
-        without.blocks.retain(|block| block.number() != number);
-        without.down_the_files.retain(|held| *held != number);
-        without
-    }
-
-    /// Whether a block of the document is of `file`.
+    /// Whether a block of the document is of `file`, shown or away.
     pub fn has_a_block_of(&self, file: &FilePath) -> bool {
-        self.blocks_of(file).next().is_some()
+        self.shown_and_away_of(file).next().is_some()
     }
 
-    /// The blocks of `file`, in the document's order, top first.
+    /// The blocks of `file` that are shown, in the document's order, top first.
     pub(super) fn blocks_of<'a>(&'a self, file: &'a FilePath) -> impl Iterator<Item = &'a Block> {
+        self.blocks().filter(move |block| block.file() == file)
+    }
+
+    /// The blocks of `file`, those that are away too, in the document's order. Whatever takes a block through its
+    /// file, or looks for its node, asks for these.
+    pub(super) fn shown_and_away_of<'a>(
+        &'a self,
+        file: &'a FilePath,
+    ) -> impl Iterator<Item = &'a Block> {
         self.blocks.iter().filter(move |block| block.file() == file)
     }
 
-    /// The bytes that each block of `file` has in its text of `version`, from the top of the file down. A
-    /// block that is not there now is left out.
-    pub(super) fn bytes_of_blocks(&self, file: &FilePath, version: Version) -> Vec<BlockBytes> {
+    /// The bytes that each block of `file`, shown or away, has in its text of `version`, from the top of the file
+    /// down. A block that is not there now is left out. An away block may share bytes with any other.
+    pub(super) fn bytes_of_shown_and_away(
+        &self,
+        file: &FilePath,
+        version: Version,
+    ) -> Vec<BlockBytes> {
         let down_the_file = self
             .down_the_files
             .iter()
-            .filter_map(|number| self.block(*number).ok())
+            .filter_map(|number| self.shown_or_away(*number))
             .filter(|block| block.file() == file);
         let held = down_the_file.filter_map(|block| {
             Some(BlockBytes {
@@ -198,6 +223,13 @@ impl Document {
             })
         });
         held.collect()
+    }
+
+    /// The same for the blocks that are shown.
+    pub(super) fn bytes_of_blocks(&self, file: &FilePath, version: Version) -> Vec<BlockBytes> {
+        let mut held = self.bytes_of_shown_and_away(file, version);
+        held.retain(|held| self.block(held.block).is_ok());
+        held
     }
 
     /// Where the block is among all the blocks down the files, from 0.
@@ -267,7 +299,7 @@ impl Document {
         self.with_each_block_of(file, |block| {
             let typed_in: Vec<TypedIn> = edits
                 .iter()
-                .map(|edit| typed_in_as_seen_by(block.number(), edit.block, &down_the_files))
+                .map(|edit| typed_in_as_seen_by(&block, edit, &down_the_files))
                 .collect();
             block.through(change, &typed_in)
         })
@@ -280,7 +312,8 @@ impl Document {
         Document { blocks, ..self }
     }
 
-    /// The document with `moved` put in place of each block of `file`, and what it gave of them.
+    /// The document with `moved` put in place of each block of `file`, shown or away, and what it gave of
+    /// those that are shown. Nobody is told what became of an away block.
     fn with_each_block_of(
         self,
         file: &FilePath,
@@ -288,7 +321,9 @@ impl Document {
     ) -> (Document, Vec<BlockChange>) {
         let blocks = self.blocks.into_iter().map(|block| {
             if block.file() == file {
-                moved(block)
+                let (block, change) = moved(block);
+                let told = change.filter(|_| block.is_shown());
+                (block, told)
             } else {
                 (block, None)
             }
@@ -298,10 +333,10 @@ impl Document {
         (document, changes.into_iter().flatten().collect())
     }
 
-    /// The last change to `file` that every block of it has followed: none yet when one has followed
-    /// none.
+    /// The last change to `file` that every block of it has followed, shown or away: none yet when one has
+    /// followed none.
     pub fn last_change_followed(&self, file: &FilePath) -> LastChange {
-        let followed = self.blocks_of(file).map(Block::last_change);
+        let followed = self.shown_and_away_of(file).map(Block::last_change);
         followed.min().unwrap_or_default()
     }
 
@@ -370,15 +405,22 @@ impl Document {
     }
 }
 
-/// Where the block `typed_in` is, as `block` of the same file sees it.
+/// Where the text of `edit` was typed, or came back to, as `block` of the same file sees it.
+///
+/// An away block takes a text that comes back where it lay in it before, whichever shown block takes it too.
+/// Everything else goes by the one shown block that the text is in.
 fn typed_in_as_seen_by(
-    block: BlockNumber,
-    typed_in: Option<BlockNumber>,
+    block: &Block,
+    edit: &EditOfABlock,
     down_the_files: &[BlockNumber],
 ) -> TypedIn {
-    match typed_in {
-        Some(typed_in) if typed_in == block => TypedIn::ThisStretch,
-        Some(typed_in) if place_of(typed_in, down_the_files) < place_of(block, down_the_files) => {
+    let number = block.number();
+    if let (false, Some(where_it_lay)) = (block.is_shown(), edit.where_it_lay.get(&number)) {
+        return *where_it_lay;
+    }
+    match edit.block {
+        Some(typed_in) if typed_in == number => TypedIn::ThisStretch,
+        Some(typed_in) if place_of(typed_in, down_the_files) < place_of(number, down_the_files) => {
             TypedIn::AStretchAbove
         }
         _ => TypedIn::Elsewhere,

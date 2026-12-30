@@ -661,29 +661,39 @@ fn space_x_where_there_is_no_cursor_says_it_cannot_run() {
 }
 
 /// `later` is typed below `now`, and its own block is taken out, saved or not. An undo of it would change text
-/// that no block shows.
+/// that no block shows, so the first one shows the block.
 #[test]
-fn an_undo_after_the_removal_changes_no_text_that_nobody_sees() {
+fn an_undo_after_the_removal_shows_the_block_again_before_it_changes_its_text() {
     for saved_or_not in [": w enter", "escape"] {
         let mut desk = Desk::on_nodes(&[NOW]);
         desk.press("G o f n space l a t e r ( & s e l f ) space { } escape");
         desk.take_pushes_until_blocks(2);
         desk.press(saved_or_not);
         let now = desk.view.blocks()[0].number;
-        assert_ne!(first_head(&desk.view).0, now);
+        let later = first_head(&desk.view).0;
+        assert_ne!(later, now);
 
         desk.press("space x");
         assert_eq!(numbers(&desk.view), [now]);
         assert_eq!(first_head(&desk.view).0, now);
-        let shown = desk.text();
         desk.press("u");
+        desk.take_pushes_until_blocks(2);
 
-        assert_eq!(desk.view.status(), "nothing to undo.", "{saved_or_not}");
-        assert_eq!(desk.text(), shown, "{saved_or_not}");
-        // What is on the disk after a save is all that the core has of the file.
+        assert_eq!(numbers(&desk.view), [now, later], "{saved_or_not}");
+        assert_eq!(
+            first_head(&desk.view),
+            (later, THE_LEFT_EDGE),
+            "{saved_or_not}"
+        );
         desk.press(": w enter");
         let kept = desk.core.disk.read(A_PATH).unwrap();
         assert!(kept.contains("    fn later(&self) {}\n"), "{kept}");
+        // Only the next undo takes out what was typed.
+        desk.press("u");
+        desk.take_pushes_until_blocks(1);
+        desk.press(": w enter");
+        let kept = desk.core.disk.read(A_PATH).unwrap();
+        assert!(!kept.contains("later"), "{kept}");
     }
 }
 

@@ -584,10 +584,14 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   block that is in its way. A block that would overlap another is refused and names it. Any other name is
   `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that a
   change of the disk to it can be told of too.
-- **`remove_block`** takes a block out. The last block that the document has of a file is refused as
-  `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody would see
-  them. Every undo group with an edit in the block's file is forgotten whole, to undo and to redo, also while
-  another block of the file stays: an undo could change text that nobody sees. The file stays held.
+- **`remove_block`** takes a block out of what is shown: the block is **away**. It is a block of the same list in
+  every other respect. It follows its file, its node is found again, it is lost with its file, and it keeps its
+  place. What holds between two blocks holds among the shown ones only: the order that is told, that none overlaps
+  another, that a blank one joins its neighbor and that one is divided. So a block may be added over an away one,
+  which keeps all its bytes, and is divided once it is shown again. Nobody is told of an away block, and the store
+  does not keep it. The removal is a step of the history, as below. The last block that the document has of a file
+  is refused as `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody
+  would see them. The file stays held.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -671,11 +675,20 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   An undo that another author's change is in the way of is refused (`changed_since`), and the group stays. If
   nothing was typed since, a second undo tries it once more, and if it is still refused forgets it and undoes
   the group before it. The same holds for `redo`. A group is also forgotten when its edits are kept no
-  longer, when a file it is in is renamed, or another to its path, and when a person removes a block of a file it
-  is in. A block that a finding takes out forgets nothing. A group outlives a file that goes and comes back, or is
+  longer, and when a file it is in is renamed, or another to its path. A block that a finding takes out forgets
+  nothing. A group outlives a file that goes and comes back, or is
   made again; an
   undo refused as `no_such_file`, while the file is gone, forgets the group, so that the next one goes on.
   One refused because a folder stands at the path forgets nothing, as unsaved edits may still be held there.
+- **An undo knows blocks.** A group also names the blocks that are away while it is made, and those that are away
+  while it is undone (`BlocksAway`). A turn takes the edits back and then swaps the two (`blocks_turned.rs`). So
+  `space x`, `u`, `u` shows the block again first, and only then takes out what was typed in it.
+  - A block comes back at its place in the list, with the text it has by then. It **stays away** when it is lost,
+    when it has nothing but blanks and had more as it went, or when a shown block as large or larger shares a byte
+    with it. Smaller shown blocks that share a byte with it go away in its place, until the next turn of the group.
+  - The answer names it in `stayed_away`, and so it names every block whose text the turn changed where no shown
+    block has that text. No turn changes a text that nobody sees without saying so.
+  - After a turn that showed or hid a block, the nodes of its file are found again and the documents are kept.
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
@@ -739,7 +752,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   `block_lost` (`{"push":"block_lost","document":"main","block":1,"list":3}`) and `blocks_changed`
   (`{"push":"blocks_changed","document":"main","list":2,"order":[2,1],"blocks":[…]}`). A block that went is one
   whose number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one
-  that added or removed the block, right after its reply.
+  that added or removed the block, right after its reply. The reply to an undo or a redo names in `shown` the
+  blocks it shows again, which `blocks_changed` then gives in full, and in `stayed_away` those it could not show.
 - **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
   from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
   under the documents' lock, and is not kept in the store. A reading of the document has the number of the last one
@@ -782,8 +796,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   added one does not come.
 
   A key in flight goes through a list too. A reply whose changes were made after a finding that the copy has not
-  heard of is kept until the list that tells of it is taken, and only then judged. The list always comes: the
-  core puts it in line before it makes the change, and where a push was missed the document is read. Should it not
+  heard of is kept until the list that tells of it is taken, and only then judged. So is the reply to an undo that
+  shows a block which the copy does not have yet: the cursor then goes to that block's first byte. The list always
+  comes: the core puts it in line before it makes the change, or before it answers the undo, and where a push was
+  missed the document is read. Should it not
   come all the same, the document is read after a moment (a quarter of a second in the window), and the reply is
   judged at once, so that no mistake in the core leaves the window waiting. An edit is sent as it
   was planned, and the core finds the bytes it named. Where it leaves the cursor is worked out from the reply's
@@ -800,7 +816,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, and then `pass_told_on`,
   one event after another. (A connection's thread calls
-  `pass_told_on` too, after `add_block` and `remove_block`.) Then it calls
+  `pass_told_on` too, after `add_block`, `remove_block`, `undo` and `redo`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if

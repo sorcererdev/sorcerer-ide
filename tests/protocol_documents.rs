@@ -392,12 +392,12 @@ fn undo_and_redo_name_the_group_and_its_changes() {
     let redone = redo(&protocol);
 
     assert_eq!(group, 1);
-    let Reply::Ok(Answer::Undone { group, changes }) = undone else {
+    let Reply::Ok(Answer::Undone { group, changes, .. }) = undone else {
         panic!("expected an undo, got {undone:?}");
     };
     assert_eq!((group, numbers(&changes)), (1, vec![3, 4]));
     assert_eq!(changes[1].new, A);
-    let Reply::Ok(Answer::Redone { group, changes }) = redone else {
+    let Reply::Ok(Answer::Redone { group, changes, .. }) = redone else {
         panic!("expected a redo, got {redone:?}");
     };
     assert_eq!((group, numbers(&changes)), (1, vec![5, 6]));

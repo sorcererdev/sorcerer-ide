@@ -468,6 +468,44 @@ fn an_added_block_reaches_every_watcher() {
     assert_an_added_block_reaches_every_watcher(&WatchedCore::in_memory());
 }
 
+/// The reply names the block, and the push behind it has it in full for every watcher.
+#[test]
+fn a_block_that_an_undo_shows_again_reaches_every_watcher() {
+    let core = WatchedCore::in_memory();
+    let main = || "main".to_string();
+
+    let (undone, told, block) = core.while_serving(|| {
+        let block = core.add_version_a("main");
+        let remove = Request::RemoveBlock {
+            document: main(),
+            block: 1,
+        };
+        assert!(matches!(send(&core.protocol, &remove), Ok(Reply::Ok(_))));
+        let [undoing, other] = [core.watching("main"), core.watching("main")];
+        ask(&undoing, &Request::Undo { document: main() }).unwrap();
+        (next(&undoing), [next(&undoing), next(&other)], block)
+    });
+
+    assert_eq!(
+        undone,
+        Message::Reply(Reply::Ok(Answer::Undone {
+            group: 1,
+            changes: Vec::new(),
+            shown: vec![1],
+            stayed_away: Vec::new(),
+        }))
+    );
+    for push in told {
+        let Message::Push(Push::BlocksChanged { order, blocks, .. }) = push else {
+            panic!("expected a list, got {push:?}");
+        };
+        assert_eq!(
+            (order, blocks[0].text.as_str()),
+            (vec![1], block.text.as_str())
+        );
+    }
+}
+
 /// The requests to add each function of `file` at the bottom of `main`, from the top of the file down.
 fn adding_each_function(core: &WatchedCore, file: &str) -> Vec<Request> {
     let functions = Request::Nodes {

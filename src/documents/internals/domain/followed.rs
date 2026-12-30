@@ -1,12 +1,18 @@
 //! A document while its blocks are taken through changes that a request made or found, ahead of the
 //! announcements.
 
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use crate::kernel::edit::Edit;
 use crate::workspace::ChangeMade;
 
+use super::block::BlockNumber;
 use super::block_change::BlockChange;
 use super::document::Document;
 use super::groups::TypedChange;
-use super::own_changes::{EditOfABlock, OwnChanges, WhoseText};
+use super::own_changes::{BlockBytes, EditOfABlock, OwnChanges, WhoseText};
+use super::stretch::{TypedIn, overlap};
 
 /// A document whose blocks were taken through some changes, and what those did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +23,8 @@ pub struct Followed {
     pub changes: Vec<BlockChange>,
     /// The request's own changes among them.
     pub typed: Vec<TypedChange>,
+    /// The edits of each of `typed`, in the same order.
+    edits_typed: Vec<Vec<EditOfABlock>>,
 }
 
 impl Followed {
@@ -26,6 +34,7 @@ impl Followed {
             document,
             changes: Vec::new(),
             typed: Vec::new(),
+            edits_typed: Vec::new(),
         }
     }
 
@@ -59,13 +68,14 @@ impl Followed {
         whose: &WhoseText,
         own: &OwnChanges,
     ) -> Followed {
-        let held_before = self.document.bytes_of_blocks(&own.file, change.old);
-        let edits = whose.block_by_block(&change.edits, &held_before);
+        let shown = self.document.bytes_of_blocks(&own.file, change.old);
+        let edits = whose.block_by_block(&change.edits, &shown);
         self.typed.push(TypedChange {
             file: own.file.clone(),
             number: change.number,
-            held_before,
+            held_before: self.document.bytes_of_shown_and_away(&own.file, change.old),
         });
+        self.edits_typed.push(edits.clone());
         let cut = ChangeMade {
             edits: edits.iter().map(|edit| edit.edit.clone()).collect(),
             ..change.clone()
@@ -82,5 +92,79 @@ impl Followed {
         let (document, moved) = self.document.through(&own.file, change, edits);
         self.changes.extend(moved);
         Followed { document, ..self }
+    }
+
+    /// The blocks that had the texts which the request's own changes brought or took, for each text that no shown
+    /// block had. `shown_next` are blocks that were away during the changes and are shown after them.
+    ///
+    /// Block 2 stayed away in the undo before, as it was blank. This undo changes its text, which nobody
+    /// sees, so it is named. With the `impl` shown around it nothing is named: the change is seen there.
+    pub fn changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<BlockNumber> {
+        let is_seen =
+            |block: BlockNumber| self.document.block(block).is_ok() || shown_next.contains(&block);
+        let typed = self.typed.iter().zip(&self.edits_typed);
+        typed
+            .flat_map(|(change, edits)| {
+                let with_the_text = edits
+                    .iter()
+                    .map(|edit| edit.blocks_with_its_text(&change.held_before));
+                with_the_text.collect::<Vec<_>>()
+            })
+            .filter(|text| !text.is_seen(is_seen))
+            .flat_map(|text| text.blocks.into_iter().map(|held| held.block))
+            .collect()
+    }
+}
+
+/// A text that an edit took or brought, and the blocks that had some of it or have it now.
+struct TextInBlocks {
+    bytes: Range<usize>,
+    blocks: Vec<BlockBytes>,
+}
+
+impl TextInBlocks {
+    /// Whether the blocks that `is_seen` names have all of the text between them.
+    fn is_seen(&self, is_seen: impl Fn(BlockNumber) -> bool) -> bool {
+        let mut seen: Vec<&Range<usize>> = self
+            .blocks
+            .iter()
+            .filter(|held| is_seen(held.block))
+            .map(|held| &held.bytes)
+            .collect();
+        seen.sort_by_key(|bytes| bytes.start);
+        let up_to = seen.into_iter().fold(self.bytes.start, |up_to, bytes| {
+            if bytes.start <= up_to {
+                up_to.max(bytes.end)
+            } else {
+                up_to
+            }
+        });
+        up_to >= self.bytes.end
+    }
+}
+
+impl EditOfABlock {
+    /// The text that this edit took out of `held`, the bytes of the blocks just before it, or brought back. One that
+    /// comes back is all in each block that it goes into.
+    fn blocks_with_its_text(&self, held: &[BlockBytes]) -> TextInBlocks {
+        if let Edit::Moved { bytes, .. } = &self.edit {
+            let had_it = self.where_it_lay.iter();
+            let had_it = had_it.filter(|(_, lay)| **lay == TypedIn::ThisStretch);
+            let goes_into = had_it.map(|(block, _)| *block).chain(self.block);
+            let blocks = goes_into.map(|block| BlockBytes {
+                block,
+                bytes: bytes.clone(),
+            });
+            return TextInBlocks {
+                bytes: bytes.clone(),
+                blocks: blocks.collect(),
+            };
+        }
+        let bytes = self.edit.replaced();
+        let blocks = held.iter().filter(|held| overlap(&held.bytes, &bytes));
+        TextInBlocks {
+            blocks: blocks.cloned().collect(),
+            bytes,
+        }
     }
 }

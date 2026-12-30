@@ -35,6 +35,10 @@ const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 /// Shown when the core answers with something else than that the block is taken out, which it never does.
 const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
 
+/// Shown after an undo or a redo of a block that cannot be shown again: its text went from the file, or a larger
+/// block shows it.
+const BLOCK_STAYED_AWAY: &str = "the block stayed away: its text is not there on its own";
+
 /// Shown where the block with the cursor went, and an operator waited there for its motion.
 const OPERATOR_WAS_LET_GO: &str = "the block is gone, and so is what waited for a motion";
 
@@ -117,8 +121,21 @@ impl View {
             }
             (
                 Some(Asked::Turned),
-                Reply::Ok(Answer::Undone { changes, .. } | Answer::Redone { changes, .. }),
-            ) => self.take_what_was_turned(changes),
+                Reply::Ok(
+                    Answer::Undone {
+                        changes,
+                        shown,
+                        stayed_away,
+                        ..
+                    }
+                    | Answer::Redone {
+                        changes,
+                        shown,
+                        stayed_away,
+                        ..
+                    },
+                ),
+            ) => self.take_what_was_turned(changes, shown, stayed_away),
             (Some(Asked::Saved), Reply::Ok(Answer::DocumentSaved { files })) => {
                 self.take_what_was_saved(files);
             }
@@ -160,16 +177,20 @@ impl View {
     }
 
     /// Whether the changes of `reply` were made after a list that has not come yet, so that they are of blocks
-    /// that are not here. The reply is judged once that list is taken. Where a push was missed it does
+    /// that are not here, or it shows a block that is not here yet. The reply is judged once that list is taken.
+    /// Where a push was missed it does
     /// not come: the document is to be read then, and the reply is judged at once.
     fn is_ahead_of_the_list(&self, reply: &Reply) -> bool {
-        let (Reply::Ok(Answer::Typed { changes, .. })
-        | Reply::Ok(Answer::Undone { changes, .. })
-        | Reply::Ok(Answer::Redone { changes, .. })) = reply
-        else {
-            return false;
+        let (changes, shown): (_, &[u64]) = match reply {
+            Reply::Ok(Answer::Typed { changes, .. }) => (changes, &[]),
+            Reply::Ok(
+                Answer::Undone { changes, shown, .. } | Answer::Redone { changes, shown, .. },
+            ) => (changes, shown),
+            _ => return false,
         };
-        !self.exchange.is_to_read_again() && self.document.copy().is_before_the_finding_of(changes)
+        let copy = self.document.copy();
+        !self.exchange.is_to_read_again()
+            && (copy.is_before_the_finding_of(changes) || !copy.has_each(shown))
     }
 
     /// The row that waits has made an edit, which the core put in `group`.
@@ -254,13 +275,28 @@ impl View {
     /// An undo or a redo has made `changes`, some of which others made and some of which the copy may
     /// have. The cursor goes to where the person's text changed, at once or after the document has been
     /// read, when the copy could not take a change. Where no text here changed it stays on its text.
-    fn take_what_was_turned(&mut self, changes: &[WireBlockChange]) {
+    ///
+    /// Where it has `shown` blocks again, the cursor goes to the first byte of the first of them. Of a block that
+    /// `stayed_away` nothing is to be seen, so that is said.
+    fn take_what_was_turned(
+        &mut self,
+        changes: &[WireBlockChange],
+        shown: &[u64],
+        stayed_away: &[u64],
+    ) {
         let new_here = self.document.copy().not_had(changes);
         let left = self.take_changes(changes);
-        let landings = Vec::from_iter(landing_of_a_turn(&new_here, self.blocks()));
-        match left {
-            Left::ToReadAgain => self.exchange.read_again_and_land(landings),
-            Left::Nothing => self.land_where_the_text_changed(landings),
+        let landings = match shown.first() {
+            Some(first) => vec![Landing::at(first_byte_of(*first))],
+            None => Vec::from_iter(landing_of_a_turn(&new_here, self.blocks())),
+        };
+        if left == Left::ToReadAgain || !self.document.copy().has_each(shown) {
+            self.exchange.read_again_and_land(landings);
+        } else {
+            self.land_where_the_text_changed(landings);
+        }
+        if !stayed_away.is_empty() {
+            self.give_notice(BLOCK_STAYED_AWAY.to_string());
         }
     }
 
@@ -294,7 +330,7 @@ impl View {
     /// The core has added block number `block`. The document is read again, as the reply does not say where
     /// the block is among the others, and the cursor then goes to its first byte. The mode stays.
     fn go_to_the_added_block(&mut self, block: u64) {
-        let start = Position { block, byte: 0 };
+        let start = first_byte_of(block);
         self.exchange.the_paused_row_has_moved_a_head();
         self.exchange.read_again_and_land(vec![Landing::at(start)]);
     }
@@ -576,6 +612,7 @@ impl View {
     /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
     /// blocks that were here before the connection closed keep a selection until then.
     fn carry_the_places(&mut self, before: DocumentCopy) {
+        self.see_what_is_shown_again(&before);
         if self.has_opened() {
             self.carry_them_through_the_list(before);
         } else {
@@ -583,6 +620,18 @@ impl View {
         }
         self.put_the_selections_in_the_text();
         self.move_the_clicks_in_line(Some);
+    }
+
+    /// The block that the person had taken out may be here again, by an undo in any window. If somebody else takes it
+    /// out after that, what is typed for it is not to go into another block.
+    fn see_what_is_shown_again(&mut self, before: &DocumentCopy) {
+        let mut come = self
+            .blocks()
+            .iter()
+            .filter(|block| !before.has(block.number));
+        if come.any(|block| self.exchange.has_taken_out(block.number)) {
+            self.exchange.nothing_is_taken_out();
+        }
     }
 
     fn carry_them_through_the_list(&mut self, before: DocumentCopy) {
@@ -770,6 +819,10 @@ impl View {
             self.exchange.have_the_core_look();
         }
     }
+}
+
+fn first_byte_of(block: u64) -> Position {
+    Position { block, byte: 0 }
 }
 
 /// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked, and

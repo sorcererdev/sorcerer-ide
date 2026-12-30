@@ -1,7 +1,7 @@
 //! The `document_text` query of the documents feature: each block of a document with its text
 //! as it is now.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::documents::internals::domain::block::{Block, BlockNow};
 use crate::documents::internals::domain::document::{Document, DocumentNow};
@@ -48,7 +48,7 @@ fn document_now(
     document: &Document,
 ) -> Result<DocumentNow, DocumentsRefusal> {
     let read = with_its_files_read(documents, document);
-    let blocks = read.document.blocks().iter();
+    let blocks = read.document.blocks();
     Ok(DocumentNow {
         name: name.clone(),
         list: document.list(),
@@ -69,7 +69,7 @@ pub(in crate::documents) fn with_its_files_read(
     documents: &Documents,
     document: &Document,
 ) -> FilesRead {
-    let files: BTreeSet<&FilePath> = document.blocks().iter().map(Block::file).collect();
+    let files = document.files();
     let start = FilesRead {
         document: document.clone(),
         texts: BTreeMap::new(),

@@ -115,6 +115,7 @@ pub struct BlockNow {
 pub struct Block {
     number: BlockNumber,
     file: FilePath,
+    shown: Shown,
     /// Where the block is now, and the mark of its node as it was last found.
     /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
     /// nowhere are those of an older text.
@@ -134,6 +135,18 @@ pub struct Block {
     /// and `follow_changes` is called, and all of them by `catch_up`, so they pile up if nobody ever
     /// calls either.
     untold: VecDeque<Arc<Step>>,
+}
+
+/// Whether a block is among those that a document shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    Yes,
+    /// It is away: a person took it out, or a larger block came back in its place. It goes on through the changes
+    /// to its file all the same, and an undo may bring it back.
+    Away {
+        /// Whether it had more than blanks as it went. One that has none now, and had some, has nothing to show.
+        had_text: bool,
+    },
 }
 
 /// Whether it is known where a block is.
@@ -173,6 +186,7 @@ impl Block {
         Block {
             number,
             file,
+            shown: Shown::Yes,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
             finding: FindingNumber::default(),
             passed: AllPassed::default(),
@@ -219,6 +233,54 @@ impl Block {
     /// The file whose text the block shows.
     pub fn file(&self) -> &FilePath {
         &self.file
+    }
+
+    /// Whether the block is shown. One that a person took out is not: it is away.
+    pub fn is_shown(&self) -> bool {
+        self.shown == Shown::Yes
+    }
+
+    /// This block once it is away. `had_text` says whether it holds more than blanks as it goes.
+    pub fn away(self, had_text: bool) -> Block {
+        Block {
+            shown: Shown::Away { had_text },
+            ..self
+        }
+    }
+
+    /// This block, which was away, shown again with the finding number `finding`, which no text of it had yet.
+    ///
+    /// It is told in full, as a new block is, so nothing that it went through waits to be told. A key that was
+    /// typed in it before it went names an older finding and is refused: nobody was told of what the block went
+    /// through since. A whole file keeps 0, as ever.
+    pub fn back(self, finding: FindingNumber) -> Block {
+        let finding = if self.is_a_whole_file() {
+            self.finding
+        } else {
+            finding
+        };
+        let back = Block {
+            shown: Shown::Yes,
+            finding,
+            passed: AllPassed::default(),
+            ..self
+        };
+        back.with_all_told()
+    }
+
+    /// Whether this block, which is away, has something to show in `text`, that of its file. A block that is
+    /// nowhere has not, nor has one with nothing but blanks that had more as it went. One that was emptied before
+    /// it went has: it is shown empty.
+    pub fn has_something_to_show_in(&self, text: &FileText) -> bool {
+        let had_text = self.shown != Shown::Away { had_text: false };
+        self.bytes().is_some() && self.is_at(text.version) && !(had_text && self.is_blank_in(text))
+    }
+
+    /// Whether this block holds nothing but blanks and line ends in `text`, or nothing at all.
+    pub fn is_blank_in(&self, text: &FileText) -> bool {
+        let bytes = self.bytes().filter(|_| self.is_at(text.version));
+        let shown = bytes.and_then(|bytes| text.text.get(bytes.clone()));
+        shown.is_some_and(|shown| shown.trim().is_empty())
     }
 
     /// `Ok` when `new`, just measured, lies apart from this block, so the two may be in one document.
@@ -377,13 +439,13 @@ impl Block {
         !self.measured.whole_file && self.bytes().is_none()
     }
 
-    /// Whether this block is above `new` in the file they share. `new` has just been measured, and
-    /// the two are known to be apart. `now`, bytes 986 to 1,044, is above the `}` that starts at
-    /// 1,044, and so is `now` once it is emptied and bytes 1,044 to 1,044. A block that is nowhere is above
-    /// none.
+    /// Whether this block begins above `new` in the file they share, or where it does. `new` has just been
+    /// measured. `now`, bytes 986 to 1,044, is above the `}` that starts at 1,044, and so is `now` once it is
+    /// emptied and bytes 1,044 to 1,044. The `impl` around `now` is above it too, though the two share bytes: it is
+    /// away then, or they could not be in one document. A block that is nowhere is above none.
     pub fn is_above(&self, new: &Block) -> bool {
-        let ends_above = |bytes: &Range<usize>| bytes.end <= new.measured.bytes.start;
-        self.file == new.file && self.bytes().is_some_and(ends_above)
+        let begins_above = |bytes: &Range<usize>| bytes.start <= new.measured.bytes.start;
+        self.file == new.file && self.bytes().is_some_and(begins_above)
     }
 
     /// The last change to its file that the block has followed.
@@ -410,6 +472,15 @@ impl Block {
     /// How many bytes long the block's text is.
     pub fn length(&self) -> usize {
         self.measured.bytes.len()
+    }
+
+    /// How much of `text`, that of its file, the block has: a whole file all of it, and one that is nowhere nothing.
+    pub fn size_in(&self, text: &FileText) -> usize {
+        if self.is_a_whole_file() {
+            text.text.len()
+        } else {
+            self.bytes().map_or(0, |bytes| bytes.len())
+        }
     }
 
     /// `edit`, which was typed in this block of a whole file, as an edit of the file.

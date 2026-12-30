@@ -371,11 +371,23 @@ pub enum Answer {
     Undone {
         group: u64,
         changes: Vec<WireBlockChange>,
+        /// The blocks that it shows again, from the top of their file down. `BlocksChanged` gives each in full,
+        /// and `changes` has nothing of them.
+        #[serde(default)]
+        shown: Vec<u64>,
+        /// The blocks that stay out of the list though the undo is of them, as their text is not there on its
+        /// own: it is gone, or a larger block shows it.
+        #[serde(default)]
+        stayed_away: Vec<u64>,
     },
     /// The group `group` was made again, by these changes, as for `Undone`.
     Redone {
         group: u64,
         changes: Vec<WireBlockChange>,
+        #[serde(default)]
+        shown: Vec<u64>,
+        #[serde(default)]
+        stayed_away: Vec<u64>,
     },
     /// Each file of the document that had unsaved edits, and what became of it.
     DocumentSaved {

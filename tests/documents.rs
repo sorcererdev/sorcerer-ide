@@ -929,23 +929,28 @@ fn with_a_group_in_notes_and_two_in_version_a() -> WithNow {
     core
 }
 
-/// An undo would change text that nobody sees, also while another block of the file is there.
+/// Else an undo would change text that nobody sees, also while another block of the file is there.
 #[test]
-fn a_block_removed_takes_the_undo_of_its_file_and_of_no_other() {
+fn a_block_removed_is_shown_again_before_what_was_typed_is_undone() {
     let core = with_a_group_in_notes_and_two_in_version_a();
+    let undo_one = || undo(&core.documents, &name("main"), Author::Person).unwrap();
 
     remove(&core.documents, 1).unwrap();
-    let undone = undo(&core.documents, &name("main"), Author::Person);
-    let again = undo(&core.documents, &name("main"), Author::Person);
+    let first = undo_one();
+    let then = [undo_one(), undo_one(), undo_one()].map(|undone| undone.group);
 
-    // The group typed in `at` is gone too, and the one that typed in both files is gone whole.
-    assert_eq!(undone.map(|it| it.group), Ok(GroupNumber(1)));
-    assert_eq!(again, Err(DocumentsRefusal::NothingToUndo));
-    assert_eq!(blocks_of_main(&core.documents)[1].text, "one3\n");
+    assert_eq!(
+        (first.group, first.shown),
+        (GroupNumber(4), vec![BlockNumber(1)])
+    );
+    assert_eq!(then, [3, 2, 1].map(GroupNumber));
+    let texts = blocks_of_main(&core.documents);
+    assert_eq!(texts[1].text, core.now.text);
+    assert_eq!(texts[2].text, "one\n");
 }
 
 #[test]
-fn a_block_removed_takes_the_redo_of_its_file_and_of_no_other() {
+fn a_block_removed_takes_the_redo_of_every_file() {
     let core = with_a_group_in_notes_and_two_in_version_a();
     for _ in 0..3 {
         undo(&core.documents, &name("main"), Author::Person).unwrap();
@@ -953,11 +958,9 @@ fn a_block_removed_takes_the_redo_of_its_file_and_of_no_other() {
 
     remove(&core.documents, 1).unwrap();
     let redone = redo(&core.documents, &name("main"), Author::Person);
-    let again = redo(&core.documents, &name("main"), Author::Person);
 
-    assert_eq!(redone.map(|it| it.group), Ok(GroupNumber(1)));
-    assert_eq!(again, Err(DocumentsRefusal::NothingToRedo));
-    assert_eq!(blocks_of_main(&core.documents)[1].text, "1one\n");
+    assert_eq!(redone, Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(blocks_of_main(&core.documents)[1].text, "one\n");
 }
 
 #[test]
@@ -984,35 +987,40 @@ fn a_block_that_is_not_there_is_not_removed() {
 }
 
 #[test]
-fn an_undo_after_the_last_block_went_has_nothing_to_undo() {
+fn an_undo_after_the_last_block_went_shows_it_again() {
     let core = WithNow::new();
     type_at(&core.documents, &core.now, 58, "\n");
     save(&core.documents);
     remove(&core.documents, 1).unwrap();
 
-    assert_eq!(
-        undo(&core.documents, &name("main"), Author::Person),
-        Err(DocumentsRefusal::NothingToUndo)
-    );
+    undo(&core.documents, &name("main"), Author::Person).unwrap();
+    let with_what_was_typed = blocks_of_main(&core.documents);
+    undo(&core.documents, &name("main"), Author::Person).unwrap();
+
+    assert_eq!(with_what_was_typed[0].text, format!("{}\n", core.now.text));
+    assert_eq!(blocks_of_main(&core.documents)[0].text, core.now.text);
 }
 
 /// Half a group taken back is not one undo, so a group goes whole.
 #[test]
-fn a_group_that_typed_in_two_files_goes_with_the_last_block_of_one() {
+fn a_group_that_typed_in_two_files_is_undone_in_both_once_the_removed_block_is_back() {
     let core = WithNow::new();
     core.disk.write("notes.txt", "one\n");
     let whole = held_at(&core.workspace, "notes.txt", 0);
     let notes = add(&core.documents, "main", "notes.txt", whole, Place::Bottom).unwrap();
     try_to_type(&core.documents, &[(&core.now, 58, "\n"), (&notes, 0, "x")]).unwrap();
     save(&core.documents);
-
     remove(&core.documents, 1).unwrap();
 
-    assert_eq!(
-        undo(&core.documents, &name("main"), Author::Person),
-        Err(DocumentsRefusal::NothingToUndo)
-    );
-    assert_eq!(blocks_of_main(&core.documents)[0].text, "xone\n");
+    undo(&core.documents, &name("main"), Author::Person).unwrap();
+    assert_eq!(blocks_of_main(&core.documents)[1].text, "xone\n");
+    undo(&core.documents, &name("main"), Author::Person).unwrap();
+
+    let texts: Vec<String> = blocks_of_main(&core.documents)
+        .into_iter()
+        .map(|block| block.text)
+        .collect();
+    assert_eq!(texts, [core.now.text, "one\n".to_string()]);
 }
 
 #[test]

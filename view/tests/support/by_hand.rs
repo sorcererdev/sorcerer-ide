@@ -57,6 +57,17 @@ pub fn answered(answer: Answer) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(answer)))
 }
 
+/// What the core answers to an undo of group 1 that made `changes`, shows the blocks `shown` again, and leaves
+/// `stayed_away` out of the list.
+pub fn turned(changes: Vec<WireBlockChange>, shown: &[u64], stayed_away: &[u64]) -> Answer {
+    Answer::Undone {
+        group: 1,
+        changes,
+        shown: shown.to_vec(),
+        stayed_away: stayed_away.to_vec(),
+    }
+}
+
 pub fn pushed(change: WireBlockChange) -> Input {
     Input::FromCore(Message::Push(Push::BlockChanged {
         document: "main".to_string(),

@@ -375,6 +375,16 @@ impl DocumentCopy {
         })
     }
 
+    /// Whether each of `blocks` is here. An undo that shows block 2 again is answered before the list that has it.
+    pub(crate) fn has_each(&self, blocks: &[u64]) -> bool {
+        blocks.iter().all(|block| self.has(*block))
+    }
+
+    /// Whether block number `block` is here, whatever its state is.
+    pub(crate) fn has(&self, block: u64) -> bool {
+        self.block(block).is_some()
+    }
+
     /// The number of the last change that made the view's own edits, for each block of the copy whose file is
     /// one that `made` has a number for. `made` names the blocks that the request named. One that is not here
     /// any more may have been of any file, and counts for each.

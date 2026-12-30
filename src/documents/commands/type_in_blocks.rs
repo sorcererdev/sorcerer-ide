@@ -10,7 +10,7 @@ use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
 use crate::documents::internals::domain::groups::{GroupNumber, InGroup};
-use crate::documents::internals::domain::held_documents::Refused;
+use crate::documents::internals::domain::held_documents::{Changed, Refused};
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
@@ -94,19 +94,22 @@ pub fn type_in_blocks(
 }
 
 /// The document with the edits typed in it, and the reply.
-fn typed(made: Made) -> (Document, Typed) {
+fn typed(made: Made) -> Changed<Typed> {
     let group = made.group;
     let made_in_each_block = made_in_each_block(&made);
     let followed = made.followed();
-    let typed = Typed {
-        group,
-        made: made_in_each_block,
-        changes: followed.changes,
-    };
     let document = followed
         .document
         .with_groups(|groups| groups.typed(group, followed.typed));
-    (document, typed)
+    Changed {
+        document,
+        tells: Vec::new(),
+        outcome: Typed {
+            group,
+            made: made_in_each_block,
+            changes: followed.changes,
+        },
+    }
 }
 
 /// A document caught up with the files that are typed in.

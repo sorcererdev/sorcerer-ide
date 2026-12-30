@@ -321,9 +321,12 @@ fn wire_made((block, number): (BlockNumber, ChangeNumber)) -> WireMade {
 fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let undone = undo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
+    pass_told_on(protocol);
     Ok(Answer::Undone {
         group: undone.group.0,
         changes: wire_block_changes(undone.changes),
+        shown: wire_numbers(&undone.shown),
+        stayed_away: wire_numbers(&undone.stayed_away),
     })
 }
 
@@ -331,10 +334,17 @@ fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
 fn redo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let redone = redo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
+    pass_told_on(protocol);
     Ok(Answer::Redone {
         group: redone.group.0,
         changes: wire_block_changes(redone.changes),
+        shown: wire_numbers(&redone.shown),
+        stayed_away: wire_numbers(&redone.stayed_away),
     })
+}
+
+fn wire_numbers(blocks: &[BlockNumber]) -> Vec<u64> {
+    blocks.iter().map(|block| block.0).collect()
 }
 
 /// `SaveDocument`: each of its files with unsaved edits saved, or refused on its own.

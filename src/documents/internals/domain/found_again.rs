@@ -19,9 +19,10 @@ use super::list_number::ListNumber;
 use super::stretch::overlap;
 
 impl Document {
-    /// The nodes of the blocks of `file` as they are to be looked for in `text`, in the document's order.
+    /// The nodes of the blocks of `file`, shown and away, as they are to be looked for in `text`, in the
+    /// document's order.
     pub fn sought_in(&self, file: &FilePath, text: &FileText) -> Vec<NodeSought> {
-        self.blocks_of(file)
+        self.shown_and_away_of(file)
             .map(|block| block.sought_in(text.version, text.last_change))
             .collect()
     }
@@ -36,27 +37,34 @@ impl Document {
     ///   `with_none_over_another`).
     /// - One that holds nothing but blanks, beside another block of the file, goes, and that one gets its
     ///   bytes (see `without_blank_blocks_beside_others`).
+    /// - An away block is alone. It takes the lines and the label of its node, or is lost. It is not divided while
+    ///   nobody sees the parts: it keeps all its bytes, and is divided once it is shown.
     ///
     /// With `later` typed below `now` in block 1, the document `[1]` becomes `[1, 2]`: block 1 is `now`
     /// and the blank line on lines 35 to 38, and block 2 is `later` on line 39.
     pub fn found_again(self, file: &FilePath, found: Vec<NodeFound>, text: &FileText) -> Document {
-        let looked_for: Vec<&Block> = self.blocks_of(file).collect();
+        let looked_for: Vec<&Block> = self.shown_and_away_of(file).collect();
         let found = with_none_over_another(&looked_for, found, &text.text);
         self.clone()
-            .with_blocks_where_found(file, found)
+            .with_blocks_where_found(file, found, &text.text)
             .with_their_order_from_the_bytes(file)
             .without_blank_blocks_beside_others(file, &text.text)
             .with_the_finding_counted(&self, file, text.version)
     }
 
-    fn with_blocks_where_found(self, file: &FilePath, found: Vec<NodeFound>) -> Document {
+    fn with_blocks_where_found(
+        self,
+        file: &FilePath,
+        found: Vec<NodeFound>,
+        text: &str,
+    ) -> Document {
         let mut found = found.into_iter();
         let mut next_number = self.next_number;
         let mut blocks = Vec::with_capacity(self.blocks.len());
         for block in self.blocks {
             if block.file() == file {
                 let found = found.next().expect("each block of the file has an answer");
-                let (parts, next) = where_found(block, found, next_number);
+                let (parts, next) = where_found(block, found, next_number, text);
                 blocks.extend(parts);
                 next_number = next;
             } else {
@@ -72,14 +80,16 @@ impl Document {
 
     /// The document with `down_the_files` worked out anew for the blocks of `file`, from their bytes. Two
     /// at one byte keep the order they had. One that is nowhere comes last, until it is found.
-    fn with_their_order_from_the_bytes(self, file: &FilePath) -> Document {
+    pub(super) fn with_their_order_from_the_bytes(self, file: &FilePath) -> Document {
         let held = self.down_the_files.iter().copied();
-        let new = self.order().into_iter();
+        let new = self.blocks.iter().map(Block::number);
         let new = new.filter(|number| !self.down_the_files.contains(number));
-        let is_of_the_file =
-            |number: &BlockNumber| self.block(*number).is_ok_and(|block| block.file() == file);
+        let is_of_the_file = |number: &BlockNumber| {
+            let block = self.shown_or_away(*number);
+            block.is_some_and(|block| block.file() == file)
+        };
         let start = |number: &BlockNumber| {
-            let bytes = self.block(*number).ok().and_then(Block::bytes);
+            let bytes = self.shown_or_away(*number).and_then(Block::bytes);
             bytes.map_or(usize::MAX, |bytes| bytes.start)
         };
         let (mut of_the_file, mut down_the_files): (Vec<_>, Vec<_>) =
@@ -148,7 +158,8 @@ impl Document {
 
     /// Whether a block of the whole of `file` is nowhere.
     pub fn has_a_whole_file_nowhere(&self, file: &FilePath) -> bool {
-        self.blocks_of(file).any(Block::is_a_whole_file_nowhere)
+        self.shown_and_away_of(file)
+            .any(Block::is_a_whole_file_nowhere)
     }
 
     /// This document, which came of `before` by a finding in the text `version` of `file`, with that finding
@@ -277,8 +288,7 @@ impl Document {
     fn told_of_those_lost(&self, name: &DocumentName, before: &Document) -> Vec<DocumentEvent> {
         let was_lost = |block: &Block| before.block(block.number()).is_ok_and(Block::is_lost);
         let lost_now = self
-            .blocks
-            .iter()
+            .blocks()
             .filter(|block| block.is_lost() && !was_lost(block));
         lost_now
             .map(|block| DocumentEvent::BlockLost {
@@ -289,7 +299,9 @@ impl Document {
             .collect()
     }
 
-    fn list_changed(&self, name: &DocumentName, blocks: Vec<BlockNow>) -> DocumentEvent {
+    /// What is told of the list of this document, whose name is `name`: which blocks are shown, in order, and
+    /// `blocks` in full.
+    pub fn list_changed(&self, name: &DocumentName, blocks: Vec<BlockNow>) -> DocumentEvent {
         DocumentEvent::BlocksChanged {
             document: name.clone(),
             list: ListNumber::default(),
@@ -306,10 +318,11 @@ impl Document {
 /// So of two blocks `fn a() {` whose file has one such function left, the upper one is that function and
 /// the lower one is lost. A block that was lost takes no node from one that is shown, and an emptied one
 /// takes none from one that has a text. A block with nothing but blanks has no node, so it is in the way
-/// of no other.
+/// of no other. An away block is in the way of none, and none is in its way.
 fn with_none_over_another(blocks: &[&Block], found: Vec<NodeFound>, text: &str) -> Vec<NodeFound> {
     let is_empty = |at: usize| blocks[at].bytes().is_some_and(Range::is_empty);
-    let mut best_known_first: Vec<usize> = (0..found.len()).collect();
+    let shown = (0..found.len()).filter(|at| blocks[*at].is_shown());
+    let mut best_known_first: Vec<usize> = shown.collect();
     best_known_first.sort_by_key(|at| (how_known(blocks[*at], &found[*at]), is_empty(*at)));
     let mut placed: Vec<Range<usize>> = Vec::new();
     let mut apart = found;
@@ -389,15 +402,26 @@ fn bytes_of(found: &NodeFound) -> Option<Range<usize>> {
 }
 
 /// `block` where it was found, with a new block for each other part, down the file, and the number that
-/// the next new block gets. The new ones are numbered from `next_number` on.
+/// the next new block gets. The new ones are numbered from `next_number` on. An away block keeps the bytes of
+/// all its parts, in `text`, and the mark of its own.
 fn where_found(
     block: Block,
     found: NodeFound,
     next_number: BlockNumber,
+    text: &str,
 ) -> (Vec<Block>, BlockNumber) {
+    let all_its_bytes = bytes_of(&found);
     match found {
         NodeFound::Nowhere => (vec![block.lost()], next_number),
         NodeFound::Here(lines) => (vec![block.found_at(lines)], next_number),
+        NodeFound::Divided { mut parts, own } if !block.is_shown() => {
+            let found = block.found_at(parts.swap_remove(own));
+            let undivided = match all_its_bytes {
+                Some(bytes) => found.over(bytes, text),
+                None => found,
+            };
+            (vec![undivided], next_number)
+        }
         NodeFound::Divided { parts, own } => {
             let mut next_number = next_number;
             let mut blocks = Vec::with_capacity(parts.len());

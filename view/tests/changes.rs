@@ -14,7 +14,7 @@ use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{
-    answered, block_after, change, pushed, refusal, refused, replacing, text_of_main,
+    answered, block_after, change, pushed, refusal, refused, replacing, text_of_main, turned,
     typed_in_group, version,
 };
 use support::{
@@ -76,7 +76,7 @@ fn undo_of_main() -> Request {
 }
 
 fn undone(changes: Vec<WireBlockChange>) -> Input {
-    answered(Answer::Undone { group: 1, changes })
+    answered(turned(changes, &[], &[]))
 }
 
 fn by_an_agent(change: WireBlockChange) -> WireBlockChange {

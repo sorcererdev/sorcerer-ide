@@ -4,10 +4,8 @@
 use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::block::BlockNow;
 use crate::documents::internals::domain::document::{Document, Place};
-use crate::documents::internals::domain::document_event::DocumentEvent;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
-use crate::documents::internals::domain::list_number::ListNumber;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::documents::queries::document_text::through;
@@ -72,12 +70,7 @@ fn with_the_block(
         followed.with_block(request.file.clone(), opened.lines, request.place)?;
     let now = block.read_in(&opened.text);
     Ok(Changed {
-        tells: DocumentEvent::BlocksChanged {
-            document: request.document.clone(),
-            list: ListNumber::default(),
-            order: changed.order(),
-            blocks: vec![now.clone()],
-        },
+        tells: vec![changed.list_changed(&request.document, vec![now.clone()])],
         document: changed,
         outcome: now,
     })

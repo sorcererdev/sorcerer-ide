@@ -165,7 +165,7 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
 
 - What holds between two blocks holds among the shown ones: the order told, that none overlaps another, that a
   blank one joins its neighbor, that a divided one makes new blocks, whose a text is at an edge that two share. An
-  away block is alone: a block may be added over it, nobody is told of it, and divided it keeps its own part.
+  away block is alone: a block may be added over it, nobody is told of it, and it is divided only once it is shown.
 - A group of the history holds edits, the blocks away while it is made, and those away while it is undone. A turn
   takes the edits back and then swaps the two sets. `space x` makes a group with one block. `space d` makes one with
   an edit, and each time takes out every shown block that the edit left blank. Adding a block is not in the history.
@@ -173,7 +173,8 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
 - A block comes back at its place in the list. It stays away, and the person is told, when it is lost, when it has
   nothing but blanks and had more as it went, or when a shown block as large or larger shares a byte with it.
   Smaller shown blocks that share a byte with it go away in its place, as the group's second set. So no undo
-  changes text that is not shown: the group that took a block out is turned before any older one.
+  changes text that is not shown: the group that took a block out is turned before any older one. Where a block had to
+  stay away, an older one may still change its text, and the person is told each time.
 - `space w` saves the files of all blocks, shown and away, so `space x` is not refused on unsaved edits. An away
   block is forgotten when no group names it and its file is saved. The store keeps the shown blocks, and no history.
 

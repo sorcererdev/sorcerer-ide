@@ -87,7 +87,7 @@ impl KeptDocument {
         KeptDocument {
             name: name.clone(),
             next_number: document.next_number,
-            blocks: document.blocks().iter().map(KeptBlock::of).collect(),
+            blocks: document.blocks().map(KeptBlock::of).collect(),
         }
     }
 

@@ -1,21 +1,27 @@
 //! The `undo` command of the documents feature: takes the newest group of typed edits of a document
 //! back. `redo` does the same the other way, and shares its steps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::documents::commands::find_again::find_again;
+use crate::documents::commands::keep_documents::keep_documents;
+use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::block_change::BlockChange;
+use crate::documents::internals::domain::blocks_turned::Texts;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
 use crate::documents::internals::domain::groups::{Group, GroupNumber, TypedChange, Way};
-use crate::documents::internals::domain::held_documents::Refused;
+use crate::documents::internals::domain::held_documents::{Changed, Refused};
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::workspace::commands::take_back::{
     TakeBackRequest, TakenBack, TypedEdit, take_back_telling_since,
 };
+use crate::workspace::queries::changes_after::ChangesAfterRequest;
+use crate::workspace::queries::text_and_changes::{TextAndChanges, text_and_changes};
 use crate::workspace::{Author, ChangeMade, ChangeNumber, FilePath, LastChanges, Refusal};
 
 /// What an undo or a redo did.
@@ -25,8 +31,13 @@ pub struct Undone {
     /// Every change that this call took the blocks through, file by file and oldest first: those of
     /// other authors that were not followed yet, and then one for each that the group held. It names
     /// no version, so a caller that finds numbers missing before the first waits for what
-    /// `follow_changes` tells.
+    /// `follow_changes` tells. A block that is shown again has none here: it is told in full.
     pub changes: Vec<BlockChange>,
+    /// The blocks that are shown again, from the top of their file down.
+    pub shown: Vec<BlockNumber>,
+    /// The blocks whose text the person does not see: those that were to be shown again and stayed away, as
+    /// their text is not there on its own, and those that had a text which this call changed and no shown block has.
+    pub stayed_away: Vec<BlockNumber>,
 }
 
 /// The `undo` command: takes the newest group of typed edits of a document back, whoever typed them,
@@ -38,7 +49,11 @@ pub struct Undone {
 ///    followed. A text that comes back is in the block it was in, also where two blocks touch. When that
 ///    block went, or is not at the place any more, it is in the block above that ends there, or else in
 ///    the one that holds the place.
-/// 4. Move the group to those undone, holding the changes that undid it.
+/// 4. Show the blocks again that went when the group was made, each at its place in the list, but for one that
+///    has nothing to show, or whose text a shown block as large or larger shows: that one stays away. A smaller
+///    shown block that shares a byte with one that comes back goes.
+/// 5. Move the group to those undone, holding the changes that undid it and the blocks that went for it.
+/// 6. When blocks came or went, find the nodes of their files again and keep the documents.
 ///
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.
 ///
@@ -66,31 +81,55 @@ pub(super) fn turn_the_newest(
     author: Author,
     way: Way,
 ) -> Result<Undone, DocumentsRefusal> {
-    documents.held.change_with_files(
+    let turn = Turn {
+        name: document.clone(),
+        author,
+        way,
+    };
+    let turned = documents.held.change_with_files(
         document,
-        |document| taken_back(documents, document, author, way),
+        |document| taken_back(documents, document, turn),
         turned,
-    )
+    )?;
+    if !turned.files_with_blocks_turned.is_empty() {
+        for file in &turned.files_with_blocks_turned {
+            find_again(documents, file);
+        }
+        keep_documents(documents);
+    }
+    Ok(turned.undone)
+}
+
+/// What was asked for: whose newest group is turned, which way, and by whom.
+struct Turn {
+    name: DocumentName,
+    author: Author,
+    way: Way,
 }
 
 /// A group whose edits are taken back in the files, and in the document not yet.
 struct Turning {
+    turn: Turn,
     /// The document just before.
     before: Document,
     group: Arc<Group>,
-    way: Way,
     taken_back: TakenBack,
+    /// Each file with a block that the group shows or takes out, as it was read after the edits were taken back.
+    /// One that could not be read is not here, and its blocks stay away.
+    read: BTreeMap<FilePath, TextAndChanges>,
+}
+
+/// A group that was turned.
+struct Turned {
+    undone: Undone,
+    files_with_blocks_turned: BTreeSet<FilePath>,
 }
 
 /// Takes the newest group back in the files, or the one before it when the newest is refused as
 /// `ChangedSince` for the second time in a row. It goes on once at most: the group before was not
 /// refused yet, so its own refusal is given. Once a group is taken back nothing can be refused.
-fn taken_back(
-    documents: &Documents,
-    document: &Document,
-    author: Author,
-    way: Way,
-) -> Result<Turning, Refused> {
+fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<Turning, Refused> {
+    let way = turn.way;
     let Some(newest) = document.groups().newest(way) else {
         return Err(Refused {
             document: Box::new(document.clone()),
@@ -103,25 +142,45 @@ fn taken_back(
             .iter()
             .map(|change| typed_edit(change))
             .collect(),
-        author,
+        author: turn.author,
     };
     let followed = last_changes_followed(document, newest);
     match take_back_telling_since(&documents.workspace, &request, &followed) {
         Ok(taken_back) => Ok(Turning {
+            turn,
             before: document.clone(),
             group: Arc::clone(newest),
-            way,
             taken_back,
+            read: files_of_the_blocks_turned(documents, document, newest),
         }),
         Err(refusal) if document.groups().refused_again(way, &refusal) => {
             let without_it = after_the_refusal(document, way, &refusal);
-            taken_back(documents, &without_it, author, way)
+            taken_back(documents, &without_it, turn)
         }
         Err(refusal) => Err(Refused {
             document: Box::new(after_the_refusal(document, way, &refusal)),
             refusal: refusal.into(),
         }),
     }
+}
+
+/// Each file of a block that `group` shows or takes out, as it is now, with the changes that `document` has not
+/// followed. An agent may have changed the file since the group's edits were taken back.
+fn files_of_the_blocks_turned(
+    documents: &Documents,
+    document: &Document,
+    group: &Group,
+) -> BTreeMap<FilePath, TextAndChanges> {
+    let files = document.files_of(&group.away);
+    let read = files.into_iter().filter_map(|file| {
+        let request = ChangesAfterRequest {
+            after: document.last_change_followed(&file),
+            file: file.clone(),
+        };
+        let read = text_and_changes(&documents.workspace, &request).ok()?;
+        Some((file, read))
+    });
+    read.collect()
 }
 
 fn typed_edit(change: &TypedChange) -> TypedEdit {
@@ -147,28 +206,55 @@ fn after_the_refusal(document: &Document, way: Way, refusal: &Refusal) -> Docume
 }
 
 /// The document with its newest group turned, and the reply.
-fn turned(turning: Turning) -> (Document, Undone) {
-    let (group, way) = (turning.group.number, turning.way);
+fn turned(turning: Turning) -> Changed<Turned> {
+    let Turn { name, way, .. } = &turning.turn;
     let followed = turning.followed();
-    let document = followed
+    let texts = turning.texts();
+    let away = &turning.group.away;
+    let blocks = followed
         .document
-        .with_groups(|groups| groups.turned(way, followed.typed));
-    let undone = Undone {
-        group,
-        changes: followed.changes,
-    };
-    (document, undone)
+        .clone()
+        .with_blocks_turned(*way, away, &texts);
+    let away_now = blocks.away_from_now_on(*way, away);
+    let unseen = followed.changed_unseen(&blocks.shown);
+    let stayed_away: BTreeSet<_> = blocks.stayed_away.iter().copied().chain(unseen).collect();
+    Changed {
+        tells: blocks.told(name, &texts),
+        outcome: Turned {
+            files_with_blocks_turned: blocks.files(),
+            undone: Undone {
+                group: turning.group.number,
+                changes: followed.changes,
+                shown: blocks.shown,
+                stayed_away: stayed_away.into_iter().collect(),
+            },
+        },
+        document: blocks
+            .document
+            .with_groups(|groups| groups.turned(*way, followed.typed, away_now)),
+    }
 }
 
 impl Turning {
     /// The document with its blocks taken through the changes that took the group back, and through
     /// those before them that they had not followed, file by file.
-    fn followed(self) -> Followed {
+    fn followed(&self) -> Followed {
         let own = own_changes(&self.taken_back, &self.group);
-        let start = Followed::starting_with(self.before);
-        own.iter().fold(start, |followed, own| {
+        let start = Followed::starting_with(self.before.clone());
+        let through_its_own = own.iter().fold(start, |followed, own| {
             followed.through(changes_to(&own.file, &self.taken_back), own)
-        })
+        });
+        self.read
+            .iter()
+            .fold(through_its_own, |followed, (file, read)| {
+                followed.through(&read.changes, &OwnChanges::none(file.clone()))
+            })
+    }
+
+    fn texts(&self) -> Texts {
+        let read = self.read.iter();
+        read.map(|(file, read)| (file.clone(), read.text.clone()))
+            .collect()
     }
 }
 

@@ -1,0 +1,223 @@
+//! Which blocks an undo or a redo shows again, and which go away for them.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::workspace::{FilePath, FileText};
+
+use super::block::{Block, BlockNow, BlockNumber};
+use super::document::Document;
+use super::document_event::DocumentEvent;
+use super::document_name::DocumentName;
+use super::finding::FindingNumber;
+use super::groups::{BlocksAway, Way};
+
+/// The text of each file that could be read.
+pub type Texts = BTreeMap<FilePath, FileText>;
+
+/// A document whose blocks were shown and taken out as a turn of a group asks, and which ones they were.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlocksTurned {
+    pub document: Document,
+    /// Those that are shown again.
+    pub shown: Vec<BlockNumber>,
+    /// Those that were to be shown again and are not, as there is nothing to show or a block as large shows it.
+    pub stayed_away: Vec<BlockNumber>,
+    /// Those that went.
+    went: Vec<BlockNumber>,
+}
+
+impl Document {
+    /// This document, just taken through the changes that turned a group, with the blocks turned that the group
+    /// had `away`. `texts` has the text of each of their files, to which the document was followed.
+    ///
+    /// - An undo shows those again that went when the group was made.
+    /// - A redo takes those out once more, and shows again the ones that went for them when it was undone.
+    pub fn with_blocks_turned(self, way: Way, away: &BlocksAway, texts: &Texts) -> BlocksTurned {
+        let finding = self.findings.next();
+        let start = BlocksTurned {
+            document: self,
+            shown: Vec::new(),
+            stayed_away: Vec::new(),
+            went: Vec::new(),
+        };
+        match way {
+            Way::Undo => start.with_these_back(&away.once_made, texts, finding),
+            Way::Redo => start.without_these(&away.once_made, texts).with_these_back(
+                &away.once_undone,
+                texts,
+                finding,
+            ),
+        }
+    }
+
+    /// The document with its shown block `number` away. `text` is that of its file, or `None` when it cannot be
+    /// read: the block then counts as one that had a text.
+    pub fn with_block_away(self, number: BlockNumber, text: Option<&FileText>) -> Document {
+        self.with_block_changed(number, |block| {
+            let is_blank = text.is_some_and(|text| block.is_blank_in(text));
+            block.away(!is_blank)
+        })
+    }
+
+    /// The document with its away block `number` shown again, with the number `finding`.
+    fn with_block_back(self, number: BlockNumber, finding: FindingNumber) -> Document {
+        let shown = self.with_block_changed(number, |block| block.back(finding));
+        let file = shown.shown_or_away(number).map(|it| it.file().clone());
+        let in_order = match file {
+            Some(file) => shown.with_their_order_from_the_bytes(&file),
+            None => shown,
+        };
+        Document {
+            findings: finding,
+            ..in_order
+        }
+    }
+
+    fn with_block_changed(
+        mut self,
+        number: BlockNumber,
+        changed: impl Fn(Block) -> Block,
+    ) -> Document {
+        let blocks = self.blocks.into_iter().map(|block| {
+            if block.number() == number {
+                changed(block)
+            } else {
+                block
+            }
+        });
+        self.blocks = blocks.collect();
+        self
+    }
+
+    /// The shown blocks that go when `block`, an away one, is shown again: those that share a byte with it. `None`
+    /// when it stays away, as it has nothing to show in `text`, that of its file, or as one of them is as large.
+    ///
+    /// The `impl` around `now` takes the place of `now`. The other way round `now` stays away, as the `impl` shows
+    /// it. So the text of an away block is not hidden by a block that shows only some of it.
+    fn that_make_way_for(&self, block: &Block, text: &FileText) -> Option<Vec<BlockNumber>> {
+        if !block.has_something_to_show_in(text) {
+            return None;
+        }
+        let shown = self.blocks_of(block.file());
+        let in_the_way: Vec<&Block> = shown
+            .filter(|shown| shown.apart_from(block).is_err())
+            .collect();
+        let is_smaller = |shown: &&Block| shown.size_in(text) < block.size_in(text);
+        in_the_way
+            .iter()
+            .all(is_smaller)
+            .then(|| in_the_way.iter().map(|shown| shown.number()).collect())
+    }
+}
+
+impl BlocksTurned {
+    fn without_these(self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
+        blocks
+            .iter()
+            .fold(self, |turned, block| turned.without(*block, texts))
+    }
+
+    /// This with the block `number` away, if it is shown.
+    fn without(mut self, number: BlockNumber, texts: &Texts) -> BlocksTurned {
+        let Ok(block) = self.document.block(number) else {
+            return self;
+        };
+        let text = texts.get(block.file());
+        self.went.push(number);
+        BlocksTurned {
+            document: self.document.with_block_away(number, text),
+            ..self
+        }
+    }
+
+    /// This with those of `blocks` shown again that can be, from the top of each file down. Of two that begin at
+    /// one byte the larger is first. One that a finding took out of the document is passed over.
+    fn with_these_back(
+        self,
+        blocks: &[BlockNumber],
+        texts: &Texts,
+        finding: FindingNumber,
+    ) -> BlocksTurned {
+        let still_there = blocks.iter().filter_map(|number| {
+            let block = self.document.shown_or_away(*number)?;
+            let bytes = block.bytes().cloned().unwrap_or_default();
+            let down_the_file = (block.file().clone(), bytes.start, Reverse(bytes.end));
+            Some((down_the_file, *number))
+        });
+        let in_order: BTreeSet<_> = still_there.collect();
+        in_order.into_iter().fold(self, |turned, (_, number)| {
+            turned.with_this_back(number, texts, finding)
+        })
+    }
+
+    fn with_this_back(
+        mut self,
+        number: BlockNumber,
+        texts: &Texts,
+        finding: FindingNumber,
+    ) -> BlocksTurned {
+        let that_make_way = self.document.shown_or_away(number).and_then(|block| {
+            let text = texts.get(block.file())?;
+            self.document.that_make_way_for(block, text)
+        });
+        let Some(that_make_way) = that_make_way else {
+            self.stayed_away.push(number);
+            return self;
+        };
+        let mut turned = self.without_these(&that_make_way, texts);
+        turned.shown.push(number);
+        BlocksTurned {
+            document: turned.document.with_block_back(number, finding),
+            ..turned
+        }
+    }
+
+    /// What the group has away from now on, which had `before` and was turned `way`.
+    ///
+    /// Once undone it remembers which blocks went for those that came back, and which stayed away in the redo
+    /// before. Once made again it takes out next time whatever went now.
+    pub fn away_from_now_on(&self, way: Way, before: &BlocksAway) -> BlocksAway {
+        let is_away = |number: &BlockNumber| self.document.block(*number).is_err();
+        let still_away = before.once_undone.iter().copied().filter(is_away);
+        let went = self.went.iter().copied();
+        match way {
+            Way::Undo => BlocksAway {
+                once_made: before.once_made.clone(),
+                once_undone: once_each(still_away.chain(went)),
+            },
+            Way::Redo => BlocksAway {
+                once_made: once_each(before.once_made.iter().copied().chain(went)),
+                once_undone: once_each(still_away),
+            },
+        }
+    }
+
+    /// The files of the blocks that are shown again or went.
+    pub fn files(&self) -> BTreeSet<FilePath> {
+        let turned = self.shown.iter().chain(&self.went);
+        turned
+            .filter_map(|number| self.document.shown_or_away(*number))
+            .map(|block| block.file().clone())
+            .collect()
+    }
+
+    /// What is told of it to those who watch the document `name`: its list, with each block that is shown again in
+    /// full. Nothing when no block was turned.
+    pub fn told(&self, name: &DocumentName, texts: &Texts) -> Vec<DocumentEvent> {
+        if self.shown.is_empty() && self.went.is_empty() {
+            return Vec::new();
+        }
+        let in_full = self.shown.iter().filter_map(|number| {
+            let block = self.document.block(*number).ok()?;
+            Some(block.read_in(texts.get(block.file())?))
+        });
+        let in_full: Vec<BlockNow> = in_full.collect();
+        vec![self.document.list_changed(name, in_full)]
+    }
+}
+
+fn once_each(blocks: impl Iterator<Item = BlockNumber>) -> Vec<BlockNumber> {
+    let once: BTreeSet<BlockNumber> = blocks.collect();
+    once.into_iter().collect()
+}

@@ -18,7 +18,7 @@ use sorcerer_ide_view::view::View;
 use support::asked::{edit_asked, edits_in};
 use support::by_hand::{
     answered, block_after, change, list_changed, lost, pushed, refused, replacing, text_of_main,
-    typed, version,
+    turned, typed, version,
 };
 use support::recording_link::WAIT;
 use support::{
@@ -1358,16 +1358,125 @@ fn an_undo_answered_before_the_division_is_told_waits_for_it() {
     press(&mut view, "u");
     assert!(view.next_request().is_some());
 
-    view.take(answered(Answer::Undone {
-        group: 1,
-        changes: in_the_lower_part(1, 1, "x"),
-    }));
+    view.take(answered(turned(in_the_lower_part(1, 1, "x"), &[], &[])));
     assert_eq!(view.next_request(), None);
     view.take(divided_after(0, "b\n"));
 
     assert_eq!(view.blocks()[1].text, "bx\n");
     assert_eq!(head_of(&view), at(2, 1));
     assert!(view.settled());
+}
+
+/// Block 2 with an `u` in flight, once `space x` has taken block 1 out.
+fn view_with_an_undo_in_flight() -> View {
+    let mut view = view_at(0, vec![first(), second_file()]);
+    press(&mut view, "space x");
+    assert!(view.next_request().is_some());
+    view.take(answered(Answer::BlockRemoved {
+        document: "main".to_string(),
+        block: 1,
+    }));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(1, vec![second_file()]));
+    press(&mut view, "l u");
+    assert!(view.next_request().is_some());
+    assert_eq!(head_of(&view), at(2, 1));
+    view
+}
+
+/// Block 2, all of `src/b.rs`.
+fn second_file() -> WireBlock {
+    part_of("src/b.rs", 2, (1, 1), "two\n")
+}
+
+fn first_is_shown_again() -> Input {
+    list_changed(2, &[1, 2], vec![first()])
+}
+
+#[test]
+fn an_undo_of_space_x_goes_to_the_block_it_shows_again_whatever_comes_first() {
+    for list_first in [true, false] {
+        let mut view = view_with_an_undo_in_flight();
+        press(&mut view, "x");
+
+        if list_first {
+            view.take(first_is_shown_again());
+            view.take(answered(turned(Vec::new(), &[1], &[])));
+        } else {
+            view.take(answered(turned(Vec::new(), &[1], &[])));
+            assert_eq!(view.next_request(), None);
+            view.take(first_is_shown_again());
+        }
+
+        assert_eq!(numbers(&view), [1, 2], "{list_first}");
+        assert_eq!(head_of(&view), at(1, 0), "{list_first}");
+        // The `x` was pressed behind the `u`, so it is for the block that the undo shows.
+        let x = (1, (0, 1), String::new());
+        assert_eq!(edit_in_a_block_asked(&mut view), x, "{list_first}");
+    }
+}
+
+/// The push that shows the block is missing. A moment later the document is read, and the cursor goes there.
+#[test]
+fn an_undo_whose_list_never_comes_lands_in_the_document_that_is_read() {
+    let mut view = view_with_an_undo_in_flight();
+    view.take(answered(turned(Vec::new(), &[1], &[])));
+
+    assert!(view.wants_a_moment());
+    view.take(Input::AMomentPassed);
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(2, vec![first(), second_file()]));
+
+    assert_eq!(head_of(&view), at(1, 0));
+    assert!(view.settled());
+}
+
+#[test]
+fn an_undo_that_shows_the_only_block_again_puts_the_cursor_in_it() {
+    let mut view = view_at(1, Vec::new());
+    press(&mut view, "u");
+    assert!(view.next_request().is_some());
+
+    view.take(answered(turned(Vec::new(), &[1], &[])));
+    view.take(first_is_shown_again_alone());
+
+    assert_eq!(head_of(&view), at(1, 0));
+}
+
+fn first_is_shown_again_alone() -> Input {
+    list_changed(2, &[1], vec![first()])
+}
+
+#[test]
+fn a_block_that_stayed_away_is_said() {
+    let mut view = view_with_an_undo_in_flight();
+
+    view.take(answered(turned(Vec::new(), &[], &[1])));
+
+    assert_eq!(
+        view.status(),
+        "the block stayed away: its text is not there on its own"
+    );
+    assert_eq!(head_of(&view), at(2, 1));
+    assert!(view.settled());
+}
+
+/// The person took block 1 out and has it back. Now somebody else takes it out, with an `x` in flight in it: the
+/// `y` in line was for its text, and is not typed in block 2.
+#[test]
+fn a_block_that_came_back_and_went_by_another_hand_takes_its_keys_along() {
+    let mut view = view_with_an_undo_in_flight();
+    view.take(answered(turned(Vec::new(), &[1], &[])));
+    view.take(first_is_shown_again());
+    press(&mut view, "i x");
+    assert!(view.next_request().is_some());
+    press(&mut view, "y");
+
+    view.take(list_changed(3, &[2], Vec::new()));
+    view.take(refused("no_such_block"));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(view.blocks()[0].text, "two\n");
 }
 
 /// Blocks 1 and 2 of two files, with `x` in flight in block 1 and `y` in line behind it.

@@ -1,17 +1,19 @@
-//! The groups of a document: which typed edits are one undo, and in what order they are undone.
+//! The groups of a document: which typed edits are one undo, which blocks went by one, and in what order they are
+//! undone.
 
 use std::fmt;
 use std::sync::Arc;
 
 use crate::workspace::{ChangeNumber, FilePath, Refusal};
 
+use super::block::BlockNumber;
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
 /// How many groups a document keeps. The oldest is dropped when one more is made.
 const KEPT_GROUPS: usize = 1_024;
 
-/// The number of a group of typed edits, from 1 in each document. It is never used twice there.
+/// The number of a group, from 1 in each document. It is never used twice there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupNumber(pub u64);
 
@@ -65,13 +67,15 @@ pub struct TypedChange {
     pub held_before: Vec<BlockBytes>,
 }
 
-/// Typed edits that are undone and redone together.
+/// What is undone and redone together: typed edits, or a block that a person took out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub number: GroupNumber,
     /// In the order they were made. They are shared between copies of a document, as a long stretch
     /// of typing has thousands.
     pub changes: Vec<Arc<TypedChange>>,
+    /// The blocks that it shows and takes out as it is turned. None for a group of typed edits.
+    pub away: BlocksAway,
 }
 
 /// The groups of a document.
@@ -87,16 +91,43 @@ pub struct Groups {
     refused_last: RefusedLast,
 }
 
+/// The blocks that are away on each side of a group.
+///
+/// `space x` on block 2 makes a group with 2 in `once_made`: the undo shows it. If 2 is the `impl` and block 3, the
+/// `now` inside it, was added since, 3 goes as 2 comes back. It is in `once_undone` then, and the redo shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlocksAway {
+    /// Those that are away while the group is made.
+    pub once_made: Vec<BlockNumber>,
+    /// Those that are away while it is undone.
+    pub once_undone: Vec<BlockNumber>,
+}
+
+impl BlocksAway {
+    fn is_empty(&self) -> bool {
+        self.once_made.is_empty() && self.once_undone.is_empty()
+    }
+}
+
 impl Groups {
     /// The number of the group that `asked` names: the next one for a new group. Only the newest
     /// group made can be added to: any other number is refused as `GroupClosed`, and so is that of a
-    /// group that was undone.
+    /// group that was undone, or that took a block out.
     pub fn number_for(&self, asked: InGroup) -> Result<GroupNumber, DocumentsRefusal> {
         match asked {
-            InGroup::New => Ok(self.last.map_or(GroupNumber::FIRST, GroupNumber::next)),
-            InGroup::Numbered(group) if self.newest_made() == Some(group) => Ok(group),
+            InGroup::New => Ok(self.next_number()),
+            InGroup::Numbered(group) if self.can_be_added_to(group) => Ok(group),
             InGroup::Numbered(group) => Err(DocumentsRefusal::GroupClosed { group }),
         }
+    }
+
+    fn next_number(&self) -> GroupNumber {
+        self.last.map_or(GroupNumber::FIRST, GroupNumber::next)
+    }
+
+    fn can_be_added_to(&self, number: GroupNumber) -> bool {
+        let newest = self.made.last();
+        newest.is_some_and(|newest| newest.number == number && newest.away.is_empty())
     }
 
     fn newest_made(&self) -> Option<GroupNumber> {
@@ -110,22 +141,46 @@ impl Groups {
         if changes.is_empty() {
             return self;
         }
-        if self.newest_made() != Some(number) {
-            self.made.push(Arc::new(Group {
-                number,
-                changes: Vec::new(),
-            }));
-        }
-        let newest = self.made.last_mut().expect("the group was just put there");
         let changes = changes.into_iter().map(Arc::new);
-        Arc::make_mut(newest).changes.extend(changes);
+        if self.newest_made() == Some(number) {
+            let newest = self.made.last_mut().expect("the newest has that number");
+            Arc::make_mut(newest).changes.extend(changes);
+            return self.with_nothing_undone();
+        }
+        self.with_one_more(Group {
+            number,
+            changes: changes.collect(),
+            away: BlocksAway::default(),
+        })
+    }
+
+    /// The groups once a person took `block` out. That is a group of its own, with no change to a file, and nothing is
+    /// added to it. Those undone are forgotten, as by typing.
+    pub fn took_out(self, block: BlockNumber) -> Groups {
+        let number = self.next_number();
+        self.with_one_more(Group {
+            number,
+            changes: Vec::new(),
+            away: BlocksAway {
+                once_made: vec![block],
+                once_undone: Vec::new(),
+            },
+        })
+    }
+
+    fn with_one_more(mut self, group: Group) -> Groups {
+        self.last = self.last.max(Some(group.number));
+        self.made.push(Arc::new(group));
         let too_many = self.made.len().saturating_sub(KEPT_GROUPS);
         self.made.drain(..too_many);
+        self.with_nothing_undone()
+    }
+
+    fn with_nothing_undone(self) -> Groups {
         Groups {
-            made: self.made,
             undone: Vec::new(),
-            last: self.last.max(Some(number)),
             refused_last: RefusedLast::default(),
+            ..self
         }
     }
 
@@ -138,8 +193,8 @@ impl Groups {
     }
 
     /// The groups once the newest was turned that way, by `changes`. It is now the newest the other
-    /// way, and holds those: taking them back turns it again.
-    pub fn turned(mut self, way: Way, changes: Vec<TypedChange>) -> Groups {
+    /// way, and holds those: taking them back turns it again. `away` are the blocks it has away from now on.
+    pub fn turned(mut self, way: Way, changes: Vec<TypedChange>, away: BlocksAway) -> Groups {
         let (from, to) = match way {
             Way::Undo => (&mut self.made, &mut self.undone),
             Way::Redo => (&mut self.undone, &mut self.made),
@@ -148,6 +203,7 @@ impl Groups {
             to.push(Arc::new(Group {
                 number: turned.number,
                 changes: changes.into_iter().map(Arc::new).collect(),
+                away,
             }));
         }
         self.refused_last = RefusedLast::default();
@@ -183,7 +239,7 @@ impl Groups {
     /// Whether `refusal`, which the newest just met that way, is `ChangedSince` for the second time in
     /// a row. Then the person was told why, and the group before it is to be tried. The first refusal
     /// no longer counts once something was typed, a group was turned either way, or a file was made or
-    /// renamed, or a block of a file was removed (`without_edits_in`).
+    /// renamed (`without_edits_in`), or a block was taken out.
     pub fn refused_again(&self, way: Way, refusal: &Refusal) -> bool {
         let newest = self.newest(way).map(|group| group.number);
         matches!(refusal, Refusal::ChangedSince { .. })

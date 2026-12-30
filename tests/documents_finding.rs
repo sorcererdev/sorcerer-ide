@@ -1013,16 +1013,18 @@ fn a_block_that_a_finding_took_out_leaves_its_undo() {
 }
 
 /// `later` was typed in the block of `now` and got a block of its own, which a person removes. An undo would take
-/// it out of the file, where nobody sees it.
+/// it out of the file where nobody sees it, so the first one shows the block.
 #[test]
-fn a_function_whose_new_block_was_removed_is_not_undone() {
+fn a_function_whose_new_block_was_removed_is_shown_again_before_it_is_undone() {
     let core = Core::with_now_and_later();
     let before = core.text(A_PATH);
 
     remove_block(&core.documents, &DocumentName::main(), BlockNumber(2)).unwrap();
 
-    assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.try_to_undo().unwrap().shown, [BlockNumber(2)]);
     assert_eq!(core.text(A_PATH), before);
+    core.undo();
+    assert_eq!(core.text(A_PATH), VERSION_A);
 }
 
 #[test]

@@ -1,0 +1,1035 @@
+//! Blocks that a person takes out are away: they stay in the document, follow their files, and an undo brings them
+//! back (section 4 of the design "Comfortable to edit in").
+
+mod support;
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use proptest::sample::{Index, select};
+use proptest::test_runner::{Config, RngSeed};
+use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::redo::redo;
+use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
+use sorcerer_ide::documents::commands::undo::{Undone, undo};
+use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::documents::queries::document_text::document_text;
+use sorcerer_ide::documents::queries::nodes_to_add::nodes_to_add;
+use sorcerer_ide::documents::{
+    BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent, DocumentName,
+    DocumentsRefusal, GroupNumber, InGroup, Place,
+};
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
+use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
+use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::settle::settle;
+use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::file_text::file_text;
+use sorcerer_ide::workspace::{
+    Author, FilePath, LastChange, NodeLine, SessionNumber, TextEdit, TimeOfTheVersion,
+};
+use support::lines_of_nodes::{NodesRequest, nodes};
+use support::{A_PATH, VERSION_A, after_edits, held, one_above_the_other, places_of, told};
+
+const FN_NOW: &str = "fn now(&self) -> SystemTime {";
+const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
+const IMPL_CLOCK: &str = "impl Clock for FixedClock {";
+
+/// A second file, for what is typed elsewhere.
+const NOTES: &str = "notes.txt";
+
+const AGENT: Author = Author::Session(SessionNumber::FIRST);
+
+/// The documents over a workspace, and what it announces.
+struct Core {
+    documents: Documents,
+    workspace: Arc<Workspace>,
+    disk: TestDisk,
+    announced: Announced,
+}
+
+impl Core {
+    fn over(path: &str, text: &str) -> Core {
+        let (workspace, disk, announced) = Workspace::in_memory_announcing();
+        disk.write(path, text);
+        let workspace = Arc::new(workspace);
+        Core {
+            documents: Documents::in_memory(Arc::clone(&workspace)),
+            workspace,
+            disk,
+            announced,
+        }
+    }
+
+    /// Version A with `at` as block 1 and `now` as block 2.
+    fn with_at_and_now() -> Core {
+        let core = Core::over(A_PATH, VERSION_A);
+        core.add(A_PATH, FN_AT);
+        core.add(A_PATH, FN_NOW);
+        core
+    }
+
+    fn add(&self, path: &str, first_line: &str) -> u64 {
+        let node = self.node(path, first_line);
+        self.try_to_add(path, &node, Place::Bottom)
+            .unwrap()
+            .number
+            .0
+    }
+
+    fn try_to_add(
+        &self,
+        path: &str,
+        node: &NodeLine,
+        place: Place,
+    ) -> Result<BlockNow, DocumentsRefusal> {
+        let request = AddBlockRequest {
+            document: DocumentName::main(),
+            file: file(path),
+            node: held(node.id),
+            place,
+        };
+        add_block(&self.documents, &request)
+    }
+
+    /// The outermost node whose first line is `first_line`, or the file itself for `file`.
+    fn node(&self, path: &str, first_line: &str) -> NodeLine {
+        let nodes = self.nodes(path);
+        let is_it = |node: &&NodeLine| match first_line {
+            "file" => node.kind == "file",
+            _ => node.first_line == first_line && !is_a_root(node),
+        };
+        nodes.iter().find(is_it).unwrap().clone()
+    }
+
+    fn nodes(&self, path: &str) -> Vec<NodeLine> {
+        let request = NodesRequest {
+            file: file(path),
+            kind: None,
+            lines: None,
+        };
+        nodes(&self.workspace, &request).unwrap_or_default()
+    }
+
+    fn blocks(&self) -> Vec<BlockNow> {
+        let document = document_text(&self.documents, &DocumentName::main());
+        document.unwrap().blocks
+    }
+
+    fn block(&self, number: u64) -> BlockNow {
+        let mut blocks = self.blocks().into_iter();
+        blocks.find(|block| block.number.0 == number).unwrap()
+    }
+
+    fn order(&self) -> Vec<u64> {
+        numbers(&self.blocks())
+    }
+
+    /// The number and the text of each block.
+    fn shows(&self) -> Vec<(u64, String)> {
+        let blocks = self.blocks().into_iter();
+        blocks.map(|block| (block.number.0, block.text)).collect()
+    }
+
+    /// Types `text` in place of the bytes `range` of block `number`, as an undo of its own.
+    fn type_in(&self, number: u64, range: Range<usize>, text: &str) {
+        self.try_to_type(&self.block(number), range, text, InGroup::New)
+            .unwrap();
+    }
+
+    fn try_to_type(
+        &self,
+        block: &BlockNow,
+        range: Range<usize>,
+        text: &str,
+        group: InGroup,
+    ) -> Result<GroupNumber, DocumentsRefusal> {
+        let request = TypeInBlocksRequest {
+            document: DocumentName::main(),
+            edits: vec![BlockTextEdit {
+                block: block.number,
+                version: HexStart::parse(&block.version.to_string()).unwrap(),
+                last_change: block.last_change,
+                finding: block.finding,
+                range,
+                text: text.to_string(),
+            }],
+            group,
+            author: Author::Person,
+        };
+        type_in_blocks(&self.documents, &request).map(|typed| typed.group)
+    }
+
+    /// Takes all of the block's text out.
+    fn empty(&self, number: u64) {
+        let length = self.block(number).text.len();
+        self.type_in(number, 0..length, "");
+    }
+
+    fn take_out(&self, number: u64) {
+        self.try_to_take_out(number).unwrap();
+    }
+
+    fn try_to_take_out(&self, number: u64) -> Result<(), DocumentsRefusal> {
+        remove_block(&self.documents, &DocumentName::main(), BlockNumber(number))
+    }
+
+    fn undo(&self) -> Undone {
+        self.try_to_undo().unwrap()
+    }
+
+    fn try_to_undo(&self) -> Result<Undone, DocumentsRefusal> {
+        undo(&self.documents, &DocumentName::main(), Author::Person)
+    }
+
+    fn redo(&self) -> Undone {
+        self.try_to_redo().unwrap()
+    }
+
+    fn try_to_redo(&self) -> Result<Undone, DocumentsRefusal> {
+        redo(&self.documents, &DocumentName::main(), Author::Person)
+    }
+
+    /// An agent puts `text` in place of the outermost node whose first line is `first_line`.
+    fn agent_replaces(&self, path: &str, first_line: &str, text: &str) {
+        let request = ReplaceNodeRequest {
+            file: file(path),
+            node: held(self.node(path, first_line).id),
+            text: text.to_string(),
+            author: AGENT,
+        };
+        replace_node(&self.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    /// An agent puts `text` in place of the bytes `range` of the file, exactly.
+    fn agent_types(&self, path: &str, range: Range<usize>, text: &str) {
+        let now = file_text(&self.workspace, &file(path)).unwrap();
+        let request = EditTextRequest {
+            edits: vec![TextEdit {
+                file: file(path),
+                version: HexStart::parse(&now.version.to_string()).unwrap(),
+                time: TimeOfTheVersion::Latest,
+                range,
+                text: text.to_string(),
+            }],
+            author: AGENT,
+        };
+        edit_text(&self.workspace, &request).unwrap();
+    }
+
+    fn rename(&self, from: &str, to: &str) {
+        let request = RenameFileRequest {
+            file: file(from),
+            to: file(to),
+            author: AGENT,
+        };
+        rename_file(&self.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    fn save(&self) {
+        let request = SaveFileRequest {
+            file: None,
+            author: Author::Person,
+        };
+        save_file(&self.workspace, &request).unwrap();
+        self.follow();
+    }
+
+    fn follow(&self) {
+        follow_changes(&self.documents, &self.announced.take());
+    }
+
+    /// Settles the file, and follows that: the nodes of its blocks are found.
+    fn settle(&self, path: &str) {
+        self.follow();
+        settle(&self.workspace, &file(path)).unwrap();
+        self.follow();
+    }
+
+    fn text(&self, path: &str) -> String {
+        file_text(&self.workspace, &file(path)).unwrap().text
+    }
+}
+
+fn file(path: &str) -> FilePath {
+    FilePath::new(path).unwrap()
+}
+
+fn is_a_root(node: &NodeLine) -> bool {
+    ["file", "source_file"].contains(&node.kind.as_str())
+}
+
+fn numbers(blocks: &[BlockNow]) -> Vec<u64> {
+    blocks.iter().map(|block| block.number.0).collect()
+}
+
+fn block_numbers(numbers: &[u64]) -> Vec<BlockNumber> {
+    numbers.iter().copied().map(BlockNumber).collect()
+}
+
+/// Checks that `undone` brought back the blocks `shown` and that the blocks `stayed_away` did not come.
+fn assert_turned(undone: &Undone, shown: &[u64], stayed_away: &[u64]) {
+    assert_eq!(undone.shown, block_numbers(shown), "shown");
+    assert_eq!(
+        undone.stayed_away,
+        block_numbers(stayed_away),
+        "stayed away"
+    );
+}
+
+// Out and back
+
+#[test]
+fn a_block_taken_out_comes_back_between_its_neighbors() {
+    let core = Core::with_at_and_now();
+    core.disk.write(NOTES, "one\n");
+    core.add(NOTES, "file");
+    let before = core.shows();
+    assert_eq!(core.order(), [1, 2, 3]);
+
+    core.take_out(2);
+    assert_eq!(core.order(), [1, 3]);
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[2], &[]);
+        assert_eq!(core.shows(), before);
+        assert_turned(&core.redo(), &[], &[]);
+        assert_eq!(core.order(), [1, 3]);
+    }
+
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+    core.undo();
+    assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+#[test]
+fn what_was_typed_around_a_block_taken_out_is_undone_in_order() {
+    let core = Core::with_at_and_now();
+    let mut seen = vec![(core.text(A_PATH), core.shows())];
+    let mut then = |act: &dyn Fn()| {
+        act();
+        seen.push((core.text(A_PATH), core.shows()));
+    };
+    then(&|| core.type_in(2, 51..51, "("));
+    then(&|| core.take_out(2));
+    then(&|| core.type_in(1, 0..0, "    // Why.\n"));
+
+    for _ in 0..2 {
+        for before in seen.iter().rev().skip(1) {
+            core.undo();
+            assert_eq!(&(core.text(A_PATH), core.shows()), before);
+        }
+        for after in seen.iter().skip(1) {
+            core.redo();
+            assert_eq!(&(core.text(A_PATH), core.shows()), after);
+        }
+    }
+}
+
+#[test]
+fn the_last_block_goes_out_and_comes_back() {
+    let core = Core::over(A_PATH, VERSION_A);
+    core.add(A_PATH, FN_NOW);
+    let before = core.shows();
+
+    core.take_out(1);
+    assert!(core.blocks().is_empty());
+    assert_turned(&core.undo(), &[1], &[]);
+
+    assert_eq!(core.shows(), before);
+}
+
+/// What was typed is seen again before it is undone.
+#[test]
+fn an_emptied_block_comes_back_empty_and_then_has_its_text() {
+    let core = Core::with_at_and_now();
+    let before = core.shows();
+    core.empty(2);
+    core.settle(A_PATH);
+    core.take_out(2);
+
+    assert_turned(&core.undo(), &[2], &[]);
+    assert_eq!(core.block(2).text, "");
+    core.undo();
+
+    assert_eq!(core.shows(), before);
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+/// `later` is typed below `now` and has no block of its own yet when that of `now` goes. It comes back with it, and
+/// is divided off then.
+#[test]
+fn what_was_typed_in_a_block_comes_back_with_it_though_it_is_a_node_by_then() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 58..58, "\n    fn later(&self) {}\n");
+    core.take_out(2);
+    core.settle(A_PATH);
+
+    core.undo();
+    assert_eq!(core.order(), [1, 2, 3]);
+    assert_eq!(core.block(3).text, "    fn later(&self) {}\n");
+
+    core.undo();
+    assert_eq!(core.text(A_PATH), VERSION_A);
+}
+
+#[test]
+fn typing_after_a_block_was_taken_out_is_another_undo() {
+    let core = Core::with_at_and_now();
+    let typed = core.try_to_type(&core.block(1), 0..0, "x", InGroup::New);
+    core.take_out(2);
+
+    let on = InGroup::Numbered(typed.unwrap());
+    let refused = core.try_to_type(&core.block(1), 1..1, "y", on);
+    let taken_out = InGroup::Numbered(GroupNumber(2));
+    let refused_too = core.try_to_type(&core.block(1), 1..1, "y", taken_out);
+    let another = core.try_to_type(&core.block(1), 1..1, "y", InGroup::New);
+
+    let closed = |group| {
+        Err(DocumentsRefusal::GroupClosed {
+            group: GroupNumber(group),
+        })
+    };
+    assert_eq!(refused, closed(1));
+    assert_eq!(refused_too, closed(2));
+    assert_eq!(another, Ok(GroupNumber(3)));
+}
+
+#[test]
+fn taking_a_block_out_forgets_what_was_undone() {
+    let core = Core::with_at_and_now();
+    core.type_in(1, 0..0, "x");
+    core.undo();
+
+    core.take_out(2);
+
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
+#[test]
+fn an_away_block_is_typed_in_by_nobody_and_is_not_taken_out_twice() {
+    let core = Core::with_at_and_now();
+    let now = core.block(2);
+    core.take_out(2);
+
+    let no_such_block = DocumentsRefusal::NoSuchBlock {
+        block: BlockNumber(2),
+    };
+    let typed = core.try_to_type(&now, 0..0, "x", InGroup::New);
+    assert_eq!(typed, Err(no_such_block.clone()));
+    assert_eq!(core.try_to_take_out(2), Err(no_such_block));
+}
+
+// An agent between the two
+
+#[test]
+fn a_block_comes_back_as_an_agent_has_made_it() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    let longer = "fn now(&self) -> SystemTime {\n        // By an agent.\n        self.time\n    }";
+    core.agent_replaces(A_PATH, FN_NOW, longer);
+    core.agent_replaces(A_PATH, FN_AT, "pub fn at() {}");
+
+    assert_turned(&core.undo(), &[2], &[]);
+
+    assert_eq!(core.block(2).text, format!("    {longer}\n"));
+    assert_eq!(core.block(2).state, BlockState::Shown);
+}
+
+#[test]
+fn a_block_that_an_agent_emptied_stays_away() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    core.agent_types(A_PATH, 986..1043, "");
+    core.settle(A_PATH);
+
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[], &[2]);
+        assert_eq!(core.order(), [1]);
+        assert_turned(&core.redo(), &[], &[]);
+    }
+}
+
+#[test]
+fn a_block_whose_file_was_renamed_stays_away() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    core.rename(A_PATH, "src/moved.rs");
+
+    assert_turned(&core.undo(), &[], &[2]);
+
+    assert_eq!(core.order(), [1]);
+}
+
+/// Another program takes the file away and puts it back. The block is found again, though nobody sees it.
+#[test]
+fn a_block_whose_file_went_and_came_back_comes_back() {
+    let core = Core::with_at_and_now();
+    let before = core.shows();
+    core.take_out(2);
+    core.rename(A_PATH, "src/moved.rs");
+    core.rename("src/moved.rs", A_PATH);
+
+    assert_turned(&core.undo(), &[2], &[]);
+
+    assert_eq!(core.shows(), before);
+}
+
+/// Three functions of which the first two touch.
+const THREE: &str = "fn a() {}\nfn b() {}\n\nfn c() {}\n";
+
+#[test]
+fn two_blocks_that_touch_have_each_its_own_text_when_they_come_back() {
+    let core = Core::over(A_PATH, THREE);
+    let (a, b) = (core.add(A_PATH, "fn a() {}"), core.add(A_PATH, "fn b() {}"));
+    core.take_out(a);
+    core.take_out(b);
+    core.agent_types(A_PATH, 10..10, "// By an agent.\n");
+    core.settle(A_PATH);
+
+    core.undo();
+    core.undo();
+
+    assert_eq!(
+        core.shows(),
+        [
+            (a, "fn a() {}\n".to_string()),
+            (b, "fn b() {}\n".to_string())
+        ]
+    );
+}
+
+/// The section `### B` is emptied while the one around it is away. Both end at the same byte, so the text that comes
+/// back is put at the very end of both.
+#[test]
+fn a_text_that_comes_back_goes_into_the_away_block_that_had_it_too() {
+    let core = Core::over("notes.md", "# All\n\n## T\n\n### B\n\nb\n");
+    let around = core.add("notes.md", "## T");
+    core.take_out(around);
+    let inside = core.add("notes.md", "### B");
+    core.empty(inside);
+
+    core.undo();
+    assert_eq!(core.shows(), [(inside, "### B\n\nb\n".to_string())]);
+    core.undo();
+
+    assert_eq!(core.shows(), [(around, "## T\n\n### B\n\nb\n".to_string())]);
+}
+
+// Other blocks over it
+
+#[test]
+fn a_block_stays_away_while_a_larger_one_shows_its_text() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 51..51, "(");
+    core.take_out(2);
+    core.save();
+    // The text does not parse with the `(`, so the whole file is added.
+    core.take_out(1);
+    let whole = core.add(A_PATH, "file");
+
+    assert_turned(&core.undo(), &[], &[1]);
+    assert_turned(&core.undo(), &[], &[2]);
+    assert_turned(&core.undo(), &[], &[]);
+
+    assert_eq!(core.shows(), [(whole, VERSION_A.to_string())]);
+}
+
+#[test]
+fn a_block_that_comes_back_takes_the_place_of_those_inside_it() {
+    let core = Core::over(A_PATH, VERSION_A);
+    let clock = core.add(A_PATH, IMPL_CLOCK);
+    core.take_out(clock);
+    let now = core.add(A_PATH, FN_NOW);
+    core.type_in(now, 51..51, "(");
+
+    core.undo();
+    assert_turned(&core.undo(), &[clock], &[]);
+    assert_eq!(core.order(), [clock]);
+
+    assert_turned(&core.redo(), &[now], &[]);
+    assert_eq!(core.order(), [now]);
+    core.redo();
+    assert!(core.block(now).text.contains("self.time("));
+}
+
+#[test]
+fn the_same_definition_added_again_stays() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    let again = core.add(A_PATH, FN_NOW);
+
+    assert_turned(&core.undo(), &[], &[2]);
+
+    assert_eq!(core.order(), [1, again]);
+}
+
+/// The block that is in the way is taken out too, and then nothing is in the way any more.
+#[test]
+fn each_of_two_blocks_of_one_definition_comes_back_in_its_turn() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    let again = core.add(A_PATH, FN_NOW);
+    core.take_out(again);
+
+    assert_turned(&core.undo(), &[again], &[]);
+    assert_turned(&core.undo(), &[], &[2]);
+    assert_eq!(core.order(), [1, again]);
+}
+
+// What is told
+
+#[test]
+fn who_watches_is_told_of_each_step_and_never_of_an_away_block() {
+    let core = Core::with_at_and_now();
+    let mut watching = Watching(core.blocks());
+    told(&core.documents);
+
+    let mut hear = |expected: &[u64]| {
+        for event in told(&core.documents) {
+            watching.take(event);
+        }
+        assert_eq!(numbers(&watching.0), expected);
+        assert_eq!(as_shown(&watching.0), as_shown(&core.blocks()));
+    };
+    core.type_in(2, 51..51, "(");
+    core.follow();
+    hear(&[1, 2]);
+    core.take_out(2);
+    hear(&[1]);
+    core.type_in(1, 0..0, "// Why.\n");
+    core.follow();
+    hear(&[1]);
+    core.undo();
+    core.follow();
+    core.undo();
+    hear(&[1, 2]);
+    core.redo();
+    hear(&[1]);
+    core.undo();
+    core.undo();
+    core.follow();
+    hear(&[1, 2]);
+}
+
+/// An undo names the change that it made in the blocks that were there, and gives the block that came back in full.
+#[test]
+fn a_turn_of_blocks_alone_tells_no_change() {
+    let core = Core::with_at_and_now();
+    core.take_out(2);
+    told(&core.documents);
+
+    let undone = core.undo();
+
+    assert_eq!((undone.group, undone.changes), (GroupNumber(1), Vec::new()));
+    let told = told(&core.documents);
+    let [DocumentEvent::BlocksChanged { order, blocks, .. }] = &told[..] else {
+        panic!("one list: {told:?}");
+    };
+    assert_eq!(*order, block_numbers(&[1, 2]));
+    assert_eq!(*blocks, [core.block(2)]);
+}
+
+/// The blocks as a window has them that read the document once and was told all since.
+struct Watching(Vec<BlockNow>);
+
+impl Watching {
+    fn take(&mut self, event: DocumentEvent) {
+        match event {
+            DocumentEvent::BlockChanged { change, .. } => {
+                let mut blocks = self.0.iter_mut();
+                let block = blocks.find(|block| block.number == change.block);
+                let block = block.expect("a change is told of a block that is there");
+                if block.state == BlockState::Shown && !block.last_change.holds(change.number) {
+                    assert_eq!(block.version, change.old);
+                    assert_eq!(block.finding, change.finding);
+                    block.text = after_edits(&block.text, &change.edits);
+                    block.version = change.new;
+                    block.lines = change.lines;
+                    block.last_change = LastChange::Numbered(change.number);
+                }
+            }
+            DocumentEvent::BlockLost { block, .. } => {
+                let mut blocks = self.0.iter_mut();
+                let lost = blocks.find(|held| held.number.0 == block);
+                let lost = lost.expect("a loss is told of a block that is there");
+                lost.state = BlockState::Lost;
+                lost.text.clear();
+            }
+            DocumentEvent::BlocksChanged { order, blocks, .. } => {
+                let in_full = |number: &BlockNumber| {
+                    let mut told = blocks.iter().chain(&self.0);
+                    let block = told.find(|block| block.number == *number);
+                    block.expect("a new block is told in full").clone()
+                };
+                self.0 = order.iter().map(in_full).collect();
+            }
+            DocumentEvent::FileSaved { .. } => {}
+        }
+    }
+}
+
+/// What a window shows of `blocks`: a lost one has no text.
+fn as_shown(blocks: &[BlockNow]) -> Vec<(u64, BlockState, String)> {
+    let blocks = blocks.iter();
+    blocks
+        .map(|block| (block.number.0, block.state.clone(), block.text.clone()))
+        .collect()
+}
+
+// All of it, in any order
+
+/// Methods that touch, one that does not, a blank line, and a function outside the `impl`.
+const SCENE: &str = "struct S;\n\nimpl S {\n    fn a() {}\n\n    fn b() {\n        one();\n    }\n    fn c() {}\n}\n\nfn d() {}\n";
+
+/// The first lines of the nodes that are blocks at first.
+const AT_FIRST: [&str; 3] = ["fn a() {}", "fn b() {", "fn d() {}"];
+
+/// What a person types, or an agent.
+const TYPED: [&str; 7] = [
+    "",
+    "\n",
+    "x",
+    "}",
+    "// why\n",
+    "    fn e() {}\n",
+    "\nfn f() {\n    1\n}\n",
+];
+
+/// The first line of a node, and what an agent puts in place of it.
+const BY_AN_AGENT: [(&str, &str); 5] = [
+    ("fn a() {}", "fn a() {\n        two();\n    }"),
+    ("fn b() {", "fn b() {}\n\n    fn helper() {}"),
+    ("impl S {", "impl S {}"),
+    ("fn d() {}", "// d\nfn d() {}"),
+    ("one();", "one_and_more();"),
+];
+
+/// Where in a text something is typed.
+#[derive(Clone, Debug)]
+enum Spot {
+    Start,
+    End,
+    /// Before the last line end, where `o` opens a line.
+    EndOfTheLastLine,
+    All,
+    /// In place of so many bytes.
+    At(Index, usize),
+}
+
+impl Spot {
+    fn in_text(&self, text: &str) -> Range<usize> {
+        let end_of_the_last_line = text.strip_suffix('\n').unwrap_or(text).len();
+        match self {
+            Spot::Start => 0..0,
+            Spot::End => text.len()..text.len(),
+            Spot::EndOfTheLastLine => end_of_the_last_line..end_of_the_last_line,
+            Spot::All => 0..text.len(),
+            Spot::At(at, taken) => {
+                let start = at.index(text.len() + 1);
+                start..text.len().min(start + taken)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Step {
+    Type(Index, Spot, &'static str),
+    TakeOut(Index),
+    Add(Index, Place),
+    /// An agent replaces a node, which is a guess.
+    Replace(Index),
+    /// An agent types in the file, which is exact.
+    Put(Spot, &'static str),
+    Undo,
+    Redo,
+    Save,
+    Follow,
+    Settle,
+}
+
+fn spot() -> impl Strategy<Value = Spot> {
+    let taken = (0..30_usize).prop_map(|taken| taken.saturating_sub(10));
+    prop_oneof![
+        1 => Just(Spot::Start),
+        2 => Just(Spot::End),
+        1 => Just(Spot::EndOfTheLastLine),
+        2 => Just(Spot::All),
+        4 => (any::<Index>(), taken).prop_map(|(at, taken)| Spot::At(at, taken)),
+    ]
+}
+
+/// What a person does.
+fn by_a_person() -> impl Strategy<Value = Step> {
+    let place = select(vec![Place::Top, Place::Bottom]);
+    prop_oneof![
+        8 => (any::<Index>(), spot(), select(&TYPED[..]))
+            .prop_map(|(block, at, text)| Step::Type(block, at, text)),
+        6 => any::<Index>().prop_map(Step::TakeOut),
+        4 => (any::<Index>(), place).prop_map(|(node, place)| Step::Add(node, place)),
+        6 => Just(Step::Undo),
+        4 => Just(Step::Redo),
+        1 => Just(Step::Save),
+        3 => Just(Step::Follow),
+        5 => Just(Step::Settle),
+    ]
+}
+
+fn by_an_agent() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        any::<Index>().prop_map(Step::Replace),
+        (spot(), select(&TYPED[..])).prop_map(|(at, text)| Step::Put(at, text)),
+    ]
+}
+
+/// The steps as they are played, and who watches.
+struct Run {
+    core: Core,
+    watching: Watching,
+}
+
+impl Run {
+    fn new() -> Run {
+        let core = Core::over(A_PATH, SCENE);
+        for first_line in AT_FIRST {
+            core.add(A_PATH, first_line);
+        }
+        told(&core.documents);
+        Run {
+            watching: Watching(core.blocks()),
+            core,
+        }
+    }
+
+    /// Does `step`, and holds what comes of it against what is to be so after every step.
+    fn play(&mut self, step: &Step) {
+        match step {
+            Step::Type(block, at, text) => self.type_in_a_block(block, at, text),
+            Step::TakeOut(block) => {
+                let blocks = self.core.blocks();
+                if !blocks.is_empty() {
+                    // Refused for the last one, with unsaved edits in the file.
+                    let _ = self.core.try_to_take_out(block.get(&blocks).number.0);
+                }
+            }
+            Step::Add(node, place) => self.add(node, *place),
+            Step::Replace(which) => {
+                let (first_line, text) = which.get(&BY_AN_AGENT);
+                let nodes = self.core.nodes(A_PATH);
+                if nodes.iter().any(|node| node.first_line == *first_line) {
+                    self.core.agent_replaces(A_PATH, first_line, text);
+                }
+            }
+            Step::Put(at, text) => {
+                let range = at.in_text(&self.core.text(A_PATH));
+                self.core.agent_types(A_PATH, range, text);
+            }
+            Step::Undo => drop(self.turn(Core::try_to_undo)),
+            Step::Redo => drop(self.turn(Core::try_to_redo)),
+            Step::Save => self.core.save(),
+            Step::Follow => self.core.follow(),
+            Step::Settle => self.core.settle(A_PATH),
+        }
+        for event in told(&self.core.documents) {
+            self.watching.take(event);
+        }
+        self.assert_the_blocks_are_the_file_s();
+    }
+
+    fn type_in_a_block(&self, block: &Index, at: &Spot, text: &str) {
+        let mut shown = self.core.blocks();
+        shown.retain(|block| block.state == BlockState::Shown);
+        if shown.is_empty() {
+            return;
+        }
+        let block = block.get(&shown);
+        let range = at.in_text(&block.text);
+        self.core
+            .try_to_type(block, range, text, InGroup::New)
+            .unwrap();
+    }
+
+    fn add(&self, node: &Index, place: Place) {
+        let nodes = nodes_to_add(&self.core.documents, &DocumentName::main(), &file(A_PATH));
+        let mut free = nodes.unwrap();
+        free.retain(|node| node.in_block.is_none());
+        if !free.is_empty() {
+            let node = &node.get(&free).node;
+            self.core.try_to_add(A_PATH, node, place).unwrap();
+        }
+    }
+
+    /// Undoes or redoes, and checks that whatever it changed is shown now, or that it says which block stayed away.
+    fn turn(
+        &self,
+        turn: fn(&Core) -> Result<Undone, DocumentsRefusal>,
+    ) -> Result<Undone, DocumentsRefusal> {
+        let before = self.core.text(A_PATH);
+        let undone = turn(&self.core)?;
+        let after = self.core.text(A_PATH);
+        let blocks = self.core.blocks();
+        let is_said = !undone.stayed_away.is_empty();
+        assert!(
+            is_said || shows_all_that_changed(&before, &after, &blocks),
+            "a change is not shown, and nothing is said:\n{before}\n---\n{after}\n---\n{blocks:?}"
+        );
+        let there = numbers(&blocks);
+        let is_there = |block: &BlockNumber| there.contains(&block.0);
+        assert!(!undone.stayed_away.iter().any(is_there));
+        Ok(undone)
+    }
+
+    fn assert_the_blocks_are_the_file_s(&self) {
+        let text = self.core.text(A_PATH);
+        let blocks = self.core.blocks();
+        let shown: Vec<&BlockNow> = blocks
+            .iter()
+            .filter(|block| block.state == BlockState::Shown)
+            .collect();
+        for (at, one) in shown.iter().enumerate() {
+            assert!(!places_of(&text, one).is_empty(), "{one:?} is not in it");
+            for other in &shown[at + 1..] {
+                assert!(
+                    one_above_the_other(&text, one, other)
+                        || one_above_the_other(&text, other, one),
+                    "{one:?} and {other:?} share a byte"
+                );
+            }
+        }
+        assert_eq!(numbers(&self.watching.0), numbers(&blocks));
+        for (told, read) in self.watching.0.iter().zip(&blocks) {
+            if told.last_change == read.last_change {
+                assert_eq!((&told.text, told.lines), (&read.text, read.lines));
+            }
+        }
+    }
+}
+
+/// Whether `before` and `after` are alike outside the `blocks`, which show stretches of `after`.
+fn shows_all_that_changed(before: &str, after: &str, blocks: &[BlockNow]) -> bool {
+    let shown = blocks
+        .iter()
+        .filter(|block| block.state == BlockState::Shown);
+    let mut ways: Vec<Vec<Range<usize>>> = vec![Vec::new()];
+    for block in shown {
+        let places = places_of(after, block);
+        ways = ways
+            .iter()
+            .flat_map(|way| {
+                let with = |place: &Range<usize>| [&way[..], std::slice::from_ref(place)].concat();
+                places.iter().map(with).collect::<Vec<_>>()
+            })
+            .collect();
+    }
+    ways.into_iter().any(|mut way| {
+        way.sort_by_key(|place| (place.start, place.end));
+        is_alike_outside(before, after, &way)
+    })
+}
+
+/// Whether all of `after` that is in none of `places`, which are down the text, is in `before` in the same order: what
+/// is above the first at its start, and what is below the last at its end.
+fn is_alike_outside(before: &str, after: &str, places: &[Range<usize>]) -> bool {
+    let (Some(first), Some(last)) = (places.first(), places.last()) else {
+        return before == after;
+    };
+    let Some(mut rest) = before.strip_prefix(&after[..first.start]) else {
+        return false;
+    };
+    let Some(between) = rest.strip_suffix(&after[last.end..]) else {
+        return false;
+    };
+    rest = between;
+    places.windows(2).all(|two| {
+        let gap = after.get(two[0].end..two[1].start).unwrap_or_default();
+        let found = rest.find(gap);
+        rest = found.map_or(rest, |at| &rest[at + gap.len()..]);
+        found.is_some()
+    })
+}
+
+fn config() -> Config {
+    Config {
+        rng_seed: RngSeed::Fixed(20_261_229),
+        failure_persistence: None,
+        ..Config::default()
+    }
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// A person types, takes blocks out, adds some, and undoes and redoes, while an agent changes the file.
+    ///
+    /// - No two blocks that are shown share a byte, each has the text of its file, and who watches has the same.
+    /// - No undo or redo changes a byte outside the blocks that are shown after it without saying which stayed away.
+    #[test]
+    fn a_turn_changes_nothing_that_is_not_seen(
+        steps in prop::collection::vec(prop_oneof![5 => by_a_person(), 1 => by_an_agent()], 1..40),
+    ) {
+        let mut run = Run::new();
+        for step in steps.iter().chain([&Step::Settle]) {
+            run.play(step);
+        }
+    }
+
+    /// Without an agent all of it can be undone, which gives the first text, and made again.
+    #[test]
+    fn all_that_a_person_did_is_undone_and_made_again(
+        steps in prop::collection::vec(by_a_person(), 1..40),
+    ) {
+        let mut run = Run::new();
+        for step in &steps {
+            run.play(step);
+        }
+        while run.core.try_to_redo().is_ok() {}
+        let last = run.core.text(A_PATH);
+
+        let turn_all = |run: &mut Run, step: &Step, turn: fn(&Core) -> Result<Undone, _>| {
+            loop {
+                match run.turn(turn) {
+                    Ok(_) => run.play(step),
+                    Err(refusal) => return refusal,
+                }
+            }
+        };
+        let refusal = turn_all(&mut run, &Step::Follow, Core::try_to_undo);
+        prop_assert_eq!(refusal, DocumentsRefusal::NothingToUndo);
+        prop_assert_eq!(run.core.text(A_PATH), SCENE);
+
+        let refusal = turn_all(&mut run, &Step::Settle, Core::try_to_redo);
+        prop_assert_eq!(refusal, DocumentsRefusal::NothingToRedo);
+        prop_assert_eq!(run.core.text(A_PATH), last);
+    }
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// While no block goes and nobody else changes the file, an undo has nothing to say of blocks.
+    #[test]
+    fn no_block_stays_away_that_nobody_took_out(
+        steps in prop::collection::vec(by_a_person(), 1..40),
+    ) {
+        let mut run = Run::new();
+        for step in &steps {
+            match step {
+                Step::TakeOut(_) | Step::Add(..) => {}
+                Step::Undo | Step::Redo => {
+                    let turn = if matches!(step, Step::Undo) { Core::try_to_undo } else { Core::try_to_redo };
+                    if let Ok(undone) = run.turn(turn) {
+                        assert_turned(&undone, &[], &[]);
+                    }
+                }
+                _ => run.play(step),
+            }
+        }
+    }
+}

@@ -26,7 +26,8 @@ pub enum WhoseText {
     /// and so on.
     TypedIn(Vec<BlockNumber>),
     /// The change took another one back, and these are the bytes that the blocks of the file had before
-    /// that one. What comes back goes into the block that had it, or into the one that is there now.
+    /// that one. What comes back goes into each block that had it: the one of them that is shown, and those
+    /// that are away. When none is shown it goes into the shown block that is there now.
     BackTo(Vec<BlockBytes>),
 }
 
@@ -37,11 +38,16 @@ pub struct BlockBytes {
     pub bytes: Range<usize>,
 }
 
-/// An edit of a file, and the block whose text it puts in, or `None` when it is no block's.
+/// An edit of a file, and the blocks whose text it puts in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditOfABlock {
     pub edit: Edit,
+    /// The shown block that the text goes into, or `None` when it goes into none.
     pub block: Option<BlockNumber>,
+    /// Where a text that comes back lay, as each block saw it that had bytes then: in it, above it, or
+    /// elsewhere. Blocks that are away go by this, as several of them may have had the text. Empty for a
+    /// text that was typed.
+    pub where_it_lay: BTreeMap<BlockNumber, TypedIn>,
 }
 
 impl OwnChanges {
@@ -56,7 +62,7 @@ impl OwnChanges {
 
 impl WhoseText {
     /// `edits`, those of the change, each with the block whose text it puts in. They do together
-    /// what the change did. `blocks` are those of the file just before the change, down the file.
+    /// what the change did. `blocks` are the shown ones of the file just before the change, down the file.
     ///
     /// Two blocks that touch, `986..1044` and `1044..1046`, both emptied by one change, get their
     /// text back as one edit of 60 bytes. It becomes two here, one of 58 bytes and one of 2.
@@ -66,7 +72,11 @@ impl WhoseText {
                 let typed_in = typed_in.iter().copied().map(Some);
                 let typed = edits.iter().cloned().zip(typed_in);
                 typed
-                    .map(|(edit, block)| EditOfABlock { edit, block })
+                    .map(|(edit, block)| EditOfABlock {
+                        edit,
+                        block,
+                        where_it_lay: BTreeMap::new(),
+                    })
                     .collect()
             }
             WhoseText::BackTo(held) => back_in_blocks(held, edits, blocks),
@@ -83,7 +93,7 @@ impl BlockBytes {
 }
 
 /// `edits`, those of a change that took another back, each with the block that the text it brings goes into.
-/// `blocks` are those of the file just before the change.
+/// `blocks` are the shown ones of the file just before the change.
 ///
 /// The pieces are put in one after another, and each finds the blocks as the ones before left them. A
 /// blank line and `later` come back at the end of `now`, and the block that `later` had is gone: both
@@ -101,7 +111,7 @@ fn back_in_blocks(held: &[BlockBytes], edits: &[Edit], blocks: &[BlockBytes]) ->
 }
 
 impl EditOfABlock {
-    /// This with the block that its text goes into now: the one that had it, while that one still reaches the
+    /// This with the shown block that its text goes into now: one that had it, while that one still reaches the
     /// place. Else the block above that ends there, so that a text which came after a block's last byte comes
     /// back to that block; else the one that holds the place or begins there. An edit that brings
     /// nothing back is no block's, and neither is one at a place that no block reaches.
@@ -111,13 +121,18 @@ impl EditOfABlock {
         };
         let reaching: Vec<&BlockBytes> =
             blocks.iter().filter(|block| block.reaches(place)).collect();
-        let had_it = reaching.iter().find(|held| Some(held.block) == self.block);
+        let had_it = reaching.iter().find(|held| self.lay_in(held.block));
         let ends_there = reaching.iter().find(|held| held.bytes.end == place);
         let goes_into = had_it.or(ends_there).or(reaching.first());
         EditOfABlock {
             block: goes_into.map(|held| held.block),
             ..self
         }
+    }
+
+    /// Whether the text that comes back lay in `block`.
+    fn lay_in(&self, block: BlockNumber) -> bool {
+        self.where_it_lay.get(&block) == Some(&TypedIn::ThisStretch)
     }
 }
 
@@ -154,12 +169,14 @@ fn back_to(held: &[BlockBytes], edit: &Edit) -> Vec<EditOfABlock> {
         return vec![EditOfABlock {
             edit: edit.clone(),
             block: None,
+            where_it_lay: BTreeMap::new(),
         }];
     };
     let one_piece = |piece: Range<usize>| {
         let in_the_text = piece.start - bytes.start..piece.end - bytes.start;
         EditOfABlock {
-            block: block_that_had(held, &piece),
+            block: None,
+            where_it_lay: where_it_lay(held, &piece),
             edit: Edit::Moved {
                 at: at + in_the_text.start,
                 text: text[in_the_text].to_string(),
@@ -186,8 +203,18 @@ fn cut_where_blocks_end(held: &[BlockBytes], bytes: &Range<usize>) -> Vec<Range<
     cuts.windows(2).map(|ends| ends[0]..ends[1]).collect()
 }
 
-fn block_that_had(held: &[BlockBytes], piece: &Range<usize>) -> Option<BlockNumber> {
-    held.iter()
-        .find(|held| held.bytes.start <= piece.start && piece.end <= held.bytes.end)
-        .map(|held| held.block)
+/// Where `piece`, which reaches across the edge of none of `held`, lay as each of them saw it. `986..1044` is in the
+/// block of `now`, and in that of the `impl` around it, and above a block that began at 1,044.
+fn where_it_lay(held: &[BlockBytes], piece: &Range<usize>) -> BTreeMap<BlockNumber, TypedIn> {
+    let as_seen_by = |held: &BlockBytes| {
+        if held.bytes.start <= piece.start && piece.end <= held.bytes.end {
+            TypedIn::ThisStretch
+        } else if piece.end <= held.bytes.start {
+            TypedIn::AStretchAbove
+        } else {
+            TypedIn::Elsewhere
+        }
+    };
+    let blocks = held.iter();
+    blocks.map(|held| (held.block, as_seen_by(held))).collect()
 }

@@ -49,7 +49,8 @@ also gives `Vec<DocumentEvent>`, put in line under the lock. What an undo makes 
   shown block takes one whose block is gone. Each away block takes the pieces that lay in its bytes then, and moves
   past those that lay above them. Text typed at the edge of an away block is outside it, as for any other block.
 - [ ] A finding seeks all blocks and puts each where it was found. Among the shown ones only: `with_none_over_another`,
-  the new blocks of a division and the blank ones joined. An away block that is divided takes its own part.
+  the new blocks of a division and the blank ones joined. An away block keeps all its bytes, and is divided once it is
+  shown: else what was typed in it would be in no block.
 - [ ] An undo takes the edits back, then brings `away_made` back in the order of the file; a redo takes `away_made`
   out and brings `away_undone` back. One comes back unless it has no bytes, or is blank with `had_text`, or a shown
   block as large or larger shares a byte with it; it stays in its set then, and is in `stayed_away`. The whole file

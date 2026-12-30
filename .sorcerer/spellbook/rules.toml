@@ -45,8 +45,9 @@
 # - How a block is found and kept (scry's `a-block-is-a-node-and-is-kept`): that `find_again` marks the nodes
 #   before it takes the documents' lock, that the store's lock is taken before that one, and that only a core
 #   that serves calls `restore_documents`, that a store of a later format is left alone, that an edit from
-#   before a guess is made only on a line kept whole, and that removing a block forgets every undo
-#   group with an edit in its file. The reason is the same.
+#   before a guess is made only on a line kept whole, that a block which a person takes out stays in the
+#   list and is left out of what is told, and that no undo changes a text unseen without saying so. The
+#   reason is the same.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).
