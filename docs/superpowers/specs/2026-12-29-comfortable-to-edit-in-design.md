@@ -170,7 +170,10 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
 - A group of the history holds edits, the blocks away while it is made, and those away while it is undone. A turn
   takes the edits back and then swaps the two sets. `space x` makes a group with one block. `space d` makes one with
   an edit, and each time takes out every shown block that the edit left blank. Adding a block is not in the history.
-- A text that comes back goes into each block that had it, shown or away, and what no block had is no block's.
+- A text that comes back goes into each block that had it, shown or away. When no shown block that had it is at its
+  place, a text of a deletion is in no shown block, unless one has bytes on both sides of it. A typed text goes into the
+  shown block that touches the place instead, because a redo may bring back typed code whose own block is gone, and in
+  no block nobody would see it.
 - An undo of a deletion brings back what the question named, as it was. It says which of its own blocks stayed away,
   and nothing of the lines around them that no block showed before either.
 - A block comes back at its place in the list. It stays away, and the person is told, when it is lost, when it has
