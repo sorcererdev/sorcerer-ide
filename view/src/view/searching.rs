@@ -79,6 +79,12 @@ impl View {
         Ran::GoesOnFromAMatch
     }
 
+    /// As if a search had been accepted with `text`: its matches are marked, and `n` goes on with it. The cursor stays.
+    pub(super) fn go_on_with_the_text(&mut self, text: String) {
+        self.search = std::mem::take(&mut self.search).accepted(text);
+        self.mark_the_matches();
+    }
+
     /// Marks the matches again before the heads go to `target`, when that is one of them: `escape` may have taken
     /// the marks away.
     pub(super) fn mark_the_matches_for(&mut self, target: &Target) {

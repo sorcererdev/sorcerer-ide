@@ -60,6 +60,7 @@ keys."space t" = { do = "give_task", name = "give an agent a task" }
 keys."space r" = { do = "review", name = "review what agents changed" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
+keys."space s p" = { do = "find_text", name = "search: all files" }
 keys."b" = "move previous_word_start"
 keys."e" = "move next_word_end"
 keys."v" = "set mode visual"
@@ -328,6 +329,7 @@ keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and f
 keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
 keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }
 keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
+keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
 # This is for the code, and takes a block out. Its last key rejects nothing here.

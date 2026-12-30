@@ -13,6 +13,8 @@ pub mod clipboard;
 pub mod core;
 
 pub mod documents;
+
+pub mod found_list;
 pub mod keys;
 pub mod recording_link;
 pub mod task_agents;

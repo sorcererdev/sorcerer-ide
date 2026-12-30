@@ -57,6 +57,7 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
         "space r",
         "space w",
         "space s s",
+        "space s p",
         "space > >",
         "space < <",
     ];
@@ -183,6 +184,7 @@ fn the_menu_has_the_names() {
         "review what agents changed",
         "save",
         "search: lines",
+        "search: all files",
         "shift right",
         "shift left",
     ];
@@ -190,9 +192,9 @@ fn the_menu_has_the_names() {
     assert_eq!(labels_after("g"), ["move first_line"]);
 }
 
-/// The full list may take 17 of the 20 rows, and the menu no more than 12.
+/// The full list may take 17 of the 20 rows, and the menu no more than 14.
 #[test]
-fn a_long_menu_has_12_rows() {
+fn a_long_menu_has_14_rows() {
     let bindings: String = ('a'..='o')
         .map(|letter| format!("keys.\"ctrl-k {letter}\" = \"move left\"\n"))
         .collect();
@@ -204,8 +206,8 @@ fn a_long_menu_has_12_rows() {
 
     let frame = view.frame();
     assert_eq!(frame.keys.unwrap().len(), 15);
-    assert_eq!(frame.key_rows, 12);
-    assert_eq!(frame.rows.len(), 8);
+    assert_eq!(frame.key_rows, 14);
+    assert_eq!(frame.rows.len(), 6);
 }
 
 /// Tells the view that the keys have waited, if it wants to know, as the window does after a short time.

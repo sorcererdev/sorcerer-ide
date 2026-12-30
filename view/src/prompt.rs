@@ -2,12 +2,12 @@
 //! or that of the document's lines, what finds a definition of the repository, the text to look for, what an agent is
 //! to do, or the path of a new file.
 
-use sorcerer_ide::protocol::messages::{WireFound, WireNodeToAdd, WireWhat};
+use sorcerer_ide::protocol::messages::{WireNodeToAdd, WireWhat};
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
 use crate::code_of_a_task::CodeOfATask;
-use crate::finding::Finding;
+use crate::finding::{Finding, WhatWasFound};
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
 
@@ -29,7 +29,7 @@ enum AsksFor {
     #[default]
     AnAction,
     ABlockToAdd(Choosing),
-    /// A definition or a file of the repository, to go to it.
+    /// A definition, a file or a line of the repository, to go to it.
     APlaceInTheRepository(Finding),
     AText,
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
@@ -49,7 +49,7 @@ impl Prompt {
         }
     }
 
-    /// The prompt whose line finds a definition or a file of the repository. Nothing is typed yet.
+    /// The prompt whose line finds a definition, a file or a line of the repository. Nothing is typed yet.
     pub(crate) fn to_find(what: WireWhat) -> Prompt {
         Prompt {
             line: String::new(),
@@ -253,17 +253,12 @@ impl Prompt {
         }
     }
 
-    /// With the `rows` that the core has found by `typed` in its list of what the repository has.
-    pub(crate) fn with_what_was_found(
-        self,
-        typed: String,
-        rows: Vec<WireFound>,
-        complete: bool,
-    ) -> Prompt {
+    /// With the rows that the core has `found` in its list of what the repository has.
+    pub(crate) fn with_what_was_found(self, found: WhatWasFound) -> Prompt {
         Prompt {
             asks_for: self
                 .asks_for
-                .with_the_finding(|finding| finding.with_rows(typed, rows, complete)),
+                .with_the_finding(|finding| finding.with_rows(found)),
             line: self.line,
         }
     }

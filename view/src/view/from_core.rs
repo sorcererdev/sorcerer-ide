@@ -11,6 +11,7 @@ use crate::actions::edits::{Landing, PlannedEdits, place_after};
 use crate::actions::lists_in_flight::{ListInFlight, turn_landed};
 use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked, Way};
+use crate::finding::WhatWasFound;
 use crate::keys::lookup::PendingKeys;
 use crate::opening::{Awaited, Opening};
 use crate::out_of_date::why_out_of_date;
@@ -184,9 +185,14 @@ impl View {
             }
             (
                 Some(Asked::Found { what, typed }),
-                Reply::Ok(Answer::Found { rows, complete, .. }),
+                Reply::Ok(Answer::Found {
+                    rows,
+                    complete,
+                    more,
+                }),
             ) => {
-                self.show_what_was_found(what, typed, rows, *complete);
+                let found = WhatWasFound::by(typed, rows.clone(), *complete, *more);
+                self.show_what_was_found(what, found);
             }
             (Some(Asked::Found { what, typed }), reply) => {
                 let why = why_not_done(reply, NO_ANSWER_TO_ADDING);
@@ -385,10 +391,14 @@ impl View {
     }
 
     /// The core shows what was to be added at `at`, in a block that is new or was there. The document is read again, as the
-    /// reply does not say where that block is among
-    /// the others, and the cursor then goes to `at`. A list that waited for this closes. The mode stays.
+    /// reply does not say where that block is among the others, and the cursor then goes to `at`. A list that waited for
+    /// this closes, and from one of lines `n` goes on with the text that they have. The mode stays.
     fn go_to_what_was_added(&mut self, at: Position) {
+        let found_by = self.text_of_the_listed_lines().map(str::to_string);
         self.close_the_list();
+        if let Some(text) = found_by {
+            self.go_on_with_the_text(text);
+        }
         self.exchange.the_paused_row_has_moved_a_head();
         self.exchange.read_again_and_land(vec![Landing::at(at)]);
     }

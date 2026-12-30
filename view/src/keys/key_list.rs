@@ -6,9 +6,9 @@ use crate::frame::KeyHint;
 use crate::keys::lookup::{Found, Press, begins_with, look_up, spelling_of};
 use crate::keys::mapping::{Binding, Bound, Layer};
 
-/// The most rows of the window the menu takes. A menu of 15 keys takes 12, and one of 3 takes
-/// 3.
-pub const MENU_ROWS: usize = 12;
+/// The most rows of the window the menu takes. A menu of 15 keys takes 14, and one of 3 takes
+/// 3. So all 14 keys of the built-in mapping that go on from `space` are in sight.
+pub const MENU_ROWS: usize = 14;
 
 /// The rows of the window that a list opened by hand leaves to the text, however many keys it has.
 pub const ROWS_LEFT_TO_THE_TEXT: usize = 3;

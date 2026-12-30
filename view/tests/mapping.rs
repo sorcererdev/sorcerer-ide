@@ -513,6 +513,8 @@ fn the_panel_has_its_own_keys() {
         "close_panel",
         "search_lines",
         "close_panel",
+        "find_text",
+        "close_panel",
         "search",
         "close_panel",
         "ask_action",

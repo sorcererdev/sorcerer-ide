@@ -334,6 +334,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("add_to_document", Action::AddToDocument),
     ("find_definition", Action::Find(WireWhat::Definitions)),
     ("find_file", Action::Find(WireWhat::Files)),
+    ("find_text", Action::Find(WireWhat::Lines)),
     ("new_file", Action::NewFile),
     ("remove_from_document", Action::RemoveFromDocument),
     ("remove_all_from_document", Action::RemoveAllFromDocument),

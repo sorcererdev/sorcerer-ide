@@ -591,6 +591,7 @@ fn an_operator_followed_by_a_key_that_opens_a_prompt_is_given_up_and_the_prompt_
         "/",
         ":",
         "space s s",
+        "space s p",
         "space t",
         "space n",
         "space a",

@@ -608,6 +608,7 @@ fn what_begins_a_line_closes_the_panel_first() {
         ("space f", ""),
         ("space n", "src/"),
         ("space s s", ""),
+        ("space s p", ""),
         ("/", ""),
         (":", ""),
     ] {

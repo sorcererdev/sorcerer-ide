@@ -79,6 +79,7 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
     for (added, action) in [
         ("space a", Action::Find(WireWhat::Definitions)),
         ("space f", Action::Find(WireWhat::Files)),
+        ("space s p", Action::Find(WireWhat::Lines)),
         ("space n", Action::NewFile),
         ("space x", Action::RemoveFromDocument),
         ("space X", Action::RemoveAllFromDocument),

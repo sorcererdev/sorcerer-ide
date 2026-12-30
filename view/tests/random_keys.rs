@@ -842,7 +842,7 @@ fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
 /// not the first block that the cursor goes to: which one is first follows from whether a block was divided yet when the
 /// found one was put below it.
 fn a_find_by(chance: &mut Chance) -> Vec<String> {
-    let finds: [(&str, &str); 14] = [
+    let finds: [(&str, &str); 18] = [
         ("space a", "s t a r t enter i x escape u"),
         ("space a", "s y s ctrl-n ctrl-p enter"),
         ("space a", "s y s x backspace t enter i j k escape u"),
@@ -853,8 +853,12 @@ fn a_find_by(chance: &mut Chance) -> Vec<String> {
         ("space f", "c l o ctrl-n enter"),
         ("space f", "f i x enter"),
         ("space f", "a x j k escape"),
+        ("space s p", "S T A R T ctrl-n ctrl-p enter i x escape u"),
+        ("space s p", "r e a l space t i m e enter i x escape u"),
+        ("space s p", "z z x backspace ctrl-n escape"),
         ("space n", "x d d escape"),
         ("space n", "x enter i x escape u"),
+        ("space X", "u"),
         (":", "x d d escape"),
         (":", "a d d _ t o _ d o c u m e n t enter x d d escape"),
     ];

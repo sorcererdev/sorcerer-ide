@@ -1290,6 +1290,15 @@ for the view's tests); the core never names them.
   `enter` with nothing chosen, the keys in line behind it are let go: they were for the block. A search that is refused
   while a block is awaited lets go of nothing. The marked letters have the color of a match, over the list's own ground.
 
+  **A line of the repository is found in the same list.** `find_text` opens it for the kind `lines`, and all of the above
+  holds. A row carries the place of its first match, as a byte and the version of the text that it was found in.
+  `prompt_accept` sends that place along, so the cursor lands on the match, and the core refuses it where the text is
+  another by now. The core reads the texts and the definitions together, so a `list_read` of `definitions` makes these
+  rows due too. Once the place is shown the view goes on as if a search had been accepted with the typed text: its
+  matches are marked and `n` goes to the next. Where the place is refused, the text of the last search stays. The list
+  says so where the core has found more lines than it gave, and where no line has the text; of a refused search it says
+  neither.
+
   **A new file is one more line in the prompt.** `new_file` opens the prompt with the folder of the file at the first
   cursor (`view/making_a_file.rs`). `prompt_accept` sends `create_file` with no text, and `add_block` for the whole file
   once that is answered. A refusal because the file is there already goes the same way on, so a file that somebody else
@@ -1411,8 +1420,8 @@ for the view's tests); the core never names them.
   `forget task 1? y/n`, and a yes has the core forget it. So a key that was meant for the last row and comes to the header
   forgets nothing by itself.
 
-  What begins a line to type (`give_task`, `add_block`, `search_lines`, a search, a command) closes the panel first. The
-  built-in mapping says so, as two actions of one key: else what is typed next would be keys of the panel.
+  What begins a line to type (`give_task`, `add_block`, `search_lines`, `find_text`, a search, a command) closes the panel
+  first. The built-in mapping says so, as two actions of one key: else what is typed next would be keys of the panel.
 
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the
@@ -1426,7 +1435,7 @@ for the view's tests); the core never names them.
   keeps the mark, so an open menu narrows at once, and the mark goes with the sequence. Keys that are text do not
   wait: the `j` of `j k` where a person types has no menu. A binding may have a `name` in the mapping file, which
   the list shows in place of the text of its actions. A list opened by hand (`show_keys`) takes the rows it needs
-  and leaves the text at least 3; the menu takes at most 12. The view works that out (`KeyListState::most_rows`)
+  and leaves the text at least 3; the menu takes at most 14. The view works that out (`KeyListState::most_rows`)
   and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
   hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
 

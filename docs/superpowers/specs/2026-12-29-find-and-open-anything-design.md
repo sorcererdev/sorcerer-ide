@@ -9,8 +9,8 @@ A person knows part of a name, or a word in the code, and wants to be there. Tod
 and an empty window says nothing. After this milestone every place in the repository is one key and a few
 letters away, and a first start explains itself.
 
-Not in it: text search in the whole repository (a new issue, `space s p`), regular expressions, search as a
-motion (`d/word`), search backward (`?`), and finding who uses a definition.
+Not in it: text search in the whole repository (`space s p`, which came later with #49), regular expressions, search as
+a motion (`d/word`), search backward (`?`), and finding who uses a definition.
 
 ## 1. Finding definitions and files (#37)
 

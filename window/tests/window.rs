@@ -695,6 +695,7 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
             "space r",
             "space w",
             "space s s",
+            "space s p",
             "space > >",
             "space < <"
         ]

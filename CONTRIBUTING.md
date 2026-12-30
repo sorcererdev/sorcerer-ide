@@ -153,6 +153,10 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   one. A definition that is shown already is gone to. One that holds blocks of the document takes
   their place. `escape`, or `backspace` on an empty line, closes the list.
 - `space f` opens a file in the same way, by a few letters of its path.
+- `space s p` finds a text in all files of the repository, with what is not saved yet. A blank is part of the text, and
+  one with no capital finds both cases, as with `/`. Each line that has it is listed with its file, its number and the
+  definition it is in, the first 200 of them. `enter` shows that definition, or the whole file where the line is in none,
+  with the cursor on the text. `n` and `N` then go on to the other matches in the document.
 - `space n` makes a new file. The line begins with the folder of the file that the cursor is in; type the rest of the path
   and press `enter`. The file is shown empty below the block that the cursor is in, with the cursor in it, and is on the
   disk once you save (`space w`), with any missing folders. A file that is there already is opened. A path that cannot be
@@ -182,8 +186,8 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 - The tasks stand first in that list, each with what its agent changed, and say how they go. On such a line `s` stops the
   agent, which can take 4 seconds, and what it changed stays; `tab` shows all that you asked and all that it said; and `a`
   or `x` takes a task out that is over and has no changes left, after `forget task 1? y/n`. The core keeps the last 20
-  tasks, until it ends. `space t`, `space a`, `space f`, `space n`, `space s s`, `/` and `:` close the list and then do
-  what they always do.
+  tasks, until it ends. `space t`, `space a`, `space f`, `space n`, `space s s`, `space s p`, `/` and `:` close the list
+  and then do what they always do.
 
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,

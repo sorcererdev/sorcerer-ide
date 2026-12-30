@@ -1,10 +1,10 @@
-//! Finding a definition or a file of the repository: the list, what the core is asked for its rows, and the block that is
-//! shown for the chosen one.
+//! Finding a definition, a file or a line of the repository: the list, what the core is asked for its rows, and the
+//! block that is shown for the chosen one.
 
-use sorcerer_ide::protocol::messages::{Request, WireFound, WireRefusal, WireWhat};
+use sorcerer_ide::protocol::messages::{Request, WireRefusal, WireWhat};
 
 use crate::actions::row::Ran;
-use crate::finding::Finding;
+use crate::finding::{Finding, WhatWasFound};
 use crate::frame::Choices;
 use crate::prompt::Prompt;
 use crate::view::View;
@@ -66,9 +66,17 @@ impl View {
             return Ran::GivesUp;
         };
         let place = self.place_for_a_new_block();
+        let at = chosen.line.map(|line| line.at);
         self.exchange
-            .ask_to_add(chosen.file, chosen.node, None, place);
+            .ask_to_add(chosen.file, chosen.node, at, place);
         Ran::Pauses
+    }
+
+    /// The line of the list where it is one of lines: the text that every row of it has.
+    pub(super) fn text_of_the_listed_lines(&self) -> Option<&str> {
+        let prompt = self.prompt()?;
+        let is_of_lines = prompt.finding()?.what() == WireWhat::Lines;
+        is_of_lines.then(|| prompt.line())
     }
 
     // --- What the core is asked, and what it says ---
@@ -81,19 +89,11 @@ impl View {
         self.exchange.next_search(what, typed)
     }
 
-    /// Shows the `rows` that the core has found by `typed`. An answer for a list that was closed since is let go.
-    pub(super) fn show_what_was_found(
-        &mut self,
-        what: WireWhat,
-        typed: String,
-        rows: &[WireFound],
-        complete: bool,
-    ) {
+    /// Shows the rows that the core has `found`. An answer for a list that was closed since is let go.
+    pub(super) fn show_what_was_found(&mut self, what: WireWhat, found: WhatWasFound) {
         if self.finds(what) {
             let prompt = self.take_prompt();
-            let with_rows =
-                prompt.map(|prompt| prompt.with_what_was_found(typed, rows.to_vec(), complete));
-            self.set_prompt(with_rows);
+            self.set_prompt(prompt.map(|prompt| prompt.with_what_was_found(found)));
         }
     }
 
@@ -111,16 +111,18 @@ impl View {
         if !self.finds(what) {
             return;
         }
-        self.show_what_was_found(what, typed, &[], true);
+        self.show_what_was_found(what, WhatWasFound::nothing_as_refused(typed));
         if !self.exchange.is_adding_a_block() {
             self.exchange.let_go_of_the_keys_in_line();
             self.end_the_row_saying(why);
         }
     }
 
-    /// The core has read the repository, and has another list of `what`.
+    /// The core has read the repository, and has another list of `what`. It reads the texts and the definitions together, so
+    /// other definitions are other lines too.
     pub(super) fn hear_of_another_list(&mut self, what: WireWhat) {
-        if self.finds(what) {
+        let has_other_lines = what == WireWhat::Definitions && self.finds(WireWhat::Lines);
+        if self.finds(what) || has_other_lines {
             self.put_the_rows_in_doubt();
         }
     }
@@ -167,7 +169,13 @@ impl View {
 fn why_it_is_not_shown(refusal: &WireRefusal) -> String {
     let changed = matches!(
         refusal.reason.as_str(),
-        "node_changed" | "read_again" | "node_gone" | "no_such_node" | "not_parsing"
+        "node_changed"
+            | "read_again"
+            | "node_gone"
+            | "no_such_node"
+            | "not_parsing"
+            | "text_changed"
+            | "no_such_range"
     );
     if changed {
         CHANGED_SINCE.to_string()

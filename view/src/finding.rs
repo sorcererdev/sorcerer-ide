@@ -1,21 +1,35 @@
-//! The list in which a person finds a definition or a file of the whole repository by a few of its letters. The core
-//! looks for them: here are the rows it gave last, the line that they are of, and which of them is chosen.
+//! The list in which a person finds a definition or a file of the whole repository by a few of its letters, or a line by a
+//! text in it. The core looks for them: here are the rows it gave last, the line that they are of, and which of them is
+//! chosen.
 
 use std::ops::Range;
 
-use sorcerer_ide::protocol::messages::{WireFound, WireWhat};
+use sorcerer_ide::protocol::messages::{WireFound, WireFoundLine, WireWhat};
 use unicode_width::UnicodeWidthStr;
 
 use crate::choosing::shown_around;
-use crate::columns::{Cut, cut_at_the_end};
+use crate::columns::{Cut, cut_at_the_end, cut_in_the_middle};
 use crate::frame::{Choice, ChoiceIs, Choices};
 
 /// The most columns of a name in the list. One that is longer is cut there, with dots behind it, so that what follows it
 /// stays in sight.
 const NAME_COLUMNS: usize = 40;
 
+/// The same for the name of what is around a line, which leaves the room to the line itself.
+const NAME_COLUMNS_BEFORE_A_LINE: usize = 24;
+
+/// The most columns of the path that a line is in. One that is longer has its middle cut out, as its file's name is at the
+/// end.
+const PATH_COLUMNS: usize = 40;
+
 /// Shown until the core has read the repository once.
 const READING: &str = "reading the repository";
+
+/// Shown below the 200 lines that the core gives at most, where it has found more.
+const MORE_LINES: &str = "there are more: type more of the text";
+
+/// Shown where the whole repository was searched for a text.
+const NO_LINE: &str = "no line has it";
 
 /// The list. The rows follow from the prompt's line, but the core has to be asked for them: while they are of another
 /// line than the one that is typed, they are due.
@@ -25,7 +39,7 @@ const READING: &str = "reading the repository";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Finding {
     what: WireWhat,
-    /// The best first.
+    /// The best first, and lines in the order of the files and of their lines.
     rows: Vec<WireFound>,
     /// `None` until the first have come.
     rows_are_of: Option<Searched>,
@@ -34,6 +48,8 @@ pub(crate) struct Finding {
     chosen: Option<usize>,
     /// Whether the core had read the whole repository. It is taken to have until it says that it had not.
     repository: Repository,
+    /// Whether the core has found more than `rows`.
+    rest: Rest,
 }
 
 /// What the rows were found by.
@@ -52,9 +68,59 @@ enum Rows {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Repository {
+pub(crate) enum Repository {
     IsRead,
     IsStillRead,
+}
+
+/// What the core has found beside the rows that it gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rest {
+    Nothing,
+    LeftOut,
+    /// It refused to search.
+    NotSearched,
+}
+
+/// What the core has found by `line`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WhatWasFound {
+    pub(crate) line: String,
+    /// The best first, and lines in the order of the files and of their lines.
+    pub(crate) rows: Vec<WireFound>,
+    pub(crate) repository: Repository,
+    pub(crate) rest: Rest,
+}
+
+impl WhatWasFound {
+    /// With these `rows`. `complete` and `more` are as the core says them.
+    pub(crate) fn by(
+        line: String,
+        rows: Vec<WireFound>,
+        complete: bool,
+        more: bool,
+    ) -> WhatWasFound {
+        WhatWasFound {
+            line,
+            rows,
+            repository: if complete {
+                Repository::IsRead
+            } else {
+                Repository::IsStillRead
+            },
+            rest: if more { Rest::LeftOut } else { Rest::Nothing },
+        }
+    }
+
+    /// The core refused to search for `line`, so there are no rows.
+    pub(crate) fn nothing_as_refused(line: String) -> WhatWasFound {
+        WhatWasFound {
+            line,
+            rows: Vec::new(),
+            repository: Repository::IsRead,
+            rest: Rest::NotSearched,
+        }
+    }
 }
 
 impl Finding {
@@ -66,6 +132,7 @@ impl Finding {
             rows_are_of: None,
             chosen: None,
             repository: Repository::IsRead,
+            rest: Rest::Nothing,
         }
     }
 
@@ -85,31 +152,29 @@ impl Finding {
         searched.is_some_and(|searched| searched.line == line)
     }
 
-    /// With the `rows` that the core has found by `line`. For another line than before the first is chosen. Where only the
+    /// With the rows that the core has `found`. For another line than before the first is chosen. Where only the
     /// repository is another, the chosen one stays chosen, wherever it is now. Where it went nothing is.
     ///
-    /// Rows that are not `complete` have none chosen, as a better one may still come: `narrow` is there for `now` before
+    /// While the repository is still read none is chosen, as a better one may still come: `narrow` is there for `now` before
     /// the core has read `now`.
-    pub(crate) fn with_rows(self, line: String, rows: Vec<WireFound>, complete: bool) -> Finding {
-        let was_chosen = self.chosen.filter(|_| self.is_of(&line));
+    pub(crate) fn with_rows(self, found: WhatWasFound) -> Finding {
+        let was_chosen = self.chosen.filter(|_| self.is_of(&found.line));
+        let is_all_read = found.repository == Repository::IsRead;
         let chosen = match was_chosen {
-            Some(place) => self.place_in(&rows, place),
-            None if complete && !rows.is_empty() => Some(0),
+            Some(place) => self.place_in(&found.rows, place),
+            None if is_all_read && !found.rows.is_empty() => Some(0),
             None => None,
         };
         Finding {
             what: self.what,
-            rows,
+            rows: found.rows,
             rows_are_of: Some(Searched {
-                line,
+                line: found.line,
                 rows: Rows::AreInStep,
             }),
             chosen,
-            repository: if complete {
-                Repository::IsRead
-            } else {
-                Repository::IsStillRead
-            },
+            repository: found.repository,
+            rest: found.rest,
         }
     }
 
@@ -161,10 +226,9 @@ impl Finding {
     }
 
     /// What the window shows of the list: the rows around the chosen one, and below them what there is to say, which is
-    /// `said` or that the repository is still read.
+    /// `said` or what the list says of itself.
     pub(crate) fn choices(&self, said: Option<String>) -> Choices {
-        let is_still_read = self.repository == Repository::IsStillRead;
-        let said = said.or(is_still_read.then(|| READING.to_string()));
+        let said = said.or(self.notice().map(str::to_string));
         Choices {
             label: self.label().to_string(),
             rows: self
@@ -172,6 +236,20 @@ impl Finding {
                 .into_iter()
                 .chain(said.map(Choice::that_says))
                 .collect(),
+        }
+    }
+
+    /// That the repository is still read. Of lines also that there are more than these, or that no line has the text.
+    fn notice(&self) -> Option<&'static str> {
+        if self.repository == Repository::IsStillRead {
+            return Some(READING);
+        }
+        let looked_for = self.rows_are_of.as_ref()?;
+        let is_of_a_text = self.what == WireWhat::Lines && !looked_for.line.is_empty();
+        match self.rest {
+            Rest::LeftOut if is_of_a_text => Some(MORE_LINES),
+            Rest::Nothing if is_of_a_text && self.rows.is_empty() => Some(NO_LINE),
+            _ => None,
         }
     }
 
@@ -188,8 +266,8 @@ impl Finding {
         let rows: Vec<DrawnRow> = self.rows[shown.clone()].iter().map(DrawnRow::of).collect();
         let widest = |width: fn(&DrawnRow) -> usize| rows.iter().map(width).max().unwrap_or(0);
         let widths = (
-            widest(|row| row.name.text.width()),
-            widest(|row| row.word.width()),
+            widest(|row| row.first.text.width()),
+            widest(|row| row.second.width()),
         );
         let rows = shown.zip(&rows);
         rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, self.chosen)))
@@ -197,46 +275,73 @@ impl Finding {
     }
 }
 
-/// The places in `rows` of those that look like `row`: the name, the word and the file are the same.
+/// The places in `rows` of those that look like `row`: the name, the word, the file and the text of the line are the same.
+/// The number of a line does not count, as lines may have come above it.
 fn places_of_those_like(row: &WireFound, rows: &[WireFound]) -> Vec<usize> {
-    let looks_like_it = |place: &usize| {
-        let one = &rows[*place];
-        (&one.name, &one.word, &one.file) == (&row.name, &row.word, &row.file)
+    let looks = |row: &WireFound| {
+        let line = row.line.as_ref().map(|line| line.piece.clone());
+        (row.name.clone(), row.word.clone(), row.file.clone(), line)
     };
+    let its_looks = looks(row);
+    let looks_like_it = |place: &usize| looks(&rows[*place]) == its_looks;
     (0..rows.len()).filter(looks_like_it).collect()
 }
 
-/// One row as the list shows it: `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`. A file has its path alone.
+/// One row as the list shows it, in three columns: `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`. A file has
+/// its path alone. A line is `src/platform/adapters/fixed_clock.rs:36  FixedClock::now  self.time`.
 struct DrawnRow<'a> {
-    name: Cut,
-    word: &'a str,
-    found: &'a WireFound,
+    first: Cut,
+    /// What matched in the first text as it was before it was cut.
+    in_first: &'a [(usize, usize)],
+    second: String,
+    last: &'a str,
+    in_last: &'a [(usize, usize)],
 }
 
-impl DrawnRow<'_> {
-    fn of(found: &WireFound) -> DrawnRow<'_> {
-        DrawnRow {
-            name: cut_at_the_end(&found.name, NAME_COLUMNS),
-            word: &found.word,
-            found,
+impl<'a> DrawnRow<'a> {
+    fn of(found: &'a WireFound) -> DrawnRow<'a> {
+        match &found.line {
+            Some(line) => DrawnRow::of_a_line(found, line),
+            None => DrawnRow {
+                first: cut_at_the_end(&found.name, NAME_COLUMNS),
+                in_first: &found.in_name,
+                second: found.word.clone(),
+                last: &found.file,
+                in_last: &found.in_file,
+            },
         }
     }
 
-    /// The row with its name and its word in columns of `widths`. The letters that matched are marked, but for those that
-    /// were cut off the name.
+    /// Where the line is comes first, so a narrow window cuts the end of the line and never says less of that.
+    fn of_a_line(found: &'a WireFound, line: &'a WireFoundLine) -> DrawnRow<'a> {
+        let file = cut_in_the_middle(&found.file, PATH_COLUMNS);
+        let place = format!("{file}:{}", line.number);
+        DrawnRow {
+            first: Cut {
+                kept: place.len(),
+                text: place,
+            },
+            in_first: &[],
+            second: cut_at_the_end(&found.name, NAME_COLUMNS_BEFORE_A_LINE).text,
+            last: &line.piece,
+            in_last: &line.in_piece,
+        }
+    }
+
+    /// The row with its first two texts in columns of `widths`. What matched is marked, but for what was cut off the first.
     fn choice(&self, widths: (usize, usize), is: ChoiceIs) -> Choice {
-        let before_the_file = column(&self.name.text, widths.0) + &column(self.word, widths.1);
-        let in_name = self.found.in_name.iter();
-        let in_name = in_name.map(|(start, end)| *start..self.name.kept.min(*end));
-        let in_file = self.found.in_file.iter();
-        let in_file =
-            in_file.map(|(start, end)| before_the_file.len() + start..before_the_file.len() + end);
-        let marks: Vec<Range<usize>> = in_name
-            .chain(in_file)
+        let before_the_last = column(&self.first.text, widths.0) + &column(&self.second, widths.1);
+        let in_first = self.in_first.iter();
+        let in_first = in_first.map(|(start, end)| *start..self.first.kept.min(*end));
+        let in_last = self.in_last.iter();
+        let in_last =
+            in_last.map(|(start, end)| before_the_last.len() + start..before_the_last.len() + end);
+        let marks: Vec<Range<usize>> = in_first
+            .chain(in_last)
             .filter(|mark| !mark.is_empty())
             .collect();
         Choice {
-            text: before_the_file + &self.found.file,
+            text: before_the_last + self.last,
             is,
             marks,
         }

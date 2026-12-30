@@ -192,6 +192,11 @@ static REGISTRY: &[Entry] = &[
         "Finds a file of the repository by a few letters, shows it below the cursor and goes to it.",
     ),
     entry(
+        "find_text",
+        "",
+        "Finds a text in all files of the repository, shows the place and goes to it.",
+    ),
+    entry(
         "new_file",
         "",
         "Asks for the path of a new file, makes it below the cursor and goes to it, or shows the one that is there.",

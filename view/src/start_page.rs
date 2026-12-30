@@ -27,7 +27,7 @@ const BEFORE_THE_NAMES: usize = 4;
 
 /// The page as the window shows it. `lines` go on the rows of the window from `first_row` on, counted from 0.
 ///
-/// In a window of 20 rows the 12 lines begin on row 4. A list that takes 12 of the rows leaves the first 4 of them.
+/// In a window of 20 rows the 12 lines begin on row 4. A list that takes 14 of the rows leaves the first 2 of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartPage {
     pub first_row: usize,

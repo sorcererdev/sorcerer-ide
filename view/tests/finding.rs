@@ -3,16 +3,19 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Request, WireBlock, WireFound, WireNode, WirePlace, WireWhat,
-};
-use sorcerer_ide_view::frame::{Choice, ChoiceIs, Choices};
+use sorcerer_ide::protocol::messages::{Answer, Request, WireFound, WireWhat};
+use sorcerer_ide_view::frame::ChoiceIs;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use std::collections::VecDeque;
 use std::ops::Range;
-use support::asked::{edits_in, edits_sent};
-use support::by_hand::{answered, change, list_changed, refused, text_of_main, typed};
+use support::asked::edits_sent;
+use support::by_hand::{answered, change, refused, typed};
+use support::found_list::{
+    assert_closed, choices, chosen, edits_asked, first_head, first_lines, found_rows, line,
+    list_read, marked, node_of, request_to_add, row_of, row_of_a_line, rows, said, texts,
+    two_comes,
+};
 use support::{
     A_PATH, Chance, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, block, document_at, head, press,
     view_of_blocks_with_mapping,
@@ -32,30 +35,6 @@ const CORE_IS_GONE: &str = "the core is not answering; trying again";
 /// Where the text of both functions begins: they are in an `impl`, and the four blanks before them are hidden.
 const THE_LEFT_EDGE: usize = 4;
 
-fn choices(view: &View) -> Choices {
-    view.frame().choices.expect("the list is open")
-}
-
-/// The rows that can be chosen.
-fn rows(view: &View) -> Vec<Choice> {
-    let rows = choices(view).rows.into_iter();
-    rows.filter(|row| row.is != ChoiceIs::NotToBeChosen)
-        .collect()
-}
-
-fn texts(view: &View) -> Vec<String> {
-    rows(view).into_iter().map(|row| row.text).collect()
-}
-
-fn chosen(view: &View) -> String {
-    let chosen: Vec<Choice> = rows(view)
-        .into_iter()
-        .filter(|row| row.is == ChoiceIs::Chosen)
-        .collect();
-    assert_eq!(chosen.len(), 1, "{chosen:?}");
-    chosen[0].text.clone()
-}
-
 /// No row is drawn as the chosen one.
 fn assert_nothing_is_chosen(view: &View) {
     let rows = rows(view);
@@ -63,39 +42,11 @@ fn assert_nothing_is_chosen(view: &View) {
     assert_eq!(chosen, None);
 }
 
-/// What the last row says, which is none to choose.
-fn said(view: &View) -> Option<String> {
-    let last = choices(view).rows.pop()?;
-    (last.is == ChoiceIs::NotToBeChosen).then_some(last.text)
-}
-
-fn line(view: &View) -> Option<String> {
-    view.frame().prompt
-}
-
-fn assert_closed(view: &View) {
-    assert_eq!(view.frame().choices, None);
-    assert_eq!(line(view), None);
-    assert_eq!(view.context("list"), Some("closed"));
-    assert_eq!(view.context("prompt"), Some("closed"));
-}
-
 /// A desk on nodes of version A whose core has read the repository.
 fn desk_on(first_lines: &[&str]) -> Desk {
     let desk = Desk::on_nodes(first_lines);
     desk.core.read_the_repository();
     desk
-}
-
-fn first_lines(desk: &Desk) -> Vec<&str> {
-    let blocks = desk.view.blocks().iter();
-    blocks.map(|block| block.first_line.as_str()).collect()
-}
-
-/// The block that the first head is in, and its byte there.
-fn first_head(view: &View) -> (u64, usize) {
-    let at = view.selections()[0].head();
-    (at.block, at.byte)
 }
 
 // --- What is found, with a core --------------------------------------------------------------------
@@ -170,13 +121,8 @@ fn the_letters_that_matched_are_marked() {
     desk.press("space a n o w space f i x");
 
     let row = &rows(&desk.view)[0];
-    let marked: Vec<&str> = row
-        .marks
-        .iter()
-        .map(|mark| &row.text[mark.clone()])
-        .collect();
     assert_eq!(row.text, format!("FixedClock::now  fn  {A_PATH}"));
-    assert_eq!(marked, ["Fix", "now"]);
+    assert_eq!(marked(row), ["Fix", "now"]);
     desk.press("escape space f f i x");
     let row = &rows(&desk.view)[0];
     let before = A_PATH.find("fix").unwrap();
@@ -840,10 +786,15 @@ const NAMES: [&str; 5] = ["na", "nb", "new", "new", "nd"];
 /// And an `enter` on a row that is shown as chosen always adds that very row.
 #[test]
 fn no_key_that_was_typed_for_the_list_reaches_the_code() {
-    for seed in SEEDS {
-        let mut typing = TypingInTheList::of(seed);
-        while typing.is_open && typing.log.len() < 80 {
-            typing.goes_on();
+    for (what, opens) in [
+        (WireWhat::Definitions, "space a"),
+        (WireWhat::Lines, "space s p"),
+    ] {
+        for seed in SEEDS {
+            let mut typing = TypingInTheList::of(seed, what, opens);
+            while typing.is_open && typing.log.len() < 80 {
+                typing.goes_on();
+            }
         }
     }
 }
@@ -851,6 +802,8 @@ fn no_key_that_was_typed_for_the_list_reaches_the_code() {
 /// A person who types in the list, a core that answers when chance says so, and what the view has to make of it.
 struct TypingInTheList {
     view: View,
+    /// What the list is of.
+    what: WireWhat,
     chance: Chance,
     /// What the core has not answered yet.
     asked: Option<Request>,
@@ -889,12 +842,13 @@ enum LinkIs {
 }
 
 impl TypingInTheList {
-    fn of(seed: u64) -> TypingInTheList {
+    fn of(seed: u64, what: WireWhat, opens: &str) -> TypingInTheList {
         let mut view = view_of_one();
-        press(&mut view, "space a");
+        press(&mut view, opens);
         TypingInTheList {
             asked: view.next_request(),
             view,
+            what,
             chance: Chance(seed),
             is_searching: false,
             line: String::new(),
@@ -907,7 +861,7 @@ impl TypingInTheList {
             is_open: true,
             link: LinkIs::Open,
             is_read: false,
-            log: vec![format!("seed {seed}")],
+            log: vec![format!("{opens}, seed {seed}")],
         }
     }
 
@@ -1008,7 +962,10 @@ impl TypingInTheList {
         let rows = names.filter(|_| !self.chance.is_one_in(3));
         rows.map(|(number, name)| WireFound {
             node: Some(node_of(&number.to_string())),
-            ..row_of(name)
+            ..match self.what {
+                WireWhat::Lines => row_of_a_line(name, number + 1, "one"),
+                WireWhat::Definitions | WireWhat::Files => row_of(name),
+            }
         })
         .collect()
     }
@@ -1136,80 +1093,7 @@ fn found_so_far(names: &[&str]) -> Input {
     found_rows(names.iter().map(|name| row_of(name)).collect(), false)
 }
 
-fn found_rows(rows: Vec<WireFound>, complete: bool) -> Input {
-    answered(Answer::Found {
-        rows,
-        complete,
-        more: false,
-    })
-}
-
-fn row_of(name: &str) -> WireFound {
-    WireFound {
-        name: name.to_string(),
-        word: "fn".to_string(),
-        file: "src/b.rs".to_string(),
-        node: Some(node_of(name)),
-        in_name: Vec::new(),
-        in_file: Vec::new(),
-        line: None,
-    }
-}
-
-/// Another node for each name.
-fn node_of(name: &str) -> WireNode {
-    WireNode {
-        position: 0,
-        version: "0".repeat(32),
-        hash: format!("{name:0>32}"),
-    }
-}
-
 /// The request to add what is listed as `name` below block 1.
 fn adding(name: &str) -> Request {
     request_to_add(&row_of(name))
-}
-
-/// The same for `row`: its file, and the very node that it carries.
-fn request_to_add(row: &WireFound) -> Request {
-    Request::AddBlock {
-        document: "main".to_string(),
-        file: row.file.clone(),
-        node: row.node.clone(),
-        at: row.line.as_ref().map(|line| line.at.clone()),
-        place: WirePlace::Below(1),
-    }
-}
-
-fn list_read(what: WireWhat) -> Input {
-    Input::FromCore(Message::Push(Push::ListRead { what }))
-}
-
-/// The block that was asked for comes as number 2 below block 1, and the document is read once.
-fn two_comes(view: &mut View) {
-    let one = view.blocks()[0].clone();
-    let two = WireBlock {
-        file: "src/b.rs".to_string(),
-        ..block(2, "two\n")
-    };
-    view.take(list_changed(1, &[1, 2], vec![two.clone()]));
-    view.take(answered(Answer::BlockAdded {
-        block: two.clone(),
-        at: 0,
-        was_there: false,
-    }));
-    assert_eq!(view.next_request(), Some(text_of_main()));
-    view.take(document_at(1, vec![one, two]));
-}
-
-/// The block, the bytes and the text of each edit that the view asks for now. None where it asks for nothing.
-fn edits_asked(view: &mut View) -> Vec<(u64, (usize, usize), String)> {
-    let Some(asked) = view.next_request() else {
-        return Vec::new();
-    };
-    let edits = edits_in(asked).expect("something else than an edit is asked");
-    let edits = edits.into_iter();
-    edits
-        .map(|edit| (edit.block, edit.range, edit.text))
-        .collect()
 }
