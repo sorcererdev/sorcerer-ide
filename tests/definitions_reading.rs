@@ -223,17 +223,30 @@ fn a_file_made_here_and_not_saved_is_found() {
 }
 
 #[test]
-fn a_file_typed_broken_is_found_as_a_file() {
+fn a_file_typed_broken_keeps_the_definitions_that_it_was_read_with() {
     let repository = Repository::read(&[("src/a.rs", "fn a() {}\n")]);
 
     repository.types("src/a.rs", "{}", "{");
     repository.reading();
+    assert_eq!(repository.definitions(), ["a"]);
+    assert_eq!(repository.files(), ["src/a.rs"]);
+    assert_eq!(repository.reading(), []);
+
+    repository.types("src/a.rs", "fn a() {", "fn b() {{");
+    repository.reading();
+    assert_eq!(repository.definitions(), ["a"], "it is broken still");
+
+    repository.types("src/a.rs", "{{", "{}");
+    repository.reading();
+    assert_eq!(repository.definitions(), ["b"]);
+}
+
+#[test]
+fn a_file_that_never_parsed_is_found_as_a_file() {
+    let repository = Repository::read(&[("src/a.rs", "fn a() {\n")]);
+
     assert_eq!(repository.definitions(), [""; 0]);
     assert_eq!(repository.files(), ["src/a.rs"]);
-
-    repository.types("src/a.rs", "{", "{}");
-    repository.reading();
-    assert_eq!(repository.definitions(), ["a"]);
 }
 
 #[test]

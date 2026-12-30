@@ -181,6 +181,30 @@ fn an_agent_finds_what_it_has_just_written() {
     });
 }
 
+/// `find` still has the function that the file was last read with, and the tool that reads it says what to do.
+#[test]
+fn in_a_file_that_does_not_parse_a_line_is_in_no_definition() {
+    in_a_room(|room| {
+        assert_ne!(
+            room.found("definitions", "now"),
+            "no definition has that name."
+        );
+        let broken = format!("{{\n{VERSION_A}");
+        room.disk.write(A_PATH, &broken);
+
+        assert_eq!(
+            room.searched("self.time"),
+            format!(
+                "{A_PATH}\n  37: self.time\n      in no definition: use `nodes` with lines [37, 37]"
+            )
+        );
+        let found = room.found("definitions", "now");
+        assert_eq!(found, format!("fn FixedClock::now  {A_PATH}  {NOW_ID}"));
+        let read = room.call(Tool::ReadNode, json!({"file": A_PATH, "node": NOW_ID}));
+        assert!(read.refused, "{}", read.text);
+    });
+}
+
 #[test]
 fn fifty_rows_are_told_and_that_there_are_more() {
     in_a_room(|room| {

@@ -56,15 +56,23 @@ pub struct ReadFile {
     mark: FileMark,
     /// `None` when it has no text to search: its bytes are not UTF-8, or too many.
     text: Option<ReadText>,
-    /// In the order of the file: each before those that are inside it.
-    definitions: Vec<NamedDefinition>,
+    /// Those of the last text that parsed, which may be an older one than `text`. `None` when none ever did.
+    definitions: Option<Arc<DefinitionsOfAText>>,
 }
 
-/// A text as it was read. The nodes and the lines of the definitions beside it are of this version.
+/// A text as it was read.
 #[derive(Debug)]
 struct ReadText {
     text: Box<str>,
     version: Version,
+}
+
+/// What is defined in a text that parsed. The nodes and the lines are of its version and of no other.
+#[derive(Debug)]
+struct DefinitionsOfAText {
+    version: Version,
+    /// In the order of the file: each before those that are inside it.
+    each: Vec<NamedDefinition>,
 }
 
 /// A definition with its long name.
@@ -147,6 +155,31 @@ impl Repository {
     pub fn file_at(&self, place: usize) -> (&FilePath, Option<&FileMark>) {
         let file = &self.files[place];
         (&file.path, file.read.as_ref().map(|read| &read.mark))
+    }
+
+    /// The file at `place` with what was read of it now, which had `mark` just before.
+    ///
+    /// Where the text does not parse, the file keeps the definitions that it was last read with: whoever types in it has
+    /// it broken for a moment, and finds them there once it is mended, before the next reading.
+    pub fn file_read_anew(
+        &self,
+        place: usize,
+        mark: FileMark,
+        read: TextAndDefinitions,
+    ) -> ReadFile {
+        let last = self.files[place].read.as_ref();
+        let definitions = match read.definitions {
+            Some(listed) => Some(Arc::new(DefinitionsOfAText::of(read.version, listed))),
+            None => last.and_then(|last| last.definitions.clone()),
+        };
+        ReadFile {
+            mark,
+            text: Some(ReadText {
+                text: read.text.into(),
+                version: read.version,
+            }),
+            definitions,
+        }
     }
 
     /// Whether all that there is of `what` is known. Until then a search may miss some.
@@ -253,32 +286,34 @@ impl Rest {
 }
 
 impl ReadFile {
-    /// A file with what was read of it, which had `mark` just before.
-    pub fn of(mark: FileMark, read: TextAndDefinitions) -> ReadFile {
-        let definitions = read.definitions.into_iter();
-        ReadFile {
-            mark,
-            text: Some(ReadText {
-                text: read.text.into(),
-                version: read.version,
-            }),
-            definitions: definitions.map(NamedDefinition::of).collect(),
-        }
-    }
-
     /// A file with no text to search: its bytes are not UTF-8, or too many to read.
     pub fn without_text(mark: FileMark) -> ReadFile {
         ReadFile {
             mark,
             text: None,
-            definitions: Vec::new(),
+            definitions: None,
+        }
+    }
+
+    /// The definitions, where they are those of the text with this `version`: in another text their lines are others.
+    fn definitions_of(&self, version: Version) -> Option<&DefinitionsOfAText> {
+        let known = self.definitions.as_deref();
+        known.filter(|known| known.version == version)
+    }
+}
+
+impl DefinitionsOfAText {
+    fn of(version: Version, listed: Vec<ListedDefinition>) -> DefinitionsOfAText {
+        DefinitionsOfAText {
+            version,
+            each: listed.into_iter().map(NamedDefinition::of).collect(),
         }
     }
 
     /// The smallest definition that has the line. One comes before those inside it, and no two that stand side by side
     /// share a line, so it is the last that has it.
-    fn definition_around(&self, line: usize) -> Option<&NamedDefinition> {
-        self.definitions.iter().rfind(|one| one.has_line(line))
+    fn around(&self, line: usize) -> Option<&NamedDefinition> {
+        self.each.iter().rfind(|one| one.has_line(line))
     }
 }
 
@@ -311,7 +346,9 @@ impl ListedFile {
             definition: None,
         });
         let read = self.read.iter().filter(move |_| what == What::Definitions);
-        let definitions = read.flat_map(|read| &read.definitions);
+        let definitions = read
+            .flat_map(|read| &read.definitions)
+            .flat_map(|known| &known.each);
         the_file
             .into_iter()
             .chain(definitions.map(|definition| Row {
@@ -328,10 +365,11 @@ impl ListedFile {
         let Some(ReadText { text, version }) = &read.text else {
             return Vec::new();
         };
+        let definitions = read.definitions_of(*version);
         let row_of = |line: FoundLine| {
             let around = Row {
                 path: &self.path,
-                definition: read.definition_around(line.number),
+                definition: definitions.and_then(|known| known.around(line.number)),
             };
             FoundRow {
                 line: Some(line),

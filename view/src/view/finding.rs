@@ -173,7 +173,6 @@ fn why_it_is_not_shown(refusal: &WireRefusal) -> String {
             | "read_again"
             | "node_gone"
             | "no_such_node"
-            | "not_parsing"
             | "text_changed"
             | "no_such_range"
     );

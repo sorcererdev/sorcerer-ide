@@ -396,9 +396,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   The query `deletion_of` works out what `delete_node` would take out, by the same code and with the same refusals, and
   gives it as a typed edit. All three parse what was typed in a copy, with no lock held. The query `text_and_definitions`
   gives the text of one file and those of its definitions that have their lines to themselves, each with its lines and the
-  name of the one around it, as `FixedClock` for its method `now`. Both are of one read, and it keeps no file open. The
-  query `file_mark` tells whether such a list is still right without reading the file: by the version of the text that is
-  held, or by the stamp that the disk gives.
+  name of the one around it, as `FixedClock` for its method `now`, or `None` for them where the file does not parse. Both
+  are of one read, and it keeps no file open. The query `file_mark` tells whether such a list is still right without
+  reading the file: by the version of the text that is held, or by the stamp that the disk gives.
 - **A change says what it takes back.** An undo and a redo are changes too, and each has the number of the typed
   edit that it took back (`ChangeMade::takes_back`), so that whoever follows a file can tell one from a key.
 - **One file on the disk is one open file.** A disk can give a file two names: a link, or a
@@ -1100,11 +1100,13 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   (`file_mark` of `workspace`) and reads those that have another one (`text_and_definitions`), 256 files at a time, and
   swaps each part in. So only what changed is read, whatever changed it, and nobody has to say what that was: a key, an
   agent or another program. The mark is asked for before the file is read, so a file that changes meanwhile is read again
-  by the next reading, and the text, its version and the definitions are all of one read. It tells its caller of other
-  files and of other definitions, and with nothing new it tells nothing. A text over 2 MB is not parsed, and a language
-  that has no definitions never is. A file over 16 MB, by the length in its mark, is listed as a file only: no byte of it
-  is read. The port `Workers` does many files at once, on half of the machine's threads. A file whose reading panics ends
-  alone.
+  by the next reading, and the text, its version and the definitions are all of one read. A file that does not parse now
+  keeps the definitions that it was last read with, as a person who types has it broken for a moment: one of them is
+  refused while it is broken, in the core's own words, and is right again once it is mended. The reading tells its caller
+  of other files and of other definitions, and with nothing new it tells nothing. A text over 2 MB is not parsed, and a
+  language that has no definitions never is. A file over 16 MB, by the length in its mark, is listed as a file only: no
+  byte of it is read. The port `Workers` does many files at once, on half of the machine's threads. A file whose reading
+  panics ends alone.
 - **`find`** gives the best 50 rows for what was typed, with the letters that matched. A name is gone through once for a
   word, in all five ways at once (`fit.rs`), and the letters are looked for only in the 50 rows that are given. A search
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
@@ -1115,10 +1117,11 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
 - **`find` for `lines`** gives the first 200 lines that have the typed text, by the rules of `/` and by the same code
   (`kernel/sought.rs`): in the order of the files and then of their lines (`lines_found.rs`). A row has the line's number,
   200 characters of it at most with the first match in sight, the version and the byte of that match, and the smallest
-  definition around it. The `Workers` search many files at once, and a file is passed over only when it is behind the one
-  that has the row 201, so the rows are the same whichever worker ends first. All texts are in memory, so there is no
-  index: in 10,000 files of 10 KB a search takes 5 ms at most
-  ([the measurements](measurements/2026-12-30-find-lines.md)).
+  definition around it. The definitions of a file are kept with the version of the text that they were read from, and a
+  line is in one only where that is its own version. So a line of a file that does not parse now is in none. The `Workers`
+  search many files at once, and a file is passed over only when it is behind the one that has the row 201, so the rows
+  are the same whichever worker ends first. All texts are in memory, so there is no index: in 10,000 files of 10 KB a
+  search takes 5 ms at most ([the measurements](measurements/2026-12-30-find-lines.md)).
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
   one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
   thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody, and "serving" is printed before it.

@@ -482,7 +482,6 @@ fn a_byte_of_another_text_or_of_none_is_refused() {
 
 // --- The definitions of one file, to find by name ---------------------------------------------------
 
-/// The definitions of the file as `now inside FixedClock, fn`.
 /// The text of a file and its definitions, for a text of any length.
 fn read(workspace: &Workspace, path: &str) -> Result<TextAndDefinitions, Refusal> {
     read_parsing_up_to(workspace, path, usize::MAX)
@@ -500,12 +499,18 @@ fn read_parsing_up_to(
     text_and_definitions(workspace, &request)
 }
 
+/// The definitions of a file that parses.
+fn definitions_read(workspace: &Workspace, path: &str) -> Vec<ListedDefinition> {
+    read(workspace, path).unwrap().definitions.unwrap()
+}
+
+/// They are given as `now inside FixedClock, fn`.
 fn listed(workspace: &Workspace, path: &str) -> Vec<String> {
     let as_a_line = |one: ListedDefinition| match one.inside {
         Some(around) => format!("{} inside {around}, {}", one.name, one.word),
         None => format!("{}, {}", one.name, one.word),
     };
-    let definitions = read(workspace, path).unwrap().definitions;
+    let definitions = definitions_read(workspace, path);
     definitions.into_iter().map(as_a_line).collect()
 }
 
@@ -525,7 +530,7 @@ fn the_list_has_the_definitions_in_the_order_of_the_file() {
         "now inside FixedClock, fn",
     ];
     assert_eq!(listed(&workspace, A_PATH), expected);
-    let now = read(&workspace, A_PATH).unwrap().definitions.remove(4);
+    let now = definitions_read(&workspace, A_PATH).remove(4);
     let around_now = around(&workspace, A_PATH, "self.time").unwrap().unwrap();
     assert_eq!(now.node, around_now.node);
 }
@@ -534,14 +539,14 @@ fn the_list_has_the_definitions_in_the_order_of_the_file() {
 #[test]
 fn the_lines_of_a_listed_definition_are_those_of_its_block() {
     let (workspace, disk) = workspace_with(A_PATH, VERSION_A);
-    let now = read(&workspace, A_PATH).unwrap().definitions.remove(4);
+    let now = definitions_read(&workspace, A_PATH).remove(4);
     assert_eq!(now.lines, (35, 37));
 
     disk.write(
         RUST,
         "use a::b;\n\n/// Says it.\n#[inline]\nfn a() {\n    b();\n}\n",
     );
-    let a = read(&workspace, RUST).unwrap().definitions.remove(0);
+    let a = definitions_read(&workspace, RUST).remove(0);
     assert_eq!(a.lines, (3, 7));
 }
 
@@ -553,7 +558,7 @@ fn one_read_gives_the_text_and_the_definitions() {
 
     assert_eq!(read.text, VERSION_A);
     assert_eq!(read.version, Text::new(VERSION_A).version());
-    assert_eq!(read.definitions.len(), 5);
+    assert_eq!(read.definitions.unwrap().len(), 5);
     assert_eq!(disk.reads_of(A_PATH), 1);
 }
 
@@ -564,11 +569,11 @@ fn a_text_that_is_too_long_is_not_parsed() {
 
     let too_long = read_parsing_up_to(&workspace, RUST, 9).unwrap();
     assert_eq!(too_long.text, "fn a() {}\n");
-    assert_eq!(too_long.definitions, []);
+    assert_eq!(too_long.definitions, Some(Vec::new()));
     assert_eq!(parses.so_far(), 0);
 
     let just_fits = read_parsing_up_to(&workspace, RUST, 10).unwrap();
-    assert_eq!(just_fits.definitions.len(), 1);
+    assert_eq!(just_fits.definitions.unwrap().len(), 1);
 }
 
 #[test]
@@ -618,8 +623,9 @@ fn a_held_file_is_listed_as_it_was_typed() {
     assert_eq!(disk.reads_of(RUST), reads);
 
     type_over(&workspace, RUST, "()", "((");
-    assert_eq!(listed(&workspace, RUST), [""; 0]);
-    assert_eq!(read(&workspace, RUST).unwrap().text, "fn b(( {}\n");
+    let broken = read(&workspace, RUST).unwrap();
+    assert_eq!(broken.definitions, None);
+    assert_eq!(broken.text, "fn b(( {}\n");
 }
 
 #[test]
@@ -627,8 +633,9 @@ fn a_file_with_no_text_and_one_that_does_not_parse() {
     let (workspace, disk) = workspace_with(RUST, "fn a( {}\n");
     disk.write_bytes("src/picture.rs", &[0xff, 0xfe]);
 
-    assert_eq!(listed(&workspace, RUST), [""; 0]);
-    assert_eq!(read(&workspace, RUST).unwrap().text, "fn a( {}\n");
+    let broken = read(&workspace, RUST).unwrap();
+    assert_eq!(broken.definitions, None);
+    assert_eq!(broken.text, "fn a( {}\n");
     let picture = read(&workspace, "src/picture.rs");
     assert!(matches!(picture, Err(Refusal::NotUtf8 { .. })));
     let gone = read(&workspace, "src/gone.rs");
@@ -643,7 +650,7 @@ fn a_language_without_definitions_is_read_and_not_parsed() {
     let read = read(&workspace, "a.json").unwrap();
 
     assert_eq!(read.text, "{\"a\": 1}\n");
-    assert_eq!(read.definitions, []);
+    assert_eq!(read.definitions, Some(Vec::new()));
     assert_eq!(parses.so_far(), 0);
 }
 

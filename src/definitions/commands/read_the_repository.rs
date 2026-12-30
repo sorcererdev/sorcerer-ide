@@ -27,7 +27,7 @@ const LONGEST_FILE_READ: u64 = 16_000_000;
 /// that is other than it was read last. Every other file is only asked for its mark, so the second reading of a
 /// repository where one file was saved reads one file.
 /// A file of any language is read, as its text is searched. One over 2 MB is not parsed, so it has no definitions, and
-/// one over 16 MB is not read at all.
+/// one over 16 MB is not read at all. One that does not parse now keeps the definitions that it was last read with.
 ///
 /// Those who search find what is read so far. `tell` is called with `Files` when other files are there than before, with
 /// `Definitions` when any was read or is gone, and with both by the first reading: from then on a search misses nothing.
@@ -132,7 +132,7 @@ fn read_if_it_is_another(
         longest_parsed: LONGEST_FILE_PARSED,
     };
     match text_and_definitions(&definitions.workspace, &request) {
-        Ok(read) => Some(ReadFile::of(mark, read)),
+        Ok(read) => Some(repository.file_read_anew(place, mark, read)),
         Err(Refusal::NotUtf8 { .. }) => Some(ReadFile::without_text(mark)),
         Err(_) => None,
     }

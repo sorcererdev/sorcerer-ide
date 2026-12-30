@@ -83,6 +83,25 @@ fn a_text_in_no_definition_shows_the_whole_file() {
     assert_eq!(first_head(&desk.view), (file.number, place));
 }
 
+/// The definitions that are kept from before have other lines by now: by those, line 36 would be in `now`.
+#[test]
+fn a_line_of_a_file_that_does_not_parse_now_is_one_of_the_whole_file() {
+    let mut desk = desk_on(&[AT]);
+    desk.press("O { enter x escape");
+    desk.core.read_the_repository();
+
+    desk.press("space s p k space f o r space F");
+    let row = &rows(&desk.view)[0];
+    let line = "impl Clock for FixedClock {";
+    assert_eq!(row.text, format!("{A_PATH}:36  {line}"));
+    desk.press("enter");
+
+    let file = &desk.view.blocks()[0];
+    assert_eq!((file.file.as_str(), file.kind.as_str()), (A_PATH, "file"));
+    let place = file.text.find("k for F").unwrap();
+    assert_eq!(first_head(&desk.view), (file.number, place));
+}
+
 #[test]
 fn a_blank_is_part_of_the_text() {
     let mut desk = desk_on(&[AT]);

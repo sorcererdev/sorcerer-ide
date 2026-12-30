@@ -3,12 +3,17 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::{Answer, Request, WireFound, WireWhat};
+use sorcerer_ide::definitions::What;
+use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
+use sorcerer_ide::protocol::messages::{Answer, Request, WireBlock, WireFound, WireWhat};
 use sorcerer_ide_view::frame::ChoiceIs;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::thread;
 use support::asked::edits_sent;
 use support::by_hand::{answered, change, refused, typed};
 use support::found_list::{
@@ -280,6 +285,59 @@ fn assert_refused(desk: &mut Desk, typed: &str, why: &str) {
     // The next key takes the notice away.
     desk.press("x");
     assert_eq!(said(&desk.view), None);
+}
+
+/// A list that lost the function here would add no block for `enter`. The letters behind it would then go into the line of
+/// the list, and the last `u` would take back the note.
+#[test]
+fn what_is_typed_behind_enter_goes_to_the_block_though_its_file_was_read_while_it_did_not_parse() {
+    let mut desk = desk_on(&[NOW]);
+    desk.press("O / / n o t e escape space a s t a r t enter i x");
+
+    while_the_repository_was_read_last_now(desk, |desk| {
+        desk.press("escape u space a s y s t enter i j k escape u");
+
+        let blocks = desk.view.blocks();
+        let has_the_note = |block: &WireBlock| block.text.contains("//note");
+        assert!(blocks.iter().any(has_the_note), "{blocks:?}");
+        let of_the_clock = blocks.iter().filter(|block| block.file != A_PATH);
+        let shown: Vec<&str> = of_the_clock.map(|block| block.text.as_str()).collect();
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        assert!(shown.iter().all(|text| SYSTEM_CLOCK.contains(text)));
+        assert_closed(&desk.view);
+    });
+}
+
+/// Reads the repository as it is, and has no other reading end while `the_person_acts`.
+fn while_the_repository_was_read_last_now(mut desk: Desk, the_person_acts: impl FnOnce(&mut Desk)) {
+    let definitions = Arc::clone(&desk.core.definitions);
+    let (is_read, wait_until_it_is_read) = channel();
+    let (goes_on, wait_to_go_on) = channel::<()>();
+    let reading = thread::spawn(move || {
+        // A reading ends once this returns, and until then no other begins.
+        let tell = |what| {
+            if what == What::Definitions {
+                is_read.send(()).unwrap();
+                let _ = wait_to_go_on.recv();
+            }
+        };
+        read_the_repository(&definitions, tell).unwrap();
+    });
+    wait_until_it_is_read.recv().unwrap();
+    the_person_acts(&mut desk);
+    drop(goes_on);
+    reading.join().unwrap();
+}
+
+/// The row stays in the list, and the core says why it is not shown.
+#[test]
+fn a_definition_of_a_file_that_does_not_parse_is_refused_for_that() {
+    let mut desk = desk_on(&[AT]);
+    desk.press("O { escape");
+    desk.core.read_the_repository();
+    desk.press("space a n o w");
+    let why = format!("{A_PATH} does not parse as it stands; person changed it last.");
+    assert_refused(&mut desk, "now", &why);
 }
 
 /// Another window takes out the block that the new one was to go below.

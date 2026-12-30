@@ -69,8 +69,8 @@ A new feature of the core, `definitions`, above `workspace` and below `protocol`
 - **While it still reads:** until the first reading has ended the answer is marked as not complete, and the list
   says `reading the repository`. The paths are there first, and then the definitions. The core pushes a line when
   either is another than before, and a list that is open asks again.
-- A file that does not parse is found as a file, and has no definitions. Nor has one over 2 MB: it is listed as a
-  file only, and never read or parsed for definitions.
+- A file that does not parse is found as a file, and keeps the definitions that it was last read with: none where it
+  never parsed. A file over 2 MB has none, and is never parsed for them.
 
 The core does the matching, for definitions and for files, and gives the best 50 with the letters that matched.
 A repository may have a few hundred thousand definitions, and sending them all to the window would take longer

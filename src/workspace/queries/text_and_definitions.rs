@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
+use crate::kernel::tree::Parse;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::listed_definition::ListedDefinition;
 use crate::workspace::internals::domain::open_file::OpenFile;
@@ -26,7 +27,8 @@ pub struct TextAndDefinitions {
     pub text: String,
     /// The version of `text`, which the nodes of `definitions` name too.
     pub version: Version,
-    pub definitions: Vec<ListedDefinition>,
+    /// `None` where the text does not parse.
+    pub definitions: Option<Vec<ListedDefinition>>,
 }
 
 /// The `text_and_definitions` query: the text of a file, and its definitions, in its order, that have their lines to
@@ -34,7 +36,8 @@ pub struct TextAndDefinitions {
 ///
 /// Version A of `src/platform/adapters/fixed_clock.rs` gives its 1,046 bytes, and `FixedClock`, the `impl`s, `at` and
 /// `now` among others, where `now` is inside `FixedClock`. A file that does not parse, also as it was typed, gives its
-/// text and no definitions. A language that has none, such as JSON, and a text that is too long are not even parsed.
+/// text and `None`: nobody can say then what is defined in it. A language that has no definitions, such as JSON, and a
+/// text that is too long are not even parsed, and have none.
 ///
 /// An open file is read as it is held, with its unsaved edits, and the disk is not looked at. Any other is read from the
 /// disk once and stays closed. Refused as `NoSuchFile` or `NotUtf8` when there is no text.
@@ -56,23 +59,29 @@ pub fn text_and_definitions(
     })
 }
 
-/// The definitions in `text`, the text of the file now. A held file that was parsed already is not parsed again.
+/// The definitions in `text`, the text of the file now, or `None` where it does not parse. A held file that was parsed
+/// already is not parsed again.
 fn definitions_in(
     workspace: &Workspace,
     open: &OpenFiles,
     request: &TextAndDefinitionsRequest,
     text: Text,
-) -> Vec<ListedDefinition> {
+) -> Option<Vec<ListedDefinition>> {
     let path = &request.file;
     let facts = workspace.parser.line_facts(path);
     if facts.definition_kinds.is_empty() || text.len() > request.longest_parsed {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let file = match open.get(path) {
         Some(held) => OpenFile::clone(held),
         None => file_first_read(workspace, path, text, open.last_change(path)),
     };
-    ListedDefinition::all_of(in_nodes(workspace, path, file).file(), &facts)
+    let in_nodes = in_nodes(workspace, path, file);
+    let file = in_nodes.file();
+    match file.tree().parse() {
+        Parse::Clean => Some(ListedDefinition::all_of(file, &facts)),
+        Parse::Broken => None,
+    }
 }
 
 /// The text with no room to spare. Whoever lists a repository keeps the text of every file, and a string that grows as it
