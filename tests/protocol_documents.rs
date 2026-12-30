@@ -35,7 +35,15 @@ fn protocol_with_version_a_and_its_workspace() -> (Protocol, TestDisk, Arc<Works
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
     let tasks = support::tasks_over(&agents, &documents);
-    let protocol = Protocol::in_memory(Arc::clone(&workspace), agents, documents, review, tasks);
+    let definitions = support::definitions_over(&workspace);
+    let protocol = Protocol::in_memory(
+        Arc::clone(&workspace),
+        agents,
+        documents,
+        definitions,
+        review,
+        tasks,
+    );
     (protocol, disk, workspace)
 }
 

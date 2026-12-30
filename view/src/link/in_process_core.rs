@@ -4,13 +4,18 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
+use sorcerer_ide::definitions::commands::{
+    end_readings::end_readings, read_the_repository::read_the_repository,
+    wait_for_a_reading::wait_for_a_reading,
+};
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::protocol::commands::{
-    listen::listen, pass_told_on::pass_told_on, push_tasks::push_tasks, send::send, serve::serve,
-    tell_to_review::tell_to_review,
+    listen::listen, pass_told_on::pass_told_on, push_list_read::push_list_read,
+    push_tasks::push_tasks, send::send, serve::serve, tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
@@ -26,19 +31,22 @@ use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_fr
 use sorcerer_ide::workspace::main::{Announced, Workspace};
 use sorcerer_ide::workspace::{Event, FilePath};
 
-/// What a core is served from. The `protocol` is built over the same `workspace`, `documents`, `review` and `tasks`,
+/// What a core is served from. The `protocol` is built over the same `workspace`, `documents`, `definitions`, `review` and
+/// `tasks`,
 /// and `announced` is what that workspace announces.
 pub struct InProcessParts {
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
     pub documents: Arc<Documents>,
+    pub definitions: Arc<Definitions>,
     pub review: Arc<Review>,
     pub tasks: Arc<Tasks>,
     pub announced: Announced,
 }
 
-/// A core that serves its parts on three threads of its own, from [`InProcessCore::serving`] until it
-/// is dropped: one answers requests, one passes on what changes to the links that watch, and one tells them of the tasks. Any
+/// A core that serves its parts on four threads of its own, from [`InProcessCore::serving`] until it
+/// is dropped: one answers requests, one passes on what changes to the links that watch, one tells them of the tasks, and
+/// one reads the definitions of the repository. Any
 /// number of links may watch it, one after another or at once.
 ///
 /// Dropping it stops the core, dropping any unsaved edits, and every task, and waits for the threads to end. A link
@@ -62,18 +70,17 @@ impl InProcessCore {
                 let _ = serve(&parts.protocol, listening);
             })
         };
-        let passing_on = {
+        let on_its_own = |work: fn(&InProcessParts)| {
             let parts = Arc::clone(&parts);
-            std::thread::spawn(move || pass_events_on(&parts))
+            std::thread::spawn(move || work(&parts))
         };
-        let telling_of_tasks = {
-            let parts = Arc::clone(&parts);
-            std::thread::spawn(move || pass_tasks_on(&parts))
-        };
-        Ok(InProcessCore {
-            parts,
-            threads: vec![answering, passing_on, telling_of_tasks],
-        })
+        let threads = vec![
+            answering,
+            on_its_own(pass_events_on),
+            on_its_own(pass_tasks_on),
+            on_its_own(read_when_asked),
+        ];
+        Ok(InProcessCore { parts, threads })
     }
 
     /// The protocol this core serves, for a link to watch.
@@ -86,9 +93,10 @@ impl Drop for InProcessCore {
     fn drop(&mut self) {
         // A core that has stopped already refuses nothing worth reporting.
         let _ = send(&self.parts.protocol, &Request::Stop { discard: true });
-        // Nothing else wakes the two threads that pass on.
+        // Nothing else wakes the three threads that pass on and read.
         stop_every_task(&self.parts.tasks);
         end_news(&self.parts.tasks);
+        end_readings(&self.parts.definitions);
         self.parts.announced.end();
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -147,5 +155,15 @@ fn look_at_one_held_file(parts: &InProcessParts) {
 fn pass_tasks_on(parts: &InProcessParts) {
     while wait_for_news(&parts.tasks).is_some() {
         push_tasks(&parts.protocol);
+    }
+}
+
+/// Reads the definitions of the repository each time that a reading is due, and tells the links that watch what is new,
+/// until the readings end.
+fn read_when_asked(parts: &InProcessParts) {
+    while wait_for_a_reading(&parts.definitions).is_some() {
+        // A search says it too when the files cannot be listed.
+        let tell = |what| push_list_read(&parts.protocol, what);
+        let _ = read_the_repository(&parts.definitions, tell);
     }
 }

@@ -11,6 +11,10 @@ use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::sorcerer_ide::agents::main::Agents;
+use sorcerer_ide_view::sorcerer_ide::definitions::commands::{
+    read_the_repository::read_the_repository, wait_for_a_reading::wait_for_a_reading,
+};
+use sorcerer_ide_view::sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide_view::sorcerer_ide::documents::main::Documents;
 use sorcerer_ide_view::sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide_view::sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
@@ -75,6 +79,10 @@ impl TestCore {
         let clock = Arc::new(FixedClock::at(SystemTime::UNIX_EPOCH));
         let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let definitions = Arc::new(Definitions::in_memory(Arc::clone(&workspace)));
+        // The first reading is made here, so that no push of it comes at a moment that nobody chose.
+        wait_for_a_reading(&definitions);
+        read_the_repository(&definitions, |_| ()).unwrap();
         let review = Arc::new(Review::in_memory(
             Arc::clone(&workspace),
             Arc::clone(&agents),
@@ -90,6 +98,7 @@ impl TestCore {
             Arc::clone(&workspace),
             agents,
             Arc::clone(&documents),
+            Arc::clone(&definitions),
             Arc::clone(&review),
             Arc::clone(&tasks),
         ));
@@ -97,6 +106,7 @@ impl TestCore {
             protocol: Arc::clone(&protocol),
             workspace: Arc::clone(&workspace),
             documents,
+            definitions,
             review,
             tasks,
             announced,

@@ -376,8 +376,13 @@ fn a_repository_that_was_never_listed_says_so_until_it_is() {
     let root = dir.path().join("repository");
     let (workspace, _) = Workspace::real(root.clone());
     let definitions = Definitions::real(Arc::new(workspace));
+    let told = RefCell::new(Vec::new());
 
-    read_the_repository(&definitions, |_| ()).unwrap_err();
+    // Whoever waits for the end of the first reading hears of it once.
+    for _ in 0..2 {
+        read_the_repository(&definitions, |what| told.borrow_mut().push(what)).unwrap_err();
+    }
+    assert_eq!(told.into_inner(), [What::Files, What::Definitions]);
     let refused = found(&definitions, What::Files);
     assert!(matches!(refused, Err(Refusal::FilesNotListed { .. })));
 

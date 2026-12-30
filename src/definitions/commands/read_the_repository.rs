@@ -21,12 +21,18 @@ const FILES_IN_A_PART: usize = 256;
 /// `Definitions` when any was read or is gone, and with both by the first reading: from then on a search misses nothing.
 /// No lock is held that a search needs while it is called.
 ///
-/// Refused when the files cannot be listed; the list stays as it was. It ends early, at the next 256 files, once
+/// Refused when the files cannot be listed; the list stays as it was. When there was none yet a search is refused from
+/// then on, and both are told too, so that nobody waits for a reading to end. It ends early, at the next 256 files, once
 /// `end_readings` was called. Two readings never run at once: the second waits.
 pub fn read_the_repository(definitions: &Definitions, tell: impl Fn(What)) -> Result<(), Refusal> {
     let _reading = definitions.one_reading_at_a_time.lock();
     let before = definitions.list.now().unwrap_or_default();
-    let listed = with_the_files_there_are(definitions, &before)?;
+    let listed = with_the_files_there_are(definitions, &before).inspect_err(|refusal| {
+        if definitions.list.is_refused_from_now_on(refusal) {
+            tell(What::Files);
+            tell(What::Definitions);
+        }
+    })?;
     if !before.is_complete(What::Files) || !listed.has_the_files_of(&before) {
         tell(What::Files);
     }
@@ -46,9 +52,7 @@ fn with_the_files_there_are(
     definitions: &Definitions,
     before: &Repository,
 ) -> Result<Arc<Repository>, Refusal> {
-    let paths = files(&definitions.workspace);
-    let paths = paths.inspect_err(|refusal| definitions.list.not_listed(refusal.clone()))?;
-    let listed = Arc::new(before.with_files(paths));
+    let listed = Arc::new(before.with_files(files(&definitions.workspace)?));
     definitions.list.swap_in(Arc::clone(&listed));
     Ok(listed)
 }

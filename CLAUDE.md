@@ -71,6 +71,11 @@ short form.
   In `src/main.rs` one thread tells the windows of the tasks (`wait_for_news`, then `push_tasks`), and a guard stops every
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
+- **The list of the repository is swapped in, then told of.** `definitions` keeps each file's definitions with the mark
+  that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or to swap a
+  value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread in
+  `src/main.rs` reads (`wait_for_a_reading`, `read_the_repository`, and `push_list_read` for what is new). Only
+  `look_at_the_disk` asks for a reading, and no reply and no key waits for one.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.

@@ -2,13 +2,14 @@
 //! doubles for tests.
 //!
 //! [`Protocol`] is the feature as its commands take it, as their first argument: the workspace,
-//! the agents, the documents, the review and the tasks that requests are answered from, and the link that carries
-//! requests and replies. The two ways of building it say which adapter fills the link: the
+//! the agents, the documents, the definitions, the review and the tasks that requests are answered from, and the link
+//! that carries requests and replies. The two ways of building it say which adapter fills the link: the
 //! program's `main.rs` calls [`Protocol::real`], a test calls [`Protocol::in_memory`]. This is
 //! the only file of the feature that names an adapter.
 
 use crate::agents::main::Agents;
 
+use crate::definitions::main::Definitions;
 use crate::documents::main::Documents;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
@@ -26,7 +27,9 @@ pub struct Protocol {
     pub(super) agents: Arc<Agents>,
     /// The documents, built over the same workspace, which `watch`, `document` and `add` use.
     pub(super) documents: Arc<Documents>,
-    /// What is to review, built over the same three.
+    /// The list of the repository, built over the same workspace, which `find` searches.
+    pub(super) definitions: Arc<Definitions>,
+    /// What is to review, built over the workspace, the agents and the documents.
     pub(super) review: Arc<Review>,
     /// The tasks that agents were given, built over the same documents and agents.
     pub(super) tasks: Arc<Tasks>,
@@ -52,6 +55,7 @@ impl Protocol {
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
         documents: Arc<Documents>,
+        definitions: Arc<Definitions>,
         review: Arc<Review>,
         tasks: Arc<Tasks>,
         sockets: Arc<dyn CoreSockets>,
@@ -60,6 +64,7 @@ impl Protocol {
             workspace,
             agents,
             documents,
+            definitions,
             review,
             tasks,
             telling: Mutex::default(),
@@ -75,6 +80,7 @@ impl Protocol {
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
         documents: Arc<Documents>,
+        definitions: Arc<Definitions>,
         review: Arc<Review>,
         tasks: Arc<Tasks>,
     ) -> Self {
@@ -82,6 +88,7 @@ impl Protocol {
             workspace,
             agents,
             documents,
+            definitions,
             review,
             tasks,
             telling: Mutex::default(),

@@ -62,13 +62,16 @@ impl SharedList {
         self.locked().repository = Ok(repository);
     }
 
-    /// The files could not be listed, for the reason that `refusal` has. A list that is there stays.
-    pub fn not_listed(&self, refusal: Refusal) {
+    /// The files could not be listed, for the reason that `refusal` has. A list that is there stays. With none a search is
+    /// refused with it from now on; whether that is new to those who search is what this gives.
+    pub fn is_refused_from_now_on(&self, refusal: &Refusal) -> bool {
         let mut shared = self.locked();
         let none_yet = |repository: &Arc<Repository>| !repository.is_complete(What::Files);
-        if shared.repository.as_ref().is_ok_and(none_yet) {
-            shared.repository = Err(refusal);
+        let is_new = shared.repository.as_ref().is_ok_and(none_yet);
+        if is_new {
+            shared.repository = Err(refusal.clone());
         }
+        is_new
     }
 
     /// A reading is due, unless they have ended.

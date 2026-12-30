@@ -593,6 +593,8 @@ impl View {
                 marks: Marks { lines, taken_out },
             }),
             Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
+            // No list asks for definitions or files yet.
+            Push::ListRead { .. } => {}
         }
         self.judge_the_reply_that_was_kept();
     }

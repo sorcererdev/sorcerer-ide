@@ -288,10 +288,12 @@ fn protocol_with(
     let tasks = support::tasks_over(&agents, &documents);
     restore_review(&review).unwrap();
     first(&workspace);
+    let definitions = support::definitions_over(&workspace);
     let protocol = Protocol::in_memory(
         workspace,
         Arc::clone(&agents),
         documents,
+        definitions,
         Arc::clone(&review),
         tasks,
     );

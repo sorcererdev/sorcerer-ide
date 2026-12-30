@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::protocol::commands::{
@@ -61,6 +62,7 @@ fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
     let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::real(root));
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
+    let definitions = Arc::new(Definitions::real(Arc::clone(&workspace)));
     let review = Arc::new(Review::real(
         Arc::clone(&workspace),
         Arc::clone(&agents),
@@ -76,6 +78,7 @@ fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
         workspace,
         agents,
         documents,
+        definitions,
         review,
         tasks,
         Arc::new(sockets),

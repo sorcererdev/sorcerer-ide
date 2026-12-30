@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sorcerer_ide::agents::main::{Agents, TestPrograms};
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
@@ -32,6 +33,7 @@ use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
 
+use super::definitions_over::definitions_over;
 use super::review_over::review_over;
 use super::tasks_over::tasks_over;
 use super::{A_PATH, VERSION_A};
@@ -44,6 +46,8 @@ pub struct WatchedCore {
     /// The programs of the tasks. None is started: a test writes what they print.
     pub programs: TestPrograms,
     pub tasks: Arc<Tasks>,
+    /// The list of the repository. Nothing reads it but the test.
+    pub definitions: Arc<Definitions>,
     documents: Arc<Documents>,
     review: Arc<Review>,
     announced: Announced,
@@ -69,6 +73,7 @@ impl WatchedCore {
             Arc<Workspace>,
             Arc<Agents>,
             Arc<Documents>,
+            Arc<Definitions>,
             Arc<Review>,
             Arc<Tasks>,
         ) -> Protocol,
@@ -78,6 +83,7 @@ impl WatchedCore {
         let (agents, programs) = Agents::in_memory_with_programs(clock);
         let agents = Arc::new(agents);
         let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let definitions = definitions_over(&workspace);
         let review = review_over(&workspace, &agents, &documents);
         let tasks = tasks_over(&agents, &documents);
         WatchedCore {
@@ -85,6 +91,7 @@ impl WatchedCore {
                 Arc::clone(&workspace),
                 Arc::clone(&agents),
                 Arc::clone(&documents),
+                Arc::clone(&definitions),
                 Arc::clone(&review),
                 Arc::clone(&tasks),
             ),
@@ -92,6 +99,7 @@ impl WatchedCore {
             agents,
             programs,
             tasks,
+            definitions,
             documents,
             review,
             announced,

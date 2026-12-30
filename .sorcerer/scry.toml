@@ -147,6 +147,15 @@ a task, once. The lock of `tasks` is the last one taken: a port or another featu
 sessions end. When the core was killed the bridge does it: one with a ticket sends the end signal to the program that
 started it, unless its input was closed. Code by which a program can outlive its task or the core, or by which a bridge
 without a ticket, or one whose parent is another process by now, signals anybody, is a finding."""
+[[rule]]
+id = "the-list-is-swapped-in-then-told-of"
+text = """
+`definitions` keeps, for each file of the repository, its definitions and the mark that the file had before it was read,
+and reads only a file whose mark is another. Code that asks for the mark after the reading is a finding, as a change in
+between would be missed. The lock of its list is held to take or to swap a value and for nothing else: a file read, a
+search, or a call of a port or of another feature under it is a finding. The list is swapped in before `push_list_read`
+is called for it. One thread of `src/main.rs` reads, and only a client's `look_at_the_disk` asks for a reading: code by
+which a reply or a key waits for a reading, or by which a change of a file starts one, is a finding."""
 
 [[rule]]
 id = "the-view-and-the-window"

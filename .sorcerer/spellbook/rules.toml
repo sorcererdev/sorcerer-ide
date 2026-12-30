@@ -55,6 +55,9 @@
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.
+# - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked
+#   for before the file is read, that nothing is read or searched under the list's lock, and that only
+#   `look_at_the_disk` asks for a reading.
 # - Several globs in one rule. A rule's `files` is one string, so "only the window crate names
 #   the toolkit" is two rules (`src/**.rs` and `view/**.rs`), and the view's and the window's
 #   "declarations only" rules repeat one query four times (once for each `mod.rs` and `lib.rs`).

@@ -2,7 +2,7 @@
 
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
-    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireReviewGroup,
+    WireFound, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WireRefusal, WireReviewGroup,
     WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
 };
 use crate::tool_server::ToolsLinkError;
@@ -117,6 +117,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
+        Answer::Found { rows, .. } => found_text(rows),
         Answer::Typed { group, .. } => format!("typed, in group {group}"),
         Answer::Undone { group, .. } => format!("undone: group {group}"),
         Answer::Redone { group, .. } => format!("redone: group {group}"),
@@ -427,6 +428,15 @@ fn node_to_add_text(found: &WireNodeToAdd) -> String {
         found.lines.1,
         found.first_line
     )
+}
+
+/// One line per row: `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`, and the path alone for a file.
+fn found_text(rows: &[WireFound]) -> String {
+    let line = |row: &WireFound| match row.node {
+        Some(_) => format!("{}  {}  {}", row.name, row.word, row.file),
+        None => row.file.clone(),
+    };
+    rows.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// One line a file: `saved src/a.rs`, or `src/a.rs: ` and why it was not saved.

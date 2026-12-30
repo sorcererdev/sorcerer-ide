@@ -47,6 +47,7 @@ fn closing_a_link_to_a_core_in_this_process() {
 #[test]
 fn closing_a_link_over_the_socket() {
     use sorcerer_ide::agents::main::Agents;
+    use sorcerer_ide::definitions::main::Definitions;
     use sorcerer_ide::documents::main::Documents;
     use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
     use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
@@ -62,6 +63,7 @@ fn closing_a_link_over_the_socket() {
     let (workspace, announced) = Workspace::real(dir.path().to_path_buf());
     let workspace = Arc::new(workspace);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let definitions = Arc::new(Definitions::in_memory(Arc::clone(&workspace)));
     let agents = Arc::new(Agents::real(dir.path()));
     let clock = FixedClock::at(std::time::SystemTime::UNIX_EPOCH);
     let review = Arc::new(Review::in_memory(
@@ -79,6 +81,7 @@ fn closing_a_link_over_the_socket() {
         Arc::clone(&workspace),
         agents,
         Arc::clone(&documents),
+        Arc::clone(&definitions),
         Arc::clone(&review),
         Arc::clone(&tasks),
         Arc::new(UnixCoreSockets::in_folder(&sockets, dir.path())),
@@ -87,6 +90,7 @@ fn closing_a_link_over_the_socket() {
         protocol,
         workspace,
         documents,
+        definitions,
         review,
         tasks,
         announced,

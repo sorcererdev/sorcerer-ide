@@ -149,8 +149,11 @@ fn another_window_is_told_when_one_gets_the_focus() {
 
     desk.become_active();
 
-    match other.next_soon() {
-        Message::Push(Push::BlockChanged { change, .. }) => assert_eq!(change.author, "disk"),
+    // The same look has the repository read again, on a thread of its own.
+    let told = std::iter::repeat_with(|| other.next_soon())
+        .find(|told| !matches!(told, Message::Push(Push::ListRead { .. })));
+    match told {
+        Some(Message::Push(Push::BlockChanged { change, .. })) => assert_eq!(change.author, "disk"),
         told => panic!("expected a change, got {told:?}"),
     }
 }

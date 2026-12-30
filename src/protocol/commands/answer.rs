@@ -1,10 +1,14 @@
 //! The `answer` command of the protocol feature: turns one request into one reply.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::time::UNIX_EPOCH;
 
 use crate::agents::queries::sessions::sessions;
 use crate::agents::{NotStarted, SessionNow};
+use crate::definitions::commands::ask_for_a_reading::ask_for_a_reading;
+use crate::definitions::queries::find::{FindRequest, find};
+use crate::definitions::{FoundRow, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
 use crate::documents::commands::open_document::open_document;
@@ -32,9 +36,10 @@ use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireDefinition, WireDocument, WireEdit, WireEvent, WireHunk, WireMade, WireNode, WireNodeLine,
-    WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs,
-    WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
+    WireDefinition, WireDocument, WireEdit, WireEvent, WireFound, WireHunk, WireMade, WireNode,
+    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
+    WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -234,6 +239,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::NodesToAdd { document, file } => {
             nodes_of_a_file_to_add(protocol, &document, &file)
         }
+        Request::Find { what, typed } => what_is_found(protocol, what, typed),
         Request::TypeInBlocks {
             document,
             edits,
@@ -307,6 +313,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         }
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
+            ask_for_a_reading(&protocol.definitions);
             Ok(Answer::Looking)
         }
         Request::Stop { discard } => {
@@ -540,6 +547,37 @@ fn wire_node_to_add(found: NodeToAdd) -> WireNodeToAdd {
         lines: line.lines,
         first_line: line.first_line,
         in_block: found.in_block.map(|block| block.0),
+    }
+}
+
+/// `Find`: the definitions or files that have what was typed.
+fn what_is_found(protocol: &Protocol, what: WireWhat, typed: String) -> Result<Answer, Refused> {
+    let request = FindRequest {
+        what: match what {
+            WireWhat::Definitions => What::Definitions,
+            WireWhat::Files => What::Files,
+        },
+        typed,
+    };
+    let found = find(&protocol.definitions, &request).map_err(wire_refusal)?;
+    Ok(Answer::Found {
+        rows: found.rows.into_iter().map(wire_found).collect(),
+        complete: found.complete,
+    })
+}
+
+fn wire_found(row: FoundRow) -> WireFound {
+    let wire_marks = |marks: Vec<Range<usize>>| {
+        let marks = marks.into_iter();
+        marks.map(|mark| (mark.start, mark.end)).collect()
+    };
+    WireFound {
+        name: row.name,
+        word: row.word,
+        file: row.file.as_str().to_string(),
+        node: row.node.map(wire_node),
+        in_name: wire_marks(row.in_name),
+        in_file: wire_marks(row.in_file),
     }
 }
 

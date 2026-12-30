@@ -810,7 +810,7 @@ fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_color_of_a_key(cx: &mut T
 
 /// The whole file is shown, so every node of it is in the document.
 #[gpui::test]
-fn a_row_that_cannot_be_chosen_has_the_status_color(cx: &mut TestAppContext) {
+fn a_row_of_what_is_in_the_document_says_so_and_can_be_chosen(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
@@ -819,12 +819,9 @@ fn a_row_that_cannot_be_chosen_has_the_status_color(cx: &mut TestAppContext) {
     let painted = last_painted(&window, cx);
     assert_eq!(text_of_the_last_row(&painted), "add: fixed_clock.rs > ");
     let listed = list_painted(&painted);
-    assert!(!listed.is_empty());
+    assert!(text_of(&listed[0]).starts_with("> "));
     for row in listed {
-        let text = text_of(&row);
-        assert!(text.starts_with("  "), "{text}");
-        assert!(text.ends_with("(in the document)"), "{text}");
-        assert_eq!(row[0].color, palette_of(&painted).status);
+        assert!(text_of(&row).ends_with("(in the document)"));
     }
 }
 

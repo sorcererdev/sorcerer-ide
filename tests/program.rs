@@ -29,10 +29,10 @@ use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WireNode, WirePlace,
-    WireTask,
+    WireTask, WireWhat,
 };
 use sorcerer_ide::workspace::main::Workspace;
-use support::watched_core::{next, summary, typed_at};
+use support::watched_core::{summary, typed_at};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
     SYSTEM_CLOCK_PATH, VERSION_A,
@@ -148,10 +148,12 @@ impl Repository {
         let agents = Arc::new(Agents::real(self.folder.path()));
         let review = support::review_over(&workspace, &agents, &documents);
         let tasks = support::tasks_over(&agents, &documents);
+        let definitions = support::definitions_over(&workspace);
         let client = Protocol::real(
             workspace,
             agents,
             documents,
+            definitions,
             review,
             tasks,
             Arc::new(sockets),
@@ -1340,7 +1342,7 @@ fn told_while_repeating(watched: &Watched, change: impl Fn()) -> Message {
     while Instant::now() < latest {
         change();
         let soon = Instant::now() + Duration::from_millis(100);
-        if let Some(message) = next_message(watched, Some(soon)).unwrap() {
+        if let Some(message) = next_but_a_reading(watched, soon).unwrap() {
             return message;
         }
     }
@@ -1374,6 +1376,111 @@ fn one_hint_has_each_held_file_looked_at() {
     assert_eq!(change.author, "disk");
     assert_eq!(repository.run(&["stop"]).out, "stopped\n");
     core.ended_well();
+}
+
+/// Puts 300 files on the disk, `src/many/100.rs` to `399.rs`, each with a function of its number.
+fn put_300_files(repository: &Repository) {
+    let folder = repository.folder.path().join("src/many");
+    std::fs::create_dir_all(&folder).unwrap();
+    for number in 100..400 {
+        let text = format!("fn number_{number}() {{}}\n");
+        std::fs::write(folder.join(format!("{number}.rs")), text).unwrap();
+    }
+}
+
+fn find_definitions(typed: &str) -> Request {
+    Request::Find {
+        what: WireWhat::Definitions,
+        typed: typed.to_string(),
+    }
+}
+
+/// The names of what is found once the core has read the repository: it asks, and asks again each time that the core tells
+/// of a reading.
+fn found_once_it_is_read(watched: &Watched, typed: &str) -> Vec<String> {
+    let deadline = Instant::now() + LONGEST_WAIT;
+    loop {
+        ask(watched, &find_definitions(typed)).unwrap();
+        match next(watched) {
+            Message::Reply(Reply::Ok(Answer::Found { rows, complete })) if complete => {
+                return rows.into_iter().map(|row| row.name).collect();
+            }
+            Message::Reply(Reply::Ok(Answer::Found { .. })) => {}
+            other => panic!("expected what was found, got {other:?}"),
+        }
+        let told = next_message(watched, Some(deadline)).unwrap();
+        assert!(is_a_reading(&told), "{told:?}");
+    }
+}
+
+#[test]
+fn a_window_finds_every_definition_of_the_repository() {
+    let repository = Repository::with_version_a();
+    put_300_files(&repository);
+    let core = repository.serve();
+    let watched = repository.watching_main();
+
+    assert_eq!(
+        found_once_it_is_read(&watched, "number_399"),
+        ["number_399"]
+    );
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
+#[test]
+fn a_look_has_new_files_found() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let deadline = Instant::now() + LONGEST_WAIT;
+    found_once_it_is_read(&watched, "");
+    let made = repository.folder.path().join("src/made.rs");
+    std::fs::write(made, "fn made_by_another() {}\n").unwrap();
+
+    answer_to(&watched, &Request::LookAtTheDisk);
+    // The end of the first reading may be told of before this one.
+    while found_once_it_is_read(&watched, "made_by") != ["made_by_another"] {
+        while !is_a_reading(&next_message(&watched, Some(deadline)).unwrap()) {}
+    }
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
+#[test]
+fn a_core_that_reads_the_repository_can_be_stopped() {
+    let repository = Repository::with_version_a();
+    put_300_files(&repository);
+    let core = repository.serve();
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+
+    core.ended_well();
+}
+
+/// The next message on `watched` until `latest`, as [`next_message`] gives it, but for what tells of a reading: the core
+/// tells of the first one at any time after it has started.
+fn next_but_a_reading(watched: &Watched, latest: Instant) -> Result<Option<Message>, LinkError> {
+    loop {
+        let message = next_message(watched, Some(latest))?;
+        if !is_a_reading(&message) {
+            return Ok(message);
+        }
+    }
+}
+
+/// The next message, but for what tells of a reading.
+fn next(watched: &Watched) -> Message {
+    match next_but_a_reading(watched, Instant::now() + LONGEST_WAIT) {
+        Ok(Some(message)) => message,
+        other => panic!("expected a message, got {other:?}"),
+    }
+}
+
+fn is_a_reading(message: &Option<Message>) -> bool {
+    matches!(message, Some(Message::Push(Push::ListRead { .. })))
 }
 
 #[test]

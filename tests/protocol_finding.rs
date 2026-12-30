@@ -1,0 +1,171 @@
+//! `Find` over a link that watches, and what the core tells when the list of the repository is another.
+
+mod support;
+
+use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
+use sorcerer_ide::definitions::commands::wait_for_a_reading::wait_for_a_reading;
+use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::ask::ask;
+use sorcerer_ide::protocol::commands::push_list_read::push_list_read;
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, Request, WireFound, WireWhat,
+};
+use support::A_PATH;
+use support::watched_core::{WatchedCore, next};
+
+fn find(what: WireWhat, typed: &str) -> Request {
+    Request::Find {
+        what,
+        typed: typed.to_string(),
+    }
+}
+
+/// Makes a reading on this thread, and tells every connection that watches, as the program does.
+fn read_and_tell(core: &WatchedCore) {
+    let tell = |what| push_list_read(&core.protocol, what);
+    read_the_repository(&core.definitions, tell).unwrap();
+}
+
+fn rows_of(reply: Reply) -> (Vec<WireFound>, bool) {
+    match reply {
+        Reply::Ok(Answer::Found { rows, complete }) => (rows, complete),
+        other => panic!("expected what was found, got {other:?}"),
+    }
+}
+
+const READ: [WireWhat; 2] = [WireWhat::Files, WireWhat::Definitions];
+
+fn list_read(what: WireWhat) -> Message {
+    Message::Push(Push::ListRead { what })
+}
+
+#[test]
+fn a_search_has_its_rows() {
+    let core = WatchedCore::in_memory();
+    read_and_tell(&core);
+
+    let reply = answer(&core.protocol, find(WireWhat::Definitions, "now"));
+
+    let (rows, complete) = rows_of(reply);
+    let row = &rows[0];
+    let node = row.node.as_ref().unwrap();
+    assert_eq!(
+        (row.name.as_str(), row.word.as_str(), row.file.as_str()),
+        ("FixedClock::now", "fn", A_PATH)
+    );
+    assert_eq!((node.position, &node.version[..8]), (106, "5613ed51"));
+    assert_eq!(&node.hash[..8], "76887934");
+    assert_eq!(
+        (row.in_name.as_slice(), row.in_file.len()),
+        (&[(12, 15)][..], 0)
+    );
+    assert!(complete);
+}
+
+#[test]
+fn a_file_is_found_by_its_path() {
+    let core = WatchedCore::in_memory();
+    read_and_tell(&core);
+
+    let reply = answer(&core.protocol, find(WireWhat::Files, "fixed"));
+
+    let row = WireFound {
+        name: String::new(),
+        word: String::new(),
+        file: A_PATH.to_string(),
+        node: None,
+        in_name: vec![],
+        in_file: vec![(22, 27)],
+    };
+    assert_eq!(rows_of(reply), (vec![row], true));
+}
+
+#[test]
+fn before_the_first_reading_an_answer_is_not_complete() {
+    let core = WatchedCore::in_memory();
+
+    let reply = answer(&core.protocol, find(WireWhat::Files, ""));
+
+    assert_eq!(rows_of(reply), (vec![], false));
+}
+
+#[test]
+fn a_search_reads_as_json() {
+    let request: Request =
+        serde_json::from_str(r#"{"ask":"find","what":"definitions","typed":"now clock"}"#).unwrap();
+
+    assert_eq!(request, find(WireWhat::Definitions, "now clock"));
+    let push = serde_json::to_string(&Push::ListRead {
+        what: WireWhat::Files,
+    });
+    assert_eq!(push.unwrap(), r#"{"push":"list_read","what":"files"}"#);
+}
+
+#[test]
+fn every_watcher_is_told() {
+    let core = WatchedCore::in_memory();
+
+    let told = core.while_serving(|| {
+        let watching = [core.watching("main"), core.watching("another")];
+        read_and_tell(&core);
+        watching.map(|watched| [next(&watched), next(&watched)])
+    });
+
+    assert_eq!(told, [READ.map(list_read), READ.map(list_read)]);
+}
+
+#[test]
+fn a_look_has_the_repository_read_again() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    wait_for_a_reading(&core.definitions);
+    read_and_tell(&core);
+    disk.write("src/made.rs", "fn made() {}\n");
+
+    let (looking, told, found) = core.while_serving(|| {
+        let watched = core.watching("main");
+        ask(&watched, &Request::LookAtTheDisk).unwrap();
+        let looking = next(&watched);
+        // It returns at once, as the look has asked for a reading.
+        wait_for_a_reading(&core.definitions);
+        read_and_tell(&core);
+        let told = [next(&watched), next(&watched)];
+        ask(&watched, &find(WireWhat::Definitions, "made")).unwrap();
+        (looking, told, next(&watched))
+    });
+
+    assert_eq!(looking, Message::Reply(Reply::Ok(Answer::Looking)));
+    assert_eq!(told, READ.map(list_read));
+    let Message::Reply(found) = found else {
+        panic!("expected a reply, got {found:?}");
+    };
+    assert_eq!(rows_of(found).0[0].name, "made");
+}
+
+/// The list is swapped in before the push is made, and the push waits behind the reply that is being made. So whoever has
+/// asked too early always hears of it after the answer, and can ask again.
+#[test]
+fn a_push_is_behind_the_reply_that_is_being_made() {
+    let core = WatchedCore::in_memory();
+
+    let read = core.while_serving(|| {
+        let watched = core.watching("main");
+        std::thread::scope(|scope| {
+            scope.spawn(|| read_and_tell(&core));
+            let mut read = Vec::new();
+            ask(&watched, &find(WireWhat::Definitions, "now")).unwrap();
+            while read.len() < 3 {
+                read.push(next(&watched));
+            }
+            read
+        })
+    });
+
+    let reply = read.iter().position(|one| matches!(one, Message::Reply(_)));
+    let told = read
+        .iter()
+        .position(|one| *one == list_read(WireWhat::Definitions));
+    let Message::Reply(found) = read[reply.unwrap()].clone() else {
+        panic!("expected the reply");
+    };
+    assert!(rows_of(found).1 || told > reply, "{read:?}");
+}

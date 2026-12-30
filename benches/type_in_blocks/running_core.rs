@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message, watch::watch};
@@ -159,8 +160,7 @@ impl TypingWindow {
 
     /// Reads the next push. After a key whose pushes before it are read, it is the key's own.
     pub fn read_a_push(&self) {
-        let message = next_message(&self.watched, None);
-        assert!(matches!(message, Ok(Some(Message::Push(_)))), "{message:?}");
+        next_push_on(&self.watched);
     }
 }
 
@@ -172,6 +172,7 @@ fn client_of(folder: &Path) -> Protocol {
     let workspace = Arc::new(workspace);
     let agents = Arc::new(Agents::real(folder));
     let documents = Arc::new(Documents::real(Arc::clone(&workspace), folder));
+    let definitions = Arc::new(Definitions::real(Arc::clone(&workspace)));
     let review = Arc::new(Review::real(
         Arc::clone(&workspace),
         Arc::clone(&agents),
@@ -187,6 +188,7 @@ fn client_of(folder: &Path) -> Protocol {
         workspace,
         agents,
         documents,
+        definitions,
         review,
         tasks,
         Arc::new(sockets),
@@ -219,11 +221,8 @@ fn added(watched: &Watched, node: &WireNodeLine) -> WireBlock {
         panic!("expected the block");
     };
     // The core tells of the new block right after its reply. Read here, it is not taken for a key's push.
-    let told = next_message(watched, None);
-    assert!(
-        matches!(told, Ok(Some(Message::Push(Push::BlocksChanged { .. })))),
-        "{told:?}"
-    );
+    let told = next_push_on(watched);
+    assert!(matches!(told, Push::BlocksChanged { .. }), "{told:?}");
     block
 }
 
@@ -234,6 +233,18 @@ fn next_reply_on(watched: &Watched) -> Answer {
             Ok(Some(Message::Push(_))) => {}
             Ok(Some(Message::Reply(Reply::Ok(answer)))) => return answer,
             other => panic!("expected a reply, got {other:?}"),
+        }
+    }
+}
+
+/// The next push about the document. That the list of the repository was read is passed over: the core tells it of
+/// itself soon after it starts.
+fn next_push_on(watched: &Watched) -> Push {
+    loop {
+        match next_message(watched, None) {
+            Ok(Some(Message::Push(Push::ListRead { .. }))) => {}
+            Ok(Some(Message::Push(push))) => return push,
+            other => panic!("expected a push, got {other:?}"),
         }
     }
 }

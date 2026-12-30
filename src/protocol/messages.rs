@@ -115,6 +115,9 @@ pub enum Request {
     Files,
     /// The nodes of a file that a person may add to a document.
     NodesToAdd { document: String, file: String },
+    /// The definitions or the files of the repository that have what was typed. Read as JSON:
+    /// `{"ask":"find","what":"definitions","typed":"now clock"}`.
+    Find { what: WireWhat, typed: String },
     /// All that agents changed and no person has reviewed, by the agents that did it.
     ToReview,
     /// The rows are reviewed from now on, as the person has read them and agrees. No text changes.
@@ -195,6 +198,32 @@ pub struct WireNodeToAdd {
     pub lines: (usize, usize),
     pub first_line: String,
     pub in_block: Option<u64>,
+}
+
+/// What a person looks for in the repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireWhat {
+    Definitions,
+    Files,
+}
+
+/// A definition or a file that has what was typed. With `now` typed it is, on one line,
+/// `{"name":"FixedClock::now","word":"fn","file":"src/platform/adapters/fixed_clock.rs","node":{…},
+/// "in_name":[[12,15]],"in_file":[]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireFound {
+    /// The name with the one around it. Empty for a file.
+    pub name: String,
+    /// What it is, in the language's own word: `fn`, `impl`, `section`. Empty for a file.
+    pub word: String,
+    pub file: String,
+    /// The node that `AddBlock` is to be given: `null` for a whole file.
+    pub node: Option<WireNode>,
+    /// The bytes of `name` that are what was typed, each stretch from its first byte to the one after its last.
+    pub in_name: Vec<(usize, usize)>,
+    /// The bytes of `file` that are.
+    pub in_file: Vec<(usize, usize)>,
 }
 
 /// A definition that may be deleted, with all that the question about it names. The node of `now` in version A is
@@ -577,6 +606,12 @@ pub enum Answer {
     Files(Vec<String>),
     /// The file's own node, and then every node that fills whole lines, in the order of the file.
     NodesToAdd(Vec<WireNodeToAdd>),
+    /// What a `Find` found: the best 50 at most, the best first. `complete` is false until the core has read the
+    /// repository once: there may be more, and `ListRead` tells when.
+    Found {
+        rows: Vec<WireFound>,
+        complete: bool,
+    },
     /// The edits of `TypeInBlocks` are made. `group` is the undo they are part of, and `made` has the
     /// number of the change in each block's file. `changes` has every change after the ones that the
     /// request named, this one included, for every block of each file typed in: file by file, and oldest
@@ -775,18 +810,22 @@ pub enum Push {
         working: usize,
         tasks: Vec<WireTask>,
     },
+    /// Other files or other definitions can be found than before, so the answer to a `Find` may be another. It goes to
+    /// every connection that watches, whichever document it watches: `{"push":"list_read","what":"definitions"}`. It is
+    /// told once the new list is there, also at the end of the first reading.
+    ListRead { what: WireWhat },
 }
 
 impl Push {
-    /// Whether a connection that watches `document` is told of it: only of that document, and of what is to review
-    /// and of the tasks whatever it watches.
+    /// Whether a connection that watches `document` is told of it: only of that document, and whatever it watches of
+    /// what is to review, of the tasks and of the list of the repository.
     pub fn is_for_a_watcher_of(&self, document: &str) -> bool {
         match self {
             Push::BlockChanged { document: of, .. }
             | Push::FileSaved { document: of, .. }
             | Push::BlockLost { document: of, .. }
             | Push::BlocksChanged { document: of, .. } => of == document,
-            Push::ToReview { .. } | Push::Tasks { .. } => true,
+            Push::ToReview { .. } | Push::Tasks { .. } | Push::ListRead { .. } => true,
         }
     }
 }

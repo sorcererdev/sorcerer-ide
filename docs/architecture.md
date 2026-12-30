@@ -1092,7 +1092,16 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   and a reading take no command lock, so no key waits for them, but for the lock of the open files, which each takes
   only to have one of them.
 - **When it reads.** A new list has a reading due. `ask_for_a_reading` makes one due, and `wait_for_a_reading` blocks the
-  one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both.
+  one thread that reads until one is. Two that ask before it begins get one. `end_readings` ends both. In the program that
+  thread is `read_when_asked` of `src/main.rs`. The first reading waits for nobody and nobody waits for it: "serving" is
+  printed before it. After that only a window's `look_at_the_disk` asks for one, so a build that writes many files starts
+  none. A guard calls `end_readings` once `serve` has returned, and the reading ends at its next part.
+- **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, and whether they
+  are `complete`, which is false until the first reading has ended. The push `{"push":"list_read","what":"files"}` goes to
+  every connection that watches, once another list is there. The list is swapped in before the push is made, and a push
+  waits behind the reply that is being made. So whoever searched the list before hears of the new one after the answer, and
+  asks again. When the files cannot be listed the first time, that is told as well, and the next search says why. No
+  command of the command line searches.
 
 ## The view and the window
 
@@ -1203,8 +1212,8 @@ names them.
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
-    two threads: one serves, and one follows, pushes, settles and looks at changed files as
-    `src/main.rs` does), and `find_core` and `settle` find the repository's socket and make the
+    four threads: one serves, one follows, pushes, settles and looks at changed files, one tells of the tasks and one
+    reads the definitions, as `src/main.rs` does), and `find_core` and `settle` find the repository's socket and make the
     opening exchange.
     `own_files.rs` finds a file that a person wrote for the program, their mapping (`keys.toml`) or the settings of
     the window (`window.toml`), in the folder `sorcerer-ide` of

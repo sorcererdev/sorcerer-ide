@@ -24,6 +24,11 @@ use sorcerer_ide::cli::queries::reply_text::{
 use sorcerer_ide::cli::queries::request_of_arguments::{
     Invocation, Standing, request_of_arguments, request_with_input,
 };
+use sorcerer_ide::definitions::commands::{
+    end_readings::end_readings, read_the_repository::read_the_repository,
+    wait_for_a_reading::wait_for_a_reading,
+};
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
@@ -33,7 +38,8 @@ use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
     close_watching::close_watching, listen::listen, pass_told_on::pass_told_on,
-    push_tasks::push_tasks, send::send, serve::serve, tell_to_review::tell_to_review,
+    push_list_read::push_list_read, push_tasks::push_tasks, send::send, serve::serve,
+    tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -126,18 +132,20 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
     std::thread::scope(|scope| {
-        // Both guards stand before the threads start: a thread that cannot be started is a panic, and
+        // The guards stand before the threads start: a thread that cannot be started is a panic, and
         // the scope would then wait for ever for the one before it.
         let _agents_stop_too = StopsAgentsWhenDropped {
             tool_server: &ways_in.tool_server,
             sessions: &sessions,
         };
         let _events_end_too = EndsEventsWhenDropped(&ways_in.announced);
+        let _readings_end_too = EndsReadingsWhenDropped(&ways_in.definitions);
         // It is dropped before the others: no agent is left without the core that it works with.
         let _tasks_end_first = EndsTasksWhenDropped(&ways_in.tasks);
         scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
         scope.spawn(|| pass_events_on(ways_in));
         scope.spawn(|| pass_tasks_on(ways_in));
+        scope.spawn(|| read_when_asked(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
 }
@@ -220,6 +228,28 @@ impl Drop for EndsTasksWhenDropped<'_> {
 fn pass_tasks_on(ways_in: &WaysIn) {
     while wait_for_news(&ways_in.tasks).is_some() {
         going_on_after_a_panic(|| push_tasks(&ways_in.protocol), tasks_not_told_text);
+    }
+}
+
+/// Has a `wait_for_a_reading` that blocks return when it is dropped, and a reading that runs end early.
+struct EndsReadingsWhenDropped<'a>(&'a Definitions);
+
+impl Drop for EndsReadingsWhenDropped<'_> {
+    fn drop(&mut self) {
+        end_readings(self.0);
+    }
+}
+
+/// Reads the definitions of the repository each time that a reading is due, and tells the windows what is new, until the
+/// readings end. The first is due from the start, and nothing waits for it. A panic ends that reading only.
+fn read_when_asked(ways_in: &WaysIn) {
+    while wait_for_a_reading(&ways_in.definitions).is_some() {
+        // A search says it too when the files cannot be listed.
+        let read = || {
+            let tell = |what| push_list_read(&ways_in.protocol, what);
+            drop(read_the_repository(&ways_in.definitions, tell));
+        };
+        going_on_after_a_panic(read, repository_not_read_text);
     }
 }
 
@@ -427,6 +457,12 @@ fn tasks_not_told_text() -> String {
         .to_string()
 }
 
+fn repository_not_read_text() -> String {
+    "the core failed while it read the definitions of this repository. No edit is lost, but a search may miss some. \
+     It reads them again when a window next gets the focus or opens a list."
+        .to_string()
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
@@ -436,6 +472,7 @@ struct WaysIn {
     // What the core passes on, from the workspace to the documents and the review, and out through `protocol`.
     workspace: Arc<Workspace>,
     documents: Arc<Documents>,
+    definitions: Arc<Definitions>,
     review: Arc<Review>,
     // The tasks of this run, which end before the core does.
     tasks: Arc<Tasks>,
@@ -453,6 +490,7 @@ impl WaysIn {
         let workspace = Arc::new(workspace);
         let agents = Arc::new(Agents::real(root));
         let documents = Arc::new(Documents::real(Arc::clone(&workspace), root));
+        let definitions = Arc::new(Definitions::real(Arc::clone(&workspace)));
         let review = Arc::new(Review::real(
             Arc::clone(&workspace),
             Arc::clone(&agents),
@@ -470,6 +508,7 @@ impl WaysIn {
                 Arc::clone(&workspace),
                 Arc::clone(&agents),
                 Arc::clone(&documents),
+                Arc::clone(&definitions),
                 Arc::clone(&review),
                 Arc::clone(&tasks),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
@@ -477,6 +516,7 @@ impl WaysIn {
             tool_server: ToolServer::real(Arc::clone(&workspace), agents, sockets),
             workspace,
             documents,
+            definitions,
             review,
             tasks,
             announced,

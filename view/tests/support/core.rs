@@ -5,10 +5,15 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::definitions::commands::{
+    read_the_repository::read_the_repository, wait_for_a_reading::wait_for_a_reading,
+};
+use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::push_list_read::push_list_read;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
@@ -57,6 +62,7 @@ pub struct TestCore {
     pub core: InProcessCore,
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
+    pub definitions: Arc<Definitions>,
     pub review: Arc<Review>,
     pub disk: TestDisk,
     pub task_agents: TaskAgents,
@@ -69,11 +75,13 @@ impl TestCore {
         let (parts, disk, task_agents) = parts_over_version_a();
         let protocol = Arc::clone(&parts.protocol);
         let workspace = Arc::clone(&parts.workspace);
+        let definitions = Arc::clone(&parts.definitions);
         let review = Arc::clone(&parts.review);
         TestCore {
             core: InProcessCore::serving(parts).unwrap(),
             protocol,
             workspace,
+            definitions,
             review,
             disk,
             task_agents,
@@ -121,6 +129,13 @@ impl TestCore {
             author: Author::Session(SessionNumber::FIRST),
         };
         create_file(&self.workspace, &request).unwrap();
+    }
+
+    /// Reads what is other in the repository than when it was last read, on this thread, and tells every link that
+    /// watches. A test calls it after it has put its files on the disk: a look of the view then finds nothing new.
+    pub fn read_the_repository(&self) {
+        let tell = |what| push_list_read(&self.protocol, what);
+        read_the_repository(&self.definitions, tell).unwrap();
     }
 
     /// Waits until all is told of what was done to `file` and answered so far. Every link that watches then has
@@ -334,6 +349,10 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
     let (agents, programs) = Agents::in_memory_with_programs(Arc::clone(&clock) as Arc<_>);
     let agents = Arc::new(agents);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let definitions = Arc::new(Definitions::in_memory(Arc::clone(&workspace)));
+    // The first reading is made here, so that no push of it comes at a moment that nobody chose.
+    wait_for_a_reading(&definitions);
+    read_the_repository(&definitions, |_| ()).unwrap();
     let review = Arc::new(Review::in_memory(
         Arc::clone(&workspace),
         Arc::clone(&agents),
@@ -349,6 +368,7 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
         Arc::clone(&workspace),
         Arc::clone(&agents),
         Arc::clone(&documents),
+        Arc::clone(&definitions),
         Arc::clone(&review),
         Arc::clone(&tasks),
     ));
@@ -356,6 +376,7 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
         protocol,
         workspace,
         documents,
+        definitions,
         review,
         tasks,
         announced,

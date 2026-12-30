@@ -31,7 +31,8 @@ fn protocol_over(workspace: Workspace) -> Protocol {
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = support::review_over(&workspace, &agents, &documents);
     let tasks = support::tasks_over(&agents, &documents);
-    Protocol::in_memory(workspace, agents, documents, review, tasks)
+    let definitions = support::definitions_over(&workspace);
+    Protocol::in_memory(workspace, agents, documents, definitions, review, tasks)
 }
 
 fn protocol_with_version_a() -> Protocol {
@@ -117,7 +118,16 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
             let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
             let review = support::review_over(&workspace, &agents, &documents);
             let tasks = support::tasks_over(&agents, &documents);
-            Protocol::real(workspace, agents, documents, review, tasks, sockets)
+            let definitions = support::definitions_over(&workspace);
+            Protocol::real(
+                workspace,
+                agents,
+                documents,
+                definitions,
+                review,
+                tasks,
+                sockets,
+            )
         };
 
         assert_eq!(listen(&protocol).err(), Some(expected.clone()));
