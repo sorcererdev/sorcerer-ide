@@ -217,11 +217,10 @@ fn assert_the_same_in_neighbors(seed: u64, keys_by: fn(&mut Chance) -> Vec<Strin
         let keys = keys_by(&mut chance).join(" ");
         so_far = format!("{so_far} {keys}");
         for desk in [&mut plain, &mut hiding] {
-            // Where a person types, `v j j p` is four changes. Without a pause the core may parse between two or not,
-            // and which blocks there are follows from that.
+            // Where a person types, `v j j p` is four changes, and so may one `.` be. Without a pause the core may
+            // parse between two or not, and which blocks there are follows from that.
             for key in keys.split(' ') {
-                desk.press(key);
-                pause(desk);
+                press_with_a_pause_after_each_request(desk, key);
             }
         }
 
@@ -417,6 +416,20 @@ fn pause(desk: &mut Desk) {
         desk.view.take(Input::FromCore(message));
     }
     desk.let_the_reply_come();
+}
+
+/// Presses `key`, and pauses after each thing that it asks of the core, before the next is asked.
+fn press_with_a_pause_after_each_request(desk: &mut Desk, key: &str) {
+    desk.clipboard.press(&mut desk.view, key);
+    while let Some(request) = desk.view.next_request() {
+        desk.link.ask(&request).unwrap();
+        desk.wait_until_the_core_has_answered();
+        desk.core.wait_until_all_is_told_of(A_PATH);
+        while let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
+            desk.view.take(Input::FromCore(message));
+        }
+        desk.clipboard.serve(&mut desk.view);
+    }
 }
 
 /// The file after `keys`, each done before the next. A block of a whole file is never divided meanwhile.
