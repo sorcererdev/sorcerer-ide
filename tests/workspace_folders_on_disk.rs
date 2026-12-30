@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 
 use sorcerer_ide::workspace::main::Workspace;
-use sorcerer_ide::workspace::queries::definitions_in::definitions_in;
 use sorcerer_ide::workspace::queries::every_file::{MOST_IN_AN_IGNORED_FOLDER, every_file};
 use sorcerer_ide::workspace::queries::file_to_git::file_to_git;
 use sorcerer_ide::workspace::queries::folder::{FolderNow, folder};
@@ -227,6 +226,8 @@ fn a_folder_in_another_case_is_refused_or_is_not_there() {
 #[cfg(unix)]
 mod links {
     use std::os::unix::fs::symlink;
+
+    use sorcerer_ide::workspace::queries::definitions_in::definitions_in;
 
     use super::*;
 
