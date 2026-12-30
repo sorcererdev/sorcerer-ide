@@ -198,10 +198,14 @@ impl Core {
         &self,
         found: &DefinitionInFile,
     ) -> Result<DefinitionDeleted, DocumentsRefusal> {
+        let node = found.definition.node;
+        // One that shares a line has no hash of its lines. It is refused whatever is given.
+        let lines_hash = found.definition.lines_hash.unwrap_or(node.hash);
         let request = DeleteDefinitionRequest {
             document: DocumentName::main(),
             file: found.file.clone(),
-            node: held(found.definition.node),
+            node: held(node),
+            lines_hash: HexStart::parse(&lines_hash.to_string()).unwrap(),
             author: Author::Person,
         };
         delete_definition(&self.documents, &request)

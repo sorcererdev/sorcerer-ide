@@ -151,7 +151,8 @@ other key closes the question and does nothing else.
 - **A definition** is, in Rust, a function, method, struct, enum, union, trait, impl, module, constant,
   static, type alias or macro; in Markdown a section; in TOML a table. JSON and YAML have none. The core
   has one list of these for each language, in `workspace`, and #37 uses the same.
-- If the definition changed while the question was open, nothing is deleted and the person is told.
+- If the definition or what goes with it changed while the question was open, nothing is deleted and the person is
+  told. A definition that shares a line with other code cannot be deleted, and the status row says so.
 - The deleted text is not put on the clipboard.
 
 ### The model: a block that is taken out is away
@@ -181,16 +182,15 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
 - `space w` saves the files of all blocks, shown and away, so `space x` is not refused on unsaved edits. An away
   block is forgotten when no group names it and its file is saved. The store keeps the shown blocks, and no history.
 
-
-
 ### Messages
 
 - `DefinitionAt { document, block, version, last_change, finding, byte }` gives its node, name, kind and
-  lines, for the question. While the core has not yet read what was just typed it says so, and the view asks
-  again.
-- `DeleteDefinition { document, file, node }` deletes it and gives the group and the changes, as
+  lines, for the question, and a hash of the text of those lines. While the core has not yet read what was just typed
+  it says so, and the view asks again.
+- `DeleteDefinition { document, file, node, lines_hash }` deletes it and gives the group and the changes, as
   `TypeInBlocks` does. The core works out which lines go before it takes the lock, and takes them out as a
-  typed edit if the file is still the same. It has to be a typed edit: only those can be undone.
+  typed edit if the file is still the same. It has to be a typed edit: only those can be undone. It is refused when
+  the text of those lines is not the one that the question named.
 - `Undo` and `Redo` also push `blocks_changed` when they show or hide a block.
 
 

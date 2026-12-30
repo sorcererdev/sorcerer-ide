@@ -241,7 +241,17 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             document,
             file,
             node,
-        } => delete_a_definition(protocol, &document, &file, &node),
+            lines_hash,
+        } => {
+            let request = DeleteDefinitionRequest {
+                document: document_name(&document)?,
+                file: path(&file)?,
+                node: held_node(&node)?,
+                lines_hash: hex_start(&lines_hash)?,
+                author: Author::Person,
+            };
+            delete_a_definition(protocol, &request)
+        }
         Request::Undo { document } => undo_in(protocol, &document),
         Request::Redo { document } => redo_in(protocol, &document),
         Request::SaveDocument { document } => save_a_document(protocol, &document),
@@ -416,6 +426,7 @@ fn wire_definition(found: DefinitionInFile) -> WireDefinition {
         name: definition.name,
         word: definition.word,
         lines: definition.lines,
+        lines_hash: definition.lines_hash.map(|hash| hash.to_string()),
     }
 }
 
@@ -423,17 +434,9 @@ fn wire_definition(found: DefinitionInFile) -> WireDefinition {
 /// document are told which blocks went, after the reply.
 fn delete_a_definition(
     protocol: &Protocol,
-    document: &str,
-    file: &str,
-    node: &WireNode,
+    request: &DeleteDefinitionRequest,
 ) -> Result<Answer, Refused> {
-    let request = DeleteDefinitionRequest {
-        document: document_name(document)?,
-        file: path(file)?,
-        node: held_node(node)?,
-        author: Author::Person,
-    };
-    let deleted = delete_definition(&protocol.documents, &request).map_err(documents_refusal)?;
+    let deleted = delete_definition(&protocol.documents, request).map_err(documents_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::DefinitionDeleted {
         group: deleted.group.0,
@@ -513,6 +516,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
         DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
         DocumentsRefusal::NotReadYet { .. } => "not_read_yet",
+        DocumentsRefusal::DefinitionChanged => "node_changed",
         DocumentsRefusal::GroupClosed { .. } => "group_closed",
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",

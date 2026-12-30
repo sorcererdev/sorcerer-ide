@@ -13,6 +13,7 @@ use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
 use crate::opening::block_at_the_top;
 use crate::pointed::Pointed;
+use crate::question::Question;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
@@ -79,11 +80,8 @@ enum Wanted {
         request: Request,
         look: usize,
     },
-    /// The definition `node` out of `file`.
-    Delete {
-        file: String,
-        node: WireNode,
-    },
+    /// The definition that this question was about, which `y` has answered.
+    Delete(Question),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -258,8 +256,8 @@ impl Exchange {
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
-            Some(Wanted::Delete { file, node }) => {
-                Some((request_to_delete(document, file, node), Asked::Deleted))
+            Some(Wanted::Delete(question)) => {
+                Some((request_to_delete(document, question), Asked::Deleted))
             }
             None => None,
         }
@@ -373,9 +371,9 @@ impl Exchange {
         }
     }
 
-    /// Has the definition `node` of `file` deleted.
-    pub(crate) fn ask_to_delete(&mut self, file: String, node: WireNode) {
-        self.wanted = Some(Wanted::Delete { file, node });
+    /// Has the definition deleted that `question` is about.
+    pub(crate) fn ask_to_delete(&mut self, question: Question) {
+        self.wanted = Some(Wanted::Delete(question));
     }
 
     /// Whether the answer to that is awaited. The document is read again after it, so what is told of meanwhile is
@@ -735,11 +733,12 @@ fn request_to_remove(document: &str, block: u64) -> Request {
     }
 }
 
-fn request_to_delete(document: &str, file: String, node: WireNode) -> Request {
+fn request_to_delete(document: &str, question: Question) -> Request {
     Request::DeleteDefinition {
         document: document.to_string(),
-        file,
-        node,
+        file: question.file,
+        node: question.node,
+        lines_hash: question.lines_hash,
     }
 }
 

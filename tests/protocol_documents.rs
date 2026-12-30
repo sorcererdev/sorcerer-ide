@@ -626,8 +626,9 @@ fn a_definition_is_asked_for_and_deleted_by_one_line_of_json_each() {
     assert_eq!((&*found.word, &*found.name), ("fn", "now"));
     assert_eq!((&*found.file, found.lines), (A_PATH, (35, 37)));
     let line = format!(
-        r#"{{"ask":"delete_definition","document":"main","file":"{A_PATH}","node":{}}}"#,
-        json(&found.node)
+        r#"{{"ask":"delete_definition","document":"main","file":"{A_PATH}","node":{},"lines_hash":{}}}"#,
+        json(&found.node),
+        json(&found.lines_hash)
     );
     let reply = answer(&protocol, serde_json::from_str(&line).unwrap());
     let Reply::Ok(Answer::DefinitionDeleted {

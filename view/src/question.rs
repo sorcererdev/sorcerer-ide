@@ -11,7 +11,7 @@ const MOST_OF_A_FILE: usize = 30;
 const THE_MIDDLE: &str = "...";
 
 /// A question that is open. `node` of `file` is the definition that it is about, as the core gave it: deleting it is
-/// refused when it has changed since.
+/// refused when it has changed since, or when the lines that go with it have another text than `lines_hash` is of.
 ///
 /// For `now` of version A of `src/platform/adapters/fixed_clock.rs` the text is
 /// `delete fn now from fixed_clock.rs, lines 35-37? y/n`.
@@ -19,17 +19,19 @@ const THE_MIDDLE: &str = "...";
 pub struct Question {
     pub file: String,
     pub node: WireNode,
+    pub lines_hash: String,
     pub text: String,
 }
 
 impl Question {
-    /// Whether to delete `definition`.
-    pub fn about(definition: &WireDefinition) -> Question {
-        Question {
+    /// Whether to delete `definition`, or `None` when it shares a line with other code and cannot be deleted.
+    pub fn about(definition: &WireDefinition) -> Option<Question> {
+        Some(Question {
             file: definition.file.clone(),
             node: definition.node.clone(),
+            lines_hash: definition.lines_hash.clone()?,
             text: question_text(definition),
-        }
+        })
     }
 }
 

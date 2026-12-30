@@ -680,6 +680,7 @@ fn a_definition_and_its_deletion_say_their_lines() {
         name: "now".to_string(),
         word: "fn".to_string(),
         lines: (35, 37),
+        lines_hash: None,
     };
     let deleted = Reply::Ok(Answer::DefinitionDeleted {
         group: 2,

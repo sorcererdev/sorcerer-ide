@@ -1,11 +1,13 @@
 //! Definitions: the nodes of a file that a person calls by a name, such as a function or a section, and which of
 //! them is around a byte.
 
+use crate::kernel::hash::Hash;
 use crate::kernel::node_id::NodeId;
 
-use super::deletion::unit_that_goes;
+use super::deletion::{Deletion, unit_that_goes};
 use super::line_facts::{DefinitionKind, LineFacts, NameStands};
 use super::open_file::SettledFile;
+use super::unit::Unit;
 
 /// A definition of a file. In version A of `src/platform/adapters/fixed_clock.rs` the byte 1,030, in `self.time`,
 /// is in the `fn` called `now`, on lines 35 to 37.
@@ -19,6 +21,10 @@ pub struct Definition {
     /// The first and last lines, counted from 1, of what goes when it is deleted: its doc comment, its attributes
     /// and the comment after it are on them, and the blank lines beside it are not.
     pub lines: (usize, usize),
+    /// The hash of the text of those lines, which tells whether they are still what they were: a comment that is put
+    /// above it later goes with it and leaves its `node` the same. `None` when it shares a line with other code, so
+    /// that it cannot be deleted.
+    pub lines_hash: Option<Hash>,
 }
 
 impl Definition {
@@ -45,26 +51,25 @@ struct Placed<'a> {
     word: &'static str,
     name: String,
     /// Its lines with all that goes with it, or `None` when it shares one of them.
-    lines_of_its_own: Option<(usize, usize)>,
+    unit: Option<Unit>,
 }
 
 impl<'a> Placed<'a> {
     /// The node at `node`, if it is of a kind that defines something and has a name.
     fn of(file: &'a SettledFile, node: u32, facts: &LineFacts) -> Option<Placed<'a>> {
         let kind = facts.definition_kind(file.tree().kind(node))?;
-        let unit = unit_that_goes(file, node, facts).ok();
         Some(Placed {
             file,
             node,
             word: kind.word,
             name: name_of(file, node, kind)?,
-            lines_of_its_own: unit.map(|unit| (unit.first_line, unit.last_line)),
+            unit: unit_that_goes(file, node, facts).ok(),
         })
     }
 
     fn holds(&self, line: usize, byte: usize) -> bool {
-        match self.lines_of_its_own {
-            Some((first, last)) => (first..=last).contains(&line),
+        match &self.unit {
+            Some(unit) => (unit.first_line..=unit.last_line).contains(&line),
             None => self.file.tree().nodes()[self.node as usize]
                 .range
                 .contains(&byte),
@@ -72,13 +77,15 @@ impl<'a> Placed<'a> {
     }
 
     fn definition(self, file: &SettledFile) -> Definition {
+        let deletion = self.unit.map(|unit| Deletion::of(file, &unit));
         Definition {
             node: file.tree().id(self.node),
             name: self.name,
             word: self.word.to_string(),
-            lines: self
-                .lines_of_its_own
-                .unwrap_or_else(|| file.lines(self.node)),
+            lines: deletion
+                .as_ref()
+                .map_or_else(|| file.lines(self.node), |deletion| deletion.lines),
+            lines_hash: deletion.map(|deletion| deletion.lines_hash()),
         }
     }
 }

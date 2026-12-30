@@ -11,6 +11,7 @@ use super::spacing::{
     blank_lines_above, blank_lines_below, blank_lines_directly_above, blank_lines_directly_below,
 };
 use super::unit::{Unit, node_stood_for, unit_of};
+use crate::kernel::hash::Hash;
 
 /// A unit taken out of its file in whole lines, each with its line end, with some of the blank
 /// lines beside it.
@@ -51,6 +52,11 @@ impl Deletion {
             bytes: String::new(),
             node: self.node,
         }
+    }
+
+    /// The hash of the text of the unit's lines. The blank lines beside them do not count.
+    pub fn lines_hash(&self) -> Hash {
+        Hash::of(&[self.text.as_bytes()])
     }
 }
 

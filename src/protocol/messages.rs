@@ -98,11 +98,13 @@ pub enum Request {
         byte: usize,
     },
     /// Delete a definition, by the file and the node that `DefinitionAt` gave. It is one group of the document's
-    /// history, and `Undo` brings the text back with the blocks that went.
+    /// history, and `Undo` brings the text back with the blocks that went. It is refused as `node_changed` when the lines
+    /// that go have not the text of `lines_hash`, which `DefinitionAt` gave too.
     DeleteDefinition {
         document: String,
         file: String,
         node: WireNode,
+        lines_hash: String,
     },
     /// The files of the repository, to pick one from.
     Files,
@@ -161,7 +163,8 @@ pub struct WireNodeToAdd {
 }
 
 /// A definition that may be deleted, with all that the question about it names. The node of `now` in version A is
-/// `{"file":"src/agents/internals/adapters/system_clock.rs","node":{…},"name":"now","word":"fn","lines":[35,37]}`.
+/// `{"file":"src/agents/internals/adapters/system_clock.rs","node":{…},"name":"now","word":"fn","lines":[35,37],
+/// "lines_hash":"…"}`, on one line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireDefinition {
     pub file: String,
@@ -172,6 +175,8 @@ pub struct WireDefinition {
     pub word: String,
     /// The first and the last line that go with it, counted from 1.
     pub lines: (usize, usize),
+    /// The hash of the text of those lines. `None` when it shares a line with other code, and so cannot be deleted.
+    pub lines_hash: Option<String>,
 }
 
 /// A file with unsaved edits, and whether the disk has moved since it was read.

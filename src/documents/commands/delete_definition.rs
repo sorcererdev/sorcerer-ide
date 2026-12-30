@@ -15,6 +15,7 @@ use crate::documents::internals::domain::held_documents::{Changed, Refused};
 use crate::documents::internals::domain::own_changes::{OwnChanges, WhoseText};
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
+use crate::kernel::hex_start::HexStart;
 use crate::workspace::commands::edit_text::{
     EditTextRequest, FileEdited, edit_text_unless_changed,
 };
@@ -30,6 +31,8 @@ pub struct DeleteDefinitionRequest {
     pub document: DocumentName,
     pub file: FilePath,
     pub node: HeldNode,
+    /// The hash of the text of the lines that are to go, as `Definition` has it.
+    pub lines_hash: HexStart,
     pub author: Author,
 }
 
@@ -50,7 +53,7 @@ pub struct DefinitionDeleted {
 ///
 /// 1. Work out which lines go, with no lock held.
 /// 2. Take them out as a typed edit, the only kind that can be undone, unless the file has changed since. Then
-///    begin again: the node is still named by its id.
+///    begin again: the node is still named by its id, and the text of the lines that go by its hash.
 /// 3. Take out of the document every shown block that had a text and has none now. The block of the deleted `now`
 ///    goes, and that of the `impl` around it stays.
 /// 4. Make it a group of its own, and forget the groups that were undone. An undo brings back the text, byte for
@@ -58,7 +61,8 @@ pub struct DefinitionDeleted {
 /// 5. When blocks went, find the nodes of the file again and keep the documents.
 ///
 /// It is refused where `delete_node` refuses, and nothing is changed then. The definition may have changed while the
-/// person was asked: that is `NodeChanged`.
+/// person was asked: that is `NodeChanged`, or `DefinitionChanged` when it is only the text that goes with it, such as
+/// a doc comment that an agent has put above it. Nothing goes that the question did not name.
 ///
 /// It ends: each time round somebody else has made one more change, or a look at the disk found one.
 pub fn delete_definition(
@@ -67,6 +71,9 @@ pub fn delete_definition(
 ) -> Result<DefinitionDeleted, DocumentsRefusal> {
     loop {
         let deletion = deletion_of(&documents.workspace, &request.file, &request.node)?;
+        if !request.lines_hash.fits(&deletion.lines_hash) {
+            return Err(DocumentsRefusal::DefinitionChanged);
+        }
         match deleted_as_worked_out(documents, request, &deletion) {
             Err(refusal) if is_behind(documents, &deletion, &refusal) => {}
             deleted_or_refused => return deleted_or_refused,

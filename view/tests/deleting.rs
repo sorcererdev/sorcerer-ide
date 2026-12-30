@@ -275,6 +275,21 @@ fn where_there_is_no_definition_that_is_said() {
     assert_eq!(head(&desk.view), 0);
 }
 
+/// It cannot be deleted, so the person is not asked. The `y` that comes then is no answer.
+#[test]
+fn a_definition_that_shares_a_line_is_not_asked_about() {
+    let text = "mod a { fn b() {} }\n";
+    let mut desk = Desk::on_the_file(text);
+    desk.press("f b space d");
+    assert!(!is_asking(&desk.view));
+    assert_eq!(
+        desk.view.status(),
+        "the definition shares a line with other code, so it cannot be deleted"
+    );
+    desk.press("y escape");
+    assert_eq!(desk.text(), text);
+}
+
 #[test]
 fn in_a_file_that_does_not_parse_no_definition_is_found() {
     let mut desk = Desk::on_version_a();
@@ -650,6 +665,29 @@ fn a_definition_that_changed_meanwhile_is_not_deleted() {
     assert_eq!(desk.view.blocks().len(), 0);
 }
 
+/// The row named lines 35 to 37. A comment that an agent puts above them would go too, so nothing does.
+#[test]
+fn what_an_agent_put_above_it_meanwhile_is_not_deleted() {
+    let mut desk = Desk::on_nodes(&[NOW, AT]);
+    desk.press("space d");
+    assert_eq!(desk.view.status(), ABOUT_NOW);
+    let above = "fn now(&self) -> SystemTime {";
+    desk.core
+        .agent_puts_above(A_PATH, above, "/// From the agent.");
+
+    desk.press("y");
+
+    assert_eq!(
+        desk.view.status(),
+        "the definition changed, nothing was deleted"
+    );
+    desk.press("space d");
+    assert_eq!(
+        desk.view.status(),
+        "delete fn now from fixed_clock.rs, lines 35-38? y/n"
+    );
+}
+
 #[test]
 fn what_a_refused_deletion_says() {
     for (reason, said) in [
@@ -815,6 +853,7 @@ fn one() -> WireDefinition {
         name: "one".to_string(),
         word: "fn".to_string(),
         lines: (1, 1),
+        lines_hash: Some(version(7)),
     }
 }
 
@@ -829,6 +868,7 @@ fn request_to_delete_one() -> Request {
         document: "main".to_string(),
         file: "src/a.rs".to_string(),
         node: one().node,
+        lines_hash: version(7),
     }
 }
 

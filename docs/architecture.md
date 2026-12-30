@@ -778,10 +778,15 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   that added or removed the block, right after its reply. The reply to an undo or a redo names in `shown` the
   blocks it shows again, which `blocks_changed` then gives in full, and in `stayed_away` those it could not show.
 - **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
-  definition around it or `null`: `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37]}`. When the file
+  definition around it or `null`:
+  `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37],"lines_hash":"…"}`. When the file
   changed each of the 3 times that the core looked, it is refused as `not_read_yet`, and asking again helps.
-  `delete_definition` takes that file and that node, and its reply has the group, the changes and the lines that went.
+  `lines_hash` is the hash of the text of those lines, or `null` when it shares a line and cannot be deleted.
+  `delete_definition` takes that file, that node and that hash, and its reply has the group, the changes and the lines
+  that went. When the lines that would go have another text by then, it is refused as `node_changed`. The id of the
+  node does not say that: a doc comment that an agent puts above `now` is not in its node, and would go with it.
   The blocks that went are missing in the `order` of the `blocks_changed` after it.
+
 
 - **The list has a number.** Each `blocks_changed` and `block_lost` of a document has the next number, `list`,
   from 1 at each start of the core. It is given in one place, where `HeldDocuments` puts what is told in line,
@@ -1002,13 +1007,15 @@ names them.
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is
   asked about 3 times in all, the second after a reading of the document. The answer opens the question
   (`question.rs`), which stands in the status row before anything else there is to say, and the context `prompt` is
-  then `question`. While it is open only `answer_yes`, `cancel` and the wheel run: whatever else a key or a click is
+  then `question`. One that shares a line with other code cannot be deleted, so the row says that and nothing is
+  asked. While it is open only `answer_yes`, `cancel` and the wheel run: whatever else a key or a click is
   bound to, it is `cancel`. What was pressed before the question was there is let go. A push or a reading leaves it
-  open, as the core refuses a node that changed; the close of the connection closes it. `answer_yes` sends the node
-  that was named. Until the answer comes what the core tells is passed over, and the document is read after it, so the
-  cursor is at one place whatever comes first: on the nearest line of the file, else in the block that took the
-  place. An undo or a redo that leaves the cursor's block blank reads the document too, and one that is answered
-  after the list lands through that list (`lists_in_flight.rs`).
+  open, as the core refuses a definition that changed; the close of the connection closes it. `answer_yes` sends the
+  node that was named, with the hash of its lines. Until the answer comes what the core tells is passed over, and the
+  document is read after it, so the cursor is at one place whatever comes first: on the nearest line of the file, else
+  in the block that took the place. An undo or a redo that leaves the cursor's block blank reads the document too, and
+  one that is answered after the list lands through that list (`lists_in_flight.rs`).
+
 
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the

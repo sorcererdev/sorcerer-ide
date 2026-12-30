@@ -14,11 +14,12 @@ use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireNode, WirePlace, WireRefusal,
 };
+use sorcerer_ide::workspace::commands::insert_node::{InsertNodeRequest, insert_node};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
-use sorcerer_ide::workspace::{Author, Event, FilePath, HeldNode, NodeLine, SessionNumber};
+use sorcerer_ide::workspace::{Author, Beside, Event, FilePath, HeldNode, NodeLine, SessionNumber};
 use sorcerer_ide_view::link::in_process_core::{InProcessCore, InProcessParts};
 
 use super::recording_link::RecordingLink;
@@ -83,6 +84,13 @@ impl TestCore {
         self.agent_replaces_in("main", file, first_line, text);
     }
 
+    /// Has an agent put `text` on lines of its own above that node, as [`TestCore::agent_replaces`] does in its place.
+    pub fn agent_puts_above(&self, file: &str, first_line: &str, text: &str) {
+        self.told_of_in("main", file, || {
+            self.put_above_by_an_agent(file, first_line, text)
+        });
+    }
+
     /// Waits until all is told of what was done to `file` and answered so far. Every link that watches then has
     /// it in line: the changes, and which nodes the blocks are once the typed text was parsed.
     ///
@@ -110,10 +118,18 @@ impl TestCore {
 
     /// As [`TestCore::agent_replaces`], told to those who watch `document`.
     fn agent_replaces_in(&self, document: &str, file: &str, first_line: &str, text: &str) {
+        self.told_of_in(document, file, || {
+            self.replaced_by_an_agent(file, first_line, text)
+        });
+    }
+
+    /// Has an agent make a change to `file`, which gives its number, and waits until those who watch `document` have
+    /// it in line.
+    fn told_of_in(&self, document: &str, file: &str, change: impl FnOnce() -> u64) {
         let watching = RecordingLink::watching(&self.core, document).unwrap();
         // The core takes one request at a time: with this reply come, it has answered all before it.
         let document = watching.next_soon();
-        let number = self.replaced_by_an_agent(file, first_line, text);
+        let number = change();
         // It tells every link that watches in one step: what this one is told, all have in line.
         let blocks = shown_blocks_of(file, &document);
         while !watching.has_told_of_change(number, &blocks) {
@@ -130,11 +146,19 @@ impl TestCore {
             text: text.to_string(),
             author: Author::Session(SessionNumber::FIRST),
         };
-        let replaced = replace_node(&self.workspace, &request).unwrap();
-        match replaced.events.last() {
-            Some(Event::FileChanged { number, .. }) => number.get(),
-            other => panic!("a replace ends with the change it made, not with {other:?}"),
-        }
+        number_of_the_change(&replace_node(&self.workspace, &request).unwrap().events)
+    }
+
+    /// Makes the agent's insert, and gives its number.
+    fn put_above_by_an_agent(&self, file: &str, first_line: &str, text: &str) -> u64 {
+        let file = FilePath::new(file).unwrap();
+        let request = InsertNodeRequest {
+            beside: Beside::Before(held(&self.node_starting_with(&file, first_line))),
+            file,
+            text: text.to_string(),
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        number_of_the_change(&insert_node(&self.workspace, &request).unwrap().events)
     }
 
     fn node_starting_with(&self, file: &FilePath, first_line: &str) -> NodeLine {
@@ -237,6 +261,14 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk) {
         announced,
     };
     (parts, disk)
+}
+
+/// The number of the change that a command ended with.
+fn number_of_the_change(events: &[Event]) -> u64 {
+    match events.last() {
+        Some(Event::FileChanged { number, .. }) => number.get(),
+        other => panic!("it ends with the change it made, not with {other:?}"),
+    }
 }
 
 /// The blocks of `file` that `document`, the reply to a `Watch`, shows: those that are told of a change.

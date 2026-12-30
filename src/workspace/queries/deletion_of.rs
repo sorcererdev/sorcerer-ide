@@ -1,6 +1,7 @@
 //! The `deletion_of` query of the workspace feature: what goes with a node when it is deleted, worked out
 //! and not done.
 
+use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::HexStart;
 use crate::workspace::internals::domain::author::Author;
 use crate::workspace::internals::domain::changes::{LastChange, TimeOfTheVersion};
@@ -25,6 +26,8 @@ pub struct DeletionWorkedOut {
     pub last_change: LastChange,
     /// The first and last lines that go, counted from 1. The blank lines beside them are left out.
     pub lines: (usize, usize),
+    /// The hash of the text of those lines, as `Definition` has it.
+    pub lines_hash: Hash,
 }
 
 /// The `deletion_of` query: what `delete_node` would take out of `file` for `node`, worked out and not done.
@@ -47,6 +50,7 @@ pub fn deletion_of(
         edit: typed(file, &settled, &deletion),
         last_change: settled.changes.last_change(),
         lines: deletion.lines,
+        lines_hash: deletion.lines_hash(),
     };
     let now = FileNow {
         file: settled,

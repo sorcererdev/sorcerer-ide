@@ -52,7 +52,7 @@ const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 /// In 359 and 373 the hidden blanks of a joined line must go in the block that has the rest of the line.
 const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
 
-const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 185..225;
+const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 0..40;
 
 /// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
 /// made and not at the topmost. In 1609 and 4421 an `O` comes after one, on a line that is in two blocks.

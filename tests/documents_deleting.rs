@@ -5,7 +5,9 @@ mod support;
 
 use sorcerer_ide::documents::queries::definition_in_block::DefinitionInFile;
 use sorcerer_ide::documents::{DocumentEvent, DocumentsRefusal, GroupNumber, InGroup};
-use sorcerer_ide::workspace::{Definition, Refusal};
+use sorcerer_ide::workspace::Refusal;
+use sorcerer_ide::workspace::queries::definition_at::{DefinitionAtRequest, definition_at};
+use sorcerer_ide::workspace::queries::file_text::file_text;
 use support::document_core::{Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, file};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, told};
 
@@ -14,15 +16,16 @@ const METHODS: &str = "struct S;\n\nimpl S {\n    /// First.\n    #[inline]\n   
 
 /// The definition whose node begins with `first_line`, whichever block shows it.
 fn definition(core: &Core, path: &str, first_line: &str) -> DefinitionInFile {
-    let node = core.node(path, first_line);
+    let now = file_text(&core.workspace, &file(path)).unwrap();
+    let request = DefinitionAtRequest {
+        file: file(path),
+        version: now.version,
+        byte: core.text(path).find(first_line).unwrap(),
+    };
+    let found = definition_at(&core.workspace, &request).unwrap();
     DefinitionInFile {
         file: file(path),
-        definition: Definition {
-            node: node.id,
-            name: String::new(),
-            word: String::new(),
-            lines: node.lines,
-        },
+        definition: found.unwrap(),
     }
 }
 
@@ -317,6 +320,34 @@ fn a_definition_that_changed_since_the_question_stays() {
     assert!(changed, "{refused:?}");
     assert_eq!((core.text(A_PATH), core.shows()), before);
     assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+/// The comment is not in the node, so its id is the same. It would go too, and nobody was asked about it.
+#[test]
+fn what_an_agent_put_beside_it_since_the_question_does_not_go() {
+    for (mark, text) in [
+        ("    fn now", "    /// Says when it is.\n"),
+        ("    fn now", "    // From the agent.\n"),
+        ("    fn now", "    #[must_use]\n"),
+        ("\n}\n", " // Ends `now`."),
+    ] {
+        let core = Core::with_at_and_now();
+        let found = core.definition_around(2, "self.time");
+        let before = core.text(A_PATH);
+        let at = before.rfind(mark).unwrap();
+        core.agent_types(A_PATH, at..at, text);
+        let with_it = core.text(A_PATH);
+
+        let refused = core.try_to_delete(&found);
+
+        assert_eq!(refused, Err(DocumentsRefusal::DefinitionChanged), "{text}");
+        assert_eq!(core.text(A_PATH), with_it);
+        assert_eq!(core.order(), [1, 2]);
+        // Asked again, the question names it and all of it goes.
+        core.follow();
+        core.delete_around(2, "self.time");
+        assert_eq!(core.text(A_PATH), without_now(), "{text}");
+    }
 }
 
 /// The file changed above `now` after the text was read that the question is about, and again after the question.

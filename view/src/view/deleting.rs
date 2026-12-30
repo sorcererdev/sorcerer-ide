@@ -18,6 +18,7 @@ const MOST_LOOKS: usize = 3;
 const STILL_BEING_READ: &str = "the file is still being read";
 const DOES_NOT_PARSE: &str = "the file does not parse, so no definition is found";
 const NO_DEFINITION: &str = "no definition here";
+const SHARES_A_LINE: &str = "the definition shares a line with other code, so it cannot be deleted";
 
 /// Shown when the core answers with something else than a definition, which it never does.
 const NO_ANSWER_ABOUT_A_DEFINITION: &str = "the core did not say what definition is here";
@@ -127,8 +128,11 @@ impl View {
 
     /// Opens the question. What was pressed before nobody had read it is no answer to it and is let go, a click too.
     fn open_the_question(&mut self, definition: &WireDefinition) {
+        let Some(question) = Question::about(definition) else {
+            return self.ask_nothing_saying(SHARES_A_LINE);
+        };
         self.exchange.let_go_of_all_in_line();
-        self.keys.set_question(Some(Question::about(definition)));
+        self.keys.set_question(Some(question));
     }
 
     /// There is nothing to ask, and the row that waits ends with `why`. The keys in line were pressed for the
@@ -147,7 +151,7 @@ impl View {
             return Ran::GivesUp;
         };
         self.close_the_question();
-        self.exchange.ask_to_delete(question.file, question.node);
+        self.exchange.ask_to_delete(question);
         Ran::Pauses
     }
 
