@@ -29,6 +29,9 @@ pub enum WhoseText {
     TypedIn(Vec<BlockNumber>),
     /// The change took a definition out. It puts no text in.
     NoBlocks,
+    /// The change was made in the file and in no block: each text belongs to the shown block that holds the bytes it
+    /// took the place of, and else to none. A text put where a block begins or ends is no block's.
+    WhereItIs,
     /// The change took another one back, and these are the bytes that the blocks of the file had before
     /// that one. What comes back goes into each block that had it: the one of them that is shown, and those
     /// that are away. When no shown one had it, it goes into the shown block that is there now, and what no
@@ -79,19 +82,19 @@ impl WhoseText {
     /// Two blocks that touch, `986..1044` and `1044..1046`, both emptied by one change, get their
     /// text back as one edit of 60 bytes. It becomes two here, one of 58 bytes and one of 2.
     pub fn block_by_block(&self, edits: &[Edit], blocks: &[BlockBytes]) -> Vec<EditOfABlock> {
-        let in_blocks = |blocks: Vec<Option<BlockNumber>>| {
-            let edits = edits.iter().cloned().zip(blocks);
+        let in_blocks = |in_blocks: Vec<Option<BlockNumber>>| {
+            let edits = edits.iter().zip(in_blocks);
             edits
-                .map(|(edit, block)| EditOfABlock {
-                    edit,
-                    block,
-                    where_it_lay: BTreeMap::new(),
-                })
+                .map(|(edit, block)| EditOfABlock::put_in(edit, block))
                 .collect()
         };
         match self {
             WhoseText::TypedIn(typed_in) => in_blocks(typed_in.iter().copied().map(Some).collect()),
             WhoseText::NoBlocks => in_blocks(vec![None; edits.len()]),
+            WhoseText::WhereItIs => {
+                let pieces = edits.iter().map(|edit| EditOfABlock::put_in(edit, None));
+                one_after_another(pieces, blocks, EditOfABlock::in_the_block_that_holds_it)
+            }
             WhoseText::BackTo { held, step, .. } => back_in_blocks(held, edits, blocks, *step),
         }
     }
@@ -101,7 +104,7 @@ impl WhoseText {
     pub fn typed_in(&self) -> BTreeSet<BlockNumber> {
         match self {
             WhoseText::TypedIn(typed_in) => typed_in.iter().copied().collect(),
-            WhoseText::NoBlocks => BTreeSet::new(),
+            WhoseText::NoBlocks | WhoseText::WhereItIs => BTreeSet::new(),
             WhoseText::BackTo { typed_in, .. } => typed_in.clone(),
         }
     }
@@ -118,6 +121,15 @@ impl BlockBytes {
     fn holds_inside(&self, place: usize) -> bool {
         self.bytes.start < place && place < self.bytes.end
     }
+
+    /// Whether the block has all the bytes of `replaced`, or has bytes on both sides of it where it is a place.
+    fn holds(&self, replaced: &Range<usize>) -> bool {
+        if replaced.is_empty() {
+            self.holds_inside(replaced.start)
+        } else {
+            self.bytes.start <= replaced.start && replaced.end <= self.bytes.end
+        }
+    }
 }
 
 /// `edits`, those of a change that took another back, each with the block that the text it brings goes into.
@@ -133,9 +145,21 @@ fn back_in_blocks(
     step: Step,
 ) -> Vec<EditOfABlock> {
     let pieces = edits.iter().flat_map(|edit| back_to(held, edit));
+    one_after_another(pieces, blocks, |piece, blocks| {
+        piece.in_a_block_there(blocks, step)
+    })
+}
+
+/// `pieces`, made one after another, each put by `in_a_block` in one of the blocks as the pieces before it left them.
+/// `blocks` are the shown ones of the file just before the first.
+fn one_after_another(
+    pieces: impl Iterator<Item = EditOfABlock>,
+    blocks: &[BlockBytes],
+    in_a_block: impl Fn(EditOfABlock, &[BlockBytes]) -> EditOfABlock,
+) -> Vec<EditOfABlock> {
     let start = (blocks.to_vec(), Vec::new());
     let (_, in_blocks) = pieces.fold(start, |(blocks, mut in_blocks), piece| {
-        let piece = piece.in_a_block_there(&blocks, step);
+        let piece = in_a_block(piece, &blocks);
         let blocks = blocks_after(&blocks, &piece);
         in_blocks.push(piece);
         (blocks, in_blocks)
@@ -162,7 +186,7 @@ impl EditOfABlock {
             blocks.iter().filter(|block| block.reaches(place)).collect();
         let had_it = reaching.iter().find(|held| self.lay_in(held.block));
         let another = match step {
-            Step::Deleted => reaching.iter().find(|held| held.holds_inside(place)),
+            Step::Deleted | Step::PutBack => reaching.iter().find(|held| held.holds_inside(place)),
             Step::Typed | Step::TookOut => {
                 let ends_there = reaching.iter().find(|held| held.bytes.end == place);
                 ends_there.or(reaching.first())
@@ -170,6 +194,25 @@ impl EditOfABlock {
         };
         EditOfABlock {
             block: had_it.or(another).map(|held| held.block),
+            ..self
+        }
+    }
+
+    /// `edit`, which puts in a text that was not there before, in `block`.
+    fn put_in(edit: &Edit, block: Option<BlockNumber>) -> EditOfABlock {
+        EditOfABlock {
+            edit: edit.clone(),
+            block,
+            where_it_lay: BTreeMap::new(),
+        }
+    }
+
+    /// This in the shown block that has the bytes it takes the place of, if one has.
+    fn in_the_block_that_holds_it(self, blocks: &[BlockBytes]) -> EditOfABlock {
+        let replaced = self.edit.replaced();
+        let holds_it = blocks.iter().find(|block| block.holds(&replaced));
+        EditOfABlock {
+            block: holds_it.map(|held| held.block),
             ..self
         }
     }

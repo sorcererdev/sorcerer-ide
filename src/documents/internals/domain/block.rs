@@ -489,9 +489,9 @@ impl Block {
         self.measured.last_change
     }
 
-    /// Whether the block has followed its file to `version` and no further. One that is nowhere follows it too.
-    pub fn has_followed_to(&self, version: Version) -> bool {
-        self.measured.version == version
+    /// The version that the block has followed its file to. One that is nowhere follows it too.
+    pub fn version_followed(&self) -> Version {
+        self.measured.version
     }
 
     /// Whether the block's place is known in `version` of its file, the latest one: that of a whole

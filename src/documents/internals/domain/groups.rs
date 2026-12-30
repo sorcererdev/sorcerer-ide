@@ -113,6 +113,8 @@ pub enum Step {
     TookOut,
     /// They deleted a definition with `space d`, and the blocks that this left blank went with it.
     Deleted,
+    /// They put text back in files, whichever blocks show it, as a reject of an agent's change does.
+    PutBack,
 }
 
 /// The groups of a document.
@@ -236,14 +238,33 @@ impl Groups {
     /// The groups once a person deleted a definition by `changes`, and the number of the new group. The blocks `away`
     /// went with it. That is a group of its own, as `took_out` makes one.
     pub fn deleted(self, changes: Vec<TypedChange>, away: BlocksAway) -> (Groups, GroupNumber) {
+        self.with_one_closed(Step::Deleted, changes, away)
+    }
+
+    /// The groups once a person put text back in files by `changes`, and the number of the new group, to which nothing
+    /// is added either. With no changes nothing was put back, and the groups stay as they are.
+    pub fn put_back(self, changes: Vec<TypedChange>) -> (Groups, GroupNumber) {
+        if changes.is_empty() {
+            let number = self.next_number();
+            return (self, number);
+        }
+        self.with_one_closed(Step::PutBack, changes, BlocksAway::default())
+    }
+
+    fn with_one_closed(
+        self,
+        step: Step,
+        changes: Vec<TypedChange>,
+        away: BlocksAway,
+    ) -> (Groups, GroupNumber) {
         let number = self.next_number();
-        let deleted = self.with_one_more(Group {
+        let with_it = self.with_one_more(Group {
             number,
-            step: Step::Deleted,
+            step,
             changes: changes.into_iter().map(Arc::new).collect(),
             away,
         });
-        (deleted, number)
+        (with_it, number)
     }
 
     fn with_one_more(mut self, group: Group) -> Groups {

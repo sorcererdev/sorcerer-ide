@@ -1,7 +1,7 @@
 //! A document: a named, ordered list of blocks, where a new block goes in it, and the groups of
 //! what was typed in it.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::iter;
 use std::sync::Arc;
 
@@ -67,6 +67,10 @@ pub struct Document {
     /// [`KEPT_GONE`]. A key that was pressed before may still name one, and what it went through leads to the
     /// block that has its bytes now. They are in no list and in no reading.
     pub(super) gone: VecDeque<Arc<Gone>>,
+    /// The files with no block here in which a request on the document changed a text since they were saved last, as
+    /// `type_in_files` may. A save of the document writes them too. They are not kept between two runs of the core,
+    /// and neither is what is unsaved in them. Each is here with the version that the document has followed it to.
+    pub(super) changed_with_no_block: BTreeMap<FilePath, Version>,
 }
 
 /// A block that a finding took out, as it was then.
@@ -87,6 +91,7 @@ impl Default for Document {
             next_number: BlockNumber::FIRST,
             findings: FindingNumber::default(),
             gone: VecDeque::new(),
+            changed_with_no_block: BTreeMap::new(),
         }
     }
 }
@@ -119,17 +124,21 @@ impl Document {
         let away = self.blocks.iter().filter(|block| block.waits_for_a_save());
         let mut named = BTreeSet::new();
         let files = self.blocks().chain(away).map(Block::file);
+        let files = files.chain(self.changed_with_no_block.keys());
         files.filter(|file| named.insert(*file)).collect()
     }
 
-    /// The document after a save, whoever asked for it. An away block for which all that was done here to its file
-    /// is on the disk waits for a save no more. Then it is without each away block that waits for none and that no undo
-    /// and no redo can show again.
-    pub fn after_a_save(&self, is_on_the_disk: impl Fn(&Block) -> bool) -> Document {
-        let saved = self.with_each_block(|block| {
-            let waits = block.waits_for_a_save() && !is_on_the_disk(&block);
+    /// The document after a save, whoever asked for it. What was done here to a file, that of an away block or one
+    /// with no block here, waits no more once its version `is_on_the_disk`. Then the document is without each
+    /// away block that waits for none and that no undo and no redo can show again.
+    pub fn after_a_save(&self, is_on_the_disk: impl Fn(&FilePath, Version) -> bool) -> Document {
+        let mut saved = self.with_each_block(|block| {
+            let is_saved = is_on_the_disk(block.file(), block.version_followed());
+            let waits = block.waits_for_a_save() && !is_saved;
             block.waiting_for_a_save(waits)
         });
+        let with_no_block = &mut saved.changed_with_no_block;
+        with_no_block.retain(|file, version| !is_on_the_disk(file, *version));
         let away = saved.blocks.iter().filter(|block| !block.is_shown());
         let done_with = away
             .filter(|block| !block.waits_for_a_save())
@@ -138,12 +147,45 @@ impl Document {
         saved.without(&forgotten)
     }
 
-    /// The document once a request on it changed `file`: the away blocks of that file wait for a save.
-    pub(super) fn having_changed(&self, file: &FilePath) -> Document {
-        self.with_each_block(|block| {
+    /// The document once a request on it changed `file`, which is at `new` then: the away blocks of that file wait for
+    /// a save.
+    pub(super) fn having_changed(&self, file: &FilePath, new: Version) -> Document {
+        let mut changed = self.with_each_block(|block| {
             let waits = block.waits_for_a_save() || block.file() == file;
             block.waiting_for_a_save(waits)
-        })
+        });
+        if !self.has_a_block_of(file) {
+            changed.changed_with_no_block.insert(file.clone(), new);
+        }
+        changed
+    }
+
+    /// The document once `from` was renamed to `to`: what waits for a save there waits under the new name.
+    pub(super) fn with_its_file_renamed(mut self, from: &FilePath, to: &FilePath) -> Document {
+        if let Some(version) = self.changed_with_no_block.remove(from) {
+            self.changed_with_no_block.insert(to.clone(), version);
+        }
+        self
+    }
+
+    /// The document once `change` was made to `file`, of which it may have no block: what waits for a save there is
+    /// at the version after it. One that the document has been through already changes nothing.
+    pub(super) fn with_its_file_changed(
+        mut self,
+        file: &FilePath,
+        change: &ChangeMade,
+    ) -> Document {
+        let waiting = self.changed_with_no_block.get_mut(file);
+        if let Some(version) = waiting.filter(|version| **version == change.old) {
+            *version = change.new;
+        }
+        self
+    }
+
+    /// The document once `file`, of which it may have no block, is gone: it is saved no more.
+    pub(super) fn with_nothing_to_save_in(mut self, file: &FilePath) -> Document {
+        self.changed_with_no_block.remove(file);
+        self
     }
 
     fn with_each_block(&self, changed: impl Fn(Block) -> Block) -> Document {

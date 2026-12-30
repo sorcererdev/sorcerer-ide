@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::kernel::edit::Edit;
-use crate::workspace::ChangeMade;
+use crate::workspace::{ChangeMade, FilePath};
 
 use super::block::BlockNumber;
 use super::block_change::BlockChange;
@@ -70,7 +70,7 @@ impl Followed {
     ) -> Followed {
         let shown = self.document.bytes_of_blocks(&own.file, change.old);
         let edits = whose.block_by_block(&change.edits, &shown);
-        self.document = self.document.having_changed(&own.file);
+        self.document = self.document.having_changed(&own.file, change.new);
         self.typed.push(TypedChange {
             file: own.file.clone(),
             number: change.number,
@@ -104,24 +104,41 @@ impl Followed {
     /// is in no block at all is named by the blocks it was typed in at first. A block that is lost does not show its
     /// text, so it is named too.
     pub fn changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<BlockNumber> {
-        let is_away = |block: BlockNumber| self.document.block(block).is_err();
-        let is_in_the_text = |block: BlockNumber| {
-            let shown = self.document.block(block);
-            shown.is_ok_and(|block| block.bytes().is_some())
-        };
-        let is_seen = |block| is_in_the_text(block) || shown_next.contains(&block);
-        let typed = self.typed.iter().zip(&self.edits_typed);
-        typed
-            .flat_map(|(change, edits)| {
-                let texts = edits
-                    .iter()
-                    .map(|edit| edit.blocks_with_its_text(&change.held_before, is_away));
-                let unseen = texts.filter(|text| !text.is_seen(is_seen));
-                unseen
-                    .flat_map(|text| text.whose(&change.typed_in, is_seen))
-                    .collect::<Vec<_>>()
-            })
+        let is_seen = |block| self.is_seen(block, shown_next);
+        let unseen = self.texts_unseen(shown_next);
+        unseen
+            .flat_map(|(change, text)| text.whose(&change.typed_in, is_seen))
             .collect()
+    }
+
+    /// The files in which the request's own changes brought or took a text that no shown block had, in the same way.
+    /// It names what `changed_unseen` cannot: a text that was typed in no block, and lay in none.
+    pub fn files_changed_unseen(&self, shown_next: &[BlockNumber]) -> BTreeSet<FilePath> {
+        let unseen = self.texts_unseen(shown_next);
+        unseen.map(|(change, _)| change.file.clone()).collect()
+    }
+
+    /// Each text that the request's own changes brought or took and that no shown block had, with its change.
+    fn texts_unseen<'a>(
+        &'a self,
+        shown_next: &'a [BlockNumber],
+    ) -> impl Iterator<Item = (&'a TypedChange, TextInBlocks)> {
+        let is_away = |block: BlockNumber| self.document.block(block).is_err();
+        let typed = self.typed.iter().zip(&self.edits_typed);
+        typed.flat_map(move |(change, edits)| {
+            let texts = edits
+                .iter()
+                .map(move |edit| edit.blocks_with_its_text(&change.held_before, is_away));
+            texts
+                .filter(|text| !text.is_seen(|block| self.is_seen(block, shown_next)))
+                .map(move |text| (change, text))
+        })
+    }
+
+    fn is_seen(&self, block: BlockNumber, shown_next: &[BlockNumber]) -> bool {
+        let shown = self.document.block(block);
+        let is_in_the_text = shown.is_ok_and(|block| block.bytes().is_some());
+        is_in_the_text || shown_next.contains(&block)
     }
 }
 

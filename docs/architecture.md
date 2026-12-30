@@ -713,6 +713,14 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     above it. A typed text that comes back goes into the nearest shown block instead, so that it is seen.
   - The question named what goes, whichever part of it was shown. So an undo names in `stayed_away` only those of its
     own blocks that could not come back.
+- **Edits of whole files are one step too.** `type_in_files` makes edits that are measured in files and in no block,
+  all or none, in files with a block and without. Rejecting an agent's change is one. It is a group of its own
+  (`Step::PutBack`). A file that had another change than the last one the caller saw refuses it, and it does not try
+  again, as only the caller can say what is right for the text there is now.
+  - A text that takes the place of bytes in a shown block is in that block, and any other is in none.
+  - An undo or a redo of it names in `files_unseen` each file whose text it changed where no shown block has it.
+  - A file with no block is saved with the document from then on, until it has nothing unsaved. A rename takes that
+    along, and a file that goes ends it.
 
 - **Nothing is refused once a file is changed.** Typing, undo and redo run in two halves
   (`change_with_files`): the first changes the files or is refused, and the second is a plain

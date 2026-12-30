@@ -62,6 +62,7 @@ fn follow(documents: &Documents, event: &Event) {
         Event::FileRenamed { from, to, .. } => {
             documents.held.forget_edits_in(from);
             documents.held.forget_edits_in(to);
+            documents.held.follow_a_rename(from, to);
             documents.held.lose(from);
             documents.held.forget_where_blocks_are_in(to);
             find_again(documents, to);

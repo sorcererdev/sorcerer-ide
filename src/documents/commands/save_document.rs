@@ -51,8 +51,7 @@ pub fn save_document(
         match saved.first() {
             Some(first) if first.outcome == Err(Refusal::Closed) => Err(Refusal::Closed.into()),
             _ => Ok(Changed {
-                document: document
-                    .after_a_save(|block| has_nothing_to_save(documents, block.file())),
+                document: document.after_a_save(|file, _| has_nothing_to_save(documents, file)),
                 tells: Vec::new(),
                 outcome: saved,
             }),

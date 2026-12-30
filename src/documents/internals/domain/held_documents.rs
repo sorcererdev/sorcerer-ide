@@ -174,9 +174,15 @@ impl HeldDocuments {
         }
     }
 
+    /// `from` was renamed to `to`: a document that is to save it with no block of it saves it under its new name.
+    pub fn follow_a_rename(&self, from: &FilePath, to: &FilePath) {
+        self.change_each(|document| document.clone().with_its_file_renamed(from, to));
+    }
+
     /// Takes the blocks of `file`, in every document, through `change`, which was announced, and puts what
     /// is told of them in line.
     pub fn follow(&self, file: &FilePath, change: &ChangeMade) {
+        self.change_each(|document| document.clone().with_its_file_changed(file, change));
         self.change_those_with(file, |name, document| {
             let (followed, changes) = document.follow(file, change);
             let told = changes
@@ -191,6 +197,7 @@ impl HeldDocuments {
 
     /// `file` is gone: each block of it, in every document, is lost.
     pub fn lose(&self, file: &FilePath) {
+        self.change_each(|document| document.clone().with_nothing_to_save_in(file));
         self.change_those_with(file, |name, document| {
             Some(document.with_its_file_gone(name, file))
         });
@@ -266,7 +273,6 @@ impl HeldDocuments {
     /// The away blocks of the file wait for a save no more, whoever saved it. One that is at another version by now
     /// goes on waiting: a person may have changed the file since, and `save_document` finds out.
     pub fn saved(&self, file: &FilePath, version: Version, author: Author) {
-        let is_on_the_disk = |block: &Block| block.file() == file && block.has_followed_to(version);
         self.change_those_with(file, |name, document| {
             let told = DocumentEvent::FileSaved {
                 document: name.clone(),
@@ -274,7 +280,10 @@ impl HeldDocuments {
                 version,
                 author,
             };
-            Some((document.after_a_save(is_on_the_disk), vec![told]))
+            Some((document.clone(), vec![told]))
+        });
+        self.change_each(|document| {
+            document.after_a_save(|saved, followed_to| saved == file && followed_to == version)
         });
     }
 

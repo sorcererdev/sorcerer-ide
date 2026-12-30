@@ -50,7 +50,7 @@ impl Document {
         }
         let taken_out = match group.step {
             Step::Deleted => self.without_those_left_blank(had_text, texts),
-            Step::Typed | Step::TookOut => {
+            Step::Typed | Step::TookOut | Step::PutBack => {
                 BlocksTurned::of(self).without_these(&away.once_made, texts)
             }
         };

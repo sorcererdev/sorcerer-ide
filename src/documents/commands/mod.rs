@@ -15,5 +15,6 @@ pub mod restore_documents;
 pub mod save_document;
 pub mod tell;
 pub mod type_in_blocks;
+pub mod type_in_files;
 pub mod undo;
 // spellbook:end files-of-a-folder

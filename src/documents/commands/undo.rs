@@ -39,6 +39,9 @@ pub struct Undone {
     /// The blocks whose text the person does not see: those that were to be shown again and stayed away, as
     /// their text is not there on its own, and those that had a text which this call changed and no shown block has.
     pub stayed_away: Vec<BlockNumber>,
+    /// The files in which the turn of a text put back by `type_in_files` changed a text that no shown block has.
+    /// Empty for any other group, as what is typed is always typed in a block.
+    pub files_unseen: Vec<FilePath>,
 }
 
 /// The `undo` command: takes the newest group of typed edits of a document back, whoever typed them,
@@ -254,6 +257,7 @@ fn turned(turning: Turning) -> Changed<Turned> {
     let away_now = blocks.away_from_now_on(*way, &group.away);
     let unseen = turning.changed_unseen(&followed, &blocks.shown);
     let stayed_away: BTreeSet<_> = blocks.stayed_away.iter().copied().chain(unseen).collect();
+    let files_unseen = turning.files_changed_unseen(&followed, &blocks.shown);
     Changed {
         tells: blocks.told(name, &texts),
         outcome: Turned {
@@ -263,6 +267,7 @@ fn turned(turning: Turning) -> Changed<Turned> {
                 changes: followed.changes,
                 shown: blocks.shown,
                 stayed_away: stayed_away.into_iter().collect(),
+                files_unseen: files_unseen.into_iter().collect(),
             },
         },
         document: blocks
@@ -298,7 +303,19 @@ impl Turning {
     fn changed_unseen(&self, followed: &Followed, shown: &[BlockNumber]) -> BTreeSet<BlockNumber> {
         match self.group.step {
             Step::Deleted => BTreeSet::new(),
-            Step::Typed | Step::TookOut => followed.changed_unseen(shown),
+            Step::Typed | Step::TookOut | Step::PutBack => followed.changed_unseen(shown),
+        }
+    }
+
+    /// The files whose text the turn changed where nobody sees it, for a text that was put back in files.
+    fn files_changed_unseen(
+        &self,
+        followed: &Followed,
+        shown: &[BlockNumber],
+    ) -> BTreeSet<FilePath> {
+        match self.group.step {
+            Step::PutBack => followed.files_changed_unseen(shown),
+            Step::Typed | Step::TookOut | Step::Deleted => BTreeSet::new(),
         }
     }
 }
