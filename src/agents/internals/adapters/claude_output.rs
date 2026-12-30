@@ -113,7 +113,8 @@ impl Line {
 fn said_in(block: &Value) -> Option<ProgramSaid> {
     match block["type"].as_str()? {
         "text" => Some(ProgramSaid::Words(block["text"].as_str()?.to_string())),
-        "tool_use" => called(block["name"].as_str()?),
+        // A tool of the service behind the program is a `server_tool_use`.
+        "tool_use" | "server_tool_use" => called(block["name"].as_str()?),
         _ => None,
     }
 }

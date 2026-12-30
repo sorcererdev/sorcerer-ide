@@ -532,13 +532,18 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   once; from then on `name_client` changes nothing in that session's name. A ticket that is wrong, used or
   withdrawn (`expect_no_more`) ends the connection with no reply, and a claim on a later line does nothing.
   `session_of_ticket` says which session it was. A ticket is in no message, log or file, and printing one for a
-  developer gives `Ticket(..)`. It keeps sessions apart; it is no wall against the user's own processes, which `ps` shows it to.
+  developer gives `Ticket(..)`. `ps` can show it to every user of the computer. That is harmless: another user cannot
+  open the folder of the sockets, and the user's own processes can reach the core anyway. A ticket keeps sessions apart,
+  and is no wall against those.
 - **`AgentPrograms`** is the port of `agents` for the programs that the core starts: `start_program` gives one an
   instruction, a ticket and the names of the tools it may call, and tells the caller what it says: the agent's words, the
   tools it calls, and last of all, always and once, that it has ended. `stop_program` returns at once. The adapter runs the
   person's `claude`, which it finds in the absolute folders of PATH, in the repository's root:
   - The instruction goes to its standard input and is never an argument. Its command line (`claude_command.rs`) takes
-    away every tool but the core's, every other server and the person's hooks. Its error stream goes nowhere.
+    away every tool but the core's, every other server, the services connected to the person's account and the person's
+    hooks. It has the program read the person's own settings only: a settings file of the repository can name a command
+    to run, and an agent could write one. So the instruction tells the agent to read the repository's `CLAUDE.md` or
+    `AGENTS.md` with its tools. Its error stream goes nowhere.
   - Each program has one thread that starts it, hears it, signals it and takes note of its death, so no signal can go to
     another process that got its number. Three more wait for it: one writes the input, one reads the output, one waits for
     the death. When the first one panics the program is killed, and its end is told all the same.

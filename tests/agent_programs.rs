@@ -125,8 +125,10 @@ fn the_command_line_is_this() {
             "--permission-prompts",
             "none",
             "--disable-slash-commands",
+            "--setting-sources",
+            "user",
             "--settings",
-            r#"{"disableAllHooks":true,"enableArtifact":false}"#,
+            r#"{"disableAllHooks":true,"disableClaudeAiConnectors":true,"enableArtifact":false}"#,
             "--session-id",
             "00000000-0000-4000-8000-000000000002",
         ]
@@ -172,6 +174,16 @@ fn a_run_that_works() {
             answered("Done. Should I add a test?"),
         ]
     );
+}
+
+/// Such a tool runs at the service behind the program, which names its call in another way.
+#[test]
+fn a_tool_of_the_service_counts_as_another_tool() {
+    let called = line(&json!({"type": "assistant", "message": {"content": [
+        {"type": "server_tool_use", "id": "t", "name": "web_search", "input": {}}]}}));
+    let other = ToolCalled::Other("web_search".to_string());
+    let no_answer = failed(WhyFailed::NoAnswer);
+    assert_eq!(heard_of(called), [ProgramSaid::Called(other), no_answer]);
 }
 
 #[test]

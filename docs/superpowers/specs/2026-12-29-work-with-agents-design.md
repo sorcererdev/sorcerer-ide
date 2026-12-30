@@ -269,12 +269,16 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
 
 ### As built: where it differs from the above
 1. **Told apart by a ticket, not by a number.** Any process of the user could say `--task 2` in time. The bridge says a
-   ticket: 32 random hex digits, good for one session. `ps` shows it to the same user, who can reach the core's socket
-   anyway: it keeps sessions apart, and is no wall against that user.
+   ticket: 32 random hex digits, good for one session. `ps` can show it to every user of the computer. Another user cannot
+   open the folder of the core's sockets, and the same user can reach the core anyway: the ticket keeps sessions apart, and
+   is no wall against that user.
 2. **Only the core's tools needs more flags.** By the documentation, `--strict-mcp-config` still loads the servers that come
-   with the program, and hooks run. So `--settings '{"disableAllHooks":true,"enableArtifact":false}'`, `--no-chrome` and
-   `--disallowedTools mcp__easel` (its tool for charts) are given too. Hooks that an organization manages still run. A call
-   of a tool that is not the core's stops the task: that tells of a leak, and does not prevent it.
+   with the program, and hooks run. So `--settings` turns off the hooks, the pages it can publish and the services connected
+   to the person's account, and `--no-chrome` and `--disallowedTools mcp__easel` (its tool for charts) are given too. With
+   `--setting-sources user` no settings file of the repository is read: one can name a command to run, and an agent could
+   write it with the core's tools. The program then perhaps reads no `CLAUDE.md` by itself, so the agent is told to read it
+   with its tools. Hooks that an organization manages still run. A call of a tool that is not the core's stops the task:
+   that tells of a leak, and does not prevent it.
 3. **The command of the tool server is the running core's own path,** as `sorcerer-ide` in PATH may be another version.
 4. **The core reads PATH,** and nothing else of the environment, to find `claude`. Only absolute entries count, as a
    relative one would run a file of the repository.

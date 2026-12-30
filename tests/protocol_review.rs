@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::Arc;
 
-use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::agents::main::{Agents, TestPrograms};
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
@@ -27,6 +27,7 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::{Author, FilePath, SessionNumber};
 use support::lines_of_nodes::{NodesRequest, nodes};
+use support::task_core::{answers, connects, ticket_of};
 use support::watched_core::{WatchedCore, next, next_ones, typed_at};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, held};
 
@@ -191,7 +192,7 @@ fn the_list_names_the_agent_the_definition_and_the_lines() {
 
 #[test]
 fn an_agent_of_an_earlier_run_is_told_apart() {
-    let (protocol, _) = next_core_after_a_saved_comment();
+    let protocol = next_core_after_a_saved_comment().protocol;
 
     let listed = groups(&protocol);
     assert_eq!(listed.len(), 1);
@@ -201,12 +202,43 @@ fn an_agent_of_an_earlier_run_is_told_apart() {
     );
 }
 
+/// The task's agent is session 1 of this run, and what is to review was written by session 1 of the run before.
+#[test]
+fn a_session_of_an_earlier_run_is_of_no_task() {
+    let core = next_core_after_a_saved_comment();
+    adds_the_whole(&core.protocol, A_PATH);
+    let block = first_block(&core.protocol);
+    let give = Request::GiveTask {
+        document: "main".to_string(),
+        block: block.number,
+        version: block.version,
+        last_change: block.last_change,
+        finding: block.finding,
+        range: (0, 0),
+        instruction: "x".to_string(),
+    };
+    let given = answer(&core.protocol, give);
+    assert!(
+        matches!(given, Reply::Ok(Answer::TaskGiven { .. })),
+        "{given:?}"
+    );
+
+    let session = connects(&core.agents, ticket_of(&core.programs, 0));
+    core.programs.prints(0, answers("Done."));
+    core.programs.ends(0);
+
+    assert_eq!(session, Some(SessionNumber::FIRST));
+    let listed = groups(&core.protocol);
+    assert_eq!((listed.len(), listed[0].by[0].session), (1, 1));
+    assert_eq!(listed[0].task, None);
+}
+
 /// The protocol of a core that began after another in which session 1 put a comment in `now` and saved it.
-fn next_core_after_a_saved_comment() -> (Protocol, Arc<Review>) {
+fn next_core_after_a_saved_comment() -> CoreWithAStore {
     let store = TestStore::default();
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
-    let (_, review) = protocol_with(workspace, &store, |workspace| {
+    let first_core = protocol_with(workspace, &store, |workspace| {
         replaces(
             workspace,
             AGENT,
@@ -219,11 +251,18 @@ fn next_core_after_a_saved_comment() -> (Protocol, Arc<Review>) {
         };
         save_file(workspace, &save).unwrap();
     });
-    follow_changes(&review, &announced.take());
-    keep_review(&review);
+    follow_changes(&first_core.review, &announced.take());
+    keep_review(&first_core.review);
     let (workspace, next_disk) = Workspace::in_memory();
     next_disk.write(A_PATH, &VERSION_A.replace(NOW, NOW_COMMENTED));
     protocol_with(workspace, &store, |_| {})
+}
+
+struct CoreWithAStore {
+    protocol: Protocol,
+    review: Arc<Review>,
+    agents: Arc<Agents>,
+    programs: TestPrograms,
 }
 
 const NOW: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
@@ -233,10 +272,11 @@ fn protocol_with(
     workspace: Workspace,
     store: &TestStore,
     first: impl FnOnce(&Workspace),
-) -> (Protocol, Arc<Review>) {
+) -> CoreWithAStore {
     let workspace = Arc::new(workspace);
     let clock = Arc::new(FixedClock::at(std::time::SystemTime::UNIX_EPOCH));
-    let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
+    let (agents, programs) = Agents::in_memory_with_programs(Arc::clone(&clock) as Arc<_>);
+    let agents = Arc::new(agents);
     let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let review = Arc::new(Review::in_memory_with(
         Arc::clone(&workspace),
@@ -248,8 +288,19 @@ fn protocol_with(
     let tasks = support::tasks_over(&agents, &documents);
     restore_review(&review).unwrap();
     first(&workspace);
-    let protocol = Protocol::in_memory(workspace, agents, documents, Arc::clone(&review), tasks);
-    (protocol, review)
+    let protocol = Protocol::in_memory(
+        workspace,
+        Arc::clone(&agents),
+        documents,
+        Arc::clone(&review),
+        tasks,
+    );
+    CoreWithAStore {
+        protocol,
+        review,
+        agents,
+        programs,
+    }
 }
 
 // The push
@@ -429,7 +480,7 @@ fn a_block_of_a_renamed_file_has_its_marks() {
 
 #[test]
 fn a_block_of_the_next_core_has_the_marks_that_were_kept() {
-    let (protocol, _) = next_core_after_a_saved_comment();
+    let protocol = next_core_after_a_saved_comment().protocol;
 
     adds_the_whole(&protocol, A_PATH);
 

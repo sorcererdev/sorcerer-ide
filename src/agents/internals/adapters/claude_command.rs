@@ -17,7 +17,10 @@ pub const TOOLS_OF_THE_CORE: &str = "mcp__sorcerer__";
 /// - `--tools ""` takes the built-in tools away. `--strict-mcp-config` has it load no server that the person or the
 ///   repository has set up. The few that come with it are turned off one by one: publishing pages, the browser and
 ///   charts.
-/// - `--settings` turns off the hooks, which are commands of the person's that would run at each step.
+/// - `--setting-sources user` leaves the settings files of the repository unread. They can name commands to run, and an
+///   agent could write one with the core's tools.
+/// - `--settings` turns off the hooks, which are commands of the person's that would run at each step, and the services
+///   that are connected to their account.
 /// - `dontAsk` with `none` refuses every call that is not one of the ten, and waits for nobody.
 pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
     [
@@ -40,6 +43,8 @@ pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
         "--permission-prompts",
         "none",
         "--disable-slash-commands",
+        "--setting-sources",
+        "user",
         "--settings",
         &settings(),
         "--session-id",
@@ -70,5 +75,10 @@ fn tools_it_may_call(start: &ProgramStart) -> String {
 }
 
 fn settings() -> String {
-    json!({"disableAllHooks": true, "enableArtifact": false}).to_string()
+    json!({
+        "disableAllHooks": true,
+        "disableClaudeAiConnectors": true,
+        "enableArtifact": false,
+    })
+    .to_string()
 }

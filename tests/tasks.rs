@@ -21,7 +21,7 @@ use sorcerer_ide::tasks::queries::tasks_now::tasks_now;
 use sorcerer_ide::tasks::{State, TaskNumber, TasksRefusal, Why};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::{Author, FilePath, TextEdit, TimeOfTheVersion, short_id};
-use support::task_core::{TaskCore, answers, calls, in_now, says};
+use support::task_core::{TaskCore, answers, calls, connects, in_now, says};
 use support::{A_PATH, VERSION_A, review_over};
 
 const NODES: &str = "mcp__sorcerer__nodes";
@@ -153,6 +153,21 @@ fn a_missing_program_leaves_no_task() {
     for _ in 0..4 {
         core.gives("x");
     }
+}
+
+/// The tickets are counted in tests, so the first one of two cores is the same.
+#[test]
+fn the_ticket_of_a_refused_start_is_no_good() {
+    let that_starts = TaskCore::new();
+    that_starts.gives("x");
+    let first_ticket = that_starts.ticket_of(0);
+
+    let core = TaskCore::new();
+    core.programs.refuse_the_next(NotStarted::NotFound);
+    core.try_to_give("x").unwrap_err();
+
+    assert_eq!(connects(&core.agents, first_ticket.clone()), None);
+    assert!(connects(&that_starts.agents, first_ticket).is_some());
 }
 
 #[test]

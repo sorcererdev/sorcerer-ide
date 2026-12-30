@@ -11,8 +11,8 @@ use crate::agents::internals::domain::program_start::{NotStarted, ProgramStart};
 /// the program that the person has installed; in tests, with a double whose output the test writes.
 pub trait AgentPrograms: Send + Sync {
     /// Starts one. What it says is told to `heard`, one thing after the other, and may be before this has returned. The
-    /// last thing told, always and once, is that it has ended, when no process of it is left. When it is not started
-    /// nothing is told.
+    /// last thing told, always and once, is that it has ended. A process that it started itself may still be there then. When
+    /// it is not started nothing is told.
     fn start(
         &self,
         start: &ProgramStart,
