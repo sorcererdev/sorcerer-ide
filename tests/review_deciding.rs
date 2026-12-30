@@ -277,6 +277,18 @@ fn a_change_of_the_disk_that_nobody_knew_of_is_taken_in_first() {
     assert_eq!(core.text(A_PATH), format!("// From the disk.\n{VERSION_A}"));
 }
 
+/// Another editor writes a line where an agent took one out. That line is not the agent's.
+#[test]
+fn a_reject_leaves_a_line_that_the_disk_put_where_an_agent_took_one_out() {
+    let core = ReviewCore::over(A_PATH, "1\n2\n3\n");
+    core.replaces(FIRST, A_PATH, "2\n", "");
+    core.takes_the_disks(Author::Disk, A_PATH, "1\nmine\n3\n");
+
+    core.reject(&read_all(&core));
+
+    assert_eq!(core.text(A_PATH), "1\n2\nmine\n3\n");
+}
+
 /// An agent has put a line below the last one, which had no line end. The person rejects it all, and then only the first
 /// of two lines, with a line of their own below it.
 #[test]

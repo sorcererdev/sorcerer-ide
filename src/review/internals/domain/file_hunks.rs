@@ -38,8 +38,8 @@ enum Whose {
     Agents(BTreeSet<AgentSeen>),
     /// Typed by a person: the lines it touches are reviewed.
     Persons,
-    /// Made by the disk, which reviews nothing. Where it touches a hunk, or puts lines at the place of one that has no
-    /// new ones, it becomes part of it: `git checkout` puts back there what an agent had taken out. A line that it takes
+    /// Made by the disk, which reviews nothing. Where it touches a hunk, or puts back the lines of one that has no new
+    /// ones, it becomes part of it, as with `git checkout`. A line that it takes
     /// out of a hunk and puts in elsewhere stays to be reviewed there.
     TheDisks,
     /// Made by an undo of a change that did nothing to the hunks. It reviews nothing either.
@@ -284,7 +284,7 @@ fn after_one(
 ) -> Vec<HeldHunk> {
     let edit = &step.lines;
     let is_touched = |hunk: &HeldHunk| hunk.is_touched_by(edit);
-    let is_filled = |hunk: &HeldHunk| hunk.has_its_place_filled_by(edit);
+    let is_filled = |hunk: &HeldHunk| hunk.gets_its_lines_back_by(step);
     match whose {
         Whose::Agents(agents) => {
             let (joined, others) = apart(hunks, |hunk| hunk.borders(edit));

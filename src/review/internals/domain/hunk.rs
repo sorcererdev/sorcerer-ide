@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::kernel::text::Text;
 
 use super::agent::AgentSeen;
-use super::line_edit::{LineEdit, equal_ends, lines_of};
+use super::line_edit::{LineEdit, Step, equal_ends, lines_of};
 
 /// The number of a hunk: 1 for the first of its file, and never used for another there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,9 +116,16 @@ impl HeldHunk {
         edit.first <= self.end() && self.first_line <= edit.end()
     }
 
-    /// Whether `edit` puts lines exactly where this one has none.
-    pub fn has_its_place_filled_by(&self, edit: &LineEdit) -> bool {
-        self.new_lines == 0 && edit.taken == 0 && edit.first == self.first_line
+    /// Whether this one has no new lines and `step` puts its old ones back there, as `git checkout` does. One with no old
+    /// lines either waits for those of the agent that the disk took away, and takes any for them: which they were is not
+    /// kept, and what is in doubt is to review.
+    pub fn gets_its_lines_back_by(&self, step: &Step) -> bool {
+        let edit = &step.lines;
+        let is_at_its_place =
+            self.new_lines == 0 && edit.taken == 0 && edit.first == self.first_line;
+        let has_its_lines =
+            || self.old.is_empty() || self.old[..] == lines_of(&step.after, edit.first, edit.put);
+        is_at_its_place && has_its_lines()
     }
 
     /// Whether `edit` touches it, or it has no new lines and its place is where the lines that go begin or end.
