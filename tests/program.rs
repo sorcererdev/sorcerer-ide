@@ -1618,7 +1618,7 @@ fn stop_ends_the_core_with_a_watcher_connected() {
 
     core.ended_well();
     let soon = Instant::now() + LONGEST_WAIT;
-    assert_eq!(next_message(&watched, Some(soon)), Err(LinkError::NoCore));
+    assert_eq!(next_but_a_reading(&watched, soon), Err(LinkError::NoCore));
 }
 
 // The documents are kept
