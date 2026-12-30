@@ -2,11 +2,13 @@
 //! window over them, and keys to press. Each test file uses some of these, so an unused one is not a fault.
 #![allow(dead_code, unused_imports)]
 
+pub mod chance;
 pub mod core;
 pub mod keys;
 pub mod link;
 pub mod window;
 
+pub use chance::Chance;
 pub use core::{A_PATH, Settled, TestCore, VERSION_A, WAIT};
 pub use keys::{J_K, goes_on, held_down, key_down, press_as_reported};
 pub use link::{Answers, TestLink};

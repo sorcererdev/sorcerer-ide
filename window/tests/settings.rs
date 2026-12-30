@@ -55,3 +55,39 @@ fn a_file_that_cannot_be_read_gives_its_notice() {
     let read = movement_at_start(Some(Err(why.clone())));
     assert_eq!(read, (Movement::Smooth, Some(why)));
 }
+
+/// Text that is no TOML, or TOML that no one means to write: a notice of one row at most.
+#[test]
+fn an_odd_file_has_at_most_a_notice_of_one_row() {
+    for text in [
+        "\0",
+        "=",
+        "é = 1",
+        "\"\" = 1",
+        "movement",
+        "movement = é",
+        "movement = {}",
+        "movement = nan",
+        "movement = 1979-05-27",
+        "movement = [\"none\",\n\"é\"]",
+        "movement = \"none\"\nmovement = \"none\"",
+        "movement.a = 1",
+        "[movement]\nx = 1\n",
+        "[movement.é.\"x\"]\n",
+        "[[movement]]\n",
+        "\u{feff}movement = 3",
+    ] {
+        let (movement, notice) = movement_of(text);
+        assert_eq!(movement, Movement::Smooth, "{text:?}");
+        let notice = notice.unwrap_or_else(|| panic!("no notice for {text:?}"));
+        assert!(!notice.contains('\n'), "{notice:?}");
+    }
+    for text in [
+        "\u{feff}movement = \"none\"",
+        "movement = \"none\"\r\n",
+        "\"movement\" = 'none'",
+        "movement = \"\"\"none\"\"\"",
+    ] {
+        assert_eq!(movement_of(text), (Movement::None, None), "{text:?}");
+    }
+}

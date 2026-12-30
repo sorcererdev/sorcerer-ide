@@ -1379,7 +1379,8 @@ names them.
   no text to point at. `listeners.rs`
   turns GPUI's key, mouse and wheel events into the view's inputs: a key press becomes a `KeyPress`
   (name, modifiers and the character typed, never a control character), a left press a click and a move
-  with the button held a drag, sent only when the character under the pointer changes.
+  with the button held a drag, sent only when the character under the pointer changes. A drag begins once the pointer
+  is more than 3 px from where the button went down, so the shake of a hand after a click selects nothing.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
   clipboard through GPUI, closing the window) and follows the system's light or dark setting. It decides
   nothing about what a key means. A **theme** (`theme.rs`) is data: a name and two palettes, one for a

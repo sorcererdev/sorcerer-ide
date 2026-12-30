@@ -93,7 +93,7 @@ fn listen_to_the_button_going_down(
         if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
             let pointer = text_now(&document, bounds, window, cx).pointer_at(event.position);
             document.update(cx, |document, cx| {
-                document.button_pressed(pointer, window, cx)
+                document.button_pressed(event.position, pointer, window, cx)
             });
         }
     });
@@ -111,7 +111,7 @@ fn listen_to_the_pointer_moving(
                 text_now(&document, bounds, window, cx).pointer_nearest_to(event.position)
         {
             document.update(cx, |document, cx| {
-                document.pointer_dragged(pointer, window, cx)
+                document.pointer_dragged(event.position, pointer, window, cx)
             });
         }
     });

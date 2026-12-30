@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui::{
-    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Render,
-    ScrollDelta, Subscription, Task, Window, WindowAppearance,
+    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, Pixels, Point,
+    Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
 };
 use sorcerer_ide_view::effect::{ColorsOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
@@ -61,9 +61,9 @@ pub struct DocumentWindow {
     pub(crate) marked_by_the_system: Option<String>,
     rows_told: Option<usize>,
     wheel: Wheel,
-    /// Where the view was last told the pointer is, while the left button is held and went down on
-    /// the text.
-    held_at: Option<Pointer>,
+    /// The left button, while it is held and went down on the text. `None` when it went down off the text, or
+    /// was let go.
+    held: Option<HeldButton>,
     focus: FocusHandle,
     last_key: Option<KeyPress>,
     theme: Theme,
@@ -128,7 +128,7 @@ impl DocumentWindow {
             marked_by_the_system: None,
             rows_told: None,
             wheel: Wheel::default(),
-            held_at: None,
+            held: None,
             focus,
             last_key: None,
             theme: flatwhite::theme(),
@@ -266,38 +266,51 @@ impl DocumentWindow {
         }
     }
 
-    /// The left button went down on `pointer`, or off the text when that is `None`. On the text it
-    /// is a click, and a drag may follow.
+    /// The left button went down at `position`, which is on `pointer` in the text, or `None` when that is off
+    /// the text. On the text it is a click, and a drag may follow.
     pub(crate) fn button_pressed(
         &mut self,
+        position: Point<Pixels>,
         pointer: Option<Pointer>,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        self.held_at = pointer;
+        self.held = pointer.map(|told| HeldButton {
+            told,
+            still_at: Some(position),
+        });
         if let Some(pointer) = pointer {
             self.take(Input::Click(pointer), window, cx);
         }
     }
 
-    /// The pointer moved with the left button held, and `pointer` is the nearest place in the text.
-    /// It is a drag when the button went down on the text and the pointer is over another character
-    /// than before: the smallest shake of a hand after a click selects nothing.
+    /// The pointer moved to `position` with the left button held, and `pointer` is the nearest place in the text.
+    /// It is a drag when the button went down on the text and the pointer has once been more than [`A_SHAKE`]
+    /// from where it went down, and is over another character than before: the shake of a hand after a click selects
+    /// nothing.
     pub(crate) fn pointer_dragged(
         &mut self,
+        position: Point<Pixels>,
         pointer: Pointer,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        if self.held_at.is_some_and(|before| before != pointer) {
-            self.held_at = Some(pointer);
+        let Some(held) = self.held.map(|held| held.moved_to(position)) else {
+            return;
+        };
+        self.held = Some(held);
+        if held.drags_to(pointer) {
+            self.held = Some(HeldButton {
+                told: pointer,
+                ..held
+            });
             self.take(Input::Drag(pointer), window, cx);
         }
     }
 
     /// The button was let go: what moves now is no drag.
     pub(crate) fn button_let_go(&mut self) {
-        self.held_at = None;
+        self.held = None;
     }
 
     /// Takes what a person did: the view takes `input`, what it then asks goes to the core, and the reply is
@@ -433,5 +446,35 @@ impl Wheel {
         let rows = (turned / LINE_HEIGHT).trunc();
         let left_over = turned - LINE_HEIGHT * rows;
         (Wheel { left_over }, rows as i32)
+    }
+}
+
+/// How far a hand can shake after a click before it drags: less than half a column, which is 7.8 pixels wide.
+const A_SHAKE: Pixels = px(3.);
+
+/// The left button, held since it went down on the text.
+#[derive(Clone, Copy, Debug)]
+struct HeldButton {
+    /// Where in the text the view was last told that the pointer is.
+    told: Pointer,
+    /// The point of the screen where the button went down, until the pointer has left it. The text can slide on
+    /// under a hand that is still, so the place in the text does not say whether the hand has moved.
+    still_at: Option<Point<Pixels>>,
+}
+
+impl HeldButton {
+    /// The button once the pointer has moved to `position`.
+    fn moved_to(self, position: Point<Pixels>) -> HeldButton {
+        let is_a_shake =
+            |down_at: &Point<Pixels>| (position - *down_at).magnitude() <= A_SHAKE.into();
+        HeldButton {
+            still_at: self.still_at.filter(is_a_shake),
+            ..self
+        }
+    }
+
+    /// Whether the pointer, which is now on `pointer`, drags there.
+    fn drags_to(&self, pointer: Pointer) -> bool {
+        self.still_at.is_none() && self.told != pointer
     }
 }

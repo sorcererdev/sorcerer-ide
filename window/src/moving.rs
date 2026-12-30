@@ -109,15 +109,16 @@ impl Moving {
         }
     }
 
-    /// The text's distance from its place in `homes`. It is a screen of rows at most. Where more rows than that were
-    /// scrolled at once, the text of before is nowhere near, and only the last row of the way is left to slide.
+    /// The text's distance from its place in `homes`. It is a screen of rows at most. Where that many were scrolled
+    /// at once, the text of before is nowhere near, and only the last row of the way is left to slide. A screen is the
+    /// smaller of the one before and the one now: an open list leaves the text fewer rows, and no others were painted.
     fn text_from(&self, homes: &Homes) -> Away {
         let (Some(before), Some(now)) = (self.homes.scrolled, homes.scrolled) else {
             return Away::default();
         };
         let rows = (now - before) as f32;
-        let screen = homes.rows as f32;
-        if rows.abs() > screen {
+        let screen = homes.rows.min(self.homes.rows) as f32;
+        if rows.abs() >= screen {
             return Away::of(LINE_HEIGHT * ROWS_OF_A_FAR_SLIDE * rows.signum());
         }
         self.text

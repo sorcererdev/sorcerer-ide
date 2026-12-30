@@ -24,7 +24,7 @@ pub const SHORT_GLIDE: Duration = Duration::from_millis(40);
 /// The most columns of a short glide, all on one row.
 pub const COLUMNS_OF_A_SHORT_GLIDE: f32 = 2.;
 
-/// How many rows of the way slide where it is longer than a screen, as after `G`: the last one.
+/// How many rows of the way slide where it is a screen or longer, as after `G`: the last one.
 pub const ROWS_OF_A_FAR_SLIDE: f32 = 1.;
 
 /// What is at most this far from its place, and slow, is there.

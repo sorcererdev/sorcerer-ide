@@ -52,7 +52,7 @@ and the text slides beneath it, clipped to the rows between it and the open list
 | Cursor, its back corners | 0.150 s | 0.150 s | `GLIDE` |
 | Cursor, its front corners | 0 (`trail_size` 1.0) | 0.075 s (a trail of 0.5) | `GLIDE_IN_FRONT` |
 | Cursor, up to 2 columns on one row | 0.04 s | 0.04 s | `SHORT_GLIDE`, `COLUMNS_OF_A_SHORT_GLIDE` |
-| Far: more than a screen of rows | the last 1 row slides | the same | `ROWS_OF_A_FAR_SLIDE` |
+| Far: a screen of rows or more | the last 1 row slides | the same | `ROWS_OF_A_FAR_SLIDE` |
 | At rest | 0.01 row, 0.01 pixel | 0.25 pixel, for all | `AT_REST` |
 | Longest step of one paint | goes on in steps of 1/120 s | 1/30 s | `LONGEST_STEP` |
 
@@ -150,7 +150,10 @@ Files are changed through the core's tools; `spellbook sync` adds the modules. E
 
 - **The panel** of the changes to review is drawn in place of the text, and its rows, its own scrolling and the row with
   its cursor do not move smoothly. It needs no case of its own: it is "what was not on the screen has no distance".
-- **The far case** is a scroll of more rows than there are for the text in sight. An open list leaves the text fewer.
+- **The far case** is a scroll of as many rows as there are for the text in sight, or more. An open list leaves the text
+  fewer. The smaller of the rows before and after counts, as no others were painted.
+- **A drag** begins once the pointer is more than 3 pixels from where the button went down. The text slides on under a
+  hand that is still, so the line under the pointer does not say that the hand has moved.
 - **A short glide** is judged when the cursor's place changes, by what is left of the way: at most 2 columns, on one row.
   So letters typed fast are short glides, and one typed while the cursor still comes from another row is none.
 - **The switch** is read in `start.rs` and not in the window's own code, so no test asks the Mac it runs on.

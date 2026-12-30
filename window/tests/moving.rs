@@ -171,6 +171,23 @@ fn of_a_way_longer_than_a_screen_the_last_row_slides() {
     assert_near(up.text_away(), -ROW);
 }
 
+/// The list left the text 9 rows, and no other was painted. Of 10 rows to go one was never seen, also once the list has
+/// closed. 9 rows slide from there as they do anywhere.
+#[test]
+fn from_an_open_list_a_screen_is_the_rows_it_left() {
+    let beside_a_list = Homes {
+        rows: 10,
+        ..homes_without_a_cursor(0)
+    };
+    let start = Moving::at_rest(beside_a_list);
+
+    let far = start.clone().after(homes_without_a_cursor(10), AT_ONCE);
+    let near = start.after(homes_without_a_cursor(9), AT_ONCE);
+
+    assert_near(far.text_away(), ROW);
+    assert_near(near.text_away(), 9. * ROW);
+}
+
 /// A panel stands over the text: what is scrolled behind it, or while it closes, was not on the screen.
 #[test]
 fn text_that_was_not_on_the_screen_is_drawn_in_its_place() {

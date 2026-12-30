@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    Entity, InputEvent, Modifiers, MouseButton, MouseDownEvent, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, point, px,
+    Entity, InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px,
 };
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::sorcerer_ide::workspace::{Author, SessionNumber};
@@ -17,8 +17,8 @@ use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::Painted;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use support::{
-    A_PATH, TestCore, VERSION_A, click, cursor_painted, frames_until_it_rests, last_painted,
-    moving_window_of_20_rows, next_frame, on_row, window_of_20_rows,
+    A_PATH, TestCore, VERSION_A, character_width, click, cursor_painted, frames_until_it_rests,
+    is_near, last_painted, moving_window_of_20_rows, next_frame, on_row, window_of_20_rows,
 };
 
 /// The rows of half a window of 19.
@@ -51,6 +51,60 @@ fn wheel_down(rows: f32) -> ScrollEvent {
         delta: ScrollDelta::Pixels(point(px(0.), -LINE_HEIGHT * rows)),
         ..ScrollEvent::default()
     }
+}
+
+fn button_down(position: Point<Pixels>) -> MouseDownEvent {
+    MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    }
+}
+
+fn move_with_the_button_held(position: Point<Pixels>) -> MouseMoveEvent {
+    MouseMoveEvent {
+        position,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::default(),
+    }
+}
+
+/// `count` lines of code, `// 1` and on, each long enough to drag over.
+fn lines_of_comment(count: usize) -> String {
+    (1..=count)
+        .map(|line| format!("// {line} of them\n"))
+        .collect()
+}
+
+/// What the text does as a person clicks, half a window down.
+#[derive(Clone, Copy, Debug)]
+enum TheText {
+    Slides,
+    IsAtRest,
+    /// The movement is off.
+    NeverSlides,
+}
+
+const TEXTS: [TheText; 3] = [TheText::Slides, TheText::IsAtRest, TheText::NeverSlides];
+
+/// A window over `core` that was just scrolled down by half of it.
+fn window_where<'a>(
+    the_text: TheText,
+    core: &TestCore,
+    cx: &'a mut TestAppContext,
+) -> (Entity<DocumentWindow>, &'a mut VisualTestContext) {
+    let settled = core.settled_view(A_PATH);
+    let (window, cx) = match the_text {
+        TheText::NeverSlides => window_of_20_rows(settled, cx),
+        TheText::Slides | TheText::IsAtRest => moving_window_of_20_rows(settled, cx),
+    };
+    cx.simulate_keystrokes("ctrl-d");
+    if let TheText::IsAtRest = the_text {
+        frames_until_it_rests(cx);
+    }
+    (window, cx)
 }
 
 /// The lines that leave are drawn above those that come, and all of them where they were at first.
@@ -111,6 +165,42 @@ fn of_a_far_way_one_row_slides(cx: &mut TestAppContext) {
     assert_eq!((painted.text_away, beside(&painted)), (LINE_HEIGHT, vec![]));
 }
 
+/// The rows in sight below the header that nothing is drawn on, by the row each would be on.
+fn empty_rows(painted: &Painted) -> Vec<i64> {
+    let away = painted.text_away / LINE_HEIGHT;
+    let rows = painted.frame.rows.len() as i64;
+    let in_sight = 1 - away.ceil() as i64..rows - away.floor() as i64;
+    let is_drawn = |row: i64| {
+        (1..rows).contains(&row) || painted.rows_beside.iter().any(|beside| beside.row == row)
+    };
+    in_sight.filter(|row| !is_drawn(*row)).collect()
+}
+
+/// The list of the lines found leaves the text 16 rows, with the header. From there 16 rows and more are a far
+/// way, though they are nearer than a screen without the list: what is between was never painted. Of a far way the one
+/// row that slides is empty.
+#[gpui::test]
+fn from_an_open_list_no_rows_slide_that_were_never_painted(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&lines_of_comment(300));
+    for (line, rows_scrolled, rows_to_slide) in [("3 3", 15, 15.), ("3 4", 16, 1.), ("3 5", 17, 1.)]
+    {
+        let (window, cx) = moving_window_of_20_rows(core.settled_view(A_PATH), cx);
+        cx.simulate_keystrokes("space s s");
+        cx.simulate_keystrokes(line);
+        let list = last_painted(&window, cx).frame;
+        assert!(list.choices.is_some());
+        assert_eq!((list.scrolled, list.rows.len()), (0, 16), "{line}");
+
+        cx.simulate_keystrokes("enter");
+
+        let painted = last_painted(&window, cx);
+        assert_eq!(painted.frame.scrolled, rows_scrolled, "{line}");
+        assert_eq!(painted.text_away, LINE_HEIGHT * rows_to_slide, "{line}");
+        let empty = empty_rows(&painted).len();
+        assert_eq!(empty, usize::from(rows_to_slide == 1.), "{line}");
+    }
+}
+
 /// 60 rows a second for a second: the text is behind, and never by more than a screen.
 #[gpui::test]
 fn turns_of_the_wheel_add_up(cx: &mut TestAppContext) {
@@ -152,18 +242,64 @@ fn a_click_before_the_wheel_is_painted_lands_on_the_line_that_is_seen(cx: &mut T
     let (window, cx) = moving_window_of_20_rows(core.settled_view(A_PATH), cx);
 
     cx.update(|window, cx| {
-        let pressed = MouseDownEvent {
-            button: MouseButton::Left,
-            position: on_row(14, px(1.)),
-            modifiers: Modifiers::default(),
-            click_count: 1,
-            first_mouse: false,
-        };
+        let pressed = button_down(on_row(14, px(1.)));
         window.dispatch_event(wheel_down(9.).to_platform_input(), cx);
         window.dispatch_event(pressed.to_platform_input(), cx);
     });
 
     assert_eq!(line_with_the_cursor(&window, cx), 14);
+}
+
+/// The hand shakes by one pixel, over the edge between two characters. While the text slides, another line has come
+/// under it since the click.
+#[gpui::test]
+fn a_shake_after_a_click_selects_nothing(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&lines_of_comment(300));
+    for the_text in TEXTS {
+        let (window, cx) = window_where(the_text, &core, cx);
+        let edge = character_width(&window, cx) * 4.;
+
+        cx.simulate_event(button_down(on_row(14, edge - px(0.5))));
+        for _ in 0..12 {
+            next_frame(Duration::from_micros(8_333), cx);
+        }
+        cx.simulate_event(move_with_the_button_held(on_row(14, edge + px(0.5))));
+
+        assert_eq!(last_painted(&window, cx).selected, [], "{the_text:?}");
+    }
+}
+
+#[gpui::test]
+fn a_drag_to_the_next_character_selects_both(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&lines_of_comment(300));
+    for the_text in TEXTS {
+        let (window, cx) = window_where(the_text, &core, cx);
+        let width = character_width(&window, cx);
+
+        cx.simulate_event(button_down(on_row(14, width * 3.5)));
+        cx.simulate_event(move_with_the_button_held(on_row(14, width * 4.5)));
+
+        let selected = last_painted(&window, cx).selected;
+        assert_eq!(selected.len(), 1, "{the_text:?}");
+        assert!(is_near(selected[0].from_x, width * 3.), "{the_text:?}");
+        assert!(is_near(selected[0].to_x, width * 5.), "{the_text:?}");
+    }
+}
+
+/// The hand has left the place of the click, so from then on the drag goes by what is drawn under it.
+#[gpui::test]
+fn a_drag_while_the_text_slides_goes_to_the_line_that_is_seen(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&lines_of_comment(300));
+    let (window, cx) = window_where(TheText::Slides, &core, cx);
+
+    cx.simulate_event(button_down(on_row(10, px(1.))));
+    next_frame(Duration::from_millis(100), cx);
+    let away = last_painted(&window, cx).text_away;
+    assert!(away > LINE_HEIGHT && away < LINE_HEIGHT * HALF);
+    cx.simulate_event(move_with_the_button_held(on_row(16, px(1.))));
+
+    let seen = (on_row(16, px(1.)).y - away) / LINE_HEIGHT;
+    assert_eq!(cursor_painted(&window, cx).row, seen as usize);
 }
 
 /// The cursor is on line 36, and an agent puts a line in above it: the window goes along at once.
