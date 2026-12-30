@@ -189,13 +189,28 @@ fn the_clipboards_first_line_goes_into_the_search() {
     assert_eq!(head(&view), 3);
 }
 
-/// The hidden blanks of an indented block are not drawn, so nobody can look for them.
+/// The hidden blanks of an indented block are not drawn, so a match of nothing else is none.
 #[test]
 fn blanks_that_are_hidden_are_not_found() {
     let mut view = view_of("    a b\n    c\n");
     press(&mut view, "/ space");
     assert_eq!(marks(&view), [(vec![1..2], Some(1..2)), (vec![], None)]);
     assert_eq!(head(&view), 5);
+}
+
+/// They are in the file, so a text that goes on from them into the line is there, and what is drawn of it is marked.
+#[test]
+fn a_text_that_begins_in_the_hidden_blanks_is_marked_from_the_left_edge() {
+    let mut view = view_of("    ab c\n    cd\n");
+    press(&mut view, "/ space c d");
+    assert_eq!(marks(&view), [(vec![], None), (vec![0..2], Some(0..2))]);
+    assert_eq!(head(&view), 13);
+
+    press(&mut view, "backspace enter");
+    assert_eq!(view.status(), "1 of 2");
+    assert_eq!(head(&view), 6);
+    press(&mut view, "n");
+    assert_eq!((view.status().as_ref(), head(&view)), ("2 of 2", 13));
 }
 
 #[test]

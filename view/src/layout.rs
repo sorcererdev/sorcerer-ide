@@ -265,7 +265,7 @@ struct BlockLayout {
     /// One level of its indentation.
     level: Level,
     colors: ShownColors,
-    /// The bytes that match what is looked for, in the text and what is drawn of it as they are now.
+    /// The drawn bytes that match what is looked for, in the text and what is hidden of it as they are now.
     matches: Vec<Range<usize>>,
 }
 
@@ -347,7 +347,8 @@ impl BlockLayout {
         BlockLayout { matches, ..self }
     }
 
-    /// The matches on each line as it is drawn, so that what is hidden of it is not searched.
+    /// The matches on each line as it is in the file, where the core looks too, and of each what is drawn. With four
+    /// blanks hidden, ` fn` in `    fn now` is marked as `fn`, and a match in the blanks alone is none.
     fn matches_of(&self, sought: &Sought, block: &WireBlock) -> Vec<Range<usize>> {
         (0..self.line_starts.count())
             .filter_map(|index| {
@@ -355,10 +356,14 @@ impl BlockLayout {
                     .line(block.number, &block.text, index, &self.hidden)
             })
             .flat_map(|line| {
-                let edge = line.edge();
+                let in_the_file = line.bytes();
                 sought
-                    .stretches_in(line.into_drawn_text())
-                    .map(move |stretch| edge + stretch.start..edge + stretch.end)
+                    .stretches_in(&block.text[in_the_file.clone()])
+                    .map(move |found| {
+                        in_the_file.start + found.start..in_the_file.start + found.end
+                    })
+                    .map(move |found| found.start.max(line.edge())..found.end)
+                    .filter(|drawn| !drawn.is_empty())
             })
             .collect()
     }
@@ -397,7 +402,7 @@ impl BlockLayout {
             return Row::Gap;
         };
         let matches = self.matches_in(line.bytes());
-        // A match is found in what is drawn, so each has its columns.
+        // Each match is what is drawn of it, so each has its columns.
         let found = line.columns_of(matches);
         let has_the_cursor =
             |found: &Range<usize>| on_it.cursor.is_some_and(|byte| found.contains(&byte));

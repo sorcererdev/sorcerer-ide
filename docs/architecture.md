@@ -93,9 +93,8 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   block is a node of one of its files, follows its changes and is found again in it; `definitions`' names its `FileMark`,
   `FilePath`, `ListedDefinition`, `Refusal` and `TextAndDefinitions`, since its list is made of them; `review`'s names its
   `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`,
-  since its
-  hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject may be
-  refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
+  since its hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject
+  may be refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
   `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
   place that it was given at, and `workspace`'s `SessionNumber` and `short_id`. `spellbook check` does not see this
   exception.) Its functions
@@ -159,8 +158,8 @@ queries, only types and functions. Its design is in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
 
-
 ## Between features
+
 
 ```
    window        CLI       agent session
@@ -1132,13 +1131,12 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
   key and no reply to a window waits. A guard calls `end_readings` once `serve` has returned: the reading ends at its next
   part, and nobody waits any more.
 - **On the wire.** `{"ask":"find","what":"definitions","typed":"now clock"}` gives `found`: the rows, whether there are
-  `more` than those, and whether they
-  are `complete`, which is false until the first reading has ended. The push `{"push":"list_read","what":"files"}` goes to
-  every connection that watches, once another list is there. The one for `definitions` says that the lines may be others
-  too, and `lines` is never told. The list is swapped in before the push is made, and a push
-  waits behind the reply that is being made. So whoever searched the list before hears of the new one after the answer, and
-  asks again. When the files cannot be listed the first time, that is told as well, and the next search says why. No
-  command of the command line searches.
+  `more` than those, and whether they are `complete`, which is false until the first reading has ended. The push
+  `{"push":"list_read","what":"files"}` goes to every connection that watches, once another list is there. The one for
+  `definitions` says that the lines may be others too, and `lines` is never told. The list is swapped in before the push
+  is made, and a push waits behind the reply that is being made. So whoever searched the list before hears of the new one
+  after the answer, and asks again. When the files cannot be listed the first time, that is told as well, and the next
+  search says why. No command of the command line searches.
 
 ## The view and the window
 
@@ -1365,10 +1363,12 @@ for the view's tests); the core never names them.
   **The matches of a search follow from a block's text and from the search.** The search is one value
   (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
   place that the person came from. The matches of a block (`selections/matches.rs`) are kept beside its layout, so
-  after an edit they are found again in the new text and no list of them is moved. A line is searched as it is drawn,
-  without the hidden indentation, and a match is within one line. While the text is typed after `/` the view goes to
-  the first match at or after that place, and `prompt_cancel` goes back to it. `hide_matches` takes the marks away
-  and cannot run without them, so the built-in mapping has it on `escape`, below every other use of that key.
+  after an edit they are found again in the new text and no list of them is moved. A line is searched as it is in the
+  file, which is what the core searches too, and a match is within one line. What is drawn of a match is marked: ` fn`
+  is marked as `fn` where the blank is hidden indentation, and a match in such blanks alone is none. While the text is
+  typed after `/` the view goes to the first match at or after that place, and `prompt_cancel` goes back to it.
+  `hide_matches` takes the marks away and cannot run without them, so the built-in mapping has it on `escape`, below
+  every other use of that key.
   The search also has whether the last key went to a match. While it did, the status row says `3 of 17`, worked out
   for each frame from the matches and the cursor, unless there is a message to show.
 

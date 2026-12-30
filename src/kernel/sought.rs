@@ -1,5 +1,6 @@
 //! A text that is looked for, and where it is in another text. The search in the open document and the one over the
-//! whole repository both ask here, so a place that one of them finds is a match for the other too.
+//! whole repository both ask here, and both for the lines as they are in the file. So a place that one of them finds is a
+//! match for the other too, but for a match in blanks alone that the document does not draw.
 
 use std::ops::Range;
 

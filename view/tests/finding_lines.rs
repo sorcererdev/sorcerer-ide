@@ -134,6 +134,26 @@ fn n_goes_on_with_the_text() {
     assert_eq!(count_of_marks(&desk.view), 0);
 }
 
+/// The core looks in the file, where blanks are in front of a line that is drawn from the left edge.
+#[test]
+fn a_text_that_begins_in_the_hidden_blanks_is_gone_to_and_marked() {
+    let mut desk = Desk::on_nodes(&[]);
+    let text = "mod a {\n    fn zebra() {}\n    fn zebra2() {}\n}\n";
+    desk.core.disk.write("src/zoo.rs", text);
+    desk.core.read_the_repository();
+
+    desk.press("space s p space f n space z e b enter");
+
+    assert_eq!(first_lines(&desk), ["fn zebra() {}"]);
+    let edge = desk.view.blocks()[0].text.find("fn").unwrap();
+    assert_eq!(first_head(&desk.view).1, edge);
+    assert_eq!(count_of_marks(&desk.view), 1);
+    assert_eq!(desk.view.status(), "1 of 1");
+
+    desk.press("space s p space f n space z e b r a 2 enter / space f n enter n");
+    assert_eq!(desk.view.status(), "1 of 2", "round the end");
+}
+
 #[test]
 fn a_refused_add_leaves_the_text_of_the_last_search() {
     let mut desk = desk_on(&[AT]);
