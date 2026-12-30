@@ -7,6 +7,7 @@ pub mod matches;
 pub mod objects;
 pub mod pair_objects;
 pub mod position;
+pub mod row_starts;
 pub mod selection;
 pub mod selection_set;
 pub mod spots;

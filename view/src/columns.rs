@@ -44,7 +44,7 @@ pub(crate) struct Cut {
 }
 
 /// How many bytes at the beginning of `text` take `most` columns or less. It is all of `text` where that fits.
-pub(crate) fn length_within(text: &str, most: usize) -> usize {
+fn length_within(text: &str, most: usize) -> usize {
     let characters = text.chars();
     characters_within(characters, most)
 }

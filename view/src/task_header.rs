@@ -3,9 +3,10 @@
 
 use sorcerer_ide::protocol::messages::WireTask;
 
-use crate::columns::{cut_at_the_end, cut_in_the_middle, length_within};
+use crate::columns::{cut_at_the_end, cut_in_the_middle};
 use crate::local_time::LocalTime;
 use crate::question::lines_text;
+use crate::selections::row_starts::Room;
 
 /// The most columns of the title and of the words in a header. A window of the size it opens with has about 120
 /// columns.
@@ -135,26 +136,19 @@ fn lines_below(task: &WireTask, time: LocalTime) -> Vec<String> {
 /// The lines of `text`, those that are too long on several. They break at a blank where there is one.
 fn wrapped(text: &str) -> Vec<String> {
     let lines = text.trim_end().lines().map(on_one_line);
-    lines.flat_map(|line| pieces(&line)).collect()
+    lines.flat_map(|line| rows_of(&line)).collect()
 }
 
-fn pieces(line: &str) -> Vec<String> {
-    let mut pieces = Vec::new();
-    let mut left = line;
-    loop {
-        let most = length_within(left, MOST_OF_A_LINE);
-        if most == left.len() {
-            break;
-        }
-        let blank = left[..most].rfind(' ').map(|blank| blank + 1);
-        // A blank among those that a line begins with would leave an empty piece.
-        let fits = blank.filter(|end| !left[..*end].trim().is_empty());
-        let (piece, rest) = left.split_at(fits.unwrap_or(most));
-        pieces.push(piece.trim_end().to_string());
-        left = rest;
-    }
-    pieces.push(left.to_string());
-    pieces
+/// The rows of one line, those that go on with it at its indentation.
+fn rows_of(line: &str) -> Vec<String> {
+    let room = Room::for_prose(MOST_OF_A_LINE);
+    let hang = " ".repeat(room.hang_of(line));
+    let rows = room.rows_of(line).enumerate();
+    rows.map(|(index, row)| {
+        let before = if index == 0 { "" } else { &hang };
+        format!("{before}{}", &line[row]).trim_end().to_string()
+    })
+    .collect()
 }
 
 /// `line` with its tabs as blanks, and without the characters that no window can show.
