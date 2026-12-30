@@ -30,6 +30,20 @@ pub(crate) struct ShownDocument {
     scroll: Scroll,
     /// The rows that a person has scrolled the window by.
     scrolled: i64,
+    /// What the last new size of the window held on to. `None` once the text was laid out again.
+    held: Option<HeldPlace>,
+}
+
+/// A place in the text that stays where it is in the window while that gets another width or height.
+#[derive(Clone, Copy)]
+struct HeldPlace {
+    seen: Position,
+    /// How many rows it was below the top row of the window.
+    rows_above: usize,
+    /// Where the cursor was, and the top row that the window was left at. With either of them another now, something
+    /// else has moved since, and this holds no more.
+    cursor: Option<Position>,
+    top: usize,
 }
 
 impl ShownDocument {
@@ -122,6 +136,8 @@ impl ShownDocument {
         let before = std::mem::take(&mut self.layout);
         self.layout = DocumentLayout::after(before, self.copy.blocks(), arrival, colors);
         self.scroll = self.scroll.within(self.layout.total_rows());
+        // It was a place in the text of before.
+        self.held = None;
     }
 
     /// The colors to be worked out next for a block, as [`DocumentLayout::next_colors_owed`] gives them.
@@ -193,12 +209,13 @@ impl ShownDocument {
         self.scroll.rows_shown()
     }
 
-    /// Makes the window `rows` rows tall. When `kept` is among the rows shown, the window moves by
+    /// Makes the window `rows` rows tall. With the line of `cursor` in sight, the window moves by
     /// as little as will keep it there: with line 38 at the bottom of 20 rows, 5 rows show lines 34
-    /// to 38.
-    pub(crate) fn resize_the_window(&mut self, rows: usize, kept: Option<Position>) {
-        let scroll = self.scroll.resized(rows, self.layout.total_rows());
-        self.scroll_keeping(kept, scroll);
+    /// to 38. With 20 rows again it shows what it did before.
+    pub(crate) fn resize_the_window(&mut self, rows: usize, cursor: Option<Position>) {
+        let held = self.place_held(cursor);
+        self.scroll = self.scroll.resized(rows, self.layout.total_rows());
+        self.stand_at(held);
     }
 
     /// Leaves the last `taken` rows of the window to something else: 17 of 20 to the full list of keys.
@@ -253,14 +270,46 @@ impl ShownDocument {
     /// as it was, or with the cursor out of sight the first row that is seen, or as near to that as the rows allow.
     /// Nobody has scrolled, so nothing is counted.
     pub(crate) fn take_the_width(&mut self, columns: usize, cursor: Option<Position>) {
-        let held = cursor
-            .and_then(|cursor| self.seen_at(cursor))
-            .or_else(|| self.first_row_seen());
+        let held = self.place_held(cursor);
         let layout = std::mem::take(&mut self.layout);
         self.layout = layout.in_columns(columns, self.copy.blocks());
-        if let Some((position, rows_above)) = held {
-            self.begin_above(position, rows_above);
+        self.stand_at(held);
+    }
+
+    /// The place that a new size of the window holds on to: the one that the last new size held, while the window and
+    /// the cursor are still where that left them, or else the cursor's, or with the cursor out of sight that of the
+    /// first row that is seen. So a size there and back shows the same rows again, over however many steps.
+    fn place_held(&self, cursor: Option<Position>) -> Option<HeldPlace> {
+        let is_as_it_was_left =
+            |held: &HeldPlace| held.cursor == cursor && held.top == self.scroll.top();
+        self.held.filter(is_as_it_was_left).or_else(|| {
+            let (seen, rows_above) = cursor
+                .and_then(|cursor| self.seen_at(cursor))
+                .or_else(|| self.first_row_seen())?;
+            Some(HeldPlace {
+                seen,
+                rows_above,
+                cursor,
+                top: self.scroll.top(),
+            })
+        })
+    }
+
+    /// Has the window begin as far above the place of `held` as it did, or as near to that as the rows and the height
+    /// allow. The cursor stays in sight if it is what is held.
+    fn stand_at(&mut self, held: Option<HeldPlace>) {
+        let Some(held) = held else {
+            self.scroll = self.scroll.within(self.layout.total_rows());
+            return;
+        };
+        self.begin_above(held.seen, held.rows_above);
+        if held.cursor == Some(held.seen) {
+            self.keep_in_sight(held.seen);
         }
+        self.held = Some(HeldPlace {
+            top: self.scroll.top(),
+            ..held
+        });
     }
 
     /// `position` and how many rows it is below the top row of the window, or `None` where it is not in the window.

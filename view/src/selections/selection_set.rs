@@ -173,6 +173,12 @@ impl SelectionSet {
         self.each(|selection| selection.with_head(selection.head(), None))
     }
 
+    /// Each where it is, now that the lines are broken into other rows: a column that was wanted was one of a row that
+    /// is gone. The end of the line is still that.
+    pub(crate) fn wanting_no_column_of_before(&self) -> SelectionSet {
+        self.each(Selection::wanting_no_column_of_before)
+    }
+
     /// Each made to cover the `object` at its head, `count` being the count typed before it. One
     /// with no such object, or with one that covers nothing, as the inside of `()`, stays as it is.
     pub(crate) fn selecting(

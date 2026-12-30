@@ -192,6 +192,14 @@ impl Selection {
         }
     }
 
+    /// The same with its head wanting the column it is drawn at, but still the line's end where it wanted that.
+    pub(crate) fn wanting_no_column_of_before(&self) -> Selection {
+        let wanted = self
+            .wanted
+            .filter(|wanted| *wanted == WantedColumn::LineEnd);
+        self.with_head(self.head, wanted)
+    }
+
     /// The anchor brought to the head, which goes on wanting its column.
     pub(crate) fn with_its_anchor_at_the_head(self) -> Selection {
         Selection {

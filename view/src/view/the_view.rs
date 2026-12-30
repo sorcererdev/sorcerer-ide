@@ -224,7 +224,7 @@ impl View {
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
             Input::Resize { rows } => self.document.resize_the_window(rows, self.first_head()),
-            Input::Width { columns } => self.document.take_the_width(columns, self.first_head()),
+            Input::Width { columns } => self.take_the_width(columns),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
             Input::AMomentPassed => self.read_what_waited_a_moment(),
@@ -237,6 +237,12 @@ impl View {
             Input::Colored(colored) => self.document.take_colors(colored),
         }
         self.go_on_after_an_input();
+    }
+
+    /// Shows the document in rows of so many `columns`. The next `j` goes by the column that the cursor is drawn at now.
+    fn take_the_width(&mut self, columns: usize) {
+        self.document.take_the_width(columns, self.first_head());
+        self.selections = self.selections.wanting_no_column_of_before();
     }
 
     /// Does what is to be done after each input and each action run by name: what the view refuses by

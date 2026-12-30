@@ -342,6 +342,72 @@ fn a_new_width_leaves_the_first_row_with_the_cursor_out_of_sight() {
     assert_eq!(view.frame().scrolled, scrolled);
 }
 
+/// 30 lines of 30 words that differ, so that no two rows are drawn alike.
+fn lines_that_differ() -> Vec<WireBlock> {
+    let lines = (1..=30).map(|line| format!("L{line} {}\n", words(30)));
+    vec![prose(1, &lines.collect::<String>())]
+}
+
+/// In 150 cells the document is short, and the window cannot stand as far above the cursor's line as it did.
+#[test]
+fn a_width_there_and_back_shows_the_same_rows_again() {
+    let mut view = view_in_cells(40, lines_that_differ());
+    press(&mut view, "4 G");
+    let before = drawn(&view);
+
+    view.take(in_cells(150));
+    assert_ne!(drawn(&view), before);
+    view.take(in_cells(40));
+
+    assert_eq!(drawn(&view), before);
+}
+
+#[test]
+fn many_small_widths_there_and_back_show_the_same_rows_with_the_cursor_out_of_sight() {
+    let mut view = view_in_cells(40, lines_that_differ());
+    view.take(Input::Wheel { rows: 34 });
+    let before = drawn(&view);
+    assert_eq!(view.frame().cursor, None);
+
+    for cells in (25..40).rev().chain(26..=40) {
+        view.take(in_cells(cells));
+    }
+
+    assert_eq!(drawn(&view), before);
+}
+
+/// As when a corner of the window is dragged: the width and the height change by turns.
+#[test]
+fn a_width_and_a_height_there_and_back_show_the_same_rows_again() {
+    for keys in ["4 G", "1 5 G"] {
+        let mut view = view_in_cells(40, lines_that_differ());
+        press(&mut view, keys);
+        let before = drawn(&view);
+
+        for step in (0..15).chain((0..15).rev()) {
+            view.take(in_cells(40 + 5 * step));
+            view.take(Input::Resize { rows: 20 - step });
+        }
+
+        assert_eq!(drawn(&view), before, "{keys}");
+    }
+}
+
+/// What moves the window in between is where the next width begins from.
+#[test]
+fn a_width_holds_what_a_person_scrolled_to_since() {
+    let mut view = view_in_cells(40, lines_that_differ());
+    view.take(Input::Wheel { rows: 34 });
+    view.take(in_cells(30));
+    view.take(Input::Wheel { rows: 7 });
+    let before = drawn(&view);
+
+    view.take(in_cells(60));
+    view.take(in_cells(30));
+
+    assert_eq!(drawn(&view), before);
+}
+
 /// The view settles, and its window then tells its size: the block to show is still at the top.
 #[test]
 fn a_window_that_opens_on_a_block_begins_with_it() {

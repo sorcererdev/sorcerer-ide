@@ -109,6 +109,19 @@ impl Moving {
         }
     }
 
+    /// The same with no cursor on the screen, so that the next one is in its place at once: for a new width, at which
+    /// nobody has moved it.
+    pub fn without_the_cursor(self) -> Moving {
+        Moving {
+            homes: Homes {
+                cursor: None,
+                ..self.homes
+            },
+            cursor: Glide::default(),
+            ..self
+        }
+    }
+
     /// The text's distance from its place in `homes`. It is a screen of rows at most. Where that many were scrolled
     /// at once, the text of before is nowhere near, and only the last row of the way is left to slide. A screen is the
     /// smaller of the one before and the one now: an open list leaves the text fewer rows, and no others were painted.

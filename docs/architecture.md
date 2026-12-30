@@ -1195,7 +1195,10 @@ for the view's tests); the core never names them.
     rows below it are those from the one after the top on. So text is seen only below the top row, and a
     header stays in sight while its block is scrolled. The window tells how many columns fit (`Input::Width`). A new
     width leaves the row of the cursor as far down the window as it was, or with the cursor out of sight the first row
-    of text, and counts as no scrolling. Until a width is told each line has one row. Each block is drawn without its
+    of text, and counts as no scrolling. The next width or height holds on to that same place (`HeldPlace`) until the
+    text, the cursor or the window has moved otherwise, so a drag there and back shows the same rows again. The column
+    that `j` goes by is then the one where the cursor is drawn now. Until a width is told each line has one row. Each
+    block is drawn without its
     **hidden indentation**, the run of blanks that all its lines with text shared when it came
     (`selections/hidden_indent.rs`); what is typed here does not change it, and a text from elsewhere has it
     worked out again. The **color** (`color/`: the
@@ -1573,7 +1576,8 @@ for the view's tests); the core never names them.
     (`Frame::scrolled`): an edit, a push or an open list moves the rows and counts nothing. The rows that leave are
     drawn as they were painted last (`kept_rows.rs`). The first row, the lists and the status row do not slide. The
     cursor belongs to its line as that is drawn, so it rides with the text. What was not on the screen has no distance:
-    that is the first paint, a panel, and the text once the panel closes. A click goes to the line that is drawn under
+    that is the first paint, a panel, and the text once the panel closes. A new width counts the cursor as not on the
+    screen before, as nobody has moved it. A click goes to the line that is drawn under
     the pointer. A typed letter is in the first paint; only the cursor comes after it. With `movement = "none"` in the
     person's `window.toml` (`settings.rs`), or with macOS set to reduce motion (`system_motion.rs`, asked at the start
     and when the window becomes the active one), every distance is 0. See

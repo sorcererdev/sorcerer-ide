@@ -125,6 +125,23 @@ fn a_new_width_moves_no_row_with_the_cursor_and_slides_nothing(cx: &mut TestAppC
     }
 }
 
+/// Nobody has moved the cursor, so it does not glide to where its character is drawn now.
+#[gpui::test]
+fn a_new_width_has_the_cursor_in_its_place_at_once(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&long_lines(30));
+    let (window, cx) = moving_window_of_20_rows(core.settled_view(A_PATH), cx);
+    let column = character_width(&window, cx);
+    cx.simulate_keystrokes("1 0 shift-g 7 0 l");
+    support::frames_until_it_rests(cx);
+    let before = cursor_painted(&window, cx);
+
+    give_columns(40, &window, column, cx);
+
+    let painted = last_painted(&window, cx);
+    assert!(!is_near(painted.cursor.unwrap().x, before.x));
+    assert_eq!(painted.cursor_corners, None);
+}
+
 /// The movement is on and no time passes: the word is on its new row, and the cursor behind it, in the paint that the
 /// key brings.
 #[gpui::test]

@@ -207,6 +207,7 @@ impl DocumentWindow {
         if self.columns_told != Some(columns) {
             self.give(Input::Width { columns }, window, cx);
             self.columns_told = Some(columns);
+            self.moving = mem::take(&mut self.moving).without_the_cursor();
         }
         if self.rows_told != Some(rows) {
             self.give(Input::Resize { rows }, window, cx);

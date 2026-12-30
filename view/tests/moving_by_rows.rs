@@ -87,6 +87,32 @@ fn after_the_lines_end_down_goes_to_each_rows_end() {
     assert_eq!(heads_after_each(&mut view, "k k"), [22, 18]);
 }
 
+/// The column that was wanted in 100 cells is of a row that is gone in 40.
+#[test]
+fn after_a_new_width_down_goes_by_the_column_the_cursor_is_drawn_at() {
+    let words: Vec<String> = (1..=60).map(|word| format!("w{word}")).collect();
+    let text = format!("{}\n", words.join(" ")).repeat(4);
+    let mut view = view_in_cells(100, vec![prose(1, &text)]);
+    press(&mut view, "7 0 l j");
+
+    view.take(in_cells(40));
+    let (row, column) = cursor(&view);
+    press(&mut view, "j");
+
+    assert_eq!(cursor(&view), (row + 1, column));
+}
+
+#[test]
+fn after_a_new_width_the_lines_end_is_still_wanted() {
+    let mut view = view_in_cells(100, vec![prose(1, "one two\none two three four\n")]);
+    press(&mut view, "$");
+
+    view.take(in_cells(40));
+    press(&mut view, "j");
+
+    assert_eq!(head(&view), 25);
+}
+
 /// The blanks before a row that goes on are no place for a cursor: from the left edge it goes to the first letter.
 #[test]
 fn down_goes_past_the_blanks_that_a_row_of_code_begins_with() {
