@@ -26,6 +26,8 @@ pub mod review_step;
 pub mod scroll;
 pub mod searching;
 pub mod shown_document;
+pub mod task_header;
+pub mod tasks;
 pub mod to_review;
 pub mod waiting;
 // spellbook:end view-top-level-files

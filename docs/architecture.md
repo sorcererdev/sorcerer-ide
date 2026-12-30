@@ -1266,6 +1266,20 @@ names them.
   says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
 
+  **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
+  `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,
+  `working since 14:05: replace_node`, `stopping`, `done: ` or `stopped: ` with the first line of the agent's words, or
+  `failed: ` with why. `open_row` shows the instruction and all the words above the rows, wrapped at 100 characters. A push
+  of the tasks says each header anew and puts a new one on top. It takes no header and no row away, and the window moves
+  along, so the row with the cursor stays where the person sees it: a key is never for another one than was read. A task
+  that the core does not have any more, as when it ended or another window had the task forgotten, stays as `forgotten`
+  until the list is read again. A task is known by its number, its time and its instruction, so task 1 of another core is
+  another one, and the same core has the same after a lost connection. `stop_task` runs on a header that is `starting` or
+  `working` and does nothing elsewhere. The program may take up to 4 seconds to end, and the header says `stopping` until
+  then. `accept` and `reject` on a header with rows are for those; with none they have the core forget a task that is over.
+  The header stays when its last row goes, and the keys in line behind that row are let go, as they were not meant for the
+  task.
+
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the
   rows of the window are full. What the view holds is a place on the chosen line, which follows changes as a

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::iter::once;
 
 use sorcerer_ide::protocol::messages::{WireAgent, WireReviewGroup, WireReviewRow, WireRowIs};
-use sorcerer_ide::protocol::messages::{WireHunk, WireRowSeen};
+use sorcerer_ide::protocol::messages::{WireHunk, WireRowSeen, WireTask};
 
 use crate::actions::action::RowStep;
 use crate::frame::{Panel, PanelRow, PanelRowIs};
@@ -16,11 +16,15 @@ use crate::review_rows::{
 };
 use crate::review_step::{Decision, are_the_same_row};
 use crate::scroll::Scroll;
+use crate::task_header::{State, TaskHeader};
 
 const NOTHING_HERE: &str = "nothing here";
+/// The title where there are only tasks.
+const NOTHING_TO_REVIEW: &str = "nothing to review";
 const THE_CODE_CHANGED: &str = "the code changed since: g reads it again";
 const THIS_ONE_CHANGED: &str = "this one changed since it was read: g reads it again";
 const THESE_CHANGED: &str = "these changed since they were read: g reads them again";
+const STILL_WORKING: &str = "the task is still working";
 const A_HEADER_HAS_NO_CODE: &str = "a header has no code to go to";
 
 /// How many columns a tab of the code takes in a row. A row has no stops for one to go to.
@@ -29,7 +33,7 @@ const TAB: &str = "    ";
 /// What agents changed, as a list that was read once. It stays as it was read, whatever the agents do meanwhile: only the
 /// rows that the person's own keys took out go, those below a reject say the lines they are on then, and another reading
 /// brings a new list. So a key acts on what the person
-/// has read, and the core refuses it where that is not there any more.
+/// has read, and the core refuses it where that is not there any more. Only the headers of the tasks say what is so now.
 ///
 /// With session 1 having changed `at` and `now` of version A the entries are the header of session 1 and a row for each
 /// function, and the cursor is on the row of `at`.
@@ -44,6 +48,8 @@ pub(crate) struct ReviewPanel {
     code: Code,
     /// The last change of each file that is in its rows, the person's own rejects too.
     changes: BTreeMap<String, u64>,
+    /// For the times in the headers.
+    time: LocalTime,
 }
 
 /// Whether the code is still that of the rows.
@@ -67,6 +73,11 @@ enum EntryIs {
         /// Such as `  claude-code  14:05`.
         about: String,
     },
+    /// A task, by whose agent the rows behind it are. It is there without rows too.
+    Task {
+        task: TaskHeader,
+        by: Vec<WireAgent>,
+    },
     Change {
         row: WireReviewRow,
         columns: Columns,
@@ -88,10 +99,17 @@ enum Standing {
     Changed,
 }
 
-/// A line of the panel: an entry, or one of the lines below a row that is open.
+/// A line of the panel: an entry, or one of the lines below a row or a task that is open.
 struct Line<'a> {
     entry: usize,
-    of_the_code: Option<LineOfTheCode<'a>>,
+    below: Option<LineBelow<'a>>,
+}
+
+/// What is shown below an entry that is open.
+enum LineBelow<'a> {
+    OfTheCode(LineOfTheCode<'a>),
+    /// Of what a task was given for, or of what its agent said.
+    OfATask(&'a str),
 }
 
 /// A line that went or came, and its number in the file.
@@ -110,37 +128,42 @@ pub(crate) enum ToDecide {
     Ask(Question),
     /// There is nothing to decide, for this reason.
     Nothing(&'static str),
+    /// The core is to forget this task, which is over and has no row.
+    Forget(u64),
+    /// The task is forgotten already, and only its header is to go.
+    TakeOut,
 }
 
 impl ReviewPanel {
-    /// The panel on `groups`, as the core gave them. The cursor is on the first change.
-    pub(crate) fn of(groups: Vec<WireReviewGroup>, time: LocalTime) -> ReviewPanel {
+    /// The panel on `tasks` and `groups`, as the core gave them. The cursor is on the first change.
+    pub(crate) fn of(
+        groups: &[WireReviewGroup],
+        tasks: &[WireTask],
+        time: LocalTime,
+    ) -> ReviewPanel {
         let rows = || groups.iter().flat_map(|group| &group.rows);
-        let names_of_several = NamesOfSeveral::among(rows());
         let changes = rows().map(|row| (row.file.clone(), row.change)).collect();
-        let columns: Vec<Columns> = rows()
-            .map(|row| Columns::of(row, &names_of_several))
+        let names = NamesOfSeveral::among(rows());
+        let columns = |row: &WireReviewRow| Columns::of(row, &names);
+        let widths = rows().fold(Widths::default(), |widths, row| widths.with(&columns(row)));
+        let entries: Vec<Entry> = sections(groups, tasks, time)
+            .into_iter()
+            .flat_map(|(header, rows)| {
+                let of_a_change =
+                    |row: &WireReviewRow| Entry::of_a_change(row.clone(), columns(row));
+                once(header).chain(rows.iter().map(of_a_change))
+            })
             .collect();
-        let widths = columns
-            .iter()
-            .fold(Widths::default(), |widths, one| widths.with(one));
-        let mut columns = columns.into_iter();
-        let entries = groups.into_iter().flat_map(|group| {
-            let rows = group.rows.into_iter().zip(columns.by_ref());
-            let rows: Vec<Entry> = rows
-                .map(|(row, columns)| Entry::of_a_change(row, columns))
-                .collect();
-            once(Entry::of_the_agents(group.by, time)).chain(rows)
-        });
+        let first_change = entries.iter().position(|entry| entry.change().is_some());
         ReviewPanel {
-            entries: entries.collect(),
-            cursor: 1,
+            cursor: first_change.unwrap_or(0),
+            entries,
             widths,
             scroll: Scroll::default(),
             code: Code::AsItWasRead,
             changes,
+            time,
         }
-        .with_the_cursor_on_an_entry()
     }
 
     /// This panel, just read, in the place of the one `before`: what was open there is open, and the cursor is on the
@@ -179,6 +202,10 @@ impl ReviewPanel {
                 of_the_group = entry.fold;
                 true
             }
+            EntryIs::Task { .. } => {
+                of_the_group = Fold::Open;
+                true
+            }
             EntryIs::Change { .. } => of_the_group == Fold::Open,
         };
         let shown: Vec<bool> = self.entries.iter().map(is_shown).collect();
@@ -191,13 +218,13 @@ impl ReviewPanel {
             let below = self.entries[entry].lines_below().map(Some);
             once(None)
                 .chain(below)
-                .map(move |of_the_code| Line { entry, of_the_code })
+                .map(move |below| Line { entry, below })
         })
     }
 
     /// The line of the panel that the entry with the cursor is on, counted from 0 below the title.
     fn line_of_the_cursor(&self) -> usize {
-        let is_it = |line: Line| line.entry == self.cursor && line.of_the_code.is_none();
+        let is_it = |line: Line| line.entry == self.cursor && line.below.is_none();
         self.lines().position(is_it).unwrap_or(0)
     }
 
@@ -213,7 +240,7 @@ impl ReviewPanel {
         if let Some(over_it) = rows.first_mut().filter(|_| at < first) {
             let cursor = Line {
                 entry: self.cursor,
-                of_the_code: None,
+                below: None,
             };
             *over_it = self.row_of(&cursor);
         }
@@ -229,7 +256,8 @@ impl ReviewPanel {
     fn title(&self) -> String {
         let count = self.changes_left().count();
         let title = match count {
-            0 => NOTHING_HERE.to_string(),
+            0 if self.entries.is_empty() => NOTHING_HERE.to_string(),
+            0 => NOTHING_TO_REVIEW.to_string(),
             _ => format!(
                 "to review: {} by {}",
                 count_text(count, "change"),
@@ -248,12 +276,9 @@ impl ReviewPanel {
 
     /// Session 1 of an earlier run is another agent than session 1 of this one.
     fn count_of_agents(&self) -> usize {
-        let of_an_entry = |entry: &Entry| match &entry.is {
-            EntryIs::Header { by, .. } => by.clone(),
-            EntryIs::Change { .. } => Vec::new(),
-        };
-        let agents = self.entries.iter().flat_map(of_an_entry);
-        let which = |agent: WireAgent| {
+        let headers = (0..self.entries.len()).filter(|entry| self.has_a_row_behind(*entry));
+        let agents = headers.flat_map(|entry| self.entries[entry].agents());
+        let which = |agent: &WireAgent| {
             let earlier = (!agent.of_this_run).then_some(agent.first_change);
             (agent.session, earlier)
         };
@@ -262,9 +287,13 @@ impl ReviewPanel {
 
     fn row_of(&self, line: &Line) -> PanelRow {
         let entry = &self.entries[line.entry];
-        match &line.of_the_code {
+        match &line.below {
             None => entry.row(self.widths),
-            Some(code) => code.row(entry.digits_of_its_numbers()),
+            Some(LineBelow::OfTheCode(code)) => code.row(entry.digits_of_its_numbers()),
+            Some(LineBelow::OfATask(text)) => PanelRow {
+                text: format!("        {text}"),
+                is: PanelRowIs::OfATask,
+            },
         }
     }
 
@@ -393,14 +422,34 @@ impl ReviewPanel {
                 ToDecide::Ask(Question::about_a_new_file(row))
             }
             EntryIs::Change { row, .. } => ToDecide::Now(vec![row.as_seen()]),
-            EntryIs::Header { agents, .. } => {
-                let rows = self.rows_below_the_cursor();
-                if rows.is_empty() {
-                    return ToDecide::Nothing(THESE_CHANGED);
-                }
-                ToDecide::Ask(Question::about_the_rows_of(agents, decision, &rows))
-            }
+            EntryIs::Task { task, .. } if !self.has_a_row_behind(self.cursor) => match task.state {
+                State::AtWork | State::Stopping => ToDecide::Nothing(STILL_WORKING),
+                State::Over => ToDecide::Forget(task.number),
+                State::Forgotten => ToDecide::TakeOut,
+            },
+            EntryIs::Task { task, .. } => self.to_decide_below(&task.name(), decision),
+            EntryIs::Header { agents, .. } => self.to_decide_below(agents, decision),
         }
+    }
+
+    /// The same for all the rows of the header with the cursor, which are by `agents`.
+    fn to_decide_below(&self, agents: &str, decision: Decision) -> ToDecide {
+        let rows = self.rows_below_the_cursor();
+        if rows.is_empty() {
+            return ToDecide::Nothing(THESE_CHANGED);
+        }
+        ToDecide::Ask(Question::about_the_rows_of(agents, decision, &rows))
+    }
+
+    /// The task of the header with the cursor, where there is an agent at work to be stopped.
+    pub(crate) fn task_to_stop(&self) -> Option<u64> {
+        let task = self.entries.get(self.cursor)?.task()?;
+        (task.state == State::AtWork).then_some(task.number)
+    }
+
+    fn has_a_row_behind(&self, entry: usize) -> bool {
+        let next = self.entries.get(entry + 1);
+        next.is_some_and(|next| next.change().is_some())
     }
 
     /// The rows of the header with the cursor that are as they were read.
@@ -452,16 +501,29 @@ impl ReviewPanel {
             .filter(|row| done.contains(&row.as_seen()))
             .cloned()
             .collect();
-        let stays = self.which_stay(goes);
-        self.cursor = self.cursor_among(&stays);
-        let mut stays = stays.into_iter();
-        self.entries.retain(|_| stays.next().unwrap_or(true));
+        self.keep_only(self.which_stay(goes));
         if decision == Decision::Reject {
             self.count_the_changes_of_a_reject(&went);
             self.move_the_rows_with_a_reject(&went);
         }
         let files: BTreeSet<String> = went.into_iter().map(|row| row.file).collect();
         files.into_iter().collect()
+    }
+
+    /// Takes out the header with the cursor, of a task that is forgotten. It stays where it has rows.
+    pub(crate) fn take_out_the_task_at_the_cursor(&mut self) {
+        let at_the_cursor = self.entries.get(self.cursor).and_then(Entry::task);
+        let is_it = |entry: &Entry| match (entry.task(), at_the_cursor) {
+            (Some(task), Some(sought)) => std::ptr::eq(task, sought),
+            _ => false,
+        };
+        self.keep_only(self.which_stay(is_it));
+    }
+
+    fn keep_only(&mut self, stays: Vec<bool>) {
+        self.cursor = self.cursor_among(&stays);
+        let mut stays = stays.into_iter();
+        self.entries.retain(|_| stays.next().unwrap_or(true));
     }
 
     /// The old lines are back in the place of the new ones, so the rows below them in the file are on other lines now:
@@ -507,6 +569,7 @@ impl ReviewPanel {
                 stays
             }
             EntryIs::Header { .. } => std::mem::take(&mut has_a_row_behind),
+            EntryIs::Task { .. } => std::mem::take(&mut has_a_row_behind) || !goes(entry),
         };
         let mut from_the_last: Vec<bool> = self.entries.iter().rev().map(stays).collect();
         from_the_last.reverse();
@@ -524,10 +587,17 @@ impl ReviewPanel {
         };
         let mut of_its_kind = left.iter().filter(is_of_its_kind);
         let next = of_its_kind.clone().find(|entry| **entry >= self.cursor);
-        let entry = next.or(of_its_kind.next_back()).or(left.first());
+        let above = left.iter().rfind(|entry| **entry < self.cursor);
+        let entry = next.or(of_its_kind.next_back()).or(above).or(left.first());
         entry.map_or(0, |entry| {
             stays[..*entry].iter().filter(|stays| **stays).count()
         })
+    }
+
+    /// Whether the cursor is on the header of a task.
+    pub(crate) fn is_on_a_task(&self) -> bool {
+        let entry = self.entries.get(self.cursor);
+        entry.is_some_and(|entry| entry.task().is_some())
     }
 
     /// Marks `rows`, which the core has not any more as they were read.
@@ -568,6 +638,69 @@ impl ReviewPanel {
     pub(crate) fn is_not_sure_of_the_code(&mut self) {
         self.code = Code::ChangedSince;
     }
+
+    /// The core told of `tasks`, all that it has, oldest first. The header of each says how it stands with it now, and a
+    /// new one is put on top. One that the core does not have any more keeps its header, which says so, until the list is
+    /// read again. So no row goes, and the one with the cursor stays where the person sees it.
+    pub(crate) fn hear_of_the_tasks(&mut self, tasks: &[WireTask]) {
+        let line_before = self.line_of_the_cursor();
+        let newest_first = tasks.iter().rev();
+        let mut told: Vec<TaskHeader> = newest_first
+            .map(|task| TaskHeader::of(task, self.time))
+            .collect();
+        for entry in &mut self.entries {
+            if let EntryIs::Task { task, .. } = &mut entry.is {
+                match told.iter().position(|other| other.is_of_the_same(task)) {
+                    Some(same) => *task = told.remove(same),
+                    None => task.forget(),
+                }
+            }
+        }
+        if !self.entries.is_empty() {
+            self.cursor += told.len();
+        }
+        let new = told
+            .into_iter()
+            .map(|task| Entry::of_a_task(task, Vec::new()));
+        self.entries.splice(0..0, new);
+        self.keep_the_cursor_where_it_was_seen(line_before);
+    }
+
+    /// Moves the window along with the line of the cursor, which was `line_before`.
+    fn keep_the_cursor_where_it_was_seen(&mut self, line_before: usize) {
+        let top = self.scroll.top() + self.line_of_the_cursor();
+        let total = self.lines().count();
+        self.scroll = self
+            .scroll
+            .beginning_at(top.saturating_sub(line_before), total);
+    }
+}
+
+/// Each header with the rows behind it, in their order: the tasks, the newest first, and then the other groups. A task
+/// that changed nothing, or whose changes are all reviewed, has no rows.
+fn sections<'a>(
+    groups: &'a [WireReviewGroup],
+    tasks: &[WireTask],
+    time: LocalTime,
+) -> Vec<(Entry, &'a [WireReviewRow])> {
+    let is_listed = |group: &&WireReviewGroup| {
+        let mut numbers = tasks.iter().map(|task| Some(task.number));
+        group.task.is_some() && numbers.any(|number| number == group.task)
+    };
+    let of_the_tasks = tasks.iter().rev().map(|task| {
+        let its_group = groups.iter().find(|group| group.task == Some(task.number));
+        let by = its_group.map_or(Vec::new(), |group| group.by.clone());
+        let header = Entry::of_a_task(TaskHeader::of(task, time), by);
+        (header, its_group.map_or(&[][..], |group| &group.rows))
+    });
+    let others = groups.iter().filter(|group| !is_listed(group));
+    let of_the_others = others.map(|group| {
+        (
+            Entry::of_the_agents(group.by.clone(), time),
+            &group.rows[..],
+        )
+    });
+    of_the_tasks.chain(of_the_others).collect()
 }
 
 /// What a reject does for a row: old lines are typed into a file that stays, or a whole file goes, comes or has its old
@@ -634,6 +767,14 @@ impl Entry {
         }
     }
 
+    /// `by` is the agent of the task where it changed something.
+    fn of_a_task(task: TaskHeader, by: Vec<WireAgent>) -> Entry {
+        Entry {
+            is: EntryIs::Task { task, by },
+            fold: Fold::Closed,
+        }
+    }
+
     fn of_a_change(row: WireReviewRow, columns: Columns) -> Entry {
         Entry {
             is: EntryIs::Change {
@@ -647,8 +788,23 @@ impl Entry {
 
     fn change(&self) -> Option<&WireReviewRow> {
         match &self.is {
-            EntryIs::Header { .. } => None,
+            EntryIs::Header { .. } | EntryIs::Task { .. } => None,
             EntryIs::Change { row, .. } => Some(row),
+        }
+    }
+
+    fn task(&self) -> Option<&TaskHeader> {
+        match &self.is {
+            EntryIs::Task { task, .. } => Some(task),
+            EntryIs::Header { .. } | EntryIs::Change { .. } => None,
+        }
+    }
+
+    /// The agents of a header, by whom the rows behind it are.
+    fn agents(&self) -> &[WireAgent] {
+        match &self.is {
+            EntryIs::Header { by, .. } | EntryIs::Task { by, .. } => by,
+            EntryIs::Change { .. } => &[],
         }
     }
 
@@ -658,6 +814,9 @@ impl Entry {
             (EntryIs::Header { agents, .. }, EntryIs::Header { agents: others, .. }) => {
                 agents == others
             }
+            (EntryIs::Task { task, .. }, EntryIs::Task { task: other, .. }) => {
+                task.is_of_the_same(other)
+            }
             (EntryIs::Change { row, .. }, EntryIs::Change { row: other, .. }) => {
                 are_the_same_row(row, other)
             }
@@ -666,10 +825,18 @@ impl Entry {
     }
 
     /// The lines of the code below a row that is open: for each hunk its old ones and then its new ones.
-    fn lines_below(&self) -> impl Iterator<Item = LineOfTheCode<'_>> {
-        let open = self.change().filter(|_| self.fold == Fold::Open);
-        let hunks = open.into_iter().flat_map(|row| &row.hunks);
-        hunks.flat_map(|hunk| lines_of(hunk, '-', &hunk.old).chain(lines_of(hunk, '+', &hunk.new)))
+    fn lines_below(&self) -> impl Iterator<Item = LineBelow<'_>> {
+        let is_open = self.fold == Fold::Open;
+        let hunks = self.change().filter(|_| is_open).map(|row| &row.hunks);
+        let of_the_code = hunks
+            .into_iter()
+            .flatten()
+            .flat_map(|hunk| lines_of(hunk, '-', &hunk.old).chain(lines_of(hunk, '+', &hunk.new)));
+        let task = self.task().filter(|_| is_open).map(TaskHeader::below);
+        let of_the_task = task.into_iter().flatten();
+        of_the_code
+            .map(LineBelow::OfTheCode)
+            .chain(of_the_task.map(|line| LineBelow::OfATask(line)))
     }
 
     /// How many digits the largest number of its lines has.
@@ -689,6 +856,10 @@ impl Entry {
         match &self.is {
             EntryIs::Header { agents, about, .. } => PanelRow {
                 text: format!("{mark} {agents}{about}"),
+                is: PanelRowIs::Header,
+            },
+            EntryIs::Task { task, .. } => PanelRow {
+                text: format!("{mark} {}", task.text()),
                 is: PanelRowIs::Header,
             },
             EntryIs::Change {

@@ -307,6 +307,7 @@ keys."k" = { do = "row up", name = "row before" }
 keys."tab" = { do = "open_row", name = "show or hide the lines" }
 keys."a" = { do = "accept", name = "accept" }
 keys."x" = { do = "reject", name = "reject" }
+keys."s" = { do = "stop_task", name = "stop the task" }
 keys."enter" = { do = "go_to_code", name = "go to the code" }
 keys."g" = { do = "read_again", name = "read the list again" }
 keys."q" = { do = "close_panel", name = "close" }
@@ -314,9 +315,11 @@ keys."u" = { do = "undo", name = "undo" }
 keys."ctrl-r" = { do = "redo", name = "redo" }
 keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
 keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
-# These two add and remove a block in the code. Where they are pressed here, their second key accepts and rejects nothing.
+# These are for the code: they add and remove a block, and list the lines. Where they are pressed here, their last key
+# accepts, rejects and stops nothing.
 keys."space a" = { do = "cancel", name = "nothing: it is for the code" }
 keys."space x" = { do = "cancel", name = "nothing: it is for the code" }
+keys."space s s" = { do = "cancel", name = "nothing: it is for the code" }
 wheel = "scroll_with_wheel"
 
 [[layer]]

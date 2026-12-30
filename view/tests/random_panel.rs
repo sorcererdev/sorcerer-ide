@@ -7,6 +7,9 @@
 
 mod support;
 
+use sorcerer_ide::agents::main::TestPrograms;
+use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
 use sorcerer_ide::protocol::messages::{Answer, Message, Reply, Request};
 use sorcerer_ide_view::frame::{Frame, Panel};
 use sorcerer_ide_view::input::Input;
@@ -40,9 +43,9 @@ const FUNCTIONS: usize = 4;
 const CHANGED_SINCE: &str = "the code changed since";
 
 /// The keys to press, those more often that do more.
-const KEYS: [&str; 21] = [
-    "j", "j", "j", "k", "k", "tab", "ctrl-d", "ctrl-u", "a", "a", "a", "x", "x", "x", "y", "y",
-    "n", "g", "u", "ctrl-r", "enter",
+const KEYS: [&str; 24] = [
+    "j", "j", "j", "k", "k", "k", "tab", "ctrl-d", "ctrl-u", "a", "a", "a", "x", "x", "x", "y",
+    "y", "n", "g", "u", "ctrl-r", "enter", "s", "s",
 ];
 
 /// One thing that a person does with the panel open.
@@ -65,15 +68,20 @@ enum LetGo {
 fn what_is_pressed_ahead_of_the_answers_does_what_it_does_behind_them() {
     for seed in SEEDS {
         let mut chance = Chance(seed);
-        let mut ahead = desk_with_changes();
-        let mut patient = desk_with_changes();
+        let mut ahead = desk_with_changes(seed);
+        let mut patient = desk_with_changes(seed);
+        let _programs =
+            [&ahead, &patient].map(|desk| EndWithTheTest(desk.core.task_agents.programs.clone()));
         let mut so_far = format!("seed {seed}:");
         for step in 0..12 {
             if chance.is_one_in(3) {
                 so_far += &an_agent_acts(&[&ahead, &patient], step, &mut chance);
-                ahead.take_all_that_is_told();
-                patient.take_all_that_is_told();
             }
+            if chance.is_one_in(3) {
+                so_far += &a_task_goes_on(&[&ahead, &patient], step, &mut chance);
+            }
+            take_all_that_is_told(&mut ahead);
+            take_all_that_is_told(&mut patient);
             let done = do_ahead(&mut ahead, &some_done_by(&mut chance));
             so_far += &format!(" {done:?}");
             do_one_by_one(&mut patient, &done, &so_far);
@@ -88,17 +96,36 @@ fn what_is_pressed_ahead_of_the_answers_does_what_it_does_behind_them() {
 
 /// A desk whose panel is open in a window of 8 rows, on a file with two functions of one name, both changed by an agent,
 /// and on two files that the agent made.
-fn desk_with_changes() -> Desk {
+/// Three tasks are at work, and with every other `seed` the agent of the first is the one that changed all that.
+fn desk_with_changes(seed: u64) -> Desk {
     let mut desk = Desk::on_the_file(TWO_NEW);
     desk.view.take(Input::Resize { rows: 8 });
+    desk.core.task_agents.programs.run_on_when_stopped();
+    for _ in 0..3 {
+        desk.press("space t g o enter");
+    }
+    if seed % 2 == 1 {
+        desk.core.task_agents.connects(0);
+        desk.core.task_agents.calls(0, "nodes");
+    }
     for which in 0..FUNCTIONS {
         an_agent_writes_a_function(&desk, A_PATH, which, 100 + which);
     }
     desk.core.agent_makes_a_file("src/made.rs", "fn new() {}\n");
     desk.core.agent_makes_a_file("src/more.rs", "fn new() {}\n");
-    desk.take_all_that_is_told();
+    take_all_that_is_told(&mut desk);
     desk.press("space r");
     desk
+}
+
+/// The programs of a desk, which run on when they are stopped. They end with this value, also where the test fails: a core
+/// waits for them when it ends.
+struct EndWithTheTest(TestPrograms);
+
+impl Drop for EndWithTheTest {
+    fn drop(&mut self) {
+        (0..self.0.started().len()).for_each(|program| self.0.ends(program));
+    }
 }
 
 /// The same is done at each of `desks`: a function is written anew, or a file is made.
@@ -120,6 +147,42 @@ fn an_agent_writes_a_function(desk: &Desk, file: &str, which: usize, step: usize
     let text = format!("fn new() {{\n        // by an agent, {step}\n    }}");
     desk.core
         .agent_tries_to_replace_a_function(file, which, &text);
+}
+
+/// The same is done at each of `desks`: the agent of a task calls a tool, says something or ends, or another window has
+/// a task forgotten, which the core does only when that is over, or gives one.
+fn a_task_goes_on(desks: &[&Desk], step: usize, chance: &mut Chance) -> String {
+    let programs = desks[0].core.task_agents.programs.started().len();
+    let (program, what) = (chance.below(programs), chance.below(5));
+    for desk in desks {
+        let agents = &desk.core.task_agents;
+        match what {
+            0 => agents.calls(program, "replace_node"),
+            1 => agents.says(program, &format!("one\ntwo\nthree {step}")),
+            2 => agents.is_done(program, &format!("done {step}")),
+            3 => {
+                let task = program as u64 + 1;
+                answer(&desk.core.protocol, Request::ForgetTask { task });
+            }
+            _ => another_window_gives_a_task(desk),
+        }
+    }
+    format!(" (task {program}, {what})")
+}
+
+/// Nothing is given where 4 tasks are at work.
+fn another_window_gives_a_task(desk: &Desk) {
+    let block = &desk.view.blocks()[0];
+    let request = Request::GiveTask {
+        document: "main".to_string(),
+        block: block.number,
+        version: block.version.clone(),
+        last_change: block.last_change,
+        finding: block.finding,
+        range: (0, 0),
+        instruction: "another".to_string(),
+    };
+    answer(&desk.core.protocol, request);
 }
 
 /// Up to 6 keys and turns of the wheel. Behind an `enter` there is only the wheel, as a key would be for the code. No `g`
@@ -155,7 +218,7 @@ fn do_ahead(desk: &mut Desk, some: &[Done]) -> Vec<Done> {
         }
     }
     desk.let_the_reply_come();
-    desk.take_all_that_is_told();
+    take_all_that_is_told(desk);
     done
 }
 
@@ -175,17 +238,21 @@ fn do_one_by_one(desk: &mut Desk, some: &[Done], so_far: &str) {
 
 fn press_and_see_what_is_let_go(desk: &mut Desk, key: &str, so_far: &str) -> LetGo {
     let before = desk.view.frame().panel;
+    let was_on_a_task = is_on_a_task(desk);
     let heard = desk.link.messages_given().len();
     desk.press(key);
-    desk.take_all_that_is_told();
+    take_all_that_is_told(desk);
     if key == "g" {
         assert_nothing_new_was_read(before, desk.view.frame().panel, so_far);
     }
     let messages = desk.link.messages_given();
     let answers = || messages[heard..].iter();
+    // The last row went: what was pressed for a row is not for a task.
+    let is_on_another = !was_on_a_task && is_on_a_task(desk);
     if is_asking(desk) || answers().any(is_a_list_to_show) && key == "g" {
         LetGo::All
-    } else if answers().any(is_of_a_row_that_stays) {
+    } else if answers().any(is_of_a_row_that_stays) || answers().any(is_a_decision) && is_on_another
+    {
         LetGo::TheKeys
     } else {
         LetGo::Nothing
@@ -224,6 +291,22 @@ fn is_of_a_row_that_stays(message: &Message) -> bool {
     }
 }
 
+fn is_a_decision(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::Reply(Reply::Ok(Answer::Accepted { .. } | Answer::Rejected { .. }))
+    )
+}
+
+/// Whether the cursor of the panel is on the header of a task.
+fn is_on_a_task(desk: &Desk) -> bool {
+    let on_it = desk.view.frame().panel.and_then(|panel| {
+        let row = panel.rows.get(panel.cursor?)?;
+        Some(row.text.starts_with("▸ task") || row.text.starts_with("▾ task"))
+    });
+    on_it.unwrap_or(false)
+}
+
 fn is_asking(desk: &Desk) -> bool {
     desk.view.context("prompt") == Some("question")
 }
@@ -234,10 +317,15 @@ fn assert_the_same(ahead: &Desk, patient: &Desk, so_far: &str) {
     assert_eq!(ahead.text(), patient.text(), "{so_far}");
 }
 
-/// What was accepted and rejected, in order.
+/// What was accepted, rejected and forgotten, in order.
 fn decided(desk: &Desk) -> Vec<Request> {
     let mut asked = desk.link.requests_seen();
-    asked.retain(|request| matches!(request, Request::Accept { .. } | Request::Reject { .. }));
+    asked.retain(|request| {
+        matches!(
+            request,
+            Request::Accept { .. } | Request::Reject { .. } | Request::ForgetTask { .. }
+        )
+    });
     asked
 }
 
@@ -256,6 +344,12 @@ fn shown(desk: &Desk) -> Frame {
 fn open_the_panel_again(desk: &mut Desk) {
     if desk.view.frame().panel.is_none() {
         desk.press("space r");
-        desk.take_all_that_is_told();
+        take_all_that_is_told(desk);
     }
+}
+
+/// The news of the tasks too, which has no number to wait for: the list as it is now is told once more.
+fn take_all_that_is_told(desk: &mut Desk) {
+    push_tasks(&desk.core.protocol);
+    desk.take_all_that_is_told();
 }

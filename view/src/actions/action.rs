@@ -177,6 +177,8 @@ pub enum PanelAction {
     GoToCode,
     /// Shows what is to review now.
     ReadAgain,
+    /// Has the core stop the agent of the task at the cursor. What it changed stays. Elsewhere it does nothing.
+    StopTask,
     Close,
 }
 
@@ -335,6 +337,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("reject", Action::Panel(PanelAction::Reject)),
     ("go_to_code", Action::Panel(PanelAction::GoToCode)),
     ("read_again", Action::Panel(PanelAction::ReadAgain)),
+    ("stop_task", Action::Panel(PanelAction::StopTask)),
     ("close_panel", Action::Panel(PanelAction::Close)),
     ("quit", Action::Quit),
 ];

@@ -25,6 +25,10 @@ pub(crate) enum ReviewStep {
     NodesOf(PlaceInAFile),
     /// The node that has the place, as the bottom block.
     Add { place: PlaceInAFile, node: WireNode },
+    /// The agent of this task, to be stopped.
+    StopTask(u64),
+    /// This task, which is over, to be kept no more.
+    ForgetTask(u64),
 }
 
 /// What a person decides of a row.
@@ -48,6 +52,8 @@ impl ReviewStep {
         let document = document.to_string();
         match self {
             ReviewStep::Read | ReviewStep::Find(_) => Request::ToReview,
+            ReviewStep::StopTask(task) => Request::StopTask { task: *task },
+            ReviewStep::ForgetTask(task) => Request::ForgetTask { task: *task },
             ReviewStep::Decide { decision, rows } => decision.request(document, rows.clone()),
             ReviewStep::NodesOf(place) => Request::NodesToAdd {
                 document,

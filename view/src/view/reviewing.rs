@@ -2,7 +2,7 @@
 
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireReviewRow, WireRowRefused,
-    WireRowSeen,
+    WireRowSeen, WireTask,
 };
 
 use crate::actions::action::PanelAction;
@@ -54,6 +54,7 @@ impl View {
             PanelAction::GoToCode => return self.go_to_the_code_of_the_row(),
             PanelAction::Row(step) => self.in_the_panel(|panel| panel.go(step)),
             PanelAction::OpenRow => self.in_the_panel(ReviewPanel::open_or_close),
+            PanelAction::StopTask => return self.stop_the_task(),
             PanelAction::Close => self.keys.set_panel(None),
         }
         Ran::GoesOn
@@ -95,6 +96,15 @@ impl View {
                 self.give_notice(why.to_string());
                 Ran::GivesUp
             }
+            ToDecide::Forget(task) => {
+                self.exchange
+                    .ask_about_the_review(ReviewStep::ForgetTask(task));
+                Ran::Pauses
+            }
+            ToDecide::TakeOut => {
+                self.in_the_panel(ReviewPanel::take_out_the_task_at_the_cursor);
+                Ran::GoesOn
+            }
         }
     }
 
@@ -105,6 +115,17 @@ impl View {
     ) -> Ran {
         let step = ReviewStep::Decide { decision, rows };
         self.exchange.ask_about_the_review(step);
+        Ran::Pauses
+    }
+
+    /// Has the core stop the agent of the task at the cursor. The end comes as a push, once the program is gone.
+    fn stop_the_task(&mut self) -> Ran {
+        let task = self.keys.panel().and_then(ReviewPanel::task_to_stop);
+        let Some(task) = task else {
+            return Ran::GoesOn;
+        };
+        self.exchange
+            .ask_about_the_review(ReviewStep::StopTask(task));
         Ran::Pauses
     }
 
@@ -131,6 +152,11 @@ impl View {
     /// was to come, and in the code or on another row they would do something else.
     pub(super) fn take_the_answer_about_the_review(&mut self, step: ReviewStep, reply: &Reply) {
         match (step, reply) {
+            (ReviewStep::ForgetTask(task), Reply::Refused(refusal))
+                if refusal.reason == "no_such_task" =>
+            {
+                self.take_the_task_out(task);
+            }
             (_, Reply::Refused(refusal)) => self.stop_reviewing_saying(refusal.text.clone()),
             (ReviewStep::Read, Reply::Ok(Answer::ToReview { groups })) => {
                 self.show_the_rows(groups)
@@ -171,6 +197,10 @@ impl View {
             (ReviewStep::Add { place, .. }, Reply::Ok(Answer::BlockAdded { block })) => {
                 self.go_to_the_place_in(&place, block);
             }
+            (ReviewStep::StopTask(_), Reply::Ok(Answer::TaskStopping)) => {}
+            (ReviewStep::ForgetTask(task), Reply::Ok(Answer::TaskForgotten)) => {
+                self.take_the_task_out(task);
+            }
             (_, Reply::Ok(_)) => self.stop_reviewing_saying(NO_ANSWER_ABOUT_THE_REVIEW.to_string()),
         }
     }
@@ -184,7 +214,7 @@ impl View {
     /// read, and is let go, a click too.
     fn show_the_rows(&mut self, groups: &[WireReviewGroup]) {
         self.exchange.let_go_of_all_in_line();
-        let read = ReviewPanel::of(groups.to_vec(), self.local_time);
+        let read = ReviewPanel::of(groups, self.tasks.listed(), self.local_time);
         let panel = match self.keys.panel() {
             Some(before) => read.in_the_place_of(before),
             None => read,
@@ -194,20 +224,30 @@ impl View {
 
     /// The rows `done` leave the panel, and those that `changed` since they were read are marked. Then the cursor is not
     /// where the person who typed on expects it, so the keys in line are let go. Gives the files of the rows that went.
+    /// So they are where the last row went and the cursor is on the header of a task now, which they were not pressed for.
     fn take_the_rows_out(
         &mut self,
         decision: Decision,
         done: &[WireRowSeen],
         changed: &[WireRowSeen],
     ) -> Vec<String> {
-        if !changed.is_empty() {
-            self.exchange.let_go_of_the_keys_in_line();
-        }
         let Some(panel) = self.keys.panel_mut() else {
             return Vec::new();
         };
+        let was_on_a_task = panel.is_on_a_task();
         panel.mark_as_changed(changed);
-        panel.take_out(decision, done)
+        let files = panel.take_out(decision, done);
+        let is_on_another = !was_on_a_task && panel.is_on_a_task();
+        if !changed.is_empty() || is_on_another {
+            self.exchange.let_go_of_the_keys_in_line();
+        }
+        files
+    }
+
+    /// Has the task at the cursor go from the panel, which the core does not have any more.
+    fn take_the_task_out(&mut self, task: u64) {
+        self.tasks.forget(task);
+        self.in_the_panel(ReviewPanel::take_out_the_task_at_the_cursor);
     }
 
     fn say_why_they_stay(&mut self, refused: &[WireRowRefused]) {
@@ -262,6 +302,14 @@ impl View {
     pub(super) fn keep_the_panel_without_a_core(&mut self) {
         self.in_the_panel(ReviewPanel::is_not_sure_of_the_code);
         self.rejects.clear();
+    }
+
+    /// The core told of its tasks, all of them: `working` are at work. The headers in the panel go with it, and no row.
+    pub(super) fn hear_of_the_tasks(&mut self, working: usize, tasks: &[WireTask]) {
+        self.tasks.hear_of(working, tasks);
+        if let Some(panel) = self.keys.panel_mut() {
+            panel.hear_of_the_tasks(self.tasks.listed());
+        }
     }
 
     /// Says in which files the undo or the redo of `group` was, when nobody sees it: while the panel is open, and for a

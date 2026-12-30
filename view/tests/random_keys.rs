@@ -61,6 +61,8 @@ const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
 
 const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 0..40;
 
+const SEEDS_WITH_TASKS: std::ops::Range<u64> = 0..40;
+
 const SEEDS_OF_MARKS: std::ops::Range<u64> = 0..40;
 
 /// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
@@ -118,6 +120,12 @@ fn deletions_at_random_moments_leave_the_text_of_deletions_with_a_pause_after_ea
         &[FN_NOW, FN_AT],
         keys_with_deletions_by,
     );
+}
+
+/// So do they with tasks given among them, and the agents are told the same of the code and the same instructions.
+#[test]
+fn tasks_given_at_random_moments_are_those_given_with_a_pause_after_each_key() {
+    assert_the_same_with_pauses(SEEDS_WITH_TASKS, &[FN_NOW, FN_AT], keys_with_tasks_by);
 }
 
 fn assert_the_same_with_pauses(
@@ -379,7 +387,7 @@ fn any_keys_by(chance: &mut Chance) -> Vec<String> {
 
 /// The file after `keys`, from the `}` of `now` on. Requests are sent and messages taken between them, or not. A
 /// person pauses most often before and after `escape`.
-fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -> Option<String> {
+fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -> Left {
     let mut desk = at_the_brace_of_now(desk);
     for key in keys {
         let is_escape = key == "escape";
@@ -395,7 +403,7 @@ fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -
             desk.take_all_that_is_told();
         }
     }
-    text_once_saved(desk)
+    left_once_saved(desk)
 }
 
 /// The cursor at the `}` that ends the function `now`.
@@ -431,27 +439,40 @@ fn press_with_a_pause_after_each_request(desk: &mut Desk, key: &str) {
 }
 
 /// The file after `keys`, each done before the next. A block of a whole file is never divided meanwhile.
-fn text_after_keys_one_by_one(desk: Desk, keys: &[String]) -> Option<String> {
+fn text_after_keys_one_by_one(desk: Desk, keys: &[String]) -> Left {
     let mut desk = at_the_brace_of_now(desk);
     desk.press(&keys.join(" "));
-    text_once_saved(desk)
+    left_once_saved(desk)
 }
 
 /// The file after `keys`, with all that the core tells of each taken before the next.
-fn text_after_keys_with_pauses(desk: Desk, keys: &[String]) -> Option<String> {
+fn text_after_keys_with_pauses(desk: Desk, keys: &[String]) -> Left {
     let mut desk = at_the_brace_of_now(desk);
     for key in keys {
         press(&mut desk.view, key);
         desk.take_all_that_is_told();
     }
-    text_once_saved(desk)
+    left_once_saved(desk)
 }
 
-fn text_once_saved(mut desk: Desk) -> Option<String> {
+/// What the keys have left: the file, and what each agent was told that was given a task.
+type Left = (Option<String>, Vec<String>);
+
+fn left_once_saved(mut desk: Desk) -> Left {
     desk.let_the_reply_come();
     run(&mut desk.view, "save");
     desk.let_the_reply_come();
-    desk.core.disk.read(A_PATH)
+    let agents = desk.core.task_agents.programs.started().into_iter();
+    let place_and_instruction = |input: String| {
+        let (_, rest) = input
+            .split_once("Where the task was given:\n")
+            .expect("the place is told");
+        rest.to_string()
+    };
+    let told = agents
+        .map(|agent| place_and_instruction(agent.input))
+        .collect();
+    (desk.core.disk.read(A_PATH), told)
 }
 
 /// Whatever a person and an agent do, at rest the marks are what the core has to review, and before that no line that
@@ -743,6 +764,33 @@ fn a_deletion_by(chance: &mut Chance) -> Vec<String> {
         &["2", "space d", "y", "u", "u", "ctrl-r", "ctrl-r", "u"],
     ];
     let keys = deletions[chance.below(deletions.len())].iter();
+    keys.map(|key| key.to_string()).collect()
+}
+
+/// The same with a task before each change, or a prompt for one that is closed again. There are 4 changes at most, as no
+/// more tasks can be at work.
+fn keys_with_tasks_by(chance: &mut Chance) -> Vec<String> {
+    let changes = 2 + chance.below(3);
+    let a_task_and_a_change = |_| {
+        let mut keys = a_task_by(chance);
+        keys.extend(a_change_by(chance));
+        keys
+    };
+    (0..changes).flat_map(a_task_and_a_change).collect()
+}
+
+/// No selection reaches over a line end. A task is about its first block, and where that ends follows from whether the
+/// core has parsed what was typed.
+fn a_task_by(chance: &mut Chance) -> Vec<String> {
+    let tasks: [&[&str]; 6] = [
+        &["space t", "g", "o", "enter"],
+        &["space t", "j", "k", "space", "o", "x", "backspace", "enter"],
+        &["V", "space t", "g", "o", "enter", "escape"],
+        &["v", "h", "space t", "u", "enter", "escape"],
+        &["space t", "g", "o", "escape"],
+        &["space t", "space", "enter"],
+    ];
+    let keys = tasks[chance.below(tasks.len())].iter();
     keys.map(|key| key.to_string()).collect()
 }
 

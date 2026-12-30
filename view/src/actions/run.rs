@@ -228,7 +228,8 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
             | PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode
-            | PanelAction::ReadAgain => true,
+            | PanelAction::ReadAgain
+            | PanelAction::StopTask => true,
             PanelAction::Row(_) | PanelAction::OpenRow | PanelAction::Close => false,
         },
         Action::Collapse(_)

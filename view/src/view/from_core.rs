@@ -18,6 +18,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::tasks::Tasks;
 use crate::to_review::{Marks, SaidToReview};
 use crate::view::View;
 use crate::view::the_view::LastTyped;
@@ -64,7 +65,8 @@ impl View {
         self.keep_the_panel_without_a_core();
         self.end_what_waits_for_the_core();
         // The next core tells of its tasks only if it has any.
-        self.tasks_at_work = 0;
+        self.hear_of_the_tasks(0, &[]);
+        self.tasks = Tasks::default();
         // Where the document had not come, the selections are those of the one before it.
         if self.has_opened() {
             self.files_before = Some(self.files_of_the_blocks());
@@ -583,7 +585,7 @@ impl View {
                 change: *change,
                 marks: Marks { lines, taken_out },
             }),
-            Push::Tasks { working, .. } => self.tasks_at_work = *working,
+            Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
         }
         self.judge_the_reply_that_was_kept();
     }

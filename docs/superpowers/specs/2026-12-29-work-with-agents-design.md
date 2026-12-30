@@ -292,6 +292,10 @@ a query and changed by commands. That is what `tasks` has, and the panel is only
    closes, and begins the next one with none.
 10. **An agent that has lost the core ends,** also when the core is killed: its bridge sends the end signal to the program
     that started it. A ticket stays good for one session, so an agent whose bridge died has lost the core too.
+11. **The prompt opens before the core has named the definition,** as what is typed at once is part of the instruction. Until
+    then the label names the lines: `task for line 36 of fixed_clock.rs: `. It closes only when the task has begun.
+12. **`tab` on the header of a task shows and hides the instruction and the words.** The rows below it are always shown, so
+    they need no key of their own, and the mark is `▸` until the words are shown.
 
 ## Tests
 At the service level. `review`: each row of the table above as one case on version A of `fixed_clock.rs`,

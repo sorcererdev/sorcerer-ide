@@ -245,6 +245,11 @@ static REGISTRY: &[Entry] = &[
         "Closes the panel and goes to the change in the document.",
     ),
     entry("read_again", "", "Shows what is to review now."),
+    entry(
+        "stop_task",
+        "",
+        "Stops the agent of the task at the cursor. What it changed stays, to review.",
+    ),
     entry("close_panel", "", "Closes the panel."),
     entry("quit", "", "Closes the window."),
 ];

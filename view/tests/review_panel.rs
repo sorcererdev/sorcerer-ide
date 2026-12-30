@@ -503,8 +503,23 @@ fn the_list_of_keys_leaves_the_cursor_in_sight() {
     assert_eq!(
         keys,
         [
-            "j", "k", "tab", "a", "x", "enter", "g", "q", "u", "ctrl-r", "ctrl-d", "ctrl-u",
-            "space a", "space x", "wheel"
+            "j",
+            "k",
+            "tab",
+            "a",
+            "x",
+            "s",
+            "enter",
+            "g",
+            "q",
+            "u",
+            "ctrl-r",
+            "ctrl-d",
+            "ctrl-u",
+            "space a",
+            "space x",
+            "space s s",
+            "wheel"
         ]
     );
     assert_eq!(frame.panel.unwrap().rows.len() + 1 + frame.key_rows, 20);

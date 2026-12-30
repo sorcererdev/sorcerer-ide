@@ -39,6 +39,7 @@ use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::tasks::Tasks;
 use crate::view::given_indents::DoneWith;
 use crate::view::reviewing::Rejects;
 
@@ -98,8 +99,8 @@ pub struct View {
     /// The rejects made here, for the status row to name one that is taken back.
     pub(super) rejects: Rejects,
     pub(super) local_time: LocalTime,
-    /// How many tasks agents are at work on now, as the core told on this connection.
-    pub(super) tasks_at_work: usize,
+    /// The tasks of agents, as the core told of them on this connection.
+    pub(super) tasks: Tasks,
 }
 
 /// What the keys so far ask for.
@@ -151,7 +152,7 @@ impl View {
             composition: None,
             rejects: Vec::new(),
             local_time: LocalTime::default(),
-            tasks_at_work: 0,
+            tasks: Tasks::default(),
         }
     }
 
@@ -470,10 +471,8 @@ impl View {
         }
         let places = self.text().places_to_review().len();
         let to_review = (places > 0).then(|| format!("{places} to review"));
-        let working = (self.tasks_at_work > 0).then(|| {
-            let tasks = count_text(self.tasks_at_work, "task");
-            format!("{tasks} working")
-        });
+        let at_work = self.tasks.at_work();
+        let working = (at_work > 0).then(|| format!("{} working", count_text(at_work, "task")));
         let said = [Some(status), to_review, working].into_iter().flatten();
         said.collect::<Vec<_>>().join("  ")
     }

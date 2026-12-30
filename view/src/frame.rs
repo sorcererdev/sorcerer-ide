@@ -113,6 +113,8 @@ pub enum PanelRowIs {
     OldLine,
     /// A line that it put in.
     NewLine,
+    /// A line of what a task was given for, or of what its agent said.
+    OfATask,
 }
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,

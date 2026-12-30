@@ -163,11 +163,7 @@ pub(crate) fn about_the_agent_text(by: &[WireAgent], time: LocalTime) -> String 
     let [agent] = by else {
         return String::new();
     };
-    // The version of a program is of no help here.
-    let client = agent
-        .client
-        .as_deref()
-        .and_then(|client| client.split_whitespace().next());
+    let client = agent.client.as_deref().and_then(client_text);
     let client = client.map(|client| cut_in_the_middle(client, MOST_OF_A_CLIENT));
     let began = agent
         .of_this_run
@@ -177,6 +173,17 @@ pub(crate) fn about_the_agent_text(by: &[WireAgent], time: LocalTime) -> String 
         .chain(began)
         .map(|word| format!("  {word}"))
         .collect()
+}
+
+/// The name of a program without its version, which is of no help here. The agent of a task that the core does not keep
+/// any more has the whole of its own: `task 2  make now monotonic`.
+fn client_text(client: &str) -> Option<&str> {
+    let name = client.split_whitespace().next();
+    if name == Some("task") {
+        Some(client)
+    } else {
+        name
+    }
 }
 
 /// `a`, `a and b`, or `a, b and c`.
