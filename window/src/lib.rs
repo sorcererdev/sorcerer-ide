@@ -12,6 +12,7 @@ pub mod painted_rows;
 pub mod settings;
 pub mod shaped_rows;
 pub mod start;
+pub mod start_page;
 pub mod stderr_log;
 pub mod system_motion;
 pub mod text_input;

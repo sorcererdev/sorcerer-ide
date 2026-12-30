@@ -103,7 +103,8 @@ sorcerer-ide-window src/platform/adapters/fixed_clock.rs   # in a second termina
 
 The window is titled with the repository's name. The file is optional. A file you name is put at the top of the
 document `main`; if a block of it is there already, nothing is added and the cursor goes to the first such
-block. With no file the window shows `main` as it is, and `space a` and `space f` add to it. With no core serving it says
+block. With no file the window shows `main` as it is, and `space a`, `space f` and `space n` add to it. While `main` has
+no block the window shows a start page with these keys, as your own mapping has them. With no core serving it says
 so and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
 window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal, and
 `sorcerer-ide review` lists what agents changed and nobody has reviewed yet.

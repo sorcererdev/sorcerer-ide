@@ -26,7 +26,7 @@ use sorcerer_ide_view::sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide_view::sorcerer_ide::workspace::commands::replace_node::{
     ReplaceNodeRequest, replace_node,
 };
-use sorcerer_ide_view::sorcerer_ide::workspace::main::Workspace;
+use sorcerer_ide_view::sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide_view::sorcerer_ide::workspace::queries::nodes::{NodesRequest, nodes};
 use sorcerer_ide_view::sorcerer_ide::workspace::{Author, FilePath, HeldNode};
 use sorcerer_ide_view::view::View;
@@ -50,6 +50,8 @@ const NOW: &str = "fn now(&self) -> SystemTime {";
 /// with the protocol beside it to ask the core's own answer to a request.
 pub struct TestCore {
     pub core: InProcessCore,
+    /// To see what a save has written.
+    pub disk: TestDisk,
     protocol: Arc<Protocol>,
     workspace: Arc<Workspace>,
 }
@@ -114,6 +116,7 @@ impl TestCore {
         .unwrap();
         TestCore {
             core,
+            disk,
             protocol,
             workspace,
         }

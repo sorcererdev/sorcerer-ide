@@ -24,6 +24,7 @@ use crate::shaped_rows::{
     LINE_HEIGHT, MARGIN, past_the_margin, rows_that_fit, shaped, shaped_open_text,
     width_of_a_space, x_of_column,
 };
+use crate::start_page::left_of_the_page;
 use crate::theme::Palette;
 
 /// The width of a cursor drawn as a bar.
@@ -70,6 +71,8 @@ pub struct Painted {
     /// apart from `composition`, as the system has not marked it and is told nothing of it.
     pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+    /// How far from where the text begins every line of the start page starts. `None` while there is no such page.
+    pub start_page_x: Option<Pixels>,
     /// How far below its place the text was painted, while it slides there. It is 0 at rest. Every `row` here counts as
     /// if it were. The first row and those of a list or a panel are always in their places.
     pub text_away: Pixels,
@@ -320,6 +323,7 @@ fn still_frame_of(
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
+        start_page_x: painted_start_page_x(&frame, space, width),
         cursor_corners: None,
         text_away: px(0.),
         rows_beside: Vec::new(),
@@ -635,6 +639,11 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
     })
 }
 
+fn painted_start_page_x(frame: &Frame, space: Pixels, width: Pixels) -> Option<Pixels> {
+    let page = frame.start_page.as_ref()?;
+    Some(left_of_the_page(page, space, width))
+}
+
 /// The rows of the frame in their places. `lines` are their texts, and `painted` says what goes with each.
 fn rows_in_their_places(
     lines: Vec<PlacedLine>,
@@ -643,9 +652,11 @@ fn rows_in_their_places(
     places: &Places,
     status_row_x: Pixels,
 ) -> Vec<RowAt> {
+    let start_page_x = painted.start_page_x.unwrap_or_default();
     let x_of = |row| match places.what_is_on(row) {
-        CursorIsOn::TheText => px(0.),
         CursorIsOn::TheStatusRow => status_row_x,
+        CursorIsOn::TheText if places.start_page.contains(&row) => start_page_x,
+        CursorIsOn::TheText => px(0.),
     };
     let row_at = |PlacedLine { row, line }: PlacedLine| RowAt {
         top: top_of(row),

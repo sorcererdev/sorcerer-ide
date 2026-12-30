@@ -1504,6 +1504,9 @@ names them.
     person's `window.toml` (`settings.rs`), or with macOS set to reduce motion (`system_motion.rs`, asked at the start
     and when the window becomes the active one), every distance is 0. See
     [the design](superpowers/specs/2026-12-30-smooth-movement-design.md).
+  - **The start page** (`start_page.rs`) is painted on the rows that the view gives it, with the widest of its lines in the
+    middle of the window. Its rows are in their places, as those of a list are: it is no text, so nothing slides as it
+    comes or goes.
   - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
     that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
     not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one

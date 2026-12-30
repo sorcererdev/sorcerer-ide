@@ -14,7 +14,8 @@ use crate::shaped_rows::LINE_HEIGHT;
 #[derive(Clone)]
 pub(crate) struct DrawnRow {
     pub(crate) line: ShapedLine,
-    /// Where its text starts: 0, but less than that for a line of the prompt that is longer than the window.
+    /// Where its text starts: 0, but less than that for a line of the prompt that is longer than the window, and more for
+    /// one of the start page, which is in the middle.
     pub(crate) x: Pixels,
     /// The color of the band across the window behind a header.
     pub(crate) band: Option<Hsla>,

@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
 //! What each row of the window says and in which colors: the text or the panel over it, the list of keys on the last
-//! rows above the status row, the list to add from in the same place, and the status row.
+//! rows above the status row, the list to add from in the same place, and the status row. An empty document has its start
+//! page where the text would be.
 
 use std::iter;
 use std::ops::Range;
@@ -10,6 +11,7 @@ use sorcerer_ide_view::frame::{Choice, ChoiceIs, Frame, KeyHint, PanelRow, Panel
 
 use crate::moving::CursorIsOn;
 use crate::shaped_rows::LINE_HEIGHT;
+use crate::start_page::color_of;
 use crate::theme::{CodeStyle, Palette};
 
 /// Which rows of the window hold what, counted from 0 at the top.
@@ -20,6 +22,8 @@ use crate::theme::{CodeStyle, Palette};
 pub(crate) struct Places {
     /// The rows that show the text, or the panel over it with its title. A short one leaves rows empty below them.
     pub(crate) text: Range<usize>,
+    /// The rows of the start page of an empty document, which has no text: rows 3 to 14 of 20. Else there are none.
+    pub(crate) start_page: Range<usize>,
     /// The rows of the list of keys: none while it is closed.
     pub(crate) keys: Range<usize>,
     /// The rows of the list that the prompt's line narrows, to add from or of the document's lines, just above
@@ -42,8 +46,12 @@ impl Places {
         let of_the_text = of_the_panel.unwrap_or(frame.rows.len());
         let first_of_the_choices = above_the_status.saturating_sub(of_choices);
         let first_of_the_keys = first_of_the_choices.saturating_sub(of_keys);
+        let start_page = frame.start_page.as_ref().map_or(0..0, |page| {
+            page.first_row..(page.first_row + page.lines.len()).min(first_of_the_keys)
+        });
         Places {
             text: 0..of_the_text.min(first_of_the_keys),
+            start_page,
             keys: first_of_the_keys..first_of_the_choices,
             choices: first_of_the_choices..above_the_status,
             status,
@@ -87,21 +95,36 @@ pub(crate) struct PlacedRow {
 }
 
 /// The rows to paint in `palette`'s colors, top first: the text from row 0 on, then the list of
-/// keys or the list to add from, then the status row.
+/// keys or the list to add from, then the status row. The start page has its rows where the text would be.
 pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> Vec<PlacedRow> {
     let text = rows_of_the_text(frame, palette);
+    let start_page = rows_of_the_start_page(frame, palette);
     let listed = frame.keys.as_deref().unwrap_or_default();
     let keys = key_rows(listed, places.keys.len(), palette);
     let to_add_from = frame.choices.as_ref().map_or(&[][..], |list| &list.rows);
     let choices = choice_rows(to_add_from, places.choices.len(), palette);
     let text = places.text.clone().zip(text);
+    let start_page = places.start_page.clone().zip(start_page);
     let keys = places.keys.clone().zip(keys);
     let choices = places.choices.clone().zip(choices);
     let status = places.status.map(|row| (row, status_row(frame, palette)));
-    text.chain(keys)
+    text.chain(start_page)
+        .chain(keys)
         .chain(choices)
         .chain(status)
         .map(|(row, runs)| PlacedRow { row, runs })
+        .collect()
+}
+
+/// The lines of the start page, while the frame has it. An empty document has no other rows.
+fn rows_of_the_start_page(frame: &Frame, palette: &Palette) -> Vec<Vec<PaintedRun>> {
+    let lines = frame.start_page.iter().flat_map(|page| &page.lines);
+    lines
+        .map(|line| {
+            let runs = line.iter();
+            runs.map(|part| run(&part.text, color_of(part.is, palette)))
+                .collect()
+        })
         .collect()
 }
 
