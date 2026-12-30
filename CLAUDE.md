@@ -142,7 +142,9 @@ The rules above are the core's. The two other crates have their own, short:
   path, and what the core said is inside each (`view/src/tree.rs`). An open path is due when it opens, when a push
   names its file or tells of another list, and when the person comes back; while the tree is closed nothing is asked.
   The core is asked for all that is due in one request, behind all else, and what its reply leaves out is due again. A
-  key waits only for a path that was never read, which is then asked for alone, and `take_row` for its block. A row is
+  key waits only for rows that were never read: those in a path that it opened, or, behind `tree`, the whole way to the
+  code (the root where there is no cursor). These are asked for in one request and nothing else with them. `take_row`
+  waits for its block. A row is
   marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
   tree's columns from those the window told.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One

@@ -21,7 +21,7 @@ impl View {
     // --- What the keys do ---
 
     /// Opens the tree on the code under the cursor, and has all that is open in it read again. What is known of it is shown
-    /// it at once. Where the core never said what is on the way to that code, what is pressed next waits until it has.
+    /// at once. Where the core never said what is on the way to that code, what is pressed next waits until it has.
     ///
     /// An indent that nobody typed after goes out first, and then this runs again.
     pub(super) fn open_the_tree(&mut self) -> Ran {
