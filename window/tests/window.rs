@@ -698,6 +698,29 @@ fn the_prompt_is_painted_in_the_status_row(cx: &mut TestAppContext) {
     assert!(is_near(cursor.x, width * 2.));
 }
 
+/// The match that the cursor goes to has the stronger color, and a tab before a match counts as it is drawn.
+#[gpui::test]
+fn a_search_is_painted_after_a_slash_and_its_matches_are_marked(cx: &mut TestAppContext) {
+    let core = TestCore::holding("a time\n\ttime Time\n");
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+
+    cx.simulate_keystrokes("/ t i m e");
+
+    let painted = last_painted(&window, cx);
+    assert_eq!(text_of_the_last_row(&painted), "/time");
+    let palette = palette_of(&painted);
+    let found: Vec<(usize, Hsla)> = painted
+        .found
+        .iter()
+        .map(|tint| (tint.span.row, tint.color))
+        .collect();
+    let others = palette.found;
+    assert_eq!(found, [(1, palette.found_here), (2, others), (2, others)]);
+    assert!(is_near(painted.found[1].span.from_x, width * 4.));
+    assert!(is_near(painted.found[1].span.to_x, width * 8.));
+}
+
 #[gpui::test]
 fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();

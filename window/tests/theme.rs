@@ -3,6 +3,7 @@
 #![cfg(target_os = "macos")]
 
 use gpui::{Hsla, Rgba, WindowAppearance};
+use sorcerer_ide_view::color::colors::Color;
 use sorcerer_ide_window::built_in_themes::{flatwhite, github};
 
 #[test]
@@ -44,6 +45,69 @@ fn the_two_bands_are_told_apart_and_from_the_background() {
         }
     }
 }
+
+/// The quietest code, comments and marks, has less than 4.5 on the background already, so what holds for all code
+/// is the 3 that the web's rules ask of large text. Plain code has the 4.5.
+#[test]
+fn code_is_read_on_a_match_in_every_theme() {
+    for theme in [flatwhite::theme(), github::theme()] {
+        for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
+            for behind in [palette.found, palette.found_here] {
+                let plain = contrast_of(palette.code.plain.letters, behind);
+                assert!(plain >= 4.5, "{} {name}: {plain}", theme.name);
+                for color in EVERY_COLOR {
+                    let contrast = contrast_of(palette.style(color).letters, behind);
+                    assert!(
+                        contrast >= 3.0,
+                        "{} {name}: {contrast} for {color:?} on {behind:?}",
+                        theme.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_match_with_the_cursor_is_told_from_the_others_and_from_the_selection() {
+    for theme in [flatwhite::theme(), github::theme()] {
+        for palette in [theme.light, theme.dark] {
+            for other in [palette.background, palette.selection, palette.cursor_block] {
+                assert_ne!(palette.found, other);
+                assert_ne!(palette.found_here, other);
+            }
+            assert_ne!(palette.found, palette.found_here);
+        }
+    }
+}
+
+const EVERY_COLOR: [Color; 25] = [
+    Color::Plain,
+    Color::Keyword,
+    Color::Control,
+    Color::Myself,
+    Color::Text,
+    Color::Escape,
+    Color::Comment,
+    Color::DocComment,
+    Color::Type,
+    Color::BuiltInType,
+    Color::Variant,
+    Color::Module,
+    Color::Definition,
+    Color::TypeDefinition,
+    Color::Function,
+    Color::Macro,
+    Color::Parameter,
+    Color::Number,
+    Color::Constant,
+    Color::Property,
+    Color::Label,
+    Color::Operator,
+    Color::Punctuation,
+    Color::Attribute,
+    Color::Heading,
+];
 
 /// The contrast between two colors as the web's accessibility rules count it, from 1 for the same color to 21
 /// for black on white.

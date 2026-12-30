@@ -66,6 +66,10 @@ pub enum Target {
     BeforeCharacter(Option<char>),
     HalfWindowDown,
     HalfWindowUp,
+    /// The next match of what was looked for last, and behind the last one the first.
+    NextMatch,
+    /// The match before, and before the first one the last.
+    PreviousMatch,
 }
 
 /// A pair of marks around text, named by its opening mark (`(`, `[`, `{`) or, for quotes, `"`.
@@ -203,6 +207,10 @@ pub enum Action {
     /// Closes the list of keys that a person has opened. It cannot run while that is closed.
     HideKeys,
     AskAction,
+    /// Opens the prompt for a text to look for, which is found as it is typed.
+    Search,
+    /// Takes away the marks of what was looked for. It cannot run while there are none.
+    HideMatches,
     /// Text for the prompt while it is open, and otherwise for the document. `None` until a
     /// character is given.
     InsertText(Option<String>),
@@ -256,6 +264,8 @@ static PLAIN: &[(&str, Action)] = &[
     ("show_keys", Action::ShowKeys),
     ("hide_keys", Action::HideKeys),
     ("ask_action", Action::AskAction),
+    ("search", Action::Search),
+    ("hide_matches", Action::HideMatches),
     ("insert_clipboard", Action::InsertClipboard),
     ("prompt_accept", Action::PromptAccept),
     ("prompt_cancel", Action::PromptCancel),
@@ -331,6 +341,8 @@ const TARGETS: &[(&str, Target)] = &[
     ("last_line_of_the_count", Target::LastLineOfTheCount),
     ("half_window_down", Target::HalfWindowDown),
     ("half_window_up", Target::HalfWindowUp),
+    ("next_match", Target::NextMatch),
+    ("previous_match", Target::PreviousMatch),
 ];
 
 /// The objects that take no pair.
@@ -519,6 +531,8 @@ impl Action {
             | Action::ShowKeys
             | Action::HideKeys
             | Action::AskAction
+            | Action::Search
+            | Action::HideMatches
             | Action::PromptAccept
             | Action::PromptCancel
             | Action::PromptDeleteBack
@@ -557,6 +571,11 @@ impl Target {
             Target::BeforeCharacter(character) => character_text(BEFORE_CHARACTER, *character),
             plain => format!(" {}", word_of(TARGETS, plain)),
         }
+    }
+
+    /// Whether it is one of the matches of what was looked for last. No operator goes there.
+    pub(crate) fn is_a_match(&self) -> bool {
+        matches!(self, Target::NextMatch | Target::PreviousMatch)
     }
 
     fn given(self, character: char) -> Target {

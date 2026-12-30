@@ -43,6 +43,8 @@ const LINES: [&str; 4] = [
 /// Those of the test where the time of a key plays no part: each is done before the next.
 const SEEDS_OF_ANY_KEYS: std::ops::Range<u64> = 0..60;
 
+const SEEDS_WITH_SEARCHES: std::ops::Range<u64> = 0..60;
+
 const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 
 /// In 359 and 373 the hidden blanks of a joined line must go in the block that has the rest of the line.
@@ -79,6 +81,16 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_pressed_one_by_one() {
 /// another thing there.
 #[test]
 fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each() {
+    assert_the_same_with_pauses(keys_by);
+}
+
+/// So do they with a search before each change, also one that is typed while the core has an edit in hand.
+#[test]
+fn searches_at_random_moments_leave_the_text_of_searches_with_a_pause_after_each_key() {
+    assert_the_same_with_pauses(keys_with_searches_by);
+}
+
+fn assert_the_same_with_pauses(keys_by: fn(&mut Chance) -> Vec<String>) {
     let is_the_same = |seed: u64| {
         let mut chance = Chance(seed);
         let keys = keys_by(&mut chance);
@@ -102,27 +114,40 @@ fn keys_pressed_at_random_moments_leave_the_text_of_keys_with_a_pause_after_each
 #[test]
 fn keys_leave_the_same_text_in_an_indented_block_and_in_one_that_is_not() {
     for seed in SEEDS_OF_ANY_KEYS {
-        let mut chance = Chance(seed);
-        let mut plain = Desk::with_mapping(LEAVING_WITH_J_K, NOTHING_HIDDEN);
-        let mut hiding = Desk::with_mapping(LEAVING_WITH_J_K, &indented(NOTHING_HIDDEN));
-        let mut so_far = String::new();
-        for _ in 0..12 {
-            let keys = any_keys_by(&mut chance).join(" ");
-            so_far = format!("{so_far} {keys}");
-            plain.press(&keys);
-            hiding.press(&keys);
+        assert_the_same_in_an_indented_block(seed, any_keys_by);
+    }
+}
 
-            assert_eq!(
-                hiding.text(),
-                indented(&plain.text()),
-                "seed {seed}, keys{so_far}"
-            );
-            assert_eq!(
-                hiding.view.frame().cursor,
-                plain.view.frame().cursor,
-                "seed {seed}, keys{so_far}"
-            );
-        }
+/// So do they with searches among them. After a cut while typing an undo may leave the cursor on another line
+/// in one of the two, with searches or without (seed 425 of any keys): none of these seeds comes to that.
+#[test]
+fn searches_among_the_keys_leave_the_same_text_in_an_indented_block_and_in_one_that_is_not() {
+    for seed in SEEDS_WITH_SEARCHES {
+        assert_the_same_in_an_indented_block(seed, a_search_or_any_keys_by);
+    }
+}
+
+fn assert_the_same_in_an_indented_block(seed: u64, keys_by: fn(&mut Chance) -> Vec<String>) {
+    let mut chance = Chance(seed);
+    let mut plain = Desk::with_mapping(LEAVING_WITH_J_K, NOTHING_HIDDEN);
+    let mut hiding = Desk::with_mapping(LEAVING_WITH_J_K, &indented(NOTHING_HIDDEN));
+    let mut so_far = String::new();
+    for _ in 0..12 {
+        let keys = keys_by(&mut chance).join(" ");
+        so_far = format!("{so_far} {keys}");
+        plain.press(&keys);
+        hiding.press(&keys);
+
+        assert_eq!(
+            hiding.text(),
+            indented(&plain.text()),
+            "seed {seed}, keys{so_far}"
+        );
+        assert_eq!(
+            hiding.view.frame().cursor,
+            plain.view.frame().cursor,
+            "seed {seed}, keys{so_far}"
+        );
     }
 }
 
@@ -187,6 +212,40 @@ fn desk_of_two(functions: &str) -> Desk {
 fn texts_of(desk: &Desk) -> String {
     let blocks = desk.view.blocks().iter();
     blocks.map(|block| block.text.as_str()).collect()
+}
+
+/// A search, or what [`any_keys_by`] gives, as often the one as the other.
+fn a_search_or_any_keys_by(chance: &mut Chance) -> Vec<String> {
+    if chance.is_one_in(2) {
+        a_search_by(chance)
+    } else {
+        any_keys_by(chance)
+    }
+}
+
+/// The keys of a search that is accepted or given up, or some that go on from the last one. The first ones may
+/// come before there was any search.
+fn a_search_by(chance: &mut Chance) -> Vec<String> {
+    let searches = [
+        "/ o enter",
+        "/ n o w enter",
+        "/ s y s t e m enter",
+        "/ t i backspace escape",
+        "/ t backspace backspace",
+        "/ enter",
+        "/ } enter",
+        "/ { enter N",
+        "n",
+        "N",
+        "3 n",
+        "v n escape",
+        "V N escape",
+        "d n",
+        "d / e enter",
+        "escape",
+    ];
+    let keys = searches[chance.below(searches.len())].split(' ');
+    keys.map(str::to_string).collect()
 }
 
 /// A few keys that are begun and ended where a person does not type.
@@ -337,6 +396,17 @@ fn text_once_saved(mut desk: Desk) -> Option<String> {
 fn keys_by(chance: &mut Chance) -> Vec<String> {
     let changes = 2 + chance.below(4);
     (0..changes).flat_map(|_| a_change_by(chance)).collect()
+}
+
+/// The same, with the cursor taken elsewhere by a search before each change.
+fn keys_with_searches_by(chance: &mut Chance) -> Vec<String> {
+    let changes = 2 + chance.below(4);
+    let a_search_and_a_change = |_| {
+        let mut keys = a_search_by(chance);
+        keys.extend(a_change_by(chance));
+        keys
+    };
+    (0..changes).flat_map(a_search_and_a_change).collect()
 }
 
 /// One or two lines typed and `escape`, then up to two undos, and no more redos than undos.

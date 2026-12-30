@@ -97,6 +97,16 @@ static REGISTRY: &[Entry] = &[
     entry("hide_keys", "", "Closes the list of keys."),
     entry("ask_action", "", "Opens the prompt for an action."),
     entry(
+        "search",
+        "",
+        "Finds a text as it is typed, and marks all its matches.",
+    ),
+    entry(
+        "hide_matches",
+        "",
+        "Takes away the marks of what was looked for.",
+    ),
+    entry(
         "insert_text",
         "<text>",
         "Puts text at the cursor, or in the prompt while it is open.",

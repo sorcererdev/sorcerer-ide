@@ -72,6 +72,8 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
+        | Action::Search
+        | Action::HideMatches
         | Action::InsertText(_)
         | Action::InsertClipboard
         | Action::PromptAccept
@@ -104,9 +106,10 @@ pub(crate) fn is_of_use(actions: &[Action], view: &View) -> bool {
 pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     let has_a_cursor = !view.selections().is_empty();
     match action {
-        Action::Move(_)
-        | Action::Extend(_)
-        | Action::Collapse(_)
+        Action::Move(target) | Action::Extend(target) => {
+            has_a_cursor && (!target.is_a_match() || view.has_searched())
+        }
+        Action::Collapse(_)
         | Action::Operator(_)
         | Action::DeleteBack
         | Action::Indent
@@ -132,7 +135,8 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::ScrollWithWheel
         | Action::Quit => true,
         Action::HideKeys => view.has_the_key_list_open(),
-        Action::AskAction | Action::AddToDocument => view.prompt().is_none(),
+        Action::HideMatches => view.marks_the_matches(),
+        Action::AskAction | Action::Search | Action::AddToDocument => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
@@ -175,6 +179,8 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
+        | Action::Search
+        | Action::HideMatches
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::PromptCancel
@@ -243,7 +249,7 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
                 row.put_next(action);
                 return RowIs::Paused;
             }
-            Some(Ran::GoesOnFromALanding) => {
+            Some(Ran::GoesOnFromALanding | Ran::GoesOnFromAMatch) => {
                 row.has_run(step);
                 row.has_moved_a_head();
                 continue;
@@ -371,6 +377,8 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
+        | Action::Search
+        | Action::HideMatches
         | Action::InsertText(_)
         | Action::InsertClipboard
         | Action::PromptAccept
@@ -428,6 +436,8 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
+        | Action::Search
+        | Action::HideMatches
         | Action::PromptAccept
         | Action::PromptCancel
         | Action::PromptDeleteBack
@@ -516,14 +526,19 @@ enum ToAnOperator<'a> {
 impl ToAnOperator<'_> {
     fn of(action: &Action) -> ToAnOperator<'_> {
         match action {
+            Action::Move(target) | Action::Extend(target) if target.is_a_match() => {
+                ToAnOperator::GiveUpInstead
+            }
             Action::Move(target) | Action::Extend(target) => ToAnOperator::Motion(target),
             Action::Select(object) => ToAnOperator::Object(object),
             Action::CountDigit(_)
             | Action::Register(_)
             | Action::ShowKeys
             | Action::HideKeys
+            | Action::HideMatches
             | Action::ScrollWithWheel => ToAnOperator::NoMatter,
-            Action::Cancel | Action::PlaceCursor | Action::DragSelection => {
+            // What is typed after `d /` is a text to look for. Run as commands it would change the document.
+            Action::Cancel | Action::Search | Action::PlaceCursor | Action::DragSelection => {
                 ToAnOperator::GiveUpFirst
             }
             Action::Collapse(_)
@@ -594,6 +609,8 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::ShowKeys => view.toggle_the_key_list(),
         Action::HideKeys => view.close_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
+        Action::Search => view.begin_a_search(),
+        Action::HideMatches => view.hide_the_matches(),
         Action::InsertText(text) => {
             let text = text.as_deref().unwrap_or_default();
             if view.prompt().is_none() {
@@ -645,12 +662,16 @@ fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Pro
         view.drop_what_waits();
     }
     view.set_prompt(prompt);
+    view.follow_the_line_of_the_search();
 }
 
 /// Takes the chosen row where the prompt's line narrows the list to add from, and otherwise runs the line.
 ///
 /// A file has its nodes listed. A node is added, and the list closes. With no row chosen nothing is done.
 fn accept_the_prompt(view: &mut View) -> Ran {
+    if view.is_searching() {
+        return view.accept_the_search();
+    }
     match view.prompt().and_then(Prompt::accepted) {
         None => run_the_line(view),
         Some(Accepted::Nothing) => Ran::GoesOn,

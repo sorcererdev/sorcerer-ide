@@ -1,4 +1,5 @@
-//! The prompt: one line in which a person types the action to run, or what narrows the list to add from.
+//! The prompt: one line in which a person types the action to run, what narrows the list to add from, or the text
+//! to look for.
 
 use sorcerer_ide::protocol::messages::WireNodeToAdd;
 
@@ -9,12 +10,22 @@ use crate::keys::mapping::Mapping;
 
 /// The line typed so far, without the key that opened the prompt. It is empty to begin with.
 ///
-/// The line asks for an action, or it narrows a list, which is then part of the prompt: so the list is open
-/// only while its line is, and the row that is chosen is always one that the line leaves.
+/// The line asks for an action, it is looked for in the document, or it narrows a list, which is then part of the
+/// prompt: so the list is open only while its line is, and the row that is chosen is always one that the line
+/// leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompt {
     line: String,
-    list: Option<Choosing>,
+    asks_for: AsksFor,
+}
+
+/// What a person types the line for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum AsksFor {
+    #[default]
+    AnAction,
+    ABlockToAdd(Choosing),
+    AText,
 }
 
 impl Prompt {
@@ -22,7 +33,15 @@ impl Prompt {
     pub(crate) fn choosing(choosing: Choosing) -> Prompt {
         Prompt {
             line: String::new(),
-            list: Some(choosing),
+            asks_for: AsksFor::ABlockToAdd(choosing),
+        }
+    }
+
+    /// The prompt whose line is looked for. Nothing is typed yet.
+    pub(crate) fn searching() -> Prompt {
+        Prompt {
+            line: String::new(),
+            asks_for: AsksFor::AText,
         }
     }
 
@@ -30,9 +49,26 @@ impl Prompt {
         &self.line
     }
 
-    /// The list that the line narrows, or `None` where it asks for an action.
+    /// What the line is shown after: `:`, or `/` for a text to look for. That of a list is with its rows.
+    pub(crate) fn mark(&self) -> &'static str {
+        match self.asks_for {
+            AsksFor::AnAction => ":",
+            AsksFor::AText => "/",
+            AsksFor::ABlockToAdd(_) => "",
+        }
+    }
+
+    /// The list to add from that the line narrows, or `None` where it asks for something else.
     pub(crate) fn list(&self) -> Option<&Choosing> {
-        self.list.as_ref()
+        match &self.asks_for {
+            AsksFor::ABlockToAdd(list) => Some(list),
+            AsksFor::AnAction | AsksFor::AText => None,
+        }
+    }
+
+    /// The line where it is looked for, and `None` where it asks for something else.
+    pub(crate) fn text_to_find(&self) -> Option<&str> {
+        (self.asks_for == AsksFor::AText).then_some(&self.line)
     }
 
     /// The prompt with `text` added at the end of its line: `mo` with `v` is `mov`.
@@ -56,17 +92,20 @@ impl Prompt {
     /// The prompt as it was before a file was accepted in its list, with what was typed for the files. `None`
     /// for any other prompt: going back closes it.
     pub fn back(self) -> Option<Prompt> {
-        let (files, line) = self.list?.back()?;
+        let AsksFor::ABlockToAdd(list) = self.asks_for else {
+            return None;
+        };
+        let (files, line) = list.back()?;
         Some(Prompt {
             line,
-            list: Some(files),
+            asks_for: AsksFor::ABlockToAdd(files),
         })
     }
 
     /// The first row that can be is chosen in the list, as the rows are others now.
     fn with_the_line(self, line: String) -> Prompt {
         Prompt {
-            list: self.list.map(|list| list.narrowed_by(&line)),
+            asks_for: self.asks_for.with_the_list(|list| list.narrowed_by(&line)),
             line,
         }
     }
@@ -74,7 +113,7 @@ impl Prompt {
     /// With the next row of its list chosen. One that has no list is as it was.
     pub(crate) fn with_the_next_chosen(self) -> Prompt {
         Prompt {
-            list: self.list.map(Choosing::next),
+            asks_for: self.asks_for.with_the_list(Choosing::next),
             line: self.line,
         }
     }
@@ -82,7 +121,7 @@ impl Prompt {
     /// With the row before chosen.
     pub(crate) fn with_the_previous_chosen(self) -> Prompt {
         Prompt {
-            list: self.list.map(Choosing::previous),
+            asks_for: self.asks_for.with_the_list(Choosing::previous),
             line: self.line,
         }
     }
@@ -90,7 +129,9 @@ impl Prompt {
     /// With the `files` that the core has given in its list.
     pub(crate) fn with_files(self, files: Vec<String>) -> Prompt {
         Prompt {
-            list: self.list.map(|list| list.with_files(&self.line, files)),
+            asks_for: self
+                .asks_for
+                .with_the_list(|list| list.with_files(&self.line, files)),
             line: self.line,
         }
     }
@@ -98,19 +139,19 @@ impl Prompt {
     /// With the `nodes` of `file` for the rows of its list, and an empty line to narrow them.
     pub(crate) fn with_nodes(self, file: String, nodes: Vec<WireNodeToAdd>) -> Prompt {
         Prompt {
-            list: self
-                .list
-                .map(|list| list.with_nodes(self.line, file, nodes)),
+            asks_for: self
+                .asks_for
+                .with_the_list(|list| list.with_nodes(self.line, file, nodes)),
             line: String::new(),
         }
     }
 
-    /// What the chosen row of its list stands for. `None` where the line asks for an action.
+    /// What the chosen row of its list stands for. `None` where the line asks for something else.
     pub(crate) fn accepted(&self) -> Option<Accepted> {
         Some(self.list()?.accepted())
     }
 
-    /// What the window shows of its list. `None` where the line asks for an action.
+    /// What the window shows of its list. `None` where the line asks for something else.
     pub(crate) fn choices(&self) -> Option<Choices> {
         Some(self.list()?.choices())
     }
@@ -128,5 +169,15 @@ impl Prompt {
         }
         let text = mapping.short_name(line.trim_end()).unwrap_or(line);
         Action::of_text(text).map(Some)
+    }
+}
+
+impl AsksFor {
+    /// The same with its list to add from as `changed` has it. What has no such list is as it was.
+    fn with_the_list(self, changed: impl FnOnce(Choosing) -> Choosing) -> AsksFor {
+        match self {
+            AsksFor::ABlockToAdd(list) => AsksFor::ABlockToAdd(changed(list)),
+            other => other,
+        }
     }
 }

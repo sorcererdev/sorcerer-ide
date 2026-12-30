@@ -1,4 +1,4 @@
-//! The layout of the copy's blocks into rows. Each block's line starts and color are found once,
+//! The layout of the copy's blocks into rows. Each block's line starts, color and matches are found once,
 //! when the block arrives, so that a frame costs the rows it shows and nothing more. The color of a long
 //! block is found elsewhere and comes later: here it is only owed, and carried over the edits until then.
 
@@ -16,6 +16,8 @@ use crate::input::Colored;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
+use crate::selections::matches::Sought;
+use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 use crate::selections::through_the_list::first_line_of;
@@ -40,6 +42,8 @@ pub enum Arrival {
 #[derive(Default)]
 pub struct DocumentLayout {
     blocks: Vec<BlockLayout>,
+    /// What the matches of each block were found for, or `None` where nothing is marked.
+    sought: Option<Sought>,
 }
 
 impl DocumentLayout {
@@ -58,17 +62,35 @@ impl DocumentLayout {
             .iter()
             .map(|block| previous.still_in_force(block, blocks, arrival))
             .collect();
+        let sought = previous.sought;
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
         let laid_out = blocks.iter().zip(still_in_force).map(|(block, still)| {
             let first_line = first_line_of(block, blocks);
             match take_the_layout_of(&mut previous, block) {
                 Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
-                old => BlockLayout::of(block, first_line, old, still, colors),
+                old => BlockLayout::of(block, first_line, old, still, colors)
+                    .with_the_matches_of(sought.as_ref(), block),
             }
         });
         DocumentLayout {
             blocks: laid_out.collect(),
+            sought,
+        }
+    }
+
+    /// This with the matches of `sought` found in the text of `blocks`, the copy it was made from. Where it is
+    /// what was sought before they are there already, and nothing is searched.
+    pub fn looking_for(self, sought: Option<Sought>, blocks: &[WireBlock]) -> DocumentLayout {
+        if self.sought == sought {
+            return self;
+        }
+        let laid_out = self.blocks.into_iter().zip(blocks);
+        DocumentLayout {
+            blocks: laid_out
+                .map(|(layout, block)| layout.with_the_matches_of(sought.as_ref(), block))
+                .collect(),
+            sought,
         }
     }
 
@@ -127,14 +149,15 @@ impl DocumentLayout {
 
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
     /// made from, and `covered` is what the selections cover, for each row to say which of its
-    /// columns are selected.
+    /// columns are selected. The matches are those of [`DocumentLayout::looking_for`], and the one that
+    /// `cursor` is in is told from the others.
     pub fn rows(
         &self,
         blocks: &[WireBlock],
         top: usize,
         count: usize,
         covered: &[Covered],
-        with_the_cursor: Option<u64>,
+        cursor: Option<Position>,
     ) -> Vec<Row> {
         let text = self.text(blocks);
         let below_the_top = top.saturating_add(1)..top.saturating_add(count).min(self.total_rows());
@@ -142,19 +165,20 @@ impl DocumentLayout {
         let mut first_row_of_block = 0;
         for (index, (block, layout)) in blocks.iter().zip(&self.blocks).enumerate() {
             let end = first_row_of_block + layout.row_count();
-            let has_the_cursor = with_the_cursor == Some(block.number);
+            let cursor = cursor.filter(|cursor| cursor.block == block.number);
             if (first_row_of_block..end).contains(&top) {
-                rows.push(layout.header_row(has_the_cursor));
+                rows.push(layout.header_row(cursor.is_some()));
             }
             let wanted = below_the_top.start.max(first_row_of_block)..below_the_top.end.min(end);
             if !wanted.is_empty() {
-                let selected: Vec<Range<usize>> = covered
+                let selected = covered
                     .iter()
-                    .map(|covered| text.bytes_between(covered.start, covered.end, index))
-                    .collect();
-                rows.extend(wanted.map(|row| {
-                    layout.row(block, row - first_row_of_block, &selected, has_the_cursor)
-                }));
+                    .map(|covered| text.bytes_between(covered.start, covered.end, index));
+                let on_it = OnTheBlock {
+                    selected: selected.collect(),
+                    cursor: cursor.map(|cursor| cursor.byte),
+                };
+                rows.extend(wanted.map(|row| layout.row(block, row - first_row_of_block, &on_it)));
             }
             first_row_of_block = end;
         }
@@ -175,6 +199,7 @@ impl DocumentLayout {
                     hidden: &layout.hidden,
                     level: layout.level,
                     first_line_in_file: block.lines.0,
+                    matches: &layout.matches,
                 }),
         )
     }
@@ -218,6 +243,13 @@ struct StillInForce {
     level: Option<Level>,
 }
 
+/// What the rows of one block show of the selections, in bytes of its text.
+struct OnTheBlock {
+    selected: Vec<Range<usize>>,
+    /// The first head, when it is in the block.
+    cursor: Option<usize>,
+}
+
 /// The header text, where each line starts, and the color of one block.
 struct BlockLayout {
     from: LaidOutFrom,
@@ -229,6 +261,8 @@ struct BlockLayout {
     /// One level of its indentation.
     level: Level,
     colors: ShownColors,
+    /// The bytes that match what is looked for, in the text and what is drawn of it as they are now.
+    matches: Vec<Range<usize>>,
 }
 
 impl BlockLayout {
@@ -256,6 +290,7 @@ impl BlockLayout {
                 level: level_before.unwrap_or_else(|| Level::of("", &hidden, &block.file)),
                 hidden,
                 colors: shown,
+                matches: Vec::new(),
             };
         }
         let hidden_before = had_a_text.then_some(&hidden);
@@ -271,6 +306,7 @@ impl BlockLayout {
                 .unwrap_or_else(|| Level::of(&block.text, &hidden, &block.file)),
             hidden,
             colors: shown.of_the_next_text(block, colors),
+            matches: Vec::new(),
         }
     }
 
@@ -301,6 +337,28 @@ impl BlockLayout {
         }
     }
 
+    /// This with the matches of `sought` in `block`, whose text it lays out, or with none where nothing is sought.
+    fn with_the_matches_of(self, sought: Option<&Sought>, block: &WireBlock) -> BlockLayout {
+        let matches = sought.map_or_else(Vec::new, |sought| self.matches_of(sought, block));
+        BlockLayout { matches, ..self }
+    }
+
+    /// The matches on each line as it is drawn, so that what is hidden of it is not searched.
+    fn matches_of(&self, sought: &Sought, block: &WireBlock) -> Vec<Range<usize>> {
+        (0..self.line_starts.count())
+            .filter_map(|index| {
+                self.line_starts
+                    .line(block.number, &block.text, index, &self.hidden)
+            })
+            .flat_map(|line| {
+                let edge = line.edge();
+                sought
+                    .stretches_in(line.into_drawn_text())
+                    .map(move |stretch| edge + stretch.start..edge + stretch.end)
+            })
+            .collect()
+    }
+
     /// The colors to ask for, when some are due: those of the block's text now. They are due no more after
     /// this.
     fn take_the_colors_owed(&mut self) -> Option<ColorsOwed> {
@@ -317,32 +375,41 @@ impl BlockLayout {
         rows_of_a_block(self.line_starts.count())
     }
 
-    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `selected` is the
-    /// stretches of the block's bytes that are selected.
-    fn row(
-        &self,
-        block: &WireBlock,
-        row: usize,
-        selected: &[Range<usize>],
-        has_the_cursor: bool,
-    ) -> Row {
+    /// Row 0 is the header; row `n` is the block's line `n`, counted from 1. `on_it` is what the row
+    /// shows of the selections.
+    fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
         let Some(index) = row.checked_sub(1) else {
-            return self.header_row(has_the_cursor);
+            return self.header_row(on_it.cursor.is_some());
         };
         let line = self
             .line_starts
             .line(block.number, &block.text, index, &self.hidden);
-        match line {
-            None => Row::Gap,
-            Some(line) => Row::Line {
-                line: block.lines.0 + index,
-                runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
-                selected: selected
-                    .iter()
-                    .filter_map(|bytes| line.columns_in(bytes))
-                    .collect(),
-            },
+        let Some(line) = line else {
+            return Row::Gap;
+        };
+        let columns_of = |stretches: &[Range<usize>]| -> Vec<Range<usize>> {
+            let columns = stretches.iter().filter_map(|bytes| line.columns_in(bytes));
+            columns.collect()
+        };
+        let found = self.matches_in(line.bytes());
+        let has_the_cursor =
+            |found: &&Range<usize>| on_it.cursor.is_some_and(|byte| found.contains(&byte));
+        Row::Line {
+            line: block.lines.0 + index,
+            runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
+            selected: columns_of(&on_it.selected),
+            found: columns_of(found),
+            found_here: found
+                .iter()
+                .find(has_the_cursor)
+                .and_then(|bytes| line.columns_in(bytes)),
         }
+    }
+
+    /// The matches that start in `bytes`, which are those of a line: no match goes on over its end.
+    fn matches_in(&self, bytes: Range<usize>) -> &[Range<usize>] {
+        let starting_before = |byte| self.matches.partition_point(|found| found.start < byte);
+        &self.matches[starting_before(bytes.start)..starting_before(bytes.end)]
     }
 
     fn header_row(&self, has_the_cursor: bool) -> Row {

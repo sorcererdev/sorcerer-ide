@@ -6,6 +6,7 @@ use std::ops::{Range, RangeInclusive};
 
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
+use crate::selections::matches::{Matches, MatchesOfABlock};
 use crate::selections::position::Position;
 
 /// How many columns a tab stop is apart.
@@ -303,6 +304,8 @@ pub struct BlockText<'a> {
     /// How far apart its indentations are.
     pub level: Level,
     pub first_line_in_file: usize,
+    /// The bytes that match what is looked for, in order and apart. None where nothing is.
+    pub matches: &'a [Range<usize>],
 }
 
 /// A stretch of the text of one block, and where it starts.
@@ -319,6 +322,7 @@ struct BlockInDocument<'a> {
     hidden: &'a HiddenIndent,
     level: Level,
     first_line_in_file: usize,
+    matches: &'a [Range<usize>],
     /// The row of its header.
     first_row: usize,
     /// How many lines the blocks above it have.
@@ -342,6 +346,7 @@ impl<'a> DocumentText<'a> {
                     hidden: block.hidden,
                     level: block.level,
                     first_line_in_file: block.first_line_in_file,
+                    matches: block.matches,
                     first_row,
                     first_line,
                 })
@@ -556,6 +561,15 @@ impl<'a> DocumentText<'a> {
     pub(crate) fn level_in(&self, number: u64) -> Option<Level> {
         let block = self.blocks.iter().find(|block| block.number == number)?;
         Some(block.level)
+    }
+
+    /// The matches of what is looked for, in every block.
+    pub(crate) fn matches(&self) -> Matches<'a> {
+        let blocks = self.blocks.iter();
+        Matches::of(blocks.map(|block| MatchesOfABlock {
+            block: block.number,
+            stretches: block.matches,
+        }))
     }
 
     /// The number in the document of line `wanted`, from 1, of the file that the block of `at`

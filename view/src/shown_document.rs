@@ -11,6 +11,7 @@ use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Colored, Pointer};
 use crate::layout::{Arrival, DocumentLayout};
 use crate::scroll::Scroll;
+use crate::selections::matches::Sought;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::targets::{Ground, rows_the_window_moves};
@@ -143,14 +144,14 @@ impl ShownDocument {
     pub(crate) fn rows_in_the_window(
         &self,
         covered: &[Covered],
-        with_the_cursor: Option<u64>,
+        cursor: Option<Position>,
     ) -> Vec<Row> {
         self.layout.rows(
             self.copy.blocks(),
             self.scroll.top(),
             self.scroll.rows_shown(),
             covered,
-            with_the_cursor,
+            cursor,
         )
     }
 
@@ -223,6 +224,35 @@ impl ShownDocument {
             let total = self.layout.total_rows();
             self.scroll = self.scroll.beginning_at(*rows.start(), total);
         }
+    }
+
+    /// The first line that is seen, and how many rows it is below the top row of the window. `None` where no text is
+    /// shown.
+    pub(crate) fn first_line_seen(&self) -> Option<(Position, usize)> {
+        let text = self.text();
+        // What stands on the top row is under the header.
+        let number = text.line_on_or_below(self.scroll.top() + 1)?;
+        let line = text.line(number)?;
+        let rows_above = text.row_of(number)?.saturating_sub(self.scroll.top());
+        Some((line.at(line.start()), rows_above))
+    }
+
+    /// Has the window begin `rows` above the line of `position`, or as near to that as the rows allow. It undoes
+    /// what has moved the window since [`ShownDocument::first_line_seen`] gave the two.
+    pub(crate) fn begin_above(&mut self, position: Position, rows: usize) {
+        if let Some(place) = self.text().place_of(position) {
+            let total = self.layout.total_rows();
+            self.scroll = self
+                .scroll
+                .beginning_at(place.row.saturating_sub(rows), total);
+        }
+    }
+
+    /// Finds the matches of `sought` in every block, or takes them away with `None`. From then on a block that
+    /// changes is searched again.
+    pub(crate) fn look_for(&mut self, sought: Option<Sought>) {
+        let layout = std::mem::take(&mut self.layout);
+        self.layout = layout.looking_for(sought, self.copy.blocks());
     }
 
     /// Whether the row of `position` is in the window.

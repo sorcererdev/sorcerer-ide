@@ -7,6 +7,7 @@ pub mod from_core;
 pub mod given_indents;
 pub mod operators;
 pub mod pasting;
+pub mod searching;
 pub mod the_view;
 // spellbook:end view-files-of-a-folder
 // spellbook:region view-folders-of-a-folder (from view/src/view/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

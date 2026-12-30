@@ -145,6 +145,7 @@ impl View {
 
     /// Moves every head to `target`, and the window with it for a half-window target.
     fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
+        self.mark_the_matches_for(target);
         let count = self.use_the_count();
         let settings = InForce {
             moves,
@@ -153,6 +154,9 @@ impl View {
         let ground = self.document.ground_for(target, count);
         self.selections = self.selections.moved(target, &ground, &settings);
         self.document.move_the_window_with(target, count);
+        if target.is_a_match() {
+            self.say_which_match_it_is();
+        }
     }
 
     /// The count that waits, which waits no more.

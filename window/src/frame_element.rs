@@ -42,6 +42,9 @@ pub struct Painted {
     pub bands: Vec<PaintedTint>,
     /// The colors behind code. What is selected and the cursor are painted over them.
     pub tints: Vec<PaintedTint>,
+    /// The color behind each match of what is looked for, and the stronger one of the match with the cursor. They
+    /// are painted over `tints`, and what is selected goes over them.
+    pub found: Vec<PaintedTint>,
     pub selected: Vec<PaintedSpan>,
     /// The cursor in the text, or while the prompt is open the one at the end of its line. With a
     /// composition open, or something typed by a begun sequence of keys, it is a bar at the end of that.
@@ -237,6 +240,7 @@ fn prepainted_of(
             background: palette.background,
             bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
             tints: painted_tints(&placed, &lines),
+            found: painted_matches(&frame, &lines[places.text.clone()], &palette, space),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
             cursor,
             composition,
@@ -329,13 +333,48 @@ fn painted_spans(frame: &Frame, text: &[PlacedLine], space: Pixels) -> Vec<Paint
         .flat_map(|(placed, shown)| {
             selected_columns(shown)
                 .iter()
-                .map(move |columns| PaintedSpan {
-                    row: placed.row,
-                    from_x: x_of_column(&placed.line, columns.start, space),
-                    to_x: x_of_column(&placed.line, columns.end, space),
-                })
+                .map(move |columns| span_of(columns, placed, space))
         })
         .collect()
+}
+
+/// Where the matches of each row of text go. The one with the cursor has the stronger color.
+fn painted_matches(
+    frame: &Frame,
+    text: &[PlacedLine],
+    palette: &Palette,
+    space: Pixels,
+) -> Vec<PaintedTint> {
+    let matches_of_a_row = |(placed, shown): (&PlacedLine, &Row)| -> Vec<PaintedTint> {
+        let Row::Line {
+            found, found_here, ..
+        } = shown
+        else {
+            return Vec::new();
+        };
+        let tint = |columns: &Range<usize>| PaintedTint {
+            color: if found_here.as_ref() == Some(columns) {
+                palette.found_here
+            } else {
+                palette.found
+            },
+            span: span_of(columns, placed, space),
+        };
+        found.iter().map(tint).collect()
+    };
+    text.iter()
+        .zip(&frame.rows)
+        .flat_map(matches_of_a_row)
+        .collect()
+}
+
+/// Where `columns` of the row `placed` go.
+fn span_of(columns: &Range<usize>, placed: &PlacedLine, space: Pixels) -> PaintedSpan {
+    PaintedSpan {
+        row: placed.row,
+        from_x: x_of_column(&placed.line, columns.start, space),
+        to_x: x_of_column(&placed.line, columns.end, space),
+    }
 }
 
 /// Where the colors behind the runs of each row go. `lines` are the same rows, shaped.
@@ -437,7 +476,8 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
         ..
     } = prepainted;
     window.paint_quad(fill(bounds, painted.background));
-    for stretch in painted.bands.iter().chain(&painted.tints) {
+    let behind_the_text = painted.bands.iter().chain(&painted.tints);
+    for stretch in behind_the_text.chain(&painted.found) {
         window.paint_quad(fill(covered_by(&stretch.span, bounds), stretch.color));
     }
     for span in &painted.selected {

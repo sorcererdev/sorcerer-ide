@@ -92,6 +92,7 @@ pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -
         hidden: &NOTHING,
         level: Level::Blanks(4),
         first_line_in_file: 1,
+        matches: &[],
     }
 }
 

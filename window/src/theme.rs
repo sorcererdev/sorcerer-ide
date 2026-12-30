@@ -42,6 +42,10 @@ pub struct Palette {
     /// Behind what is selected. It differs from `cursor_block`, so that a block cursor at the end of a
     /// selection can be told from it.
     pub selection: Hsla,
+    /// Behind each match of what is looked for, over the color behind code.
+    pub found: Hsla,
+    /// The same behind the match that the cursor is on. It is stronger, to be found at a glance.
+    pub found_here: Hsla,
     /// The cursor as a block. The text it covers is painted over it in its own color, so this is close
     /// to the background.
     pub cursor_block: Hsla,

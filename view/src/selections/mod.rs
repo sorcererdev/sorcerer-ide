@@ -3,6 +3,7 @@
 pub mod following;
 pub mod hidden_indent;
 pub mod indentation;
+pub mod matches;
 pub mod objects;
 pub mod pair_objects;
 pub mod position;

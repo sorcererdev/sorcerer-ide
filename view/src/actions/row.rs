@@ -20,6 +20,8 @@ pub(crate) enum Ran {
     /// goes on. The heads are where an edit would have left them, though there was none
     /// to ask for: at a line's end, say. They rest once the next action has run.
     GoesOnFromALanding,
+    /// It has gone to a match and shown it, as a person who accepts a search does.
+    GoesOnFromAMatch,
     /// This operator has nothing selected to act on, and waits for a motion.
     WaitsForAMotion(OperatorName),
     /// It waits for an answer first.

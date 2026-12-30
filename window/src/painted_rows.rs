@@ -171,7 +171,7 @@ fn status_row(frame: &Frame, palette: &Palette) -> Vec<PaintedRun> {
     match &frame.prompt {
         Some(line) => {
             let choices = frame.choices.as_ref();
-            let before = choices.map_or(":", |choices| choices.label.as_str());
+            let before = choices.map_or(frame.prompt_mark, |choices| choices.label.as_str());
             vec![run(&format!("{before}{line}"), palette.code.plain.letters)]
         }
         None => vec![run(&frame.status, palette.status)],

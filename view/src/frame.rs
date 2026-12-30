@@ -33,6 +33,10 @@ pub enum Row {
         /// The columns that are selected, counted as the row is drawn. A selected line end is one
         /// column past the last character: the whole of a line of 17 characters is `0..18`.
         selected: Vec<Range<usize>>,
+        /// The columns of each match of what is looked for, the one with the cursor too.
+        found: Vec<Range<usize>>,
+        /// Those of the match that the head of the first selection is in.
+        found_here: Option<Range<usize>>,
     },
 }
 
@@ -54,9 +58,12 @@ pub struct Frame {
     /// How many rows `rows` leaves free for `keys`: 17 of 20 for a list of 50 keys that was opened by hand, 4
     /// for a menu of 4, and none while `keys` is `None`.
     pub key_rows: usize,
-    /// The line typed so far while the prompt is open, without the `:` before it, or the label of
+    /// The line typed so far while the prompt is open, without the `prompt_mark` before it, or the label of
     /// `choices`.
     pub prompt: Option<String>,
+    /// What the window shows before `prompt`: `:` for an action, `/` for a text to look for, and nothing with
+    /// `choices`, which have a label. Empty while no prompt is open.
+    pub prompt_mark: &'static str,
     /// The list to add from, while it is open. The prompt's line narrows it, and `rows` leaves its rows free.
     pub choices: Option<Choices>,
     /// The composition that is open, to draw at the cursor, or in the prompt's line while that is open. It

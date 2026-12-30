@@ -244,6 +244,8 @@ fn a_blank_line_in_the_middle_is_a_row_with_no_runs() {
             line: 2,
             runs: vec![],
             selected: vec![],
+            found: vec![],
+            found_here: None,
         }
     );
 }

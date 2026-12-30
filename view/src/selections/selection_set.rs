@@ -6,7 +6,7 @@ use crate::keys::settings_in_force::InForce;
 use crate::selections::objects::range_of;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
-use crate::selections::targets::{Ground, gone_to};
+use crate::selections::targets::{Ground, gone_to, left_as_set};
 use crate::selections::text::DocumentText;
 use crate::selections::through_the_list::{ThroughTheList, on_the_line_it_is_in};
 use sorcerer_ide::protocol::messages::{WireBlock, WireBlockChange};
@@ -147,6 +147,20 @@ impl SelectionSet {
         settings: &InForce,
     ) -> SelectionSet {
         self.each(|selection| gone_to(target, selection, ground, settings))
+    }
+
+    /// Each with its head where `place` has it for the head it had, as a move there. One for which there is no such
+    /// place stays.
+    pub(crate) fn with_heads_where(
+        &self,
+        place: impl Fn(Position) -> Option<Position>,
+        settings: &InForce,
+        text: &DocumentText,
+    ) -> SelectionSet {
+        self.each(|selection| match place(selection.head()) {
+            Some(place) => left_as_set(selection.with_head(place, None), settings, text),
+            None => *selection,
+        })
     }
 
     /// Each with its anchor where it was and its head at `position`.

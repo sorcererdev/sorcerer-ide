@@ -587,7 +587,8 @@ impl View {
         let typed_for = self.place_typed_for();
         let after = self.document.copy();
         let through = ThroughTheList::of(before.blocks(), after.blocks());
-        self.selections = self.selections.carried(&through);
+        (self.selections, self.search) =
+            self.every_selection(|selections| selections.carried(&through));
         self.exchange.carry_the_places(&through);
         self.changes = std::mem::take(&mut self.changes).carried(&through);
         // An edit with no answer may be on its way into the empty block: what is behind it was for there too.
@@ -609,9 +610,8 @@ impl View {
     fn keep_them_in_the_blocks_of_before(&mut self) {
         let of_before = self.blocks_of_before();
         let typed_for = self.place_typed_for();
-        self.selections = self
-            .selections
-            .in_blocks(|block| of_before.contains(&block));
+        (self.selections, self.search) = self
+            .every_selection(|selections| selections.in_blocks(|block| of_before.contains(&block)));
         if typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
             self.let_go_of_what_was_typed_for_it();
         }
@@ -681,7 +681,8 @@ impl View {
             let colors = view.colors.as_ref();
             let applied = view.document.take_changes(made, changes, colors);
             view.exchange.follow_what_to_paste_over(&applied.changes);
-            view.selections = view.selections.followed(&applied.changes, &view.text());
+            (view.selections, view.search) = view
+                .every_selection(|selections| selections.followed(&applied.changes, &view.text()));
             view.put_the_selections_in_the_text();
             view.move_the_clicks_in_line(|at| {
                 let own = own.get(&at.block).copied();
@@ -729,11 +730,13 @@ impl View {
     /// ends.
     fn put_the_selections_in_the_text(&mut self) {
         let text = self.text();
-        self.selections = self
-            .selections
-            .kept_in(&text)
-            .not_past_their_line_ends(&text)
-            .on_the_lines_they_are_in(self.blocks(), &text);
+        (self.selections, self.search) = self.every_selection(|selections| {
+            selections
+                .kept_in(&text)
+                .not_past_their_line_ends(&text)
+                .on_the_lines_they_are_in(self.blocks(), &text)
+        });
+        self.keep_the_search_at_its_match();
         if !self.has_a_paused_row() {
             self.rest_the_heads();
         }

@@ -99,6 +99,8 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         }
         Target::ToCharacter(wanted) => to_character((*wanted)?, head, times, text),
         Target::BeforeCharacter(wanted) => before_character((*wanted)?, head, times, text),
+        Target::NextMatch => text.matches().after(head, times),
+        Target::PreviousMatch => text.matches().before(head, times),
     }
 }
 
@@ -124,11 +126,7 @@ pub fn gone_to(
         }
         None => *from,
     };
-    let gone = match settings.moves {
-        Moves::Collapses => reached.with_its_anchor_at_the_head(),
-        Moves::KeepsTheAnchor => reached,
-    }
-    .rested(settings, text);
+    let gone = left_as_set(reached, settings, text);
     // `right` on a line's last character goes nowhere when the head must rest on one, and then
     // the column wanted stays as it was.
     if *target == Target::Right && gone.head() == from.head() {
@@ -136,6 +134,20 @@ pub fn gone_to(
     } else {
         gone
     }
+}
+
+/// `reached`, a selection whose head has moved, as the settings leave it: its anchor stays or follows, and its
+/// head is where it may rest.
+pub(crate) fn left_as_set(
+    reached: Selection,
+    settings: &InForce,
+    text: &DocumentText,
+) -> Selection {
+    match settings.moves {
+        Moves::Collapses => reached.with_its_anchor_at_the_head(),
+        Moves::KeepsTheAnchor => reached,
+    }
+    .rested(settings, text)
 }
 
 /// How many rows the window itself moves with `target`, down when positive: half a window for the
@@ -210,7 +222,9 @@ pub fn reach_of(target: &Target) -> Reach {
         | Target::PreviousWordStart
         | Target::LineStart
         | Target::FirstNonBlank
-        | Target::FirstNonBlankOrLineEnd => Reach::UpTo,
+        | Target::FirstNonBlankOrLineEnd
+        | Target::NextMatch
+        | Target::PreviousMatch => Reach::UpTo,
     }
 }
 
@@ -348,6 +362,8 @@ fn column_wanted_after(
         | Target::EndOfTheRun
         | Target::EndOfTheRunOrNextWordStart
         | Target::ToCharacter(_)
-        | Target::BeforeCharacter(_) => None,
+        | Target::BeforeCharacter(_)
+        | Target::NextMatch
+        | Target::PreviousMatch => None,
     }
 }

@@ -5,7 +5,7 @@ use sorcerer_ide_view::actions::action::{
 };
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 29] = [
+const PLAIN_TARGETS: [Target; 31] = [
     Target::Left,
     Target::Right,
     Target::LeftOrStay,
@@ -35,6 +35,8 @@ const PLAIN_TARGETS: [Target; 29] = [
     Target::LastLineOfTheCount,
     Target::HalfWindowDown,
     Target::HalfWindowUp,
+    Target::NextMatch,
+    Target::PreviousMatch,
 ];
 
 fn every_target() -> Vec<Target> {
@@ -105,6 +107,8 @@ fn one_of_every_action() -> Vec<Action> {
         Action::ShowKeys,
         Action::HideKeys,
         Action::AskAction,
+        Action::Search,
+        Action::HideMatches,
         Action::InsertText(None),
         Action::InsertText(Some("x".to_string())),
         Action::InsertText(Some(" ".to_string())),

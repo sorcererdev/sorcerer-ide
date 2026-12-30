@@ -29,7 +29,9 @@ use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
 use crate::opening::{Awaited, Opening};
 use crate::pointed::Pointed;
+use crate::prompt::Prompt;
 use crate::register::Register;
+use crate::searching::Search;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
@@ -51,6 +53,8 @@ const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
 pub struct View {
     pub(super) document: ShownDocument,
     pub(super) selections: SelectionSet,
+    /// What was looked for last, and where the person came from while they type another text.
+    pub(super) search: Search,
     pub(super) opening: Opening,
     /// The file the window was opened with, which each new connection is to show too.
     pub(super) show: Option<String>,
@@ -115,6 +119,7 @@ impl View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
+            search: Search::default(),
             show: show.clone(),
             opening: Opening::Awaiting(Awaited::Document { show }),
             files_before: None,
@@ -382,16 +387,17 @@ impl View {
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
     /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have.
     pub fn frame(&self) -> Frame {
-        let with_the_cursor = self.first_head().map(|head| head.block);
+        let prompt = self.keys.prompt();
         Frame {
             rows: self
                 .document
-                .rows_in_the_window(&self.covered(), with_the_cursor),
+                .rows_in_the_window(&self.covered(), self.first_head()),
             cursor: self.cursor(),
             status: self.status().to_string(),
             keys: self.listed_keys.clone(),
             key_rows: self.key_rows(),
-            prompt: self.keys.prompt().map(|prompt| prompt.line().to_string()),
+            prompt: prompt.map(|prompt| prompt.line().to_string()),
+            prompt_mark: prompt.map_or("", Prompt::mark),
             choices: self.choices(),
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
