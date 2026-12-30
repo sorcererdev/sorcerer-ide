@@ -151,7 +151,8 @@ impl Choosing {
             rows: shown
                 .map(|place| Choice {
                     text: self.text_of(self.left[place]),
-                    is: what_is(place, self.chosen),
+                    is: ChoiceIs::for_a_row(place, self.chosen),
+                    marks: Vec::new(),
                 })
                 .collect(),
         }
@@ -188,15 +189,6 @@ impl OpenedFile {
         let width = self.widest_kind;
         let mark = node.in_block.map_or("", |_| "  (in the document)");
         format!("{:width$}  {}{mark}", node.kind, words_of(node))
-    }
-}
-
-/// How the row at `place` is drawn, with the row at `chosen` the one that is chosen.
-fn what_is(place: usize, chosen: usize) -> ChoiceIs {
-    if place == chosen {
-        ChoiceIs::Chosen
-    } else {
-        ChoiceIs::ToChoose
     }
 }
 

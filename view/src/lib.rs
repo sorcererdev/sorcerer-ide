@@ -8,6 +8,7 @@ pub mod context;
 pub mod copy;
 pub mod effect;
 pub mod exchange;
+pub mod finding;
 pub mod frame;
 pub mod input;
 pub mod key_target;

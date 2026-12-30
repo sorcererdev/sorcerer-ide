@@ -4,6 +4,7 @@ use sorcerer_ide_view::actions::action::{
     Action, End, Object, OperatorName, Pair, Place, Side, Sideways, Target,
 };
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::WireWhat;
 
 const PLAIN_TARGETS: [Target; 33] = [
     Target::Left,
@@ -130,6 +131,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Quit,
     ];
     actions.extend([Place::After, Place::Before].map(Action::Paste));
+    actions.extend([WireWhat::Definitions, WireWhat::Files].map(Action::Find));
     actions.extend(every_target().into_iter().map(Action::Move));
     actions.extend(every_target().into_iter().map(Action::Extend));
     actions.extend(every_object().into_iter().map(Action::Select));

@@ -19,11 +19,28 @@ pub(crate) fn cut_in_the_middle(text: &str, most: usize) -> String {
 }
 
 /// `text`, or where it takes more than `most` columns its beginning, with dots behind that.
-pub(crate) fn cut_at_the_end(text: &str, most: usize) -> String {
-    match length_within(text, most) {
-        length if length == text.len() => text.to_string(),
-        length => format!("{}{CUT_OUT}", text[..length].trim_end()),
+pub(crate) fn cut_at_the_end(text: &str, most: usize) -> Cut {
+    let within = &text[..length_within(text, most)];
+    if within.len() == text.len() {
+        return Cut {
+            text: text.to_string(),
+            kept: text.len(),
+        };
     }
+    let kept = within.trim_end();
+    Cut {
+        text: format!("{kept}{CUT_OUT}"),
+        kept: kept.len(),
+    }
+}
+
+/// A text whose end may be cut out: `one...` of `one two`, of which 3 bytes are kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Cut {
+    /// With the dots, where something is cut out.
+    pub(crate) text: String,
+    /// How many bytes of the whole text it begins with.
+    pub(crate) kept: usize,
 }
 
 /// How many bytes at the beginning of `text` take `most` columns or less. It is all of `text` where that fits.

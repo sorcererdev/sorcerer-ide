@@ -155,8 +155,17 @@ impl View {
                     byte: *at,
                 });
             }
+            (Some(Asked::Added), Reply::Refused(refusal)) if self.is_finding() => {
+                self.stay_in_the_list_after(refusal);
+            }
             (Some(Asked::Files | Asked::Nodes { .. } | Asked::Added), reply) => {
                 self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
+            }
+            (Some(Asked::Found { what, typed }), Reply::Ok(Answer::Found { rows, complete })) => {
+                self.show_what_was_found(what, typed, rows, *complete);
+            }
+            (Some(Asked::Found { what, .. }), reply) => {
+                self.stop_finding_saying(what, why_not_done(reply, NO_ANSWER_TO_ADDING));
             }
             (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
                 self.read_again_without_the_block();
@@ -348,9 +357,10 @@ impl View {
     }
 
     /// The core shows what was to be added at `at`, in a block that is new or was there. The document is read again, as the
-    /// reply does not say where
-    /// that block is among the others, and the cursor then goes to `at`. The mode stays.
+    /// reply does not say where that block is among
+    /// the others, and the cursor then goes to `at`. A list that waited for this closes. The mode stays.
     fn go_to_what_was_added(&mut self, at: Position) {
+        self.close_the_list();
         self.exchange.the_paused_row_has_moved_a_head();
         self.exchange.read_again_and_land(vec![Landing::at(at)]);
     }
@@ -359,7 +369,7 @@ impl View {
     ///
     /// What was typed behind it was for the list, or for the block that was to be added, and is let go: the
     /// `x` of `fix` run as a command would take a character out of the text.
-    fn end_the_adding_saying(&mut self, why: String) {
+    pub(super) fn end_the_adding_saying(&mut self, why: String) {
         self.exchange.let_go_of_the_keys_in_line();
         self.close_the_list();
         self.end_the_row_saying(why);
@@ -593,8 +603,7 @@ impl View {
                 marks: Marks { lines, taken_out },
             }),
             Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
-            // No list asks for definitions or files yet.
-            Push::ListRead { .. } => {}
+            Push::ListRead { what } => self.hear_of_another_list(*what),
         }
         self.judge_the_reply_that_was_kept();
     }

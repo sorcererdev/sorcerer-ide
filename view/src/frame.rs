@@ -123,23 +123,39 @@ pub enum PanelRowIs {
 }
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,
-/// or the lines of the document. The prompt of a task is one too, with what the task is about for its label.
+/// the lines of the document, or the definitions or files of the repository. The prompt of a task is one too, with what
+/// the task is about for its label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
     /// What the prompt's line is shown after: `add: `, `add: fixed_clock.rs > ` for the nodes of a file, or
-    /// `lines: `, or `task for fn now: ` for an instruction to an agent.
+    /// `lines: `, `definitions: `, `files: `, or `task for fn now: ` for an instruction to an agent.
     pub label: String,
     /// At most `CHOICE_ROWS`, those around the chosen one, top first. There is none where the line leaves
-    /// none, or the core has not given them yet. For a task it is why no agent was started, while there is that to say.
+    /// none, or the core has not given them yet. Below them is one more while there is something to say of the list, such as
+    /// that the repository is still read. For a task that is the only one.
     pub rows: Vec<Choice>,
 }
 
 /// One row of such a list: a path, `function_item  fn now(&self) -> SystemTime {`, or
-/// `fixed_clock.rs  36    self.time`.
+/// `fixed_clock.rs  36    self.time`, or `FixedClock::now  fn  src/platform/adapters/fixed_clock.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub text: String,
     pub is: ChoiceIs,
+    /// The bytes of `text` that are what was typed, for the window to mark. Only the lists of the repository's definitions
+    /// and files have any.
+    pub marks: Vec<Range<usize>>,
+}
+
+impl Choice {
+    /// A row that says `text`, and is none to choose.
+    pub(crate) fn that_says(text: String) -> Choice {
+        Choice {
+            text,
+            is: ChoiceIs::NotToBeChosen,
+            marks: Vec::new(),
+        }
+    }
 }
 
 /// Whether a row of the list is the one that would be accepted.
@@ -147,9 +163,20 @@ pub struct Choice {
 pub enum ChoiceIs {
     Chosen,
     ToChoose,
-    /// A block of the document is in its way. Its text says so.
-    /// A row that says why no agent was started is one too.
+    /// It is below the others and says something of them all: why no agent was started, why a block was not added,
+    /// or that the repository is still read.
     NotToBeChosen,
+}
+
+impl ChoiceIs {
+    /// What the row at `place` is, with the row at `chosen` the one that is chosen.
+    pub(crate) fn for_a_row(place: usize, chosen: usize) -> ChoiceIs {
+        if place == chosen {
+            ChoiceIs::Chosen
+        } else {
+            ChoiceIs::ToChoose
+        }
+    }
 }
 
 /// One line of the list of keys: `w`, `move next_word_start` and `Moves each cursor to the target.`
@@ -157,7 +184,7 @@ pub enum ChoiceIs {
 pub struct KeyHint {
     /// The keys as a mapping spells them, or `click`, `drag` or `wheel`.
     pub keys: String,
-    /// The name the mapping gives the binding, if it does: `add a block` for `space a`.
+    /// The name the mapping gives the binding, if it does: `find a definition` for `space a`.
     pub name: Option<String>,
     /// The text of the action, or of each with `, ` between two.
     pub actions: String,
@@ -167,7 +194,7 @@ pub struct KeyHint {
 
 impl KeyHint {
     /// What the keys do, in the fewest words there are: the name, or the text of the actions where there is
-    /// none. `space a` has `add a block`, and `g g` has `move first_line`.
+    /// none. `space a` has `find a definition`, and `g g` has `move first_line`.
     pub fn label(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.actions)
     }

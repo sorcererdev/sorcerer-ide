@@ -9,7 +9,7 @@ use crate::actions::row::Ran;
 use crate::actions::run::cannot_run_text;
 use crate::code_of_a_task::CodeOfATask;
 use crate::copy::DocumentCopy;
-use crate::frame::{Choice, ChoiceIs, Choices};
+use crate::frame::{Choice, Choices};
 use crate::out_of_date::why_out_of_date;
 use crate::prompt::Prompt;
 use crate::view::View;
@@ -114,16 +114,19 @@ impl View {
     /// is no core. `None` while no such prompt is open.
     pub(super) fn choices_of_a_task(&self) -> Option<Choices> {
         let prompt = self.prompt().filter(|prompt| prompt.is_for_a_task())?;
-        let has_something_to_say =
-            self.notice.is_some() || self.core_is_gone() || self.last_typed == LastTyped::IsInDoubt;
-        let said = has_something_to_say.then(|| Choice {
-            text: self.status().into_owned(),
-            is: ChoiceIs::NotToBeChosen,
-        });
+        let said = self.said_over_the_prompt().map(Choice::that_says);
         Some(Choices {
             label: format!("task for {}: ", self.code_text(prompt)),
             rows: said.into_iter().collect(),
         })
+    }
+
+    /// What the status row would say but for the prompt, whose line is on it: why the last thing was not done, that there
+    /// is no core, or that what was typed last is in doubt. `None` where there is none of that.
+    pub(super) fn said_over_the_prompt(&self) -> Option<String> {
+        let has_something_to_say =
+            self.notice.is_some() || self.core_is_gone() || self.last_typed == LastTyped::IsInDoubt;
+        has_something_to_say.then(|| self.status().into_owned())
     }
 
     fn code_text(&self, prompt: &Prompt) -> String {

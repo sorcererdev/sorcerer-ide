@@ -10,6 +10,7 @@ use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::key_list::key_list;
 use sorcerer_ide_view::keys::mapping::Layer;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::WireWhat;
 use sorcerer_ide_view::view::View;
 use support::{VERSION_A, head, lost_block, press, view_of_blocks_with_mapping, view_with_mapping};
 
@@ -76,7 +77,8 @@ fn the_first_lines_have_the_word_motion_and_how_to_close_the_list() {
 #[test]
 fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
     for (added, action) in [
-        ("space a", Action::AddToDocument),
+        ("space a", Action::Find(WireWhat::Definitions)),
+        ("space f", Action::Find(WireWhat::Files)),
         ("space x", Action::RemoveFromDocument),
         ("space d", Action::DeleteDefinition),
         ("space t", Action::GiveTask),

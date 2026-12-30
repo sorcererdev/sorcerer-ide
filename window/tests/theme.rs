@@ -80,6 +80,20 @@ fn code_is_read_on_a_match_in_every_theme() {
     }
 }
 
+/// In a list the letters that were typed are marked. The chosen row has the color of a key's name, and the others are
+/// plain.
+#[test]
+fn letters_are_read_on_a_match_in_every_theme() {
+    for theme in [flatwhite::theme(), github::theme()] {
+        for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
+            for letters in [palette.key_name, palette.code.plain.letters] {
+                let contrast = contrast_of(letters, palette.found);
+                assert!(contrast >= 4.5, "{} {name}: {contrast}", theme.name);
+            }
+        }
+    }
+}
+
 #[test]
 fn the_match_with_the_cursor_is_told_from_the_others_and_from_the_selection() {
     for theme in [flatwhite::theme(), github::theme()] {

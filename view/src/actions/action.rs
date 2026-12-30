@@ -5,6 +5,8 @@
 //! `set prompt open`, `register +`, `insert_text x`. The words of every argument live in the
 //! tables below, and both reading and writing use those tables, so the two cannot drift apart.
 
+use sorcerer_ide::protocol::messages::WireWhat;
+
 /// Where a motion goes. `move left` and `extend line_end` take one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -261,6 +263,9 @@ pub enum Action {
     /// Opens the list to add from, with the files of the repository. Its line is the prompt's, so what a
     /// mapping binds for the prompt holds in it.
     AddToDocument,
+    /// Opens the list of every definition or every file of the repository, which the prompt's line finds by a few letters.
+    /// `PromptAccept` shows the chosen one in the document and goes to it.
+    Find(WireWhat),
     /// Takes the block with the first head out of the document. Its file stays as it is.
     RemoveFromDocument,
     /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
@@ -322,6 +327,8 @@ static PLAIN: &[(&str, Action)] = &[
     ("prompt_cancel", Action::PromptCancel),
     ("prompt_delete_back", Action::PromptDeleteBack),
     ("add_to_document", Action::AddToDocument),
+    ("find_definition", Action::Find(WireWhat::Definitions)),
+    ("find_file", Action::Find(WireWhat::Files)),
     ("remove_from_document", Action::RemoveFromDocument),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
@@ -613,6 +620,7 @@ impl Action {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::AddToDocument
+            | Action::Find(_)
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask

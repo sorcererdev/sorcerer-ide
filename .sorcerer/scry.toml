@@ -191,8 +191,11 @@ is the built-in one; a person's own file is read at start). Code in `view/src/` 
 that tests for a particular key, button or gesture, or that does what a key means without an
 action of the registry, is a finding. The one default is a typed character that no mapping binds:
 it is `insert_text` with the prompt open or with the setting `typed = "into_the_text"` in force, and
-`cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows under it,
-so an unbound typed character goes into its line. While a question is open (`prompt == question`) every
+`cancel` otherwise, as any other unbound key is. Each list to choose from (what is found in the repository, what to add,
+the lines of the document) is the prompt with rows under it, so an unbound typed character goes into its line. What the
+core is asked for the rows of what is found follows from that line alone: a search that is kept in line, counted or taken
+back is a finding, and so is a key that takes or chooses a row while the rows are of another line. While a question is
+open (`prompt == question`) every
 key and click that is not bound to `answer_yes` is `cancel`, whatever it is bound to; that is no finding.
 Code that has a definition deleted without that answer is one, and so is code that rejects a file which an agent
 made, decides a whole group of the review panel, or has the core forget a task, without it. While a panel is open over

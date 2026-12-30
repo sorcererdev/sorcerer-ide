@@ -423,7 +423,8 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
     };
 
     for (keys, action) in [
-        (["space", "a"], "add_to_document"),
+        (["space", "a"], "find_definition"),
+        (["space", "f"], "find_file"),
         (["space", "x"], "remove_from_document"),
         (["space", "w"], "save"),
         (["space", "?"], "show_keys"),
@@ -501,7 +502,9 @@ fn the_panel_has_its_own_keys() {
         "close_panel",
         "give_task",
         "close_panel",
-        "add_to_document",
+        "find_definition",
+        "close_panel",
+        "find_file",
         "close_panel",
         "search_lines",
         "close_panel",

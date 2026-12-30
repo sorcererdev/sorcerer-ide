@@ -688,8 +688,9 @@ fn in_pixels_of_the_display(distance: Pixels, window: &Window) -> Pixels {
     (distance * scale).round() / scale
 }
 
-/// Paints the background, then what is behind the rows, then the ground of the list of keys or of the list to add
-/// from, then the cursor. All of it goes before the letters, so that every character is read on top.
+/// Paints the background, then what is behind the rows that slide, then the ground of a list, then what is behind
+/// these rows, as letters of a list are marked on its ground, then the cursor. All of it goes before the letters, so that
+/// every character is read on top.
 fn paint_behind_the_letters(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
     let Prepainted {
         painted,
@@ -701,11 +702,11 @@ fn paint_behind_the_letters(prepainted: &Prepainted, bounds: Bounds<Pixels>, win
     within(places.where_the_text_slides(bounds), window, |window| {
         paint_behind(&prepainted.sliding, palette, bounds, window);
     });
-    paint_behind(&prepainted.in_place, palette, bounds, window);
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, palette.key_list));
     }
+    paint_behind(&prepainted.in_place, palette, bounds, window);
     paint_the_cursor(prepainted, past_the_margin(bounds), window);
 }
 

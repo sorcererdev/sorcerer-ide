@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use sorcerer_ide::protocol::messages::{
-    Reply, Request, WireBlockChange, WireNode, WirePlace, WireRefusal,
+    Reply, Request, WireBlockChange, WireNode, WirePlace, WireRefusal, WireWhat,
 };
 
 use crate::actions::action::Action;
@@ -14,8 +14,8 @@ use crate::actions::row::Row;
 use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
 use crate::opening::request_to_add;
-
 use crate::pointed::Pointed;
+
 use crate::question::DefinitionToDelete;
 use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
@@ -41,6 +41,8 @@ pub(crate) enum Asked {
     Files,
     /// The nodes of `file` that may be added, for the same list.
     Nodes { file: String },
+    /// The definitions or the files of the repository that have what was `typed`, for the list to find one in.
+    Found { what: WireWhat, typed: String },
     /// A block, to be added.
     Added,
     /// A block, to be taken out.
@@ -80,10 +82,10 @@ enum Wanted {
     Nodes {
         file: String,
     },
-    /// `node` of `file` as a block at `place`.
+    /// `node` of `file` as a block at `place`, or the whole file with no node.
     Add {
         file: String,
-        node: WireNode,
+        node: Option<WireNode>,
         place: WirePlace,
     },
     /// The block of this number out of the document.
@@ -234,6 +236,20 @@ impl Exchange {
         Some(request)
     }
 
+    /// The request for what the repository has of `typed`, when no answer is awaited. It is asked for behind all else, and
+    /// nothing of it is kept here before that: what is typed until then is in it. Taking it means it is sent.
+    pub(crate) fn next_search(&mut self, what: WireWhat, typed: String) -> Option<Request> {
+        if self.awaited.is_some() {
+            return None;
+        }
+        let asked_for = typed.clone();
+        self.awaited = Some(Asked::Found {
+            what,
+            typed: asked_for,
+        });
+        Some(Request::Find { what, typed })
+    }
+
     /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.
     /// The rest waits for a reading that is due: only a copy in step tells which changes of an undo are
     /// new to it. A reading that is refused stops none of them. Where the core still answers, the next
@@ -360,7 +376,7 @@ impl Exchange {
     }
 
     /// Has `node` of `file` added as a block at `place`, unless the document shows it already.
-    pub(crate) fn ask_to_add(&mut self, file: String, node: WireNode, place: WirePlace) {
+    pub(crate) fn ask_to_add(&mut self, file: String, node: Option<WireNode>, place: WirePlace) {
         self.wanted = Some(Wanted::Add { file, node, place });
     }
 

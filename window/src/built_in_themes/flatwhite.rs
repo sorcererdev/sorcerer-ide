@@ -32,7 +32,7 @@ fn light() -> Palette {
         cursor_block: color_of(0xd2caff),
         cursor_bar: color_of(0x6a4dff),
         key_list: color_of(0xf1ece4),
-        key_name: color_of(0x6a4dff),
+        key_name: color_of(0x6243f5),
         code: code_in(&Hues {
             plain: 0x4f4a43,
             quiet: 0x85765f,

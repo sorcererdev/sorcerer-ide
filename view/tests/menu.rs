@@ -48,6 +48,7 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
     let after_space = [
         "space ?",
         "space a",
+        "space f",
         "space x",
         "space d",
         "space t",
@@ -170,7 +171,8 @@ fn the_menu_has_the_names() {
 
     let after_space = [
         "show all keys",
-        "add a block",
+        "find a definition",
+        "open a file",
         "remove this block",
         "delete this definition",
         "give an agent a task",

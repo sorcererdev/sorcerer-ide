@@ -316,19 +316,20 @@ impl View {
     }
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
-    /// until its reply has been taken, this gives `None`.
+    /// until its reply has been taken, this gives `None`. What the repository has of the prompt's line is asked for behind all
+    /// else, and by the line as it is then.
     pub fn next_request(&mut self) -> Option<Request> {
-        if self.has_opened() {
-            self.exchange.next_request(self.document.copy().name())
-        } else {
-            self.opening.next_request()
+        if !self.has_opened() {
+            return self.opening.next_request();
         }
+        let request = self.exchange.next_request(self.document.copy().name());
+        request.or_else(|| self.next_search())
     }
 
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
     /// the clipboard. It is so too while the core is gone, as nothing is asked of it then.
     pub fn settled(&self) -> bool {
-        !self.is_opening() && self.exchange.is_settled()
+        !self.is_opening() && self.exchange.is_settled() && !self.has_rows_due()
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment, as a person's change elsewhere has
@@ -764,6 +765,7 @@ impl View {
         self.listed_lines
             .clone()
             .or_else(|| self.prompt()?.choices())
+            .or_else(|| self.choices_of_what_is_found())
             .or_else(|| self.choices_of_a_task())
     }
 

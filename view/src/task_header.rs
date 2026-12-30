@@ -115,7 +115,7 @@ fn says_text(task: &WireTask, time: LocalTime) -> String {
 /// The first line that says something.
 fn first_words(words: &str) -> Option<String> {
     let line = words.lines().find(|line| !line.trim().is_empty())?;
-    Some(cut_at_the_end(on_one_line(line).trim(), MOST_OF_THE_WORDS))
+    Some(cut_at_the_end(on_one_line(line).trim(), MOST_OF_THE_WORDS).text)
 }
 
 /// Where and when the task was given, the whole instruction, and all the words, each line as wide as a window can show.

@@ -40,9 +40,9 @@ impl View {
         self.keys.take_prompt()
     }
 
-    /// Whether the list to add from is open. The prompt's line then narrows it.
+    /// Whether a list is open whose chosen row is to be added: the one to add from, or that of the repository.
     pub(crate) fn is_choosing(&self) -> bool {
-        self.prompt().and_then(Prompt::list).is_some()
+        self.is_finding() || self.prompt().and_then(Prompt::list).is_some()
     }
 
     /// The action the prompt's line asks for, as [`Prompt::action`] says.
@@ -345,13 +345,17 @@ impl View {
     /// Closes the list, and has `node` of `file` added below the block with the first head, or at the bottom where there
     /// is no cursor. Where the document shows it already nothing is added. The cursor goes to it in either case.
     pub(crate) fn add_the_node(&mut self, file: String, node: WireNode) -> Ran {
-        let place = match self.first_head() {
+        let place = self.place_for_a_new_block();
+        self.set_prompt(None);
+        self.exchange.ask_to_add(file, Some(node), place);
+        Ran::Pauses
+    }
+
+    pub(super) fn place_for_a_new_block(&self) -> WirePlace {
+        match self.first_head() {
             Some(head) => WirePlace::Below(head.block),
             None => WirePlace::Bottom,
-        };
-        self.set_prompt(None);
-        self.exchange.ask_to_add(file, node, place);
-        Ran::Pauses
+        }
     }
 
     // --- Taking a block out ---

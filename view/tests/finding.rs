@@ -1,0 +1,672 @@
+//! The list in which a person finds a definition or a file of the whole repository by a few of its letters: what it
+//! shows, what the core is asked for it, and the block that is shown for the chosen row.
+
+mod support;
+
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Request, WireBlock, WireFound, WireNode, WirePlace, WireWhat,
+};
+use sorcerer_ide_view::frame::{Choice, ChoiceIs, Choices};
+use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::view::View;
+use support::asked::{edits_in, edits_sent};
+use support::by_hand::{answered, change, list_changed, refused, text_of_main, typed};
+use support::{
+    A_PATH, Desk, SYSTEM_CLOCK_PATH, block, document_at, head, press, view_of_blocks_with_mapping,
+};
+
+const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
+
+const NOW: &str = "fn now(&self) -> SystemTime {";
+const AT: &str = "pub fn at(time: SystemTime) -> Self {";
+const FIXED_CLOCK: &str = "pub struct FixedClock {";
+
+/// What is said of a row that is not there any more as it is listed.
+const CHANGED_SINCE: &str = "it changed since it was listed: choose again";
+
+/// Where the text of both functions begins: they are in an `impl`, and the four blanks before them are hidden.
+const THE_LEFT_EDGE: usize = 4;
+
+fn choices(view: &View) -> Choices {
+    view.frame().choices.expect("the list is open")
+}
+
+/// The rows that can be chosen.
+fn rows(view: &View) -> Vec<Choice> {
+    let rows = choices(view).rows.into_iter();
+    rows.filter(|row| row.is != ChoiceIs::NotToBeChosen)
+        .collect()
+}
+
+fn texts(view: &View) -> Vec<String> {
+    rows(view).into_iter().map(|row| row.text).collect()
+}
+
+fn chosen(view: &View) -> String {
+    let chosen: Vec<Choice> = rows(view)
+        .into_iter()
+        .filter(|row| row.is == ChoiceIs::Chosen)
+        .collect();
+    assert_eq!(chosen.len(), 1, "{chosen:?}");
+    chosen[0].text.clone()
+}
+
+/// What the last row says, which is none to choose.
+fn said(view: &View) -> Option<String> {
+    let last = choices(view).rows.pop()?;
+    (last.is == ChoiceIs::NotToBeChosen).then_some(last.text)
+}
+
+fn line(view: &View) -> Option<String> {
+    view.frame().prompt
+}
+
+fn assert_closed(view: &View) {
+    assert_eq!(view.frame().choices, None);
+    assert_eq!(line(view), None);
+    assert_eq!(view.context("list"), Some("closed"));
+    assert_eq!(view.context("prompt"), Some("closed"));
+}
+
+/// A desk on nodes of version A whose core has read the repository.
+fn desk_on(first_lines: &[&str]) -> Desk {
+    let desk = Desk::on_nodes(first_lines);
+    desk.core.read_the_repository();
+    desk
+}
+
+fn first_lines(desk: &Desk) -> Vec<&str> {
+    let blocks = desk.view.blocks().iter();
+    blocks.map(|block| block.first_line.as_str()).collect()
+}
+
+/// The block that the first head is in, and its byte there.
+fn first_head(view: &View) -> (u64, usize) {
+    let at = view.selections()[0].head();
+    (at.block, at.byte)
+}
+
+// --- What is found, with a core --------------------------------------------------------------------
+
+#[test]
+fn a_definition_is_found_and_added_below() {
+    let mut desk = desk_on(&[AT, FIXED_CLOCK]);
+
+    desk.press("space a n o w");
+    assert_eq!(choices(&desk.view).label, "definitions: ");
+    assert_eq!(chosen(&desk.view), format!("FixedClock::now  fn  {A_PATH}"));
+    assert_eq!(desk.view.context("list"), Some("open"));
+    desk.press("enter");
+
+    assert_eq!(first_lines(&desk), [AT, NOW, FIXED_CLOCK]);
+    let now = desk.view.blocks()[1].number;
+    assert_eq!(first_head(&desk.view), (now, THE_LEFT_EDGE));
+    assert_closed(&desk.view);
+    assert_eq!(desk.view.status(), "main  3 blocks");
+    assert_eq!(desk.view.frame().scrolled, 0, "a jump does not slide");
+}
+
+#[test]
+fn an_empty_document_gets_its_first_block() {
+    let mut desk = desk_on(&[]);
+    assert!(desk.view.selections().is_empty());
+
+    desk.press("space a n o w enter");
+
+    assert_eq!(first_lines(&desk), [NOW]);
+    assert_eq!(head(&desk.view), THE_LEFT_EDGE);
+}
+
+/// The whole file is shown, and `now` is in it from byte 990 on.
+#[test]
+fn what_is_shown_already_is_gone_to() {
+    let mut desk = Desk::on_version_a();
+    desk.core.read_the_repository();
+
+    desk.press("space a n o w enter");
+
+    assert_eq!(desk.view.blocks().len(), 1);
+    assert_eq!(first_head(&desk.view), (1, 990));
+    assert_closed(&desk.view);
+}
+
+#[test]
+fn a_file_is_found_by_its_name() {
+    let mut desk = desk_on(&[NOW]);
+
+    desk.press("space f");
+    assert_eq!(choices(&desk.view).label, "files: ");
+    assert_eq!(texts(&desk.view), [A_PATH, SYSTEM_CLOCK_PATH]);
+    desk.press("s y s c l o");
+    assert_eq!(texts(&desk.view), [SYSTEM_CLOCK_PATH]);
+    desk.press("enter");
+
+    let seen = desk.link.requests_seen();
+    let whole = |request: &Request| matches!(request, Request::AddBlock { node: None, .. });
+    assert!(seen.iter().any(whole), "{seen:?}");
+    let added = &desk.view.blocks()[1];
+    assert_eq!(
+        (added.file.as_str(), added.kind.as_str()),
+        (SYSTEM_CLOCK_PATH, "file")
+    );
+}
+
+#[test]
+fn the_letters_that_matched_are_marked() {
+    let mut desk = desk_on(&[NOW]);
+
+    desk.press("space a n o w space f i x");
+
+    let row = &rows(&desk.view)[0];
+    let marked: Vec<&str> = row
+        .marks
+        .iter()
+        .map(|mark| &row.text[mark.clone()])
+        .collect();
+    assert_eq!(row.text, format!("FixedClock::now  fn  {A_PATH}"));
+    assert_eq!(marked, ["Fix", "now"]);
+    desk.press("escape space f f i x");
+    let row = &rows(&desk.view)[0];
+    let before = A_PATH.find("fix").unwrap();
+    assert_eq!((row.marks.len(), &row.marks[0]), (1, &(before..before + 3)));
+}
+
+/// The columns are as wide as the widest of the rows shown.
+#[test]
+fn the_names_and_the_words_are_in_columns() {
+    let mut view = view_that_asks_for("n");
+    view.take(found(&["now", "a::now"]));
+
+    assert_eq!(
+        texts(&view),
+        ["now     fn  src/b.rs", "a::now  fn  src/b.rs"]
+    );
+}
+
+/// The marks behind the cut go, and those before it stay. A Chinese character takes two columns.
+#[test]
+fn a_long_name_is_cut() {
+    for (name, kept) in [
+        ("n".repeat(41), "n".repeat(40)),
+        ("名".repeat(21), "名".repeat(20)),
+    ] {
+        let mut view = view_that_asks_for("n");
+        let one = name.chars().next().unwrap().len_utf8();
+        let row = WireFound {
+            in_name: vec![(0, one), (name.len() - one, name.len())],
+            ..row_of(&name)
+        };
+        view.take(answered(Answer::Found {
+            rows: vec![row],
+            complete: true,
+        }));
+
+        let row = &rows(&view)[0];
+        assert_eq!(row.text, format!("{kept}...  fn  src/b.rs"));
+        assert_eq!((row.marks.len(), &row.marks[0]), (1, &(0..one)));
+    }
+}
+
+#[test]
+fn more_rows_than_fit_go_with_the_chosen_one() {
+    let mut view = view_that_asks_for("n");
+    let names: Vec<String> = (0..15).map(|number| format!("n{number:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    view.take(found(&names));
+    assert_eq!(rows(&view).len(), 10);
+
+    press(
+        &mut view,
+        "ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n",
+    );
+    press(
+        &mut view,
+        "ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n",
+    );
+
+    assert_eq!(rows(&view).len(), 10);
+    assert_eq!(chosen(&view), "n14  fn  src/b.rs");
+}
+
+#[test]
+fn with_no_row_enter_does_nothing() {
+    let mut desk = desk_on(&[NOW]);
+    desk.press("space a z z z");
+    desk.link.forget_the_requests_seen();
+
+    desk.press("enter ctrl-n ctrl-p");
+
+    assert_eq!(line(&desk.view).as_deref(), Some("zzz"));
+    assert!(desk.link.requests_seen().is_empty());
+}
+
+#[test]
+fn it_closes_with_escape_and_with_a_backspace_on_the_empty_line() {
+    for close in ["escape", "backspace backspace"] {
+        let mut desk = desk_on(&[NOW]);
+        desk.press("space a n");
+        desk.press(close);
+        assert_closed(&desk.view);
+        assert_eq!(desk.view.blocks().len(), 1);
+    }
+}
+
+#[test]
+fn an_operator_that_waits_is_given_up() {
+    let mut desk = desk_on(&[NOW]);
+    let text = desk.text();
+
+    desk.press("d space a");
+
+    assert_eq!(desk.view.context("waiting"), Some("nothing"));
+    assert_eq!(desk.text(), text);
+}
+
+// --- What changes meanwhile ------------------------------------------------------------------------
+
+#[test]
+fn a_repository_that_is_still_read_says_so() {
+    let mut view = view_that_asks_for("n");
+    view.take(answered(Answer::Found {
+        rows: Vec::new(),
+        complete: false,
+    }));
+    assert_eq!(said(&view).as_deref(), Some("reading the repository"));
+    assert_eq!(view.next_request(), None);
+
+    view.take(list_read(WireWhat::Files));
+    assert_eq!(view.next_request(), None);
+    view.take(list_read(WireWhat::Definitions));
+    assert_eq!(view.next_request(), Some(find("n")));
+    view.take(found(&["now"]));
+
+    assert_eq!(texts(&view), ["now  fn  src/b.rs"]);
+    assert_eq!(said(&view), None);
+    assert_eq!(view.next_request(), None);
+}
+
+/// Each row was right when it was listed, and is refused. The list is there to choose again, with other rows.
+#[test]
+fn a_refused_add_leaves_the_list() {
+    let mut desk = desk_on(&[AT]);
+    desk.press("space a n o w");
+    desk.core.agent_replaces(
+        A_PATH,
+        NOW,
+        "fn now(&self) -> SystemTime {\n        self.at\n    }",
+    );
+    assert_refused(&mut desk, "now", CHANGED_SINCE);
+
+    let mut desk = desk_on(&[AT]);
+    desk.press("space f s y s");
+    desk.core.disk.delete(SYSTEM_CLOCK_PATH);
+    let refusal = desk.core.refusal_of_the_file(SYSTEM_CLOCK_PATH);
+    assert_refused(&mut desk, "sys", &refusal.text);
+
+    let mut desk = Desk::on_nodes(&[AT]);
+    desk.core
+        .disk
+        .write_bytes("src/a.png", &[0x89, b'P', 0xff, 0xfe]);
+    desk.core.read_the_repository();
+    desk.press("space f p n g");
+    let refusal = desk.core.refusal_of_the_file("src/a.png");
+    assert_refused(&mut desk, "png", &refusal.text);
+}
+
+/// `enter` is refused for the reason `why`. The line is still `typed`, and the core has been asked for the rows again.
+fn assert_refused(desk: &mut Desk, typed: &str, why: &str) {
+    let blocks = desk.view.blocks().len();
+    desk.link.forget_the_requests_seen();
+
+    desk.press("enter");
+
+    assert_eq!(said(&desk.view).as_deref(), Some(why));
+    assert_eq!(line(&desk.view).as_deref(), Some(typed));
+    assert_eq!(desk.view.blocks().len(), blocks);
+    let seen = desk.link.requests_seen();
+    let last = &seen[seen.len() - 2..];
+    assert_eq!(last[0], Request::LookAtTheDisk);
+    assert!(matches!(&last[1], Request::Find { typed: found, .. } if found == typed));
+
+    // The next key takes the notice away.
+    desk.press("x");
+    assert_eq!(said(&desk.view), None);
+}
+
+/// Another window takes out the block that the new one was to go below.
+#[test]
+fn the_list_stays_where_the_cursors_block_was_taken_out() {
+    let mut desk = desk_on(&[AT, FIXED_CLOCK]);
+    desk.press("space a n o w");
+    desk.core.remove_elsewhere(desk.view.blocks()[0].number);
+
+    desk.press("enter");
+    assert_eq!(line(&desk.view).as_deref(), Some("now"));
+    assert!(said(&desk.view).is_some());
+
+    desk.press("enter");
+    assert_eq!(first_lines(&desk), [FIXED_CLOCK, NOW]);
+}
+
+#[test]
+fn a_refused_search_closes_the_list_and_is_said() {
+    let mut view = view_that_asks_for("n");
+    press(&mut view, "o");
+
+    view.take(refused("unreadable"));
+
+    assert_closed(&view);
+    assert_eq!(view.status(), "no.");
+    assert_eq!(view.next_request(), None);
+}
+
+#[test]
+fn the_chosen_row_stays_when_the_repository_changes() {
+    let mut view = view_that_asks_for("n");
+    view.take(found(&["now", "new", "next"]));
+    press(&mut view, "ctrl-n");
+
+    view.take(list_read(WireWhat::Definitions));
+    assert_eq!(view.next_request(), Some(find("n")));
+    view.take(found(&["nap", "now", "new", "next"]));
+    assert_eq!(chosen(&view), "new   fn  src/b.rs");
+
+    view.take(list_read(WireWhat::Definitions));
+    view.next_request().unwrap();
+    view.take(found(&["nap", "now"]));
+    assert_eq!(chosen(&view), "nap  fn  src/b.rs");
+}
+
+#[test]
+fn another_line_chooses_the_first() {
+    let mut view = view_that_asks_for("n");
+    view.take(found(&["now", "new"]));
+    press(&mut view, "ctrl-n");
+    press(&mut view, "e");
+    assert_eq!(chosen(&view), "new  fn  src/b.rs");
+
+    assert_eq!(view.next_request(), Some(find("ne")));
+    view.take(found(&["next", "new"]));
+
+    assert_eq!(chosen(&view), "next  fn  src/b.rs");
+}
+
+// --- Keys typed ahead of the core's answers --------------------------------------------------------
+
+#[test]
+fn one_search_for_all_that_was_typed() {
+    let mut view = view_of_one();
+    press(&mut view, "space a n o w");
+
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    assert_eq!(view.next_request(), None);
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("now")));
+    view.take(found(&["now"]));
+    assert_eq!(view.next_request(), None);
+}
+
+#[test]
+fn letters_typed_while_a_search_is_awaited() {
+    let mut view = view_that_asks_for("n");
+    press(&mut view, "o w");
+    assert_eq!(line(&view).as_deref(), Some("now"));
+
+    view.take(found(&["new"]));
+
+    assert_eq!(texts(&view), ["new  fn  src/b.rs"]);
+    assert_eq!(view.next_request(), Some(find("now")));
+}
+
+/// The row that `no` finds is not the one that the person typed for.
+#[test]
+fn enter_waits_for_the_rows_of_its_line() {
+    let mut view = view_that_asks_for("n o");
+    press(&mut view, "w enter x");
+
+    view.take(found(&["node"]));
+    assert_eq!(view.next_request(), Some(find("now")));
+    view.take(found(&["now", "a::now"]));
+    assert_eq!(view.next_request(), Some(adding("now")));
+    two_comes(&mut view);
+
+    assert_closed(&view);
+    assert_eq!(edits_asked(&mut view), [(2, (0, 1), String::new())]);
+}
+
+#[test]
+fn behind_an_edit() {
+    let mut view = view_of_one();
+    press(&mut view, "i a");
+    assert_eq!(edits_asked(&mut view), [(1, (0, 0), "a".to_string())]);
+    press(&mut view, "escape space a n o w enter i x");
+    assert_eq!(view.next_request(), None);
+
+    view.take(typed(vec![change(1, 0, "a")]));
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("now")));
+    view.take(found(&["now"]));
+    assert_eq!(view.next_request(), Some(adding("now")));
+    two_comes(&mut view);
+
+    assert_eq!(edits_asked(&mut view), [(2, (0, 0), "x".to_string())]);
+}
+
+#[test]
+fn ctrl_n_waits_too() {
+    let mut view = view_of_one();
+    press(&mut view, "space a n o w ctrl-n enter");
+
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("now")));
+    view.take(found(&["now", "a::now"]));
+
+    assert_eq!(view.next_request(), Some(adding("a::now")));
+}
+
+/// The `d d` was for the block that did not come: it is run neither on another nor in the line.
+#[test]
+fn what_is_behind_a_refused_add_is_let_go() {
+    let mut view = view_that_asks_for("n o w");
+    view.take(found(&["now"]));
+    press(&mut view, "enter d d");
+    assert_eq!(view.next_request(), Some(adding("now")));
+
+    view.take(refused("node_changed"));
+
+    assert_eq!(line(&view).as_deref(), Some("now"));
+    assert_eq!(said(&view).as_deref(), Some(CHANGED_SINCE));
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("now")));
+}
+
+#[test]
+fn an_answer_for_a_list_that_was_closed() {
+    let mut view = view_that_asks_for("n");
+    press(&mut view, "escape space f");
+
+    view.take(found(&["now"]));
+
+    assert_eq!(texts(&view), [""; 0]);
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    let files = Request::Find {
+        what: WireWhat::Files,
+        typed: String::new(),
+    };
+    assert_eq!(view.next_request(), Some(files));
+}
+
+/// A `j k` that a person closes the list with, as they leave typing, before one answer has come.
+#[test]
+fn a_list_closed_by_two_keys_leaves_nothing_behind() {
+    let own =
+        "parent = \"vim\"\n[[layer]]\nwhen = \"list == open\"\nkeys.\"j k\" = \"prompt_cancel\"\n";
+    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "one\ntwo\n")]);
+
+    press(&mut view, "space a n j k");
+
+    assert_closed(&view);
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), None);
+}
+
+/// With `now` typed as `n`, `o`, `j`, `enter`, the `j` that waits goes into the line first.
+#[test]
+fn a_begun_j_is_in_the_line_that_enter_waits_for() {
+    let own =
+        "parent = \"vim\"\n[[layer]]\nwhen = \"list == open\"\nkeys.\"j k\" = \"prompt_cancel\"\n";
+    let mut view = view_of_blocks_with_mapping(own, vec![block(1, "one\n")]);
+    press(&mut view, "space a o j enter");
+
+    view.next_request().unwrap();
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find("oj")));
+    view.take(found(&["obj"]));
+    assert_eq!(view.next_request(), Some(adding("obj")));
+}
+
+/// The rows of an answer may be older than a push behind it, and never than one before it.
+#[test]
+fn a_push_beside_an_answer() {
+    let mut view = view_that_asks_for("n");
+    view.take(list_read(WireWhat::Definitions));
+    view.take(found(&["now"]));
+    assert_eq!(view.next_request(), None);
+
+    let mut view = view_that_asks_for("n");
+    view.take(found(&["now"]));
+    view.take(list_read(WireWhat::Definitions));
+    assert_eq!(view.next_request(), Some(find("n")));
+    view.take(found(&["now"]));
+    assert_eq!(view.next_request(), None);
+}
+
+#[test]
+fn the_link_closes_while_an_add_is_awaited() {
+    let mut view = view_that_asks_for("n o w");
+    view.take(found(&["now"]));
+    press(&mut view, "enter i x");
+    assert_eq!(view.next_request(), Some(adding("now")));
+
+    view.take(Input::LinkClosed);
+    assert_closed(&view);
+    view.take(Input::LinkOpened);
+    view.take(document_at(0, vec![block(1, "one\n")]));
+
+    assert_eq!(edits_asked(&mut view), []);
+    assert_eq!(view.blocks()[0].text, "one\n");
+}
+
+/// From the first key to a letter in the added block, before the core has answered once.
+#[test]
+fn keys_typed_ahead_go_to_the_line_and_to_the_added_block() {
+    let mut desk = desk_on(&[AT]);
+
+    desk.press_with_the_reply_held("space a n o w enter i x escape");
+    desk.let_the_reply_come();
+
+    let now = "    xfn now(&self) -> SystemTime {";
+    assert_eq!(desk.view.blocks()[1].text.lines().next(), Some(now));
+    assert_eq!(edits_sent(&desk).len(), 1);
+}
+
+// --- What the core says, by hand -------------------------------------------------------------------
+
+/// A view of block 1, `one`.
+fn view_of_one() -> View {
+    view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")])
+}
+
+/// The same with the list of definitions open, and the search for `keys` awaited.
+fn view_that_asks_for(keys: &str) -> View {
+    let mut view = view_of_one();
+    press(&mut view, "space a");
+    press(&mut view, keys);
+    assert_eq!(view.next_request(), Some(Request::LookAtTheDisk));
+    view.take(answered(Answer::Looking));
+    assert_eq!(view.next_request(), Some(find(&keys.replace(' ', ""))));
+    view
+}
+
+fn find(typed: &str) -> Request {
+    Request::Find {
+        what: WireWhat::Definitions,
+        typed: typed.to_string(),
+    }
+}
+
+/// All that the core has found, as functions of `src/b.rs`.
+fn found(names: &[&str]) -> Input {
+    answered(Answer::Found {
+        rows: names.iter().map(|name| row_of(name)).collect(),
+        complete: true,
+    })
+}
+
+fn row_of(name: &str) -> WireFound {
+    WireFound {
+        name: name.to_string(),
+        word: "fn".to_string(),
+        file: "src/b.rs".to_string(),
+        node: Some(node_of(name)),
+        in_name: Vec::new(),
+        in_file: Vec::new(),
+    }
+}
+
+/// Another node for each name.
+fn node_of(name: &str) -> WireNode {
+    WireNode {
+        position: 0,
+        version: "0".repeat(32),
+        hash: format!("{name:0>32}"),
+    }
+}
+
+/// The request to add what is listed as `name` below block 1.
+fn adding(name: &str) -> Request {
+    Request::AddBlock {
+        document: "main".to_string(),
+        file: "src/b.rs".to_string(),
+        node: Some(node_of(name)),
+        place: WirePlace::Below(1),
+    }
+}
+
+fn list_read(what: WireWhat) -> Input {
+    Input::FromCore(Message::Push(Push::ListRead { what }))
+}
+
+/// The block that was asked for comes as number 2 below block 1, and the document is read once.
+fn two_comes(view: &mut View) {
+    let one = view.blocks()[0].clone();
+    let two = WireBlock {
+        file: "src/b.rs".to_string(),
+        ..block(2, "two\n")
+    };
+    view.take(list_changed(1, &[1, 2], vec![two.clone()]));
+    view.take(answered(Answer::BlockAdded {
+        block: two.clone(),
+        at: 0,
+        was_there: false,
+    }));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(1, vec![one, two]));
+}
+
+/// The block, the bytes and the text of each edit that the view asks for now. None where it asks for nothing.
+fn edits_asked(view: &mut View) -> Vec<(u64, (usize, usize), String)> {
+    let Some(asked) = view.next_request() else {
+        return Vec::new();
+    };
+    let edits = edits_in(asked).expect("something else than an edit is asked");
+    let edits = edits.into_iter();
+    edits
+        .map(|edit| (edit.block, edit.range, edit.text))
+        .collect()
+}

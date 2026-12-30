@@ -187,27 +187,45 @@ fn aligned(keys: &[KeyHint], palette: &Palette) -> Vec<Vec<PaintedRun>> {
 
 /// The list that the prompt's line narrows in `rows` rows, one for each of `choices`. When they are too few, those
 /// painted end at the chosen one or later, so that it is always seen: of 10 rows with the sixth chosen, 4 rows
-/// hold the third to the sixth. With none chosen they are the first.
+/// hold the third to the sixth. With none chosen they are the first. The row below them that says something of the whole
+/// list is painted always: with it, 4 rows hold the fourth to the sixth.
 fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<PaintedRun>> {
-    let chosen = choices
+    let is_said = |choice: &Choice| choice.is == ChoiceIs::NotToBeChosen;
+    let first_said = choices.iter().position(is_said).unwrap_or(choices.len());
+    let (to_choose, said) = choices.split_at(first_said);
+    let room = rows.saturating_sub(said.len());
+    let chosen = to_choose
         .iter()
         .position(|choice| choice.is == ChoiceIs::Chosen);
-    let first = (chosen.unwrap_or(0) + 1).saturating_sub(rows);
-    let shown = choices.iter().skip(first).take(rows);
+    let first = (chosen.unwrap_or(0) + 1).saturating_sub(room);
+    let shown = to_choose.iter().skip(first).take(room);
     shown
-        .map(|choice| vec![choice_run(choice, palette)])
+        .chain(said)
+        .take(rows)
+        .map(|choice| choice_runs(choice, palette))
         .collect()
 }
 
 /// `> src/main.rs` for the chosen row, in the color of a key's name, and two spaces before any other: plain,
-/// or in the status row's color when it is not to be chosen.
-fn choice_run(choice: &Choice, palette: &Palette) -> PaintedRun {
-    let (mark, color) = match choice.is {
+/// or in the status row's color when it is not to be chosen. The letters that were typed are on the color of a match.
+fn choice_runs(choice: &Choice, palette: &Palette) -> Vec<PaintedRun> {
+    let (before, color) = match choice.is {
         ChoiceIs::Chosen => ("> ", palette.key_name),
         ChoiceIs::ToChoose => ("  ", palette.code.plain.letters),
         ChoiceIs::NotToBeChosen => ("  ", palette.status),
     };
-    run(&format!("{mark}{}", choice.text), color)
+    let mut runs = vec![run(before, color)];
+    let mut painted = 0;
+    for mark in &choice.marks {
+        runs.push(run(&choice.text[painted..mark.start], color));
+        runs.push(PaintedRun {
+            behind: Some(palette.found),
+            ..run(&choice.text[mark.clone()], color)
+        });
+        painted = mark.end;
+    }
+    runs.push(run(&choice.text[painted..], color));
+    runs
 }
 
 /// The number of characters in the longest of `texts`.

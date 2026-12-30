@@ -103,10 +103,11 @@ sorcerer-ide-window src/platform/adapters/fixed_clock.rs   # in a second termina
 
 The window is titled with the repository's name. The file is optional. A file you name is put at the top of the
 document `main`; if a block of it is there already, nothing is added and the cursor goes to the first such
-block. With no file the window shows `main` as it is, and `space a` adds to it. With no core serving it says so
-and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
+block. With no file the window shows `main` as it is, and `space a` and `space f` add to it. With no core serving it says
+so and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
 window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal, and
 `sorcerer-ide review` lists what agents changed and nobody has reviewed yet.
+
 
 Each block has a header, a band over the whole width, and a gap below it. The band of the block with the cursor is
 stronger. The first row of the window is always the header of the block whose text is below it. A block is drawn
@@ -144,11 +145,13 @@ that have every word of it, in any order. `ctrl-n` and `ctrl-p` or the arrows ch
 
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
-- `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down
-  arrow and `ctrl-p` or the up arrow choose a row, and `enter` accepts it: a file shows its nodes, and a node is
-  added below the block that the cursor is in, with the cursor in it. One marked `(in the document)` is shown already,
-  and the cursor goes there. One that holds blocks of the document takes their place. `escape`, or `backspace` on an
-  empty line, goes back from the nodes to the files, then closes the list.
+- `space a` finds a definition anywhere in the repository by a few of its letters: `n o w` lists `FixedClock::now`. A
+  space begins another word, which can also be of the file's path: `now clock`. The best 50 are listed, 10 at a time.
+  `ctrl-n` or the down arrow and `ctrl-p` or the up arrow choose a row, and `enter` shows it below the block that the
+  cursor is in, with the cursor in it. One that is shown already is gone to. One that holds blocks of the document takes
+  their place. `escape`, or `backspace` on an empty line, closes the list.
+- `space f` opens a file in the same way, by a few letters of its path.
+- `: add_to_document` lists the files, and `enter` on one lists all its nodes, for a piece that is no definition.
 - `space x` takes out the block that the cursor is in. Its code stays in the file, and `space w` saves what you typed
   in it.
 - `space d` deletes the definition that the cursor is in from its file: a function, a type, an `impl`, a section of a
@@ -170,7 +173,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 - The tasks stand first in that list, each with what its agent changed, and say how they go. On such a line `s` stops the
   agent, which can take 4 seconds, and what it changed stays; `tab` shows all that you asked and all that it said; and `a`
   or `x` takes a task out that is over and has no changes left, after `forget task 1? y/n`. The core keeps the last 20
-  tasks, until it ends. `space t`, `space a`, `space s s`, `/` and `:` close the list and then do what they always do.
+  tasks, until it ends. `space t`, `space a`, `space f`, `space s s`, `/` and `:` close the list and then do what they
+  always do.
+
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back. A block that is not found in
 its file says `lost` in its header and keeps the last

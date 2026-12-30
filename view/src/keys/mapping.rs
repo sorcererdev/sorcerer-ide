@@ -41,7 +41,7 @@ pub enum Bound {
 pub struct Binding {
     pub sequence: Vec<Step>,
     pub bound: Bound,
-    /// What the list of keys says it does, such as `add a block`. Without one the list has the text of the
+    /// What the list of keys says it does, such as `find a definition`. Without one the list has the text of the
     /// actions.
     pub name: Option<String>,
 }

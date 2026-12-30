@@ -98,6 +98,7 @@ impl LinesAround {
             } else {
                 ChoiceIs::ToChoose
             },
+            marks: Vec::new(),
         };
         Choices {
             label: "lines: ".to_string(),

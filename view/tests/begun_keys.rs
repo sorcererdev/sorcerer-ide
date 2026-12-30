@@ -237,12 +237,18 @@ fn in_the_lists_prompt_j_k_is_typed_where_it_is_not_bound() {
 #[test]
 fn a_begun_j_goes_into_the_lists_line_before_the_key_after_it() {
     let mut desk = Desk::with_mapping(LONGER, "one\n");
-    desk.core.disk.write("src/j.txt", "two\n");
-    desk.press("space a t x t j backspace");
+    desk.core.disk.write("src/two.j", "two\n");
+    desk.core.read_the_repository();
+    desk.press("space f t x t j backspace");
     assert_eq!(desk.view.frame().prompt.as_deref(), Some("txt"));
-    desk.press("backspace backspace backspace j enter");
-    assert_eq!(desk.view.frame().choices.unwrap().label, "add: j.txt > ");
-    assert_eq!(desk.view.frame().prompt.as_deref(), Some(""));
+    desk.press("backspace backspace backspace t w o j enter");
+    assert_eq!(desk.view.frame().choices, None);
+    assert!(
+        desk.view
+            .blocks()
+            .iter()
+            .any(|block| block.file == "src/two.j")
+    );
 }
 
 #[test]

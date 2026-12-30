@@ -45,7 +45,8 @@ keys."space < <" = { do = ["operator shift_left", "select line"], name = "shift 
 [[layer]]
 when = "mode != insert and prompt == closed"
 keys.":" = "ask_action"
-keys."space a" = { do = "add_to_document", name = "add a block" }
+keys."space a" = { do = "find_definition", name = "find a definition" }
+keys."space f" = { do = "find_file", name = "open a file" }
 keys."h" = "move left"
 keys."j" = "move down"
 keys."k" = "move up"
@@ -280,7 +281,7 @@ keys."enter" = "prompt_accept"
 keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
 
-# The list to add from and that of the lines, whose line is the prompt's: the keys above are their keys too.
+# The lists of definitions, of files and of lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]
 when = "list == open"
 keys."ctrl-n" = "choose_next"
@@ -317,7 +318,8 @@ keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
 keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
 # What begins a line to type closes the panel first. The line would else be typed into the panel, where an `a` accepts.
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
-keys."space a" = { do = ["close_panel", "add_to_document"], name = "close, and add a block" }
+keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
+keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
 keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }

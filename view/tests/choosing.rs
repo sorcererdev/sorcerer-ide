@@ -23,8 +23,16 @@ const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const NOW: &str = "fn now(&self) -> SystemTime {";
 const AT: &str = "pub fn at(time: SystemTime) -> Self {";
 
+/// The keys that open the list. No key of its own is bound to it.
+const TO_THE_LIST: &str = ": a d d _ t o _ d o c u m e n t enter";
+
+/// Those keys, and `keys` behind them.
+fn adding(keys: &str) -> String {
+    format!("{TO_THE_LIST} {keys}")
+}
+
 /// The keys that open the list and choose `at` of version A.
-const TO_AT: &str = "space a f i x enter p u b space f n space a t";
+const TO_AT: &str = ": a d d _ t o _ d o c u m e n t enter f i x enter p u b space f n space a t";
 
 const IN_THE_DOCUMENT: &str = "  (in the document)";
 
@@ -65,7 +73,7 @@ fn assert_closed(view: &View) {
 fn space_a_lists_the_files_and_letters_narrow_them() {
     let mut desk = Desk::on_version_a();
 
-    desk.press("space a");
+    desk.press(TO_THE_LIST);
 
     let listed = choices(&desk.view);
     assert_eq!(listed.label, "add: ");
@@ -99,7 +107,7 @@ fn an_empty_document_gets_its_first_block() {
 #[test]
 fn with_no_row_left_enter_does_nothing() {
     let mut desk = Desk::on_version_a();
-    desk.press("space a z z z");
+    desk.press(&adding("z z z"));
     desk.link.forget_the_requests_seen();
 
     desk.press("enter ctrl-n ctrl-p");
@@ -112,7 +120,7 @@ fn with_no_row_left_enter_does_nothing() {
 #[test]
 fn a_changed_line_chooses_the_first_row_again() {
     let mut desk = Desk::on_version_a();
-    desk.press("space a ctrl-n");
+    desk.press(&adding("ctrl-n"));
     assert_eq!(chosen(&desk.view), SYSTEM_CLOCK_PATH);
 
     desk.press("s");
@@ -128,7 +136,7 @@ fn a_changed_line_chooses_the_first_row_again() {
 fn a_composition_goes_into_the_lists_line() {
     let mut desk = Desk::on_text("one\n");
     desk.core.disk.write("src/été.txt", "two\n");
-    desk.press("space a");
+    desk.press(TO_THE_LIST);
 
     desk.view.take(Input::Composing("´".to_string()));
     let shown = desk.view.frame().composition.map(|shown| shown.text);
@@ -145,7 +153,7 @@ fn a_composition_goes_into_the_lists_line() {
 #[test]
 fn ten_rows_are_shown_around_the_chosen_one() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-    press(&mut view, "space a");
+    press(&mut view, TO_THE_LIST);
     assert_eq!(view.next_request(), Some(Request::Files));
     let files: Vec<String> = (0..25).map(|n| format!("src/file_{n:02}.rs")).collect();
     view.take(answered(Answer::Files(files.clone())));
@@ -173,7 +181,7 @@ fn ten_rows_are_shown_around_the_chosen_one() {
 fn enter_on_a_file_lists_its_nodes_and_marks_those_that_are_shown() {
     let mut desk = Desk::on_nodes(&[NOW]);
 
-    desk.press("space a f i x enter");
+    desk.press(&adding("f i x enter"));
 
     let listed = choices(&desk.view);
     assert_eq!(listed.label, "add: fixed_clock.rs > ");
@@ -226,7 +234,7 @@ fn enter_on_a_node_adds_it_below_the_cursors_block_with_the_cursor_in_it() {
 fn enter_on_a_node_that_is_shown_goes_to_it() {
     let mut desk = Desk::on_version_a();
 
-    desk.press("space a f i x enter f n space n o w enter");
+    desk.press(&adding("f i x enter f n space n o w enter"));
 
     assert_eq!(desk.view.blocks().len(), 1);
     let now = desk.view.selections()[0].head();
@@ -238,7 +246,7 @@ fn enter_on_a_node_that_is_shown_goes_to_it() {
 fn a_whole_file_takes_the_place_of_its_nodes() {
     let mut desk = Desk::on_nodes(&[NOW]);
 
-    desk.press("space a f i x enter enter");
+    desk.press(&adding("f i x enter enter"));
 
     let kinds: Vec<&str> = desk
         .view
@@ -254,7 +262,7 @@ fn a_whole_file_takes_the_place_of_its_nodes() {
 #[test]
 fn the_added_block_is_shown_in_the_window() {
     let mut desk = Desk::on_version_a();
-    desk.press("space a s y s t e m enter enter");
+    desk.press(&adding("s y s t e m enter enter"));
 
     assert_eq!(desk.view.blocks()[1].file, SYSTEM_CLOCK_PATH);
     let frame = desk.view.frame();
@@ -265,7 +273,7 @@ fn the_added_block_is_shown_in_the_window() {
 #[test]
 fn the_choice_goes_over_every_row_and_stops_at_the_ends() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-    press(&mut view, "space a");
+    press(&mut view, TO_THE_LIST);
     view.next_request().unwrap();
     view.take(answered(Answer::Files(vec!["src/a.rs".to_string()])));
     press(&mut view, "enter");
@@ -296,7 +304,7 @@ fn the_choice_goes_over_every_row_and_stops_at_the_ends() {
 fn a_file_of_one_node_lists_its_own_row() {
     let mut desk = Desk::on_version_a();
     desk.core.disk.write("src/one.txt", "one\n");
-    desk.press("space a o n e enter");
+    desk.press(&adding("o n e enter"));
 
     assert_eq!(texts(&desk.view), ["file  (whole file, 1 line)"]);
     desk.press("enter");
@@ -319,7 +327,7 @@ fn backspace_on_an_empty_line_goes_back_too() {
 /// `back` is pressed on the empty line of the nodes, and `close` on `fix`, the line of the files.
 fn goes_back_and_then_closes(back: &str, close: &str) {
     let mut desk = Desk::on_version_a();
-    desk.press("space a f i x enter");
+    desk.press(&adding("f i x enter"));
 
     desk.press(back);
     assert_eq!(choices(&desk.view).label, "add: ");
@@ -335,7 +343,7 @@ fn goes_back_and_then_closes(back: &str, close: &str) {
 #[test]
 fn a_key_that_is_not_bound_leaves_the_list_open() {
     let mut desk = Desk::on_version_a();
-    desk.press("space a f i x");
+    desk.press(&adding("f i x"));
     let before = desk.view.frame();
 
     desk.press("f5");
@@ -349,7 +357,7 @@ fn the_list_of_keys_is_not_shown_with_the_list() {
     desk.press("space ?");
     assert!(desk.view.frame().keys.is_some());
 
-    desk.press("space a");
+    desk.press(TO_THE_LIST);
     let frame = desk.view.frame();
     assert_eq!(frame.keys, None);
     assert_eq!(frame.rows.len(), 20 - 2);
@@ -376,7 +384,7 @@ fn an_operator_that_waits_is_given_up() {
 fn keys_typed_before_the_files_come_narrow_them_in_order() {
     let mut desk = Desk::on_version_a();
 
-    desk.press_with_the_reply_held("space a f i x");
+    desk.press_with_the_reply_held(&adding("f i x"));
     assert_eq!(texts(&desk.view), [""; 0]);
     assert_eq!(line(&desk.view).as_deref(), Some(""));
     desk.let_the_reply_come();
@@ -411,7 +419,7 @@ fn keys_typed_ahead_go_to_the_files_the_nodes_and_the_added_block() {
 #[test]
 fn keys_for_the_list_are_kept_when_somebody_removes_the_cursors_block() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-    press(&mut view, "space a");
+    press(&mut view, TO_THE_LIST);
     view.next_request().unwrap();
     press(&mut view, "f i x");
 
@@ -532,7 +540,7 @@ fn keys_typed_ahead_for_the_added_block_go_there_when_the_old_one_goes() {
 /// A view of block 1, `one`, that has just asked for all of `src/b.rs` as block 2, with `keys` pressed behind that.
 fn view_that_adds_a_block(keys: &str) -> View {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
-    press(&mut view, "space a");
+    press(&mut view, TO_THE_LIST);
     view.next_request().unwrap();
     view.take(answered(Answer::Files(vec!["src/b.rs".to_string()])));
     press(&mut view, "enter");
@@ -869,9 +877,9 @@ fn a_refusal_closes_the_list_and_is_said() {
 #[test]
 fn letters_typed_for_a_list_that_is_refused_do_nothing_in_the_text() {
     for (before, in_line) in [
-        ("space a", "f i x"),
-        ("space a f i x enter", "x x"),
-        ("space a f i x enter enter", "x x"),
+        (TO_THE_LIST, "f i x"),
+        (&adding("f i x enter"), "x x"),
+        (&adding("f i x enter enter"), "x x"),
     ] {
         let mut desk = Desk::on_nodes(&[NOW]);
         let text = desk.text();
@@ -892,7 +900,7 @@ fn letters_typed_for_a_list_that_is_refused_do_nothing_in_the_text() {
 #[test]
 fn a_file_that_went_is_refused_and_said() {
     let mut desk = Desk::on_version_a();
-    desk.press("space a s y s");
+    desk.press(&adding("s y s"));
     desk.core.disk.delete(SYSTEM_CLOCK_PATH);
 
     desk.press("enter");
@@ -905,13 +913,13 @@ fn a_file_that_went_is_refused_and_said() {
 /// The status row, where the list has its line, is to say that the core is gone.
 #[test]
 fn the_list_closes_with_the_connection() {
-    for keys in ["space a", "space a f i x enter"] {
+    for keys in [TO_THE_LIST, &adding("f i x enter")] {
         let mut desk = Desk::on_version_a();
         desk.press(keys);
         desk.view.take(Input::LinkClosed);
         assert_closed(&desk.view);
 
-        desk.press("space a");
+        desk.press(TO_THE_LIST);
         assert_closed(&desk.view);
         assert_eq!(
             desk.view.status(),
@@ -947,7 +955,7 @@ fn a_begun_j_goes_with_the_list_when_the_connection_closes() {
 fn a_mapping_that_begins_with_the_built_in_one_has_the_keys() {
     let own = "parent = \"vim\"\n[[layer]]\nwhen = \"mode == normal and prompt == closed\"\nkeys.\"space w\" = \"save\"\n";
     let mut desk = Desk::with_mapping(own, "one\n");
-    desk.press("space a ctrl-n");
+    desk.press(&adding("ctrl-n"));
     assert_eq!(chosen(&desk.view), SYSTEM_CLOCK_PATH);
 
     desk.press("escape space w");
@@ -978,7 +986,7 @@ fn adding_a_block_is_no_change_to_repeat() {
     let recorded = desk.view.recorded_change().cloned();
     assert!(recorded.is_some());
 
-    desk.press("space a s y s ctrl-n ctrl-p enter enter");
+    desk.press(&adding("s y s ctrl-n ctrl-p enter enter"));
 
     assert_eq!(desk.view.blocks().len(), 2);
     assert_eq!(desk.view.recorded_change(), recorded.as_ref());

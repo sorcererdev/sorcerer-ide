@@ -1,11 +1,13 @@
 //! The prompt: one line in which a person types the action to run, what narrows the list to add from
-//! or that of the document's lines, the text to look for, or what an agent is to do.
+//! or that of the document's lines, what finds a definition of the repository, the text to look for, or what an agent is
+//! to do.
 
-use sorcerer_ide::protocol::messages::WireNodeToAdd;
+use sorcerer_ide::protocol::messages::{WireFound, WireNodeToAdd, WireWhat};
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
 use crate::code_of_a_task::CodeOfATask;
+use crate::finding::Finding;
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
 
@@ -13,7 +15,8 @@ use crate::keys::mapping::Mapping;
 ///
 /// The line asks for an action, it is looked for in the document, or it narrows a list. A list is
 /// open only while the line is, and the row that is chosen is always one that the line leaves. The list of the
-/// document's lines follows from the line and the text of the document, and only the one to add from is kept here.
+/// document's lines follows from the line and the text of the document, and only the one to add from and that of what
+/// the repository has are kept here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompt {
     line: String,
@@ -26,6 +29,8 @@ enum AsksFor {
     #[default]
     AnAction,
     ABlockToAdd(Choosing),
+    /// A definition or a file of the repository, to go to it.
+    APlaceInTheRepository(Finding),
     AText,
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
@@ -39,6 +44,14 @@ impl Prompt {
         Prompt {
             line: String::new(),
             asks_for: AsksFor::ABlockToAdd(choosing),
+        }
+    }
+
+    /// The prompt whose line finds a definition or a file of the repository. Nothing is typed yet.
+    pub(crate) fn to_find(what: WireWhat) -> Prompt {
+        Prompt {
+            line: String::new(),
+            asks_for: AsksFor::APlaceInTheRepository(Finding::of(what)),
         }
     }
 
@@ -75,7 +88,10 @@ impl Prompt {
         match self.asks_for {
             AsksFor::AnAction => ":",
             AsksFor::AText => "/",
-            AsksFor::ABlockToAdd(_) | AsksFor::ALine | AsksFor::ATask(_) => "",
+            AsksFor::ABlockToAdd(_)
+            | AsksFor::APlaceInTheRepository(_)
+            | AsksFor::ALine
+            | AsksFor::ATask(_) => "",
         }
     }
 
@@ -83,7 +99,7 @@ impl Prompt {
     pub(crate) fn list(&self) -> Option<&Choosing> {
         match &self.asks_for {
             AsksFor::ABlockToAdd(list) => Some(list),
-            AsksFor::AnAction | AsksFor::AText | AsksFor::ALine | AsksFor::ATask(_) => None,
+            _ => None,
         }
     }
 
@@ -100,9 +116,23 @@ impl Prompt {
     /// Whether the line narrows a list, whichever.
     pub(crate) fn has_a_list(&self) -> bool {
         match self.asks_for {
-            AsksFor::ABlockToAdd(_) | AsksFor::ALine => true,
+            AsksFor::ABlockToAdd(_) | AsksFor::APlaceInTheRepository(_) | AsksFor::ALine => true,
             AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(_) => false,
         }
+    }
+
+    /// The list of what the repository has that the line finds, or `None` where it asks for something else.
+    pub(crate) fn finding(&self) -> Option<&Finding> {
+        match &self.asks_for {
+            AsksFor::APlaceInTheRepository(finding) => Some(finding),
+            _ => None,
+        }
+    }
+
+    /// Whether the rows of that list are to be asked for, as they are not those of the line as it is.
+    pub(crate) fn has_rows_due(&self) -> bool {
+        self.finding()
+            .is_some_and(|finding| finding.is_due_for(&self.line))
     }
 
     /// Whether the line is an instruction for an agent.
@@ -185,16 +215,41 @@ impl Prompt {
 
     /// With the next row of its list chosen. One that has no list is as it was.
     pub(crate) fn with_the_next_chosen(self) -> Prompt {
+        let with_one_to_add = self.asks_for.with_the_list(Choosing::next);
         Prompt {
-            asks_for: self.asks_for.with_the_list(Choosing::next),
+            asks_for: with_one_to_add.with_the_finding(Finding::next),
             line: self.line,
         }
     }
 
     /// With the row before chosen.
     pub(crate) fn with_the_previous_chosen(self) -> Prompt {
+        let with_one_to_add = self.asks_for.with_the_list(Choosing::previous);
         Prompt {
-            asks_for: self.asks_for.with_the_list(Choosing::previous),
+            asks_for: with_one_to_add.with_the_finding(Finding::previous),
+            line: self.line,
+        }
+    }
+
+    /// With the `rows` that the core has found by `typed` in its list of what the repository has.
+    pub(crate) fn with_what_was_found(
+        self,
+        typed: String,
+        rows: Vec<WireFound>,
+        complete: bool,
+    ) -> Prompt {
+        Prompt {
+            asks_for: self
+                .asks_for
+                .with_the_finding(|finding| finding.with_rows(typed, rows, complete)),
+            line: self.line,
+        }
+    }
+
+    /// With the rows of that list in doubt: the core is asked for them once more.
+    pub(crate) fn with_the_rows_in_doubt(self) -> Prompt {
+        Prompt {
+            asks_for: self.asks_for.with_the_finding(Finding::with_rows_in_doubt),
             line: self.line,
         }
     }
@@ -250,6 +305,16 @@ impl AsksFor {
     fn with_the_list(self, changed: impl FnOnce(Choosing) -> Choosing) -> AsksFor {
         match self {
             AsksFor::ABlockToAdd(list) => AsksFor::ABlockToAdd(changed(list)),
+            other => other,
+        }
+    }
+
+    /// The same with its list of what the repository has as `changed` has it.
+    fn with_the_finding(self, changed: impl FnOnce(Finding) -> Finding) -> AsksFor {
+        match self {
+            AsksFor::APlaceInTheRepository(finding) => {
+                AsksFor::APlaceInTheRepository(changed(finding))
+            }
             other => other,
         }
     }

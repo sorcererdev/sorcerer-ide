@@ -45,9 +45,9 @@ const FUNCTIONS: usize = 4;
 const CHANGED_SINCE: &str = "the code changed since";
 
 /// The keys to press, those more often that do more.
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 28] = [
     "j", "j", "j", "k", "k", "k", "tab", "ctrl-d", "ctrl-u", "a", "a", "a", "x", "x", "x", "y",
-    "y", "n", "g", "u", "ctrl-r", "enter", "s", "s", "q", "space t",
+    "y", "n", "g", "u", "ctrl-r", "enter", "s", "s", "q", "space t", "space a", "space f",
 ];
 
 /// One thing that a person does with the panel open.

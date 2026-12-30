@@ -182,6 +182,16 @@ static REGISTRY: &[Entry] = &[
         "Opens the list of files to add a block from.",
     ),
     entry(
+        "find_definition",
+        "",
+        "Finds a definition of the repository by a few letters, shows it below the cursor and goes to it.",
+    ),
+    entry(
+        "find_file",
+        "",
+        "Finds a file of the repository by a few letters, shows it below the cursor and goes to it.",
+    ),
+    entry(
         "remove_from_document",
         "",
         "Takes the block with the cursor out of the document, and leaves its file as it is.",

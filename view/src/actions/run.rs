@@ -82,6 +82,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::Find(_)
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -155,6 +156,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Search
         | Action::SearchLines
         | Action::AddToDocument
+        | Action::Find(_)
         | Action::DeleteDefinition
         | Action::GiveTask => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
@@ -212,11 +214,13 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Repeat
         | Action::Save
         | Action::AddToDocument
+        | Action::Find(_)
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
+        Action::ChooseNext | Action::ChoosePrevious => view.has_rows_due(),
         Action::PromptAccept => view.is_choosing() || view.has_an_instruction(),
         Action::Operator(operator) => *operator != OperatorName::Copy,
         Action::Move(_) | Action::Extend(_) | Action::Select(_) => {
@@ -244,8 +248,6 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Search
         | Action::SearchLines
         | Action::HideMatches
-        | Action::ChooseNext
-        | Action::ChoosePrevious
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::PlaceCursor
@@ -449,6 +451,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::Find(_)
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -511,6 +514,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::PromptCancel
         | Action::PromptDeleteBack
         | Action::AddToDocument
+        | Action::Find(_)
         | Action::RemoveFromDocument
         | Action::DeleteDefinition
         | Action::GiveTask
@@ -639,6 +643,7 @@ impl ToAnOperator<'_> {
             | Action::PromptCancel
             | Action::PromptDeleteBack
             | Action::AddToDocument
+            | Action::Find(_)
             | Action::RemoveFromDocument
             | Action::DeleteDefinition
             | Action::GiveTask
@@ -704,15 +709,16 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::PromptCancel => change_the_prompt(view, Prompt::back),
         Action::PromptDeleteBack => change_the_prompt(view, Prompt::without_its_last_character),
         Action::AddToDocument => return view.open_the_list_to_add_from(),
+        Action::Find(what) => return view.open_the_list_to_find(*what),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(),
         Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {
-            choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
+            return choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
         }
         Action::ChoosePrevious => {
-            choose_a_row(
+            return choose_a_row(
                 view,
                 LinesAround::previous,
                 Prompt::with_the_previous_chosen,
@@ -738,7 +744,10 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
             | Action::Paste(_)
             | Action::Save
             | Action::AddToDocument
+            | Action::Find(_)
             | Action::PromptAccept
+            | Action::ChooseNext
+            | Action::ChoosePrevious
             | Action::Panel(_)
     );
     asks_the_core(action, view) && !is_none_yet
@@ -758,13 +767,17 @@ fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Pro
 /// Takes the chosen row where the prompt's line narrows the list to add from, and otherwise runs the line.
 ///
 /// A file has its nodes listed. A node is added, and the list closes. With no row chosen nothing is done. The line
-/// of a search is looked for, and in the list of the document's lines the cursor goes to the chosen one.
+/// of a search is looked for, and in the list of the document's lines the cursor goes to the chosen one. What is chosen
+/// of the repository is shown in the document.
 fn accept_the_prompt(view: &mut View) -> Ran {
     if view.is_searching() {
         return view.accept_the_search();
     }
     if view.lists_the_lines() {
         return view.go_to_the_chosen_line();
+    }
+    if view.is_finding() {
+        return view.go_to_what_is_chosen();
     }
     if view.has_an_instruction() {
         return view.give_the_task();
@@ -777,18 +790,22 @@ fn accept_the_prompt(view: &mut View) -> Ran {
     }
 }
 
-/// Chooses the next row of the list that is open: `in_the_text` of the document's lines, `to_add` of the list to add
-/// from.
+/// Chooses the next row of the list that is open: `in_the_text` of the document's lines, `in_the_list` of the one to
+/// add from and that of the repository. Where the rows are still to come for the line that is typed, it waits for them.
 fn choose_a_row(
     view: &mut View,
     in_the_text: fn(&LinesAround) -> Option<usize>,
-    to_add: fn(Prompt) -> Prompt,
-) {
+    in_the_list: fn(Prompt) -> Prompt,
+) -> Ran {
+    if view.has_rows_due() {
+        return Ran::PausesAndRunsAgain;
+    }
     if view.lists_the_lines() {
         view.choose_the_line(in_the_text);
     } else {
-        change_the_prompt(view, |prompt| Some(to_add(prompt)));
+        change_the_prompt(view, |prompt| Some(in_the_list(prompt)));
     }
+    Ran::GoesOn
 }
 
 /// Closes the prompt, and has the row go on with the action its line asks for. A line that is no action

@@ -7,6 +7,7 @@
 
 mod support;
 
+use std::collections::BTreeSet;
 use std::iter::repeat_n;
 use std::thread;
 use std::time::Instant;
@@ -20,7 +21,7 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::to_review::Margin;
 use support::by_hand::text_of_main;
-use support::{A_PATH, Chance, Desk, press, run};
+use support::{A_PATH, Chance, Desk, SYSTEM_CLOCK_PATH, press, run};
 
 /// Among these are some that leave another text without the rule for a cursor in a block that begins inside a line.
 const SEEDS: std::ops::Range<u64> = 60..80;
@@ -62,6 +63,8 @@ const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
 const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 0..40;
 
 const SEEDS_WITH_TASKS: std::ops::Range<u64> = 0..40;
+
+const SEEDS_WITH_FINDS: std::ops::Range<u64> = 0..40;
 
 const SEEDS_OF_MARKS: std::ops::Range<u64> = 0..40;
 
@@ -128,17 +131,28 @@ fn tasks_given_at_random_moments_are_those_given_with_a_pause_after_each_key() {
     assert_the_same_with_pauses(SEEDS_WITH_TASKS, &[FN_NOW, FN_AT], keys_with_tasks_by);
 }
 
+/// So do they with definitions and files of the repository found among them, which are shown below the cursor's block.
+#[test]
+fn finds_at_random_moments_leave_the_text_of_finds_with_a_pause_after_each_key() {
+    assert_the_same_with_pauses(SEEDS_WITH_FINDS, &[FN_NOW, FN_AT], keys_with_finds_by);
+}
+
 fn assert_the_same_with_pauses(
     seeds: impl Iterator<Item = u64>,
     nodes: &[&str],
     keys_by: fn(&mut Chance) -> Vec<String>,
 ) {
+    let desk = || {
+        let desk = Desk::on_nodes(nodes);
+        desk.core.read_the_repository();
+        desk
+    };
     let is_the_same = |seed: u64| {
         let mut chance = Chance(seed);
         let keys = keys_by(&mut chance);
 
-        let at_random = text_after_keys_at_random(Desk::on_nodes(nodes), &keys, &mut chance);
-        let with_pauses = text_after_keys_with_pauses(Desk::on_nodes(nodes), &keys);
+        let at_random = text_after_keys_at_random(desk(), &keys, &mut chance);
+        let with_pauses = text_after_keys_with_pauses(desk(), &keys);
 
         let keys = keys.join(" ");
         assert_eq!(at_random, with_pauses, "seed {seed}, keys {keys}");
@@ -455,8 +469,17 @@ fn text_after_keys_with_pauses(desk: Desk, keys: &[String]) -> Left {
     left_once_saved(desk)
 }
 
-/// What the keys have left: the file, and what each agent was told that was given a task.
-type Left = (Option<String>, Vec<String>);
+/// What the keys have left: the two files, which files the document shows, and what each agent was told that was given a
+/// task.
+#[derive(Debug, PartialEq)]
+struct Left {
+    text: Option<String>,
+    system_clock: Option<String>,
+    /// Not how many blocks each has, nor their order: that follows from whether a block was divided yet when another one
+    /// was put below it.
+    files_shown: BTreeSet<String>,
+    told: Vec<String>,
+}
 
 fn left_once_saved(mut desk: Desk) -> Left {
     desk.let_the_reply_come();
@@ -469,10 +492,15 @@ fn left_once_saved(mut desk: Desk) -> Left {
             .expect("the place is told");
         rest.to_string()
     };
-    let told = agents
-        .map(|agent| place_and_instruction(agent.input))
-        .collect();
-    (desk.core.disk.read(A_PATH), told)
+    let shown = desk.view.blocks().iter();
+    Left {
+        text: desk.core.disk.read(A_PATH),
+        system_clock: desk.core.disk.read(SYSTEM_CLOCK_PATH),
+        files_shown: shown.map(|block| block.file.clone()).collect(),
+        told: agents
+            .map(|agent| place_and_instruction(agent.input))
+            .collect(),
+    }
 }
 
 /// Whatever a person and an agent do, at rest the marks are what the core has to review, and before that no line that
@@ -792,6 +820,42 @@ fn a_task_by(chance: &mut Chance) -> Vec<String> {
     ];
     let keys = tasks[chance.below(tasks.len())].iter();
     keys.map(|key| key.to_string()).collect()
+}
+
+/// The same with something of the repository found before each change, or a list that is closed again.
+fn keys_with_finds_by(chance: &mut Chance) -> Vec<String> {
+    let changes = 2 + chance.below(4);
+    let a_find_and_a_change = |_| {
+        let mut keys = a_find_by(chance);
+        keys.extend(a_change_by(chance));
+        keys
+    };
+    (0..changes).flat_map(a_find_and_a_change).collect()
+}
+
+/// What is typed in the found block is taken back, and the cursor goes to the first block again. So no definition that is
+/// found is other than it was read, and none is refused: what is behind a refused one is let go, and only that.
+fn a_find_by(chance: &mut Chance) -> Vec<String> {
+    let finds: [&str; 10] = [
+        "space a|s t a r t|enter|i x escape u|g g",
+        "space a|s y s|ctrl-n ctrl-p enter|g g",
+        "space a|s y s x backspace|t|enter|i j k escape u|g g",
+        "space a|n o w|escape",
+        "space a|n|backspace backspace",
+        "space a|z z z|enter ctrl-n|escape",
+        "space f|s y s|enter|i x escape u|g g",
+        "space f|c l o|ctrl-n enter|g g",
+        "space f|f i x|enter|g g",
+        "space f|a x j k|escape",
+    ];
+    let find = finds[chance.below(finds.len())];
+    find.split('|')
+        .flat_map(|part| match part {
+            // One key in the mapping, though it is two presses.
+            "space a" | "space f" | "g g" => vec![part.to_string()],
+            _ => part.split(' ').map(str::to_string).collect(),
+        })
+        .collect()
 }
 
 /// One or two lines typed and `escape`, then up to two undos, and no more redos than undos.

@@ -686,6 +686,7 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
         [
             "space ?",
             "space a",
+            "space f",
             "space x",
             "space d",
             "space t",
@@ -724,8 +725,8 @@ fn the_menu_is_painted_with_the_names_of_the_keys(cx: &mut TestAppContext) {
 
     let painted = last_painted(&window, cx);
     let rows: Vec<String> = painted.rows.iter().map(|row| text_of(row)).collect();
-    assert!(rows.iter().any(|row| row.contains("add a block")));
-    assert!(!rows.iter().any(|row| row.contains("add_to_document")));
+    assert!(rows.iter().any(|row| row.contains("find a definition")));
+    assert!(!rows.iter().any(|row| row.contains("find_definition")));
 }
 
 #[gpui::test]
@@ -773,7 +774,7 @@ fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
     let width = character_width(&window, cx);
     let before = last_painted(&window, cx);
 
-    cx.simulate_keystrokes("space a f i x");
+    cx.simulate_keystrokes("space f f i x");
 
     let painted = last_painted(&window, cx);
     assert_eq!(painted.rows.len(), 20);
@@ -781,10 +782,10 @@ fn the_list_to_add_from_is_painted_above_its_prompt(cx: &mut TestAppContext) {
     assert_eq!(painted.rows[..18], before.rows[..18]);
     assert_eq!(text_of(&painted.rows[18]), format!("> {A_PATH}"));
     assert_eq!(painted.rows[18][0].color, palette_of(&painted).key_name);
-    assert_eq!(text_of_the_last_row(&painted), "add: fix");
+    assert_eq!(text_of_the_last_row(&painted), "files: fix");
     let cursor = painted.cursor.expect("a cursor to see");
     assert_eq!((cursor.row, cursor.shape), (19, CursorShape::Bar));
-    assert!(is_near(cursor.x, width * 8.));
+    assert!(is_near(cursor.x, width * 10.));
 }
 
 /// Nothing is shown yet, so no block is in the way of any row.
@@ -794,7 +795,7 @@ fn a_row_to_choose_is_plain_and_the_chosen_one_has_the_color_of_a_key(cx: &mut T
     let nothing_shown = core.settled(view_with_the_mapping(None, None));
     let (window, cx) = window_of_20_rows(nothing_shown, cx);
 
-    cx.simulate_keystrokes("space a enter");
+    cx.simulate_keystrokes("space a");
 
     let painted = last_painted(&window, cx);
     let palette = palette_of(&painted);
@@ -814,7 +815,7 @@ fn a_row_of_what_is_in_the_document_says_so_and_can_be_chosen(cx: &mut TestAppCo
     let core = TestCore::with_version_a();
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
 
-    cx.simulate_keystrokes("space a enter");
+    cx.simulate_keystrokes(": a d d _ t o _ d o c u m e n t enter enter");
 
     let painted = last_painted(&window, cx);
     assert_eq!(text_of_the_last_row(&painted), "add: fixed_clock.rs > ");
@@ -858,7 +859,7 @@ fn a_click_on_the_list_does_nothing(cx: &mut TestAppContext) {
     let own = "name = \"mine\"\nparent = \"vim\"\n\n[[layer]]\nwhen = \"list == open\"\nclick = \"prompt_cancel\"\n";
     let view = view_with_the_mapping(Some(A_PATH.to_string()), Some(Ok(own.to_string())));
     let (window, cx) = window_of_20_rows(core.settled(view), cx);
-    cx.simulate_keystrokes("space a");
+    cx.simulate_keystrokes("space f");
     let before = last_painted(&window, cx);
 
     for row in [18, 19] {
@@ -880,7 +881,9 @@ fn the_list_goes_into_a_small_window(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
     let nothing_shown = core.settled(view_with_the_mapping(None, None));
     let (window, cx) = window_of_20_rows(nothing_shown, cx);
-    cx.simulate_keystrokes("space a enter ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n");
+    cx.simulate_keystrokes(
+        ": a d d _ t o _ d o c u m e n t enter enter ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n",
+    );
     let chosen = text_of(&list_painted(&last_painted(&window, cx))[5]);
     assert!(chosen.starts_with("> "), "{chosen}");
 
@@ -903,6 +906,55 @@ fn the_list_goes_into_a_small_window(cx: &mut TestAppContext) {
 
         assert_eq!(last_painted(&window, cx).rows.len(), height);
     }
+}
+
+/// Seven rows of a list are of the file below, and the sixth is `now`. An agent changes that before `enter` takes it, which
+/// is said in a row below the others. It is seen however few rows there are, and the chosen one beside it.
+#[gpui::test]
+fn what_is_said_of_a_list_stays_in_a_small_window(cx: &mut TestAppContext) {
+    let core = TestCore::holding(&format!("fn first() {{}}\n{VERSION_A}fn last() {{}}\n"));
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    cx.simulate_keystrokes("space a ctrl-n ctrl-n ctrl-n ctrl-n ctrl-n");
+    core.change_now(Author::Session(SessionNumber::FIRST), "by an agent");
+    cx.simulate_keystrokes("enter");
+
+    cx.simulate_resize(size(px(800.), LINE_HEIGHT * 5.));
+    cx.run_until_parked();
+
+    let painted = last_painted(&window, cx);
+    let rows: Vec<String> = painted.rows.iter().map(|row| text_of(row)).collect();
+    assert!(rows[2].starts_with("> FixedClock::now  "), "{rows:?}");
+    let said = "  it changed since it was listed: choose again";
+    assert_eq!(rows[3..], [said, "definitions: "]);
+    assert_eq!(painted.rows[3][0].color, palette_of(&painted).status);
+}
+
+/// The marked letters are on the color of a match, with the color that the others of their row have.
+#[gpui::test]
+fn the_letters_that_were_typed_are_marked_in_the_list(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let width = character_width(&window, cx);
+
+    cx.simulate_keystrokes("space a n o w");
+
+    let painted = last_painted(&window, cx);
+    let palette = palette_of(&painted);
+    let row = &list_painted(&painted)[0];
+    let marked: Vec<&PaintedRun> = row.iter().filter(|run| run.behind.is_some()).collect();
+    assert_eq!(marked.len(), 1, "{row:?}");
+    assert_eq!(
+        (marked[0].text.as_str(), marked[0].color),
+        ("now", palette.key_name)
+    );
+    let mark = painted
+        .tints
+        .iter()
+        .find(|tint| tint.color == palette.found);
+    let mark = &mark.expect("the mark is painted").span;
+    let before = "> FixedClock::".len() as f32;
+    assert!(is_near(mark.from_x, width * before));
+    assert!(is_near(mark.to_x, width * (before + 3.)));
 }
 
 /// The row with the panel's cursor has the band. What was taken out has the color of the status row.

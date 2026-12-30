@@ -518,6 +518,7 @@ fn the_list_of_keys_leaves_the_cursor_in_sight() {
             "ctrl-u",
             "space t",
             "space a",
+            "space f",
             "space s s",
             "/",
             ":",

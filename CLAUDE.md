@@ -95,8 +95,11 @@ The rules above are the core's. The two other crates have their own, short:
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
-  force, and `cancel` otherwise, as any other unbound key is. The list to add from is the prompt with rows
-  under it, so an unbound typed character goes into its line. While a question is open (`prompt == question`)
+  force, and `cancel` otherwise, as any other unbound key is. Each list to choose from (what is found in the
+  repository, what to add, the lines of the document) is the prompt with rows
+  under it, so an unbound typed character goes into its line. What the core is asked for the rows of what is found
+  follows from that line alone: while they are of another line they are due, and a key that takes or chooses one waits.
+  While a question is open (`prompt == question`)
   only a key bound to `answer_yes` and the wheel keep their action: any other key or a click is `cancel`. While a
   panel is open over the document (`panel` is not `closed`) only the layers whose condition names `panel` are in
   force, any other key is `cancel`, and so is a click or a drag: nothing reaches the code behind it. What a

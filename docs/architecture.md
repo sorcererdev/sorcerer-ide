@@ -1241,6 +1241,18 @@ names them.
   again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
 
+  **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the
+  same prompt with another list under it (`finding.rs` has the value, `view/finding.rs` what the view does with it). The
+  list knows the line that its rows are of. While that is not the line in the prompt, the rows are due, and the next
+  request that nothing else goes before is a `find` for the line as it is at that moment. So of `n`, `o` and `w` typed
+  fast there are two searches at most, and there is none to take back. The old rows stay until others come. No letter
+  waits for the core; a key that takes or chooses a row waits until the rows are of its line. For another line the first
+  row is chosen. The push `list_read` makes the rows due as well, and then the chosen one stays chosen. The core is told
+  to look at the disk when the list opens and when a row was refused.
+  `prompt_accept` adds as from the other list, but the prompt stays open until the block has come. A refusal is said in a
+  row below the others, and the line stays, so that the person can choose again; the keys behind the `enter` were for the
+  block and are let go. The marked letters have the color of a match, over the list's own ground.
+
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is
   asked about 3 times in all, the second after a reading of the document. The answer opens the question
