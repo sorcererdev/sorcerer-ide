@@ -433,6 +433,7 @@ fn adds_the_whole(protocol: &Protocol, file: &str) {
         document: "main".to_string(),
         file: file.to_string(),
         node: Some(lines[0].node.clone()),
+        at: None,
         place: WirePlace::Bottom,
     };
     let added = answer(protocol, to_add);

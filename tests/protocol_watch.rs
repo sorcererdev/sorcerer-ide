@@ -86,6 +86,7 @@ fn add_whole_file(protocol: &Protocol, document: &str) -> Request {
         document: document.to_string(),
         file: A_PATH.to_string(),
         node: Some(whole_file(protocol)),
+        at: None,
         place: WirePlace::Top,
     }
 }

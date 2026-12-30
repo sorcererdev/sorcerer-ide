@@ -520,6 +520,7 @@ fn adding_each_function(core: &WatchedCore, file: &str) -> Vec<Request> {
         document: "main".to_string(),
         file: file.to_string(),
         node: Some(function.node),
+        at: None,
         place: WirePlace::Bottom,
     });
     adding.collect()

@@ -84,6 +84,7 @@ impl Core {
             document: name(document),
             file: file(path),
             node: Some(self.held_at(path, position)),
+            at: None,
             place: Place::Bottom,
         };
         add_block(&self.documents, &request).unwrap().block
@@ -508,6 +509,7 @@ fn an_add_that_takes_an_outside_change_in_is_done_at_once() {
         document: name("main"),
         file: file(A_PATH),
         node: Some(core.held_at(A_PATH, AT)),
+        at: None,
         place: Place::Bottom,
     };
 

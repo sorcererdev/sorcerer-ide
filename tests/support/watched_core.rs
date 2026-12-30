@@ -171,6 +171,7 @@ impl WatchedCore {
             document: document.to_string(),
             file: A_PATH.to_string(),
             node: Some(self.whole_file()),
+            at: None,
             place: WirePlace::Bottom,
         }
     }

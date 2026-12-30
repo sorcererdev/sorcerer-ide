@@ -2,8 +2,8 @@
 //! document as a block, or says which block shows them already.
 
 use crate::documents::commands::keep_documents::keep_documents;
-use crate::documents::internals::domain::adding::Placed;
-use crate::documents::internals::domain::block::{Block, BlockNow};
+use crate::documents::internals::domain::adding::{ByteInFile, Placed};
+use crate::documents::internals::domain::block::BlockNow;
 use crate::documents::internals::domain::document::{Document, Place};
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
@@ -15,7 +15,7 @@ use crate::workspace::commands::open_whole_file::open_whole_file;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::queries::whole_lines::WholeLinesRequest;
-use crate::workspace::{FilePath, HeldNode, LastChange, Refusal};
+use crate::workspace::{FilePath, FileText, HeldNode, LastChange, Refusal};
 
 /// What the caller asks `add_block` to do: add the node of `file` that `node` names, as read
 /// earlier, to `document` at `place`.
@@ -25,6 +25,8 @@ pub struct AddBlockRequest {
     pub file: FilePath,
     /// `None` is the whole file as it is now, whatever it was when somebody read it.
     pub node: Option<HeldNode>,
+    /// A place that is to be shown, in the lines of the node. `None` where any block with those lines will do.
+    pub at: Option<ByteInFile>,
     pub place: Place,
 }
 
@@ -36,7 +38,7 @@ pub struct Added {
     /// Whether it was there before, so that nothing was added.
     pub was_there: bool,
     /// The first byte of the lines that is no blank, counted in the text of `block`: 4 for the block of `now` in version
-    /// A of `fixed_clock.rs`, and 990 in the block of the whole file.
+    /// A of `fixed_clock.rs`, and 990 in the block of the whole file. With a place `at` in the request it is that place.
     pub at: usize,
 }
 
@@ -47,6 +49,11 @@ pub struct Added {
 /// document, as those of a whole file do, the new block takes the place of those. What is only partly inside is in the way,
 /// and the lines are refused as `BlockOverlaps` (see `Document::with_block`). So no text is shown twice, and no add takes a
 /// text away that was shown. A refused block adds nothing.
+///
+/// With a place `at`, a block that shows that place is given, whatever node is named, and nothing changes: a match in a file
+/// typed broken never has the whole file take the place of the block that shows it. Else the lines are added as above, and
+/// have to hold the place. Either way the answer says where the place is in the block. A place in another text of the file
+/// is refused as `Workspace(TextChanged)`, and one that the text does not have as `Workspace(NoSuchRange)`.
 ///
 /// The file is opened and stays open, so that every later change to it is announced and the block
 /// can follow it, a change of the disk too (see `open_lines`). It is opened before the documents' lock is taken, as that
@@ -84,16 +91,20 @@ fn with_the_lines(
     request: &AddBlockRequest,
 ) -> Result<Changed<Added>, DocumentsRefusal> {
     let opened = lines_to_add(&documents.workspace, request)?;
-    let followed = followed_to(documents, document, &request.file, opened.lines.last_change)?;
-    let file = request.file.clone();
-    let placed = followed.with_block(file, opened.lines.clone(), &opened.text, request.place)?;
-    let (document, number, was_there) = match placed {
+    let sought = match &request.at {
+        Some(at) => Some(byte_in(&opened.text, &request.file, at)?),
+        None => None,
+    };
+    let last = opened.lines.last_change;
+    let followed = followed_to(documents, document, &request.file, last)?;
+    let (document, number, was_there) = match placed(&followed, request, &opened, sought)? {
         Placed::New(document, number) => (*document, number, false),
         Placed::ShownAlready(number) => (followed, number, true),
     };
     let block = document.block(number)?;
+    let shown = block.bytes_at(opened.text.version).unwrap_or_default();
     let added = Added {
-        at: first_character(block, &opened),
+        at: sought.unwrap_or_else(|| first_character(&opened)) - shown.start,
         block: block.read_in(&opened.text),
         was_there,
     };
@@ -107,6 +118,27 @@ fn with_the_lines(
         tells,
         outcome: added,
     })
+}
+
+/// What becomes of `document`, whose blocks have followed the file to the text of `opened`: a block that shows the byte
+/// `sought` already, or the lines `opened` added. Those have to hold that byte, or it is refused as `NoSuchRange`.
+fn placed(
+    document: &Document,
+    request: &AddBlockRequest,
+    opened: &LinesOpened,
+    sought: Option<usize>,
+) -> Result<Placed, DocumentsRefusal> {
+    let file = &request.file;
+    if let Some(byte) = sought {
+        if let Some(shows_it) = document.block_with_the_byte(file, opened.text.version, byte) {
+            return Ok(Placed::ShownAlready(shows_it));
+        }
+        if !opened.lines.bytes.contains(&byte) {
+            return Err(Refusal::NoSuchRange { file: file.clone() }.into());
+        }
+    }
+    let lines = opened.lines.clone();
+    document.with_block(file.clone(), lines, &opened.text, request.place)
 }
 
 /// The lines of the node that `request` names, or of the whole file, which is open from then on.
@@ -123,12 +155,22 @@ fn lines_to_add(workspace: &Workspace, request: &AddBlockRequest) -> Result<Line
     }
 }
 
-/// Where the first character of the lines `opened` that is no blank is in the text of `block`, which shows them.
-fn first_character(block: &Block, opened: &LinesOpened) -> usize {
+/// Where the first character of the lines `opened` that is no blank is in the text of the file.
+fn first_character(opened: &LinesOpened) -> usize {
     let lines = &opened.text.text[opened.lines.bytes.clone()];
-    let blanks = lines.len() - lines.trim_start().len();
-    let shown = block.bytes_at(opened.text.version).unwrap_or_default();
-    opened.lines.bytes.start - shown.start + blanks
+    opened.lines.bytes.start + lines.len() - lines.trim_start().len()
+}
+
+/// The byte `at` in the text of the file, which is `now`. Refused as `TextChanged` where it was found in another text, and
+/// as `NoSuchRange` where no character begins there.
+fn byte_in(now: &FileText, file: &FilePath, at: &ByteInFile) -> Result<usize, Refusal> {
+    if !at.version.fits(&now.version.hash()) {
+        return Err(Refusal::TextChanged { file: file.clone() });
+    }
+    if at.byte >= now.text.len() || !now.text.is_char_boundary(at.byte) {
+        return Err(Refusal::NoSuchRange { file: file.clone() });
+    }
+    Ok(at.byte)
 }
 
 /// `document` with its blocks of `file` taken through the changes up to `last`, which stay to be told.

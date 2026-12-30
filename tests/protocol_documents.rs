@@ -12,7 +12,8 @@ use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireNode, WirePlace,
+    Answer, Reply, Request, WireBlock, WireBlockChange, WireBlockEdit, WireByteInFile, WireNode,
+    WirePlace,
 };
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -84,6 +85,7 @@ fn add(protocol: &Protocol, document: &str, position: u32, place: WirePlace) -> 
         document: document.to_string(),
         file: A_PATH.to_string(),
         node: Some(node_at(protocol, position)),
+        at: None,
         place,
     };
     answer(protocol, request)
@@ -198,9 +200,54 @@ fn an_add_of_a_whole_file_below_a_block_is_read_from_json() {
         document: "main".to_string(),
         file: "a.rs".to_string(),
         node: None,
+        at: None,
         place: WirePlace::Below(3),
     };
     assert_eq!(read, expected);
+}
+
+#[test]
+fn an_add_for_a_place_reads_as_json() {
+    let line = r#"{"ask":"add_block","document":"main","file":"a.rs","node":null,"at":{"version":"5613ed51","byte":1028},"place":"top"}"#;
+    let request = Request::AddBlock {
+        document: "main".to_string(),
+        file: "a.rs".to_string(),
+        node: None,
+        at: Some(WireByteInFile {
+            version: "5613ed51".to_string(),
+            byte: 1_028,
+        }),
+        place: WirePlace::Top,
+    };
+
+    assert_eq!(serde_json::from_str::<Request>(line).unwrap(), request);
+    assert_eq!(serde_json::to_string(&request).unwrap(), line);
+}
+
+#[test]
+fn an_add_for_a_place_goes_to_it_or_says_that_the_text_changed() {
+    let (protocol, _disk) = protocol_with_version_a();
+    let add_for = |version: &str| {
+        let request = Request::AddBlock {
+            document: "main".to_string(),
+            file: A_PATH.to_string(),
+            node: Some(node_at(&protocol, 106)),
+            at: Some(WireByteInFile {
+                version: version.to_string(),
+                byte: 1_028,
+            }),
+            place: WirePlace::Top,
+        };
+        answer(&protocol, request)
+    };
+
+    assert_eq!(refusal_of(&add_for("00000000")).0, "text_changed");
+    assert_eq!(refusal_of(&add_for("5613")).0, "bad_node");
+    let reply = add_for("5613ed51");
+    let Reply::Ok(Answer::BlockAdded { block, at, .. }) = reply else {
+        panic!("expected the block, got {reply:?}");
+    };
+    assert!(block.text[at..].starts_with("self.time\n"));
 }
 
 #[test]
@@ -214,6 +261,7 @@ fn digits_that_are_not_hex_are_a_bad_node() {
             version: "zzzzzzzz".to_string(),
             hash: "76887934".to_string(),
         }),
+        at: None,
         place: WirePlace::Top,
     };
 

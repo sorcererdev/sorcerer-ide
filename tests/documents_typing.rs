@@ -114,6 +114,7 @@ impl Core {
             document: name(document),
             file: file(path),
             node: Some(self.held_at(path, position)),
+            at: None,
             place: Place::Bottom,
         };
         add_block(&self.documents, &request).unwrap().block
@@ -1136,6 +1137,7 @@ fn a_block_is_not_added_over_one_that_moved_though_the_version_is_the_same() {
             document: name("main"),
             file: file(SAME),
             node: Some(held(nodes(&core.workspace, &on_the_line).unwrap()[0].id)),
+            at: None,
             place: Place::Bottom,
         };
         add_block(&core.documents, &request)

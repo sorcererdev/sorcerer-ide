@@ -83,6 +83,7 @@ fn add_the_block_of_now(core: &TestCore) {
         document: "main".to_string(),
         file: A_PATH.to_string(),
         node: Some(node_of_now(core)),
+        at: None,
         place: WirePlace::Bottom,
     };
     asked_elsewhere(core, &add);

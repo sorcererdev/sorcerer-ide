@@ -118,6 +118,7 @@ impl Core {
             document: DocumentName::main(),
             file: file(path),
             node: Some(node),
+            at: None,
             place: Place::Bottom,
         };
         add_block(&self.documents, &request).map(|added| added.block)
@@ -1920,6 +1921,7 @@ impl Run {
                 document: DocumentName::main(),
                 file: file(A_PATH),
                 node: Some(held(node.get(&nodes).node.id)),
+                at: None,
                 place,
             };
             // Refused when a block shows only a part of it.

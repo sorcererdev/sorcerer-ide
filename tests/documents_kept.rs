@@ -123,6 +123,7 @@ impl Core {
             document: DocumentName::main(),
             file: file(path),
             node: Some(held(alike.nth(nth - 1).unwrap().id)),
+            at: None,
             place: Place::Bottom,
         };
         add_block(&self.documents, &request).unwrap().block

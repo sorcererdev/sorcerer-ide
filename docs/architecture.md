@@ -662,6 +662,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   is in their way, those go away and the new one stands where the first of them stood. Only where a block has a part of
   them and more is the add refused, and names it (`block_overlaps`). The answer has the first byte of the lines that is
   no blank, in the block that shows them, for the cursor.
+- **An add may name a place** (`at`: a byte, and the version of the text it was found in). Then a block that shows that
+  place will do, whatever node is named, and the answer has the place in the block. So a match in a file typed broken goes to
+  the block that shows it, and does not put the whole file there. Where the file has another text by now the add is
+  refused as `text_changed`, and no place is guessed.
 - **`remove_block`** takes a block out of what is shown: the block is **away**. It is a block of the same list in
   every other respect. It follows its file, its node is found again, it is lost with its file, and it keeps its
   place. What holds between two blocks holds among the shown ones only: the order that is told, that none overlaps

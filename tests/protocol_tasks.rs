@@ -39,6 +39,7 @@ fn with_version_a() -> (WatchedCore, WireBlock) {
         document: "main".to_string(),
         file: A_PATH.to_string(),
         node: Some(found[0].node.clone()),
+        at: None,
         place: WirePlace::Bottom,
     };
     match answer(&core.protocol, add) {

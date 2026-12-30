@@ -352,7 +352,7 @@ impl View {
     pub(crate) fn add_the_node(&mut self, file: String, node: WireNode) -> Ran {
         let place = self.place_for_a_new_block();
         self.set_prompt(None);
-        self.exchange.ask_to_add(file, Some(node), place);
+        self.exchange.ask_to_add(file, Some(node), None, place);
         Ran::Pauses
     }
 

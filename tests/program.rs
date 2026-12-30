@@ -1228,6 +1228,7 @@ fn file_added(watched: &Watched, file: &str) -> WireBlock {
         document: "main".to_string(),
         file: file.to_string(),
         node: Some(whole_file(watched, file)),
+        at: None,
         place: WirePlace::Top,
     };
     let Answer::BlockAdded { block, .. } = answer_to(watched, &add) else {

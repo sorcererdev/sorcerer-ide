@@ -135,6 +135,7 @@ impl TenFunctions {
                 document: DocumentName::main(),
                 file: Sample::path(),
                 node: Some(held(&function)),
+                at: None,
                 place: Place::Bottom,
             };
             add_block(&documents, &add).expect("no block is in its way");

@@ -63,6 +63,7 @@ impl ReviewStep {
                 document,
                 file: place.file.clone(),
                 node: Some(node.clone()),
+                at: None,
                 place: WirePlace::Bottom,
             },
         }

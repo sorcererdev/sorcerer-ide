@@ -8,10 +8,15 @@ use std::thread;
 
 use sorcerer_ide::documents::commands::add_block::Added;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::documents::{BlockNumber, BlockState, DocumentEvent, DocumentsRefusal, Place};
+use sorcerer_ide::documents::{
+    BlockNumber, BlockState, ByteInFile, DocumentEvent, DocumentsRefusal, Place,
+};
+use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::kernel::text::Text;
+use sorcerer_ide::workspace::Refusal;
 use sorcerer_ide::workspace::main::Workspace;
 use support::document_core::{
-    Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, numbers,
+    Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, file, numbers,
 };
 use support::{A_PATH, VERSION_A, told};
 
@@ -288,4 +293,146 @@ fn the_documents_can_be_asked_while_an_added_file_is_parsed() {
     core.try_to_add(A_PATH, None, Place::Bottom).unwrap();
 
     assert_eq!(core.order(), [1]);
+}
+
+// --- Adding for a place ---
+
+/// The first `text` of `file` as it is now, and the bytes behind it by `behind`.
+fn place_of(core: &Core, text: &str, behind: usize) -> ByteInFile {
+    let now = core.text(A_PATH);
+    ByteInFile {
+        version: HexStart::parse(&Text::new(&now).version().to_string()).unwrap(),
+        byte: now.find(text).unwrap() + behind,
+    }
+}
+
+/// Adds what begins with `first_line`, or the whole file, for the place `at`, right below the notes.
+fn show(core: &Core, first_line: Option<&str>, at: ByteInFile) -> Result<Added, DocumentsRefusal> {
+    let node = first_line.map(|line| core.node(A_PATH, line));
+    core.try_to_show(
+        A_PATH,
+        node.as_ref(),
+        Some(at),
+        Place::Below(BlockNumber(1)),
+    )
+}
+
+/// What the block that was given has at the place that was asked for.
+fn there(added: &Added) -> &str {
+    &added.block.text[added.at..]
+}
+
+#[test]
+fn a_place_is_gone_to_in_the_block_that_is_added() {
+    let core = with_notes();
+    let at = place_of(&core, "self.time", 0);
+
+    let added = show(&core, Some(FN_NOW), at).unwrap();
+
+    assert_eq!(
+        (added.block.number, added.was_there),
+        (BlockNumber(2), false)
+    );
+    assert!(there(&added).starts_with("self.time\n"));
+    let line_start = added.block.text.find('\n').unwrap() + 1;
+    assert_eq!(added.at, line_start + 8);
+}
+
+/// Without the place the whole file would take the place of `now`.
+#[test]
+fn a_place_that_is_shown_is_gone_to() {
+    let core = with_notes();
+    core.add(A_PATH, FN_NOW);
+    let before = core.shows();
+    told(&core.documents);
+
+    let shown = show(&core, None, place_of(&core, "self.time", 0)).unwrap();
+
+    assert_eq!(
+        (shown.block.number, shown.was_there),
+        (BlockNumber(2), true)
+    );
+    assert!(there(&shown).starts_with("self.time\n"));
+    assert_eq!(core.shows(), before);
+    assert_eq!(told(&core.documents), []);
+}
+
+#[test]
+fn a_place_beside_what_is_shown_adds_what_is_around_it() {
+    let core = with_notes();
+    core.add(A_PATH, FN_NOW);
+
+    let added = show(&core, Some(IMPL_CLOCK), place_of(&core, IMPL_CLOCK, 0)).unwrap();
+
+    assert_eq!((added.block.number, added.at), (BlockNumber(3), 0));
+    assert_eq!(core.order(), [1, 3]);
+}
+
+#[test]
+fn a_place_in_a_shown_whole_file_that_was_typed_in() {
+    let core = with_notes();
+    let whole = core.add(A_PATH, FILE_AND_BLOCKS);
+    core.type_in(whole, 0..0, "// top\n");
+
+    let shown = show(&core, Some(FN_NOW), place_of(&core, "self.time", 0)).unwrap();
+
+    assert_eq!(
+        (shown.block.number, shown.was_there),
+        (BlockNumber(whole), true)
+    );
+    assert!(there(&shown).starts_with("self.time\n"));
+}
+
+/// The node of `at` is as it was, but the text of the file is another.
+#[test]
+fn a_place_in_another_text_is_refused() {
+    let core = with_notes();
+    let now = core.add(A_PATH, FN_NOW);
+    let at = place_of(&core, "FixedClock", 0);
+    typed_in_now(&core, now);
+    let before = core.shows();
+
+    let refused = show(&core, Some(FN_AT), at);
+
+    let changed = Refusal::TextChanged { file: file(A_PATH) };
+    assert_eq!(refused, Err(DocumentsRefusal::Workspace(changed)));
+    assert_eq!(core.shows(), before);
+}
+
+#[test]
+fn a_place_in_a_file_typed_broken() {
+    let core = with_notes();
+    let now = core.add(A_PATH, FN_NOW);
+    core.type_in(now, 0..0, "(");
+
+    let shown = show(&core, None, place_of(&core, "self.time", 0)).unwrap();
+    assert_eq!(
+        (shown.block.number, shown.was_there),
+        (BlockNumber(now), true)
+    );
+    assert_eq!(core.order(), [1, now]);
+
+    let whole = show(&core, None, place_of(&core, "use std::time", 0)).unwrap();
+    assert_eq!(
+        (whole.block.number, whole.was_there),
+        (BlockNumber(3), false)
+    );
+    assert_eq!(core.order(), [1, 3]);
+}
+
+/// Behind the text, inside a character, and outside the lines that were to be added.
+#[test]
+fn a_place_that_is_not_there_is_refused() {
+    let core = with_notes();
+    core.agent_types(A_PATH, 0..0, "// é\n");
+    let before = core.shows();
+    let no_such_range = Refusal::NoSuchRange { file: file(A_PATH) };
+    let refused = Err(DocumentsRefusal::Workspace(no_such_range));
+
+    let behind = core.text(A_PATH).len();
+    assert_eq!(show(&core, None, place_of(&core, "//", behind)), refused);
+    assert_eq!(show(&core, None, place_of(&core, "é", 1)), refused);
+    let outside = place_of(&core, IMPL_CLOCK, 0);
+    assert_eq!(show(&core, Some(FN_NOW), outside), refused);
+    assert_eq!(core.shows(), before);
 }

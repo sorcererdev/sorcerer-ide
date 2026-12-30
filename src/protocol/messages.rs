@@ -63,12 +63,15 @@ pub enum Request {
     DocumentText { document: String },
     /// Add the whole lines of a node to a document as a block.
     /// With no `node` it is the whole file as it is now. Where a block shows the lines already nothing is added, and where
-    /// the lines hold blocks of the document the new one takes their place.
+    /// the lines hold blocks of the document the new one takes their place. With `at`, a place in those lines, a block that
+    /// shows that place is given in any case. It is refused as `text_changed` when the file has another text by now.
     AddBlock {
         document: String,
         file: String,
         #[serde(default)]
         node: Option<WireNode>,
+        #[serde(default)]
+        at: Option<WireByteInFile>,
         place: WirePlace,
     },
     /// Make edits in the blocks of a document, all of them or none, as part of one undo. `group` is
@@ -622,7 +625,7 @@ pub enum Answer {
     BlockAdded {
         block: WireBlock,
         /// The first byte of the lines that is no blank, counted in the text of `block`: 4 for a block of `now` alone, and
-        /// 990 where the whole of version A shows it.
+        /// 990 where the whole of version A shows it. With a place `at` in the request it is that place.
         #[serde(default)]
         at: usize,
         /// Whether the block was there before, so that nothing was added.

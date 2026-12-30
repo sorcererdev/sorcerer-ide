@@ -2,7 +2,9 @@
 //! replies it awaits. Watching the document, finding the file's own node, adding it as the top block and
 //! reading the document with it are four steps, one request in flight at a time.
 
-use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireNode, WireNodeLine, WirePlace};
+use sorcerer_ide::protocol::messages::{
+    Answer, Reply, Request, WireByteInFile, WireNode, WireNodeLine, WirePlace,
+};
 
 use crate::choosing::WHOLE_FILE;
 use crate::copy::DocumentCopy;
@@ -55,7 +57,13 @@ impl Opening {
             (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
                 match the_file_node(lines) {
                     Some(node) => Opening::ToSend {
-                        request: request_to_add(copy.name(), file, Some(node), WirePlace::Top),
+                        request: request_to_add(
+                            copy.name(),
+                            file,
+                            Some(node),
+                            None,
+                            WirePlace::Top,
+                        ),
                         then: Awaited::Block,
                     },
                     None => Opening::Done,
@@ -108,17 +116,19 @@ fn the_file_node(lines: &[WireNodeLine]) -> Option<WireNode> {
         .map(|line| line.node.clone())
 }
 
-/// The request for a block of `node` of `file` at `place`, or of the whole file with no node.
+/// The request for a block of `node` of `file` at `place`, or of the whole file with no node, that shows the byte `at`.
 pub(crate) fn request_to_add(
     document: &str,
     file: String,
     node: Option<WireNode>,
+    at: Option<WireByteInFile>,
     place: WirePlace,
 ) -> Request {
     Request::AddBlock {
         document: document.to_string(),
         file,
         node,
+        at,
         place,
     }
 }

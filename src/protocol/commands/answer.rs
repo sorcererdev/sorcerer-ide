@@ -25,8 +25,8 @@ use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentName,
-    DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, ByteInFile,
+    DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
@@ -233,8 +233,16 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             document,
             file,
             node,
+            at,
             place,
-        } => add_a_block(protocol, &document, &file, node.as_ref(), place),
+        } => add_a_block(
+            protocol,
+            &document,
+            &file,
+            node.as_ref(),
+            at.as_ref(),
+            place,
+        ),
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
         Request::RemoveAllBlocks { document } => remove_every_block(protocol, &document),
         Request::Files => files_to_pick_from(workspace),
@@ -356,12 +364,14 @@ fn add_a_block(
     document: &str,
     file: &str,
     node: Option<&WireNode>,
+    at: Option<&WireByteInFile>,
     place: WirePlace,
 ) -> Result<Answer, Refused> {
     let request = AddBlockRequest {
         document: document_name(document)?,
         file: path(file)?,
         node: node.map(held_node).transpose()?,
+        at: at.map(byte_in_file).transpose()?,
         place: match place {
             WirePlace::Top => Place::Top,
             WirePlace::Bottom => Place::Bottom,
@@ -374,6 +384,13 @@ fn add_a_block(
         block: wire_block(protocol, added.block),
         at: added.at,
         was_there: added.was_there,
+    })
+}
+
+fn byte_in_file(at: &WireByteInFile) -> Result<ByteInFile, Refused> {
+    Ok(ByteInFile {
+        version: hex_start(&at.version)?,
+        byte: at.byte,
     })
 }
 

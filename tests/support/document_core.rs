@@ -21,8 +21,8 @@ use sorcerer_ide::documents::queries::definition_in_block::{
 };
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockTextEdit, DocumentName, DocumentsRefusal, GroupNumber, InGroup,
-    Place,
+    BlockNow, BlockNumber, BlockTextEdit, ByteInFile, DocumentName, DocumentsRefusal, GroupNumber,
+    InGroup, Place,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -90,10 +90,22 @@ impl Core {
         node: Option<&NodeLine>,
         place: Place,
     ) -> Result<Added, DocumentsRefusal> {
+        self.try_to_show(path, node, None, place)
+    }
+
+    /// Adds the same for a place in it, so that a block which shows that place will do.
+    pub fn try_to_show(
+        &self,
+        path: &str,
+        node: Option<&NodeLine>,
+        at: Option<ByteInFile>,
+        place: Place,
+    ) -> Result<Added, DocumentsRefusal> {
         let request = AddBlockRequest {
             document: DocumentName::main(),
             file: file(path),
             node: node.map(|node| held(node.id)),
+            at,
             place,
         };
         add_block(&self.documents, &request)

@@ -89,6 +89,7 @@ fn add(
         document: name(document),
         file: file(path),
         node: Some(node),
+        at: None,
         place,
     };
     add_block(documents, &request).map(|added| added.block)

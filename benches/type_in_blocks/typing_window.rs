@@ -116,6 +116,7 @@ fn added(watched: &Watched, node: &WireNodeLine) -> WireBlock {
         document: MAIN.to_string(),
         file: Sample::path().as_str().to_string(),
         node: Some(node.node.clone()),
+        at: None,
         place: WirePlace::Bottom,
     };
     ask(watched, &add).expect("the request is written");

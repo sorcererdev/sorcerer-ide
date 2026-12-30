@@ -264,6 +264,7 @@ impl DocumentTypedIn {
             document: DocumentName::main(),
             file: Sample::path(),
             node: Some(held(&first_of_kind(&workspace, "file"))),
+            at: None,
             place: Place::Top,
         };
         let block = add_block(&documents, &add)

@@ -9,6 +9,7 @@ mod internals;
 pub mod main;
 pub mod queries;
 
+pub use internals::domain::adding::ByteInFile;
 pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
 pub use internals::domain::block_change::{BlockChange, BlockEdit};
 pub use internals::domain::block_text_edit::BlockTextEdit;

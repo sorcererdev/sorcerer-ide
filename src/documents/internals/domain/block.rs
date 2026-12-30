@@ -505,6 +505,12 @@ impl Block {
         self.is_at(version).then(|| self.measured.bytes.clone())
     }
 
+    /// Whether the block shows the byte `byte` of its file in `version`, the latest one. A whole file shows every byte.
+    pub fn has_byte(&self, version: Version, byte: usize) -> bool {
+        let shown = self.bytes_at(version);
+        self.is_a_whole_file() || shown.is_some_and(|shown| shown.contains(&byte))
+    }
+
     /// Whether this is the block of its file's own node.
     pub fn is_a_whole_file(&self) -> bool {
         self.measured.whole_file

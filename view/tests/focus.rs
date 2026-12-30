@@ -75,6 +75,7 @@ fn show_the_function_at(core: &TestCore) {
         document: "main".to_string(),
         file: A_PATH.to_string(),
         node: Some(at.node.clone()),
+        at: None,
         place: WirePlace::Bottom,
     };
     let added = answer(&core.protocol, add);

@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use sorcerer_ide::protocol::messages::{
-    Reply, Request, WireBlockChange, WireNode, WirePlace, WireRefusal, WireWhat,
+    Reply, Request, WireBlockChange, WireByteInFile, WireNode, WirePlace, WireRefusal, WireWhat,
 };
 
 use crate::actions::action::Action;
@@ -87,10 +87,12 @@ enum Wanted {
     Create {
         file: String,
     },
-    /// `node` of `file` as a block at `place`, or the whole file with no node.
+    /// `node` of `file` as a block at `place`, or the whole file with no node. With `at`, a block that shows that byte will
+    /// do.
     Add {
         file: String,
         node: Option<WireNode>,
+        at: Option<WireByteInFile>,
         place: WirePlace,
     },
     /// The block of this number out of the document.
@@ -294,8 +296,14 @@ impl Exchange {
             Some(Wanted::Create { file }) => {
                 Some((request_to_create(&file), Asked::Created { file }))
             }
-            Some(Wanted::Add { file, node, place }) => {
-                Some((request_to_add(document, file, node, place), Asked::Added))
+            Some(Wanted::Add {
+                file,
+                node,
+                at,
+                place,
+            }) => {
+                let request = request_to_add(document, file, node, at, place);
+                Some((request, Asked::Added))
             }
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
@@ -391,9 +399,20 @@ impl Exchange {
         self.wanted = Some(Wanted::Create { file });
     }
 
-    /// Has `node` of `file` added as a block at `place`, unless the document shows it already.
-    pub(crate) fn ask_to_add(&mut self, file: String, node: Option<WireNode>, place: WirePlace) {
-        self.wanted = Some(Wanted::Add { file, node, place });
+    /// Has `node` of `file` added as a block at `place`, unless the document shows it already, or shows the byte `at`.
+    pub(crate) fn ask_to_add(
+        &mut self,
+        file: String,
+        node: Option<WireNode>,
+        at: Option<WireByteInFile>,
+        place: WirePlace,
+    ) {
+        self.wanted = Some(Wanted::Add {
+            file,
+            node,
+            at,
+            place,
+        });
     }
 
     /// Whether a block is to be added, and the core has not said yet which number it has.

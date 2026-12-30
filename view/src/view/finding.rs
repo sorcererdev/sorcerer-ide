@@ -66,7 +66,8 @@ impl View {
             return Ran::GivesUp;
         };
         let place = self.place_for_a_new_block();
-        self.exchange.ask_to_add(chosen.file, chosen.node, place);
+        self.exchange
+            .ask_to_add(chosen.file, chosen.node, None, place);
         Ran::Pauses
     }
 

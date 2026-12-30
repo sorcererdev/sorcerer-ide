@@ -1176,6 +1176,7 @@ fn request_to_add(row: &WireFound) -> Request {
         document: "main".to_string(),
         file: row.file.clone(),
         node: row.node.clone(),
+        at: row.line.as_ref().map(|line| line.at.clone()),
         place: WirePlace::Below(1),
     }
 }

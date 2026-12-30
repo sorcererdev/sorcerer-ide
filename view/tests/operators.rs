@@ -599,6 +599,7 @@ fn desk_on_two_tables(text: &str) -> Desk {
             document: "main".to_string(),
             file: "two.toml".to_string(),
             node: Some(table.node),
+            at: None,
             place: WirePlace::Bottom,
         });
     }

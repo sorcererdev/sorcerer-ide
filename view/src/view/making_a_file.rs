@@ -63,7 +63,7 @@ impl View {
     /// where it is shown.
     pub(super) fn show_the_file_that_is_there(&mut self, file: String) {
         let place = self.place_for_a_new_block();
-        self.exchange.ask_to_add(file, None, place);
+        self.exchange.ask_to_add(file, None, None, place);
     }
 
     /// What the window shows of the prompt while it is open: what it is for, and above that why there is no file.

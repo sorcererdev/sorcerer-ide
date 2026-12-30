@@ -286,6 +286,7 @@ impl TestCore {
             document: document.to_string(),
             file: file.to_string(),
             node: Some(self.wire_node_starting_with(file, first_line)),
+            at: None,
             place: WirePlace::Bottom,
         };
         let added = send(&self.protocol, &add).unwrap();

@@ -46,6 +46,7 @@ fn add_block_of(protocol: &Protocol, file: &str) -> WireBlock {
         document: "main".to_string(),
         file: file.to_string(),
         node: Some(nodes[0].node.clone()),
+        at: None,
         place: WirePlace::Bottom,
     };
     match answer(protocol, add) {

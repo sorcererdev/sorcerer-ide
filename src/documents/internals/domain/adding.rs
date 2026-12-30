@@ -1,11 +1,20 @@
 //! What becomes of a document when lines of a file are added to it: a new block, or none where a block shows them
 //! already.
 
+use crate::kernel::hash::Version;
+use crate::kernel::hex_start::HexStart;
 use crate::workspace::{FilePath, FileText, WholeLines};
 
 use super::block::{Block, BlockNumber};
 use super::document::{Document, Place};
 use super::refusal::DocumentsRefusal;
+
+/// A place in one text of a file: the byte 1,028 of the version `5613ed51` is the `s` of `self.time`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByteInFile {
+    pub version: HexStart,
+    pub byte: usize,
+}
 
 /// What adding some lines gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +78,21 @@ impl Document {
             }
             Ok(inside)
         })
+    }
+
+    /// The first shown block of `file` that has the byte `byte` of the text of `version`. The blocks of the file have been
+    /// followed to that text.
+    ///
+    /// With `now` shown, the byte 1,028 of version A, which is the `s` of `self.time`, is in its block.
+    pub fn block_with_the_byte(
+        &self,
+        file: &FilePath,
+        version: Version,
+        byte: usize,
+    ) -> Option<BlockNumber> {
+        let mut shown = self.blocks_of(file);
+        let has_it = shown.find(|shown| shown.has_byte(version, byte));
+        has_it.map(Block::number)
     }
 
     /// The first shown block that has every byte of `block`.

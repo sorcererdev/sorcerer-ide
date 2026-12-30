@@ -84,6 +84,7 @@ fn add_below_1(file: &str) -> Request {
         document: "main".to_string(),
         file: file.to_string(),
         node: None,
+        at: None,
         place: WirePlace::Below(1),
     }
 }
@@ -190,6 +191,7 @@ fn in_an_empty_document_it_is_the_first_block() {
     assert!(matches!(
         &desk.link.requests_seen()[1],
         Request::AddBlock {
+            at: None,
             place: WirePlace::Bottom,
             ..
         }
