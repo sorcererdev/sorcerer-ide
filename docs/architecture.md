@@ -160,7 +160,6 @@ queries, only types and functions. Its design is in
 
 ## Between features
 
-
 ```
    window        CLI       agent session
       \           |             |
@@ -199,7 +198,6 @@ them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests 
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
 and has no port of its own but the clock; `protocol` rests on `agents`, `definitions`, `documents`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
-
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.

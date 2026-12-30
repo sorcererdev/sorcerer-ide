@@ -75,7 +75,8 @@ short form.
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
   in `src/main.rs` reads (`wait_for_a_reading`, `read_the_repository`, and `push_list_read` for what is new). Only
-  `look_at_the_disk` asks for a reading, and no reply and no key waits for one.
+  `look_at_the_disk` asks for a reading, and no reply and no key waits for one, but for an agent's two tools `find` and
+  `search`: they ask for one and wait for it (`wait_for_a_new_reading`), so that an agent finds what it has just written.
 - **`mod.rs` and `lib.rs` hold declarations only.** `lib.rs` exists so `tests/` can reach the
   features; `src/main.rs` is the program and the composition root. This holds everywhere,
   including the test support under `tests/`: every `mod.rs` holds module lines and re-exports.
@@ -141,11 +142,12 @@ rules.toml and docs/architecture.md in step.
 ## Changing code through the core
 
 Edit and Write are denied here (`.claude/settings.json`): every change to a file's text goes
-through the ten `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTING.md).
+through the twelve `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTING.md).
 
 - **No core serving, or the tools gone: say so and stop.** Ask the person to run
   `sorcerer-ide serve` and reconnect (`/mcp`); do not write the file another way.
-- **Find, read, change.** `nodes` finds a node (filter by kind), `read_node` reads it,
+- **Find, read, change.** `search` finds a text and `find` a name anywhere in the repository; `nodes`
+  finds a node of one file (filter by kind), `read_node` reads it,
   `replace_node` changes it, `insert_node` puts text `after` or `before` a node, `delete_node`
   takes one out with its lead and its trailing comment. Use the id you read (after
   `replace_node` on a whole node, the one its reply gives).

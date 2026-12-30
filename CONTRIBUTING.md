@@ -26,13 +26,11 @@ or have the right to submit it under the project's license (Apache-2.0).
 
 ## Working with an agent
 
-
 In this repository Claude Code cannot write a file with its own Edit and Write: the committed
 `.claude/settings.json` denies them. It changes files through the core's twelve tools, which
 `.mcp.json` starts as `sorcerer-ide tools`. They find code in the whole repository, read and change
 Rust, TOML, Markdown, JSON and YAML files, make, delete and rename files, and save. A file of another
 kind (a `.txt`, a `LICENSE`) is one node, replaced whole. To work with an agent, in this order:
-
 
 1. Install the program, so that `sorcerer-ide` is on your path: `cargo install --path .`
 2. Run the core in this folder, in its own terminal: `sorcerer-ide serve`.
@@ -40,7 +38,7 @@ kind (a `.txt`, a `LICENSE`) is one node, replaced whole. To work with an agent,
    `src/`). A session started anywhere else does not read these settings, and its Edit and Write
    are not denied.
 4. Approve the `sorcerer` server when Claude Code asks. Print mode (`claude -p`) starts it without
-   asking. It only talks to the core you started. Claude Code then asks before each of the ten
+   asking. It only talks to the core you started. Claude Code then asks before each of the twelve
    tools until a person allows `mcp__sorcerer__*` in their own settings (for instance in
    `.claude/settings.local.json`, which Git does not track). A background subagent may have
    nobody to ask.
